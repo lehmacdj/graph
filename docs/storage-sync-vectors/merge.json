@@ -1406,6 +1406,153 @@
    }
   },
   {
+   "name": "content-written-again",
+   "note": "One device writes b, and replaces it with a. Another writes b again without having seen that. The first b is gone, so a is listed first.",
+   "changes": [
+    {
+     "id": "c4ed599da93bc76ddf0b647ca70ab261",
+     "outcome": "valid",
+     "cbor": "a80001015041414141414141414141414141414141031b00000199c82cc00004000581a60005016c4e30303030303030303030310258203e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d0301044162058007480e18f3275f4089950868676520312e342e320919021c"
+    },
+    {
+     "id": "9683351f9d35ee7923d8db22bb8bd9d1",
+     "outcome": "valid",
+     "cbor": "a900010150414141414141414141414141414141410250c4ed599da93bc76ddf0b647ca70ab261031b00000199c82cc3e804000581a60005016c4e3030303030303030303031025820ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb030104416105818250c4ed599da93bc76ddf0b647ca70ab26100074889b52ea9bcd2b87d0868676520312e342e320919021c"
+    },
+    {
+     "id": "fb1ec42cdac1cc84d88bb9b1c0a59016",
+     "outcome": "valid",
+     "cbor": "a80001015042424242424242424242424242424242031b00000199c82cc7d004000581a60005016c4e30303030303030303030310258203e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d030104416205800748d3f8a89dceb36f4d0868676520312e342e320939012b"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [],
+   "versions": [
+    {
+     "tag": [
+      "9683351f9d35ee7923d8db22bb8bd9d1",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "size": 1
+    },
+    {
+     "tag": [
+      "fb1ec42cdac1cc84d88bb9b1c0a59016",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "size": 1
+    }
+   ],
+   "values": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
+   },
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": null,
+     "modified": [
+      1760000002000,
+      0
+     ]
+    }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    ]
+   }
+  },
+  {
+   "name": "content-twice-current",
+   "note": "Three devices write a, b and a again. The earliest version of a content decides its place, so a is listed first.",
+   "changes": [
+    {
+     "id": "2e16d5572528b9637154fffa0c1ff7e7",
+     "outcome": "valid",
+     "cbor": "a80001015041414141414141414141414141414141031b00000199c82cc00004000581a60005016c4e3030303030303030303031025820ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb0301044161058007484355d6779c5d5cd50868676520312e342e320919021c"
+    },
+    {
+     "id": "443c8554c561277beccceb4d2bf7e9d4",
+     "outcome": "valid",
+     "cbor": "a80001015042424242424242424242424242424242031b00000199c82cc3e804000581a60005016c4e30303030303030303030310258203e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d030104416205800748ab42f57a917fa0d40868676520312e342e320939012b"
+    },
+    {
+     "id": "83040ad79cd3664d2471e76d17f20a95",
+     "outcome": "valid",
+     "cbor": "a80001015043434343434343434343434343434343031b00000199c82cc7d004000581a60005016c4e3030303030303030303031025820ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb030104416105800748fc8c081d593cdd3f0868676520312e342e320900"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [],
+   "versions": [
+    {
+     "tag": [
+      "2e16d5572528b9637154fffa0c1ff7e7",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "size": 1
+    },
+    {
+     "tag": [
+      "443c8554c561277beccceb4d2bf7e9d4",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "size": 1
+    },
+    {
+     "tag": [
+      "83040ad79cd3664d2471e76d17f20a95",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "size": 1
+    }
+   ],
+   "values": {
+    "N00000000001": [
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
+   },
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": null,
+     "modified": [
+      1760000002000,
+      0
+     ]
+    }
+   },
+   "conflicts": {
+    "N00000000001": [
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    ]
+   }
+  },
+  {
    "name": "replaces-another-node",
    "note": "A replaces list kills the version of another node. No writer does this. The other node isn't touched.",
    "changes": [
@@ -2613,6 +2760,126 @@
      ],
      "modified": [
       1759999999700,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "name": "folder-date",
+   "note": "The date of a file counts for nothing in an ordinary change either. The add-node gives the change's time.",
+   "changes": [
+    {
+     "id": "2794640ea11bd677c5855852e579fece",
+     "outcome": "valid",
+     "cbor": "a80001015041414141414141414141414141414141031b00000199c82cc3e804000581a30003016c4e3030303030303030303031061b00000199c82cbd4407483a3c49e86c1567e90868676520312e342e320919021c"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [
+    {
+     "tag": [
+      "2794640ea11bd677c5855852e579fece",
+      0
+     ],
+     "node": "N00000000001"
+    }
+   ],
+   "versions": [],
+   "values": {},
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": [
+      1760000001000,
+      0
+     ],
+     "modified": [
+      1760000001000,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "name": "folder-date-before-creation",
+   "note": "Beside a creation time, a file's date that is earlier.",
+   "changes": [
+    {
+     "id": "025596069d3e055392432e0214ce1a79",
+     "outcome": "valid",
+     "cbor": "a80001015041414141414141414141414141414141031b00000199c82cc3e804000581a40003016c4e303030303030303030303105821b00000199c82cbe0c00061b00000199c82cbc7c07485c43dc8831bf08740868676520312e342e320919021c"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [
+    {
+     "tag": [
+      "025596069d3e055392432e0214ce1a79",
+      0
+     ],
+     "node": "N00000000001"
+    }
+   ],
+   "versions": [],
+   "values": {},
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": [
+      1759999999500,
+      0
+     ],
+     "modified": [
+      1760000001000,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "name": "import-date-after-creation",
+   "note": "In an import, one that is later.",
+   "changes": [
+    {
+     "id": "25400d32c1879b162d5c7b97c3dfcc83",
+     "outcome": "valid",
+     "cbor": "a90001015041414141414141414141414141414141031b00000199c82cc3e804000581a40003016c4e303030303030303030303105821b00000199c82cbc7c00061b00000199c82cbed406f5074843834ea3fa29b6350868676520312e342e320919021c"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [
+    {
+     "tag": [
+      "25400d32c1879b162d5c7b97c3dfcc83",
+      0
+     ],
+     "node": "N00000000001"
+    }
+   ],
+   "versions": [],
+   "values": {},
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": [
+      1759999999100,
+      0
+     ],
+     "modified": [
+      1759999999100,
       0
      ]
     }

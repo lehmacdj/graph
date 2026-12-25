@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import GraphStore
 import Testing
+import VectorBytes
 @testable import GraphEncryption
 
 /// What the vectors don't cover.

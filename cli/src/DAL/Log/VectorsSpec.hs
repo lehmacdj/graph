@@ -4,7 +4,7 @@
 module DAL.Log.VectorsSpec where
 
 import DAL.Log.Database
-  ( Access (Writing),
+  ( Access (..),
     LogGraph (..),
     connection,
     createLogGraph,
@@ -18,6 +18,7 @@ import DAL.Log.Operation
 import DAL.Log.ReplaySpec (applyStored)
 import DAL.Log.Segment
 import DAL.Log.Store
+import DAL.Log.Versions (dataContents)
 import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR)
 import DAL.SQLite.Database
   ( Connection,
@@ -34,11 +35,13 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap (KeyMap)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
+import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as L
 import Data.Char (chr, ord)
 import Data.Foldable qualified as Foldable
 import Database.SQLite3 qualified as Direct
 import Error.UserError
+import Graph.Versions (DataContent (..))
 import Models.Edge
 import Models.NID
 import MyPrelude hiding (at, bool)
@@ -215,14 +218,27 @@ segmentVector graph o = do
           list v >>= \case
             [start, end, tag] -> HeldSegment <$> int64 start <*> int64 end <*> hex tag
             other -> Left ("not a segment: " <> show other)
-      expected <-
-        at "operations" o >>= list >>= traverse \v -> do
-          op <- object v
-          (,,) <$> (at "length" op >>= int64) <*> (at "sha256" op >>= hex) <*> (at "id" op >>= optionalHex)
+      checkOperations <- case optionalAt "manyOperations" o of
+        Just v -> do
+          many' <- object v
+          expected <-
+            (,,) <$> (at "count" many' >>= int64) <*> (at "length" many' >>= int64) <*> (at "idsSha256" many' >>= hex)
+          pure \operations -> do
+            let (count, size, _) = expected
+                ids = concat (mapMaybe (verdictId . fst) operations)
+            (fromIntegral (length operations), size, contentHash ids) @?= expected
+            all ((== size) . L.length . snd) operations @? "not " <> show count <> " of the same length"
+        Nothing -> do
+          expected <-
+            at "operations" o >>= list >>= traverse \v -> do
+              op <- object v
+              (,,) <$> (at "length" op >>= int64) <*> (at "sha256" op >>= hex) <*> (at "id" op >>= optionalHex)
+          pure \operations ->
+            [(L.length op, contentHash (toStrict op), verdictId v) | (v, op) <- operations] @?= expected
       pure case verdict of
         ValidSegment held' operations -> do
           held' @?= held
-          [(L.length op, contentHash (toStrict op), verdictId v) | (v, op) <- operations] @?= expected
+          checkOperations operations
           encodeSegment graph name held (map snd operations) @?= bytes
         _ -> unexpected
     "invalid" -> pure case verdict of
@@ -261,8 +277,11 @@ test_mergeVectors = do
   let vectorsFile = "../docs/storage-sync-vectors/merge.json"
   readFile vectorsFile
     >>= either (fail . ((vectorsFile <> ": ") <>)) (pure . testGroup "merge vectors")
-      . \json ->
-        eitherDecodeStrict json >>= object >>= at "vectors" >>= list >>= traverse (object >=> mergeVector)
+      . \json -> do
+        vectors <- eitherDecodeStrict json >>= object >>= at "vectors" >>= list >>= traverse object
+        let inOrder = filter (isJust . optionalAt "conflicts") vectors
+        when (null inOrder) $ Left "no vector gives the order of a conflict"
+        (<>) <$> traverse mergeVector vectors <*> traverse conflictOrder inOrder
 
 mergeVector :: JSONObject -> Reading TestTree
 mergeVector o = do
@@ -337,6 +356,23 @@ mergeVector o = do
       row -> fail (show row)
     setOf :: (Ord a) => [a] -> Set a
     setOf = setFromList
+
+-- | In which order a command lists the contents of nodes in conflict
+conflictOrder :: JSONObject -> Reading TestTree
+conflictOrder o = do
+  name <- at "name" o >>= text
+  changes <- at "changes" o >>= list >>= traverse (object >=> changeIn)
+  conflicts <- at "conflicts" o >>= object >>= traverse (list >=> traverse optionalHex) . KeyMap.toMapText
+  pure . testCase (unpack name <> " in order") . for_ (ordersOf changes) $ \order ->
+    withSystemTempDirectory "conflict-order" \dir -> do
+      createLogGraph dir
+      withLogGraph "ge test" (pure ()) dir \g -> do
+        executeScript g.database "BEGIN"
+        traverse_ (receive g.database) order
+        executeScript g.database "COMMIT"
+        for_ (mapToList conflicts) \(n, expected) -> do
+          contents <- withTransaction g Reading id \tx -> dataContents tx (unsafeNID n)
+          [c.hash | c <- contents] @?= expected
 
 -- | Which tags a writer may list, docs/storage-sync-vectors/writer-tags.json
 test_writerTagVectors :: IO TestTree
@@ -490,6 +526,12 @@ vectorBytes o = case optionalAt "cbor" o of
     piece p
       | Just v <- optionalAt "hex" p = L.fromStrict <$> hex v
       | Just v <- optionalAt "patternLength" p = L.fromStrict . patternOf <$> int64 v
+      | Just v <- optionalAt "numbersBelow" p = do
+          below <- int64 v
+          before <- Builder.byteString <$> (at "before" p >>= hex)
+          after <- Builder.byteString <$> (at "after" p >>= hex)
+          pure . Builder.toLazyByteString $
+            foldMap (\n -> before <> Builder.int64BE n <> after) [0 .. below - 1]
       | otherwise = do
           unit <- at "repeat" p >>= hex
           count <- at "count" p >>= int64

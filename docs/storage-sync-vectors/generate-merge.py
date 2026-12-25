@@ -154,12 +154,20 @@ def result(history, state, tombstones):
 VECTORS = []
 
 
+def contents_in_order(expected, n):
+    """The contents of a node, by the earliest current version of each. The
+    versions are in their order."""
+    return list(dict.fromkeys(
+        v["hash"] for v in expected["versions"] if v["node"] == n))
+
+
 def vector(name, note, changes, edges=(), nodes=(), values={}, times={},
-           tombstones=0, versions=None):
+           tombstones=0, versions=None, conflicts=None):
     """changes are (name, actions, options). The rest is what must come out:
     the live edges, the nodes that exist besides the origin, the contents of
     each node that has data, some times after WALL as (created, modified), how
-    many tombstones there are, and the versions in their order."""
+    many tombstones there are, the versions in their order, and the contents
+    of nodes in conflict in theirs."""
     history = History(name)
     for change, actions, options in changes:
         history.add(change, actions, **options)
@@ -185,6 +193,12 @@ def vector(name, note, changes, edges=(), nodes=(), values={}, times={},
         back = {i.hex(): n for n, i in history.ids.items()}
         same("versions", [(back[v["tag"][0]], v["tag"][1])
                           for v in expected["versions"]], versions)
+    if conflicts is not None:
+        expected["conflicts"] = {
+            n: contents_in_order(expected, n) for n in conflicts}
+        same("conflicts", expected["conflicts"], {
+            n: [sha(c.encode()).hex() for c in v]
+            for n, v in conflicts.items()})
 
 
 def finish(history, name, note):
@@ -195,13 +209,14 @@ def finish(history, name, note):
     found = [result(history, *history.state(o)) for o in orders]
     if any(f != found[0] for f in found):
         sys.exit(name + ": the order matters")
-    VECTORS.append({
+    expected = {
         "name": name, "note": note,
         "changes": [{"id": history.ids[n].hex(), "outcome": verdict,
                      "cbor": encoded.hex()}
                     for n, (encoded, verdict) in history.bytes.items()],
-        **found[0]})
-    return found[0]
+        **found[0]}
+    VECTORS.append(expected)
+    return expected
 
 
 def edges():
@@ -312,6 +327,24 @@ def versions():
                ("b", [data(N, "b", ("one", 0), ("two", 0))],
                 {"device": "B"})],
            [], {N}, {N: ["a", "b"]}, versions=[("a", 0), ("b", 0)])
+    # The hash of "b" is smaller than that of "a".
+    vector("content-written-again", "One device writes b, and replaces it "
+           "with a. Another writes b again without having seen that. The "
+           "first b is gone, so a is listed first.", [
+               ("b", [data(N, "b")], {}),
+               ("a", [data(N, "a", ("b", 0))], {}),
+               ("again", [data(N, "b")], {"device": "B"})],
+           [], {N}, {N: ["a", "b"]}, versions=[("a", 0), ("again", 0)],
+           conflicts={N: ["a", "b"]})
+    vector("content-twice-current", "Three devices write a, b and a again. "
+           "The earliest version of a content decides its place, so a is "
+           "listed first.", [
+               ("a", [data(N, "a")], {}),
+               ("b", [data(N, "b")], {"device": "B"}),
+               ("again", [data(N, "a")], {"device": "C"})],
+           [], {N}, {N: ["a", "b"]},
+           versions=[("a", 0), ("b", 0), ("again", 0)],
+           conflicts={N: ["a", "b"]})
     vector("replaces-another-node", "A replaces list kills the version of "
            "another node. No writer does this. The other node isn't "
            "touched.", [
@@ -417,6 +450,19 @@ def times():
            [("add", [node(N, (WALL - 900, 0)), node(N, (WALL - 300, 0)),
                      node(M, None, WALL - 700)], {"imported": True})],
            [], {N, M}, times={N: (-900, -300), M: (None, None)})
+    file = {"at": 1000}
+    vector("folder-date", "The date of a file counts for nothing in an "
+           "ordinary change either. The add-node gives the change's time.",
+           [("add", [node(N, None, WALL - 700)], file)],
+           [], {N}, times={N: (1000, 1000)})
+    vector("folder-date-before-creation", "Beside a creation time, a file's "
+           "date that is earlier.",
+           [("add", [node(N, (WALL - 500, 0), WALL - 900)], file)],
+           [], {N}, times={N: (-500, 1000)})
+    vector("import-date-after-creation", "In an import, one that is later.",
+           [("add", [node(N, (WALL - 900, 0), WALL - 300)],
+             {**file, "imported": True})],
+           [], {N}, times={N: (-900, -900)})
     vector("import-clamped", "Times are clamped in an import too.",
            [("add", [node(N, (WALL + 900, 0))], {"imported": True})],
            [], {N}, times={N: (0, 0)})

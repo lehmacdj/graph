@@ -1,7 +1,8 @@
 import Foundation
-import GraphEncryption
 import GraphStore
 import Testing
+import VectorBytes
+@testable import GraphEncryption
 @testable import GraphSync
 
 let testGraph = GraphID(uncheckedBytes: Data(repeating: 7, count: 16))
@@ -27,7 +28,45 @@ func testStatus(
 @Suite struct DeviceRecordTests {
     /// The contents in docs/storage-sync-vectors/encryption.json.
     struct Vectors: Decodable {
-        struct Graph: Decodable { let id: String }
+        struct Graph: Decodable {
+            let id, key: String
+
+            var keys: GraphKeys {
+                GraphKeys(graph: GraphID(hex: id)!, key: GraphKey(bytes: Data(hex: key)!)!)
+            }
+        }
+        /// One of `envelopes` or `refused`.
+        struct Object: Decodable, CustomTestStringConvertible {
+            struct Piece: Decodable {
+                let hex: String?
+                let sealed: VectorEnvelope?
+            }
+            let name, objectName: String
+            /// Of an object that is refused.
+            let outcome: String?
+            let pieces: [Piece]?
+            let salt: String?
+            let content: VectorContent?
+
+            var testDescription: String { name }
+            var isRecord: Bool { objectName.hasPrefix("devices/") }
+
+            func bytes() throws -> Data {
+                func seal(_ content: VectorContent, _ salt: String) throws -> Data {
+                    try Vectors.shared.graph.keys.seal(
+                        content.bytes(), as: #require(ObjectName(path: objectName)),
+                        salt: #require(Data(hex: salt)))
+                }
+                if let content, let salt { return try seal(content, salt) }
+                return try #require(pieces).reduce(into: Data()) { bytes, piece in
+                    if let sealed = piece.sealed {
+                        bytes += try seal(sealed.content, sealed.salt)
+                    } else {
+                        bytes += try #require(piece.hex.flatMap { Data(hex: $0) })
+                    }
+                }
+            }
+        }
         struct Status: Decodable, CustomTestStringConvertible {
             struct Content: Decodable {
                 struct Retirement: Decodable {
@@ -42,13 +81,32 @@ func testStatus(
                 }
                 let device, name, program: String
                 let count: UInt64
-                let lastIds, later: [String]
+                let lastIds: [String]?
+                /// They are the numbers below this one.
+                let lastIdsBelow: UInt64?
+                let later: [String]
                 let retired: Retirement?
+
+                var ids: Set<ChangeID> {
+                    if let lastIds { return Set(lastIds.map { ChangeID(hex: $0)! }) }
+                    return Set((0..<lastIdsBelow!).map { number in
+                        let end = withUnsafeBytes(of: number.bigEndian) { Data($0) }
+                        return ChangeID(bytes: Data(count: 8) + end)!
+                    })
+                }
             }
-            let name, outcome, device, cbor: String
+            let name, outcome, device: String
+            let cbor: String?
+            let pieces: [VectorPiece]?
+            let length: Int?
+            let sha256: String?
             let status: Content?
 
             var testDescription: String { name }
+
+            func bytes() throws -> Data {
+                try vectorBytes(hex: cbor, pieces: pieces, length: length, sha256: sha256)
+            }
         }
         struct Directory: Decodable, CustomTestStringConvertible {
             struct Content: Decodable { let devices, later: [String] }
@@ -58,6 +116,8 @@ func testStatus(
             var testDescription: String { name }
         }
         let graph: Graph
+        let otherGraphs: [Graph]
+        let envelopes, refused: [Object]
         let statuses: [Status]
         let directories: [Directory]
 
@@ -72,14 +132,14 @@ func testStatus(
     let vectorGraph = GraphID(hex: Vectors.shared.graph.id)!
 
     @Test(arguments: Vectors.shared.statuses) func statusVectors(_ vector: Vectors.Status) throws {
-        let bytes = try #require(Data(hex: vector.cbor))
+        let bytes = try vector.bytes()
         let device = try #require(DeviceID(hex: vector.device))
         switch (vector.outcome, DeviceStatus.read(bytes, graph: vectorGraph, device: device)) {
         case ("valid", .valid(let status)):
             let content = try #require(vector.status)
             #expect(status == DeviceStatus(
                 graph: vectorGraph, device: try #require(DeviceID(hex: content.device)),
-                count: content.count, lastIDs: Set(content.lastIds.map { ChangeID(hex: $0)! }),
+                count: content.count, lastIDs: content.ids,
                 name: content.name, program: content.program,
                 retired: content.retired.map { .init(wall: $0.wall, by: $0.by) },
                 laterElements: try content.later.map { try CBOR.decode(Data(hex: $0)!) }))
@@ -101,6 +161,51 @@ func testStatus(
             #expect(directory.encoded() == bytes)
         case ("newer-version", .newerVersion), ("invalid", .junk): break
         case (_, let result): Issue.record("expected \(vector.outcome), got \(result)")
+        }
+    }
+
+    /// Every status and directory among the envelopes, as they are in a bucket. A
+    /// reader of the bucket has rules of its own: a longest object, and what
+    /// another key means.
+    @Test(arguments: (Vectors.shared.envelopes + Vectors.shared.refused).filter(\.isRecord))
+    func recordsInABucket(_ vector: Vectors.Object) async throws {
+        let bucket = InMemoryObjectStore()
+        let keys = Vectors.shared.graph.keys
+        let remote = RemoteGraph(
+            store: bucket, prefix: "p", keys: keys, retries: RetryPolicy(attempts: 2) { _ in })
+        let name = try #require(ObjectName(path: vector.objectName))
+        try await bucket.put(remote.key(name), .data(vector.bytes()))
+
+        func check<Record>(
+            _ read: () async throws -> RemoteGraph.RecordReading<Record>,
+            _ parse: (Data) -> RecordContent<Record>
+        ) async throws {
+            if vector.outcome == "another-key" {
+                let error = WrongGraphKey(
+                    object: remote.key(name), found: Vectors.shared.otherGraphs[0].keys.id,
+                    expected: keys.id)
+                await #expect(throws: error) { _ = try await read() }
+                return
+            }
+            guard case .found(let version) = try await read() else {
+                Issue.record("the object wasn't found")
+                return
+            }
+            if let content = vector.content {
+                #expect(vector.outcome == nil)
+                #expect(version.content == parse(try content.bytes()))
+            }
+            let isJunk = if case .junk = version.content { true } else { false }
+            #expect(isJunk == (vector.outcome == "junk"))
+        }
+        if case .status(let device) = name {
+            try await check({ try await remote.status(of: device) }) {
+                DeviceStatus.read($0, graph: vectorGraph, device: device)
+            }
+        } else {
+            try await check({ try await remote.directory() }) {
+                DeviceDirectory.read($0, graph: vectorGraph)
+            }
         }
     }
 

@@ -37,6 +37,12 @@ let package = Package(
             name: "SyncService",
             dependencies: ["GraphSync", "GraphLogStore", "GraphEncryption", "GraphStore"]
         ),
+        // What several test targets need to read the shared vectors.
+        .target(
+            name: "VectorBytes",
+            dependencies: ["GraphEncryption", "GraphStore"],
+            path: "Tests/VectorBytes"
+        ),
         .testTarget(
             name: "GraphStoreTests",
             dependencies: ["GraphStore"]
@@ -44,11 +50,11 @@ let package = Package(
         .testTarget(
             name: "GraphEncryptionTests",
             // GraphLog only for reading the segments in the vectors.
-            dependencies: ["GraphEncryption", "GraphLog", "GraphStore"]
+            dependencies: ["GraphEncryption", "GraphLog", "GraphStore", "VectorBytes"]
         ),
         .testTarget(
             name: "GraphLogTests",
-            dependencies: ["GraphLog", "GraphEncryption", "GraphStore"]
+            dependencies: ["GraphLog", "GraphEncryption", "GraphStore", "VectorBytes"]
         ),
         .testTarget(
             name: "GraphLogStoreTests",
@@ -58,6 +64,7 @@ let package = Package(
             name: "GraphSyncTests",
             dependencies: [
                 "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption", "GraphStore",
+                "VectorBytes",
             ],
             resources: [.copy("Resources")]
         ),

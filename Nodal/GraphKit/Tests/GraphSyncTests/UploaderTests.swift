@@ -149,6 +149,25 @@ import Testing
         #expect(try await store.unsentChanges().count == 2)
     }
 
+    /// Two changes whose byte strings take exactly 4 MiB don't fit into one segment
+    /// with its frame.
+    @Test func framingCounts() async throws {
+        let half = 2 * 1_024 * 1_024
+        /// Returns the bytes that the two changes take in a segment.
+        func write(_ second: Int, to store: LogStore) async throws -> Int {
+            for size in [half, second] {
+                let data = DataContent.inline(Data(count: size))
+                try await store.write { try $0.setData(data, of: try $0.createNode()) }
+            }
+            // The length of each byte string takes 5 bytes.
+            return Int(try await store.unsentChanges().size) + 2 * 5
+        }
+        let excess = try await write(half, to: try makeStore()) - 2 * half
+        let store = try makeStore()
+        #expect(try await write(half - excess, to: store) == 4_194_304)
+        #expect(try await upload(store) == [1...1, 2...2])
+    }
+
     /// The one before a change comes first, and a blob before the segment that
     /// names it, and the status after everything that it announces.
     @Test func order() async throws {

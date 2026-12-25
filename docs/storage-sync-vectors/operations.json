@@ -1517,6 +1517,30 @@
    "cbor": "a300020581a60005016c4162336445663668496a394c0258202cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b98240305044568656c6c6f05800748c0c1c2c3c4c5c6c7"
   },
   {
+   "name": "v2-uint-kind",
+   "note": "Kind 5 with content and nothing else, neither a node nor a hash. The content is replaced by its hash for the id.",
+   "outcome": "waits",
+   "id": "1cd0ba5b4213d7371868ce6e272c06dd",
+   "version": 2,
+   "cbor": "a300020581a200050441610748c0c1c2c3c4c5c6c7"
+  },
+  {
+   "name": "v2-float-kind",
+   "note": "The same with kind 5.0, for which nothing is replaced.",
+   "outcome": "waits",
+   "id": "a73b362b3304e485e215d6d9a6c7e2d6",
+   "version": 2,
+   "cbor": "a300020581a200f945000441610748c0c1c2c3c4c5c6c7"
+  },
+  {
+   "name": "v2-tagged-kind",
+   "note": "The same with a 5 in a tag. Nothing is replaced either.",
+   "outcome": "waits",
+   "id": "25913b6da32d0a5bc84b825b33098a34",
+   "version": 2,
+   "cbor": "a300020581a200c1050441610748c0c1c2c3c4c5c6c7"
+  },
+  {
    "name": "version-2-invalid-actions",
    "note": "Format version 2 with actions that version 1 refuses: no node, no kind, a kind that is too large, tags out of order, and content that is another than the hash says or is text.",
    "outcome": "waits",
@@ -1771,6 +1795,22 @@
    "id": "5996be9baf9480ea92e004f1a43da1fc",
    "version": 1,
    "cbor": "ab0001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a30003016c4162336445663668496a394c646e6f74656874657874206b65790748c0c1c2c3c4c5c6c70868676520312e342e320919021c2002656c6174657201"
+  },
+  {
+   "name": "both-zeros",
+   "note": "0.0 and -0.0 are two keys of the map under an unknown key.",
+   "outcome": "waits",
+   "id": "8bb69609a840177ded653b533b5de02a",
+   "version": 1,
+   "cbor": "aa0001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a20003016c4162336445663668496a394c0748c0c1c2c3c4c5c6c70868676520312e342e320919021c0aa2f9000000f9800001"
+  },
+  {
+   "name": "one-twice-as-key",
+   "note": "So are 1, true and 1.0 three keys.",
+   "outcome": "waits",
+   "id": "0abbecf2ae5212e48de1207bac3edf28",
+   "version": 1,
+   "cbor": "aa0001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a20003016c4162336445663668496a394c0748c0c1c2c3c4c5c6c70868676520312e342e320919021c0aa30100f501f93c0002"
   },
   {
    "name": "values-of-other-types",
@@ -2501,6 +2541,13 @@
    "outcome": "invalid",
    "id": "091861035e4a5ad794f4b43d13731367",
    "cbor": "a90001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a20003016d4162336445663668496a394c780748c0c1c2c3c4c5c6c70868676520312e342e320919021c"
+  },
+  {
+   "name": "node-line-feed",
+   "note": "A node id with a line feed after its 12 characters.",
+   "outcome": "invalid",
+   "id": "49d8c9967433e220f15c8d36b55eb934",
+   "cbor": "a90001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a20003016d4162336445663668496a394c0a0748c0c1c2c3c4c5c6c70868676520312e342e320919021c"
   },
   {
    "name": "node-not-base62",
@@ -3473,6 +3520,70 @@
     "salt": "82a48b9ace51923f159ca55fa5ed345c140962ad945a1db0d669c98d9de905d3",
     "length": 357,
     "sha256": "feea3cb0eed8ceed6056d7029003b970f53e4170721689ff2f788b8bffff278d"
+   }
+  },
+  {
+   "name": "lists-others-without-an-id",
+   "note": "An entry without an id, which came from the segment that it lists. Only the entry is skipped, and the segment that it lists counts as read.",
+   "outcome": "valid",
+   "device": "00112233445566778899aabbccddeeff",
+   "first": 1,
+   "last": 2,
+   "lists": [
+    [
+     1,
+     1,
+     "0677bf15acc3f828efceb4654bbd0155"
+    ]
+   ],
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000000002-00000000000000000001-a0098922efdaca10548ceb6eea4f7596.seg",
+   "operations": [
+    {
+     "length": 1,
+     "sha256": "a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89",
+     "id": null
+    }
+   ],
+   "cbor": "8701506772617068206964206578616d706c655000112233445566778899aabbccddeeff010281830101500677bf15acc3f828efceb4654bbd01558141ff",
+   "envelope": {
+    "salt": "eec201acfc7a4f739f6d282c5248658690fce29f399cd575c7815a601d4b4e1c",
+    "length": 141,
+    "sha256": "bfc888cf6cd75bbb3ee06472ad13cb10646223bf948b0cdd15b5cafae74db444"
+   }
+  },
+  {
+   "name": "small-changes",
+   "note": "97,000 changes without actions. The whole segment is longer than the item cap and within 4 MiB.",
+   "outcome": "valid",
+   "device": "00112233445566778899aabbccddeeff",
+   "first": 1,
+   "last": 97000,
+   "lists": [],
+   "objectName": "ops/v1/00112233445566778899aabbccddeeff/00000000000000097000-00000000000000000001-07377984329b384d35548bbf514f6b73.seg",
+   "manyOperations": {
+    "count": 97000,
+    "length": 41,
+    "idsSha256": "fb00d59d03621cf62d9b8c8b56158decf9b5337a4bbea01cef92af46af0e8079"
+   },
+   "pieces": [
+    {
+     "hex": "8701506772617068206964206578616d706c655000112233445566778899aabbccddeeff011a00017ae8809a00017ae8"
+    },
+    {
+     "numbersBelow": 97000,
+     "before": "5829a80001015000112233445566778899aabbccddeeff0300040005800748",
+     "after": "08600900"
+    },
+    {
+     "hex": ""
+    }
+   ],
+   "length": 4171048,
+   "sha256": "68600e38ffa7d65b5a69b28a81b5287d095214eabc6ebe122d03bc3bbb5af466",
+   "envelope": {
+    "salt": "931a1dedcd400aa00676ec29ebcd4d9ca199a2473dff916ed0196cd304ae27e7",
+    "length": 4195381,
+    "sha256": "34e076fb59a8dbf84afc49a1e1576980e1c7153221f1c333a2bf9397a8bf2f5e"
    }
   },
   {

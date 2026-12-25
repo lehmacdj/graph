@@ -1,6 +1,7 @@
 import Foundation
 import GraphStore
 import Testing
+import VectorBytes
 @testable import GraphEncryption
 
 /// docs/storage-sync-vectors/encryption.json; its README describes the fields.
@@ -31,18 +32,11 @@ struct EncryptionVectors: Decodable {
         let segmentNames: [SegmentName]
         let blobTags: [BlobTag]
     }
-    struct Content: Decodable {
-        let hex: String?
-        let patternLength: Int?
-        let sha256: String?
-
-        var bytes: Data { hex.map { Data(hex: $0)! } ?? pattern(patternLength!) }
-    }
     struct Envelope: Decodable, CustomTestStringConvertible {
         let name: String
         let kind: UInt8
         let salt: String
-        let content: Content
+        let content: VectorContent
         let objectName: String
         let length: Int
         let sha256: String
@@ -52,7 +46,7 @@ struct EncryptionVectors: Decodable {
 
         func sealed(with keys: GraphKeys) throws -> Data {
             try keys.seal(
-                content.bytes, as: #require(ObjectName(path: objectName)),
+                content.bytes(), as: #require(ObjectName(path: objectName)),
                 salt: #require(Data(hex: salt)))
         }
     }
@@ -62,6 +56,7 @@ struct EncryptionVectors: Decodable {
             let from: String?
             let offset: Int?
             let length: Int?
+            let sealed: VectorEnvelope?
         }
         let name: String
         let outcome: String
@@ -76,6 +71,13 @@ struct EncryptionVectors: Decodable {
             for piece in pieces {
                 if let hex = piece.hex {
                     object += try #require(Data(hex: hex))
+                } else if let given = piece.sealed {
+                    let sealed = try vectors.graph.keys.seal(
+                        given.content.bytes(), as: #require(ObjectName(path: objectName)),
+                        salt: #require(Data(hex: given.salt)))
+                    #expect(sealed.count == given.length)
+                    #expect(ContentHash(of: sealed).hex == given.sha256)
+                    object += sealed
                 } else {
                     let from = try #require(vectors.envelopes.first { $0.name == piece.from })
                     let start = try #require(piece.offset)
@@ -114,8 +116,6 @@ let vectors: EncryptionVectors = {
         .appending(path: "docs/storage-sync-vectors/encryption.json")
     return try! JSONDecoder().decode(EncryptionVectors.self, from: Data(contentsOf: url))
 }()
-
-func pattern(_ length: Int) -> Data { Data((0..<length).map { UInt8($0 % 251) }) }
 
 /// Opens an object that arrives in pieces of the given length.
 func open(

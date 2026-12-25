@@ -127,7 +127,10 @@ inChunks size bytes
 -- envelope" that finds it to be junk
 open :: Keys -> Text -> ByteString -> Either Int ByteString
 open keys name object = do
-  check 1 $ "gso" `B.isPrefixOf` object && length object >= headerSize + 8 + authenticationSize
+  check 1 $
+    "gso" `B.isPrefixOf` object
+      && length object >= headerSize + 8 + authenticationSize
+      && (kind `notElem` [StatusKind, DirectoryKind] || length object <= 1024 * 1024)
   check 2 $ B.index object 3 == 1
   check 3 $ B.index object 4 == kindByte kind
   check 4 $ B.take 16 (B.drop 5 object) == keys.keyId
@@ -403,29 +406,42 @@ sealedVector keys o = do
   salt <- at "salt" o >>= hex
   objectName <- at "objectName" o >>= text
   given <- at "content" o >>= object
-  content <- case optionalAt "hex" given of
-    Just v -> hex v
-    Nothing -> patternOf <$> (at "patternLength" given >>= int64)
+  (content, checkContent) <- contentIn given
   size <- at "length" o >>= integer
   digest <- at "sha256" o >>= hex
   whole <- traverse hex (optionalAt "envelope" o)
   let envelope = seal keys kind salt content
   pure . (name,envelope,) $ do
+    checkContent
     (toInteger (length envelope), contentHash envelope) @?= (size, digest)
     for_ whole (envelope @?=)
     (open keys objectName envelope == Right content) @? "it doesn't open to its content"
+
+-- | What an envelope seals, and a check of its length and hash if it is given
+-- in pieces
+contentIn :: JSONObject -> Reading (ByteString, Assertion)
+contentIn given
+  | Just v <- optionalAt "hex" given = (,pure ()) <$> hex v
+  | Just v <- optionalAt "patternLength" given = (,pure ()) . patternOf <$> int64 v
+  | otherwise = first toStrict <$> vectorBytes given
 
 refusedVector :: Keys -> Map Text ByteString -> JSONObject -> Reading TestTree
 refusedVector keys objects o = do
   name <- at "name" o >>= text
   objectName <- at "objectName" o >>= text
   outcome <- at "outcome" o >>= text
-  bytes <- B.concat <$> (at "pieces" o >>= list >>= traverse (object >=> piece))
-  let opened = open keys objectName bytes
-  testCase (unpack name) <$> case outcome of
+  (bytes, checks) <- unzip <$> (at "pieces" o >>= list >>= traverse (object >=> piece))
+  let opened = open keys objectName (B.concat bytes)
+  testCase (unpack name) . (sequence_ checks >>) <$> case outcome of
     "junk" -> do
       step <- at "step" o >>= integer
       pure (either (Just . toInteger) (const Nothing) opened @?= Just step)
+    -- only the directory has this outcome: the engine stops there
+    "another-key" -> do
+      step <- at "step" o >>= integer
+      pure do
+        objectName @?= "devices/v1/directory"
+        either (Just . toInteger) (const Nothing) opened @?= Just step
     "invalid-segment" -> do
       (segment, _) <- segmentNamed objectName `onNothing` Left "not the name of a segment"
       pure case readSegment keys.graph segment . L.fromStrict <$> opened of
@@ -433,14 +449,25 @@ refusedVector keys objects o = do
         other -> assertFailure ("expected an invalid segment, got " <> show other)
     _ -> Left ("an unknown outcome: " <> unpack outcome)
   where
-    piece p = case optionalAt "hex" p of
-      Just v -> hex v
-      Nothing -> do
-        from <- at "from" p >>= text
-        whole <- lookup from objects `onNothing` Left ("no envelope " <> unpack from)
-        offset <- at "offset" p >>= integer
-        size <- at "length" p >>= integer
-        pure (B.take (fromInteger size) (B.drop (fromInteger offset) whole))
+    piece p
+      | Just v <- optionalAt "hex" p = (,pure ()) <$> hex v
+      | Just v <- optionalAt "sealed" p = do
+          given <- object v
+          kind <- at "kind" given >>= kindNumbered
+          salt <- at "salt" given >>= hex
+          (content, checkContent) <- at "content" given >>= object >>= contentIn
+          size <- at "length" given >>= integer
+          digest <- at "sha256" given >>= hex
+          let sealed = seal keys kind salt content
+          pure . (sealed,) $ do
+            checkContent
+            (toInteger (length sealed), contentHash sealed) @?= (size, digest)
+      | otherwise = do
+          from <- at "from" p >>= text
+          whole <- lookup from objects `onNothing` Left ("no envelope " <> unpack from)
+          offset <- at "offset" p >>= integer
+          size <- at "length" p >>= integer
+          pure (B.take (fromInteger size) (B.drop (fromInteger offset) whole), pure ())
 
 -- | Names under @ops/v1/@ of another shape than a segment's
 otherNames :: TestTree
@@ -503,8 +530,8 @@ objectVector ::
   Reading TestTree
 objectVector readBytes encoded field structured o = do
   name <- at "name" o >>= text
-  bytes <- at "cbor" o >>= hex
-  testCase (unpack name)
+  (bytes, checkBytes) <- first toStrict <$> vectorBytes o
+  testCase (unpack name) . (checkBytes >>)
     <$> ( at "outcome" o >>= text >>= \case
             "valid" -> do
               expected <- at field o >>= object >>= structured
@@ -521,7 +548,9 @@ status o =
   Status
     <$> (at "device" o >>= hex)
     <*> (at "count" o >>= int64)
-    <*> (at "lastIds" o >>= list >>= traverse hex)
+    <*> case optionalAt "lastIdsBelow" o of
+      Just v -> (\below -> map (bigEndian 16) [0 .. fromInteger below - 1]) <$> integer v
+      Nothing -> at "lastIds" o >>= list >>= traverse hex
     <*> (at "name" o >>= text)
     <*> (at "program" o >>= text)
     <*> ( at "retired" o >>= \case

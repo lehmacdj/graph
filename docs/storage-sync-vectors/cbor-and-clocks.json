@@ -113,6 +113,16 @@
       "description": "Map keys 1000 then \"a\", sorted by the bytes of their encodings."
     },
     {
+      "name": "keys-both-zeros",
+      "cbor": "a2f9000000f9800001",
+      "description": "Map keys 0.0 and -0.0. Two keys are the same only if their encodings are."
+    },
+    {
+      "name": "keys-1-true-1.0",
+      "cbor": "a30100f501f93c0002",
+      "description": "Map keys 1, true and 1.0."
+    },
+    {
       "name": "depth-16",
       "cbor": "8181818181818181818181818181818100",
       "description": "Arrays nested 16 deep, the limit (the integer inside adds no level)."
@@ -203,6 +213,21 @@
       "name": "two-byte-simple-below-32",
       "cbor": "f814",
       "description": "The simple value 20 (false) in two bytes, which is not well-formed."
+    },
+    {
+      "name": "simple-1-two-bytes",
+      "cbor": "f801",
+      "description": "The simple value 1 in two bytes."
+    },
+    {
+      "name": "simple-24-two-bytes",
+      "cbor": "f818",
+      "description": "The simple value 24, which has no encoding."
+    },
+    {
+      "name": "simple-31-two-bytes",
+      "cbor": "f81f",
+      "description": "The simple value 31, which has none either."
     },
     {
       "name": "unsorted-keys",

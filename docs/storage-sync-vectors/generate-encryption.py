@@ -311,7 +311,31 @@ def directory(devices, *later, graph=GRAPH):
 
 
 def pattern(length):
-    return bytes(i % 251 for i in range(length))
+    return (bytes(range(251)) * (length // 251 + 1))[:length]
+
+
+def piece_bytes(piece):
+    if "patternLength" in piece:
+        return pattern(piece["patternLength"])
+    if "repeat" in piece:
+        return bytes.fromhex(piece["repeat"]) * piece["count"]
+    if "numbersBelow" in piece:
+        before, after = (bytes.fromhex(piece[key]) for key in ("before", "after"))
+        return b"".join(before + i.to_bytes(8, "big") + after
+                        for i in range(piece["numbersBelow"]))
+    return bytes.fromhex(piece["hex"])
+
+
+def in_pieces(data, pieces):
+    assert data == b"".join(map(piece_bytes, pieces))
+    return {"pieces": pieces, "length": len(data), "sha256": sha256(data).hex()}
+
+
+def around(data, run):
+    """Bytes with one long run, which the piece gives."""
+    start, found = data.index(piece_bytes(run)), len(piece_bytes(run))
+    return in_pieces(data, [{"hex": data[:start].hex()}, run,
+                            {"hex": data[start + found :].hex()}])
 
 
 ADD_NODE = {0: 3, 1: NODE}
@@ -327,6 +351,26 @@ RETIRED = [1760000005000, DEV_A]
 STATUS_A = status(DEV_A, 1, [ID_ONE, ID_THREE])
 STATUS_RETIRED = status(DEV_B, 8, [ID_THREE], retired=RETIRED)
 
+# A status or the directory is at most this long, sealed.
+RECORD_LIMIT = 2**20
+
+
+def status_of_length(length):
+    """A status with a name that makes it this long, and its long run."""
+    def named(n):
+        return cbor([1, GRAPH.id, DEV_A, 0, [], "a" * n, "", None])
+
+    count = length - (len(named(2**20)) - 2**20)
+    content = named(count)
+    assert len(content) == length
+    return content, {"repeat": b"a".hex(), "count": count}
+
+
+# Padded lengths of this size are multiples of 16 KiB, so one byte more makes an
+# envelope longer than the limit.
+LARGEST_STATUS, LARGEST_RUN = status_of_length(63 * 2**14 - 8)
+TOO_LONG_STATUS, TOO_LONG_RUN = status_of_length(63 * 2**14 - 7)
+
 DIRECTORY_NAME = "devices/v1/directory"
 DIRECTORY_ONE = directory([DEV_A])
 DIRECTORY_LATER = directory([DEV_B, DEV_A], {"later": 1})
@@ -341,7 +385,7 @@ MANY = pattern(17_000_000)
 SHARED_SALT = salt("shared")
 
 ENVELOPES = [
-    # name, note, kind, salt, content, object name
+    # name, note, kind, salt, content, object name, long run of the content
     ("segment-one-operation", "A segment of one operation.",
      SEGMENT, None, SEGMENT_ONE, segment_name(SEGMENT_ONE, DEV_A, 1, 1)),
     ("segment-two-operations", "A segment of two operations at the positions 7 and 8.",
@@ -361,6 +405,9 @@ ENVELOPES = [
      STATUS, None, STATUS_A, status_name(DEV_A)),
     ("status-retired", "The status of a retired device.",
      STATUS, None, STATUS_RETIRED, status_name(DEV_B)),
+    ("largest-status", "A status whose envelope is the longest that is no longer than "
+     "1 MiB. One byte more is status-over-1-MiB.",
+     STATUS, None, LARGEST_STATUS, status_name(DEV_A), LARGEST_RUN),
     ("directory-one-device", "The directory as its creator writes it.",
      DIRECTORY, None, DIRECTORY_ONE, DIRECTORY_NAME),
     ("directory-later-element", "Two devices and an element that version 1 "
@@ -376,25 +423,28 @@ ENVELOPES = [
 SEALED = {}
 
 
-def content_json(content):
+def content_json(content, *run):
+    if run:
+        return around(content, *run)
     if len(content) > MAX_HEX:
         assert content == pattern(len(content))
         return {"patternLength": len(content), "sha256": sha256(content).hex()}
     return {"hex": content.hex()}
 
 
-def envelope_json(name, note, kind, given_salt, content, object_name):
+def envelope_json(name, note, kind, given_salt, content, object_name, *run):
     used_salt = given_salt or salt(name)
     sealed = seal(GRAPH, kind, used_salt, content)
     padded = padme(len(content) + 8)
     assert len(sealed) == HEADER + padded + 16 * -(-padded // CHUNK)
+    assert kind not in (STATUS, DIRECTORY) or len(sealed) <= RECORD_LIMIT
     SEALED[name] = sealed
     out = {
         "name": name,
         "note": note,
         "kind": kind,
         "salt": used_salt.hex(),
-        "content": content_json(content),
+        "content": content_json(content, *run),
         "objectName": object_name,
         "length": len(sealed),
         "sha256": sha256(sealed).hex(),
@@ -426,6 +476,15 @@ def chunks_of(name, *indexes):
     return parts
 
 
+def sealing(name, kind, content, run):
+    """An envelope that is too long to give, by what it seals."""
+    sealed = seal(GRAPH, kind, salt(name), content)
+    assert len(sealed) > RECORD_LIMIT
+    return [{"sealed": {
+        "kind": kind, "salt": salt(name).hex(), "content": content_json(content, run),
+        "length": len(sealed), "sha256": sha256(sealed).hex()}}]
+
+
 def flipped(data, index):
     out = bytearray(data)
     out[index] ^= 1
@@ -454,6 +513,9 @@ def refused():
              1, small_name, whole(small[: HEADER + 8 + 15])),
         case("wrong-magic", "The first byte is changed.",
              1, small_name, whole(flipped(small, 0))),
+        case("status-over-1-MiB", "A valid status whose envelope is longer than "
+             "1 MiB, which isn't fetched.", 1, status_name(DEV_A),
+             sealing("status over 1 MiB", STATUS, TOO_LONG_STATUS, TOO_LONG_RUN)),
         case("envelope-version-2", "Sealed correctly under version 2. It is junk, "
              "not a sign that an upgrade is needed.", 2, small_name,
              whole(seal(GRAPH, BLOB, salt("version 2"), b"a", version=2))),
@@ -466,6 +528,15 @@ def refused():
         case("another-graph", "Sealed for another graph id with the same key, "
              "which gives another key id.", 4, small_name,
              whole(seal(OTHER_GRAPH, BLOB, salt("other graph"), b"a"))),
+        case("directory-of-another-key", "A directory that was sealed with another "
+             "key. It isn't junk: the engine stops and leaves it alone.",
+             4, DIRECTORY_NAME,
+             whole(seal(OTHER_KEY, DIRECTORY, salt("other key"), DIRECTORY_ONE)),
+             "another-key"),
+        case("directory-of-another-key-version-2", "The same with envelope version 2, "
+             "which is junk, since the version comes before the key.",
+             2, DIRECTORY_NAME,
+             whole(seal(OTHER_KEY, DIRECTORY, salt("other key"), DIRECTORY_ONE, version=2))),
         case("flipped-tag", "The last bit of the tag is changed.",
              5, small_name, whole(flipped(small, -1))),
         case("flipped-ciphertext", "A bit of the first ciphertext byte is changed.",
@@ -598,6 +669,10 @@ def statuses_json():
     def replaced(index, value):
         return cbor(live[:index] + [value] + live[index + 1 :])
 
+    # One more than a writer names.
+    many = 50_001
+    many_ids = {"numbersBelow": many, "before": "50" + "00" * 8, "after": ""}
+
     cases = [
         ("live", "The status of a live device.", "valid", STATUS_A),
         ("retired", "The status of a retired device.", "valid", STATUS_RETIRED),
@@ -618,6 +693,9 @@ def statuses_json():
          status(DEV_A, 1, [ID_ONE, ID_THREE], *later, retired=[1760000005000, DEV_B])),
         ("later-element-depth-16", "The deepest later element, 15 arrays.", "valid",
          status(DEV_A, 1, [], nested(15))),
+        ("50001-ids", "A writer names at most 50,000 last ids, but a reader takes "
+         "however many there are.", "valid",
+         status(DEV_A, 1, [i.to_bytes(16, "big") for i in range(many)]), many_ids),
         ("another-graph", "Element 1 names another graph.", "invalid",
          replaced(1, OTHER_GRAPH.id)),
         ("another-device", "Element 2 isn't the device of the name.", "invalid",
@@ -669,15 +747,17 @@ def statuses_json():
         *VERSION_CASES,
     ]
     out = []
-    for name, note, outcome, content in cases:
+    for name, note, outcome, content, *run in cases:
         device = DEV_B if name == "retired" else DEV_A
         assert status_outcome(content, device) == outcome, name
         vector = {"name": name, "note": note, "outcome": outcome, "device": device.hex(),
-                  "objectName": status_name(device), "cbor": content.hex()}
+                  "objectName": status_name(device),
+                  **(around(content, *run) if run else {"cbor": content.hex()})}
         if outcome == "valid":
             v = cbor2.loads(content)
             vector["status"] = {
-                "device": v[2].hex(), "count": v[3], "lastIds": [i.hex() for i in v[4]],
+                "device": v[2].hex(), "count": v[3],
+                **({"lastIdsBelow": many} if run else {"lastIds": [i.hex() for i in v[4]]}),
                 "name": v[5], "program": v[6],
                 "retired": v[7] and [v[7][0], v[7][1].hex()], "later": later_json(v[8:]),
             }

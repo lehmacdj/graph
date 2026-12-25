@@ -2,6 +2,7 @@ import Foundation
 import GraphEncryption
 import GraphStore
 import Testing
+import VectorBytes
 @testable import GraphLog
 
 /// docs/storage-sync-vectors/operations.json; its README describes the fields.
@@ -52,36 +53,6 @@ private func readVectors<Vectors: Decodable>(_ name: String) -> Vectors {
     return try! JSONDecoder().decode(Vectors.self, from: Data(contentsOf: url))
 }
 
-func pattern(_ length: Int) -> Data { Data((0..<length).map { UInt8($0 % 251) }) }
-
-struct Piece: Decodable {
-    let hex: String?
-    let patternLength: Int?
-    let `repeat`: String?
-    let count: Int?
-
-    var bytes: Data {
-        if let hex { return Data(hex: hex)! }
-        if let patternLength { return pattern(patternLength) }
-        let unit = [UInt8](Data(hex: `repeat`!)!)
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(unit.count * count!)
-        for _ in 0..<count! { bytes.append(contentsOf: unit) }
-        return Data(bytes)
-    }
-}
-
-/// Bytes given as hex, or in pieces with their length and hash.
-private func vectorBytes(
-    cbor: String?, pieces: [Piece]?, length: Int?, sha256: String?
-) throws -> Data {
-    if let cbor { return try #require(Data(hex: cbor)) }
-    let bytes = try #require(pieces).reduce(into: Data()) { $0.append($1.bytes) }
-    #expect(bytes.count == length)
-    #expect(ContentHash(of: bytes).hex == sha256)
-    return bytes
-}
-
 struct OperationVector: Decodable, CustomTestStringConvertible {
     let name: String
     let outcome: String
@@ -90,14 +61,14 @@ struct OperationVector: Decodable, CustomTestStringConvertible {
     let operation: StructuredOperation?
     let version: UInt64?
     let cbor: String?
-    let pieces: [Piece]?
+    let pieces: [VectorPiece]?
     let length: Int?
     let sha256: String?
 
     var testDescription: String { name }
 
     func bytes() throws -> Data {
-        try vectorBytes(cbor: cbor, pieces: pieces, length: length, sha256: sha256)
+        try vectorBytes(hex: cbor, pieces: pieces, length: length, sha256: sha256)
     }
 }
 
@@ -106,6 +77,11 @@ struct SegmentVector: Decodable, CustomTestStringConvertible {
         let length: Int
         let sha256: String
         let id: String?
+    }
+    /// Operations that all have the same length.
+    struct ManyOperations: Decodable, Equatable {
+        let count, length: Int
+        let idsSha256: String
     }
     struct Listed: Decodable {
         let listed: LogSegment.Listed
@@ -130,17 +106,18 @@ struct SegmentVector: Decodable, CustomTestStringConvertible {
     let last: UInt64
     let lists: [Listed]?
     let operations: [Operation]?
+    let manyOperations: ManyOperations?
     let objectName: String
     let envelope: Envelope?
     let cbor: String?
-    let pieces: [Piece]?
+    let pieces: [VectorPiece]?
     let length: Int?
     let sha256: String?
 
     var testDescription: String { name }
 
     func bytes() throws -> Data {
-        try vectorBytes(cbor: cbor, pieces: pieces, length: length, sha256: sha256)
+        try vectorBytes(hex: cbor, pieces: pieces, length: length, sha256: sha256)
     }
 }
 

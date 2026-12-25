@@ -57,7 +57,7 @@ import Testing
         let name = try #require(ObjectName(path: vector.objectName))
         #expect(name.path == vector.objectName)
         #expect(name.kind.rawValue == vector.kind)
-        let content = vector.content.bytes
+        let content = try vector.content.bytes()
         if let hash = vector.content.sha256 { #expect(ContentHash(of: content).hex == hash) }
 
         let sealed = try vector.sealed(with: keys)
@@ -74,7 +74,7 @@ import Testing
     /// The name that a writer computes from the content is the vector's.
     @Test(arguments: vectors.envelopes)
     func namesFromContent(_ vector: EncryptionVectors.Envelope) throws {
-        let content = vector.content.bytes
+        let content = try vector.content.bytes()
         let computed: ObjectName
         switch try #require(ObjectName(path: vector.objectName)) {
         case .segment(let device, let positions, _):
@@ -93,6 +93,18 @@ import Testing
         let name = try #require(ObjectName(path: vector.objectName))
         let object = try vector.object()
         switch vector.outcome {
+        case "junk" where vector.name == "status-over-1-MiB":
+            // It is never fetched, so the reader of the bucket refuses it
+            // (RemoteGraphTests), and not this one.
+            #expect(object.count > 1_048_576)
+        case "another-key":
+            let found = vectors.otherGraphs[0].keys.id
+            #expect(vector.step == JunkObject.otherKey(found).step)
+            #expect(name == .directory)
+            #expect(throws: JunkObject.otherKey(found)) { try keys.open(object, as: name) }
+            #expect(throws: JunkObject.otherKey(found)) {
+                try open(object, as: name, keys: keys, pieceLength: 1_000)
+            }
         case "junk":
             let whole = #expect(throws: JunkObject.self) { try keys.open(object, as: name) }
             #expect(whole?.step == vector.step)

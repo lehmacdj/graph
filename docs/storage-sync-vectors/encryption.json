@@ -420,6 +420,31 @@
    "envelope": "67736f0105de5c6a63d5014258fb3bc9de1a3e937b090e201c1def0e34306e7beb715ab2bba844b932db995281d5a7689522ee7c2257058639bf5ebe69bb4c2223e86cf47faaf73438aa40ad08fbc158c3d5ba50a34fd125ffda7b9577fcb94cd9459e568750176b2146769fb6b91cca0cf4d2c1c2fd41eed8ba1f19f1a9fc1e8d9d6f40da50860e9e69c716d953b57b305087a64898f316c6a79bf75a6ca83ac358a05ddfa927dd941e884b2da9da919e0aac8df9"
   },
   {
+   "name": "largest-status",
+   "note": "A status whose envelope is the longest that is no longer than 1 MiB. One byte more is status-over-1-MiB.",
+   "kind": 5,
+   "salt": "fe432f2fe790973484f573f0ea8abef03f588d201da1a528eae25f867d419ed0",
+   "content": {
+    "pieces": [
+     {
+      "hex": "8801506772617068206964206578616d706c655000112233445566778899aabbccddeeff00807a000fbfcb"
+     },
+     {
+      "repeat": "61",
+      "count": 1032139
+     },
+     {
+      "hex": "60f6"
+     }
+    ],
+    "length": 1032184,
+    "sha256": "265974dec409e03f99e9fb0fe0183f678f1f47cbe428d21e84dbdae3a3e1bd87"
+   },
+   "objectName": "devices/v1/00112233445566778899aabbccddeeff",
+   "length": 1032501,
+   "sha256": "49e5601f7e660b6e9803269f66aeec506fb19d2ed836d4f0b9f0f615b49ea8f5"
+  },
+  {
    "name": "directory-one-device",
    "note": "The directory as its creator writes it.",
    "kind": 6,
@@ -510,6 +535,39 @@
    ]
   },
   {
+   "name": "status-over-1-MiB",
+   "note": "A valid status whose envelope is longer than 1 MiB, which isn't fetched.",
+   "outcome": "junk",
+   "step": 1,
+   "objectName": "devices/v1/00112233445566778899aabbccddeeff",
+   "pieces": [
+    {
+     "sealed": {
+      "kind": 5,
+      "salt": "aafc7bea2513d7ec577fcfc78098380545095681449ef429fc06275e86ded842",
+      "content": {
+       "pieces": [
+        {
+         "hex": "8801506772617068206964206578616d706c655000112233445566778899aabbccddeeff00807a000fbfcc"
+        },
+        {
+         "repeat": "61",
+         "count": 1032140
+        },
+        {
+         "hex": "60f6"
+        }
+       ],
+       "length": 1032185,
+       "sha256": "ae83062698256f662b0a03c5b9ee149a93ffe73b51fcda05cb40cd96b899cb57"
+      },
+      "length": 1048885,
+      "sha256": "c2d7626f6da315f68110e3e2cfac4ffed626c4a464f926ab0a6372b24ec19dd7"
+     }
+    }
+   ]
+  },
+  {
    "name": "envelope-version-2",
    "note": "Sealed correctly under version 2. It is junk, not a sign that an upgrade is needed.",
    "outcome": "junk",
@@ -566,6 +624,30 @@
    "pieces": [
     {
      "hex": "67736f0102501c55162bce635cb8cb719a8cd0ed48c6827e2582c08b5bf0b542ec2d91cdd9d3c5666d2d18851abba86d91ecee6375ecfe3023edb1a86329dd536d7235e563175fac6d814682b84768"
+    }
+   ]
+  },
+  {
+   "name": "directory-of-another-key",
+   "note": "A directory that was sealed with another key. It isn't junk: the engine stops and leaves it alone.",
+   "outcome": "another-key",
+   "step": 4,
+   "objectName": "devices/v1/directory",
+   "pieces": [
+    {
+     "hex": "67736f01066175062b68ff7baebf1b1ed34d841627e4fef31d14086ccbae84324ac8ddfafed62769ea9a5b2d975cc4405769a47e0d7201c812198a00f634b351e20a8dc900be096620958e2cdc8aa40c66bc9dd53e1e3e06ae505188be22aaeb50e7e3f8e3811749c82f7b2144f4b730f10cb25811"
+    }
+   ]
+  },
+  {
+   "name": "directory-of-another-key-version-2",
+   "note": "The same with envelope version 2, which is junk, since the version comes before the key.",
+   "outcome": "junk",
+   "step": 2,
+   "objectName": "devices/v1/directory",
+   "pieces": [
+    {
+     "hex": "67736f02066175062b68ff7baebf1b1ed34d841627e4fef31d14086ccbae84324ac8ddfafed62769ea9a5b2d975cc4405769a47e0d7201c812198a00f634b351e20a8dc900be096620958e2cdc8aa40c66bc9dd53e1e3e06ae505188be22aaeb50e7e3f8e35b3b4c975acd1c160338e02f5dea84a2"
     }
    ]
   },
@@ -1175,6 +1257,37 @@
     "later": [
      "81818181818181818181818181818100"
     ]
+   }
+  },
+  {
+   "name": "50001-ids",
+   "note": "A writer names at most 50,000 last ids, but a reader takes however many there are.",
+   "outcome": "valid",
+   "device": "00112233445566778899aabbccddeeff",
+   "objectName": "devices/v1/00112233445566778899aabbccddeeff",
+   "pieces": [
+    {
+     "hex": "8801506772617068206964206578616d706c655000112233445566778899aabbccddeeff0199c351"
+    },
+    {
+     "numbersBelow": 50001,
+     "before": "500000000000000000",
+     "after": ""
+    },
+    {
+     "hex": "6b546573742064657669636569766563746f72732031f6"
+    }
+   ],
+   "length": 850080,
+   "sha256": "8418609730730b31f28ae8103062bb6f6ca55a73e3feace94e3d050e84061f47",
+   "status": {
+    "device": "00112233445566778899aabbccddeeff",
+    "count": 1,
+    "lastIdsBelow": 50001,
+    "name": "Test device",
+    "program": "vectors 1",
+    "retired": null,
+    "later": []
    }
   },
   {

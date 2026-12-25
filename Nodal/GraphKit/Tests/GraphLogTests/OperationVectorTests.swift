@@ -82,11 +82,18 @@ import Testing
             while let bytes = try rest.next() {
                 operations.append(try bytes.read(0..<bytes.count))
             }
-            #expect(vector.operations == operations.map {
-                SegmentVector.Operation(
-                    length: $0.count, sha256: ContentHash(of: $0).hex,
-                    id: LogOperation.decode($0).verdict.id?.hex)
-            })
+            let ids = operations.map { LogOperation.decode($0).verdict.id }
+            if let many = vector.manyOperations {
+                let joined = ids.reduce(into: Data()) { $0 += $1?.bytes ?? Data() }
+                #expect(Set(operations.map(\.count)) == [many.length])
+                #expect(ids.count == many.count)
+                #expect(ContentHash(of: joined).hex == many.idsSha256)
+            } else {
+                #expect(vector.operations == zip(operations, ids).map {
+                    SegmentVector.Operation(
+                        length: $0.count, sha256: ContentHash(of: $0).hex, id: $1?.hex)
+                })
+            }
             #expect(lists == vector.lists?.map(\.listed))
             // No writer lists others.
             if lists.isEmpty {

@@ -33,6 +33,8 @@ OTHER_GRAPH = encryption.OTHER_GRAPH
 Malformed, Map, Reader = encryption.Malformed, encryption.Map, encryption.Reader
 is_bytes, is_uint, is_wall = encryption.is_bytes, encryption.is_uint, encryption.is_wall
 ascending = encryption.ascending
+pattern, piece_bytes, in_pieces = (
+    encryption.pattern, encryption.piece_bytes, encryption.in_pieces)
 
 ITEM_CAP = 4 * 2**20 - 64 * 2**10
 # Longer bytes are given in pieces.
@@ -446,18 +448,6 @@ def classify(data):
 # --- Bytes in JSON -----------------------------------------------------------
 
 
-def pattern(length):
-    return (bytes(range(251)) * (length // 251 + 1))[:length]
-
-
-def piece_bytes(piece):
-    if "patternLength" in piece:
-        return pattern(piece["patternLength"])
-    if "repeat" in piece:
-        return bytes.fromhex(piece["repeat"]) * piece["count"]
-    return bytes.fromhex(piece["hex"])
-
-
 def bytes_json(data, runs=()):
     """`cbor` as hex. Longer data is given as `pieces`; `runs` are its long
     parts in order, each with its JSON."""
@@ -470,8 +460,7 @@ def bytes_json(data, runs=()):
         position = start + len(run)
     pieces.append({"hex": data[position:].hex()})
     assert all(len(p.get("hex", "")) <= 2 * MAX_HEX for p in pieces)
-    assert data == b"".join(map(piece_bytes, pieces))
-    return {"pieces": pieces, "length": len(data), "sha256": sha256(data).hex()}
+    return in_pieces(data, pieces)
 
 
 def pattern_run(length):
@@ -646,6 +635,13 @@ WAITING = [
     ("version-2-permanent-keys", "Format version 2 with the three permanent keys "
      "alone. The content of a set-data is replaced by its hash for the id here too.",
      2, {0: 2, 5: [set_data(N_A, HELLO)], 7: RANDOM}),
+    ("v2-uint-kind", "Kind 5 with content and nothing else, neither a node nor a hash. "
+     "The content is replaced by its hash for the id.", 2,
+     {0: 2, 5: [{0: 5, 4: b"a"}], 7: RANDOM}),
+    ("v2-float-kind", "The same with kind 5.0, for which nothing is replaced.", 2,
+     {0: 2, 5: [{0: floating(5.0), 4: b"a"}], 7: RANDOM}),
+    ("v2-tagged-kind", "The same with a 5 in a tag. Nothing is replaced either.", 2,
+     {0: 2, 5: [{0: cbor2.CBORTag(1, 5), 4: b"a"}], 7: RANDOM}),
     ("version-2-invalid-actions", "Format version 2 with actions that version 1 "
      "refuses: no node, no kind, a kind that is too large, tags out of order, and "
      "content that is another than the hash says or is text.", 2,
@@ -681,6 +677,10 @@ WAITING = [
     ("keys-of-other-types", "Keys that aren't unsigned integers. They sort by "
      "the bytes of their encodings.", 1,
      operation({**add_node(N_A), "note": "text key"}) | {"later": 1, -1: 2}),
+    ("both-zeros", "0.0 and -0.0 are two keys of the map under an unknown key.", 1,
+     nid_change(k10=Encoded(unsorted_map((floating(0.0), 0), (floating(-0.0), 1))))),
+    ("one-twice-as-key", "So are 1, true and 1.0 three keys.", 1,
+     nid_change(k10=Encoded(unsorted_map((1, 0), (True, 1), (floating(1.0), 2))))),
     ("values-of-other-types", "Values of every type under unknown keys.", 1,
      operation({**add_node(N_A), 9: -1, 7: floating(1.5), 8: True}) | {
          10: floating(100000.0), 11: floating(1.1), 12: cbor2.undefined,
@@ -804,6 +804,8 @@ INVALID = [
      operation(add_edge(N_A.encode(), LABEL, N_Z))),
     ("node-too-short", "A node id of 11 characters.", operation(add_node(N_A[:11]))),
     ("node-too-long", "A node id of 13 characters.", operation(add_node(N_A + "x"))),
+    ("node-line-feed", "A node id with a line feed after its 12 characters.",
+     operation(add_node(N_A + chr(10)))),
     ("node-not-base62", "A node id with a hyphen.", operation(add_node(N_A[:11] + "-"))),
     ("node-not-ascii", "A node id of 12 characters and 13 bytes.",
      operation(add_node(N_A[:11] + chr(0xE9)))),
@@ -1089,6 +1091,29 @@ AT_2 = segment_bytes(2, 3, [small(1), small(2)])
 E_1, E_AGAIN, E_2 = entry(1, 1, AT_1), entry(1, 1, AGAIN_AT_1), entry(2, 3, AT_2)
 AT_1_BOTH = sorted([E_1, E_AGAIN], key=canonical)
 
+# The smallest changes there are, which differ in their random bytes. More than 1,000
+# operations are given by their number, length and ids.
+MANY_CHANGES = 97_000
+MANY_LISTED = 1_000
+
+
+def smallest(random):
+    return canonical({0: 1, 1: DEV_A, 3: 0, 4: 0, 5: [], 7: random, 8: "", 9: 0})
+
+
+def smallest_run():
+    change = canonical(smallest(bytes(8)))
+    at = change.index(b"\x07\x48") + 2
+    run = {"numbersBelow": MANY_CHANGES, "before": change[:at].hex(),
+           "after": change[at + 8 :].hex()}
+    return piece_bytes(run), run
+
+
+SMALL_CHANGES = segment_bytes(
+    1, MANY_CHANGES, [smallest(i.to_bytes(8, "big")) for i in range(MANY_CHANGES)])
+assert ITEM_CAP < len(SMALL_CHANGES) < 4 * 2**20
+WITHOUT_ID = segment_bytes(1, 1, [b"\xff"])
+
 # name, note, first and last position, content, long parts
 VALID_SEGMENTS = [
     ("one-operation", "A segment of one operation.", 1, 1, AT_1),
@@ -1116,6 +1141,11 @@ VALID_SEGMENTS = [
     ("lists-others-fewer-operations", "Two operations at three positions. It lists "
      "one-operation and operations-again, which share an operation.", 1, 3,
      segment_bytes(1, 3, [small(1), small(2)], [E_1, E_2])),
+    ("lists-others-without-an-id", "An entry without an id, which came from the segment "
+     "that it lists. Only the entry is skipped, and the segment that it lists counts as "
+     "read.", 1, 2, segment_bytes(1, 2, [b"\xff"], [entry(1, 1, WITHOUT_ID)])),
+    ("small-changes", "97,000 changes without actions. The whole segment is longer than "
+     "the item cap and within 4 MiB.", 1, MANY_CHANGES, SMALL_CHANGES, [smallest_run()]),
     ("large-operation", "An operation of two actions at the item cap, alone.", 1, 1,
      segment_bytes(1, 1, [LARGE_OP]), [pattern_run(AT_CAP)] * 2),
     ("over-4-MiB", "Three operations over 4 MiB together. Writers don't write "
@@ -1222,6 +1252,15 @@ def segment_json(name, note, first, last, content, outcome):
             "objectName": encryption.segment_name(content, DEV_A, first, last)}
 
 
+def operations_of_segment(changes, ids):
+    if len(changes) > MANY_LISTED:
+        length, = set(map(len, changes))
+        return {"manyOperations": {"count": len(changes), "length": length,
+                                   "idsSha256": sha256(b"".join(ids)).hex()}}
+    return {"operations": [{"length": len(c), "sha256": sha256(c).hex(),
+                            "id": i and i.hex()} for c, i in zip(changes, ids)]}
+
+
 def segments_json():
     out = []
     for name, note, first, last, content, *runs in VALID_SEGMENTS:
@@ -1231,8 +1270,7 @@ def segments_json():
         ids = [classify(c)[1] for c in changes]
         out.append({
             **segment_json(name, note, first, last, content, "valid"),
-            "operations": [{"length": len(c), "sha256": sha256(c).hex(),
-                            "id": i and i.hex()} for c, i in zip(changes, ids)],
+            **operations_of_segment(changes, ids),
             **bytes_json(content, *runs),
             "envelope": {"salt": salt.hex(), "length": len(sealed),
                          "sha256": sha256(sealed).hex()},

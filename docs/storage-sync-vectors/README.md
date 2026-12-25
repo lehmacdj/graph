@@ -24,7 +24,8 @@ A test applies the `changes` of each vector to an empty graph, in the given orde
 
 - `changes`: the bytes (`cbor`), the `id` and the `outcome` of each, as in `operations.json`. One that is `invalid` or `waits` applies as nothing.
 - `edges`, `nodeTags` and `versions`: the live facts, each with its `tag` as `[change id, index]`. The versions of all nodes are in the total order of [identifiers and clocks](../storage-sync-next/identifiers-and-clocks.md), oldest first. `hash` and `size` are `null` for a deletion. A test must also compare their order.
-- `values`: the distinct contents of each node that has data, as hashes, or `null` for a deletion. More than one is a conflict.
+- `values`: the distinct contents of each node that has data, as hashes, or `null` for a deletion. More than one is a conflict. They are sorted by hash, a deletion first, which isn't the order in which a program lists them.
+- `conflicts`, in some vectors: the contents of nodes in conflict in the order in which every program lists them, by the earliest current version of each (see [Data conflicts in use](../storage-sync-next/data-conflicts-in-use.md#naming-and-showing-a-version)).
 - `nodes`: the nodes that exist.
 - `tombstones`: the killed tags of changes that haven't been applied, one that waits for an update included.
 - `times`: for every node that a change touched, when it was `created` and `modified`, as `[wall, counter]` or `null` if unknown.
@@ -59,10 +60,10 @@ A test applies the `changes` of each vector to an empty graph, in the given orde
 - `graph`: the graph id and key that everything uses unless it says otherwise, with the derived key id, encryption key and name key. `otherGraphs` holds two more derivations.
 - `padme`: pairs of a length and its padded length.
 - `names`: `contentTags` and `blobTags`, and `segmentNames`, whose tag prefix is right in every case. A `valid` one gives its `device`, `first`, `last` and `tagPrefix`. An `invalid` one has positions that no segment has, some of them too large for 64 bits, or another shape than a segment's name. A reader skips the object without fetching it.
-- `envelopes`: a content sealed with a fixed `salt`. A content is given as `hex`, or as `patternLength` bytes whose byte `i` is `i mod 251`. `envelope` is left out when it is long, so compare `length` and `sha256`. `blob-many-chunks` has more than 255 chunks. `objectName` is relative to `<prefix>/<graph id hex>/`. Two blobs share a salt, so that `refused` can mix their chunks. A writer never repeats one.
-- `refused`: objects that a reader must refuse under `objectName`. The bytes are the `pieces` joined, each either `hex` or a range of the sealed envelope that `from` names. `step` is the step of "Opening an envelope" that refuses it. An object with the outcome `invalid-segment` passes those steps, and the segment's own checks refuse it.
-- `statuses` and `directories`: plaintexts (`cbor` in hex) with the `objectName` they are read under, and for a status the `device` of that name. The outcome is that of the plaintext, after its envelope has opened.
-  - `valid`: `status` or `directory` is the structured form, which must encode to exactly these bytes. A status has `device`, `count`, `lastIds` (hex), `name`, `program` and `retired`, which is `null` or `[wall, device hex]`. A directory has `devices` (hex). `later` lists the encodings, in hex, of the elements that version 1 doesn't know.
+- `envelopes`: a content sealed with a fixed `salt`. A content is given as `hex`, as `patternLength` bytes whose byte `i` is `i mod 251`, or in [`pieces`](#long-bytes). `largest-status` is the longest envelope that a status can have. `envelope` is left out when it is long, so compare `length` and `sha256`. `blob-many-chunks` has more than 255 chunks. `objectName` is relative to `<prefix>/<graph id hex>/`. Two blobs share a salt, so that `refused` can mix their chunks. A writer never repeats one.
+- `refused`: objects that a reader must refuse under `objectName`. The bytes are the `pieces` joined, each either `hex`, a range of the sealed envelope that `from` names, or `sealed`: a `content` that is sealed with this graph's key, a `kind` and a `salt`, with the `length` and `sha256` of the result. `step` is the step of "Opening an envelope" that refuses it. An object with the outcome `invalid-segment` passes those steps, and the segment's own checks refuse it. One with the outcome `another-key` is a directory that names another key. It isn't junk, but the engine stops. The key is that of the first of `otherGraphs`.
+- `statuses` and `directories`: plaintexts (`cbor` in hex, or [`pieces`](#long-bytes)) with the `objectName` they are read under, and for a status the `device` of that name. The outcome is that of the plaintext, after its envelope has opened.
+  - `valid`: `status` or `directory` is the structured form, which must encode to exactly these bytes. A status has `device`, `count`, `lastIds` (hex, or `lastIdsBelow` if they are the numbers from 0 to below that one, as 16 bytes each, big-endian), `name`, `program` and `retired`, which is `null` or `[wall, device hex]`. A directory has `devices` (hex). `later` lists the encodings, in hex, of the elements that version 1 doesn't know.
   - `invalid`: a check of the plaintext fails, so the object is junk.
   - `newer-version`: element 0 is a uint other than 1, which asks for an upgrade. A reader checks nothing after it, so some of these plaintexts aren't well-formed CBOR. The same holds for segments.
   - `later-elements-retired` is what retiring makes of `later-elements`, and `later-element-joined` what a joining device makes of `later-element`.
@@ -72,7 +73,7 @@ A test applies the `changes` of each vector to an empty graph, in the given orde
 
 `operations.json` follows [the operations chapter](../storage-sync-next/operations.md) and [the segments of object storage](../storage-sync-next/object-storage.md). The tests of both implementations load it. It is generated by `generate-operations.py` (run `./generate-operations.py > operations.json`), which takes the graph and the sealing of segments from `generate-encryption.py`.
 
-Every vector has a `name`, a `note`, an `outcome` and its bytes: `cbor` in hex, or, when they are long, `pieces` to join, with the `length` and `sha256` of the whole. A piece is `hex`, `patternLength` bytes whose byte `i` is `i mod 251`, or `repeat` (hex) `count` times. `itemCap` is the largest encoded item in bytes.
+Every vector has a `name`, a `note`, an `outcome` and its bytes: `cbor` in hex, or, when they are long, `pieces` to join, as [Long bytes](#long-bytes) says. `itemCap` is the largest encoded item in bytes.
 
 - `operations`: the outcomes are those of [unknown and invalid operations](../storage-sync-next/unknown-and-invalid-operations.md). Every operation that has an id gives it as `id` (hex), whatever its outcome.
   - `valid`: `operation` is the structured form, which must encode to exactly these bytes. It has `device`, `previous` (`null` when it is absent), `random`, `wall`, `counter`, `import`, `program`, `zone` and `actions`. A tag is `[change id hex, index]`, and a tag of the same operation is the index alone. `created` is `[wall, counter]`, `hash` is `null` for a deletion, and inline content is `inline` in hex or `inlinePatternLength` bytes of the pattern above.
@@ -80,12 +81,21 @@ Every vector has a `name`, a `note`, an `outcome` and its bytes: `cbor` in hex, 
   - `invalid`: it applies as nothing. Each vector breaks exactly one rule.
   - `no-id`: the bytes have no id, so a reader skips them alone.
 - `segments`: plaintexts with the `device`, `first` and `last` of their `objectName`, whose content tag is right in every case. `lists` is element 5, as `[first, last, tag prefix hex]` for each segment that this one lists, or `null` if the element is missing or malformed, if one of its positions is 2^63 or more, or if the plaintext isn't well formed.
-  - `valid`: `operations` has the `length`, `sha256` and `id` of each operation, with `null` for one that has no id and is skipped. `envelope` describes the object that sealing it with `salt` gives. The segments that `lists-others-more-operations` and `lists-others-fewer-operations` list are vectors too.
+  - `valid`: `operations` has the `length`, `sha256` and `id` of each operation, with `null` for one that has no id and is skipped. Where there are very many, `manyOperations` has their `count`, the `length` that each has, and `idsSha256`, the hash of their ids one after another. `envelope` describes the object that sealing it with `salt` gives. The segments that `lists-others-more-operations` and `lists-others-fewer-operations` list are vectors too.
   - `invalid`: it must be refused before anything is applied. `newer-version` asks for an upgrade.
 
 Names that are bad by their positions or their shape are in `encryption.json`, under `names.segmentNames`.
 
 The generator holds a small classifier of its own, which works out the outcome and the id of every operation from its bytes. The generator fails if a vector claims another outcome, if an invalid one breaks more than one rule, if a rule has no vector, or if an id differs from `change-ids.json`.
+
+## Long bytes
+
+Long bytes are given as `pieces` to join, with the `length` and `sha256` of the whole. A piece is one of these:
+
+- `hex`;
+- `patternLength` bytes whose byte `i` is `i mod 251`;
+- `repeat` (hex), `count` times;
+- for each number from 0 to below `numbersBelow`, one after another: `before` (hex), the number as 8 bytes, big-endian, and `after` (hex).
 
 ## Change ids
 
