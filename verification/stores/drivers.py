@@ -83,4 +83,7 @@ def ge(program, directory, command, creating=False):
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         env={**os.environ, "XDG_DATA_HOME": str(
             pathlib.Path(directory).parent / "xdg")})
-    return done.returncode == 0, done.stdout
+    # That nothing syncs these graphs is said each time
+    return done.returncode == 0, "".join(
+        x for x in done.stdout.splitlines(True)
+        if "(sync-service-not-running)" not in x)

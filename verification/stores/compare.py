@@ -81,7 +81,7 @@ def some_action(rng, tags, own, stamp):
 
 
 ODD = [0, 1, 2, 23, 24, 2 ** 32 - 1, 2 ** 32, 2 ** 63 - 1, 2 ** 63,
-       2 ** 64 - 1, -1, -2 ** 63, -2 ** 63 - 1, -2 ** 64, b"", b"x" * 16,
+       2 ** 64 - 1, -1, 1439, 1440, -1439, -1440, -2 ** 63, -2 ** 63 - 1, -2 ** 64, b"", b"x" * 16,
        b"x" * 32, "", "0" * 12, "0" * 11, "-" * 12, [], [[]], {}, g.NULL,
        g.TRUE, g.Other([0xf4]), g.Other([0xf7]), g.Other([0xf9, 0x7e, 0]),
        g.Tagged((2, b"x")), {0: 0}, [0, 0], [[b"x" * 16, 0]], [0], [1, 0],
@@ -97,7 +97,7 @@ def mutate(rng, value, depth=0):
         if choice < 0.12:
             del value[key]
         elif choice < 0.24:
-            value[rng.choice((*range(9), 23, 24, 2 ** 63, -1, "k", b""))] = \
+            value[rng.choice((*range(11), 23, 24, 2 ** 63, -1, "k", b""))] = \
                 copy.deepcopy(rng.choice(ODD))
         else:
             value[key] = mutate(rng, value[key], depth + 1)
@@ -147,11 +147,19 @@ def damage(rng, data):
     return bytes(data)
 
 
+def written_by(rng):
+    """The program and the zone"""
+    return {8: rng.choice(("", "ge 1", "nodal", "x" * 65,
+                           "e\N{COMBINING ACUTE ACCENT}")),
+            9: rng.choice((0, 60, -300, 345, 1439, -1439))}
+
+
 def odd_operation(rng):
     tags = [(rng.randbytes(16), i) for _ in range(3) for i in range(2)]
     fields = {0: 1, 1: device(rng), 2: device(rng), 3: NOW, 4: 0,
               5: [some_action(rng, tags, i, (NOW, 0))
-                  for i in range(rng.randrange(4))], 7: rng.randbytes(8)}
+                  for i in range(rng.randrange(4))], 7: rng.randbytes(8),
+              **written_by(rng)}
     if rng.random() < 0.3:
         del fields[2]
     if rng.random() < 0.3:
@@ -221,7 +229,7 @@ class Writer:
                     0: 5, 1: rng.choice(NODES), 2: g.sha(text), 3: len(text),
                     4: text, 5: some_tags(rng, tags, len(actions))})
         fields = {0: 1, 1: self.id, 3: stamp[0], 4: stamp[1], 5: actions,
-                  7: rng.randbytes(8),
+                  7: rng.randbytes(8), **written_by(rng),
                   **({2: self.previous} if self.previous else {}),
                   **({6: g.TRUE} if rng.random() < 0.2 else {})}
         odd = rng.random()
@@ -229,7 +237,7 @@ class Writer:
             changed = mutate(rng, {k: v for k, v in fields.items()
                                    if k not in (0, 7)})
             if isinstance(changed, dict):
-                fields = {0: 1, 7: fields[7], **changed}
+                fields = {**{k: fields[k] for k in (0, 7, 8, 9)}, **changed}
         elif odd < 0.1:
             fields[0] = 2
         data = g.encode(fields)
@@ -456,18 +464,16 @@ def receive_run(swift, program, seed, scratch, seen):
             segments[s[:4]] = False, frozenset(ids - {None})
             for part in s.lists:
                 segments.setdefault((s.device, *part), (True, frozenset()))
-        elif what < 0.78:
-            swift(seed, now=now, retry=True)
-            store.retry(now, ask(g.order))
-        elif what < 0.81:
+        elif what < 0.75:
             swift(seed, now=now, rebuild=True)
             store.rebuild(now, ask(g.order))
             seen["rebuilds"] += 1
-        elif what < 0.84:
+        elif what < 0.79:
             # As if a program that didn't know them had received some
             db = connect(file)
             for name, r in store.log.items():
-                if r.state == g.PENDING and rng.random() < 0.5:
+                if r.state == g.APPLIED and r.device != store.own and \
+                        rng.random() < 0.3:
                     db.execute(
                         "UPDATE change SET state = 2, previous = NULL, "
                         "device = NULL, hlc_wall = NULL, hlc_counter = NULL "
@@ -476,10 +482,14 @@ def receive_run(swift, program, seed, scratch, seen):
                     seen["waited for an upgrade"] += 1
             db.commit()
             db.close()
+            swift(seed, now=now, rebuild=True)
+            store.rebuild(now, ask(g.order))
+            problems = compare_store(file, store, segments)
+            assert not problems, ("without some changes", problems)
             swift(seed, now=now, upgraded=True)
             store.retry(now, ask(g.order), g.WAITING)
         elif shared and what < 0.9:
-            # ge's changes, by the real clock, beside waiting ones
+            # ge's changes, by the real clock
             command = ge_command(rng, NODES)
             drivers.ge(program, str(path), command)
             for data in added():
@@ -503,8 +513,6 @@ def receive_run(swift, program, seed, scratch, seen):
                     len(data) > g.ITEM_CAP
         problems = compare_store(file, store, segments)
         assert not problems, problems
-    seen["waiting for the clock at the end"] += sum(
-        r.state == g.PENDING for r in store.log.values())
     copied = scratch / "copy.sqlite3"
     source, target = connect(file), sqlite3.connect(copied)
     source.backup(target)

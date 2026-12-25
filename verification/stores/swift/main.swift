@@ -20,7 +20,6 @@ struct Command: Decodable {
     var device: String?
     var positions: [UInt64]?
     var tag: String?
-    var retry: Bool?
     var upgraded: Bool?
     var rebuild: Bool?
     var edit: [Edit]?
@@ -111,9 +110,6 @@ func name(_ verdict: OperationVerdict) -> String {
                 }
             }
         }
-    }
-    if command.retry == true, let error = await store.applyDueChanges().errors.first {
-        throw error
     }
     if command.upgraded == true,
         let error = await store.applyChangesThatWaitedForAnUpdate().errors.first
