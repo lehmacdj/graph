@@ -57,7 +57,7 @@ The clock state `(wall, counter)` is stored in the database. It begins at `(0, 0
 Both steps leave out a time that is **far ahead**, which means more than `maxDrift` ahead of `now`, the device's physical clock.
 
 - **Local event:** if the state is far ahead, or `now > wall`, the new state is `(now, 0)`. Otherwise it is `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. If the wall time can't grow either, the edit is refused (`clock-at-its-end`). The clock advances once for each change, and the change carries the new state.
-- **Receiving** a remote timestamp `(rw, rc)`: the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule. The second is left out if the state is far ahead, and the third if the remote timestamp is. One that would leave the range of wall times is left out too. A reader applies this rule once for each change.
+- **Receiving** a remote timestamp `(rw, rc)`: the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule. The second is left out if the state is far ahead, and the third if the remote timestamp is. One that would leave the range of wall times is left out too. The limit applies to the times that go in, not to the result. So a remote timestamp exactly `maxDrift` ahead with a full counter counts, and leaves the state 1 ms further ahead. A reader applies this rule once for each change.
 
 A change is applied when it arrives, whatever its timestamp.
 

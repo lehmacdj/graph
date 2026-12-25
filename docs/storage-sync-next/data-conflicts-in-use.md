@@ -24,7 +24,7 @@ A conflict is always shown with every content. No rule, such as taking the lates
 
 A version from the import shows the time of the import's operation, like any other version, although node times leave that time out. It can therefore look newer than an edit. An import's version is in a conflict only after a merge of two graphs that have the same node ids.
 
-**Order.** Contents are listed by the earliest version of each content: by its change's `(wall, counter, change id)` (see Identifiers and clocks), then by its index. This also decides which content is the oldest. It uses the change's own timestamp even if the import flag says that its clock counts for no node's times. So every device that has the same versions uses the same order. [AGENT CHOICE: version-order]
+**Order.** Contents are listed by the earliest current version of each content, whose device and time are the ones shown: by its change's `(wall, counter, change id)` (see Identifiers and clocks), then by its index. A version that another one replaced doesn't count, also if it had the same content. This also decides which content is the oldest. It uses the change's own timestamp even if the import flag says that its clock counts for no node's times. So every device that has the same versions uses the same order. [AGENT CHOICE: version-order]
 
 ## `ge`
 
