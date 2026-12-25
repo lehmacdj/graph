@@ -26,11 +26,20 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## directory-copies
 
 - **Chosen:** Without log exports, a copy of the graph's directory does their work. It is a backup. `ge sync add` on a copy of a synced graph only writes the configuration entry.
-- **Instead of:** A command that makes the copy, or a format of its own for backups.
+- **Instead of:** A format of its own for backups.
 - **Why:** A copy can sync and repair beside its original without any rule for copies. The files come along.
-- **Checked:** Copies and restored disks, in the models of two agents. A copy of a database in use wasn't tested.
-- **To change it later:** Add a command. Nothing in the format changes.
+- **Checked:** Copies and restored disks, in the models of two agents.
+- **To change it later:** Add a format. Nothing in the format of the log changes.
 - **Details:** [Backups](rebuilding-and-recovery.md#backups), [Copies and device identity](copies-and-device-identity.md)
+
+## backup-command
+
+- **Chosen:** `ge backup` copies a graph while it is in use, with SQLite's online backup.
+- **Instead of:** Copying by hand after `ge sync pause`. For that, `pause` had to promise that nothing would write to the database file afterwards. Three versions of the rules for this failed in a model, and the last needed an id for each pause and special settings for closing the database. One forgotten step by the user, such as an open app, would still damage the copy.
+- **Why:** One command replaces those rules, and the user has nothing to close or pause.
+- **Checked:** 40 copies of a database of 112 MB, each made in at most 0.2 seconds while another program wrote about 2,700 changes: all intact, and each at one moment. The copying of files is reasoned from the rules on blobs.
+- **To change it later:** Change or drop the command.
+- **Details:** [Backups](rebuilding-and-recovery.md#backups)
 
 ## large-change-warning
 
@@ -395,11 +404,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## recovery-marks
 
-- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock, the engine included, looks at the entry and `merge_remote` again, and does nothing if they aren't what it was asked for. Whoever has done nothing closes the database without a checkpoint.
-- **Instead of:** (a) One flag for both. A rebuild that was waiting then took the user's pause for its own and ended it, and copies made after `pause` were half rebuilt (4 of 69 rounds). (b) One flag that says who set it, which needs a rule for two recoveries at once. (c) Letting the recovery go on and leaving the graph paused after it. The copy could still be made in the middle of its work.
-- **Why:** A backup by hand relies on what `pause` says. `ge sync resume` stays the one command that starts syncing again, whatever stopped it.
-- **Limit:** A rebuild that the user starts on a graph after pausing it runs, also if they copy it meanwhile. If a move or merge happens while another one records its request for the look, the engine can report `remote-changed`, which a repair cures.
-- **Checked:** Runs of separate processes showed the fault of one flag. A model of this rule, with up to three commands, the service and a kill at every step, found no failure in 6.8 million states, and finds one if any of its parts is left out. Not modelled: power loss, a full disk, iOS, and `add`, `join` and `retire`.
+- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock, the engine included, looks at the entry and `merge_remote` again, and does nothing if they aren't what it was asked for. A recovery that was waiting when the user paused the graph still does its step, and the pause stays.
+- **Instead of:** (a) One flag for both. A rebuild that was waiting then took the user's pause for its own and ended it. (b) One flag that says who set it, which needs a rule for two recoveries at once. (c) Refusing when a pause has come meanwhile. That matters only to someone who copies the directory by hand, and `ge backup` does that better.
+- **Why:** A pause lasts until the user ends it. `ge sync resume` stays the one command that starts syncing again, whatever stopped it.
+- **Limit:** If a move or merge happens while another one records its request for the look, the engine can report `remote-changed`, which a repair cures.
+- **Checked:** Runs of separate processes showed the fault of one flag. Two models of stricter rules, which also protected a copy by hand, checked the marks and the look under the lock. The rule as it stands is still to be checked.
 - **To change it later:** Change the programs. The marks are only in this device's configuration.
 - **Details:** [Running a recovery](rebuilding-and-recovery.md#running-a-recovery)
 
