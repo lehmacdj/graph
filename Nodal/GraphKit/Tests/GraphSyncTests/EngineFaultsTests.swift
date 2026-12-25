@@ -333,4 +333,100 @@ import Testing
         #expect(!Task.isCancelled)
         #expect(await !isThere(content))
     }
+
+    // MARK: Segments that fail
+
+    /// The connection is lost for each of these segments, always. What is written later is sent
+    /// soon all the same, and each of them is tried again at times of its own.
+    @Test(arguments: [1, 4]) func segmentsThatAlwaysFail(count: Int) async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        for number in 0..<count {
+            // Two of them don't fit into one segment.
+            let data = DataContent.inline(Data(repeating: UInt8(number), count: 2_100_000))
+            try await device.store.write { try $0.setData(data, of: try $0.createNode()) }
+        }
+        let bad = try await device.store.unsentIDs()
+        front.sizeLimit.change { $0 = 1_000_000 }
+        func goOn() async throws {
+            let next = try #require(await device.engine.cycle().next)
+            clock.advance(by: max(.zero, next - clock.now))
+        }
+        for _ in 0..<4 { try await goOn() }
+        #expect(try await device.store.syncText("last_error")?.contains("connection was lost") == true)
+        #expect(try await !device.store.notices().contains { $0.contains("isn't syncing") })
+        // Every one of them has been tried, and waits.
+        #expect(front.refused.value >= count)
+
+        try await device.addNode()
+        let (start, tries) = (clock.now, front.refused.value)
+        while try await device.store.unsentIDs() != bad, clock.now - start < .seconds(300) {
+            try await goOn()
+        }
+        #expect(try await device.store.unsentIDs() == bad)
+        #expect(clock.now - start <= .seconds(90))
+        #expect(front.refused.value - tries <= 2 * count)
+
+        front.sizeLimit.change { $0 = .max }
+        for _ in 0..<2 { _ = await device.engine.cycle(.now) }
+        #expect(try await device.store.syncText("last_error") == nil)
+        #expect(try await device.store.unsentIDs() == [])
+    }
+
+    // MARK: After an update of the program
+
+    /// A change that waited for an update needs space first. It applies once there is some.
+    @Test func updateWithoutSpace() async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.store.write {
+            try $0.setData(.inline(Data(count: 512)), of: try $0.createNode())
+        }
+        let nodes = try await device.store.nodes()
+        try await device.store.run(
+            """
+            UPDATE change SET state = 2, previous = NULL, device = NULL, hlc_wall = NULL,
+              hlc_counter = NULL;
+            DELETE FROM node; DELETE FROM node_time; DELETE FROM data;
+            """)
+        let space = Shared<Int64>(1_000)
+        let updated = try await TestDevice(front, clock, at: try device.copy(), ofStore: {
+            $0.itemCap = 200
+            $0.availableSpace = { _ in space.value }
+        })
+        let first = await updated.engine.cycle()
+        #expect(first.error?.contains("(not-enough-space)") == true)
+        #expect(first.updatedDevices == [try await device.store.deviceID()])
+        #expect(try await updated.store.nodes() != nodes)
+        space.change { $0 = 1_000_000 }
+        #expect(await updated.engine.cycle(.now).error == nil)
+        #expect(try await updated.store.nodes() == nodes)
+    }
+
+    /// The engine of the old program lets go of a database that a newer one has changed.
+    @Test(.timeLimit(.minutes(1))) func newerDatabase() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        try await device.store.run("PRAGMA user_version = 1000")
+        await device.engine.run()
+        #expect("\(try #require(await device.engine.newerDatabase))".contains("(newer-database)"))
+    }
+
+    // MARK: Joining
+
+    /// Something else is put into the directory while the bucket is asked.
+    @Test func joinWhereFilesAppear() async throws {
+        let keys = InMemoryGraphKeyStore(testKeys())
+        let device = try await TestDevice(front, clock, keys: keys)
+        _ = try await device.engine.completeCycle()
+        let directory = temporaryGraphDirectory()
+        let file = directory.appending(path: "keep.txt")
+        front.before { _, _ in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data("hello".utf8).write(to: file)
+        }
+        await #expect(throws: SyncSetupError.directoryNotEmpty(directory)) {
+            _ = try await FirstSyncTests().setup(keys).join(testGraph, at: directory, in: front)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["keep.txt"])
+    }
 }

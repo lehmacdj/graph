@@ -207,6 +207,13 @@ func temporaryDirectory() -> URL {
         try await one.write(ConfiguredGraph(remote: remote, pausedSince: .now))
         try await one.write(ConfiguredGraph(remote: remote))
         #expect(try await other.read()?.isPaused == false)
+        // Another place, although its name looks the same.
+        for prefix in ["\u{e9}", "e\u{301}"] {
+            var remote = remote
+            remote.prefix = prefix
+            try await one.write(ConfiguredGraph(remote: remote))
+            #expect(try file.load().graphs[0].prefix.utf8.elementsEqual(prefix.utf8))
+        }
     }
 
     @Test func brokenFile() throws {

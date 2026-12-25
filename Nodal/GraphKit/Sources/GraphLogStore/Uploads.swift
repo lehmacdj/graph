@@ -196,6 +196,8 @@ extension LogStore {
         if isOwn, let reason = verdict.problem {
             throw HeldBackChange(name: verdict.id!.hex, reason: reason, change: change)
         }
+        // In a format that this program doesn't know, the fields can mean something else.
+        guard case .valid = verdict else { return (bytes, []) }
         return (bytes, blobs)
     }
 

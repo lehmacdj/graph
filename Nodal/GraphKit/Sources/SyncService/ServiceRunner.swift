@@ -278,6 +278,8 @@ private actor EntryRunner {
         defer { self.engine = nil }
         log("Syncing \(entry.directory)")
         await engine.run()
+        // The lock goes with this engine. The next try waits for an update of this program.
+        if let newer = await engine.newerDatabase { throw newer }
         log("Stopped syncing \(entry.directory)")
     }
 

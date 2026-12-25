@@ -13,4 +13,12 @@ public struct RemoteOptions: Codable, Sendable, Equatable {
         self.prefix = prefix
         self.region = region
     }
+
+    /// By the bytes, as object storage compares names. Strings are also equal if
+    /// they only look the same.
+    public static func == (one: RemoteOptions, other: RemoteOptions) -> Bool {
+        one.parts.map { Array($0.utf8) } == other.parts.map { Array($0.utf8) }
+    }
+
+    private var parts: [String] { [endpoint, bucket, prefix, region] }
 }

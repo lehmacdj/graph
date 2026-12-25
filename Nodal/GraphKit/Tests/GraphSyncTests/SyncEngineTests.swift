@@ -24,7 +24,8 @@ struct TestDevice {
         _ bucket: any ObjectStore, _ clock: TimeBox, at directory: URL? = nil,
         remote: SyncRemote = testRemote,
         keys: any GraphKeyStore = InMemoryGraphKeyStore(testKeys()), fetches: Int = 1,
-        change: (inout EngineOptions) -> Void = { _ in }
+        change: (inout EngineOptions) -> Void = { _ in },
+        ofStore changeStore: (inout LogStore.Options) -> Void = { _ in }
     ) async throws {
         cache = temporaryGraphDirectory("cache")
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -32,6 +33,7 @@ struct TestDevice {
         didCommit = hook
         var options = LogStore.Options(now: { clock.wall })
         options.didCommit = { try hook.value() }
+        changeStore(&options)
         store = try directory.map { try LogStore(at: $0, options: options) }
             ?? LogStore.create(
                 at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, remote: remote,

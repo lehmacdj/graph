@@ -53,6 +53,13 @@ actor Uploader {
     private var failed: [Int64: FailedChange] = [:]
     /// When the first of those that the last `send` kept back is to be tried again.
     private(set) var nextRetry: ContinuousClock.Instant?
+    /// Why segments failed that can work the next time.
+    var problems: [any Error] {
+        var reasons: Set<String> = []
+        return failed.sorted { $0.key < $1.key }.map(\.value)
+            .filter { $0.isTemporary && reasons.insert($0.reason).inserted }
+            .map { SegmentRefused(reason: $0.reason, isTemporary: true) }
+    }
     /// The size of the changes that the last `send` kept back or that wait for files.
     private(set) var sizeLeftOut: Int64 = 0
 
@@ -76,12 +83,16 @@ actor Uploader {
         var heldBack = 0
         /// Changes that wait for files. `files` tries these again by itself.
         var waitingForFiles = 0
+        /// Whether changes are left that weren't tried, since the bucket seems out of reach.
+        var isCutShort = false
     }
 
     /// The status is written at least after so many segments or changes, so that
     /// a long upload becomes visible bit by bit.
     static let segmentsPerStatus = 16
     static let changesPerStatus = 50_000
+    /// After so many segments that failed one after the other, the bucket seems out of reach.
+    static let failuresInARow = 3
 
     /// Uploads every change that isn't sent when it begins, and announces them,
     /// so that it ends also while a program goes on writing. Those whose files
@@ -127,6 +138,7 @@ actor Uploader {
         var skipped = waiting.union(heldBack)
         var sent: [SentSegment] = []
         var missing: Set<ContentHash> = []
+        var failures = 0
         let file = options.cache.appending(path: "plaintext-\(UUID().uuidString)")
         defer { unlink(file.path) }
         while true {
@@ -160,14 +172,19 @@ actor Uploader {
                     segment: try await upload(segment), changes: segment.changes))
                 missing.formUnion(segment.blobs.intersection(known.missing))
                 position = segment.positions.upperBound
+                failures = 0
                 for change in segment.changes { failed[change] = nil }
             } catch let refused as SegmentRefused {
-                let change = segment.changes[0]
-                keepBack(
-                    change, try await store.changeID(change).hex, refused.reason,
-                    isTemporary: refused.isTemporary)
-                heldBack.insert(change)
+                for change in segment.changes {
+                    keepBack(
+                        change, try await store.changeID(change).hex, refused.reason,
+                        isTemporary: refused.isTemporary)
+                    heldBack.insert(change)
+                }
+                failures = refused.isTemporary ? failures + 1 : 0
+                report.isCutShort = failures == Self.failuresInARow
             }
+            if report.isCutShort { break }
             last = segment.changes.last!
             if sent.count >= Self.segmentsPerStatus
                 || sent.reduce(0, { $0 + $1.changes.count }) >= Self.changesPerStatus
@@ -183,7 +200,8 @@ actor Uploader {
         nextRetry = heldBack.compactMap { failed[$0]?.retry }.min()
         sizeLeftOut = try await store.size(of: heldBack.union(waiting))
         var reasons = Dictionary(
-            failed.values.map { ($0.name, $0.reason) }, uniquingKeysWith: { one, _ in one })
+            failed.values.filter { !$0.isTemporary }.map { ($0.name, $0.reason) },
+            uniquingKeysWith: { one, _ in one })
         for (change, reason) in known.blocked {
             reasons[try await store.changeID(change).hex] = reason
         }
@@ -375,12 +393,13 @@ actor Uploader {
 
     // MARK: Segments
 
-    /// Why a segment of one change can't be uploaded now. The others can.
-    struct SegmentRefused: Error, Equatable {
+    /// Why a segment can't be uploaded now. The others may.
+    struct SegmentRefused: Error, Equatable, CustomStringConvertible {
         /// Follows a colon.
         var reason: String
-        /// The bucket couldn't be reached.
+        /// It isn't about the changes, such as a lost connection or a missing permission.
         var isTemporary: Bool
+        var description: String { reason }
     }
 
     func upload(_ segment: PreparedSegment) async throws -> LogSegment.Listed {
@@ -388,25 +407,27 @@ actor Uploader {
         func name() -> ObjectName {
             .segment(device: segment.device, positions: segment.positions, tag: tagger.tagPrefix)
         }
-        switch segment.content {
-        case .data(let content):
-            tagger.update(content)
-            try await remote.put(.data(try remote.keys.seal(content, as: name())), as: name())
-        case .file(let url):
-            // One change that is too large for its connection, or for the disk
-            // here, must not stop all that follow it.
-            do {
+        // One that fails must not stop all that follow it.
+        var usesDisk = false
+        do {
+            switch segment.content {
+            case .data(let content):
+                tagger.update(content)
+                try await remote.put(.data(try remote.keys.seal(content, as: name())), as: name())
+            case .file(let url):
+                usesDisk = true
                 let file = try LocalFile(url.path, O_RDONLY)
                 while case let piece = try file.read(upTo: 1_024 * 1_024), !piece.isEmpty {
                     tagger.update(piece)
                 }
                 try await remote.putSealed(url, as: name(), cache: options.cache)
-            } catch {
-                try rethrowCancellation(error)
-                throw SegmentRefused(
-                    reason: "\(error)",
-                    isTemporary: (error as? ObjectStoreError)?.mayHaveWritten == true)
             }
+        } catch {
+            try rethrowCancellation(error)
+            // One large change can also be too large for the disk here.
+            throw SegmentRefused(
+                reason: "\(error)",
+                isTemporary: (error as? ObjectStoreError).map { !$0.isAboutTheSize } ?? !usesDisk)
         }
         return LogSegment.Listed(positions: segment.positions, tag: tagger.tagPrefix)
     }

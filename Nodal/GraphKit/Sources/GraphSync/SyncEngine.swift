@@ -170,6 +170,7 @@ public actor SyncEngine {
             problems[.database] = nil
         } catch {
             if (try? rethrowCancellation(error)) == nil { return cycle }
+            if case GraphStoreError.newerSchema = error { newerDatabase = error }
             problems[.database] = [error]
             cycle.next = cycle.next ?? options.now() + Self.shortestInterval
         }
@@ -354,7 +355,10 @@ public actor SyncEngine {
         problems[.updating] = updated.errors
         try Task.checkCancellation()
         try await store.noticeUnreadRepair()
-        hasUpdated = updated.isComplete
+        // A change whose bytes are damaged stays so.
+        hasUpdated = updated.isComplete && updated.errors.allSatisfy {
+            if case LogStoreError.damagedChange = $0 { true } else { false }
+        }
         try await applyPendingChanges()
     }
 
@@ -552,7 +556,7 @@ public actor SyncEngine {
             do {
                 try await parts.uploader.updateStatus(always: isRepaired)
                 if isRepaired { try await parts.repair.finish() }
-                problems[.upload] = nil
+                problems[.upload] = await parts.uploader.problems
             } catch {
                 try uploadFailed(error)
             }
@@ -596,6 +600,7 @@ public actor SyncEngine {
             if discoveryFailed || wrongKey != nil {
                 (nextUpload, failures) = (nil, 0)
                 (nextRepair, repairFailures) = (nil, 0)
+                await parts.uploader.retryNow()
                 await parts.files.retryNow()
             }
             (discoveryFailed, wrongKey) = (false, nil)
@@ -649,10 +654,12 @@ public actor SyncEngine {
             let files = await parts.files.progress
             let report = try await parts.uploader.send()
             cycle.sent += report.sent
-            problems[.upload] = nil
             // Changes that came meanwhile wait for their own quiet time.
             let unsent = try await store.unsentChanges()
             (pending, heldBack, nextUpload, failures) = (nil, nil, nil, 0)
+            problems[.upload] = await parts.uploader.problems
+            // The others are tried soon, also if those that failed come first and always do.
+            if report.isCutShort { nextUpload = options.now() + Self.backoff(1) }
             nextHeldBack = await parts.uploader.nextRetry
             sizeLeftOut = await parts.uploader.sizeLeftOut
             let left = report.heldBack + report.waitingForFiles
@@ -777,8 +784,12 @@ public actor SyncEngine {
     private var isReceiving = false
     private var current: Task<Cycle, Never>?
 
-    /// Syncs until `stop` has uploaded what is left, or the task is cancelled.
-    /// To be called once.
+    /// Why `run` ended by itself: a newer program has changed the database, and an engine that
+    /// knows it has to take this one's place.
+    public private(set) var newerDatabase: (any Error)?
+
+    /// Syncs until `stop` has uploaded what is left, or the task is cancelled, or until there
+    /// is a `newerDatabase`. To be called once.
     public func run() async {
         let changes = await store.changes()
         await withTaskGroup(of: Void.self) { group in
@@ -836,7 +847,7 @@ public actor SyncEngine {
                 task.cancel()
             }
             current = nil
-            if isLast { return }
+            if isLast || newerDatabase != nil { return }
             wantSignals.continuation.yield()
             fileSignals.continuation.yield()
             timer = alarm(cycle.next, cycleSignals.continuation)

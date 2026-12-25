@@ -78,6 +78,9 @@ final class HookedStore: ObjectStore {
 
     init(_ bucket: InMemoryObjectStore) { self.bucket = bucket }
 
+    /// The connection is lost for every object with more bytes, which `refused` counts.
+    let sizeLimit = Shared(Int.max), refused = Shared(0)
+
     /// How often each object was fetched whole.
     var gets: [String: Int] { counts.withLock { $0 } }
 
@@ -104,6 +107,10 @@ final class HookedStore: ObjectStore {
         let sending = hooks.withLock { $0.sending }
         return try await perform(.put, key) {
             try await sending?(key, onProgress)
+            if case .data(let data) = content, data.count > sizeLimit.value {
+                refused.change { $0 += 1 }
+                throw InMemoryObjectStore.Fault(.put).error
+            }
             return try await bucket.put(key, content, if: condition)
         }
     }

@@ -104,8 +104,8 @@ public actor LogStore {
             atPath: directory.appending(path: databaseFileName).path)
     }
 
-    /// Creates a graph in a directory that has none. It goes on with a database
-    /// that an interrupted creation left without tables, if nothing else is there.
+    /// Creates a graph in a directory that is missing or empty. It goes on with a
+    /// database that an interrupted creation left without tables.
     /// - Parameter remote: what a synced graph syncs with. Without one, the engine
     ///   waits until the user asks for a repair.
     /// - Parameter key: that of the synced graph, if it is known.
@@ -116,8 +116,10 @@ public actor LogStore {
         remote: SyncRemote? = nil, key: KeyID? = nil, isJoining: Bool = false,
         options: Options = Options()
     ) throws -> LogStore {
-        guard try !isGraph(directory) || hasOnlyDatabase(directory) else {
-            throw GraphStoreError.alreadyExists(directory)
+        if FileManager.default.fileExists(atPath: directory.path) {
+            guard try hasOnlyDatabase(directory) else {
+                throw GraphStoreError.alreadyExists(directory)
+            }
         }
         do {
             try FileManager.default.createDirectory(
@@ -552,6 +554,11 @@ public actor LogStore {
                     try settle(last, bytes, verdict, was: state)
                     if case .valid(_, let header) = verdict { settled.devices.insert(header.device) }
                 }
+            } catch LogStoreError.notEnoughSpace where state == .waiting && db.isInTransaction {
+                // It waits only for space now, like any other that this program knows.
+                guard case .valid(_, let header) = try readChange(last).1 else { continue }
+                try tables.setState(.pending, of: last, header)
+                settled.devices.insert(header.device)
             } catch {
                 guard db.isInTransaction else { throw error }
                 settled.errors.append(error)

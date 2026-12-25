@@ -66,6 +66,12 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     public var graph: ConfiguredGraph { ConfiguredGraph(remote: remote, pausedSince: pausedSince) }
 
     public var isPaused: Bool { pausedSince != nil }
+
+    /// Strings are also equal if they only look the same, which is another place in the bucket.
+    public static func == (one: GraphConfiguration, other: GraphConfiguration) -> Bool {
+        one.directory.utf8.elementsEqual(other.directory.utf8) && one.graph == other.graph
+            && one.unknown == other.unknown
+    }
 }
 
 extension RemoteOptions {

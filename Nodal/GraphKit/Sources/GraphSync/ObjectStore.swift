@@ -268,6 +268,12 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
         }
     }
 
+    /// Whether the service refused the object for its size, so that others can still go.
+    var isAboutTheSize: Bool {
+        guard case .http(let status, let code, _, _) = self else { return false }
+        return status == 413 || code == "EntityTooLarge"
+    }
+
     public var description: String {
         switch self {
         case .http(let status, let code, let message, let request):

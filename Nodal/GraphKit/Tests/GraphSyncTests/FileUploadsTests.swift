@@ -189,7 +189,8 @@ import Testing
             try await bucket.delete(file)
             throw UploaderTests.tooLarge
         }
-        #expect(await device.engine.cycle(.now).error != nil)
+        #expect(await device.engine.cycle(.now).sent == 0)
+        #expect(try await device.store.notices().contains { $0.contains("EntityTooLarge") })
         front.before(nil)
         #expect(try await device.engine.completeCycle().sent == 1)
         #expect(await bucket.object(file) != nil)
