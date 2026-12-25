@@ -19,8 +19,21 @@ import Models.NID
 import MyPrelude hiding (link)
 import System.Directory
 import System.Environment (getEnvironment)
-import System.Posix.Files (directoryMode, fileMode, getFileStatus, setFdSize, setFileMode)
-import System.Posix.IO (OpenFileFlags (..), OpenMode (WriteOnly), closeFd, defaultFileFlags, openFd)
+import System.Posix.Files
+  ( createNamedPipe,
+    directoryMode,
+    fileMode,
+    getFileStatus,
+    setFdSize,
+    setFileMode,
+  )
+import System.Posix.IO
+  ( OpenFileFlags (..),
+    OpenMode (ReadWrite, WriteOnly),
+    closeFd,
+    defaultFileFlags,
+    openFd,
+  )
 import System.Posix.Signals qualified as Signals
 import System.Process.Typed
 import Utils.Testing
@@ -201,6 +214,30 @@ spec_backup = do
       code' `shouldBe` 1
       err' `shouldSatisfy` ((pack directory <> " couldn't be read") `isInfixOf`)
       out' `shouldSatisfy` ("1 file of the graph isn't on this device" `isInfixOf`)
+  it "says once that the files can't be read if it may only list their directories" $ inScratch \dir -> do
+    let (graph, copy) = (dir </> "g", dir </> "copy")
+        blobs = graph </> "blobs"
+    graphWith 6 graph
+    flip finally (setFileMode blobs 0o755) do
+      setFileMode blobs 0o444
+      (code, out, err) <- backup graph copy
+      code `shouldBe` 1
+      map ((pack blobs <> " couldn't be read") `isPrefixOf`) (lines err) `shouldBe` [True]
+      out `shouldSatisfy` ("with 0 files" `isInfixOf`)
+      out `shouldNotSatisfy` ("isn't on this device" `isInfixOf`)
+      out `shouldNotSatisfy` ("aren't on this device" `isInfixOf`)
+  it "doesn't wait for a pipe that has the name of a file" $ inScratch \dir -> do
+    let (graph, copy) = (dir </> "g", dir </> "copy")
+    graphWith 3 graph
+    removeFile (pathOf graph 1)
+    createNamedPipe (pathOf graph 1) 0o644
+    -- a program that has it open and writes nothing
+    bracket (openFd (pathOf graph 1) ReadWrite defaultFileFlags) closeFd \_ -> do
+      Just (code, out, err) <- timeout 30000000 (backup graph copy)
+      code `shouldBe` 1
+      says "file-not-copied" err
+      err `shouldSatisfy` (pack (pathOf graph 1) `isInfixOf`)
+      out `shouldSatisfy` ("with 2 files" `isInfixOf`)
   it "says what a backup lacks" $ inScratch \dir -> do
     let graph = dir </> "g"
         run name = do

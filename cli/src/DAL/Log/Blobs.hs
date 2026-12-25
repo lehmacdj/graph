@@ -49,7 +49,7 @@ import System.Directory
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile, openBinaryTempFile)
-import System.Posix.Files (setFdMode)
+import System.Posix.Files (getFileStatus, isDirectory, isRegularFile, setFdMode)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly),
@@ -142,13 +142,20 @@ listBlobs graphDir = do
   (unreadable, names) <- list (blobsDirectory graphDir)
   below <- for (sort names) \name -> do
     let directory = blobsDirectory graphDir </> name
-    isDirectory <- doesDirectoryExist directory
-    if isDirectory then fmap (mapMaybe (hashIn name)) <$> list directory else pure mempty
-  pure ((unreadable, []) <> concat below)
+    -- (this fails if the directory of all blobs can be listed but not entered)
+    (notEntered, isDirectory') <-
+      (([],) . isDirectory <$> getFileStatus directory) `catch` failed False (blobsDirectory graphDir)
+    (notListed, hashes) <-
+      if isDirectory' then fmap (mapMaybe (hashIn name)) <$> list directory else pure mempty
+    pure (notEntered <> notListed, hashes)
+  let (failures, hashes) = concat below
+  -- one reason for each directory is enough
+  pure (unreadable <> mapToList (mapFromList failures :: Map FilePath Text), hashes)
   where
-    list directory =
-      (([],) <$> listDirectory directory) `catch` \e ->
-        pure ([(directory, tshow e) | not (isDoesNotExistError e)], [])
+    list directory = (([],) <$> listDirectory directory) `catch` failed [] directory
+    failed :: a -> FilePath -> IOException -> IO ([(FilePath, Text)], a)
+    failed none directory e =
+      pure ([(directory, tshow e) | not (isDoesNotExistError e)], none)
     hashIn directory name = case convertFromBase Base16 (encodeUtf8 (pack name :: Text)) of
       Right digest
         | length digest == 32,
@@ -166,9 +173,10 @@ listBlobs graphDir = do
 -- many files takes minutes.
 copyBlob :: FilePath -> FilePath -> ByteString -> IO (Maybe Text)
 copyBlob graphDir newDir digest =
-  reading (openBinaryFile (blobPath graphDir digest) ReadMode) >>= \case
+  reading openFile >>= \case
     Left why -> pure (Just why)
-    Right source -> flip finally (hClose source) do
+    Right Nothing -> pure (Just "it is no regular file (blob-damaged)")
+    Right (Just source) -> flip finally (hClose source) do
       createDirectoryIfMissing True (takeDirectory path)
       target <- openBinaryFile path WriteMode
       failure <- copyChunks source target (hashInit @SHA256) `onException` hClose target
@@ -178,6 +186,11 @@ copyBlob graphDir newDir digest =
       pure failure
   where
     path = blobPath newDir digest
+    -- (reading a pipe could wait for ever)
+    openFile = do
+      let from = blobPath graphDir digest
+      isFile <- isRegularFile <$> getFileStatus from
+      if isFile then Just <$> openBinaryFile from ReadMode else pure Nothing
     -- (what writing fails with is no fault of the blob)
     reading action = either (\(e :: IOException) -> Left (tshow e)) Right <$> try action
     copyChunks source target context =
