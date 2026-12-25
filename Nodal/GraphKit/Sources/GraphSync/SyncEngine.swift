@@ -2,6 +2,7 @@ import Foundation
 import GraphEncryption
 import GraphLogStore
 import GraphStore
+import Synchronization
 
 /// Syncs one graph with its place in a bucket: finds and applies what is new
 /// there, uploads this device's changes, and keeps its status up to date
@@ -389,7 +390,8 @@ public actor SyncEngine {
             let keys = try await keyFinder.find()
             try await store.setNotices(.keyNeeded, [])
             let remote = RemoteGraph(
-                store: bucket, prefix: self.remote.prefix, keys: keys, retries: options.retries)
+                store: bucket, prefix: self.remote.prefix, keys: keys, retries: options.retries,
+                onUploadProgress: noteUploads())
             try await makeFirstSyncCheck(remote)
             let discovery = Discovery(remote: remote, store: store, options: options)
             let files = FileUploads(remote: remote, store: store, options: options) {
@@ -417,6 +419,20 @@ public actor SyncEngine {
             if error as? KeyProblem == .needed {
                 try await store.addNotice(.keyNeeded, "\(error)")
             }
+        }
+    }
+
+    /// Notes now and then that parts of uploads get through, for programs that wait.
+    private func noteUploads() -> @Sendable () -> Void {
+        let last = Mutex(ContinuousClock.Instant?.none)
+        return { [options, store] in
+            let now = options.now()
+            let isDue = last.withLock { last in
+                if let last, now - last < .seconds(30) { return false }
+                last = now
+                return true
+            }
+            if isDue { Task { try? await store.noteUploadProgress() } }
         }
     }
 

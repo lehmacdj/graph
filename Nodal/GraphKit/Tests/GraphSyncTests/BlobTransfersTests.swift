@@ -88,6 +88,8 @@ import Testing
         }
         #expect(try await transfers.serveWants() == start + .seconds(30))
         #expect(try await store.want(for: hash)?.error?.contains("blob-not-in-remote") == true)
+        #expect(try await store.missingFiles() == [hash])
+        #expect(try await store.notices().contains { $0.contains("(file-missing)") })
         // Not before that, and then after twice the time.
         #expect(try await transfers.serveWants() == start + .seconds(30))
         #expect(try await store.want(for: hash)?.attempts == 1)
@@ -185,7 +187,8 @@ private struct ReplacingStore: ObjectStore {
     let before: @Sendable () async throws -> Void
 
     func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
     ) async throws -> WriteResult { try await bucket.put(key, content, if: condition) }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
         try await bucket.get(key, unless: known, limit: limit)

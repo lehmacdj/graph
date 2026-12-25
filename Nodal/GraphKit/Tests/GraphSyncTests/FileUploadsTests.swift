@@ -36,6 +36,42 @@ import Testing
 
     static let large = 2 * 1_024 * 1_024
 
+    /// A long upload is noted at most every 30 seconds, without waking anybody.
+    @Test(.timeLimit(.minutes(1))) func notesProgress() async throws {
+        let front = HookedStore(bucket)
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        try await addFile(device)
+        let times = Shared<[Int64?]>([]), wakes = Shared(0)
+        front.sending { [clock, store = device.store] key, onProgress in
+            guard key.contains("/blobs/") else { return }
+            let changes = await store.changes()
+            let following = Task { for await _ in changes { wakes.change { $0 += 1 } } }
+            defer { following.cancel() }
+            for seconds in [0, 0, 29, 1] {
+                clock.advance(by: .seconds(seconds))
+                onProgress()
+                // Only the first and the last are to be noted.
+                let count = seconds == 1 ? 2 : 1
+                if seconds == 29 { try await Task.sleep(for: .milliseconds(100)) }
+                repeat {
+                    let time = try await store.uploadProgress()
+                    if let time, times.value.last != time { times.change { $0.append(time) } }
+                    try await Task.sleep(for: .milliseconds(1))
+                } while times.value.count < count
+            }
+        }
+        let start = clock.wall
+        _ = try await device.engine.completeCycle()
+        #expect(times.value == [start, start + 30_000])
+        #expect(wakes.value == 0)
+
+        for (milliseconds, isMoving) in [(-1, false), (1, true), (100_000, true), (1, false)] {
+            clock.advance(by: .milliseconds(milliseconds))
+            #expect(try await device.store.isGettingOn(within: .seconds(100)) == isMoving)
+        }
+    }
+
     // MARK: Called by hand
 
     /// Changes that need no file go on in their order, and the others follow once
@@ -338,5 +374,11 @@ import Testing
             #expect(await bucket.object(large) != nil)
             await stop()
         }
+    }
+}
+
+extension LogStore {
+    fileprivate func uploadProgress() throws -> Int64? {
+        try tables.syncState(SyncStateKey.uploadProgress)?.int64
     }
 }

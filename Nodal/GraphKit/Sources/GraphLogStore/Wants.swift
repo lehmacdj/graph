@@ -101,8 +101,12 @@ extension LogStore {
         announceChange()
     }
 
-    public func recordFailure(of hash: ContentHash, _ error: String) async throws {
+    /// - Parameter isMissing: whether the bucket turned out to lack the blob.
+    public func recordFailure(
+        of hash: ContentHash, _ error: String, isMissing: Bool = false
+    ) async throws {
         try await transaction(by: .engine) {
+            if isMissing { try tables.setMissingFiles(try tables.missingFiles().union([hash])) }
             try db.run(
                 "UPDATE blob_want SET error = ?, attempts = attempts + 1 WHERE hash = ?",
                 [error, hash])

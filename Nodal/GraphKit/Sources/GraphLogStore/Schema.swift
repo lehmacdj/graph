@@ -132,6 +132,8 @@ enum SyncStateKey {
     static let missingDismissed = "missing_dismissed"
     /// Blobs, as hashes in JSON.
     static let missingFiles = "missing_files"
+    /// When a part of an upload last got through, noted at most every 30 seconds.
+    static let uploadProgress = "upload_progress_ms"
     /// This clock minus the object storage's, in milliseconds.
     static let clockOffset = "clock_offset_ms"
 }

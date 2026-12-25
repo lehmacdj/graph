@@ -57,8 +57,7 @@ extension LogStore {
             switch next {
             case .noEngine: return .noEngine
             case .tooLong:
-                let start = Date(timeIntervalSinceNow: -(patience / .seconds(1)))
-                if !store.isGettingOn(since: start) {
+                if try await !store.isGettingOn(within: patience) {
                     return .tooLong(
                         problem: problem ?? "The sync service doesn't say what is in its way")
                 }
@@ -77,10 +76,24 @@ extension LogStore {
         throw CancellationError()
     }
 
-    /// What counts as progress of the engine beside a change of the graph: every wait for
-    /// the engine asks this.
-    private nonisolated func isGettingOn(since start: Date) -> Bool {
+    /// Records that a part of an upload got through. It isn't announced, since that
+    /// would wake every engine: those that wait look when they are about to give up.
+    public func noteUploadProgress() async throws {
+        try await transaction(by: .engine) {
+            try tables.setSyncState(SyncStateKey.uploadProgress, options.now())
+        }
+    }
+
+    /// What counts as progress of the engine beside a change of the graph: a part of a
+    /// file that has gone up or arrived within this time. Every wait for the engine asks
+    /// this.
+    func isGettingOn(within time: Duration) throws -> Bool {
         // The database doesn't show how far the download of a large file is.
-        blobs.isReceiving(since: start)
+        let start = Date(timeIntervalSinceNow: -(time / .seconds(1)))
+        if blobs.isReceiving(since: start) { return true }
+        guard let last = try read({ try tables.syncState(SyncStateKey.uploadProgress)?.int64 })
+        else { return false }
+        // The clock can have been set back.
+        return 0...Int64(time / .milliseconds(1)) ~= options.now() - last
     }
 }

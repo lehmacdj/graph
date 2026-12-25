@@ -9,16 +9,20 @@ public struct RemoteGraph: Sendable {
     /// Where the graph's objects are: `<prefix>/<graph id hex>/`.
     public let root: String
     let retries: RetryPolicy
+    /// Called when a part of a segment or file has gone up.
+    let onUploadProgress: @Sendable () -> Void
 
     /// - Parameter prefix: as configured, without a leading or trailing
     ///   slash; may be empty.
     public init(
         store: any ObjectStore, prefix: String, keys: GraphKeys,
-        retries: RetryPolicy = .standard
+        retries: RetryPolicy = .standard,
+        onUploadProgress: @escaping @Sendable () -> Void = {}
     ) {
         self.store = store
         self.keys = keys
         self.retries = retries
+        self.onUploadProgress = onUploadProgress
         root = Self.root(of: keys.graph, prefix: prefix)
     }
 

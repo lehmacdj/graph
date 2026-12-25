@@ -98,8 +98,9 @@ public struct S3ObjectStore: ObjectStore {
     ///   in its place.
     private func send(
         _ request: URLRequest, content: ObjectContent? = nil, limit: Int64,
-        describedAs description: String
+        describedAs description: String, onProgress: @escaping @Sendable () -> Void = {}
     ) async throws -> (Data?, HTTPURLResponse) {
+        let progress = UploadProgress(onProgress: onProgress)
         var data: Data?
         let response: URLResponse
         do {
@@ -118,8 +119,12 @@ public struct S3ObjectStore: ObjectStore {
                 }
                 if data == nil { bytes.task.cancel() }
             case nil: (data, response) = try await session.data(for: request)
-            case .data(let body): (data, response) = try await session.upload(for: request, from: body)
-            case .file(let url): (data, response) = try await session.upload(for: request, fromFile: url)
+            case .data(let body):
+                (data, response) = try await session.upload(
+                    for: request, from: body, delegate: progress)
+            case .file(let url):
+                (data, response) = try await session.upload(
+                    for: request, fromFile: url, delegate: progress)
             }
         } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
             throw CancellationError()
@@ -150,10 +155,12 @@ public struct S3ObjectStore: ObjectStore {
     }
 
     private func send(
-        _ request: URLRequest, content: ObjectContent? = nil, describedAs description: String
+        _ request: URLRequest, content: ObjectContent? = nil, describedAs description: String,
+        onProgress: @escaping @Sendable () -> Void = {}
     ) async throws -> (Data, HTTPURLResponse) {
         let (data, response) = try await send(
-            request, content: content, limit: .max, describedAs: description)
+            request, content: content, limit: .max, describedAs: description,
+            onProgress: onProgress)
         return (data!, response)  // only a limit leaves it out
     }
 
@@ -210,7 +217,8 @@ public struct S3ObjectStore: ObjectStore {
     }
 
     public func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
     ) async throws -> WriteResult {
         let description = "PUT \(key)"
         let body = switch content {
@@ -224,7 +232,7 @@ public struct S3ObjectStore: ObjectStore {
         }
         let (answer, response) = try await send(
             request(method: "PUT", key: key, headers: headers, body: body), content: content,
-            describedAs: description)
+            describedAs: description, onProgress: onProgress)
         switch response.statusCode {
         case 200..<300:
             return .written(try etag(response, description))
@@ -468,4 +476,16 @@ enum ListBucketResultParser {
             path.removeLast()
         }
     }
+}
+
+/// Follows how the content of one request is sent.
+private final class UploadProgress: NSObject, URLSessionTaskDelegate {
+    private let onProgress: @Sendable () -> Void
+
+    init(onProgress: @escaping @Sendable () -> Void) { self.onProgress = onProgress }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64, totalBytesExpectedToSend: Int64
+    ) { onProgress() }
 }

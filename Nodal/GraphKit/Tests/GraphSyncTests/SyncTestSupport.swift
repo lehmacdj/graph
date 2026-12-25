@@ -64,11 +64,13 @@ func testOptions(
 final class HookedStore: ObjectStore {
     typealias Request = InMemoryObjectStore.Request
     typealias Hook = @Sendable (Request, String) async throws -> Void
+    /// Gets the key, and what says that a part has been sent.
+    typealias Sending = @Sendable (String, @Sendable () -> Void) async throws -> Void
 
     let bucket: InMemoryObjectStore
     /// Not a tuple, whose closures would be wrapped once more by each access, until
     /// freeing them overflows the stack.
-    private struct Hooks { var before: Hook?, after: Hook? }
+    private struct Hooks { var before: Hook?, after: Hook?, sending: Sending? }
     private let hooks = Mutex(Hooks())
     private let counts = Mutex<[String: Int]>([:])
     /// Objects that are listed, and gone for every other request.
@@ -81,6 +83,8 @@ final class HookedStore: ObjectStore {
 
     func before(_ hook: Hook?) { hooks.withLock { $0.before = hook } }
     func after(_ hook: Hook?) { hooks.withLock { $0.after = hook } }
+    /// Runs while an object is written.
+    func sending(_ hook: Sending?) { hooks.withLock { $0.sending = hook } }
     func hide(_ key: String?) { hidden.withLock { $0 = Set([key].compactMap(\.self)) } }
 
     private func perform<T>(
@@ -94,9 +98,14 @@ final class HookedStore: ObjectStore {
     }
 
     func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
     ) async throws -> WriteResult {
-        try await perform(.put, key) { try await bucket.put(key, content, if: condition) }
+        let sending = hooks.withLock { $0.sending }
+        return try await perform(.put, key) {
+            try await sending?(key, onProgress)
+            return try await bucket.put(key, content, if: condition)
+        }
     }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
         counts.withLock { $0[key, default: 0] += 1 }

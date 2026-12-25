@@ -293,7 +293,7 @@ extension LogStore {
     }
 
     /// The files that neither this device nor the bucket had when a change that
-    /// names them was sent.
+    /// names them was sent, or when they were wanted.
     public func missingFiles() throws -> Set<ContentHash> { try read { try tables.missingFiles() } }
 
     /// Those among them that are here again, or that can't be read. The engine uploads

@@ -57,7 +57,7 @@ extension RemoteGraph {
         var attempt = 0
         while true {
             do {
-                try await store.put(key(name), content)
+                try await store.put(key(name), content, onProgress: onUploadProgress)
                 return
             } catch let error as ObjectStoreError where error.mayHaveWritten {
                 attempt += 1
@@ -116,7 +116,9 @@ public actor BlobTransfers {
                 // 30 seconds, doubling up to an hour.
                 let delay = min(30 * (1 << min(want.attempts, 7)), 3_600)
                 retries[want.hash] = now() + .seconds(delay)
-                try await store.recordFailure(of: want.hash, "\(error)")
+                try await store.recordFailure(
+                    of: want.hash, "\(error)",
+                    isMissing: error as? BlobDownloadError == .notInRemote)
             }
         }
     }

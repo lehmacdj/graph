@@ -53,6 +53,8 @@ final class LocalS3Server: Sendable {
     let objects: InMemoryObjectStore
     /// How far this server's clock is ahead.
     let clockAhead: TimeInterval
+    /// How long it waits after each part of a body.
+    let pause: Duration
     private let listener: NWListener
     private let queue = DispatchQueue(label: "LocalS3Server")
     private let faults = Mutex<[Fault]>([])
@@ -63,9 +65,12 @@ final class LocalS3Server: Sendable {
     /// The next requests meet these, one each.
     func inject(_ next: Fault...) { faults.withLock { $0 += next } }
 
-    init(pageSize: Int = 1000, clockAhead: TimeInterval = 0) async throws {
+    init(
+        pageSize: Int = 1000, clockAhead: TimeInterval = 0, pause: Duration = .zero
+    ) async throws {
         objects = InMemoryObjectStore(pageSize: pageSize)
         self.clockAhead = clockAhead
+        self.pause = pause
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -101,7 +106,7 @@ final class LocalS3Server: Sendable {
     private func serve(_ connection: NWConnection) async {
         defer { connection.cancel() }
         var buffer = Data()
-        while let request = try? await Self.read(connection, &buffer) {
+        while let request = try? await read(connection, &buffer) {
             log.withLock { $0.append(request) }
             let fault = faults.withLock { $0.isEmpty ? nil : $0.removeFirst() }
             var response: Response
@@ -142,12 +147,12 @@ final class LocalS3Server: Sendable {
     }
 
     /// The next request of a connection; nil once it has ended.
-    private static func read(
+    private func read(
         _ connection: NWConnection, _ buffer: inout Data
     ) async throws -> Request? {
         let separator = Data("\r\n\r\n".utf8)
         while buffer.range(of: separator) == nil {
-            guard let more = try await receive(connection) else { return nil }
+            guard let more = try await Self.receive(connection) else { return nil }
             buffer += more
         }
         let end = buffer.range(of: separator)!
@@ -162,8 +167,9 @@ final class LocalS3Server: Sendable {
         }
         let length = headers["content-length"].flatMap { Int($0) } ?? 0
         while buffer.count < length {
-            guard let more = try await receive(connection) else { return nil }
+            guard let more = try await Self.receive(connection) else { return nil }
             buffer += more
+            if pause > .zero { try await Task.sleep(for: pause) }
         }
         let body = Data(buffer.prefix(length))
         buffer = Data(buffer.dropFirst(length))

@@ -84,6 +84,23 @@ import Testing
             == .bytes(data[4_000_000..<8_000_000]))
     }
 
+    /// The parts are reported while they go up, not at the end.
+    @Test(arguments: [false, true]) func slowUpload(isFile: Bool) async throws {
+        let server = try await LocalS3Server(pause: .milliseconds(100))
+        let data = Data(repeating: 1, count: 12_000_000)
+        let file = temporaryGraphDirectory("content")
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file)
+        let start = ContinuousClock.now
+        let times = Shared<[Duration]>([])
+        try await server.client().put("k", isFile ? .file(file) : .data(data)) {
+            times.change { $0.append(.now - start) }
+        }
+        #expect(times.value.count > 2)
+        #expect(times.value[0] < (.now - start) / 2)
+    }
+
     /// Answers that say nothing of what became of the object.
     @Test(arguments: [
         (409, "ConditionalRequestConflict"), (429, "TooManyRequests"),

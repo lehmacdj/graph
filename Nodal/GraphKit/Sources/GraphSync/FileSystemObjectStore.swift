@@ -119,7 +119,8 @@ public struct FileSystemObjectStore: ObjectStore {
     // MARK: ObjectStore
 
     public func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
     ) async throws -> WriteResult {
         do {
             try FileManager.default.createDirectory(

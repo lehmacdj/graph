@@ -176,6 +176,28 @@ private actor SlowEntry: GraphEntry {
         #expect(await statuses.hasFile(file))
     }
 
+    /// The bucket has lost a file that came from another device, which this one finds out
+    /// when it wants the file. The user stores the same content again, and it has to be in
+    /// the bucket before this device goes.
+    @Test func wantedFileThatTurnedUp() async throws {
+        let (a, b) = try await base.pair()
+        let node = try await b.addFile(9)
+        for machine in [b, a] { try await machine.cycle() }
+        let file = try #require(try b.store.content(Data(repeating: 9, count: 3_000)).hash)
+        #expect(!a.store.blobs.contains(file))
+        try await statuses.loseFile(file)
+        try await a.store.want(file)
+        _ = try await a.device()?.engine.serveWants()
+        #expect(try await a.store.missingFiles() == [file])
+        #expect(try await a.store.notices().contains { $0.contains("(file-missing)") })
+
+        try await a.addFile(9, of: node)
+        #expect(try await a.store.unsentIDs() == [])
+        #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        #expect(await statuses.hasFile(file))
+        #expect(try await a.store.notices().allSatisfy { !$0.contains("(file-missing)") })
+    }
+
     /// The bucket and this device lose a file, and a repair finds that out.
     private func loseFile(of a: Machine) async throws -> (ContentHash, NodeID) {
         let file = try #require(try a.store.content(Data(repeating: 101, count: 3_000)).hash)
@@ -660,15 +682,23 @@ private actor SlowEntry: GraphEntry {
         try await base.expectWhole([a, b])
     }
 
-    /// An upload that goes on without a sign in the database, and an older problem that
-    /// has nothing to do with it: the command gives up, and the device stays live.
-    @Test(.timeLimit(.minutes(5))) func givesUpDuringALongUpload() async throws {
+    /// A long upload, and a problem that has nothing to do with it. The command waits as
+    /// long as parts of the file get through. Otherwise it gives up, and the device stays
+    /// live.
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func longUpload(isMoving: Bool) async throws {
         let (a, b) = try await base.pair()
         let id = try await a.id()
         let other = statuses.key(try await b.id()), hangs = Shared(true)
         world.old.before { request, key in
             if request == .get, key == other { throw RetiringTests.forbidden }
-            while hangs.value, request == .put, key.contains("/blobs/") {
+        }
+        world.old.sending { [clock = world.clock] key, onProgress in
+            while hangs.value, key.contains("/blobs/") {
+                if isMoving {
+                    clock.advance(by: .seconds(30))
+                    onProgress()
+                }
                 try await Task.sleep(for: .milliseconds(5))
             }
         }
@@ -680,16 +710,28 @@ private actor SlowEntry: GraphEntry {
         while try await a.store.syncState().lastError == nil {
             try await Task.sleep(for: .milliseconds(5))
         }
-        await base.expectFailure("(changes-not-sent)") {
-            _ = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
-                .run(patience: .milliseconds(500))
+        let request = try await DeviceRequest.begin(
+            .retireThis(isForced: false), a.store, entry: a)
+        if isMoving {
+            let end = Task {
+                try await Task.sleep(for: .seconds(2))
+                world.old.before(nil)
+                hangs.change { $0 = false }
+            }
+            let outcome = try await request.run(patience: .milliseconds(500))
+            #expect(outcome == .retiredThis(unsent: 0))
+            try await end.value
+        } else {
+            await base.expectFailure("(changes-not-sent)") {
+                _ = try await request.run(patience: .milliseconds(500))
+            }
+            #expect(try await !a.store.isAsked())
+            hangs.change { $0 = false }
+            world.old.before(nil)
         }
-        #expect(try await !a.store.isAsked())
-        hangs.change { $0 = false }
-        world.old.before(nil)
         await device.engine.stop()
         await engine.value
-        #expect(try await statuses.read(id)?.retired == nil)
+        #expect(try await (statuses.read(id)?.retired != nil) == isMoving)
         try await base.expectWhole([try await a.restarted(), b])
     }
 }
