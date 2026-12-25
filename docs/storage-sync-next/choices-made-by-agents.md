@@ -494,7 +494,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** One setting per device, `ge sync all-files <dir> on|off` or a switch on the sync page, off by default. Turning it on shows the download size. Single nodes can't be pinned.
 - **Instead of:** (a) Also pinning single nodes, which needs a rule for how far to follow edges. Version 1 evicts nothing, so a file that was opened stays anyway. (b) No command, so that no device could be made to hold every file.
-- **Why:** It is one switch. It covers working offline, and a full copy of the files on one Mac.
+- **Why:** It is one switch. It covers working offline, and a full copy of the files on one Mac, replaced versions included, which makes its backups complete.
 - **Checked:** Two agents searched the code. Both programs create the setting as off, and nothing turns it on. The download size can be added up from the sizes in `data`. Not built.
 - **To change it later:** Change the command or the switch. The setting is local.
 - **Details:** [Wants and pins](blobs.md#wants-and-pins)
@@ -764,9 +764,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## device-list-behind
 
-- **Chosen:** The device list says only "has the latest changes" or "behind" for another device, worked out from the last ids in its status. It doesn't say "up to date", since a device can hold the latest change and still lack an earlier one.
+- **Chosen:** The device list says when another device last synced, and "behind" if the last ids in its status show that. It never says that a device is up to date.
 - **Instead of:** The number of changes that it is behind. Last ids can't give that exactly, since a device can hold a change and lack an earlier one. Or only the time of the last sync.
-- **Why:** It answers whether the other device has everything, and needs nothing in the format.
+- **Why:** A device can hold the latest change and still lack an earlier one whose file took long to upload, and its status can't show that. Someone who relied on "up to date" could discard the only complete copy. "Behind" is certain, and needs nothing in the format.
 - **Checked:** One agent, by reading.
 - **To change it later:** Change the display.
 - **Details:** [`ge sync`](commands-and-configuration.md#ge-sync)
@@ -838,7 +838,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** Before a writer applies an action of its own, it refuses it if a listed tag belongs to a live row of another fact, or to a change that isn't applied here.
 - **Instead of:** No check. Every reader kills a listed tag whatever the action names, so one wrong tag would silently delete an unrelated edge or a node's data on every device. Or refusing every tag that isn't live, which would refuse correct edits, when a user saves over a version that was replaced meanwhile.
-- **Why:** It needs only the tables, in the transaction that is open anyway. A dead tag of another fact does no harm, since a rightful removal killed it.
+- **Why:** It needs only the tables, in the transaction that is open anyway. A dead tag of another fact does no lasting harm, since a rightful removal killed it. A device that receives the faulty action before that removal lacks the fact until the removal and what came with it arrive.
 - **Limit:** It protects only against the writer's own mistakes, and not if its tables are damaged or if another program lacks the check. It doesn't notice an action that names the wrong fact with that fact's own tags.
 - **Checked:** By a second agent in a model: in 50,000 random histories with a careless writer, the check always gave the state in which only tags of the named fact die. Without it, 48,633 differed.
 - **To change it later:** Change the writers.

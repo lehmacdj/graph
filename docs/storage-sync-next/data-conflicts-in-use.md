@@ -55,7 +55,7 @@ The quoted text is the start of the first line, if the content is UTF-8 text on 
 
 `cat [^v]` prints the data of the current node unchanged. Like all output, it is written after the transaction ends. If a content is not on this device, the command fetches it through the sync engine, as for any data.
 
-**`vi`** reads the data in one transaction, runs the editor, and writes in another. Its set-data replaces exactly the versions that it read before the editor started. A version that arrives meanwhile therefore stays, and `vi` says so after saving: `the data of @1 changed on iPhone while you edited it; it is now in conflict between 2 versions`.
+**`vi`** reads the data in one transaction, runs the editor, and writes in another. On a node in conflict, `vi ^v` first prints the versions that saving will replace, from the same read, since one can have arrived after the user last listed them. They are the ones that its set-data names. Its set-data replaces exactly the versions that it read before the editor started. A version that arrives meanwhile therefore stays, and `vi` says so after saving: `the data of @1 changed on iPhone while you edited it; it is now in conflict between 2 versions`.
 
 Saving data that has not changed writes nothing. The exception is saving one version of a conflict with `vi ^v`: it resolves the conflict even if the content is the same. Leaving the editor without saving writes nothing and resolves nothing. `ge` must therefore be able to tell whether the editor saved the file, even if its content is the same. If `vi` starts without a version on a node whose data is in conflict, it fails before it starts the editor. It never shows several versions in one file with conflict markers.
 
