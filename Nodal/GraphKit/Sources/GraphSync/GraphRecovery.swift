@@ -171,6 +171,10 @@ public struct GraphRecovery: Sendable {
         // once.
         defer { withExtendedLifetime(lock) {} }
         try await orResume {
+            // Another recovery that had the lock before can have ended the pause.
+            guard try await entry.read()?.remote == old?.remote else {
+                throw LogStoreError.lookAgain
+            }
             let state = try await store.syncState()
             guard state.isPlace(of: plan.source), !state.needsLook || report != nil else {
                 throw LogStoreError.lookAgain
@@ -197,13 +201,16 @@ public struct GraphRecovery: Sendable {
 
     /// Stops syncing the graph on this device until `resume`. A graph that is paused
     /// already stays so, with its date.
-    public func pause() async throws {
+    /// - Returns: whether it wasn't paused.
+    @discardableResult
+    public func pause() async throws -> Bool {
         guard var entry = try await entry.read() else {
             throw RecoveryError.notConfigured(store.directory)
         }
-        if entry.isPaused { return }
+        if entry.isPaused { return false }
         entry.pausedSince = .now
         try await self.entry.write(entry)
+        return true
     }
 
     /// Lets the graph sync again. If a merge was interrupted, the configuration

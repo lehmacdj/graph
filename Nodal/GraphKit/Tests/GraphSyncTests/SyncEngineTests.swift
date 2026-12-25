@@ -779,6 +779,52 @@ extension LogStore {
         await cancelled.value
     }
 
+    /// A second stop doesn't cut the last upload short.
+    @Test(.timeLimit(.minutes(1))) func stoppedTwice() async throws {
+        let device = try await TestDevice(front, clock) {
+            $0.now = { .now }
+            $0.sleep = { try await Task.sleep(for: $0) }
+        }
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        try await device.addNode()
+        front.before { [engine = device.engine] request, _ in
+            guard request == .put else { return }
+            await engine.stop()
+            try Task.checkCancellation()
+        }
+        await device.engine.stop()
+        await device.engine.run()
+        #expect(try await device.store.unsentChanges().count == 0)
+    }
+
+    /// A bucket that never answers doesn't keep the engine from stopping.
+    @Test(.timeLimit(.minutes(1))) func lastUploadHasALimit() async throws {
+        let device = try await TestDevice(front, clock) {
+            $0.now = { .now }
+            $0.sleep = { time in
+                if time != SyncEngine.longestLastUpload { try await Task.sleep(for: time) }
+            }
+        }
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        try await device.addNode()
+        front.before { _, _ in try await Task.sleep(for: .seconds(3_600)) }
+        await device.engine.stop()
+        await device.engine.run()
+        #expect(try await device.store.unsentChanges().count == 1)
+    }
+
+    /// An engine that hangs without an error doesn't keep a command waiting.
+    @Test(.timeLimit(.minutes(1))) func waitWithoutAProblem() async throws {
+        let device = try await TestDevice(front, clock)
+        let wait = try await LogStore.waitForEngine(of: device.store, patience: .milliseconds(50)) {
+            EngineProgress<Void>.waiting(problem: nil)
+        }
+        guard case .tooLong(let problem) = wait else { throw CancellationError() }
+        #expect(problem.contains("doesn't say"))
+    }
+
     /// A flush sends at once, although a discovery is waiting for the bucket.
     @Test(.timeLimit(.minutes(1))) func flushDuringADiscovery() async throws {
         let a = try await TestDevice(bucket, clock), b = try await TestDevice(front, clock) {

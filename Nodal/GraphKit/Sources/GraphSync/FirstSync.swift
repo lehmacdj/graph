@@ -88,7 +88,8 @@ public struct GraphAlreadyExists: Error, Equatable, CustomStringConvertible, Loc
     public var description: String {
         let place = "\(remote) already holds"
         let merge = "ge sync join --merge '\(directory.path)' \(graph.hex) --endpoint "
-            + "'\(remote.endpoint)' --bucket '\(remote.bucket)' --prefix '\(remote.prefix)'"
+            + "'\(remote.endpoint)' --bucket '\(remote.bucket)' --prefix '\(remote.prefix)' "
+            + "(and --region if the bucket needs another one than auto)"
         let elsewhere = "sync this copy with another prefix or bucket"
         let text = switch found {
         case .graph:

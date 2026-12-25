@@ -11,7 +11,20 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     /// Its permissions.
     var mode: mode_t = 0o644
 
+    private var directory: URL { url.deletingLastPathComponent() }
+    private var lockURL: URL { directory.appending(path: ".\(url.lastPathComponent).lock") }
+    /// Where a change is written before it replaces the file. It can hold secrets, and a
+    /// program that was killed leaves it.
+    private var temporary: URL { directory.appending(path: ".\(url.lastPathComponent).new") }
+
     func load() throws -> Content {
+        if access(temporary.path, F_OK) == 0, let lock = try LocalFileLock(lockURL, waits: false) {
+            withExtendedLifetime(lock) { _ = unlink(temporary.path) }
+        }
+        return try read()
+    }
+
+    private func read() throws -> Content {
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
@@ -25,27 +38,46 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
 
     @discardableResult
     func change<T>(_ body: (inout Content) throws -> T) throws -> T {
-        let directory = url.deletingLastPathComponent()
-        let lock = try readable {
-            try FileManager.default.createDirectory(
-                at: directory, withIntermediateDirectories: true)
-            return try LocalFileLock(directory.appending(path: ".\(url.lastPathComponent).lock"))
-        }
+        let lock = try lock()
         defer { withExtendedLifetime(lock) {} }
-        let old = try load()
+        let old = try read()
         var new = old
         let result = try body(&new)
-        if new == old { return result }
+        if new != old { try write(new) }
+        return result
+    }
+
+    /// The same for what takes a while. Other programs wait to change the file. So `body`
+    /// may not wait for a graph's engine lock, whose holder can be one of them.
+    func change<T>(_ body: (inout Content) async throws -> T) async throws -> T {
+        let lock = try lock()
+        defer { withExtendedLifetime(lock) {} }
+        let old = try read()
+        var new = old
+        let result = try await body(&new)
+        if new != old { try write(new) }
+        return result
+    }
+
+    private func lock() throws -> LocalFileLock {
+        try readable {
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true)
+            guard let lock = try LocalFileLock(lockURL, waits: true) else { throw POSIXError(.EWOULDBLOCK) }
+            _ = unlink(temporary.path)
+            return lock
+        }
+    }
+
+    private func write(_ content: Content) throws {
         try readable {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             try DurableFile.write(
-                try encoder.encode(new),
-                via: directory.appending(path: ".\(url.lastPathComponent)-\(UUID().uuidString)"),
-                to: url, flushing: [directory, directory.deletingLastPathComponent()], mode: mode)
+                try encoder.encode(content), via: temporary, to: url,
+                flushing: [directory, directory.deletingLastPathComponent()], mode: mode)
         }
-        return result
     }
 
     /// Runs `body`, and names the file in its errors.
@@ -60,20 +92,21 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
 
 /// An exclusive `flock`, held as long as this exists. The file stays, since a program
 /// may be waiting for it.
-private final class LocalFileLock {
+private final class LocalFileLock: Sendable {
     private let fd: Int32
 
-    init(_ url: URL) throws {
+    /// Nil if another program holds it, and this doesn't wait.
+    init?(_ url: URL, waits: Bool) throws {
         fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw GraphStoreError.fileSystem(path: url.path, errno: errno) }
-        while flock(fd, LOCK_EX) != 0 {
-            guard errno == EINTR else {
-                let code = errno
-                close(fd)
-                throw GraphStoreError.fileSystem(path: url.path, errno: code)
-            }
+        while flock(fd, waits ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
+            if errno == EINTR { continue }
+            let code = errno
+            // Closed by `deinit`.
+            if code == EWOULDBLOCK { return nil }
+            throw GraphStoreError.fileSystem(path: url.path, errno: code)
         }
     }
 
-    deinit { close(fd) }
+    deinit { if fd >= 0 { close(fd) } }
 }

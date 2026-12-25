@@ -118,11 +118,7 @@ public struct LeavingReport: Sendable, Equatable, CustomStringConvertible {
 /// `run` waits for the engine. A test or harness calls `advance` between the
 /// engine's cycles instead.
 public actor LastLook {
-    public enum Progress: Sendable, Equatable {
-        /// The engine isn't done. It goes on trying if there is a problem.
-        case waiting(problem: String?)
-        case ended(LeavingReport)
-    }
+    public typealias Progress = EngineProgress<LeavingReport>
 
     private let store: LogStore
     /// The graph when this began.
@@ -253,58 +249,24 @@ public actor LastLook {
     public func run(
         patience: Duration = .seconds(100), onProblem: @Sendable (String?) -> Void = { _ in }
     ) async throws -> LeavingReport {
-        enum Event { case changed, noEngine, tooLong }
-        let (events, event) = AsyncStream.makeStream(of: Event.self)
-        let changes = await store.changes()
-        let directory = store.directory
-        let watches = [
-            Task {
-                for await _ in changes { event.yield(.changed) }
-            },
-            Task {
-                repeat {
-                    try await EngineLock.waitUntilFree(graph: directory)
-                    // Another one may be about to take over.
-                    try await Task.sleep(for: .seconds(1))
-                } while try EngineLock.isHeld(graph: directory)
-                event.yield(.noEngine)
-            },
-        ]
-        var alarm: Task<Void, any Error>?
-        defer {
-            for watch in watches { watch.cancel() }
-            alarm?.cancel()
-        }
         var problem: String?
-        event.yield(.changed)
-        for await next in events {
-            switch next {
-            case .noEngine:
-                return try await giveUp(
-                    "Nothing syncs this graph now, so nothing can look into the bucket: the sync "
-                        + "service isn't running, or the graph is paused or not configured "
-                        + "(sync-service-not-running)")
-            case .tooLong:
-                // The database doesn't show how far the download of a large file is.
-                let start = Date(timeIntervalSinceNow: -(patience / .seconds(1)))
-                if let problem, !store.blobs.isReceiving(since: start) {
-                    return try await giveUp(problem)
-                }
-            case .changed:
-                switch try await advance() {
-                case .ended(let report): return report
-                case .waiting(let now):
-                    if now != problem { onProblem(now) }
-                    problem = now
-                }
+        let wait = try await LogStore.waitForEngine(of: store, patience: patience) {
+            let progress = try await advance()
+            if case .waiting(let now) = progress, now != problem {
+                onProblem(now)
+                problem = now
             }
-            alarm?.cancel()
-            alarm = problem == nil ? nil : Task {
-                try await Task.sleep(for: patience)
-                event.yield(.tooLong)
-            }
+            return progress
         }
-        throw CancellationError()
+        switch wait {
+        case .ended(let report): return report
+        case .tooLong(let problem): return try await giveUp(problem)
+        case .noEngine:
+            return try await giveUp(
+                "Nothing syncs this graph now, so nothing can look into the bucket: the sync "
+                    + "service isn't running, or the graph is paused or not configured "
+                    + "(sync-service-not-running)")
+        }
     }
 }
 

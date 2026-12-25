@@ -253,15 +253,16 @@ runGraphEditorOn prepare test@GoldenTest {..} look =
           }
 
 -- | The environment that a test runs @ge@ in, given the one of the tests: a
--- data directory of its own, and an editor that does nothing and succeeds
+-- data and home directory of its own (the home directory has the sync
+-- service's configuration), and an editor that does nothing and succeeds
 -- instead of whatever the user has (@vi@ would start it; @VISUAL@, which
 -- comes first, is left out).
 geEnvironment :: FilePath -> [(String, String)] -> [(String, String)]
 geEnvironment dataHome environment =
-  [("XDG_DATA_HOME", dataHome), ("EDITOR", "true")]
+  [("XDG_DATA_HOME", dataHome), ("HOME", dataHome), ("EDITOR", "true")]
     <> filter ((`notElem` set) . fst) environment
   where
-    set = ["XDG_DATA_HOME", "EDITOR", "VISUAL"]
+    set = ["XDG_DATA_HOME", "HOME", "EDITOR", "VISUAL"]
 
 -- | 'readProcess' for a run of @ge@: its exit code, stdout and stderr. @ge@
 -- runs in a process group of its own, and when this is stopped from outside

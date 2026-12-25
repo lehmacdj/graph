@@ -2,6 +2,7 @@
 -- (docs/storage-sync-next/commands-and-configuration.md)
 module Executable.GraphEditor.Sync (runSync) where
 
+import DAL.Log.SyncWarnings (serviceFile)
 import Foreign (Ptr, withArray0, withMany)
 import Foreign.C (CInt (..), CString, eNOENT, eNOTDIR, errnoToIOError, getErrno, withCString)
 import Foreign.Ptr (nullPtr)
@@ -15,7 +16,7 @@ import System.FilePath (takeDirectory)
 -- itself @ge sync@, by its @argv[0]@.
 runSync :: [String] -> IO a
 runSync arguments = do
-  link <- (</> "Library/Application Support/graph-syncd/program") <$> getHomeDirectory
+  link <- serviceFile "program"
   lookupEnv "GRAPH_SYNCD" >>= \case
     Just path ->
       run path $

@@ -87,7 +87,7 @@ public struct Invocation: Sendable, Equatable {
           join <dir> <graph id> [<remote options>]
                   make <dir>, which is missing or empty, a new device of that graph
           join --merge <dir> <graph id> [<remote options>] [--yes]
-                  merge the graph in <dir> into that graph (not built yet)
+                  merge the graph in <dir> into that graph, which can't be undone
           status [<dir>]
                   show the sync service, the credentials and each graph's sync state
           dismiss <dir>
@@ -96,7 +96,7 @@ public struct Invocation: Sendable, Equatable {
                   stop syncing the graph in <dir> on this device, and start it again
           repair <dir> [<remote options>] [--yes]
                   put back into the bucket what this device holds and the bucket lacks;
-                  the remote options of another bucket move the graph (not built yet)
+                  the remote options of another bucket move the graph there
           rebuild <dir>
                   compute the graph in <dir> again from its log, without the network
           retire <dir> [<device>] [--force]

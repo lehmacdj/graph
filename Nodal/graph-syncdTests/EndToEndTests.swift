@@ -1,4 +1,5 @@
 import Foundation
+import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
@@ -48,7 +49,12 @@ private final class Device {
     var configuration: URL { root.appending(path: "support/config.json") }
 
     /// Starts the program, with its output in a file.
-    func start(_ arguments: [String], input: String? = nil) throws -> (process: Process, log: URL) {
+    /// - Parameter terminal: standard input, instead of the text.
+    /// - Parameter other: instead of the file.
+    func start(
+        _ arguments: [String], input: String? = nil, terminal: FileHandle? = nil,
+        output other: FileHandle? = nil
+    ) throws -> (process: Process, log: URL) {
         logs += 1
         let log = root.appending(path: "\(logs).log")
         FileManager.default.createFile(atPath: log.path, contents: nil)
@@ -59,9 +65,12 @@ private final class Device {
             "--config", configuration.path, "--no-launchctl", "--keys-file", keys.path,
             "--credentials-file", root.appending(path: "credentials.json").path,
         ]
-        let output = try FileHandle(forWritingTo: log)
+        let output = try other ?? FileHandle(forWritingTo: log)
         (process.standardOutput, process.standardError) = (output, output)
-        if let input {
+        if let terminal {
+            process.standardInput = terminal
+            try process.run()
+        } else if let input {
             let pipe = Pipe()
             process.standardInput = pipe
             try process.run()
@@ -83,12 +92,55 @@ private final class Device {
         return (process.terminationStatus, try String(contentsOf: log, encoding: .utf8))
     }
 
+    /// Starts a command that asks a question, and waits until it does or ends.
+    func ask(_ arguments: [String]) async throws -> Question {
+        var (master, slave) = (Int32(0), Int32(0))
+        try #require(openpty(&master, &slave, nil, nil, nil) == 0)
+        let terminal = FileHandle(fileDescriptor: slave, closeOnDealloc: true)
+        let (process, log) = try start(arguments, terminal: terminal)
+        let question = Question(
+            process: process, log: log,
+            keyboard: FileHandle(fileDescriptor: master, closeOnDealloc: true), terminal: terminal)
+        try await question.appears()
+        return question
+    }
+
+    func remote(prefix: String) -> [String] { Array(remote.dropLast()) + [prefix] }
+
     func open() throws -> LogStore { try LogStore(at: root.appending(path: "g")) }
 
     func create() async throws -> LogStore {
         let store = try LogStore.create(at: root.appending(path: "g"))
         _ = try await addNode(store)
         return store
+    }
+}
+
+/// A command that has asked on a terminal.
+private struct Question {
+    let process: Process
+    let log: URL
+    let keyboard: FileHandle
+    let terminal: FileHandle
+
+    func text() throws -> String { try String(contentsOf: log, encoding: .utf8) }
+
+    /// Waits for the question, the first or a later one.
+    func appears(_ times: Int = 1) async throws {
+        try await eventually("it asks") {
+            let asked = try text().components(separatedBy: "[y/N] ").count - 1
+            return asked >= times || !process.isRunning
+        }
+        let text = try text()
+        try #require(process.isRunning, "\(text)")
+    }
+
+    func type(_ line: String) throws { try keyboard.write(contentsOf: Data("\(line)\n".utf8)) }
+
+    func answer(_ line: String) async throws -> (status: Int32, text: String) {
+        try type(line)
+        try await end(of: process)
+        return (process.terminationStatus, try text())
     }
 }
 
@@ -107,15 +159,18 @@ private func addNode(_ store: LogStore, _ data: DataContent? = nil) async throws
 
 /// Waits until this holds. A change of the configuration makes the services look at once for
 /// what others have sent, so this says that there was one.
+/// - Parameter posting: false if the services have to notice something by themselves.
 private func eventually(
-    _ comment: Comment, within time: Duration = .seconds(40),
+    _ comment: Comment, within time: Duration = .seconds(40), posting: Bool = true,
     sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
 ) async throws {
     let end = ContinuousClock.now + time
     while ContinuousClock.now < end {
         if try await condition() { return }
-        DarwinNotification.post("io.github.lehmacdj.graph-syncd.configuration-changed")
-        try await Task.sleep(for: .milliseconds(200))
+        if posting {
+            DarwinNotification.post("io.github.lehmacdj.graph-syncd.configuration-changed")
+        }
+        try await Task.sleep(for: .milliseconds(posting ? 200 : 5))
     }
     try #require(try await condition(), comment, sourceLocation: sourceLocation)
 }
@@ -245,6 +300,421 @@ private func eventually(
         #expect(!(try String(contentsOf: device.configuration, encoding: .utf8)).contains("paused"))
         kill(service.process.processIdentifier, SIGCONT)
         try await eventually("the repair goes on") { try await store.syncState().repair == nil }
+    }
+
+    // MARK: Merging and moving
+
+    @Test func mergesALocalGraph() async throws {
+        let device = try Device(), other = try Device(sharing: device)
+        let target = try await device.create()
+        let id = try await target.graphID()
+        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
+        _ = try device.start(["run"])
+        try await eventually("everything is sent") { try await target.unsentChanges().count == 0 }
+
+        let source = try await other.create()
+        let node = try await addNode(source, try source.content(Data(repeating: 3, count: 50_000)))
+        let before = try await source.syncState()
+        let words = ["join", "--merge", "g", id.hex] + device.remote
+        // There is no terminal.
+        let refused = try await other.run(words)
+        #expect(refused.status == 1)
+        #expect(refused.text.contains("(graph \(before.graph.hex)) isn't synced. The merge makes it"))
+        #expect(refused.text.contains("bucket b prefix p, and sends everything"))
+        #expect(refused.text.hasSuffix("(needs-confirmation)\n"))
+        let declined = try await other.ask(words).answer("n")
+        #expect(declined.status == 1)
+        #expect(declined.text.hasSuffix("Nothing was changed (declined)\n"))
+        #expect(try await source.syncState().isPlace(of: before))
+        #expect(!FileManager.default.fileExists(atPath: other.configuration.path))
+
+        // No service runs there yet, and the merge is done all the same.
+        let merged = try await other.ask(words).answer("y")
+        #expect(merged.status == 0, "\(merged.text)")
+        #expect(merged.text.contains("Merged "))
+        #expect(merged.text.contains("(sync-service-not-running)"))
+        #expect(try await source.graphID() == id)
+        _ = try other.start(["run"])
+        try await eventually("both have everything") {
+            let (here, there) = (try await source.nodes(), try await target.nodes())
+            return try await source.syncState().repair == nil && here == there && here.contains(node)
+        }
+        let again = try await other.run(words + ["--yes"])
+        #expect(again.status == 1)
+        #expect(again.text.contains("(already-that-graph)"))
+    }
+
+    /// Another device has sent a file that this one never fetched. The look brings it along.
+    @Test func mergesASyncedGraph() async throws {
+        let (first, second, hash) = try await twoDevices()
+        let source = try first.open()
+        let target = try LogStore.create(at: first.root.appending(path: "t"))
+        let node = try await addNode(target)
+        #expect(try await first.run(["add", "t"] + first.remote(prefix: "q")).status == 0)
+        try await eventually("the target is sent") { try await target.unsentChanges().count == 0 }
+
+        let old = try await source.syncState()
+        let id = try await target.graphID()
+        let words = ["join", "--merge", "g", id.hex] + first.remote(prefix: "q")
+        let question = try await first.ask(words)
+        let text = try question.text()
+        for part in [
+            "Looking whether the old bucket has something",
+            "This device has everything that is in ", "the graph's other devices (",
+            "syncs with \(first.bucket.absoluteString) bucket b prefix p. The merge makes it a new",
+            "graph \(id.hex), which syncs with \(first.bucket.absoluteString) bucket b prefix q",
+        ] { #expect(text.contains(part), "\(text)") }
+        #expect(source.blobs.contains(hash))
+        let merged = try await question.answer("yes")
+        #expect(merged.status == 0, "\(merged.text)")
+        #expect(merged.text.contains("Run \"ge sync repair\" on every other device too"))
+        #expect(try await source.syncState().device != old.device)
+        try await eventually("the target has the source's nodes") {
+            let (here, there) = (try await source.nodes(), try await target.nodes())
+            return here == there && here.contains(node)
+        }
+        try await target.want(hash)
+        try await eventually("the file came along") { target.blobs.contains(hash) }
+        // The other device syncs the old graph as before.
+        #expect(try await second.open().graphID() == old.graph)
+        #expect(!(try String(contentsOf: first.configuration, encoding: .utf8)).contains("paused"))
+    }
+
+    @Test func movesAndGoesBack() async throws {
+        let (first, second, hash) = try await twoDevices()
+        let one = try first.open(), two = try second.open()
+        let new = first.remote(prefix: "new")
+        let refused = try await first.run(["repair", "g"] + new)
+        #expect(refused.status == 1)
+        #expect(refused.text.contains("(needs-confirmation)"))
+        #expect(try await first.ask(["repair", "g"] + new).answer("").status == 1)
+        #expect(try await one.syncState().remote?.prefix == "p")
+
+        // While the user thinks, the other device sends an edit, which comes along.
+        let question = try await first.ask(["repair", "g"] + new)
+        #expect(try question.text().contains("The move makes it sync with "))
+        let late = try await addNode(two)
+        try await eventually("the edit arrives") { try await one.nodes().contains(late) }
+        let moved = try await question.answer("y")
+        #expect(moved.status == 0, "\(moved.text)")
+        #expect(moved.text.contains("Do the same on the graph's other devices"))
+        #expect(!moved.text.contains("(look-again)"))
+        #expect(try await one.syncState().remote?.prefix == "new")
+
+        // The other one follows, and both sync there.
+        let followed = try await second.run(["repair", "g", "--yes"] + new)
+        #expect(followed.status == 0, "\(followed.text)")
+        let node = try await addNode(two)
+        try await eventually("they sync in the new bucket") { try await one.nodes().contains(node) }
+        #expect(one.blobs.contains(hash))
+
+        // And back.
+        let back = try await first.run(["repair", "g", "--yes"] + first.remote)
+        #expect(back.status == 0, "\(back.text)")
+        #expect(try await one.syncState().remote?.prefix == "p")
+        try await eventually("everything is sent") { try await one.unsentChanges().count == 0 }
+
+        #expect(try await first.run(["pause", "g"]).status == 0)
+        let paused = try await first.run(["repair", "g", "--yes"] + new)
+        #expect(paused.status == 1)
+        #expect(paused.text.contains("(graph-paused)"))
+    }
+
+    /// An edit with a file that isn't here arrives between the question and the step.
+    @Test func looksAgain() async throws {
+        let (first, second, _) = try await twoDevices()
+        let one = try first.open(), two = try second.open()
+        let question = try await first.ask(["repair", "g"] + first.remote(prefix: "new"))
+        let file = try two.content(Data(repeating: 9, count: 60_000))
+        let hash = try #require(file.hash)
+        let node = try await addNode(two, file)
+        try await eventually("the edit arrives") { try await one.nodes().contains(node) }
+        #expect(!one.blobs.contains(hash))
+        try question.type("y")
+        try await question.appears(2)
+        #expect(try question.text().contains("(look-again)"))
+        #expect(one.blobs.contains(hash))
+        #expect(try await one.syncState().remote?.prefix == "p")
+        let moved = try await question.answer("y")
+        #expect(moved.status == 0, "\(moved.text)")
+        #expect(try await one.syncState().remote?.prefix == "new")
+    }
+
+    /// The service ends in the middle of the look, and later in the repair.
+    @Test func serviceEndsDuringAMove() async throws {
+        let device = try Device()
+        let store = try await device.create()
+        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
+        let service = try device.start(["run"])
+        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        kill(service.process.processIdentifier, SIGSTOP)
+        let words = ["repair", "g"] + device.remote(prefix: "new")
+        let (command, log) = try device.start(words + ["--yes"])
+        try await eventually("it looks") {
+            try String(contentsOf: log, encoding: .utf8).contains("Reading what the bucket holds")
+        }
+        kill(service.process.processIdentifier, SIGKILL)
+        try await end(of: command)
+        // It couldn't look, says so, and the user has agreed.
+        let text = try String(contentsOf: log, encoding: .utf8)
+        #expect(command.terminationStatus == 0, "\(text)")
+        #expect(text.contains("(old-bucket-unread)"))
+        #expect(text.contains("(sync-service-not-running)"))
+        let next = try device.start(["run"])
+        try await eventually("the engine begins") { try await store.syncState().remote?.prefix == "new" }
+        kill(next.process.processIdentifier, SIGKILL)
+        try await end(of: next.process)
+        _ = try device.start(["run"])
+        try await eventually("the repair ends") { try await store.syncState().repair == nil }
+        #expect(try await store.unsentChanges().count == 0)
+    }
+
+    /// Interrupted or killed at the look, at the question, and at the wait for the service.
+    @Test func recoveriesThatStop() async throws {
+        let device = try Device()
+        let store = try await device.create()
+        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
+        let service = try device.start(["run"]).process
+        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        let words = ["repair", "g"] + device.remote(prefix: "new")
+        func configured() throws -> String { try String(contentsOf: device.configuration, encoding: .utf8) }
+        let before = try configured()
+
+        kill(service.processIdentifier, SIGSTOP)
+        let (looking, log) = try device.start(words + ["--yes"])
+        try await eventually("it looks") {
+            try String(contentsOf: log, encoding: .utf8).contains("Reading what the bucket holds")
+        }
+        looking.interrupt()
+        try await end(of: looking)
+        #expect(looking.terminationStatus == 130)
+        #expect(try String(contentsOf: log, encoding: .utf8).contains("Nothing was changed"))
+        #expect(try configured() == before)
+        kill(service.processIdentifier, SIGCONT)
+
+        let asked = try await device.ask(words)
+        asked.process.interrupt()
+        try await end(of: asked.process)
+        #expect(asked.process.terminationReason == .uncaughtSignal)
+        #expect(try configured() == before)
+
+        // The service doesn't let go. An interruption undoes the pause.
+        let waiting = try await device.ask(words)
+        kill(service.processIdentifier, SIGSTOP)
+        try waiting.type("y")
+        try await eventually("it waits") { try waiting.text().contains("Waiting for the sync service") }
+        #expect(try configured().contains("pausedSince"))
+        waiting.process.interrupt()
+        try await end(of: waiting.process)
+        #expect(waiting.process.terminationStatus == 130)
+        #expect(try waiting.text().contains("Nothing was changed"))
+        #expect(try configured() == before)
+        kill(service.processIdentifier, SIGCONT)
+        try await eventually("it syncs") { try EngineLock.isHeld(graph: store.directory) }
+
+        // Killed there, it stays paused, and resume ends that.
+        let killed = try await device.ask(words)
+        kill(service.processIdentifier, SIGSTOP)
+        try killed.type("y")
+        try await eventually("it waits") { try killed.text().contains("Waiting for the sync service") }
+        kill(killed.process.processIdentifier, SIGKILL)
+        try await end(of: killed.process)
+        kill(service.processIdentifier, SIGCONT)
+        #expect(try configured().contains("pausedSince"))
+        #expect(try await device.run(["resume", "g"]).status == 0)
+        #expect(try configured() == before)
+        try await eventually("it syncs") { try EngineLock.isHeld(graph: store.directory) }
+        #expect(try await store.syncState().remote?.prefix == "p")
+        let moved = try await device.run(words + ["--yes"])
+        #expect(moved.status == 0, "\(moved.text)")
+        #expect(try await store.syncState().remote?.prefix == "new")
+    }
+
+    // MARK: The service and commands that meet
+
+    /// A device whose service syncs a graph and has sent everything.
+    private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service: Process) {
+        let device = try Device()
+        let store = try await device.create()
+        try await store.write { for _ in 1..<max(nodes, 2) { _ = try $0.createNode() } }
+        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
+        let service = try device.start(["run"]).process
+        try await eventually("everything is sent", posting: false) {
+            try await store.unsentChanges().count == 0
+        }
+        return (device, store, service)
+    }
+
+    /// The user moves the graph's directory away and joins again.
+    @Test func directoryIsReplaced() async throws {
+        let (device, old, _) = try await syncing()
+        let id = try await old.graphID().hex
+        let moved = device.root.appending(path: "g-old")
+        try FileManager.default.moveItem(at: old.directory, to: moved)
+        let join = try await device.run(["join", "g", id] + device.remote)
+        #expect(join.status == 0, "\(join.text)")
+        #expect(join.text.contains("is complete"), "\(join.text)")
+        try await eventually("the old one is let go", posting: false) {
+            try !EngineLock.isHeld(graph: moved)
+        }
+        let new = try device.open()
+        try await addNode(new)
+        try await eventually("the new one syncs", posting: false) {
+            try await new.unsentChanges().count == 0
+        }
+    }
+
+    /// pause and resume are killed as soon as they have written the configuration.
+    @Test func killedBeforeItTellsTheService() async throws {
+        let (device, store, _) = try await syncing()
+        func isPaused() throws -> Bool {
+            try String(contentsOf: device.configuration, encoding: .utf8).contains("pausedSince")
+        }
+        for _ in 0..<5 {
+            for (command, pauses) in [("pause", true), ("resume", false)] {
+                let process = try device.start([command, "g"]).process
+                while process.isRunning, try isPaused() != pauses { usleep(200) }
+                kill(process.processIdentifier, SIGKILL)
+                try await end(of: process)
+                try #require(try isPaused() == pauses)
+                try await eventually("the engine follows", posting: false) {
+                    try EngineLock.isHeld(graph: store.directory) != pauses
+                }
+            }
+        }
+    }
+
+    /// A rebuild ends the pause that it began with, and another command meanwhile asked for one.
+    @Test func pauseDuringARebuild() async throws {
+        let (device, store, _) = try await syncing(nodes: 3_000)
+        for second in ["pause", "rebuild"] {
+            let (rebuild, log) = try device.start(["rebuild", "g"])
+            try await eventually("it rebuilds", posting: false) {
+                try String(contentsOf: log, encoding: .utf8).contains("Rebuilding") || !rebuild.isRunning
+            }
+            let other = try await device.run([second, "g"])
+            #expect(other.status == 0, "\(other.text)")
+            #expect(!other.text.contains("still paused"))
+            try await end(of: rebuild)
+            #expect(rebuild.terminationStatus == 0)
+            let configuration = try String(contentsOf: device.configuration, encoding: .utf8)
+            #expect(configuration.contains("pausedSince") == (second == "pause"))
+            if second == "pause" {
+                #expect(try !EngineLock.isHeld(graph: store.directory))
+                try await addNode(store)
+                #expect(try await device.run(["status", "g"]).text.contains("engine: not running"))
+                #expect(try await store.unsentChanges().count == 1)
+                #expect(try await device.run(["resume", "g"]).status == 0)
+            }
+            try await eventually("it syncs", posting: false) {
+                try EngineLock.isHeld(graph: store.directory)
+            }
+        }
+    }
+
+    /// A symbolic link, and other capitals on a volume that ignores them.
+    @Test func severalNames() async throws {
+        let (device, store, _) = try await syncing()
+        let files = FileManager.default
+        try files.createSymbolicLink(
+            at: device.root.appending(path: "link"), withDestinationURL: store.directory)
+        var names = ["link"]
+        if files.fileExists(atPath: device.root.appending(path: "G").path) { names.append("G") }
+        for name in names {
+            #expect(try await device.run(["add", name]).status == 0)
+            let text = try String(contentsOf: device.configuration, encoding: .utf8)
+            #expect(text.components(separatedBy: "\"directory\"").count == 2)
+            #expect(try await device.run(["pause", name]).status == 0)
+            #expect(try !EngineLock.isHeld(graph: store.directory))
+            try await addNode(store)
+            #expect(try await device.run(["status", "g"]).text.contains("paused since"))
+            #expect(try await store.unsentChanges().count == 1)
+            #expect(try await device.run(["resume", name]).status == 0)
+            try await eventually("it syncs", posting: false) {
+                try await store.unsentChanges().count == 0
+            }
+        }
+    }
+
+    /// SIGTERM while the engine sends its last changes because of a pause.
+    @Test func stoppedDuringAPause() async throws {
+        let (device, store, service) = try await syncing()
+        for i in 0..<100 {
+            let content = Data((0..<40_000).map { UInt8(truncatingIfNeeded: $0 &* (i + 1)) })
+            try await addNode(store, try store.content(content))
+        }
+        let pause = try device.start(["pause", "g"]).process
+        try await eventually("the entry is paused", posting: false) {
+            try String(contentsOf: device.configuration, encoding: .utf8).contains("pausedSince")
+        }
+        service.terminate()
+        try await end(of: service)
+        try await end(of: pause)
+        #expect((service.terminationStatus, pause.terminationStatus) == (0, 0))
+        #expect(try await store.unsentChanges().count == 0)
+    }
+
+    /// Two programs add a graph with different buckets. The second one says what is so.
+    @Test func addedTwiceAtOnce() async throws {
+        for _ in 0..<6 {
+            let device = try Device()
+            let store = try await device.create()
+            let adds = try ["one", "two"].map {
+                try device.start(["add", "g"] + device.remote(prefix: $0))
+            }
+            for add in adds { try await end(of: add.process) }
+            #expect(adds.allSatisfy { $0.process.terminationStatus == 0 })
+            let texts = try adds.map { try String(contentsOf: $0.log, encoding: .utf8) }
+            #expect(texts.count { $0.contains("(remote-changed)") } == 1, "\(texts)")
+            // The first one switched the graph, and the entry is the second one's.
+            let last = try #require(texts.firstIndex { $0.contains("(remote-changed)") })
+            #expect(try await store.syncState().remote?.prefix == ["one", "two"][1 - last])
+            let configuration = try String(contentsOf: device.configuration, encoding: .utf8)
+            #expect(configuration.contains("\"prefix\" : \"\(["one", "two"][last])\""))
+        }
+    }
+
+    /// Its terminal is closed, or nobody reads its output any more, while it waits.
+    @Test func closedTerminalOrPipe() async throws {
+        let (device, store, service) = try await syncing()
+        let before = try String(contentsOf: device.configuration, encoding: .utf8)
+        kill(service.processIdentifier, SIGSTOP)
+        let (hungUp, log) = try device.start(["rebuild", "g"])
+        try await eventually("it waits", posting: false) {
+            try String(contentsOf: log, encoding: .utf8).contains("Waiting for the sync service")
+        }
+        kill(hungUp.processIdentifier, SIGHUP)
+        try await end(of: hungUp)
+        #expect(hungUp.terminationStatus == 130)
+        #expect(try String(contentsOf: device.configuration, encoding: .utf8) == before)
+
+        let pipe = Pipe()
+        try pipe.fileHandleForReading.close()
+        let unread = try device.start(["rebuild", "g"], output: pipe.fileHandleForWriting).process
+        try await end(of: unread)
+        #expect(try String(contentsOf: device.configuration, encoding: .utf8) == before)
+        kill(service.processIdentifier, SIGCONT)
+        try await eventually("it syncs") { try EngineLock.isHeld(graph: store.directory) }
+    }
+
+    /// Two devices with a running service each, and a file of the second one that the first
+    /// one hasn't fetched.
+    private func twoDevices() async throws -> (Device, Device, ContentHash) {
+        let first = try Device(), second = try Device(sharing: first)
+        let one = try await first.create()
+        let id = try await one.graphID().hex
+        #expect(try await first.run(["add", "g"] + first.remote).status == 0)
+        _ = try first.start(["run"])
+        try await eventually("everything is sent") { try await one.unsentChanges().count == 0 }
+        _ = try second.start(["run"])
+        #expect(try await second.run(["join", "g", id] + first.remote).status == 0)
+        let two = try second.open()
+        let file = try two.content(Data(repeating: 5, count: 70_000))
+        let hash = try #require(file.hash)
+        let node = try await addNode(two, file)
+        try await eventually("the edit arrives") { try await one.nodes().contains(node) }
+        #expect(!one.blobs.contains(hash))
+        return (first, second, hash)
     }
 
     /// Programs that change the configuration at once lose nothing.

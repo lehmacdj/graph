@@ -1,4 +1,5 @@
 import Foundation
+import GraphStore
 import Security
 
 public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedError {
@@ -28,6 +29,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case noGraphDirectory(String)
     /// A graph that is not configured, without remote options.
     case needsRemote(String)
+    /// The graph is to move to the bucket that it hasn't left.
+    case configuredElsewhere(String, database: RemoteOptions, entry: RemoteOptions)
     /// There is no terminal to ask on.
     case needsConfirmation
     case declined
@@ -87,6 +90,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .needsRemote(let directory):
             return "\(directory) isn't configured yet, so this needs --endpoint, --bucket and "
                 + "--prefix (needs-remote)"
+        case .configuredElsewhere(let directory, let database, let entry):
+            return "\(directory) syncs with \(database.remote) already, but its configuration names "
+                + "\(entry.remote). ge sync add \(shellQuoted(directory)) \(database.arguments) "
+                + "corrects that (already-that-graph)"
         case .needsConfirmation:
             return "This needs an answer to the question above: run it on a terminal, or give --yes "
                 + "to agree. Nothing was changed (needs-confirmation)"
@@ -95,7 +102,7 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .serviceBusy(let directory, let isPaused):
             return "The sync service didn't stop syncing \(directory) within 60 seconds"
                 + (isPaused
-                    ? ". The graph is paused, and it stops when it can"
+                    ? ", so something may still be syncing it. The graph stays paused"
                     : ", so nothing was changed. Try again")
                 + ". ge sync status says what it is doing (sync-service-busy)"
         case .stillPaused(let directory, let failure, let reason):

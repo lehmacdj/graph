@@ -33,6 +33,13 @@ public struct ServiceContext: Sendable {
         -> any ObjectStore = { remote, credentials in
             try remote.objectStore(credentials: credentials)
         }
+    /// The postings that the configuration or the credentials have changed. The stream ends
+    /// only if there can be none.
+    var notifications: @Sendable () -> AsyncStream<Void> = {
+        DarwinNotification.observe(ConfigurationFile.changedNotification)
+    }
+    /// The changes of the configuration file, whoever makes them.
+    var fileChanges: @Sendable (URL) throws -> AsyncStream<Void> = { try FileWatch.changes(of: $0) }
     /// How long the service has to stop syncing a graph.
     public var lockPatience = Duration.seconds(60)
     /// How long a command waits while there is a problem and nothing gets on. An engine
@@ -77,10 +84,11 @@ public struct ServiceContext: Sendable {
             print(line)
             fflush(stdout)
         }
-        errorOutput = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+        // Whoever reads it can be gone.
+        errorOutput = { try? FileHandle.standardError.write(contentsOf: Data(($0 + "\n").utf8)) }
         isInteractive = isatty(STDIN_FILENO) != 0
         readLine = { prompt in
-            FileHandle.standardOutput.write(Data(prompt.utf8))
+            try? FileHandle.standardOutput.write(contentsOf: Data(prompt.utf8))
             return Swift.readLine(strippingNewline: true) ?? ""
         }
         readSecret = readSecretFromStandardInput

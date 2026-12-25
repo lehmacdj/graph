@@ -219,6 +219,9 @@ func temporaryDirectory() -> URL {
         #expect(absolutePath("g", relativeTo: base) == "/work/dir/g")
         #expect(absolutePath("../g/", relativeTo: base) == "/work/g")
         #expect(absolutePath("/abs/./g", relativeTo: base) == "/abs/g")
+        // Whether anything is there makes no difference.
+        #expect(absolutePath("/private/tmp", relativeTo: base) == "/private/tmp")
+        #expect(absolutePath("/private/tmp/none", relativeTo: base) == "/private/tmp/none")
         #expect(absolutePath("~/g", relativeTo: base)
             == FileManager.default.homeDirectoryForCurrentUser.appending(path: "g").path)
     }

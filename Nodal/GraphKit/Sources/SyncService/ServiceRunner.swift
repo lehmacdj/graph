@@ -23,22 +23,52 @@ struct ServiceRunner {
             // No failure, since launchd would start it again and again.
             return log("\(ServiceError.keychainNotBuilt)")
         }
+        // A reader of its output that is gone doesn't end it.
+        signal(SIGPIPE, SIG_IGN)
         // Registered before the first look, so that no change is missed.
-        let changes = DarwinNotification.observe(ConfigurationFile.changedNotification)
+        let notifications = context.notifications()
+        let fileChanges = fileChanges()
         let (ends, end) = AsyncStream.makeStream(of: Void.self)
         let signals = SignalHandlers([SIGTERM, SIGINT]) { _ in end.yield() }
         defer { withExtendedLifetime(signals) {} }
-        let forwarding = Task { for await _ in stops ?? AsyncStream { _ in } { end.yield() } }
+        let forwarding = Task { for await _ in stops ?? AsyncStream(Void.self, { _ in }) { end.yield() } }
         let service = Service(context: context, keys: keys, log: log)
         await service.reload()
-        // Notifications that come during a reload are one.
-        let reloading = Task { for await _ in changes { await service.reload() } }
+        // What comes during a reload is one.
+        let (news, new) = AsyncStream.makeStream(
+            of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let tasks = [
+            forwarding,
+            Task {
+                for await _ in notifications {
+                    await service.askToLook()
+                    new.yield()
+                }
+                if Task.isCancelled { return }
+                log("The system doesn't tell this service of changed credentials. Start it again "
+                    + "after a change (no-notifications)")
+            },
+            Task { for await _ in fileChanges { new.yield() } },
+            Task { for await _ in news { await service.reload() } },
+        ]
         for await _ in ends { break }
         log("Stopping")
-        forwarding.cancel()
-        reloading.cancel()
+        for task in tasks { task.cancel() }
         await service.stop()
         log("Stopped")
+    }
+
+    private func fileChanges() -> AsyncStream<Void> {
+        let url = context.configuration.url
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            return try context.fileChanges(url)
+        } catch {
+            log("Can't watch \(url.path), so a change by hand counts only once the service starts "
+                + "again: \(describe(error))")
+            return AsyncStream(Void.self, { _ in })
+        }
     }
 
     private func log(_ message: String) {
@@ -57,6 +87,10 @@ private actor Service {
     /// The last runner of each directory, which can still be stopping.
     private var latest: [String: EntryRunner] = [:]
     private var credentials: S3Credentials?
+    /// As it was read last.
+    private var configuration: ServiceConfiguration?
+    /// Whether to look again even if the file is the same.
+    private var mustLook = true
     private var isStopping = false
 
     init(
@@ -67,6 +101,9 @@ private actor Service {
         self.log = log
     }
 
+    /// The credentials may have changed, or what is in a graph's directory.
+    func askToLook() { mustLook = true }
+
     func reload() async {
         if isStopping { return }
         let configuration: ServiceConfiguration
@@ -75,9 +112,15 @@ private actor Service {
         } catch {
             return log("The graphs go on as they were: \(describe(error))")
         }
+        if !mustLook, configuration == self.configuration { return }
+        (mustLook, self.configuration) = (false, configuration)
+        // Of a directory with several entries, the first one counts.
+        var places: Set<DirectoryID> = []
+        let entries = configuration.graphs.filter {
+            DirectoryID($0.directory).map { places.insert($0).inserted } ?? true
+        }
         let wanted = Dictionary(
-            configuration.graphs.filter { !$0.isPaused }.map { ($0.directory, $0) },
-            uniquingKeysWith: { $1 })
+            entries.filter { !$0.isPaused }.map { ($0.directory, $0) }, uniquingKeysWith: { $1 })
         var haveCredentialsChanged = false
         if wanted.values.contains(where: \.remote.needsCredentials) {
             do {
@@ -91,12 +134,9 @@ private actor Service {
         for (directory, runner) in runners {
             let isSame = wanted[directory] == runner.entry
                 && !(haveCredentialsChanged && runner.entry.remote.needsCredentials)
-            if isSame {
-                await runner.lookAgain()
-            } else {
-                runners[directory] = nil
-                await runner.stop()
-            }
+            if isSame, await runner.lookAgain() { continue }
+            runners[directory] = nil
+            await runner.stop()
         }
         // It could have begun to stop meanwhile.
         if isStopping { return }
@@ -127,8 +167,12 @@ private actor EntryRunner {
     private let log: @Sendable (String) -> Void
     private var task: Task<Void, Never>?
     private var engine: SyncEngine?
+    /// The directory that the engine has open, or waits for.
+    private var directory: DirectoryID?
     /// Between two tries.
     private var pause: Task<Void, any Error>?
+    /// Whether something has changed since the last try began.
+    private var hasNews = false
     private var isStopping = false
 
     init(
@@ -154,9 +198,13 @@ private actor EntryRunner {
 
     /// Something of the configuration has changed. An engine that found itself out of date
     /// looks at it again, and what failed can work now.
-    func lookAgain() async {
+    /// - Returns: false if another directory is at the path now, which takes another runner.
+    func lookAgain() async -> Bool {
+        if let directory, directory != DirectoryID(entry.directory) { return false }
+        hasNews = true
         pause?.cancel()
         await engine?.wake(.now)
+        return true
     }
 
     /// Lets the engine send what is left. `waitForEnd` says when it is done.
@@ -173,13 +221,21 @@ private actor EntryRunner {
     private func run() async {
         var (failures, last) = (0, "")
         while !isStopping {
+            hasNews = false
             do {
                 return try await sync()
             } catch {
                 if isStopping { return }
-                let text = describe(error)
-                if text != last { log("Can't sync \(entry.directory), and will try again: \(text)") }
-                last = text
+                if error is IsOutOfDate {
+                    log("Another program has changed \(entry.directory) or its configuration")
+                } else {
+                    let text = describe(error)
+                    if text != last {
+                        log("Can't sync \(entry.directory), and will try again: \(text)")
+                    }
+                    last = text
+                }
+                if hasNews { continue }
                 failures += 1
                 let time = Duration.seconds(min(30 << min(failures - 1, 4), 300))
                 let pause = Task { try await Task.sleep(for: time) }
@@ -190,17 +246,24 @@ private actor EntryRunner {
     }
 
     private func sync() async throws {
+        directory = DirectoryID(entry.directory)
+        defer { directory = nil }
         try checkGraph(at: entry.directory)
-        let directory = URL(filePath: entry.directory, directoryHint: .isDirectory)
+        let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
+        // Before the lock, which would make its file where there is no graph.
+        let store = try LogStore(at: url)
         let remote = entry.remote
         let bucket = try context.openBucket(remote)
-        if try EngineLock.isHeld(graph: directory) {
+        if try EngineLock.isHeld(graph: url) {
             log("Waiting until another program stops syncing \(entry.directory)")
         }
-        let lock = try await EngineLock.acquireCancellably(graph: directory)
-        let store = try LogStore(at: directory)
+        let lock = try await EngineLock.acquireCancellably(graph: url)
+        // Whoever had the lock can have paused the graph, before the service has seen it.
+        guard try context.configuration.load().graph(directory: entry.directory) == entry,
+            DirectoryID(entry.directory) == directory
+        else { throw IsOutOfDate() }
         // Whoever merged the graph held the lock, so this is what it left.
-        if try await store.pendingMerge() != nil { throw LogStoreError.mergePending(directory) }
+        if try await store.pendingMerge() != nil { throw LogStoreError.mergePending(url) }
         var options = EngineOptions(
             cache: try cache(), deviceName: Self.hostName, program: Self.program)
         options.configuredRemote = { [configuration = context.configuration, entry] in
@@ -243,6 +306,9 @@ private actor EntryRunner {
             + "\(system.minorVersion)"
     }()
 }
+
+/// The entry or the directory has changed, and the service hears of that.
+private struct IsOutOfDate: Error {}
 
 /// Handles these signals, instead of what they do otherwise, while this exists.
 final class SignalHandlers: Sendable {

@@ -554,12 +554,16 @@ import Testing
         let (a, b) = try await pair()
         let device = try #require(try await b.device())
         let engine = Task { await device.engine.run() }
-        #expect(try await LastLook.begin(b.store).run().isComplete)
+        // Beside many other tests, the engine can take long.
+        #expect(try await LastLook.begin(b.store).run(patience: .seconds(280)).isComplete)
         #expect(try await b.heldFiles() == a.files())
 
         world.old.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
         let problems = Shared<[String?]>([])
-        let offline = try await LastLook.begin(b.store).run(patience: .milliseconds(200)) { problem in
+        let changes = await b.store.changes()
+        let look = try await LastLook.begin(b.store)
+        for await _ in changes where try await b.store.syncState().lastError != nil { break }
+        let offline = try await look.run(patience: .milliseconds(200)) { problem in
             problems.change { $0.append(problem) }
         }
         #expect(offline.unfinished?.contains("NSURLErrorDomain") == true)

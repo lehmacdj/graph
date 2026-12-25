@@ -1225,6 +1225,51 @@ spec_labelsInCommands = do
       code' `shouldBe` 0
       decodeUtf8 note'''
         `shouldSatisfy` (("(label-text-missing)\n" :: Text) `isInfixOf`)
+  it "says why the sync service doesn't sync a graph, by its configuration" $
+    withAuthors \dir _ -> withSystemTempDirectory "ge-home" \home -> do
+      withLogGraph (pure ()) dir \g -> do
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+        execute g.database "UPDATE change SET not_sent = n = 1" []
+      let service = home </> "Library/Application Support/graph-syncd"
+          (link, other) = (home </> "a link", home </> "other")
+          opening at = do
+            (code, _, err) <- geWith [("HOME", home), ("TZ", "UTC")] at ["-e", "nid"]
+            code `shouldBe` 0
+            pure (decodeUtf8 err :: Text)
+          configure :: Text -> IO ()
+          configure text = writeFile (service </> "config.json") (encodeUtf8 text)
+          entry at more =
+            "{\"graphs\": [{\"directory\": \"/none\"}, {\"directory\": \"" <> pack at <> "\"" <> more <> "}]}"
+          paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\", \"bucket\": \"b\""
+          ordinary = ("(sync-service-not-running)" `isInfixOf`)
+      for_ [link, other] (createDirectoryLink dir)
+      createDirectoryIfMissing True service
+      opening dir >>= (`shouldSatisfy` ordinary)
+      configure "{"
+      opening dir >>= (`shouldSatisfy` ordinary)
+      configure (entry dir "")
+      opening dir >>= (`shouldSatisfy` ordinary)
+      configure "{\"graphs\": []}"
+      opening link
+        `shouldReturn` ( "warning: this graph is synced, and the sync service of this Mac has no\
+                         \ configuration for it; 1 change waits to be sent. `ge sync add '"
+                           <> pack link
+                           <> "'` configures it (not-configured)\n"
+                       )
+      -- through symbolic links on either side
+      for_ [(dir, link), (other, dir), (other, link)] \(at, opened) -> do
+        configure (entry at paused)
+        opening opened
+          >>= ( `shouldSatisfy`
+                  ( "warning: syncing this graph is paused since 2027-01-15 08:00; 1 change waits to be sent. "
+                      `isPrefixOf`
+                  )
+              )
+      before <- readFile (service </> "config.json") :: IO ByteString
+      opening dir >>= (`shouldSatisfy` (" starts it again (graph-paused)\n" `isSuffixOf`))
+      readFile (service </> "config.json") `shouldReturn` before
+      -- an engine that runs makes the entry not matter
+      asEngine dir $ opening dir `shouldReturn` ""
   it "warns of what the sync service recorded, on a synced graph" $
     withAuthors \dir _ -> do
       let set key value = withLogGraph (pure ()) dir \g ->

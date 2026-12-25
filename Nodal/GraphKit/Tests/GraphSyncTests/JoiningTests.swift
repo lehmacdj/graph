@@ -412,7 +412,7 @@ import Testing
         try await test.expectEqual([b, a])
     }
 
-    /// Only a missing or an empty directory is taken, or a join that goes on.
+    /// Only a missing or an empty directory is taken, or a join that goes on or has ended.
     @Test func directories() async throws {
         let a = try await first(1)
         func files(_ directory: URL) throws -> [String] {
@@ -424,7 +424,6 @@ import Testing
         let requests = await bucket.requestCounts
         for (directory, code) in [
             (other, "directory-not-empty"), (try await test.local(), "merge-needed"),
-            (try a.copy(), "merge-needed"),
         ] {
             let before = try files(directory)
             await #expect { _ = try await join(at: directory) } throws: {
@@ -433,6 +432,10 @@ import Testing
             #expect(try files(directory).filter { !$0.hasSuffix("-shm") && !$0.hasSuffix("-wal") }
                 == before.filter { !$0.hasSuffix("-shm") && !$0.hasSuffix("-wal") })
         }
+        #expect(await bucket.requestCounts == requests)
+
+        // A join that another program has ended is there already.
+        #expect(try await join(at: try a.copy()).store.deviceID() == a.store.deviceID())
         #expect(await bucket.requestCounts == requests)
 
         // One of another graph or bucket doesn't go on as this one.

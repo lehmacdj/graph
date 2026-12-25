@@ -103,14 +103,14 @@ public struct SyncSetup: Sendable {
     /// Creates a new device of a graph that is in the bucket. The engine then reads
     /// the history. Until `LogStore.historyProgress` is nil, the graph is
     /// incomplete, and can't be written.
-    /// - Parameter directory: missing or empty, or with a join of the same graph
-    ///   that hasn't ended. That one goes on.
+    /// - Parameter directory: missing or empty, or with a device of the same graph,
+    ///   which another call has made. Its join goes on if it hasn't ended.
     /// - Parameter code: as for `find`.
     public func join(
         _ graph: GraphID, at directory: URL, in bucket: any ObjectStore, code: String? = nil,
         options: LogStore.Options = LogStore.Options()
     ) async throws -> LogStore {
-        if let store = try await unfinishedJoin(of: graph, at: directory, options) {
+        if let store = try await joined(graph, at: directory, options) {
             if code != nil { _ = try await find(graph, in: bucket, code: code) }
             return store
         }
@@ -122,16 +122,16 @@ public struct SyncSetup: Sendable {
         } catch let error as GraphStoreError {
             // Another program was faster, perhaps with the same join.
             guard case .alreadyExists = error,
-                let store = try await unfinishedJoin(of: graph, at: directory, options)
+                let store = try await joined(graph, at: directory, options)
             else { throw error }
             return store
         }
     }
 
-    /// The join of this graph from this bucket that hasn't ended, or nil if the
+    /// The device of this graph with this bucket that is there, or nil if the
     /// directory is free. Throws if it holds anything else.
-    private func unfinishedJoin(
-        of graph: GraphID, at directory: URL, _ options: LogStore.Options
+    private func joined(
+        _ graph: GraphID, at directory: URL, _ options: LogStore.Options
     ) async throws -> LogStore? {
         if try LogStore.isFree(directory) { return nil }
         guard LogStore.isGraph(directory) else {
@@ -139,9 +139,11 @@ public struct SyncSetup: Sendable {
         }
         let store = try LogStore(at: directory, options: options)
         let state = try await store.syncState()
-        guard state.maintenance == .joining, state.graph == graph, state.remote == remote else {
-            throw SyncSetupError.mergeNeeded(directory, graph)
-        }
+        // Before the first-sync check has ended, it may be only a copy.
+        guard state.mode == .synced, state.graph == graph, state.remote == remote,
+            !state.isFirstSyncPending, !state.isMergePending
+        else { throw SyncSetupError.mergeNeeded(directory, graph) }
+        if state.isRetired { throw LogStoreError.retiredDevice }
         return store
     }
 

@@ -103,6 +103,8 @@ public actor SyncEngine {
     static let shortestInterval = Duration.seconds(30)
     static let longestInterval = Duration.seconds(300)
     static let longestBackoff = Duration.seconds(3_600)
+    /// launchd ends a service 20 seconds after it asked it to stop.
+    static let longestLastUpload = Duration.seconds(15)
 
     /// Nil when a discovery is due.
     private var nextDiscovery: ContinuousClock.Instant?
@@ -803,9 +805,10 @@ public actor SyncEngine {
         cycleSignals.continuation.yield()
     }
 
-    /// Ends `run` after one more upload of what isn't sent. What it was doing is
-    /// cut short.
+    /// Ends `run` after one more upload of what isn't sent, for which it has 15
+    /// seconds. What it was doing is cut short, but not by a second call.
     public func stop() {
+        if isStopping { return }
         isStopping = true
         current?.cancel()
         cycleSignals.continuation.yield()
@@ -823,6 +826,11 @@ public actor SyncEngine {
             nextOccasion = .due
             let task = Task { await self.cycle(occasion) }
             current = task
+            let limit = !isLast ? nil : Task { [options] in
+                try await options.sleep(Self.longestLastUpload)
+                task.cancel()
+            }
+            defer { limit?.cancel() }
             let cycle = await withTaskCancellationHandler {
                 await task.value
             } onCancel: {

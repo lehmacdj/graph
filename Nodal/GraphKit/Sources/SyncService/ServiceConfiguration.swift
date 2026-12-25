@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import GraphLogStore
 import GraphStore
@@ -6,7 +7,7 @@ import GraphSync
 /// One graph of the configuration
 /// (docs/storage-sync-next/commands-and-configuration.md, Sync configuration).
 public struct GraphConfiguration: Codable, Sendable, Equatable {
-    /// The graph directory, absolute.
+    /// The graph directory, as `realPath` has it. An entry made by hand can spell it otherwise.
     public var directory: String
     /// An `https:` URL of an S3-compatible service, or a `file:` URL of a
     /// directory holding buckets (`FileSystemObjectStore`).
@@ -78,18 +79,39 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         self.graphs = graphs
     }
 
-    /// The entry of the graph in `directory`.
+    /// The entry of the graph in `directory`, however the entry spells it.
     public func graph(directory: String) -> GraphConfiguration? {
-        graphs.first { $0.directory == directory }
+        index(of: directory).map { graphs[$0] }
     }
 
-    /// Adds an entry, or replaces the one of the same directory.
+    private func index(of directory: String) -> Int? {
+        let place = DirectoryID(directory)
+        return graphs.firstIndex { $0.directory == directory }
+            ?? graphs.firstIndex { place != nil && DirectoryID($0.directory) == place }
+    }
+
+    /// Adds an entry, or replaces whatever there is for the same directory.
     public mutating func set(_ graph: GraphConfiguration) {
-        if let i = graphs.firstIndex(where: { $0.directory == graph.directory }) {
-            graphs[i] = graph
-        } else {
-            graphs.append(graph)
+        let place = DirectoryID(graph.directory)
+        func isOther(_ entry: GraphConfiguration) -> Bool {
+            entry.directory != graph.directory
+                && (place == nil || DirectoryID(entry.directory) != place)
         }
+        let i = index(of: graph.directory) ?? graphs.endIndex
+        graphs = graphs[..<i].filter(isOther) + [graph] + graphs[i...].filter(isOther)
+    }
+}
+
+/// Which directory is at a path, whatever its name.
+struct DirectoryID: Hashable {
+    private let device: dev_t
+    private let file: ino_t
+
+    /// Nil if nothing is there.
+    init?(_ path: String) {
+        var status = stat()
+        guard stat(path, &status) == 0 else { return nil }
+        (device, file) = (status.st_dev, status.st_ino)
     }
 }
 
@@ -120,6 +142,13 @@ public struct ConfigurationFile: Sendable {
     public func change(_ body: (inout ServiceConfiguration) throws -> Void) throws {
         try file.change(body)
         DarwinNotification.post(Self.changedNotification)
+    }
+
+    /// The same for what takes a while (`LockedFile.change`).
+    func change<T>(_ body: (inout ServiceConfiguration) async throws -> T) async throws -> T {
+        let result = try await file.change(body)
+        DarwinNotification.post(Self.changedNotification)
+        return result
     }
 
     /// The entry of the graph in this directory, for one command.
@@ -159,15 +188,29 @@ private actor FileGraphEntry: GraphEntry {
     }
 }
 
-/// An absolute, standardized path for a directory given on the command line.
+/// An absolute, standardized path for a directory given on the command line. It doesn't depend
+/// on what is there: `standardizedFileURL` leaves out `/private` only once the directory exists.
 func absolutePath(_ path: String, relativeTo base: URL) -> String {
     let expanded = (path as NSString).expandingTildeInPath
     let url = expanded.hasPrefix("/")
         ? URL(filePath: expanded, directoryHint: .isDirectory)
         : base.appending(path: expanded, directoryHint: .isDirectory)
-    var standardized = url.standardizedFileURL.path(percentEncoded: false)
+    var standardized = url.standardized.path(percentEncoded: false)
     while standardized.count > 1 && standardized.hasSuffix("/") { standardized.removeLast() }
     return standardized
+}
+
+/// The path with symbolic links resolved, and spelled as the file system has it. What isn't
+/// there yet stays as it is given.
+func realPath(_ path: String) -> String {
+    if let found = realpath(path, nil) {
+        defer { free(found) }
+        return String(cString: found)
+    }
+    let url = URL(filePath: path, directoryHint: .notDirectory)
+    if url.pathComponents.count < 2 { return path }
+    return URL(filePath: realPath(url.deletingLastPathComponent().path), directoryHint: .isDirectory)
+        .appending(path: url.lastPathComponent, directoryHint: .notDirectory).path
 }
 
 /// A readable description of an error, keeping its domain and code.

@@ -672,6 +672,7 @@ private actor SlowEntry: GraphEntry {
                 try await Task.sleep(for: .milliseconds(5))
             }
         }
+        world.clock.holdWall()
         let device = try #require(try await a.device())
         let engine = Task { await device.engine.run() }
         try await a.addFile(9)
@@ -689,7 +690,7 @@ private actor SlowEntry: GraphEntry {
         await device.engine.stop()
         await engine.value
         #expect(try await statuses.read(id)?.retired == nil)
-        try await base.expectWhole([a, b])
+        try await base.expectWhole([try await a.restarted(), b])
     }
 }
 

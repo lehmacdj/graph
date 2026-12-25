@@ -2,13 +2,15 @@
 
 -- | What @ge@ warns of when it opens a synced graph
 -- (docs/storage-sync-next/commands-and-configuration.md)
-module DAL.Log.SyncWarnings (syncWarnings) where
+module DAL.Log.SyncWarnings (syncWarnings, serviceFile) where
 
 import DAL.Log.Database
 import DAL.Log.Wants (engineRuns)
 import DAL.SQLite.Database
 import Data.Text qualified as T
+import Data.Time (utcToLocalZonedTime)
 import MyPrelude
+import System.Directory (canonicalizePath, getHomeDirectory)
 
 -- | The warnings, none for a local graph. The sync engine records what they
 -- are about in the database.
@@ -26,21 +28,41 @@ syncWarnings g =
           "SELECT 1 FROM device WHERE retired_ms IS NOT NULL \
           \  AND device = (SELECT value FROM meta WHERE key = 'device_id')"
       unsent <- number <$> rows "SELECT count(*) FROM change WHERE not_sent = 1"
-      pure
-        if
-          | runs -> []
-          | not (null retired) ->
+      let waiting = counted (fromMaybe 0 unsent) "change" "waits" "wait" <> " to be sent. "
+      if
+        | runs -> pure []
+        | not (null retired) ->
+            pure
               [ "this device is retired from the graph, so changes made here reach no other device; "
                   <> command "rejoin"
                   <> " makes it a new device (device-retired)"
               ]
-          | otherwise ->
-              [ "the sync service isn't syncing this graph; "
-                  <> counted (fromMaybe 0 unsent) "change" "waits" "wait"
-                  <> " to be sent. "
-                  <> command "status"
-                  <> " says more (sync-service-not-running)"
-              ]
+        | otherwise ->
+            configured g.directory >>= \case
+              Just (Just Entry {pausedSince = Just date}) -> do
+                local <- utcToLocalZonedTime date
+                pure
+                  [ "syncing this graph is paused since "
+                      <> pack (formatTime defaultTimeLocale "%Y-%m-%d %H:%M" local)
+                      <> "; "
+                      <> waiting
+                      <> command "resume"
+                      <> " starts it again (graph-paused)"
+                  ]
+              Just Nothing ->
+                pure
+                  [ "this graph is synced, and the sync service of this Mac has no configuration for it; "
+                      <> waiting
+                      <> command "add"
+                      <> " configures it (not-configured)"
+                  ]
+              _ ->
+                pure
+                  [ "the sync service isn't syncing this graph; "
+                      <> waiting
+                      <> command "status"
+                      <> " says more (sync-service-not-running)"
+                  ]
     clock = do
       offset <- number <$> state "clock_offset_ms"
       pure
@@ -85,6 +107,36 @@ syncWarnings g =
     counted :: Int64 -> Text -> Text -> Text -> Text
     counted n thing one several =
       tshow n <> " " <> thing <> (if n == 1 then " " <> one else "s " <> several)
+
+-- | What the sync service's configuration has of a graph
+-- (docs/storage-sync-next/commands-and-configuration.md, Sync configuration)
+data Entry = Entry
+  { directory :: FilePath,
+    pausedSince :: Maybe UTCTime
+  }
+  deriving stock (Generic)
+  deriving anyclass (FromJSON)
+
+newtype Configuration = Configuration {graphs :: [Entry]}
+  deriving stock (Generic)
+  deriving anyclass (FromJSON)
+
+-- | The entry of the graph in this directory, if there is one. Nothing if the
+-- configuration can't be read.
+configured :: FilePath -> IO (Maybe (Maybe Entry))
+configured dir = handle (\(_ :: IOException) -> pure Nothing) do
+  content <- readFile =<< serviceFile "config.json"
+  case eitherDecodeStrict content of
+    Left _ -> pure Nothing
+    Right (Configuration entries) -> do
+      place <- canonicalizePath dir
+      found <- filterM (fmap (== place) . canonicalizePath . (.directory)) entries
+      pure (Just (listToMaybe found))
+
+-- | A file of the sync service, which can be missing
+serviceFile :: FilePath -> IO FilePath
+serviceFile name =
+  (</> "Library/Application Support/graph-syncd" </> name) <$> getHomeDirectory
 
 -- | By how many milliseconds a change's time may be ahead of the clock that
 -- applies it (docs/storage-sync-next/operations.md)

@@ -66,7 +66,7 @@ private final class Mac: Sendable {
     /// What the service said.
     var log: String { printed.withLock { $0 } }
 
-    func path(_ name: String) -> String { absolutePath(name, relativeTo: root) }
+    func path(_ name: String) -> String { realPath(absolutePath(name, relativeTo: root)) }
     func store(_ name: String) throws -> LogStore {
         try LogStore(at: URL(filePath: path(name), directoryHint: .isDirectory))
     }
@@ -274,7 +274,10 @@ private func eventually(
         #expect(try await other.run(["join", "new", graph]).text.contains("(needs-remote)"))
         #expect(!FileManager.default.fileExists(atPath: other.path("new")))
         #expect(!FileManager.default.fileExists(atPath: other.configuration.url.path))
-        #expect(try await mac.run(["join", "g", graph] + mac.remote).text.contains("(merge-needed)"))
+        #expect(try await mac.run(["join", "g", graph] + mac.remote).text
+            .contains("is a device already of graph \(graph)"))
+        _ = try await mac.create("h")
+        #expect(try await mac.run(["join", "h", graph] + mac.remote).text.contains("(merge-needed)"))
         #expect(try await mac.run(["join", ".", graph] + mac.remote).text
             .contains("(directory-not-empty)"))
     }
@@ -384,18 +387,22 @@ private func eventually(
         let store = try await mac.create("g")
         _ = try await mac.run(["add", "g"] + mac.remote)
         let new = Array(mac.remote.dropLast()) + ["new"]
-        #expect(try await mac.run(["repair", "g"] + new).text.contains("(not-built)"))
         let add = try await mac.run(["add", "g"] + new)
         #expect(add.status == 0)
         #expect(add.text.contains("(remote-changed)"))
         #expect(add.text.contains("ge sync repair with the new remote options"))
+        // The bucket that the graph hasn't left.
+        let corrected = try await mac.run(["repair", "g", "--yes"] + mac.remote)
+        #expect(corrected.status == 1)
+        #expect(corrected.text.contains("already, but its configuration names"))
+        #expect(corrected.text.hasSuffix("corrects that (already-that-graph)\n"))
         let refused = try await mac.run(["repair", "g"])
         #expect(refused.status == 1)
         for part in [
             "syncs with \(mac.place), and its configuration names",
             "ge sync add \(shellQuoted(mac.path("g"))) \(mac.remote.joined(separator: " "))\n",
             "ge sync repair \(shellQuoted(mac.path("g"))) \(new.joined(separator: " "))\n",
-            "(needs-confirmation)",
+            "Add --region to the first if", "(needs-confirmation)",
         ] { #expect(refused.text.contains(part), "\(refused.text)") }
         let declined = try await mac.run(["repair", "g"], answers: ["n"])
         #expect(declined.status == 1)
@@ -427,6 +434,103 @@ private func eventually(
             #expect(text.contains("(stopped-waiting)"))
             await bucket.clearFaults()
         }
+    }
+
+    // MARK: Merging and moving
+
+    /// Nothing changes before the checks have passed.
+    @Test func mergeRefuses() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac, keys: InMemoryGraphKeyStore())
+        let target = try await mac.create("t"), source = try await mac.create("g")
+        let id = try await target.graphID().hex
+        _ = try await mac.run(["add", "t"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await target.unsentChanges().count == 0 }
+        }
+        let before = try await source.syncState()
+        _ = try await other.create("g")
+        for (mac, words, code) in [
+            (mac, [GraphID.random().hex] + mac.remote, "(graph-not-found)"),
+            (mac, [id], "(needs-remote)"),
+            (mac, [id, "--endpoint", "ftp://x", "--bucket", "b", "--prefix", "p"], "(invalid-endpoint)"),
+            (other, [id] + mac.remote, "(key-not-here)"),
+        ] {
+            let (status, text) = try await mac.run(["join", "--merge", "--yes", "g"] + words)
+            #expect(status == 1)
+            #expect(text.contains(code), "\(text)")
+        }
+        #expect(try await mac.run(["join", "--merge", "gone", id] + mac.remote).text
+            .contains("(no-graph-directory)"))
+        #expect(try await source.syncState().isPlace(of: before))
+        #expect(try mac.configuration.load().graphs.count == 1)
+        #expect(try await mac.run(["join", "--merge", "t", id, "--yes"] + mac.remote).text
+            .contains("(already-that-graph)"))
+    }
+
+    /// Without a service, a synced graph can't be looked at, and the user can go on.
+    @Test func mergesWithoutALook() async throws {
+        let mac = Mac()
+        let target = try await mac.create("t"), source = try await mac.create("g")
+        let id = try await target.graphID()
+        for (name, prefix) in [("t", "t"), ("g", "p")] {
+            _ = try await mac.run(["add", name] + mac.remote.dropLast() + [prefix])
+        }
+        try await mac.whileServing {
+            try await eventually {
+                let (one, other) = (try await target.unsentChanges(), try await source.unsentChanges())
+                return one.count == 0 && other.count == 0
+            }
+        }
+        let words = ["join", "--merge", "g", id.hex] + mac.remote.dropLast() + ["t"]
+        let declined = try await mac.run(words, answers: ["no"])
+        #expect(declined.status == 1)
+        #expect(declined.text.contains("(old-bucket-unread)"))
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "p")
+        let merged = try await mac.run(words, answers: ["y"])
+        #expect(merged.status == 0, "\(merged.text)")
+        #expect(try await source.graphID() == id)
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "t")
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.isPaused == false)
+    }
+
+    /// The same graph through a symbolic link has the same entry.
+    @Test func symbolicLinks() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        try FileManager.default.createSymbolicLink(
+            atPath: mac.path("link"), withDestinationPath: mac.path("g"))
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        #expect(try await mac.run(["pause", "link"]).status == 0)
+        #expect(try await mac.run(["add", "link"]).status == 0)
+        #expect(try mac.configuration.load().graphs.map(\.directory) == [mac.path("g")])
+        #expect(try mac.configuration.load().graphs.first?.isPaused == true)
+        #expect(mac.path("link") == mac.path("g"))
+        #expect(mac.path("none/x") == mac.path("none") + "/x")
+
+        // Entries that were made by hand become one.
+        let link = mac.root.appending(path: "link").path
+        try mac.configuration.change {
+            var other = $0.graphs[0]
+            (other.directory, other.pausedSince) = (link, nil)
+            $0.graphs = [other, GraphConfiguration(directory: link + "/.", other.graph)]
+        }
+        #expect(try await mac.run(["pause", "g"]).status == 0)
+        #expect(try mac.configuration.load().graphs.map(\.directory) == [mac.path("g")])
+        #expect(try mac.configuration.load().graphs.first?.isPaused == true)
+    }
+
+    /// A program that was killed left a file with a secret.
+    @Test func leftoversGo() throws {
+        let url = temporaryDirectory().appending(path: "credentials.json")
+        let store = FileCredentialStore(url: url)
+        let left = url.deletingLastPathComponent().appending(path: ".credentials.json.new")
+        try Data("secret".utf8).write(to: left)
+        #expect(try store.load() == nil)
+        #expect(!FileManager.default.fileExists(atPath: left.path))
+        try Data("secret".utf8).write(to: left)
+        try store.save(S3Credentials(accessKeyID: "a", secretAccessKey: "s"))
+        #expect(!FileManager.default.fileExists(atPath: left.path))
+        #expect(try store.load()?.accessKeyID == "a")
     }
 
     // MARK: Status and notices
@@ -481,7 +585,6 @@ private func eventually(
         let store = try await mac.create("g")
         for words in [
             ["retire", "g"], ["rejoin", "g"], ["all-files", "g", "on"],
-            ["join", "--merge", "g", GraphID.random().hex],
         ] {
             let (status, text) = try await mac.run(words)
             #expect(status == 1)
@@ -525,6 +628,92 @@ private func eventually(
         #expect(mac.log.hasSuffix("Stopped\n"))
     }
 
+    /// Nobody posts a notification: a program was killed before that, or an editor wrote the
+    /// file, in place or by replacing it.
+    @Test(arguments: [false, true]) func watchesTheConfiguration(canNotify: Bool) async throws {
+        let mac = Mac {
+            $0.notifications = {
+                canNotify ? AsyncStream(Void.self, { _ in }) : AsyncStream { $0.finish() }
+            }
+        }
+        let store = try await mac.create("g")
+        let file = mac.configuration.url
+        func edit(replacing: Bool, _ change: (inout ServiceConfiguration) -> Void) throws {
+            var configuration = try mac.configuration.load()
+            change(&configuration)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(configuration).write(to: file, options: replacing ? .atomic : [])
+        }
+        try await mac.whileServing {
+            _ = try await mac.run(["add", "g"] + mac.remote)
+            for replacing in [true, false, true, false] {
+                try await eventually { try EngineLock.isHeld(graph: store.directory) }
+                try edit(replacing: replacing) { $0.graphs[0].pausedSince = .now }
+                try await eventually { try !EngineLock.isHeld(graph: store.directory) }
+                try edit(replacing: replacing) { $0.graphs[0].pausedSince = nil }
+            }
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            try edit(replacing: true) { $0.graphs = [] }
+            try await eventually { try !EngineLock.isHeld(graph: store.directory) }
+        }
+        #expect(mac.log.contains("(no-notifications)") == !canNotify)
+    }
+
+    /// The service hears of nothing here, and reads the entry itself once it has the lock.
+    @Test func pausedWhileTheServiceWaits() async throws {
+        let silent = AsyncStream<Void>.makeStream()
+        let mac = Mac {
+            $0.notifications = { silent.stream }
+            $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
+        }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        var lock = try await EngineLock.tryAcquire(graph: store.directory)
+        #expect(lock != nil)
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("Waiting until another program stops") }
+            try mac.configuration.change { $0.graphs[0].pausedSince = .now }
+            lock = nil
+            try await eventually { mac.log.contains("Another program has changed \(mac.path("g"))") }
+            #expect(!mac.log.contains("Syncing \(mac.path("g"))"))
+            try mac.configuration.change { $0.graphs[0].pausedSince = nil }
+            silent.continuation.yield()
+            try await eventually { mac.log.contains("Syncing \(mac.path("g"))") }
+        }
+    }
+
+    /// The service makes nothing where there is no graph, so the join can be repeated.
+    @Test func interruptedJoinBesideTheService() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let id = try await mac.create("g").graphID().hex
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await mac.store("g").unsentChanges().count == 0 }
+        }
+        let directory = other.root.appending(path: "g", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data().write(to: directory.appending(path: "graph.sqlite3"))
+        try other.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: other.path("g"),
+                ConfiguredGraph(
+                    remote: RemoteOptions(
+                        endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "p"))))
+        }
+        try await other.whileServing {
+            try await eventually { other.log.contains("Can't sync \(other.path("g"))") }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                .allSatisfy { $0.hasPrefix("graph.sqlite3") })
+            let join = try await other.run(["join", "g", id])
+            #expect(join.status == 0, "\(join.text)")
+            #expect(join.text.contains("is complete"))
+            let again = try await other.run(["join", "g", id])
+            #expect(again.status == 0, "\(again.text)")
+            #expect(again.text.contains("is a device already of graph \(id)"))
+        }
+    }
+
     /// Nothing starts for a merge whose configuration isn't changed yet.
     @Test func serviceLeavesAPendingMerge() async throws {
         let mac = Mac()
@@ -537,8 +726,11 @@ private func eventually(
         #expect(try await mac.run(["rebuild", "g"]).text.contains("(merge-pending)"))
         try await mac.whileServing {
             try await eventually { mac.log.contains("(merge-pending)") }
-            #expect(try !EngineLock.isHeld(graph: store.directory))
-            #expect(try await mac.run(["resume", "g"]).status == 0)
+            // It looks again at each notification, and has the lock for a moment then.
+            try await eventually { try !EngineLock.isHeld(graph: store.directory) }
+            let resumed = try await mac.run(["resume", "g"])
+            #expect(resumed.status == 0)
+            #expect(resumed.text.contains("Finished the merge that was interrupted"))
             #expect(try mac.configuration.load().graphs.first?.remote == target)
             try await eventually { try EngineLock.isHeld(graph: store.directory) }
         }

@@ -27,7 +27,9 @@ enum GraphStatus {
             say("local, not synced")
         } else {
             let isRunning = try EngineLock.isHeld(graph: store.directory)
-            say("engine: \(isRunning ? "running" : "not running")")
+            say("engine: " + (!isRunning ? "not running"
+                : state.maintenance == .rebuilding ? "not syncing until the rebuild ends"
+                : "running"))
         }
         if let error = state.lastError { say("last error: \(error)") }
         if state.isMergePending { say("\(LogStoreError.mergePending(store.directory))") }
