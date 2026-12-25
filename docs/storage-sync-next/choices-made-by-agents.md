@@ -607,10 +607,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the programs. Nothing stored changes.
 - **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
 
-## schema-version-three
+## schema-version-four
 
-- **Chosen:** The tables for changes named by hashes are schema version 3. Programs for it refuse the versions 1 (the prototype's) and 2 (numbered changes). Nothing migrates them.
-- **Instead of:** A migration from version 2, which would have to compute an id for each change and rewrite every removal. Or using number 2 again, with which an older program would open a database that it misreads.
+- **Chosen:** The tables of the format to be frozen are schema version 4. Programs for it refuse the versions 1 (the prototype's), 2 (numbered changes) and 3 (changes without their program and zone). Nothing migrates them.
+- **Instead of:** A migration from version 2, which would have to compute an id for each change and rewrite every removal. From version 3, it would have to add two fields to each change, which changes every id. Or using an old number again, with which an older program would open a database that it misreads.
 - **Why:** The format isn't frozen, and the owner makes no SQLite graphs before the switch, as the implementation session reports.
 - **To change it later:** Write a migration, as long as nobody has deleted the old databases.
 - **Details:** [Schema](local-database.md#schema), [The prototype is disposable](../storage-sync-decisions.md#foundations-of-the-format)
@@ -707,6 +707,14 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** By a simulation with an upload of two hours, for the strict order. The limit was found by reading.
 - **To change it later:** Change the engine. Nothing is stored.
 - **Details:** [Blobs](blobs.md), [Upload](discovery-and-upload.md#upload)
+
+## failed-uploads
+
+- **Chosen:** A failure that doesn't concern the segment's changes, such as a lost connection or a refused credential, shows as the sync's error. After three in a row, the engine stops trying the other segments and begins again after 30 seconds. Only a refusal for size and local errors give an `upload blocked` notice.
+- **Instead of:** A notice for every segment that fails, which would name edits that nothing is wrong with whenever the connection is down.
+- **Why:** The notice asks the user to do something about certain changes. Without a connection there is nothing to do about them.
+- **To change it later:** Change the engine. Nothing stored changes.
+- **Details:** [Upload](discovery-and-upload.md#upload)
 
 ## held-back-changes
 

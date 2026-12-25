@@ -15,22 +15,9 @@ This document doesn't fix the order of the work. Whoever builds it decides, with
 - **Merging and snapshots** come after version 1, if at all. The first version that syncs real data already reads a segment that lists others, and lists again when a listed segment is gone. [AGENT CHOICE: rollout]
 - **Where the code differs from the text.** On graphs of node files, `mg` keeps the first argument's node, or the one that `--keep` names (`mergeTargets` in `cli/src/Graph/Command.hs`). On SQLite graphs it follows the text: the smallest id survives, and `--keep` chooses only the data.
 - **Both implementations read one file,** [`shared/system-nodes.json`](../../shared/README.md), which defines the system nodes, their ids and names, the hierarchy, and which system labels are indexed. How each build includes it is up to the implementation.
+- **To be measured:** finding the last ids needs the changes that no other names as its previous one. If that is slow without an index on `change.previous`, both programs add the same index to the schema.
 
 Choices that concern only the code are not in this document. The decided ones are in the decision log, under Label types in the code and, for node times as an effect, under Clocks and times. The rest of the label types design is in its draft.
-
-## From numbered changes to hashes
-
-The code of both programs still names a change by its device and a number. Going over to ids has these stages. Each ends with passing tests:
-
-1. **Ids and the change map.** Both programs compute the id while they write and while they read, and match `change-ids.json`. The vectors of operations and segments are generated again with the new keys and the frame of seven elements.
-2. **The local tables** of schema version 3 in both programs, with local numbers, so that `ge` and Nodal can edit local graphs. Databases of version 2 are discarded.
-3. **Applying in any order:** the states of a change, tombstones, waiting, and the rebuild.
-4. **Sending and finding:** the status, positions, sending again after a refusal, the complete listing, and the notice about losses.
-5. **The repair,** then joining, merging and switching to synced, which use it.
-
-**What can stay in GraphKit** (`Nodal/GraphKit/`): CBOR, the item reader, SQLite, the engine lock, the encryption, the object stores with S3 and SigV4, blob transfers, reading a large segment in pieces, the sync service with its configuration, credentials and commands, and the editing rules for labels, types and conflicts, whose tables change only in how a tag is stored. **What changes:** `LogOperation`, `OperationReader`, `LogSegment`, `Schema`, `LogTables`, `LogTransaction`, `Uploads`, `Uploader`, `Discovery`, `DeviceStatus` and `Rebuild`. **What goes:** `OwnRemoteCheck`, `OwnHistory`, `WaitingUploads` and `MachineIdentity`. An agent estimated that about 2,300 of the 10,700 lines concern this, 600 of them only because of the numbers. In the CLI, `DAL.Log` changes in `Operation`, `Segment`, `Database` and `Store`, and in the queries that name tags or order versions.
-
-**To be measured:** finding the last ids needs the changes that no other names as its previous one. If that is slow without an index on `change.previous`, both programs add the same index to the schema.
 
 ## Left for later
 
