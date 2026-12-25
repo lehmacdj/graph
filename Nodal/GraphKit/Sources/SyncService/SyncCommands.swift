@@ -32,8 +32,12 @@ struct SyncCommands {
         case .rebuild(let directory): try await rebuild(directory)
         case .pause(let directory): try await pause(directory)
         case .resume(let directory): try await resume(directory)
-        case .retire: throw ServiceError.notBuilt("Retiring a device")
-        case .rejoin: throw ServiceError.notBuilt("Rejoining")
+        case .retire(let directory, let device?, _, let isAgreed):
+            try await retire(device, of: directory, isAgreed: isAgreed)
+        case .retire(let directory, nil, let isForced, _):
+            let (path, store) = try openGraph(directory)
+            try await ask(.retireThis(isForced: isForced), path, store)
+        case .rejoin(let directory): try await rejoin(directory)
         case .allFiles: throw ServiceError.notBuilt("Keeping all files on this device")
         }
         return 0
@@ -484,6 +488,72 @@ struct SyncCommands {
                 "It was too late to stop the step, which is done. The sync service sends what the "
                     + "bucket lacks, and ge sync status \(shellQuoted(path)) shows how far it is")
         }
+    }
+
+    // MARK: Retiring and rejoining
+
+    private func retire(_ text: String, of directory: String, isAgreed: Bool) async throws {
+        let (path, store) = try openGraph(directory)
+        let state = try await store.syncState()
+        // All this before the question.
+        guard state.mode == .synced else { throw LogStoreError.notSynced }
+        if state.isRetired { throw LogStoreError.retiredDevice }
+        let device = try await store.device(named: text)
+        if try context.configuration.load().graph(directory: path)?.isPaused == true {
+            throw RecoveryError.paused(store.directory)
+        }
+        try confirm(
+            """
+            The device \(try await store.label(of: device)) stops syncing \(path) when it next \
+            connects. It keeps the changes made there since, and can rejoin as a new device.
+            Retiring it doesn't remove its access. If you give it away, erase it or revoke its \
+            credential for the bucket.
+            """, isAgreed: isAgreed)
+        try await ask(.retire(device), path, store)
+    }
+
+    private func rejoin(_ directory: String) async throws {
+        let (path, store) = try openGraph(directory)
+        let old = try await store.syncState()
+        try await ask(.rejoin, path, store)
+        if !old.isRetired {
+            let id = old.device.hex.prefix(6)
+            say("Its old id \(id) isn't retired. ge sync retire \(shellQuoted(path)) \(id) does that")
+        }
+    }
+
+    /// Has the engine do this. Unlike the other work of the engine, it ends with the command.
+    private func ask(
+        _ kind: DeviceRequest.Kind, _ path: String, _ store: LogStore
+    ) async throws {
+        let entry = context.configuration.entry(directory: path)
+        let shown = Mutex<(waiting: DeviceRequest.Waiting, time: ContinuousClock.Instant)?>(nil)
+        let end = try await interruptible("The request was taken back, and nothing was done") {
+            [context] () -> (text: String, isInterrupted: Bool) in
+            do {
+                let request = try await DeviceRequest.begin(kind, store, entry: entry)
+                let outcome = try await request.run(patience: context.patience) { now in
+                    var kind = now
+                    // Numbers alone change often.
+                    (kind.unsent, kind.files) = (min(now.unsent, 1), min(now.files, 1))
+                    let isNews = shown.withLock {
+                        if let last = $0, last.waiting == kind,
+                            ContinuousClock.now - last.time < .seconds(2) { return false }
+                        $0 = (kind, .now)
+                        return true
+                    }
+                    if isNews { context.output("\(now)") }
+                }
+                return ("\(outcome)", Task.isCancelled)
+            } catch where Task.isCancelled && !(error is CancellationError) {
+                // Such as that the engine may be writing just now.
+                return (describe(error), true)
+            }
+        }
+        if end.isInterrupted {
+            throw ServiceError.interrupted("It was too late to take the request back. \(end.text)")
+        }
+        say(end.text)
     }
 
     // MARK: Pausing

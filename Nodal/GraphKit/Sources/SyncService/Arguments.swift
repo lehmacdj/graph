@@ -24,8 +24,9 @@ public struct Invocation: Sendable, Equatable {
         /// With the remote of another bucket, moves the graph there.
         case repair(directory: String, remote: RemoteOptions? = nil, isAgreed: Bool = false)
         case rebuild(directory: String)
-        /// Without a device, retires this one.
-        case retire(directory: String, device: String?, isForced: Bool)
+        /// Without a device, retires this one. Only that can be forced, and only another
+        /// one needs an agreement.
+        case retire(directory: String, device: String?, isForced: Bool, isAgreed: Bool)
         case rejoin(directory: String)
         case pause(directory: String)
         case resume(directory: String)
@@ -101,10 +102,14 @@ public struct Invocation: Sendable, Equatable {
                   the remote options of another bucket move the graph there
           rebuild <dir>
                   compute the graph in <dir> again from its log, without the network
-          retire <dir> [<device>] [--force]
-                  take another device, or this one, out of the graph (not built yet)
+          retire <dir> [--force]
+                  take this device out of the graph, once everything is sent, or with
+                  --force without waiting for that
+          retire <dir> <device> [--yes]
+                  take another device out of the graph; status shows the devices, and
+                  <device> is a name, or the first 6 digits of an id or more
           rejoin <dir>
-                  let a retired device sync again, as a new one (not built yet)
+                  let a retired device sync again, as a new one
           all-files <dir> on|off
                   keep every file on this device, or stop doing so (not built yet)
           help    show this
@@ -134,7 +139,7 @@ public struct Invocation: Sendable, Equatable {
         "repair": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
         "rebuild": Spec(positionals: ["<dir>"]),
         "retire": Spec(
-            positionals: ["<dir>"], optionalPositionals: ["<device>"], flags: ["--force"]),
+            positionals: ["<dir>"], optionalPositionals: ["<device>"], flags: ["--force", "--yes"]),
         "rejoin": Spec(positionals: ["<dir>"]),
         "pause": Spec(positionals: ["<dir>"]),
         "resume": Spec(positionals: ["<dir>"]),
@@ -243,9 +248,16 @@ public struct Invocation: Sendable, Equatable {
                 isAgreed: flags.contains("--yes"))
         case "rebuild": parsed = .rebuild(directory: positionals[0])
         case "retire":
+            let device = positionals.dropFirst().first
+            if device != nil, flags.contains("--force") {
+                throw .usage("retire takes --force only for this device, without <device>\n\n\(usage)")
+            }
+            if device == nil, flags.contains("--yes") {
+                throw .usage("retire takes --yes only with <device>\n\n\(usage)")
+            }
             parsed = .retire(
-                directory: positionals[0], device: positionals.dropFirst().first,
-                isForced: flags.contains("--force"))
+                directory: positionals[0], device: device, isForced: flags.contains("--force"),
+                isAgreed: flags.contains("--yes"))
         case "rejoin": parsed = .rejoin(directory: positionals[0])
         case "pause": parsed = .pause(directory: positionals[0])
         case "resume": parsed = .resume(directory: positionals[0])

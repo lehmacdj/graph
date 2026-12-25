@@ -249,6 +249,34 @@ extension LogStore {
         return isNew
     }
 
+    /// The other device that a person means.
+    /// - Parameter text: its short id, more of its id, or its name.
+    public func device(named text: String) throws -> DeviceID {
+        func isPrefix(of device: DeviceID) -> Bool {
+            text.count >= 6 && device.hex.hasPrefix(text.lowercased())
+        }
+        let own = try deviceID()
+        let found = try devices().filter {
+            isPrefix(of: $0.device)
+                || !text.isEmpty
+                    && $0.name.trimmingCharacters(in: .whitespacesAndNewlines) == text
+        }
+        guard found.count < 2 else {
+            throw LogStoreError.severalDevices(
+                text,
+                try found.map {
+                    "\($0.device.hex) \(try label(of: $0.device))"
+                        + ($0.retired == nil ? "" : ", retired")
+                })
+        }
+        // One that is still joining has no row.
+        if found.first?.device == own || found.isEmpty && isPrefix(of: own) {
+            throw LogStoreError.ownDevice
+        }
+        guard let device = found.first?.device else { throw LogStoreError.deviceNotFound(text) }
+        return device
+    }
+
     /// A device's name as programs show it.
     public func label(of device: DeviceID) throws -> String {
         try read { try tables.label(of: device) }

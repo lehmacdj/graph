@@ -29,6 +29,10 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case retiredDevice
     /// Another device was to be retired, and this one was named.
     case ownDevice
+    /// No device of the graph has this id or name.
+    case deviceNotFound(String)
+    /// Several devices have this id or name. The lines name them.
+    case severalDevices(String, [String])
     /// The bucket has no status of the device with this label, which could say that it
     /// is retired.
     case deviceHasNoStatus(String)
@@ -78,6 +82,13 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .ownDevice:
             "This is the device itself. To retire it, run ge sync retire without a device "
                 + "(own-device)"
+        case .deviceNotFound(let text):
+            "This graph has no device with the id or name \(text). ge sync status lists its "
+                + "devices, and an id needs at least its first 6 digits (device-not-found)"
+        case .severalDevices(let text, let lines):
+            "Several devices of this graph have the id or name \(text). Use enough digits of the "
+                + "id of one of them (several-devices):\n"
+                + lines.map { "  \($0)" }.joined(separator: "\n")
         case .deviceHasNoStatus(let device):
             "The bucket has no usable status of the device \(device), so there is nothing to retire "
                 + "(device-has-no-status)"

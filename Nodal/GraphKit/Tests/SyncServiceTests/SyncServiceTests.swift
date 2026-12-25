@@ -66,9 +66,11 @@ func temporaryDirectory() -> URL {
         #expect(try Invocation.parse(["pause", "g"]).command == .pause(directory: "g"))
         #expect(try Invocation.parse(["resume", "g"]).command == .resume(directory: "g"))
         #expect(try Invocation.parse(["retire", "g"]).command
-            == .retire(directory: "g", device: nil, isForced: false))
-        #expect(try Invocation.parse(["retire", "g", "12ab", "--force"]).command
-            == .retire(directory: "g", device: "12ab", isForced: true))
+            == .retire(directory: "g", device: nil, isForced: false, isAgreed: false))
+        #expect(try Invocation.parse(["retire", "g", "--force"]).command
+            == .retire(directory: "g", device: nil, isForced: true, isAgreed: false))
+        #expect(try Invocation.parse(["retire", "g", "12ab", "--yes"]).command
+            == .retire(directory: "g", device: "12ab", isForced: false, isAgreed: true))
         #expect(try Invocation.parse(["rejoin", "g"]).command == .rejoin(directory: "g"))
         #expect(try Invocation.parse(["all-files", "g", "on"]).command
             == .allFiles(directory: "g", isOn: true))
@@ -117,6 +119,9 @@ func temporaryDirectory() -> URL {
             == "add needs --endpoint with the other remote options")
         #expect(message(["status", "--bucket", "b"]) == "status does not take --bucket")
         #expect(message(["add", "g", "--merge"]) == "add does not take --merge")
+        #expect(message(["retire", "g", "12ab", "--force"])
+            == "retire takes --force only for this device, without <device>")
+        #expect(message(["retire", "g", "--yes"]) == "retire takes --yes only with <device>")
         #expect(message(["set-credentials", "--bucket", "b"])
             == "set-credentials needs --endpoint with --bucket")
         #expect(message(["set-credentials", "--endpoint", "e"])

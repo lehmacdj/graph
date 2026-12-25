@@ -3,6 +3,7 @@ import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
+import SQLite3
 import Testing
 
 /// Locates this test bundle, next to which Xcode builds `graph-syncd`.
@@ -175,6 +176,21 @@ private func eventually(
     try #require(try await condition(), comment, sourceLocation: sourceLocation)
 }
 
+/// Stops the service where it is, but not in a transaction, which would keep every other
+/// program from writing.
+private func suspend(_ service: Process, syncing store: LogStore) async throws {
+    var db: OpaquePointer?
+    defer { sqlite3_close(db) }
+    try #require(sqlite3_open(store.directory.appending(path: "graph.sqlite3").path, &db) == SQLITE_OK)
+    try await eventually("the service is between two transactions", posting: false) {
+        kill(service.processIdentifier, SIGSTOP)
+        try await Task.sleep(for: .milliseconds(20))
+        if sqlite3_exec(db, "BEGIN IMMEDIATE; ROLLBACK", nil, nil, nil) == SQLITE_OK { return true }
+        kill(service.processIdentifier, SIGCONT)
+        return false
+    }
+}
+
 /// The engine and the commands in processes of their own, with a bucket in a directory.
 @Suite(.serialized) struct EndToEndTests {
     @Test func twoDevicesSync() async throws {
@@ -286,7 +302,7 @@ private func eventually(
         let service = try device.start(["run"])
         try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
         // It keeps the lock, and does nothing.
-        kill(service.process.processIdentifier, SIGSTOP)
+        try await suspend(service.process, syncing: store)
         for (command, shown) in [("repair", "Reading what the bucket holds"), ("rebuild", "Waiting for")] {
             let (process, log) = try device.start([command, "g"])
             func text() throws -> String { try String(contentsOf: log, encoding: .utf8) }
@@ -447,7 +463,7 @@ private func eventually(
         #expect(try await device.run(["add", "g"] + device.remote).status == 0)
         let service = try device.start(["run"])
         try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
-        kill(service.process.processIdentifier, SIGSTOP)
+        try await suspend(service.process, syncing: store)
         let words = ["repair", "g"] + device.remote(prefix: "new")
         let (command, log) = try device.start(words + ["--yes"])
         try await eventually("it looks") {
@@ -480,7 +496,7 @@ private func eventually(
         func configured() throws -> String { try String(contentsOf: device.configuration, encoding: .utf8) }
         let before = try configured()
 
-        kill(service.processIdentifier, SIGSTOP)
+        try await suspend(service, syncing: store)
         let (looking, log) = try device.start(words + ["--yes"])
         try await eventually("it looks") {
             try String(contentsOf: log, encoding: .utf8).contains("Reading what the bucket holds")
@@ -500,7 +516,7 @@ private func eventually(
 
         // The service doesn't let go. An interruption undoes the pause.
         let waiting = try await device.ask(words)
-        kill(service.processIdentifier, SIGSTOP)
+        try await suspend(service, syncing: store)
         try waiting.type("y")
         try await eventually("it waits") { try waiting.text().contains("Waiting for the sync service") }
         #expect(try configured().contains("pausedSince"))
@@ -514,7 +530,7 @@ private func eventually(
 
         // Killed there, it stays paused, and resume ends that.
         let killed = try await device.ask(words)
-        kill(service.processIdentifier, SIGSTOP)
+        try await suspend(service, syncing: store)
         try killed.type("y")
         try await eventually("it waits") { try killed.text().contains("Waiting for the sync service") }
         kill(killed.process.processIdentifier, SIGKILL)
@@ -678,7 +694,7 @@ private func eventually(
     @Test func closedTerminalOrPipe() async throws {
         let (device, store, service) = try await syncing()
         let before = try String(contentsOf: device.configuration, encoding: .utf8)
-        kill(service.processIdentifier, SIGSTOP)
+        try await suspend(service, syncing: store)
         let (hungUp, log) = try device.start(["rebuild", "g"])
         try await eventually("it waits", posting: false) {
             try String(contentsOf: log, encoding: .utf8).contains("Waiting for the sync service")
@@ -715,6 +731,88 @@ private func eventually(
         try await eventually("the edit arrives") { try await one.nodes().contains(node) }
         #expect(!one.blobs.contains(hash))
         return (first, second, hash)
+    }
+
+    // MARK: Retiring and rejoining
+
+    @Test func retireAndRejoin() async throws {
+        let (first, second, _) = try await twoDevices()
+        let one = try first.open(), two = try second.open()
+        let old = try await two.deviceID()
+        try await eventually("the first knows the second") {
+            try await one.devices().contains { $0.device == old }
+        }
+        let words = ["retire", "g", String(old.hex.prefix(6))]
+        let unasked = try await first.run(words)
+        #expect(unasked.status == 1)
+        #expect(unasked.text.contains("(needs-confirmation)"))
+        let retired = try await first.ask(words).answer("y")
+        #expect(retired.status == 0, "\(retired.text)")
+        #expect(retired.text.contains("is retired. It stops syncing when it next connects"))
+        try await eventually("the second knows") { try await two.syncState().isRetired }
+
+        // It keeps what is written there, and sends it as a new device.
+        let node = try await addNode(two)
+        let rejoined = try await second.run(["rejoin", "g"])
+        #expect(rejoined.status == 0, "\(rejoined.text)")
+        #expect(try await two.deviceID() != old)
+        try await eventually("the change arrives") { try await one.nodes().contains(node) }
+
+        // The same for the device itself.
+        let last = try await addNode(two)
+        let new = try await two.deviceID()
+        let own = try await second.run(["retire", "g"])
+        #expect(own.status == 0, "\(own.text)")
+        #expect(own.text.contains("Everything was sent to "))
+        #expect(try await second.run(["status", "g"]).text.contains("ge sync rejoin"))
+        try await eventually("the first knows it") {
+            let hasNode = try await one.nodes().contains(last)
+            let progress = try await one.retirement(of: new)
+            return hasNode && progress?.isRetired == true
+        }
+        #expect(try await second.run(["rejoin", "g"]).status == 0)
+    }
+
+    /// A request ends with its command, however that ends.
+    @Test func requestsEndWithTheirCommand() async throws {
+        let (device, store, service) = try await syncing()
+        try await eventually("nothing has to come first") {
+            try await store.syncState().repair == nil
+        }
+        let id = try await store.deviceID()
+        func isAsked() async throws -> Bool {
+            try await store.retirement(of: id)?.isRequested == true
+        }
+        try await suspend(service, syncing: store)
+        let interrupted = try device.start(["retire", "g"])
+        try await eventually("it asks") { try await isAsked() }
+        interrupted.process.interrupt()
+        try await end(of: interrupted.process)
+        #expect(interrupted.process.terminationStatus == 130)
+        #expect(try String(contentsOf: interrupted.log, encoding: .utf8)
+            .contains("The request was taken back, and nothing was done (interrupted)"))
+        #expect(try await !isAsked())
+
+        // One that was killed can't take it back. The engine finds it too old.
+        let killed = try device.start(["retire", "g"])
+        try await eventually("it asks again") { try await isAsked() }
+        kill(killed.process.processIdentifier, SIGKILL)
+        try await end(of: killed.process)
+        try await Task.sleep(for: .seconds(61))
+        #expect(try await isAsked())
+        kill(service.processIdentifier, SIGCONT)
+        try await eventually("the engine drops it") { try await !isAsked() }
+        #expect(try await !store.syncState().isRetired)
+
+        service.terminate()
+        try await end(of: service)
+        for words in [["retire", "g"], ["rejoin", "g"]] {
+            let (status, text) = try await device.run(words)
+            #expect(status == 1)
+            #expect(text.contains("(sync-service-not-running)"), "\(text)")
+        }
+        #expect(try await !isAsked())
+        #expect(try await store.deviceID() == id)
     }
 
     /// Programs that change the configuration at once lose nothing.

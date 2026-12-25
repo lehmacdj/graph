@@ -252,6 +252,8 @@ public actor DeviceRequest {
             isFirstSyncPending: state.isFirstSyncPending, isRepairing: state.repair != nil,
             hasAsked: hasAsked, problem: state.lastError)
         if case .retireThis(let isForced) = kind { waiting.isForced = isForced }
+        // That it is retired is no problem of a rejoin.
+        if kind == .rejoin, state.isRetired { waiting.problem = nil }
         if !hasAsked, !waiting.isForced, waiting.problem == nil {
             // Such a change can stay unsent for good.
             waiting.problem = try await store.notices()

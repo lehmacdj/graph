@@ -133,7 +133,7 @@ private func eventually(
 
             """)
         #expect(try await store.mode() == .synced)
-        #expect(await mac.keys.items(of: try GraphID(hex: graph)!).count == 1)
+        #expect(await mac.keys.items(of: GraphID(hex: graph)!).count == 1)
         #expect(try mac.configuration.load().graphs.map(\.directory) == [mac.path("g")])
         // Again, it needs no options, and keeps a pause.
         #expect(try await mac.run(["pause", "g"]).status == 0)
@@ -486,7 +486,7 @@ private func eventually(
         typealias Object = [String: Any]
         func file() throws -> Object {
             let data = try Data(contentsOf: mac.configuration.url)
-            return try #require(try JSONSerialization.jsonObject(with: data) as? Object)
+            return try JSONSerialization.jsonObject(with: data) as? Object ?? [:]
         }
         let news: Object = [
             "text": "é/\"", "number": 1.5, "large": UInt64.max, "negative": -3, "yes": true,
@@ -856,14 +856,277 @@ private func eventually(
     @Test func notBuiltYet() async throws {
         let mac = Mac()
         let store = try await mac.create("g")
-        for words in [
-            ["retire", "g"], ["rejoin", "g"], ["all-files", "g", "on"],
-        ] {
+        let (status, text) = try await mac.run(["all-files", "g", "on"])
+        #expect(status == 1)
+        #expect(text.contains("isn't built yet in this version (not-built)"))
+        #expect(try await store.mode() == .local)
+    }
+
+    // MARK: Retiring and rejoining
+
+    /// Two Macs that sync a graph `g`, while their services run.
+    private func pair(
+        _ body: (Mac, LogStore, Mac, LogStore) async throws -> Void
+    ) async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let one = try await mac.create("g")
+        let id = try await one.graphID().hex
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await one.unsentChanges().count == 0 }
+            try await other.whileServing {
+                let join = try await other.run(["join", "g", id] + mac.remote)
+                try #require(join.status == 0, "\(join.text)")
+                let two = try other.store("g")
+                let device = try await two.deviceID()
+                try await eventually { try await one.devices().contains { $0.device == device } }
+                try await eventually { try await two.syncState().repair == nil }
+                try await body(mac, one, other, two)
+            }
+        }
+    }
+
+    @Test func retiresAnotherDevice() async throws {
+        try await pair { mac, one, other, two in
+            let old = try await two.deviceID(), own = try await one.deviceID()
+            let name = try #require(try await one.devices().first { $0.device == old }?.name)
+            // Both are on this computer, and so have its name.
+            let several = try await mac.run(["retire", "g", name, "--yes"])
+            #expect(several.status == 1)
+            #expect(several.text.contains("(several-devices)"))
+            for device in [old, own] { #expect(several.text.contains("\n  \(device.hex) ")) }
+            for text in [String(own.hex.prefix(6)), own.hex] {
+                let refused = try await mac.run(["retire", "g", text, "--yes"])
+                #expect(refused.status == 1)
+                #expect(refused.text.contains("ge sync retire without a device (own-device)"))
+            }
+            for text in [String(old.hex.prefix(5)), "nobody", "", GraphID.random().hex] {
+                let refused = try await mac.run(["retire", "g", text, "--yes"])
+                #expect(refused.status == 1)
+                #expect(refused.text.contains("(device-not-found)"))
+            }
+
+            // The engine says why it couldn't.
+            try await one.record(DeviceRecord(
+                device: .random(), name: "Phone", program: "", count: 0, lastIDs: [], seen: 0))
+            let failed = try await mac.run(["retire", "g", "Phone", "--yes"])
+            #expect(failed.status == 1)
+            #expect(failed.text.contains("(device-has-no-status)"), "\(failed.text)")
+
+            let words = ["retire", "g", String(old.hex.prefix(6)).uppercased()]
+            let unasked = try await mac.run(words)
+            #expect(unasked.status == 1)
+            #expect(unasked.text.contains("(needs-confirmation)"))
+            let declined = try await mac.run(words, answers: ["n"])
+            #expect(declined.status == 1)
+            for part in ["when it next connects", "rejoin as a new device", "revoke its credential"] {
+                #expect(unasked.text.contains(part))
+                #expect(declined.text.contains(part))
+            }
+            let progress = try #require(try await one.retirement(of: old))
+            #expect(!progress.isRequested && !progress.isRetired && progress.error == nil)
+
+            let retired = try await mac.run(words, answers: ["y"])
+            #expect(retired.status == 0, "\(retired.text)")
+            #expect(retired.text.contains("is retired. It stops syncing when it next connects"))
+            #expect(try await one.retirement(of: old)?.isRetired == true)
+            try await eventually { try await two.syncState().isRetired }
+            for words in [["retire", "g"], ["retire", "g", own.hex, "--yes"]] {
+                let refused = try await other.run(words)
+                #expect(refused.status == 1)
+                #expect(refused.text.contains("(device-retired)"))
+            }
+
+            let node = try await two.write { try $0.createNode() }
+            let rejoined = try await other.run(["rejoin", "g"])
+            #expect(rejoined.status == 0, "\(rejoined.text)")
+            let new = try await two.deviceID()
+            #expect(new != old)
+            #expect(rejoined.text.contains("syncs as a new one now, with the id \(new.hex)"))
+            #expect(!rejoined.text.contains("(device-retired)"))
+            #expect(!rejoined.text.contains("isn't retired"))
+            try await eventually { try await one.nodes().contains(node) }
+        }
+    }
+
+    @Test func retiresThisDevice() async throws {
+        try await pair { mac, one, other, two in
+            let old = try await two.deviceID()
+            let node = try await two.write { try $0.createNode() }
+            let retired = try await other.run(["retire", "g"])
+            #expect(retired.status == 0, "\(retired.text)")
+            #expect(retired.text.contains(
+                "This device is retired, and no longer syncs. Everything was sent to \(mac.place)."))
+            #expect(try await two.syncState().isRetired)
+            try await eventually {
+                let hasNode = try await one.nodes().contains(node)
+                let progress = try await one.retirement(of: old)
+                return hasNode && progress?.isRetired == true
+            }
+            #expect(try await other.run(["rejoin", "g"]).status == 0)
+
+            // One that isn't retired can do it too.
+            let live = try await one.deviceID()
+            let again = try await mac.run(["rejoin", "g"])
+            #expect(again.status == 0, "\(again.text)")
+            #expect(try await one.deviceID() != live)
+            #expect(again.text.contains(
+                "Its old id \(live.hex.prefix(6)) isn't retired. ge sync retire "))
+        }
+    }
+
+    /// Nothing is asked of a graph that isn't synced, or is paused.
+    @Test func requestsThatAreRefused() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let all = [["retire", "g"], ["retire", "g", "--force"], ["rejoin", "g"]]
+        for words in all + [["retire", "g", "123456", "--yes"]] {
             let (status, text) = try await mac.run(words)
             #expect(status == 1)
-            #expect(text.contains("isn't built yet in this version (not-built)"))
+            #expect(text.contains("(not-synced)"), "\(text)")
         }
-        #expect(try await store.mode() == .local)
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        // It has no row yet.
+        let own = try await store.deviceID()
+        #expect(try await mac.run(["retire", "g", own.hex]).text.contains("(own-device)"))
+
+        // Without a service, the request ends with the command.
+        for (words, code) in zip(all, ["(changes-not-sent)", "", ""]) {
+            let (status, text) = try await mac.run(words)
+            #expect(status == 1)
+            #expect(text.contains("(sync-service-not-running)"), "\(text)")
+            #expect(code.isEmpty || text.contains(code), "\(text)")
+        }
+        #expect(try await store.retirement(of: own)?.isRequested != true)
+        #expect(try await !store.syncState().isRejoinRequested)
+
+        let other = DeviceID.random()
+        try await store.record(DeviceRecord(
+            device: other, name: "Phone", program: "", count: 0, lastIDs: [], seen: 0))
+        #expect(try await mac.run(["pause", "g"]).status == 0)
+        for words in all + [["retire", "g", "Phone", "--yes"]] {
+            let (status, text) = try await mac.run(words)
+            #expect(status == 1)
+            #expect(text.contains("ge sync resume"), "\(text)")
+            #expect(text.contains("(graph-paused)"))
+        }
+    }
+
+    /// A graph that has sent everything, without a service.
+    private func synced(patience: Duration) async throws -> (Mac, LogStore) {
+        let mac = Mac { $0.patience = patience }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually {
+                let isSent = try await store.unsentChanges().count == 0
+                let state = try await store.syncState()
+                return isSent && state.repair == nil
+            }
+        }
+        return (mac, store)
+    }
+
+    /// The test holds the graph's lock like an engine that does nothing.
+    private func withBusyEngine(
+        patience: Duration = .seconds(100), _ body: (Mac, LogStore, EngineLock) async throws -> Void
+    ) async throws {
+        let (mac, store) = try await synced(patience: patience)
+        let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
+        try await body(mac, store, lock)
+    }
+
+    /// The change is written before the engine can send it.
+    @Test func retiresWithAChange() async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        var lock = try await EngineLock.tryAcquire(graph: store.directory)
+        #expect(lock != nil)
+        try await store.write { _ = try $0.createNode() }
+        try await mac.whileServing {
+            let command = Task { try await mac.run(["retire", "g", "--force"]) }
+            try await eventually { try await isAsked(store) }
+            lock = nil
+            let (status, text) = try await command.value
+            #expect(status == 0, "\(text)")
+            #expect(text.contains(
+                "1 change is not sent, and lost if this device is erased before it rejoins. "
+                    + "Everything else was sent to \(mac.place)."), "\(text)")
+            #expect(try await store.unsentChanges().count == 1)
+            #expect(try await mac.run(["rejoin", "g"]).status == 0)
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+    }
+
+    private func isAsked(_ store: LogStore) async throws -> Bool {
+        let state = try await store.syncState()
+        let retirement = try await store.retirement(of: state.device)
+        return state.isRejoinRequested || retirement?.isRequested == true
+    }
+
+    @Test(arguments: [["retire", "g"], ["retire", "g", "--force"], ["rejoin", "g"]])
+    func interruptedRequest(words: [String]) async throws {
+        try await withBusyEngine { mac, store, lock in
+            defer { withExtendedLifetime(lock) {} }
+            let device = try await store.deviceID()
+            let command = Task { try await mac.run(words) }
+            try await eventually { try await isAsked(store) }
+            command.cancel()
+            let (status, text) = try await command.value
+            #expect(status == 130)
+            #expect(text.contains("Waiting for the sync service\n"), "\(text)")
+            #expect(text.contains("The request was taken back, and nothing was done (interrupted)"))
+            #expect(try await !isAsked(store))
+            let state = try await store.syncState()
+            #expect(state.device == device && !state.isRetired)
+        }
+    }
+
+    /// The engine may be writing the status at the interruption.
+    @Test func interruptedDuringTheWrite() async throws {
+        try await withBusyEngine { mac, store, lock in
+            defer { withExtendedLifetime(lock) {} }
+            let command = Task { try await mac.run(["retire", "g"]) }
+            try await eventually { try await isAsked(store) }
+            try await store.beginRetirement(of: try await store.deviceID())
+            command.cancel()
+            let (status, text) = try await command.value
+            #expect(status == 130)
+            #expect(text.contains("(retirement-unconfirmed)"), "\(text)")
+            #expect(!text.contains("nothing was done"))
+        }
+    }
+
+    /// What isn't sent keeps this device from being retired, and the user sees it.
+    @Test func waitsForChanges() async throws {
+        try await withBusyEngine(patience: .seconds(1)) { mac, store, lock in
+            defer { withExtendedLifetime(lock) {} }
+            try await store.write { _ = try $0.createNode() }
+            let (status, text) = try await mac.run(["retire", "g"])
+            #expect(status == 1)
+            #expect(text.contains("1 change is still to be sent\n"), "\(text)")
+            #expect(text.contains("This device wasn't retired, since 1 change is not uploaded yet"))
+            #expect(text.contains("(changes-not-sent)"))
+            let stuck = try await mac.run(["rejoin", "g"])
+            #expect(stuck.status == 1)
+            #expect(stuck.text.contains("No answer came, so the request was taken back"))
+            #expect(try await !isAsked(store))
+        }
+    }
+
+    /// The graph is paused before the engine gets to the request.
+    @Test func pausedMeanwhile() async throws {
+        try await withBusyEngine { mac, store, lock in
+            let command = Task { try await mac.run(["rejoin", "g"]) }
+            try await eventually { try await isAsked(store) }
+            try mac.configuration.change { $0.graphs[0].pausedSince = .now }
+            // The engine would look again.
+            try await store.write { _ = try $0.createNode() }
+            let (status, text) = try await command.value
+            withExtendedLifetime(lock) {}
+            #expect(status == 1)
+            #expect(text.contains("(graph-paused)"), "\(text)")
+            #expect(try await !isAsked(store))
+        }
     }
 
     // MARK: The service
