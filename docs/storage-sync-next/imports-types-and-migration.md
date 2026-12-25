@@ -58,7 +58,7 @@ Types and extensions are ordinary edges, so a file can deliberately have several
 - `K` stands for the top-level type. `K` and `T` are ordinary nodes with random ids, created when they are first needed. They can have edges of their own, such as a description. A type may lack a MIME type or an extension.
 - A type can have several extensions, and an extension several types: `ts` leads to TypeScript and to a kind of video. The labels are plain labels, and membership is the member label, exactly as for tags (see Labels and system nodes).
 - **The extension that a file came with** stays in the name on the edge that leads to it. A `.jpg` and a `.jpeg` have the same type. [AGENT CHOICE: type-relationships]
-- **A variant is a type of its own** that is a kind of the other. A user who wants to tell `.jpeg` files apart makes a node `V` with `V -kind-of-> T`, moves `@file-extensions/jpeg` from `T` to `V`, and also puts `V` under `@mime-types/image/jpeg`. Files under `V` are then exported as `.jpeg`, are still listed as `image/jpeg`, and still count as JPEG everywhere. Later imports of `.jpeg` files use `V`. A writer that looks for a type by its MIME type uses the node there that isn't a kind of another one there, and the first by id if there are several. [AGENT CHOICE: type-relationships] `mg @mime-types/image/jpeg` merges everything under that name, so it also undoes such a split. Nothing prevents that.
+- **A variant is a type of its own** that is a kind of the other. A user who wants to tell `.jpeg` files apart makes a node `V` with `V -kind-of-> T`, moves `@file-extensions/jpeg` from `T` to `V`, and also puts `V` under `@mime-types/image/jpeg`. Files under `V` are then exported as `.jpeg`, are still listed as `image/jpeg`, and still count as JPEG everywhere. Later imports of `.jpeg` files use `V`. A writer that looks for a type by its MIME type uses the node there that isn't a kind of another one there, and the first by id if there are several or none. [AGENT CHOICE: type-relationships] `mg @mime-types/image/jpeg` merges everything under that name, so it also undoes such a split. Nothing prevents that.
 - `ls @mime-types/image/png/.` lists every PNG that has a type, and the path `@mime-types/video/*/.` matches every such video. `@mime-types/video/*` matches the type nodes. A subtype that contains `+` needs quotes, as in `@mime-types/image/"svg+xml"`.
 - Only this shape counts. A member of a node directly under `mime-types` has no type. [AGENT CHOICE: types-as-tags]
 - `@file-extensions/jpg/.` lists the same files as `@mime-types/image/jpeg/.`, and moving a file from `@file-extensions/zip` to `@file-extensions/docx` makes it a Word file.
@@ -72,7 +72,7 @@ Types and extensions are ordinary edges, so a file can deliberately have several
 **Types that are a kind of another.** The system label `kind-of` leads from a type to a more general one: [AGENT CHOICE: type-relationships]
 
 ```
-text/x-python -kind-of-> text/plain
+text/x-script.python -kind-of-> text/plain
 Word's type   -kind-of-> application/zip
 ```
 
@@ -91,7 +91,7 @@ A node may have several types or extensions, or none. None means that the type i
 
 - **Labels have it without an edge:** every plain label and every node that holds a label's name counts as `text/noeol`. [AGENT CHOICE: labels-without-types]
 - The user can give it to any other text, like any type. No program finds it from the content.
-- **`vi` drops one final newline** from what the editor saved if the data has this type, unless the data ended in a newline before the edit. It stores all other data exactly as the editor saved it, text included. So a note that is edited in vim ends in a newline afterwards.
+- **`vi` drops one final newline** from what the editor saved if the data has this type, unless the data ended in a newline before the edit. It corrects the type first (see When a file changes), so nothing is dropped if the new content isn't text. It stores all other data exactly as the editor saved it, text included. So a note that is edited in vim ends in a newline afterwards.
 
 ### Who writes types
 
@@ -110,24 +110,24 @@ If the user has made a type node a tag as well, every file that gets this type h
 
 The content says what kind of file it is, and the extension says which one exactly. What a server says doesn't count. [AGENT CHOICE: types-and-extensions-together]
 
-**What the content shows.** `ge` asks `file --brief --mime-type`, and the content is one of these:
+**What the content shows.** `ge` asks `file --brief --mime-type`, takes the first line of the answer in lowercase, and the content is one of these:
 
 - **A bookmark:** UTF-8 without U+0000 that holds one or more URLs and nothing else. Each line that isn't blank must be one URL, with a scheme, `://` and no white space.
-- **Text:** any other UTF-8 without U+0000, and what `file` names as a type under `text`.
+- **Text:** any other UTF-8 without U+0000, unless `file` says `application/pdf`, and what `file` names as a type under `text`.
 - **A known kind:** what `file` recognizes otherwise, such as `image/png` or `application/zip`.
 - **Unknown:** `application/octet-stream` that isn't text, and an empty file.
 
 **A type fits** the content as follows. Any type that doesn't fit contradicts it.
 
-- `text/uri-list` fits only a bookmark.
+- `text/uri-list` fits a bookmark, but no other text.
 - A bookmark or a text fits every other type under `text`, and every type that is a kind of `text/plain`, such as those of mail, JSON and SVG. So a guess about text never contradicts another kind of text.
 - A known kind fits its own type, every type that is a kind of it, and every type that it is a kind of. So a ZIP fits Word's type, and a Word file fits `application/zip`.
-- Unknown content fits every type.
+- Unknown content fits every type. So content that `file` doesn't recognize never corrects anything, and `check-types` doesn't list it.
 
 **The type of new data** is the first of these. `ge` finds it before the transaction.
 
 1. `text/uri-list` for a bookmark.
-2. A type of the extension that the file came with. Text takes any type under `text` or of a kind of `text/plain`, a known kind takes its own type or one that is a kind of it, unknown content takes one that isn't text, and an empty file takes any. If there are several, the first in the table is used, and `ge` says so. An extension without such a type changes nothing.
+2. A type of the extension that the file came with. Text takes any type under `text` or of a kind of `text/plain`, a known kind takes its own type or one that is a kind of it, unknown content takes one that isn't text, and an empty file takes any. If there are several, the first in the table is used, and `ge` says so. If several nodes with one MIME type have the extension, the one that is a kind of another of them is used, and otherwise the first by id. When a URL is imported and `file` says `text/html`, only types that are a kind of it count, since a page about `README.md` isn't Markdown. An extension without such a type changes nothing.
 3. For text, what `file` says, unless that is `text/plain`, `text/csv`, `message/rfc822` or not a kind of text. `file` takes notes with a few commas for CSV, and a note that starts with a date for mail, so those two need the extension.
 4. `text/markdown` for text that looks like Markdown (see below), and `text/plain` for any other text and for an empty file.
 5. Otherwise what `file` said.
@@ -156,7 +156,7 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 
 **New content.** After a command that sets a node's data (`sd`, `swd`, `vi`, or a resolved conflict), `ge` corrects the types in the same change: [AGENT CHOICE: types-and-extensions-together]
 
-- A stored type that fitted the old content and contradicts the new one is replaced by the type found for the new content. That can be one that the user set.
+- A stored type that fitted the old content and contradicts the new one is replaced by the type found for the new content. No name or extension counts for that. If `sd` or `swd` copies the data of another node, that node's types that fit the content are used instead. A type that is replaced can be one that the user set.
 - **Between texts, nothing is corrected** and there is no warning, since every text fits them all. The one exception is a bookmark that no longer holds only URLs.
 - A type that contradicted the old content too was set by the user, and stays.
 - If the old content isn't on the device, or was in conflict, nothing is corrected. If a stored type contradicts the new content, `ge` warns and names the commands that correct it. If the new content isn't on the device, nothing happens.
@@ -170,9 +170,9 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 
 `ge check-types` lists the files whose types don't fit their content. It finds what the rules above miss: content that wasn't on the device, edits in the app, and changes that two devices made at once.
 
-- **`check-types`** takes no path and reads the whole graph. For each file that has types, it finds the type of the content as an import would, and lists the file if a stored type contradicts the content, even if another one fits. Two devices can leave such a type, and so can `split`. For each, it prints the node, its stored types, the type found, and the commands that correct them. It writes nothing. [AGENT CHOICE: check-types]
+- **`check-types`** takes no path and reads the whole graph. For each file that has types, it finds the type of the content as an import without a name would, and lists the file if a stored type contradicts the content, even if another one fits. Two devices can leave such a type, and so can `split`. For each, it prints the node, its stored types, the type found, and the commands that correct them. It writes nothing. [AGENT CHOICE: check-types]
   - A file whose content isn't on the device, or whose data is in conflict, can't be checked. The last lines say how many files were listed, and how many couldn't be checked for each of the two reasons. It downloads nothing. [AGENT CHOICE: check-types]
-  - A file without any type isn't listed, since that means only that none is stated. [AGENT CHOICE: check-types]
+  - A file without any type isn't listed, since that means only that none is stated. Labels aren't listed either, and nothing corrects their type. [AGENT CHOICE: check-types]
   - Its exit code is 0 whether or not it lists files, since a type that doesn't fit is no damage. On a graph of node files it is refused with a readable error, as nothing writes types there. [AGENT CHOICE: check-types]
 
 ### What uses types
