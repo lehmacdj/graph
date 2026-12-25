@@ -11,6 +11,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case readOnly
     /// A change that this program encoded isn't valid: a bug in it.
     case wroteInvalidChange(reason: String)
+    /// An action of this program lists a tag that it must not: a bug in it.
+    case wroteWrongTag(reason: String)
     /// The stored bytes of a change are incomplete, or don't give its id.
     case damagedChange(String)
     /// A newer program wrote a change that a rebuild has to apply.
@@ -54,6 +56,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .wroteInvalidChange(let reason):
             "The program encoded this change wrongly, so it wasn't saved: \(reason). "
                 + "This is a bug (wrote-invalid-change)"
+        case .wroteWrongTag(let reason):
+            "The program made this change wrongly, so it wasn't saved: \(reason). "
+                + "This is a bug (wrote-wrong-tag)"
         case .damagedChange(let change):
             "The database is damaged: the change \(change) in its log can't be read "
                 + "(damaged-change)"

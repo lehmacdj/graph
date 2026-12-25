@@ -5,6 +5,7 @@ module DAL.Log.VectorsSpec where
 
 import DAL.Log.Database
   ( Access (Writing),
+    LogGraph (..),
     connection,
     createLogGraph,
     schema,
@@ -18,7 +19,15 @@ import DAL.Log.ReplaySpec (applyStored)
 import DAL.Log.Segment
 import DAL.Log.Store
 import DAL.SQLite.CBOR (decodeCBOR, encodeCBOR)
-import DAL.SQLite.Database (Connection, SQLData (..), Tag (..), execute, executeScript, query)
+import DAL.SQLite.Database
+  ( Connection,
+    SQLData (..),
+    Tag (..),
+    execute,
+    executeScript,
+    query,
+    tagValues,
+  )
 import DAL.SQLite.Operation (Hlc (..), nextHlc)
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
@@ -27,7 +36,9 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString.Lazy qualified as L
 import Data.Char (chr, ord)
+import Data.Foldable qualified as Foldable
 import Database.SQLite3 qualified as Direct
+import Error.UserError
 import Models.Edge
 import Models.NID
 import MyPrelude hiding (at, bool)
@@ -253,8 +264,7 @@ test_mergeVectors = do
 mergeVector :: JSONObject -> Reading TestTree
 mergeVector o = do
   name <- at "name" o >>= text
-  changes <- listOf "changes" \c ->
-    (,,) <$> (at "id" c >>= hex) <*> (at "outcome" c >>= text) <*> (L.fromStrict <$> (at "cbor" c >>= hex))
+  changes <- listOf "changes" changeIn
   edges <- listOf "edges" \e -> (,) <$> tagIn e <*> edgeIn e
   nodeTags <- listOf "nodeTags" \n -> (,) <$> tagIn n <*> nidIn "node" n
   versions <- listOf "versions" \v -> do
@@ -325,6 +335,62 @@ mergeVector o = do
     setOf :: (Ord a) => [a] -> Set a
     setOf = setFromList
 
+-- | Which tags a writer may list, docs/storage-sync-vectors/writer-tags.json
+test_writerTagVectors :: IO TestTree
+test_writerTagVectors = do
+  let vectorsFile = "../docs/storage-sync-vectors/writer-tags.json"
+  readFile vectorsFile
+    >>= either (fail . ((vectorsFile <> ": ") <>)) (pure . testGroup "writer tag vectors")
+      . \json -> do
+        vectors <- eitherDecodeStrict json >>= object
+        changes <- at "changes" vectors >>= list >>= traverse (object >=> changeIn)
+        at "cases" vectors >>= list >>= traverse (object >=> writerTagVector changes)
+
+writerTagVector :: [(ByteString, Text, LByteString)] -> JSONObject -> Reading TestTree
+writerTagVector changes o = do
+  name <- at "name" o >>= text
+  outcome <- at "outcome" o >>= text
+  change@(_, _, bytes) <- at "change" o >>= object >>= changeIn
+  pure . testCase (unpack name) . withSystemTempDirectory "writer-tags" $ \dir -> do
+    createLogGraph dir
+    withLogGraph (pure ()) dir \g -> do
+      let conn = g.database
+          tables =
+            for ["change", "edge", "node", "data", "tombstone", "node_time", "meta"] \table ->
+              query conn ("SELECT * FROM " <> table) []
+          actions = operationActions bytes
+      executeScript conn "BEGIN"
+      traverse_ (receive conn) changes
+      others <- for [name' | action' <- actions, TagOf name' _ <- Foldable.toList action'] \name' ->
+        (name',) <$> numberOf conn name'
+      executeScript conn "COMMIT"
+      before <- tables
+      let own = fromIntegral (length (headEx before)) + 1
+          local = \case
+            OwnTag i -> Tag own i
+            TagOf name' i -> Tag (fromMaybe 0 (lookup name' others)) i
+      written <- try . withTransaction g Writing id $ \tx ->
+        traverse_ (act tx . fmap local) actions
+      case (outcome, written) of
+        ("refused", Left (e :: UserError)) -> do
+          show e `shouldSatisfy` ("(wrote-wrong-tag: " `isInfixOf`)
+          tables `shouldReturn` before
+        ("written", Right ()) ->
+          length . headEx <$> tables `shouldReturn` fromIntegral own
+        _ -> assertFailure ("expected " <> unpack outcome <> ", got " <> show written)
+      -- another device's change isn't checked
+      receive conn change
+      for_ [local t | action' <- actions, t@TagOf {} <- Foldable.toList action'] \t ->
+        for_ ["edge", "node", "data"] \table ->
+          query conn ("SELECT 1 FROM " <> table <> " WHERE change = ? AND idx = ?") (tagValues t)
+            `shouldReturn` []
+
+-- | A change of the vectors: its id, what a reader must make of it, and its
+-- bytes
+changeIn :: JSONObject -> Reading (ByteString, Text, LByteString)
+changeIn c =
+  (,,) <$> (at "id" c >>= hex) <*> (at "outcome" c >>= text) <*> (L.fromStrict <$> (at "cbor" c >>= hex))
+
 -- | The order given, reversed, by id, turned by half, and every other one
 -- first
 ordersOf :: (Ord a) => [(a, b, c)] -> [[(a, b, c)]]
@@ -342,43 +408,43 @@ ordersOf changes =
 -- receives, given its id and what a reader must make of it
 receive :: Connection -> (ByteString, Text, LByteString) -> IO ()
 receive conn (name, outcome, bytes) = do
-  number <- numberOf name
+  number <- numberOf conn name
   let settle :: Int64 -> IO ()
       settle state =
         execute
           conn
           "UPDATE change SET state = ?, length = ?, bytes = ? WHERE n = ?"
-          [SQLInteger state, SQLInteger (L.length bytes), SQLBlob (toStrict bytes), number]
+          [SQLInteger state, SQLInteger (L.length bytes), SQLBlob (toStrict bytes), SQLInteger number]
   case (outcome, checkOperation bytes) of
     ("valid", Valid found Header {device, hlc = Hlc wall counter}) | found == name -> do
       for_ (operationActions bytes) . traverse $ \case
-        TagOf other _ -> void (numberOf other)
+        TagOf other _ -> void (numberOf conn other)
         OwnTag _ -> pure ()
       execute
         conn
         "UPDATE change SET device = ?, hlc_wall = ?, hlc_counter = ? WHERE n = ?"
-        [SQLBlob device, SQLInteger wall, SQLInteger counter, number]
+        [SQLBlob device, SQLInteger wall, SQLInteger counter, SQLInteger number]
       settle 1
-      case number of
-        SQLInteger n -> applyStored conn n
-        other -> fail (show other)
+      applyStored conn number
     ("waits", Waits found _) | found == name -> settle 2
     ("invalid", Invalid found _) | found == name -> do
       settle 4
       -- its tags never exist
-      execute conn "DELETE FROM tombstone WHERE change = ?" [number]
+      execute conn "DELETE FROM tombstone WHERE change = ?" [SQLInteger number]
     (_, verdict) -> assertFailure ("expected " <> unpack outcome <> ", got " <> show verdict)
-  where
-    -- a change that isn't known yet gets a row that only names it
-    numberOf other =
-      query
-        conn
-        "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)\
-        \ ON CONFLICT (id) DO UPDATE SET id = id RETURNING n"
-        [SQLBlob other]
-        >>= \case
-          [[n]] -> pure n
-          rows -> fail (show rows)
+
+-- | The number of the change with this id. One that isn't known yet gets a row
+-- that only names it.
+numberOf :: Connection -> ByteString -> IO Int64
+numberOf conn name =
+  query
+    conn
+    "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)\
+    \ ON CONFLICT (id) DO UPDATE SET id = id RETURNING n"
+    [SQLBlob name]
+    >>= \case
+      [[SQLInteger n]] -> pure n
+      rows -> fail (show rows)
 
 -- | What a new graph holds, docs/storage-sync-vectors/system-nodes.json, which
 -- doesn't come from the table that ge reads

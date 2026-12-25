@@ -266,6 +266,59 @@ struct LogTables {
         }
     }
 
+    /// Refuses an action of this program's own change that lists a tag of
+    /// another fact that is live, or of a change that isn't applied here. Every
+    /// device would kill that tag, so a bug could delete something unrelated. A
+    /// tag that is no longer live passes, since a user may save over a version
+    /// that was replaced meanwhile.
+    /// - Parameter change: the number of the change being written, if it has one.
+    func checkTags(of action: LogAction, in change: Int64?) throws {
+        let tags: [ActionTag]
+        let fact: [any SQLBindable]
+        let none = SQLValue.null
+        switch action {
+        case .addEdge, .addNode: return
+        case .removeEdge(let edge, let removed):
+            (tags, fact) = (removed, [edge.source, edge.label, edge.sink, none, none])
+        case .removeNode(let node, let removed):
+            (tags, fact) = (removed, [none, none, none, node, none])
+        case .setData(let node, _, let replaces):
+            (tags, fact) = (replaces, [none, none, none, none, node])
+        }
+        for tag in tags {
+            let row =
+                switch tag {
+                case .own(let index):
+                    try db.row(
+                        Self.isOfAnotherFact("n"),
+                        [change.map(SQLValue.integer) ?? .null, index] + fact)
+                case .other(let id, let index):
+                    try db.row(Self.isOfAnotherFact("id"), [id, index] + fact)
+                }
+            guard let row else {
+                throw LogStoreError.wroteWrongTag(
+                    reason: "it lists a tag of a change that isn't applied here, \(tag)")
+            }
+            guard row.int(0) == 0 else {
+                throw LogStoreError.wroteWrongTag(
+                    reason: "it would remove something that it doesn't name, \(tag)")
+            }
+        }
+    }
+
+    /// Whether the tag is of a live fact other than the given one: an edge, a
+    /// node or a node's data, with NULL for the others. No row if its change,
+    /// which the column names, isn't applied.
+    private static func isOfAnotherFact(_ column: String) -> String {
+        """
+        SELECT EXISTS (SELECT 1 FROM edge
+              WHERE change = c.n AND idx = ?2 AND (s, l, o) IS NOT (?3, ?4, ?5))
+            OR EXISTS (SELECT 1 FROM node WHERE change = c.n AND idx = ?2 AND n IS NOT ?6)
+            OR EXISTS (SELECT 1 FROM data WHERE change = c.n AND idx = ?2 AND n IS NOT ?7)
+        FROM change c WHERE c.\(column) = ?1 AND c.state = 3
+        """
+    }
+
     // MARK: Reading the graph
 
     /// Nil if no applied change touched the node.

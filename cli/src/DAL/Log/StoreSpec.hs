@@ -139,7 +139,7 @@ spec_logStore = do
     length <$> reading g (`dataVersions` n1) `shouldReturn` 1
     -- the same content twice is one value
     withChange g False \c ->
-      act' c (SetData n1 (Content (contentHash "3") 1 Nothing) [])
+      act c (SetData n1 (Content (contentHash "3") 1 Nothing) [])
     reading g (`nodeData` n1) `shouldReturn` HasData (inlineContent "3")
 
   it "knows when nodes were created and changed" $ inGraph \g -> do
@@ -302,14 +302,20 @@ spec_logStore = do
     reading g allNodes `shouldReturn` setFromList [nilNID, n1]
     reading g (`nodeData` n1) `shouldReturn` HasData (inlineContent "own")
     reading g (`storedOperation` 2) `shouldReturn` Nothing
-    -- killing tags of the one that is only named and of the later one
-    withChange g False \c ->
-      setDataReplacing c n1 [Tag 1 1, Tag 2 0, Tag 3 1] (inlineContent "new")
+    -- another device kills tags of the one that is only named and of the later
+    -- one, which only a received change can
     (own, _) <- operationOf g 1
-    (_, op) <- operationOf g 6
-    op.previous `shouldBe` Just own
-    [sort tags | SetData _ _ tags <- op.actions]
-      `shouldBe` [sort [TagOf own 1, TagOf named 0, TagOf laterId 1]]
+    let receiving wall content tags = do
+          let (name, bytes) =
+                encoded (operationBy (replicate 16 8) (Hlc wall 0) [SetData n1 (inlineContent content) tags])
+          store 1 name (toStrict bytes)
+          execute
+            g.database
+            "UPDATE change SET device = ?, hlc_wall = ?, hlc_counter = 0 WHERE id = ?"
+            [SQLBlob (replicate 16 8), SQLInteger wall, SQLBlob name]
+          pure name
+    new <- receiving 5 "new" [TagOf own 1, TagOf named 0, TagOf laterId 1]
+    applyStored g.database 6
     rows g "SELECT * FROM tombstone"
       `shouldReturn` [[SQLInteger 2, SQLInteger 0], [SQLInteger 3, SQLInteger 1]]
     -- the later one adds only what wasn't killed
@@ -318,9 +324,14 @@ spec_logStore = do
     reading g (`nodeData` n1) `shouldReturn` HasData (inlineContent "new")
     rows g "SELECT * FROM tombstone" `shouldReturn` [[SQLInteger 2, SQLInteger 0]]
     -- an invalid one never adds anything, so killing its tag leaves nothing
-    withChange g False \c ->
-      setDataReplacing c n1 [Tag 6 (fromIntegral (length op.actions) - 1), Tag 5 0] (inlineContent "newer")
+    void $ receiving 6 "newer" [TagOf new 0, TagOf (idOf invalid) 0]
+    applyStored g.database 7
     rows g "SELECT * FROM tombstone" `shouldReturn` [[SQLInteger 2, SQLInteger 0]]
+    -- a change of this device goes on from its own last one
+    withChange g False \c -> setData c n1 (inlineContent "newest")
+    (_, op) <- operationOf g 8
+    op.previous `shouldBe` Just own
+    reading g (`nodeData` n1) `shouldReturn` HasData (inlineContent "newest")
 
   it "orders versions by time, then by id, then by index" $ inGraph \g -> do
     let version wall contents =
@@ -451,9 +462,6 @@ spec_logStore = do
     withChange g isImport = withTransaction g (if isImport then Importing else Writing) id
     reading g action = withTransaction g Reading id (action . connection)
     rows g sql = query g.database sql []
-    act' c action =
-      record c action >>= traverse_ \(tag, hlc, part) ->
-        applyAction (connection c) False tag hlc part
     operationBy device hlc actions =
       Operation
         { device,

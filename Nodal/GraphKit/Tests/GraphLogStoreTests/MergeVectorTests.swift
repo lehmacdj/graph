@@ -157,6 +157,75 @@ extension LogStore {
     }
 }
 
+/// docs/storage-sync-vectors/writer-tags.json; its README describes the fields.
+private struct WriterTagVectors: Decodable {
+    let changes: [MergeVector.Change]
+    let cases: [WriterTagVector]
+
+    static let shared: WriterTagVectors = readVectors("writer-tags.json")
+}
+
+struct WriterTagVector: Decodable, CustomTestStringConvertible {
+    let name, outcome: String
+    let change: MergeVector.Change
+
+    var testDescription: String { name }
+}
+
+@Suite struct WriterTagVectorTests {
+    @Test(arguments: WriterTagVectors.shared.cases)
+    func writerTags(_ vector: WriterTagVector) async throws {
+        let scratch = try Scratch()
+        scratch.advance(10_000)  // later than every change
+        let store = try scratch.store("g", mode: .synced)
+        let changes = try WriterTagVectors.shared.changes.map { try #require(Data(hex: $0.cbor)) }
+        try await store.receive(changes)
+        let bytes = try #require(Data(hex: vector.change.cbor))
+        let actions = try #require(LogOperation.decode(bytes).valid).actions
+        let before = try await store.state()
+
+        var refusal: String?
+        do {
+            try await store.write { change in
+                for action in actions { try change.record(action) }
+            }
+        } catch let error as LogStoreError {
+            refusal = error.description
+        }
+        if vector.outcome == "refused" {
+            #expect(refusal?.hasSuffix("(wrote-wrong-tag)") == true)
+            #expect(try await store.state() == before)
+        } else {
+            #expect(refusal == nil)
+            #expect(try await store.ownChanges().count == 1)
+        }
+
+        // Another device's change isn't checked.
+        try await store.receive([bytes], at: UInt64(changes.count + 1))
+        let state = try await store.column(
+            "SELECT state FROM change WHERE hex(id) = upper('\(vector.change.id)')")
+        #expect(state == [.integer(3)])
+        for case .other(let id, let index) in actions.flatMap(\.listedTags) {
+            for table in ["edge", "node", "data"] {
+                #expect(try await store.count(
+                    """
+                    \(table) t JOIN change c ON c.n = t.change
+                    WHERE hex(id) = upper('\(id.hex)') AND idx = \(index)
+                    """) == 0)
+            }
+        }
+    }
+}
+
+extension LogAction {
+    fileprivate var listedTags: [ActionTag] {
+        switch self {
+        case .addEdge, .addNode: []
+        case .removeEdge(_, let tags), .removeNode(_, let tags), .setData(_, _, let tags): tags
+        }
+    }
+}
+
 /// docs/storage-sync-vectors/system-nodes.json, which doesn't come from the
 /// table that the program reads.
 @Suite struct SystemNodeVectorTests {

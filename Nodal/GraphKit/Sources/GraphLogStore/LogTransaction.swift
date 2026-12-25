@@ -64,8 +64,10 @@ public final class LogTransaction {
             row.int(0), timestamp: timestamp, isImport: isImport, tables: tables)
     }
 
-    private func record(_ action: LogAction) throws {
-        // One that can't be encoded must leave nothing, not even an empty change.
+    /// Only tests call it from elsewhere.
+    func record(_ action: LogAction) throws {
+        // One that is refused must leave nothing, not even an empty change.
+        try tables.checkTags(of: action, in: applier?.change)
         let parts = try action.divided().map { ($0, try $0.encoded()) }
         var applier = try self.applier ?? begin()
         defer { self.applier = applier }

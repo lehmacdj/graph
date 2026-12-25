@@ -46,6 +46,9 @@ module DAL.Log.Store
     setBytes,
     setBytesReplacing,
     setHashedBytes,
+
+    -- * Tests
+    act,
   )
 where
 
@@ -65,6 +68,7 @@ import DAL.SQLite.Database
     tagValues,
   )
 import DAL.SQLite.Operation (nid)
+import Error.UserError
 import Models.Connect
 import Models.Edge
 import Models.Label (Label (..), LabelRef, labelRef)
@@ -305,9 +309,44 @@ contentBytes tx = \case
 
 -- | Add an action to the change and apply it to the tables
 act :: Transaction -> Action Tag -> IO ()
-act tx whole =
+act tx whole = do
+  checkTags (connection tx) whole
   record tx whole >>= traverse_ \(tag, hlc, action) ->
     applyAction (connection tx) (isImporting tx) tag hlc action
+
+-- | Refuse to write an action that lists a tag of another fact that is live, or
+-- of a change that isn't applied here. Every device would kill that tag, so a
+-- bug could delete something unrelated. A tag that is no longer live passes,
+-- since a user may save over a version that was replaced meanwhile.
+checkTags :: Connection -> Action Tag -> IO ()
+checkTags conn action = void $ for action \tag ->
+  query
+    conn
+    "SELECT EXISTS (SELECT 1 FROM edge\
+    \     WHERE change = ?1 AND idx = ?2 AND (s, l, o) IS NOT (?3, ?4, ?5))\
+    \   OR EXISTS (SELECT 1 FROM node WHERE change = ?1 AND idx = ?2 AND n IS NOT ?6)\
+    \   OR EXISTS (SELECT 1 FROM data WHERE change = ?1 AND idx = ?2 AND n IS NOT ?7)\
+    \ FROM change WHERE n = ?1 AND state = 3"
+    (tagValues tag <> fact)
+    >>= \case
+      [[SQLInteger 0]] -> pure ()
+      [] -> refuse tag "it lists a tag of a change that isn't applied here"
+      _ -> refuse tag "it would remove something that it doesn't name"
+  where
+    -- the edge, the node or the node's data that the action names
+    fact = case action of
+      RemoveEdge e _ -> edgeRow e <> [SQLNull, SQLNull]
+      RemoveNode n _ -> [SQLNull, SQLNull, SQLNull, nidValue n, SQLNull]
+      SetData n _ _ -> [SQLNull, SQLNull, SQLNull, SQLNull, nidValue n]
+      _ -> [] -- it lists no tags
+    refuse :: Tag -> Text -> IO ()
+    refuse tag why =
+      throwIO . OtherError $
+        "ge made this change wrongly, so it wasn't saved: "
+          <> why
+          <> "; this is a bug (wrote-wrong-tag: "
+          <> tshow tag
+          <> ")"
 
 -- | Apply an action with this tag, of an operation with this time (which may
 -- be an import), to the tables, as every device applies it
