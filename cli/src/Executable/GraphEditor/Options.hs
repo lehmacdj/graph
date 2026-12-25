@@ -1,6 +1,7 @@
 module Executable.GraphEditor.Options
   ( Options (..),
     withOptions,
+    backupArguments,
   )
 where
 
@@ -8,6 +9,7 @@ import Models.Command
 import Models.Command.Parse
 import MyPrelude
 import Options.Applicative
+import System.Environment (withArgs, withProgName)
 
 data Options = Options
   { graphLocation :: FilePath,
@@ -105,8 +107,23 @@ optionsPI =
     ( fullDesc
         <> progDesc "Manipulate information graphs."
         <> header "ge - graph editor"
-        <> footer "ge sync <command> sets up syncing on this Mac; ge sync help lists the commands."
+        <> footer "ge sync <command> sets up syncing on this Mac; ge sync help lists the commands. ge backup <graph> <new directory> copies a SQLite graph that may be in use."
     )
 
 withOptions :: (Options -> IO a) -> IO a
 withOptions ge = execParser optionsPI >>= ge
+
+-- | The graph and the new directory that @ge backup@ is given
+backupArguments :: [String] -> IO (FilePath, FilePath)
+backupArguments arguments =
+  withProgName "ge backup" . withArgs arguments . execParser $
+    info
+      (((,) <$> graph <*> target) <**> helper)
+      (fullDesc <> progDesc "Copy a SQLite graph, also while other programs use it.")
+  where
+    graph = strArgument (metavar "<graph>" <> help "the directory of a SQLite graph")
+    target =
+      strArgument
+        ( metavar "<new directory>"
+            <> help "where to copy it, with all its files; nothing may be there yet"
+        )

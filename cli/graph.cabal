@@ -42,6 +42,7 @@ library
       DAL.Interpreters.GraphMetadataEditingSpec
       DAL.Interpreters.SQLiteGraphEditing
       DAL.Interpreters.SQLiteGraphEditingSpec
+      DAL.Log.Backup
       DAL.Log.Blobs
       DAL.Log.Database
       DAL.Log.EncryptionSpec
@@ -50,6 +51,7 @@ library
       DAL.Log.LabelsSpec
       DAL.Log.Merge
       DAL.Log.MergeSpec
+      DAL.Log.NewGraph
       DAL.Log.Operation
       DAL.Log.ReplaySpec
       DAL.Log.Segment
@@ -81,6 +83,7 @@ library
       Error.UserError
       Error.Warn
       Executable.GraphEditor
+      Executable.GraphEditor.BackupSpec
       Executable.GraphEditor.Completion
       Executable.GraphEditor.GoldenSpec
       Executable.GraphEditor.Options

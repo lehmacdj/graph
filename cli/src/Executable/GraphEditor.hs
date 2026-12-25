@@ -13,6 +13,7 @@ import DAL.FileSystemOperations.MetadataWriteDiff
   ( GraphMetadataFilesystemOperationsWriteDiff (..),
     writeGraphDiff,
   )
+import DAL.Log.Backup (backUpGraph)
 import DAL.Log.Database
 import DAL.Log.Labels (describeAction, ensureSystemNodes, lacksSystemNodes)
 import DAL.Log.SyncWarnings (syncWarnings)
@@ -397,6 +398,10 @@ graphDirInitialization program graphDir options = do
     failWith
       "a graph directory called sync is written ./sync, since ge sync\
       \ <command> is reserved for syncing (graph-named-sync)"
+  when (graphDir == "backup") $
+    failWith
+      "a graph directory called backup is written ./backup, since ge backup\
+      \ <graph> <new directory> copies a graph (graph-named-backup)"
   graphDirExists <- doesDirectoryExist graphDir
   isSQLite <- isSQLiteGraph graphDir
   if
@@ -570,13 +575,25 @@ foreign import capi unsafe "sys/ioctl.h ioctl"
 
 foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 
--- | @ge@ with its options, or @ge sync@, given what its changes say of the
--- program: its name and version
+-- | @ge@ with its options, @ge sync@ or @ge backup@, given what its changes say
+-- of the program: its name and version
 geMain :: Text -> IO ()
 geMain program =
   Environment.getArgs >>= \case
     "sync" : arguments -> runSync arguments
+    "backup" : arguments -> runBackup arguments
     _ -> withOptions (geWith program)
+
+runBackup :: [String] -> IO ()
+runBackup arguments = do
+  (graph, target) <- backupArguments arguments
+  -- as 'geWith' does
+  hSetBuffering stdout LineBuffering
+  exitWith =<< sayingThatOutputFailed do
+    isWhole <-
+      cleaningUpAtSignal (backUpGraph graph target)
+        `catch` \(e :: UserError) -> eputStr (show e) $> False
+    pure (if isWhole then ExitSuccess else ExitFailure 1)
 
 -- | @ge@ with its options.
 geWith :: Text -> Options -> IO ()

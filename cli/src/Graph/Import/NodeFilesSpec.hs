@@ -29,6 +29,14 @@ import System.Directory
     renameFile,
   )
 import System.Posix.Files (createNamedPipe, setFileMode)
+import System.Posix.IO
+  ( OpenFileFlags (..),
+    OpenMode (WriteOnly),
+    closeFd,
+    defaultFileFlags,
+    fdWrite,
+    openFd,
+  )
 import Utils.Testing
 
 spec_importNodeFiles :: Spec
@@ -228,10 +236,15 @@ spec_importNodeFiles = do
           renameFile one (dir </> "aside")
           renameFile two one
           renameFile (dir </> "aside") two
+        -- without a handle, since GHC refuses to write a file by one while
+        -- another thread of the process, here one of the import, reads it
+        overwrite path text =
+          bracket (openFd path WriteOnly defaultFileFlags {trunc = True}) closeFd \fd ->
+            void (fdWrite fd text)
         changes =
           [ ("swapped", swap, [digits (n 1) <> ".data\" was changed", digits (n 2) <> ".data\" was changed"]),
             ("replaced", writeFile (dir </> "aside") "1" >> renameFile (dir </> "aside") one, [digits (n 1) <> ".data\" was changed"]),
-            ("written in place", writeFile one "2", [digits (n 1) <> ".data\" was changed"]),
+            ("written in place", overwrite one "2", [digits (n 1) <> ".data\" was changed"]),
             ("added", writeFile added "3", [digits (n 3) <> ".data\" was added"]),
             ("removed", removeFile two, [digits (n 2) <> ".data\" was removed"]),
             -- which looks like damage if it is noticed
@@ -247,10 +260,19 @@ spec_importNodeFiles = do
       let stage s =
             when (isStage s) $
               atomicModifyIORef' changed (True,)
-                >>= \was -> unless was change
+                -- to its end, also if another thread of the import fails at
+                -- what is half done and has this one stopped
+                >>= \was -> unless was (uninterruptibleMask_ change)
       importNodeFilesWith stage "ge test" False source (dir </> "new.g") `shouldThrow` says ("source-changed" : named)
       left <- filter (`notElem` ["source.g", "moved.g"]) <$> listDirectory dir
       left `shouldBe` []
+  it "leaves alone what appears at the target during the import" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        stage s = when (s == GraphBuilt) (createDirectory target)
+    simple source
+    importNodeFilesWith stage "ge test" False source target `shouldThrow` says ["target-exists"]
+    listDirectory target `shouldReturn` []
+    listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g"])
   it "names what a killed import left, and leaves it alone" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         left = [".new.g.importing123", ".new.g.importing", ".new.g.importing1x"]

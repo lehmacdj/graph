@@ -1,0 +1,296 @@
+-- | @ge backup@, run as a program
+module Executable.GraphEditor.BackupSpec where
+
+import Control.Concurrent (threadDelay)
+import DAL.Log.Backup (copyDatabase)
+import DAL.Log.Blobs
+import DAL.Log.Database
+import DAL.Log.Labels (ensureSystemNodes)
+import DAL.Log.Operation (contentHash)
+import DAL.Log.ReplaySpec (logGivesTables)
+import DAL.Log.Store qualified as Store
+import DAL.Log.Wants (asEngine)
+import DAL.SQLite.Database (Connection, SQLData (..), execute, executeScript, openDatabase, openDatabaseReadOnly, query)
+import Data.Bits ((.|.))
+import Database.SQLite3 qualified as Direct
+import Executable.GraphEditor.GoldenSpec (geEnvironment)
+import Executable.GraphEditor.SQLiteGraphSpec (big, geWith, link)
+import Models.NID
+import MyPrelude hiding (link)
+import System.Directory
+import System.Environment (getEnvironment)
+import System.Posix.Files (directoryMode, fileMode, getFileStatus, setFdSize, setFileMode)
+import System.Posix.IO (OpenFileFlags (..), OpenMode (WriteOnly), closeFd, defaultFileFlags, openFd)
+import System.Posix.Signals qualified as Signals
+import System.Process.Typed
+import Utils.Testing
+
+spec_backup :: Spec
+spec_backup = do
+  let inScratch :: (FilePath -> IO a) -> IO a
+      inScratch = withSystemTempDirectory "ge-backup"
+      opened :: FilePath -> (LogGraph -> IO a) -> IO a
+      opened = withLogGraph "ge test" (pure ())
+      backup graph target = do
+        (code, out, err) <- geWith [] "backup" [graph, target]
+        pure (code, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
+      -- a graph whose nodes 1 to n have data in blobs
+      graphWith n dir = do
+        createLogGraph dir
+        opened dir \g -> do
+          withTransaction g Writing id ensureSystemNodes
+          for_ [1 .. n] (addData g)
+      addData g i = do
+        let bytes = dataOf i
+        storeBlobFor g bytes
+        withTransaction g Writing id \tx -> do
+          link tx nilNID (tshow i) (smallNID i)
+          Store.setBytes tx (smallNID i) bytes
+      dataOf :: Int -> ByteString
+      dataOf i = big (encodeUtf8 (tshow i))
+      pathOf dir i = blobPath dir (contentHash (dataOf i))
+      setMeta dir key value = opened dir \g ->
+        execute
+          g.database
+          "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)"
+          [SQLText key, SQLText value]
+      named :: Connection -> IO [ByteString]
+      named conn =
+        query conn "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
+          <&> \rows -> [digest | [SQLBlob digest] <- rows]
+      -- a graph that opens and holds each file that it names
+      isWhole dir = do
+        listDirectory dir >>= (`shouldMatchList` ["graph.sqlite3", "blobs"])
+        opened dir \g -> do
+          query g.database "PRAGMA integrity_check" [] `shouldReturn` [[SQLText "ok"]]
+          named g.database >>= traverse_ \digest ->
+            blobIsIntact dir digest `shouldReturn` True
+        logGivesTables dir
+        (code, _, err) <- geWith [] dir ["-e", "fsck; ls"]
+        (code, err) `shouldBe` (0, "")
+      filesIn dir = do
+        names <- sort <$> listDirectory dir
+        concat <$> for names \name -> do
+          let path = dir </> name
+          isDirectory <- doesDirectoryExist path
+          if isDirectory then filesIn path else (\bytes -> [(path, contentHash bytes)]) <$> readFile path
+      says code text = text `shouldSatisfy` (("(" <> code <> ")") `isInfixOf`)
+      saysNothingOf code text = text `shouldSatisfy` (not . (code `isInfixOf`))
+  it "copies a graph while another program goes on writing it" $ inScratch \dir -> do
+    let graph = dir </> "g"
+    graphWith 20 graph
+    written <- newIORef (20 :: Int)
+    let writer = opened graph \g -> forever do
+          i <- (+ 1) <$> readIORef written
+          addData g i
+          writeIORef written i
+    copies <- withAsync writer \writing' -> do
+      copies <- for [1 .. 5 :: Int] \n -> do
+        let copy = dir </> ("copy" <> show n)
+        before <- readIORef written
+        (code, _, err) <- backup graph copy
+        (code, err) `shouldBe` (0, "")
+        later <- readIORef written
+        later `shouldSatisfy` (> before)
+        pure (copy, before, later)
+      poll writing' >>= \case
+        Nothing -> pure ()
+        Just _ -> expectationFailure "the writer stopped"
+      pure copies
+    for_ copies \(copy, before, later) -> do
+      isWhole copy
+      count <- length <$> opened copy (named . (.database))
+      count `shouldSatisfy` (\c -> c >= before && c <= later + 1)
+    listDirectory dir >>= (`shouldMatchList` ("g" : map (\n -> "copy" <> show n) [1 .. 5 :: Int]))
+  it "says that a backup is complete if a signal ends it then" $ inScratch \dir -> do
+    let (graph, copy) = (dir </> "g", dir </> "copy")
+    graphWith 1 graph
+    for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \signal -> do
+      environment <- geEnvironment dir <$> getEnvironment
+      let config = proc "ge" ["backup", graph, copy] & setEnv environment & setStdin nullStream
+      out <- withProcessTerm (config & setStdout byteStringOutput & setStderr nullStream) \p -> do
+        Just pid <- getPid p
+        let wait = doesPathExist copy >>= \is -> unless is wait
+        timeout 30000000 wait `shouldReturn` Just ()
+        void . tryAny $ Signals.signalProcess signal pid
+        _ <- waitExitCode p
+        atomically (getStdout p)
+      decodeUtf8 (toStrict out) `shouldSatisfy` (("copied the graph to " :: Text) `isInfixOf`)
+      removePathForcibly copy
+  it "takes a copy that can't go on for a failure" $ inScratch \dir -> do
+    let connected name = bracket (openDatabase (dir </> name)) Direct.close
+        failsWith code (e :: Direct.SQLError) = e.sqlError == code
+        rows conn = query conn "SELECT count(*) FROM t" []
+    for_ ["from", "to"] (createDirectory . (dir </>))
+    connected "from" \from -> connected "from" \other -> connected "to" \to -> do
+      -- not in WAL mode, in which no writer is in the way
+      executeScript from "CREATE TABLE t (x); INSERT INTO t VALUES (zeroblob(100000)), (1)"
+      for_ [from, to] (`executeScript` "PRAGMA busy_timeout = 0")
+      executeScript other "BEGIN EXCLUSIVE"
+      copyDatabase from to `shouldThrow` failsWith Direct.ErrorBusy
+      executeScript other "ROLLBACK"
+      connected "to" \holding -> do
+        executeScript holding "BEGIN EXCLUSIVE"
+        copyDatabase from to `shouldThrow` failsWith Direct.ErrorBusy
+        executeScript holding "ROLLBACK"
+      bracket (openDatabaseReadOnly (dir </> "to")) Direct.close \readOnly ->
+        copyDatabase from readOnly `shouldThrow` failsWith Direct.ErrorReadOnly
+      copyDatabase from to
+      rows to `shouldReturn` [[SQLInteger 2]]
+  it "takes no lock, changes nothing, and leaves other files out" $ inScratch \dir -> do
+    let (graph, copy) = (dir </> "g", dir </> "copy")
+        digits = replicate 64 'a'
+    graphWith 3 graph
+    writeFile (graph </> "notes.txt") ("x" :: ByteString)
+    writeFile (graph </> "blobs" </> "blob.tmp123") ("x" :: ByteString)
+    writeFile (graph </> "blobs" </> digits) ("x" :: ByteString)
+    createDirectory (graph </> "blobs" </> "bb")
+    -- not where its name says, and not in the digits that names have
+    writeFile (graph </> "blobs" </> "bb" </> digits) ("x" :: ByteString)
+    writeFile (graph </> "blobs" </> "bb" </> replicate 64 'B') ("x" :: ByteString)
+    writeFile (longWriteLockFile graph) ("" :: ByteString)
+    setFileMode graph 0o700
+    asEngine graph $ opened graph \g -> do
+      -- so that the WAL has changes that the database file doesn't
+      addData g 4
+      executeScript g.database "BEGIN IMMEDIATE"
+      let content = filter ((/= graph </> "graph.sqlite3-shm") . fst) <$> filesIn graph
+      before <- content
+      (code, out, err) <- backup graph copy
+      (code, err) `shouldBe` (0, "")
+      out `shouldSatisfy` ("with 4 files\n" `isInfixOf`)
+      content `shouldReturn` before
+      executeScript g.database "ROLLBACK"
+    isWhole copy
+    sort . map fst
+      <$> filesIn copy
+        `shouldReturn` sort ((copy </> "graph.sqlite3") : [pathOf copy i | i <- [1 .. 4]])
+    fileMode <$> getFileStatus copy `shouldReturn` directoryMode .|. 0o700
+    -- also if no other program has it open, and with a relative path and a
+    -- slash at the end
+    before <- filesIn graph
+    (code, _, _) <- geWith [] "backup" [graph <> "/", copy <> "2/"]
+    code `shouldBe` 0
+    later <- filesIn graph
+    later `shouldSatisfy` \files -> all (`elem` files) before
+    isWhole (copy <> "2")
+    -- a backup of a backup
+    (second, _, _) <- backup copy (dir </> "copy3")
+    second `shouldBe` 0
+    isWhole (dir </> "copy3")
+  it "leaves out damaged and unreadable files, and copies the rest" $ inScratch \dir -> do
+    let (graph, copy) = (dir </> "g", dir </> "copy")
+    graphWith 6 graph
+    writeFile (pathOf graph 1) ("wrong" :: ByteString)
+    setFileMode (pathOf graph 2) 0
+    removeFile (pathOf graph 3)
+    (code, out, err) <- backup graph copy
+    code `shouldBe` 1
+    length (filter ("(file-not-copied)" `isInfixOf`) (lines err)) `shouldBe` 2
+    for_ [1, 2] \i -> err `shouldSatisfy` (pack (pathOf graph i) `isInfixOf`)
+    says "blob-damaged" err
+    out `shouldSatisfy` ("with 3 files\n1 file of the graph isn't on this device" `isInfixOf`)
+    for_ [1 .. 6] \i ->
+      doesFileExist (pathOf copy i) `shouldReturn` (i > 3)
+    logGivesTables copy
+    -- a directory that can't be listed: its files are not said to be absent
+    let directory = take (length (graph </> "blobs/aa")) (pathOf graph 4)
+    flip finally (setFileMode directory 0o755) do
+      setFileMode directory 0
+      (code', out', err') <- backup graph (copy <> "2")
+      code' `shouldBe` 1
+      err' `shouldSatisfy` ((pack directory <> " couldn't be read") `isInfixOf`)
+      out' `shouldSatisfy` ("1 file of the graph isn't on this device" `isInfixOf`)
+  it "says what a backup lacks" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        run name = do
+          (code, out, err) <- backup graph (dir </> name)
+          (code, err) `shouldBe` (0, "")
+          pure out
+    graphWith 2 graph
+    local <- run "local"
+    for_ ["files-not-on-device", "graph-in-maintenance", "key", "ge sync"] (`saysNothingOf` local)
+    local `shouldSatisfy` ("To put the backup back" `isInfixOf`)
+    setMeta graph "mode" "synced"
+    for_ [1, 2] (removeFile . pathOf graph)
+    synced <- run "synced"
+    synced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
+    synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
+    synced `shouldSatisfy` (("`ge sync add " <> pack graph) `isInfixOf`)
+    saysNothingOf "all-files" synced
+    for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild`"), ("migrating", "may be")] \(what, hint) -> do
+      setMeta graph "maintenance" what
+      out <- run (unpack what)
+      says ("graph-in-maintenance: " <> what) out
+      out `shouldSatisfy` (hint `isInfixOf`)
+  it "refuses what is no SQLite graph, and places that can't be used" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        refused code source target = do
+          (exit, out, err) <- backup source target
+          (exit, out) `shouldBe` (1, "")
+          says code err
+        new = dir </> "new"
+    graphWith 1 graph
+    createDirectory (dir </> "empty")
+    writeFile (dir </> "file") ("x" :: ByteString)
+    createFileLink "nowhere" (dir </> "broken")
+    _ <- geWith [] "--new" [dir </> "files.g", "-e", "nid"]
+    createDirectory (dir </> "unfinished")
+    writeFile (dir </> "unfinished" </> "graph.sqlite3") ("" :: ByteString)
+    createDirectory (dir </> "other")
+    writeFile (dir </> "other" </> "graph.sqlite3") (replicate 5000 120 :: ByteString)
+    createDirectoryLink "g" (dir </> "link")
+    there <- listDirectory dir
+    for_ ["empty", "file", "broken", "g"] \name -> refused "target-exists" graph (dir </> name)
+    refused "no-parent-directory" graph (dir </> "missing" </> "new")
+    refused "target-inside-source" graph (graph </> "new")
+    refused "target-inside-source" graph (dir </> "link" </> "new")
+    for_ ["missing", "empty", "file", "unfinished"] \name ->
+      refused "no-graph-directory" (dir </> name) new
+    refused "backup-on-node-files" (dir </> "files.g") new
+    (code, _, err) <- backup (dir </> "other") new
+    (code, "is not a database" `isInfixOf` err) `shouldBe` (1, True)
+    for_ [("prototype-database", 1), ("newer-database", 99 :: Int)] \(refusal, version) -> do
+      bracket (openDatabase graph) Direct.close \conn ->
+        executeScript conn ("PRAGMA user_version = " <> tshow version)
+      refused refusal graph new
+    listDirectory dir >>= (`shouldMatchList` there)
+    (reserved, _, why) <- geWith [] "-e" ["nid", "backup"]
+    reserved `shouldBe` 1
+    says "graph-named-backup" (decodeUtf8 why)
+  it "leaves nothing when it is interrupted, and names what a killed one left" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        copy = dir </> "copy"
+        -- all zeros, so that it takes no space, and long to read
+        slow = blobPath graph (replicate 32 0)
+        hidden = filter (".copy.backing-up" `isPrefixOf`) <$> listDirectory dir
+        until' :: IO Bool -> IO ()
+        until' condition = unlessM condition (threadDelay 5000 >> until' condition)
+        copyingSlow =
+          hidden >>= \case
+            [name] -> doesFileExist (blobPath (dir </> name </> "graph") (replicate 32 0))
+            _ -> pure False
+        stoppedBy signal = do
+          environment <- geEnvironment dir <$> getEnvironment
+          let config = proc "ge" ["backup", graph, copy] & setEnv environment & setStdin nullStream
+          withProcessTerm (config & setStdout nullStream & setStderr nullStream) \p -> do
+            timeout 30000000 (until' copyingSlow) `shouldReturn` Just ()
+            getPid p >>= traverse_ (Signals.signalProcess signal)
+            timeout 30000000 (waitExitCode p)
+              `shouldReturn` Just (ExitFailure (negate (fromIntegral signal)))
+    graphWith 3 graph
+    createDirectoryIfMissing True (graph </> "blobs" </> "00")
+    bracket (openFd slow WriteOnly defaultFileFlags {creat = Just 0o644}) closeFd (`setFdSize` 60000000000)
+    for_ [Signals.sigTERM, Signals.sigHUP, Signals.sigINT] \signal -> do
+      stoppedBy signal
+      listDirectory dir `shouldReturn` ["g"]
+    stoppedBy Signals.sigKILL
+    [left'] <- hidden
+    doesPathExist copy `shouldReturn` False
+    removeFile slow
+    (code, _, err) <- backup graph copy
+    code `shouldBe` 0
+    says "unfinished-backup" err
+    err `shouldSatisfy` (pack left' `isInfixOf`)
+    isWhole copy
+    doesDirectoryExist (dir </> left') `shouldReturn` True

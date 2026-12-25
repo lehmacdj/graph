@@ -23,7 +23,8 @@ written `$ ge -e '…'` is the command line given to `ge GRAPH -e '…'`
 instead, which runs it and exits, and `[exit code 1]` after its output
 is the exit code when it is not 0. In a few places `↵` separates two
 lines typed one after the other in the same REPL session. (`ge sync
-<command>` sets up syncing: see [sqlite-graphs.md](sqlite-graphs.md).)
+<command>` sets up syncing, and `ge backup <graph> <new directory>`
+copies a SQLite graph: see [sqlite-graphs.md](sqlite-graphs.md).)
 
 A few words of [path-language.md](path-language.md) are used
 throughout. A path multiplies out to a list of *walks*, each a sequence

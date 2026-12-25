@@ -12,25 +12,21 @@ where
 
 import Control.Exception (fromException)
 import DAL.DirectoryFormat (legacyNodeDataFile)
-import DAL.FileSystemOperations.Metadata (isNameTaken)
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes, plainLabelFor)
+import DAL.Log.NewGraph
 import DAL.Log.Operation (Content)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (runRawGraphWithPath)
-import DAL.SQLite.Database (Hlc (..), databaseFailure, isSQLiteGraph)
+import DAL.SQLite.Database (Hlc (..), isSQLiteGraph)
 import Data.ByteString.Lazy qualified as L
-import Data.Char (isDigit)
-import Data.List (scanl1)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime, posixSecondsToUTCTime)
 import Effect.IOWrapper.FileTypeOracle (findTypeOfFile)
 import Error.UserError
-import Foreign.C.Error (Errno (..), eNOSPC)
-import GHC.IO.Exception (IOException (..))
 import Graph.Fsck
 import Graph.Import.NodeFiles.Plan
 import Graph.Import.NodeFiles.Source
@@ -40,22 +36,9 @@ import Models.Edge
 import Models.MimeType
 import Models.NID
 import MyPrelude
-import System.Directory
-  ( canonicalizePath,
-    doesDirectoryExist,
-    findExecutable,
-    getHomeDirectory,
-    listDirectory,
-    makeAbsolute,
-    renameDirectory,
-  )
-import System.FilePath
-  ( dropTrailingPathSeparator,
-    splitDirectories,
-    takeDirectory,
-    takeFileName,
-  )
-import System.Posix.Files (deviceID, fileAccess, fileID, getFileStatus)
+import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
+import System.FilePath (dropTrailingPathSeparator, takeFileName)
+import System.Posix.Files (fileAccess)
 import System.Random (getStdRandom, uniform)
 
 -- | How far an import is. Tests change the source there.
@@ -80,9 +63,17 @@ importNodeFiles :: Text -> Bool -> FilePath -> FilePath -> IO ()
 importNodeFiles = importNodeFilesWith \_ -> pure ()
 
 importNodeFilesWith :: (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> IO ()
-importNodeFilesWith reached program cutFutureTimes source target' = readably do
+importNodeFilesWith reached program cutFutureTimes source target' = readably Import do
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
-  checkPlaces source target
+  unlessM (doesDirectoryExist source) . failWith $
+    "there is no graph of node files at "
+      <> pack source
+      <> " (no-graph-directory)"
+  whenM (isSQLiteGraph source) . failWith $
+    "the graph at "
+      <> pack source
+      <> " is a SQLite graph, not one of node files (not-node-files)"
+  checkPlaces Import source target
   noted <- sourceFiles source
   reached SourceNoted
   unless (any isNodeFile (keys noted)) . failWith $
@@ -101,7 +92,7 @@ importNodeFilesWith reached program cutFutureTimes source target' = readably do
       -- what seems to be wrong may only come from a change
       orChanged :: IO a -> IO a
       orChanged action =
-        readably action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
+        readably Import action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
   (plan, withData) <- orChanged (readSource reached cutFutureTimes source noted)
   sayErr $
     "importing "
@@ -109,18 +100,13 @@ importNodeFilesWith reached program cutFutureTimes source target' = readably do
       <> " and "
       <> counted (length withData) "data file"
       <> "; this can take minutes"
-  -- of the name so that whoever finds it after a loss of power knows it
-  withTempDirectory (takeDirectory target) (buildPrefix target) \temporary -> do
-    let new = temporary </> "graph"
-    types <- orChanged . noticingFullDisk temporary $ build reached program source new plan withData
-    reached GraphBuilt
-    checkUnchanged
-    checkNothingAt target
-    -- once the graph is in place, nothing hides that it is
-    mask_ do
-      renameDirectory new target `catch` \(e :: IOException) -> checkNothingAt target >> throwIO e
-      sayErr (summary plan types (length withData))
-      uninterruptibleMask_ $ syncDirectory (takeDirectory target)
+  let buildUnchanged new = do
+        types <- orChanged . noticingFullDisk new $ build reached program source new plan withData
+        reached GraphBuilt
+        checkUnchanged
+        pure types
+  void . buildInPlace Import target buildUnchanged $ \types ->
+    sayErr (summary plan types (length withData))
 
 failWith :: Text -> IO a
 failWith = throwIO . OtherError
@@ -132,115 +118,6 @@ counted count what = tshow count <> " " <> what <> "s"
 -- | A paragraph with these lines, unless there are none
 listing :: Text -> [Text] -> [Text]
 listing heading items = [intercalate "\n- " (heading <> ":" : items) | not (null items)]
-
--- * Failures
-
--- | Make a user error of what the system or the database fails with
-readably :: IO a -> IO a
-readably action =
-  action
-    `catches` [ Handler (throwIO . databaseFailure),
-                Handler \(e :: IOException) ->
-                  if isFullDisk e
-                    then failWith (fullDisk (tshow e))
-                    else failWith ("the import failed (import-failed): " <> tshow e)
-              ]
-
--- | Not 'isFullError', which is also true for too many open files
-isFullDisk :: IOException -> Bool
-isFullDisk e = (Errno <$> ioe_errno e) == Just eNOSPC
-
-fullDisk :: Text -> Text
-fullDisk reason = "the disk with the new graph is full (disk-full): " <> reason
-
--- | Say so if the disk with this directory is full when the action fails.
--- SQLite often says only that writing failed. To be used before what was
--- written is removed.
-noticingFullDisk :: FilePath -> IO a -> IO a
-noticingFullDisk directory action =
-  action `catchAny` \e -> do
-    isFull <-
-      (writeFile (directory </> "room") (replicate 1048576 0) $> False)
-        `catch` (pure . isFullDisk)
-    if isFull then failWith (fullDisk (reasonOf e)) else throwIO e
-
--- | An exception without the call stack that 'displayException' adds
-reasonOf :: SomeException -> Text
-reasonOf (SomeException e) = pack (displayException e)
-
--- * The places
-
-checkNothingAt :: FilePath -> IO ()
-checkNothingAt target =
-  whenM (isNameTaken target) . failWith $
-    "there is something at "
-      <> pack target
-      <> " already (target-exists): node files are imported only to where nothing is, not even \
-         \an empty directory"
-
--- | The name of the directory in which a graph is built, up to a number
-buildPrefix :: FilePath -> FilePath
-buildPrefix target = "." <> takeFileName target <> ".importing"
-
--- | Refuse places that can't be used, before any work, and name what a killed
--- import to the same place left
-checkPlaces :: FilePath -> FilePath -> IO ()
-checkPlaces source target = do
-  checkNothingAt target
-  unlessM (doesDirectoryExist parent) . failWith $
-    "there is no directory "
-      <> pack parent
-      <> " to make the graph in (no-parent-directory)"
-  unlessM (doesDirectoryExist source) . failWith $
-    "there is no graph of node files at "
-      <> pack source
-      <> " (no-graph-directory)"
-  whenM (isSQLiteGraph source) . failWith $
-    "the graph at "
-      <> pack source
-      <> " is a SQLite graph, not one of node files (not-node-files)"
-  whenM (parent `isWithin` source) . failWith $
-    pack target
-      <> " is inside the graph of node files, which an import doesn't change \
-         \(target-inside-source): choose another place"
-  iCloud <- (</> "Library/Mobile Documents") <$> getHomeDirectory
-  whenM (doesDirectoryExist iCloud) . whenM (parent `isWithin` iCloud) . failWith $
-    pack target
-      <> " is in iCloud Drive, which would damage the graph's database (target-in-icloud): \
-         \choose another place"
-  left <-
-    ( do
-        withTempDirectory parent (buildPrefix target) \_ -> pure ()
-        filter isLeft . sort <$> listDirectory parent
-    )
-      `catch` \e ->
-        if isFullDisk e
-          then throwIO e
-          else
-            failWith $
-              "the graph can't be made at "
-                <> pack target
-                <> " (target-not-writable): "
-                <> pack (ioe_description e)
-  for_ left \name ->
-    sayErr $
-      "warning: "
-        <> pack (parent </> name)
-        <> " is left from an import that was killed, unless one to the same place is running \
-           \now (unfinished-import). Nothing uses it, so you can delete it"
-  where
-    parent = takeDirectory target
-    isLeft name = maybe False (all isDigit) (stripPrefix (buildPrefix target) name)
-
--- | Whether the first directory is the second one or somewhere in it, by what
--- they are and not by their names, which can be written in several ways
-isWithin :: FilePath -> FilePath -> IO Bool
-isWithin path directory = do
-  outer <- identity directory
-  above <- scanl1 (</>) . splitDirectories <$> canonicalizePath path
-  elem outer <$> traverse identity above
-  where
-    identity p = (\s -> (deviceID s, fileID s)) <$> getFileStatus p
 
 -- * Reading and writing
 

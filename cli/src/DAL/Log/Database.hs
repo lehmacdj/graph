@@ -11,6 +11,7 @@ module DAL.Log.Database
     createLogGraph,
     besidesUnfinishedGraph,
     openLogGraph,
+    checkGraph,
     closeLogGraph,
     withLogGraph,
     schema,
@@ -286,22 +287,28 @@ openLogGraph program onLongWait directory = do
   databaseFile <- databaseFileIn directory
   database <- openDatabase directory `catch` (throwIO . databaseFailure)
   flip onException (Direct.close database) . handle (throwIO . databaseFailure) $ do
-    whenM (isUnfinished database) . throwIO . OtherError $
-      "there is no graph at "
-        <> pack directory
-        <> ": creating one there was interrupted, or is still going on"
-        <> " (no-graph-directory); `ge --new --sqlite` goes on with it"
-    version <- query database "PRAGMA user_version" []
-    when (version `elem` map (pure . pure . SQLInteger) [1 .. 3]) . throwIO . OtherError $
-      "the graph at "
-        <> pack directory
-        <> " was made by a prototype of SQLite graphs, whose format is no"
-        <> " longer used (prototype-database)"
-    checkVersion schemaVersion database
+    checkGraph directory database
     lock <- newMVar ()
     current <- newIORef Nothing
     storedBlobs <- newIORef mempty
     pure LogGraph {rowSize = itemCap, dryRun = Nothing, onLargeChange = pure (), ..}
+
+-- | Refuse the database of this directory if it has no graph that this program
+-- can read
+checkGraph :: FilePath -> Connection -> IO ()
+checkGraph directory database = do
+  whenM (isUnfinished database) . throwIO . OtherError $
+    "there is no graph at "
+      <> pack directory
+      <> ": creating one there was interrupted, or is still going on"
+      <> " (no-graph-directory); `ge --new --sqlite` goes on with it"
+  version <- query database "PRAGMA user_version" []
+  when (version `elem` map (pure . pure . SQLInteger) [1 .. 3]) . throwIO . OtherError $
+    "the graph at "
+      <> pack directory
+      <> " was made by a prototype of SQLite graphs, whose format is no"
+      <> " longer used (prototype-database)"
+  checkVersion schemaVersion database
 
 -- | Which file is at the path of the database of the graph in this directory
 databaseFileIn :: FilePath -> IO (Maybe (DeviceID, FileID))

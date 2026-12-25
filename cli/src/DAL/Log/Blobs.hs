@@ -8,6 +8,8 @@ module DAL.Log.Blobs
     readBlob,
     blobLength,
     blobIsIntact,
+    listBlobs,
+    copyBlob,
     maximumBlobSize,
     hashHex,
     blobsDirectory,
@@ -29,6 +31,8 @@ import Crypto.Hash (SHA256, hashFinalize, hashInit, hashUpdate, hashlazy)
 import Crypto.Hash qualified as Hash
 import DAL.Log.Operation
 import Data.ByteArray qualified as ByteArray
+import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
+import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Error.UserError
@@ -44,7 +48,7 @@ import System.Directory
     renameFile,
   )
 import System.FilePath (takeDirectory)
-import System.IO (openBinaryTempFile)
+import System.IO (openBinaryFile, openBinaryTempFile)
 import System.Posix.Files (setFdMode)
 import System.Posix.IO
   ( OpenFileFlags (..),
@@ -130,6 +134,65 @@ blobIsIntact graphDir digest =
     bytes <- L.hGetContents h
     evaluate (ByteArray.convert (hashlazy bytes :: Hash.Digest SHA256) == digest)
 
+-- | The hashes of the blobs that the graph in this directory has files for, and
+-- the directories that can't be read, each with the reason. Other files, such as
+-- the temporary ones of 'storeBlob', are left out.
+listBlobs :: FilePath -> IO ([(FilePath, Text)], [ByteString])
+listBlobs graphDir = do
+  (unreadable, names) <- list (blobsDirectory graphDir)
+  below <- for (sort names) \name -> do
+    let directory = blobsDirectory graphDir </> name
+    isDirectory <- doesDirectoryExist directory
+    if isDirectory then fmap (mapMaybe (hashIn name)) <$> list directory else pure mempty
+  pure ((unreadable, []) <> concat below)
+  where
+    list directory =
+      (([],) <$> listDirectory directory) `catch` \e ->
+        pure ([(directory, tshow e) | not (isDoesNotExistError e)], [])
+    hashIn directory name = case convertFromBase Base16 (encodeUtf8 (pack name :: Text)) of
+      Right digest
+        | length digest == 32,
+          blobPath graphDir digest == blobsDirectory graphDir </> directory </> name ->
+            Just digest
+      _ -> Nothing
+
+-- | Copy the blob with this hash from the graph in the first directory to the
+-- one in the second, which nobody uses yet: a copy that is cut short has the
+-- blob's name. If the blob can't be read or is damaged, it isn't there, and this
+-- gives the reason.
+--
+-- The file is on stable storage only after a 'syncDirectory' that follows: this
+-- only hands it to the drive, since having the drive empty its cache for each of
+-- many files takes minutes.
+copyBlob :: FilePath -> FilePath -> ByteString -> IO (Maybe Text)
+copyBlob graphDir newDir digest =
+  reading (openBinaryFile (blobPath graphDir digest) ReadMode) >>= \case
+    Left why -> pure (Just why)
+    Right source -> flip finally (hClose source) do
+      createDirectoryIfMissing True (takeDirectory path)
+      target <- openBinaryFile path WriteMode
+      failure <- copyChunks source target (hashInit @SHA256) `onException` hClose target
+      bracket (handleToFd target) closeFd \fd ->
+        when (isNothing failure) $ syncToDrive fd
+      when (isJust failure) $ removeFile path
+      pure failure
+  where
+    path = blobPath newDir digest
+    -- (what writing fails with is no fault of the blob)
+    reading action = either (\(e :: IOException) -> Left (tshow e)) Right <$> try action
+    copyChunks source target context =
+      reading (B.hGetSome source 1048576) >>= \case
+        Left why -> pure (Just why)
+        Right "" ->
+          pure $
+            justIfTrue
+              (ByteArray.convert (hashFinalize context) /= digest)
+              "it is damaged: it doesn't hold what its name says (blob-damaged)"
+        Right chunk -> do
+          hPut target chunk
+          let context' = hashUpdate context chunk
+          context' `seq` copyChunks source target context'
+
 -- | The content of the blob with this hash, unless it is absent
 readBlob :: FilePath -> ByteString -> IO (Maybe ByteString)
 readBlob graphDir digest =
@@ -207,13 +270,18 @@ syncDirectory directory =
 -- platforms @fsync@ doesn't, and @F_FULLFSYNC@ does (where the file system
 -- doesn't support it, @fsync@ is what there is)
 syncToStableStorage :: Fd -> IO ()
-syncToStableStorage (Fd fd) = do
 #if defined(darwin_HOST_OS)
+syncToStableStorage file@(Fd fd) = do
   result <- c_fcntl fd c_F_FULLFSYNC 0
-  when (result == -1) $ throwErrnoIfMinus1_ "fsync" (c_fsync fd)
+  when (result == -1) $ syncToDrive file
 #else
-  throwErrnoIfMinus1_ "fsync" (c_fsync fd)
+syncToStableStorage = syncToDrive
 #endif
+
+-- | Hand what was written to the file to the drive, which on Apple platforms may
+-- still have it only in its cache
+syncToDrive :: Fd -> IO ()
+syncToDrive (Fd fd) = throwErrnoIfMinus1_ "fsync" (c_fsync fd)
 
 foreign import capi unsafe "unistd.h fsync" c_fsync :: CInt -> IO CInt
 

@@ -2,7 +2,7 @@
 
 -- | What @ge@ warns of when it opens a synced graph
 -- (docs/storage-sync-next/commands-and-configuration.md)
-module DAL.Log.SyncWarnings (syncWarnings, serviceFile) where
+module DAL.Log.SyncWarnings (syncWarnings, serviceFile, shellWord) where
 
 import DAL.Log.Database
 import DAL.Log.Wants (engineRuns)

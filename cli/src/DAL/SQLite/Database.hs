@@ -5,6 +5,7 @@ module DAL.SQLite.Database
     databaseFileName,
     isSQLiteGraph,
     openDatabase,
+    openDatabaseReadOnly,
     isUnfinished,
     ownDevice,
     checkVersion,
@@ -73,6 +74,18 @@ openDatabase dir = do
       <> " PRAGMA synchronous = FULL; PRAGMA fullfsync = 1;"
       <> " PRAGMA checkpoint_fullfsync = 1;"
       <> " PRAGMA journal_size_limit = 67108864"
+  pure conn
+
+-- | A connection that can't change the database, not even by a checkpoint when
+-- it is closed
+openDatabaseReadOnly :: FilePath -> IO Connection
+openDatabaseReadOnly dir = do
+  conn <-
+    Direct.open2
+      (pack (dir </> databaseFileName))
+      [Direct.SQLOpenReadOnly, Direct.SQLOpenFullMutex]
+      Direct.SQLVFSDefault
+  flip onException (Direct.close conn) $ executeScript conn "PRAGMA busy_timeout = 5000"
   pure conn
 
 -- | Whether the database is one whose creation was interrupted, or is still
