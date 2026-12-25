@@ -392,6 +392,8 @@ graphDirInitialization program graphDir options = do
     failWith
       "--new --sqlite doesn't go with --dry-run, since the graph would have to\
       \ be created first (incompatible-options)"
+  when (options.cutFutureTimes && isNothing options.importNodeFiles) $
+    failWith "--cut-future-times only goes with --import-node-files (incompatible-options)"
   when (graphDir == "sync") $
     failWith
       "a graph directory called sync is written ./sync, since ge sync\
@@ -400,7 +402,7 @@ graphDirInitialization program graphDir options = do
   isSQLite <- isSQLiteGraph graphDir
   if
     | Just source <- options.importNodeFiles ->
-        cleaningUpAtSignal (importNodeFiles program source graphDir)
+        cleaningUpAtSignal (importNodeFiles program options.cutFutureTimes source graphDir)
           `catch` \(e :: UserError) -> failWith (show e)
     | options.createNew && options.sqlite ->
         besidesUnfinishedGraph graphDir >>= \case
@@ -432,17 +434,31 @@ graphDirInitialization program graphDir options = do
           eputStr =<< noGraphDirectory graphDir
           exitWith (ExitFailure 1)
 
--- | Run the action so that SIGTERM and SIGHUP end the process only after what
--- the action does when it is stopped, as Ctrl-C does
+-- | Run the action so that SIGINT (Ctrl-C), SIGTERM and SIGHUP end the process
+-- only after what the action does when it is stopped, however many arrive. One
+-- that the action no longer notices ends the process after it.
 cleaningUpAtSignal :: IO a -> IO a
 cleaningUpAtSignal action = do
   main <- myThreadId
-  let signals = [Signals.sigTERM, Signals.sigHUP]
-      handler s = Signals.CatchOnce . void . forkIO $ E.throwTo main (EndedBySignal s)
-  handled <- filterM (fmap not . startedIgnoring) signals
-  old <- for handled \s -> (s,) <$> Signals.installHandler s (handler s) Nothing
-  (action <* for_ old \(s, h) -> Signals.installHandler s h Nothing)
-    `E.catch` \(EndedBySignal s) -> endNowBy s
+  state <- newIORef Running
+  let handler s = join $ atomicModifyIORef' state \case
+        Running -> (StoppedBy s, E.throwTo main (EndedBySignal s))
+        StoppedBy first' -> (StoppedBy first', pure ())
+        Done -> (Done, endNowBy s)
+  handled <- filterM (fmap not . startedIgnoring) [Signals.sigINT, Signals.sigTERM, Signals.sigHUP]
+  E.mask \restore -> do
+    old <- for handled \s -> (s,) <$> Signals.installHandler s (Signals.Catch (handler s)) Nothing
+    result <- E.try @SomeException (restore action)
+    E.uninterruptibleMask_ do
+      for_ old \(s, h) -> Signals.installHandler s h Nothing
+      ended <- atomicModifyIORef' state \case
+        StoppedBy s -> (StoppedBy s, Just s)
+        _ -> (Done, Nothing)
+      traverse_ endNowBy ended
+    either E.throwIO pure result
+
+-- | What 'cleaningUpAtSignal' does with the next signal depends on
+data UntilSignal = Running | StoppedBy Signals.Signal | Done
 
 -- | What @ge@ says when the directory of the graph it was given is not
 -- there, or is not a directory.

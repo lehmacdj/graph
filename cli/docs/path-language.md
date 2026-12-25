@@ -81,7 +81,7 @@ the history at that moment:
 | `%override({key = value, …}, p)` | `p` with these settings changed inside it; the one setting is `plus = shared` or `plus = relational`, how `+` is read ([commands.md](commands.md#5-settings-and-limits)). `%override({}, p)` is `p` |
 | `%history(n)` | `@N` for the node `n` steps back in the history; `%history(0)` is the current node, a negative `n` goes forward (after `back`), and an `n` beyond either end of the history gives the node at that end |
 | `%last` | `%history(1)` |
-| `https://…`, `http://…` | imports the resource and becomes its node; a URL extends to the next space ([commands.md](commands.md#27-history-and-urls)) |
+| `https://…`, `http://…` | imports the resource and becomes its node; a URL extends to the next space, `{`, `}` or `|` ([commands.md](commands.md#27-history-and-urls)) |
 | `%{…}` | a splice; only in Haskell source, refused on the command line (3.3) |
 
 ### 1.1 Labels, quoting and regexes

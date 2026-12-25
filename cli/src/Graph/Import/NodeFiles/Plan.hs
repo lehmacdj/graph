@@ -6,16 +6,22 @@ module Graph.Import.NodeFiles.Plan
   ( Plan (..),
     PlannedLabel (..),
     planImport,
+    Obstacles (..),
     InUse (..),
     Use (..),
     describeInUse,
+    notMembers,
+    shownEdge,
+    unknownFields,
     spec_planImport,
   )
 where
 
 import DAL.Log.Labels (toNFC)
+import Data.Aeson (Value (..))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isDigit, isHexDigit)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
@@ -26,8 +32,8 @@ import Models.Connect
 import Models.Edge
 import Models.NID
 import Models.Node
+import Models.Path.Parse (quoteLabel)
 import MyPrelude
-import Text.Megaparsec (parseMaybe)
 import Utils.Testing
 
 data Plan = Plan
@@ -41,7 +47,19 @@ data Plan = Plan
     names :: Map NID (Set Text),
     -- | the nodes of dates that lead to no time of a node, which are left out
     -- like the others
-    emptyDates :: Set NID
+    emptyDates :: Set NID,
+    -- | the nodes that have a type already
+    typed :: Set NID,
+    -- | the edges out of tag nodes and lists of favorites and worse nodes that
+    -- have a label of their own: node files count them as membership too
+    ownLabels :: Set (Edge Text),
+    -- | the tags that each tag node stands for
+    tags :: Map NID (Set Text),
+    -- | how many edges are the same as another in a SQLite graph
+    linksInOne :: Int,
+    -- | how many edges from @system-nodes@ and @sequence-ids@ lead to nodes of
+    -- dates, to @import-dates@ and to @file-hashes@, and are left out
+    linksLeftOut :: Int
   }
   deriving stock (Eq, Show, Generic)
 
@@ -52,11 +70,21 @@ data PlannedLabel
   deriving stock (Eq, Ord, Show, Generic)
 
 -- | What an import can't carry over
+data Obstacles = Obstacles
+  { inUse :: Set InUse,
+    -- | the edges whose label has the character U+0000
+    withNul :: Set (Edge Text),
+    -- | the nodes with times that are too late, with those
+    tooLate :: Map NID (Set Int64)
+  }
+  deriving stock (Eq, Show, Generic)
+
+-- | A use of what a SQLite graph has no place for
 data InUse = InUse
   { -- | what is left out, or @import-urls@
     node :: NID,
-    -- | the date that the node stands for in the tree of dates
-    date :: Maybe Text,
+    -- | the dates that it stands for, or both ends of the edge
+    dates :: [Text],
     use :: Use
   }
   deriving stock (Eq, Ord, Show, Generic)
@@ -69,26 +97,57 @@ data Use
 
 describeInUse :: InUse -> Text
 describeInUse u = case u.use of
-  HasData -> name <> " has data"
-  UsedByEdge e -> name <> " has the edge " <> shown e
+  HasData -> name <> " has data" <> dates
+  UsedByEdge e -> name <> " has the edge " <> shownEdge e <> dates
   NotAnImportableURL e ->
-    "the label of " <> shown e <> " is not an http or https URL without a user name"
+    "the label of " <> shownEdge e <> " is not an http or https URL, or has a user name"
   where
     name
       | u.node == importDatesNID = "import-dates"
       | u.node == fileHashesNID = "file-hashes"
-      | otherwise = tshow u.node <> maybe "" (\d -> " (the date " <> d <> ")") u.date
-    shown e = tshow e.source <> " -" <> tshow e.transition <> "-> " <> tshow e.sink
+      | otherwise = tshow u.node
+    dates = case u.dates of
+      [] -> ""
+      [d] -> " (the date " <> d <> ")"
+      ds -> " (the dates " <> intercalate " and " ds <> ")"
 
--- | Given every node of an undamaged graph, and those that have data
-planImport :: Map NID (Node Text ()) -> Set NID -> Either (NonEmpty InUse) Plan
-planImport graph withData = maybe (Right plan) Left (NonEmpty.nonEmpty (toList inUse))
+-- | An edge with its label as the user wrote it, but for characters that can't
+-- be seen
+shownEdge :: Edge Text -> Text
+shownEdge e = tshow e.source <> " -" <> quoteLabel e.transition <> "-> " <> tshow e.sink
+
+-- | The fields in a node's file that @ge@ doesn't know, each with where it is
+unknownFields :: NID -> ByteString -> [Text]
+unknownFields n bytes = case eitherDecodeStrict bytes of
+  Right (Object file) ->
+    [tshow n <> " has the field " <> field | field <- besides ["id", "incoming", "outgoing"] file]
+      <> [ shownEdge (edgeWith label other) <> " has the field " <> field <> " in the file of " <> tshow n
+         | (side, edgeWith) <- [("incoming", \l s -> Edge s l n), ("outgoing", Edge n)],
+           Just (Array connects) <- [KeyMap.lookup side file],
+           Object c <- toList connects,
+           Just (String label) <- [KeyMap.lookup "t" c],
+           Just (String other') <- [KeyMap.lookup "n" c],
+           Just other <- [readMay ('@' : unpack other')],
+           field <- besides ["t", "n"] c
+         ]
+  _ -> []
+  where
+    besides known object =
+      [quoteLabel (Key.toText k) | k <- KeyMap.keys object, k `notElem` (known :: [Key.Key])]
+
+-- | Given every node of an undamaged graph, those that have data, and the
+-- latest time that a node may have, if there is one, in milliseconds
+planImport :: Map NID (Node Text ()) -> Set NID -> Maybe Int64 -> Either Obstacles Plan
+planImport graph withData latest
+  | null inUse && null withNul && null tooLate = Right plan
+  | otherwise = Left Obstacles {inUse, withNul, tooLate}
   where
     allEdges = [Edge n.nid c.transition c.node | n <- toList graph, c <- toList n.outgoing]
     outOf n = maybe [] (\found -> [(c.transition, c.node) | c <- toList found.outgoing]) (lookup n graph)
 
     -- the tree of dates, each level with the edge that leads to it. An empty
-    -- date, whose nodes were deleted, is a part of it too.
+    -- date, whose nodes were deleted, is a part of it too, also one that doesn't
+    -- exist.
     years =
       [ (Edge importDatesNID l y, l, year)
       | (l, y) <- outOf importDatesNID,
@@ -99,19 +158,18 @@ planImport graph withData = maybe (Right plan) Left (NonEmpty.nonEmpty (toList i
       | (e, date, year) <- years,
         let y = e.sink,
         (l, m) <- outOf y,
-        Just month <- [digits 2 l],
-        month >= 1 && month <= 12
+        Just month <- [digits 2 l]
       ]
     days =
-      [ (Edge m l d, date <> "-" <> l, day)
+      [ (Edge m l d, date <> "-" <> l, fromGregorianValid (fromIntegral year) month day)
       | (e, date, (year, month)) <- months,
         let m = e.sink,
         (l, d) <- outOf m,
-        Just day <- [digits 2 l >>= fromGregorianValid (fromIntegral year) month]
+        Just day <- [digits 2 l]
       ]
     moments =
       [ (Edge d l n, millisecondsOf day time)
-      | (e, _, day) <- days,
+      | (e, _, Just day) <- days,
         let d = e.sink,
         (l, n) <- outOf d,
         Just time <- [timeOfDay l]
@@ -125,13 +183,14 @@ planImport graph withData = maybe (Right plan) Left (NonEmpty.nonEmpty (toList i
           <> [(e.sink, d) | (e, d, _) <- months]
           <> [(e.sink, d) | (e, d, _) <- days]
     leftOut = setFromList [importDatesNID, fileHashesNID] <> Map.keysSet dates :: Set NID
+    datesOf = mapMaybe (`lookup` dates)
     isLeftOut e = any (`member` leftOut) [e.source, e.sink]
 
     inUse :: Set InUse
     inUse =
-      setFromList [InUse n (lookup n dates) HasData | n <- toList (leftOut `Set.intersection` withData)]
+      setFromList [InUse n (datesOf [n]) HasData | n <- toList (leftOut `Set.intersection` withData)]
         <> setFromList
-          [ InUse n (lookup n dates) (UsedByEdge e)
+          [ InUse n (datesOf [e.source, e.sink]) (UsedByEdge e)
           | e <- allEdges,
             isLeftOut e,
             e `notMember` (ofDates :: Set (Edge Text)),
@@ -140,27 +199,39 @@ planImport graph withData = maybe (Right plan) Left (NonEmpty.nonEmpty (toList i
             let n = if e.source `member` leftOut then e.source else e.sink
           ]
         <> setFromList
-          [ InUse importUrlsNID Nothing (NotAnImportableURL e)
+          [ InUse importUrlsNID [] (NotAnImportableURL e)
           | (e, Nothing) <- urlEdges
           ]
+    withNul = setFromList (filter (T.any (== '\0') . (.transition)) kept)
+    tooLate = Map.filter (not . null) (maybe mempty (\l -> filterSet (> l) <$> times) latest)
+    times =
+      Map.fromListWith (<>) [(e.sink, singletonSet t) | (e, t) <- moments, e.sink `notMember` leftOut] ::
+        Map NID (Set Int64)
 
     kept = filter (not . isLeftOut) allEdges
     (fromUrls, others) = partition ((== importUrlsNID) . (.source)) kept
     urlEdges = [(e, partsOf e.transition) | e <- fromUrls]
     partsOf t = do
-      url <- parseMaybe @Void pHttpUrl t
+      url <- httpUrl t
       guard (not (hasUserName url))
       pure (httpUrlParts url)
+    edges = setFromList [e $> planned e | e <- others]
+    urls = setFromList [(toNFC domain, toNFC rest, e.sink) | (e, Just (domain, rest)) <- urlEdges]
 
     plan =
       Plan
         { nodes = Map.keysSet graph `difference` leftOut,
-          times =
-            Map.fromListWith (<>) [(e.sink, singletonSet t) | (e, t) <- moments, e.sink `notMember` leftOut],
-          edges = setFromList [e $> planned e | e <- others],
-          urls = setFromList [(toNFC domain, toNFC rest, e.sink) | (e, Just (domain, rest)) <- urlEdges],
+          times,
+          edges,
+          urls,
           names = Map.fromListWith (<>) [(e.sink, singletonSet e.transition) | e <- kept],
-          emptyDates = Map.keysSet dates `difference` (usedDays <> usedMonths <> usedYears)
+          emptyDates = Map.keysSet dates `difference` (usedDays <> usedMonths <> usedYears),
+          typed = setFromList [e.sink | e <- others, e.transition == "", e.source `member` types],
+          ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
+          tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID],
+          linksInOne = length kept - length edges - length urls,
+          linksLeftOut =
+            length [() | e <- allEdges, e.source `elem` [systemNodeNID, sequenceIDsNID], e.sink `member` leftOut]
         }
     usedDays = setFromList [e.source | (e, _) <- moments]
     usedMonths = leadingTo usedDays days
@@ -169,7 +240,7 @@ planImport graph withData = maybe (Right plan) Left (NonEmpty.nonEmpty (toList i
     leadingTo used below = setFromList [e.source | (e, _, _) <- below, e.sink `member` used]
     planned e
       | Just l <- lookup e.transition systemLabels = SystemLabel l
-      | e.transition == "", e.source `member` groups = SystemLabel memberLabelNID
+      | e.transition == "", any (e.source `member`) [lists, types, extensions] = SystemLabel memberLabelNID
       | otherwise = PlainText (toNFC e.transition)
     systemLabels :: Map Text NID
     systemLabels =
@@ -179,9 +250,38 @@ planImport graph withData = maybe (Right plan) Left (NonEmpty.nonEmpty (toList i
           ("description", descriptionLabelNID)
         ]
     -- tags, and the lists of favorites and of worse nodes
-    groups =
+    lists =
       setFromList [e.sink | e <- kept, e.source == tagsNID || e.transition `elem` ["favorites", "worse"]] ::
         Set NID
+    types = namedUnder (namedUnder (singletonSet mimeTypesNID))
+    extensions = namedUnder (singletonSet fileExtensionsNID)
+    -- what edges with a plain label lead to that isn't empty: a member of a
+    -- node directly under mime-types has no type
+    namedUnder :: Set NID -> Set NID
+    namedUnder parents =
+      setFromList
+        [ e.sink
+        | e <- kept,
+          e.source `member` parents,
+          e.transition /= "" && e.transition `notMember` systemLabels
+        ]
+
+-- | The edges with a label of their own whose nodes don't show the tag, or
+-- aren't in the list, any more. Given are also the nodes of types that the
+-- import gave files, which can be tags too.
+notMembers :: Plan -> [(NID, NID)] -> [Edge Text]
+notMembers plan types = filter isLost (toList plan.ownLabels)
+  where
+    members =
+      setFromList (types <> [(e.source, e.sink) | e <- toList plan.edges, e.transition == SystemLabel memberLabelNID]) ::
+        Set (NID, NID)
+    -- several nodes can stand for a tag
+    tagged = setFromList [(tag, n) | (m, n) <- toList members, tag <- tagsOf m] :: Set (Text, NID)
+    tagsOf n = toList (findWithDefault mempty n plan.tags)
+    isLost e =
+      (e.source, e.sink)
+        `notMember` members
+        && (null (tagsOf e.source) || any (\tag -> (tag, e.sink) `notMember` tagged) (tagsOf e.source))
 
 -- | The label of an edge of the index of file hashes: a SHA-512 hash
 isHash :: Text -> Bool
@@ -234,27 +334,97 @@ spec_planImport = do
     let wrong =
           [ Edge (n 3) "note" (n 9),
             Edge (n 9) "day" (n 3),
-            Edge (n 1) "13" (n 8),
             Edge (n 2) "30x" (n 8),
             Edge (n 3) "24:00:00.000000000000" (n 8),
             Edge (n 3) "12:00:00.123" (n 8),
             Edge importDatesNID "25" (n 8),
             Edge fileHashesNID "x" (n 8)
           ]
-    case planImport (graphOf (dated <> wrong)) (setFromList [n 2, n 9]) of
+    case planImport (graphOf (dated <> wrong)) (setFromList [n 2, n 9]) Nothing of
       Right p -> expectationFailure (show p)
-      Left uses -> do
-        setFromList [e | InUse _ _ (UsedByEdge e) <- toList uses] `shouldBe` asSet (setFromList wrong)
-        [(u.node, u.date) | u <- toList uses, u.use == HasData] `shouldBe` [(n 2, Just "2025-03")]
-        ordNub [u.date | u <- toList uses, u.node == n 3] `shouldBe` [Just "2025-03-02"]
+      Left obstacles -> do
+        let uses = toList obstacles.inUse
+        setFromList [e | InUse _ _ (UsedByEdge e) <- uses] `shouldBe` asSet (setFromList wrong)
+        [(u.node, u.dates) | u <- uses, u.use == HasData] `shouldBe` [(n 2, ["2025-03"])]
+        ordNub [u.dates | u <- uses, u.node == n 3] `shouldBe` [["2025-03-02"]]
+  it "leaves out a date that doesn't exist only if it leads to no node" do
+    let impossible =
+          [ Edge importDatesNID "2023" (n 1),
+            Edge (n 1) "02" (n 2),
+            Edge (n 2) "30" (n 3),
+            Edge (n 1) "13" (n 4)
+          ]
+        used = Edge (n 3) "00:00:00.123999999999" (n 9)
+    p <- planned impossible
+    p.emptyDates `shouldBe` setFromList [n 1, n 2, n 3, n 4]
+    first (.inUse) (planImport (graphOf (used : impossible)) mempty Nothing)
+      `shouldBe` Left (singletonSet (InUse (n 3) ["2023-02-30"] (UsedByEdge used)))
   it "splits URLs, and refuses labels that aren't URLs" do
     let url t = Edge importUrlsNID t (n 1)
     p <- planned [url "http://A.com:80/B?c", url "https://a.com:80/B?c", url "https://a.com"]
     p.urls `shouldBe` setFromList [("a.com:80", "B?c", n 1), ("a.com", "", n 1)]
     p.edges `shouldBe` mempty
-    let wrong = [url "ftp://a.com/x", url "", url "https://me@a.com/x"]
-    first (map (.use) . toList) (planImport (graphOf wrong) mempty)
+    p.linksInOne `shouldBe` 1
+    strange <- planned [url "HTTPS://b\252cher.de/caf\233 [x]{y}|%zz#a#b"]
+    strange.urls `shouldBe` setFromList [("b\252cher.de", "caf\233 [x]{y}|%zz#a#b", n 1)]
+    let wrong = [url "ftp://a.com/x", url "", url "https://me@a.com/x", url "https:///x"]
+    first (map (.use) . toList . (.inUse)) (planImport (graphOf wrong) mempty Nothing)
       `shouldBe` Left (map NotAnImportableURL (sort wrong))
+  it "names every edge whose label has U+0000" do
+    let wrong = [Edge (n 1) "a\0" (n 2), Edge (n 2) "\0" (n 3)]
+    first (.withNul) (planImport (graphOf (Edge (n 1) "a" (n 3) : wrong)) mempty Nothing)
+      `shouldBe` Left (setFromList wrong)
+    shownEdge (Edge (n 1) "caf\233\0" (n 2))
+      `shouldBe` "@000000000001 -\"caf\233\\0\"-> @000000000002"
+  it "keeps types and extensions given by hand, and counts what differs" do
+    p <-
+      planned
+        [ Edge mimeTypesNID "text" (n 1),
+          Edge (n 1) "markdown" (n 2),
+          Edge (n 2) "" (n 9),
+          Edge (n 1) "" (n 8),
+          Edge fileExtensionsNID "md" (n 3),
+          Edge (n 3) "" (n 9),
+          Edge tagsNID "book" (n 4),
+          Edge (n 4) "first" (n 9),
+          Edge (n 4) "" (n 8),
+          Edge importDatesNID "2025" (n 5),
+          Edge systemNodeNID "best year" (n 5),
+          Edge sequenceIDsNID "7" (n 5),
+          Edge systemNodeNID "import-dates" importDatesNID
+        ]
+    p.typed `shouldBe` singletonSet (n 9)
+    setFromList [(e.source, e.sink) | e <- toList p.edges, e.transition == SystemLabel memberLabelNID]
+      `shouldBe` asSet (setFromList [(n 2, n 9), (n 3, n 9), (n 4, n 8)])
+    p.linksLeftOut `shouldBe` 3
+  it "names edges with a label of their own unless another keeps the tag" do
+    p <-
+      planned
+        [ Edge tagsNID "book" (n 1),
+          Edge tagsNID "book" (n 2),
+          Edge (n 1) "first" (n 5),
+          Edge (n 1) "second" (n 6),
+          Edge (n 1) "" (n 6),
+          Edge (n 1) "third" (n 7),
+          Edge (n 2) "" (n 7),
+          Edge (n 4) "favorites" (n 3),
+          Edge (n 3) "best" (n 8)
+        ]
+    notMembers p [] `shouldBe` [Edge (n 1) "first" (n 5), Edge (n 3) "best" (n 8)]
+    -- a node of a type that is a tag too
+    notMembers p [(n 2, n 5)] `shouldBe` [Edge (n 3) "best" (n 8)]
+  it "finds times later than the latest that a node may have" do
+    let late l = first (.tooLate) (planImport (graphOf dated) mempty l) $> ()
+    late (Just 1740873600122) `shouldBe` Left (mapFromList [(n 9, singletonSet 1740873600123)])
+    late (Just 1740873600123) `shouldBe` Right ()
+    late Nothing `shouldBe` Right ()
+  it "finds fields that ge doesn't know" do
+    let withNote = "{\"t\":\"x\",\"n\":\"000000000002\",\"note\":\"why\"}"
+    unknownFields (n 1) ("{\"id\":\"000000000001\",\"incoming\":[],\"outgoing\":[" <> withNote <> "],\"title\":1}")
+      `shouldBe` [ "@000000000001 has the field \"title\"",
+                   "@000000000001 -\"x\"-> @000000000002 has the field \"note\" in the file of @000000000001"
+                 ]
+    unknownFields (n 1) "{\"id\":\"000000000001\",\"incoming\":[],\"outgoing\":[]}" `shouldBe` []
   it "gives edges the labels that they have in a SQLite graph" do
     p <-
       planned
@@ -294,7 +464,7 @@ spec_planImport = do
           )
         | m <- concat [[e.source, e.sink] | e <- es]
         ]
-    planned es = either (fail . show) pure (planImport (graphOf es) mempty)
+    planned es = either (fail . show) pure (planImport (graphOf es) mempty Nothing)
     dated =
       [ Edge importDatesNID "2025" (n 1),
         Edge (n 1) "03" (n 2),

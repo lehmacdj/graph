@@ -106,6 +106,7 @@ library
       Graph.Import.FileSystem
       Graph.Import.NodeFiles
       Graph.Import.NodeFiles.Plan
+      Graph.Import.NodeFiles.Source
       Graph.Import.NodeFilesSpec
       Graph.Labels
       Graph.NodeLocated
@@ -323,7 +324,6 @@ library
     , lens-regex-pcre
     , megaparsec
     , memory
-    , modern-uri
     , mono-traversable
     , mtl
     , network
@@ -485,7 +485,6 @@ executable ge
     , lens-regex-pcre
     , megaparsec
     , memory
-    , modern-uri
     , mono-traversable
     , mtl
     , network
@@ -641,7 +640,6 @@ test-suite graph-test
     , lens-regex-pcre
     , megaparsec
     , memory
-    , modern-uri
     , mono-traversable
     , mtl
     , network

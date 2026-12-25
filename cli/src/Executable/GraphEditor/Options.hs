@@ -17,6 +17,8 @@ data Options = Options
     sqlite :: Bool,
     -- | the graph of node files to make this SQLite graph from
     importNodeFiles :: Maybe FilePath,
+    -- | with 'importNodeFiles', import also times later than now
+    cutFutureTimes :: Bool,
     testOnlyNidGenerationSeed :: Maybe Int,
     testOnlyMonotonicIncreasingDeterministicTime :: Bool,
     -- | for how long each part of the end at SIGTERM or SIGHUP may take, in
@@ -55,9 +57,13 @@ optionsP =
     <*> optional
       ( strOption
           ( long "import-node-files"
-              <> help "create this graph as a SQLite graph with what the graph of node files at <source> holds, which stays as it is"
+              <> help "create this graph as a SQLite graph with what the graph of node files at <source> holds, which stays as it is; nothing may be at <graph directory>"
               <> metavar "<source>"
           )
+      )
+    <*> switch
+      ( long "cut-future-times"
+          <> help "with --import-node-files, import also nodes with times later than now, which then show the moment of the import"
       )
     <*> optional
       ( option

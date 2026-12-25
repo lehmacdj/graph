@@ -102,7 +102,8 @@ fileCommand extraArgs source =
   let fp = case source of
         Left _ -> "-"
         Right path -> path
-      args = fp : "--brief" : extraArgs
+      -- the path last, since it may start with a dash
+      args = "--brief" : extraArgs <> ["--", fp]
       stdinSpec = case source of
         Left bs -> byteStringInput (fromStrict bs)
         Right _ -> nullStream

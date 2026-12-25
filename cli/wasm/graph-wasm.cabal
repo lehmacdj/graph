@@ -47,7 +47,6 @@ executable graph
     , lens
     , lens-regex-pcre
     , megaparsec
-    , modern-uri
     , mono-traversable
     , mtl
     , ordered-containers

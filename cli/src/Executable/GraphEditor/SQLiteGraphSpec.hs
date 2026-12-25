@@ -109,14 +109,15 @@ spec_sqliteGraph = do
   let inScratch :: (FilePath -> IO a) -> IO a
       inScratch = withSystemTempDirectory "ge-sqlite"
       ge = geWith []
-      geNew arguments =
+      geNew = geNewWith []
+      geNewWith variables arguments =
         withSystemTempDirectory "ge-data" \dataHome -> do
           environment <- geEnvironment dataHome <$> getEnvironment
           (code, out, err) <-
             readGeProcess $
               proc "ge" arguments
                 & setStdin (byteStringInput "")
-                & setEnv environment
+                & setEnv (variables <> filter ((`notElem` map fst variables) . fst) environment)
           pure
             ( case code of ExitSuccess -> 0; ExitFailure c -> c,
               toStrict out,
@@ -263,6 +264,101 @@ spec_sqliteGraph = do
         (failed, _, reason) <- geNew (["--import-node-files", source, dir, "-e", "nid"] <> more)
         failed `shouldBe` 1
         decodeUtf8 reason `shouldSatisfy` (("(" <> refusal <> ")" :: Text) `isInfixOf`)
+      -- goes with an import only
+      (alone, _, reason) <- geNew [dir, "--cut-future-times", "-e", "nid"]
+      (alone, "(incompatible-options)" `B.isInfixOf` reason) `shouldBe` (1, True)
+      (cut, _, _) <- geNew ["--import-node-files", source, scratch </> "cut", "--cut-future-times", "-e", "nid"]
+      cut `shouldBe` 0
+  it "says what looks different after an import, and what a killed one left" $ inScratch \scratch -> do
+    -- with a source whose path file(1) would take for an option
+    let (source, dir) = (scratch </> "-s.g", scratch </> "g")
+        left = scratch </> ".g.importing1"
+    _ <- geNew ["--new", source, "-e", "mk #book/first/x"]
+    createDirectory left
+    environment <- getEnvironment
+    (code, out, err) <-
+      withSystemTempDirectory "ge-data" \dataHome ->
+        readGeProcess $
+          proc "ge" ["--import-node-files=-s.g", "g", "-e", "nid"]
+            & setStdin (byteStringInput "")
+            & setWorkingDir scratch
+            & setEnv (geEnvironment dataHome environment)
+    (code, null out) `shouldBe` (ExitSuccess, False)
+    doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
+    decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
+      all (`isInfixOf` said) ["(edges-not-members)", "-\"first\"-> ", ".g.importing1 is left", "(unfinished-import)" :: Text]
+    listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", ".g.importing1"])
+  it "refuses to import into iCloud Drive, by any name" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        drive = scratch </> "Library/Mobile Documents/com~apple~CloudDocs"
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    createDirectoryIfMissing True drive
+    createDirectoryLink drive (scratch </> "drive")
+    for_ [drive </> "g", scratch </> "drive" </> "g"] \dir -> do
+      (code, _, err) <- geNewWith [("HOME", scratch)] ["--import-node-files", source, dir, "-e", "nid"]
+      code `shouldBe` 1
+      decodeUtf8 err `shouldSatisfy` (("(target-in-icloud)" :: Text) `isInfixOf`)
+    listDirectory drive `shouldReturn` []
+  it "cleans up after an import that is ended by signals, however many" $ inScratch \scratch -> do
+    let (source, bin, reached) = (scratch </> "s.g", scratch </> "bin", scratch </> "reached")
+    _ <- geNew ["--new", source, "-e", "mk a; mk b"]
+    (_, ids, _) <- geNew [source, "-e", "at (a | b) nid"]
+    let nodes = [unpack (drop 1 w) | w <- words (decodeUtf8 ids), "@" `isPrefixOf` w]
+    length nodes `shouldBe` 2
+    for_ nodes \n -> writeFile (source </> (n <> ".data")) (replicate 1000000 46)
+    -- a file(1) that says that it was started, and takes a while
+    createDirectory bin
+    writeFile (bin </> "file") ("#!/bin/sh\ntouch " <> encodeUtf8 (pack (show reached)) <> "\nexec sleep 1\n")
+    setFileMode (bin </> "file") 0o755
+    path <- fromMaybe "" . List.lookup "PATH" <$> getEnvironment
+    before <- listDirectory source
+    for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \signal ->
+      withSystemTempDirectory "ge-data" \dataHome -> do
+        environment <- geEnvironment dataHome . filter ((/= "PATH") . fst) <$> getEnvironment
+        let config =
+              proc "ge" ["--import-node-files", source, scratch </> "g", "-e", "nid"]
+                & setStdin nullStream
+                & setStdout nullStream
+                & setStderr nullStream
+                & setEnv (("PATH", bin <> ":" <> path) : environment)
+        withProcessTerm config \p -> do
+          Just pid <- getPid p
+          let wait condition = condition >>= \is -> unless is (threadDelay 1000 >> wait condition)
+              -- so that they arrive during all of the end
+              signalling =
+                getExitCode p >>= \case
+                  Just code -> pure code
+                  Nothing -> do
+                    void . tryAny $ Signals.signalProcess signal pid
+                    threadDelay 1000
+                    signalling
+          timeout 60000000 (wait (doesPathExist reached)) `shouldReturn` Just ()
+          timeout 60000000 signalling `shouldReturn` Just (ExitFailure (negate (fromIntegral signal)))
+        removeFile reached
+        listDirectory scratch >>= (`shouldMatchList` ["s.g", "bin"])
+    listDirectory source >>= (`shouldMatchList` before)
+  it "says that an import is complete if a signal ends it then" $ inScratch \scratch -> do
+    let (source, dir) = (scratch </> "s.g", scratch </> "g")
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \signal ->
+      withSystemTempDirectory "ge-data" \dataHome -> do
+        environment <- geEnvironment dataHome <$> getEnvironment
+        let config =
+              proc "ge" ["--import-node-files", source, dir, "-e", "nid"]
+                & setStdin nullStream
+                & setStdout nullStream
+                & setStderr byteStringOutput
+                & setEnv environment
+        err <- withProcessTerm config \p -> do
+          Just pid <- getPid p
+          let wait = doesPathExist dir >>= \is -> unless is wait
+          timeout 60000000 wait `shouldReturn` Just ()
+          void . tryAny $ Signals.signalProcess signal pid
+          _ <- waitExitCode p
+          atomically (getStderr p)
+        decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
+          "imported " `isInfixOf` said && not ("EndedBySignal" `isInfixOf` said)
+        removePathForcibly dir
   it "goes on with an interrupted creation, which is no graph" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         create = geNew ["--new", "--sqlite", dir, "-e", "mk a"]

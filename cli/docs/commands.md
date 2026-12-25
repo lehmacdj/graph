@@ -513,8 +513,11 @@ exactly as it is typed: for the download, as the label of its edge and
 to tell URLs apart. So `https://example.com/a//b` and
 `https://example.com/a/b` are two URLs. (An older `ge` rewrote some
 URLs. An edge from then keeps its label, and importing the same URL
-again can add a second one.) A URL extends to the next space, so one followed by `;` or
-`)` needs a space before it: `mk x/URL ; ls`.
+again can add a second one.) What counts is its shape: `http://` or
+`https://`, in any case, and a domain that isn't empty, so letters such as
+`é` and brackets need no escapes. A URL extends to the next space, `{`, `}`,
+`|` or `"`, so one followed by `;` or `)` needs a space before it:
+`mk x/URL ; ls`.
 
 ### 2.8 `resolve`
 
@@ -2181,7 +2184,7 @@ option -e: <interactive>:1:6:
 unexpected 'b'
 expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
 Usage: ge <graph directory> [-e|--expression <command>] [--new] [--sqlite]
-          [--import-node-files <source>] [--dry-run]
+          [--import-node-files <source>] [--cut-future-times] [--dry-run]
   Manipulate information graphs.
 [exit code 1]
 $ ge -e 'mk q; cd zz; mk r'

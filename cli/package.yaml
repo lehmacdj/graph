@@ -56,7 +56,6 @@ dependencies:
 - ixset-typed
 - lens
 - lens-regex-pcre
-- modern-uri
 - megaparsec
 - memory
 - mono-traversable

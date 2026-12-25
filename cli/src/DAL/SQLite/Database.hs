@@ -242,7 +242,7 @@ databaseFailure e =
       Direct.ErrorPermission ->
         "there is no permission to use the graph's database"
       Direct.ErrorCan'tOpen -> "the graph's database could not be opened"
-      Direct.ErrorIO -> "reading or writing the graph's database failed"
+      Direct.ErrorIO -> "reading or writing the graph's database failed, as it does when the disk is full"
       Direct.ErrorCorrupt -> "the graph's database is damaged"
       Direct.ErrorNotADatabase ->
         "the graph's " <> pack databaseFileName <> " is not a database"
