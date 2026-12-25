@@ -2026,15 +2026,16 @@ editingCopyOfData g n version = do
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  (original, seen, contents, extensions, types) <- readingGraph do
+  (original, seen, contents, extensions, types, isLabel) <- readingGraph do
     original <- case version of
       Nothing -> getRawData n
       Just v -> contentOf n v >>= readContent n
-    (original,,,,)
+    (original,,,,,)
       <$> getSeenVersions n
       <*> getDataContents n
       <*> extensionsOf n
       <*> (map (.name) <$> typesOf n)
+      <*> holdsTextOfLabel n
   found <- case (types, original) of
     ([], Just content) -> do
       names <- readingGraph (namesOf n)
@@ -2062,7 +2063,7 @@ editingCopyOfData g n version = do
           isUntouched <- case saved of
             Nothing -> pure (isNothing original)
             Just _ -> liftIO $ (== unsaved') <$> getModificationTime file
-          let edited = withoutAddedNewline original <$> saved
+          let edited = (if isLabel then withoutAddedNewline original else id) <$> saved
               -- saving one of several versions chooses it, also unchanged
               isChoice = length contents > 1 && not isUntouched
           when (edited /= original || isChoice) do
@@ -2348,9 +2349,11 @@ splitNode n version = do
           insertEdge (Edge (moved e.source) e.transition (moved e.sink))
       pure new
 
--- | What an editor saved, without the newline that it put at the end: data
--- ends in a newline only if it did before (given first) or if the user left an
--- empty last line. A label's text that got one would be another text.
+-- | What an editor saved as the text of a label, without the newline that it
+-- put at the end, since with it the text would be another one: it ends in a
+-- newline only if it did before (given first) or if the user left an empty last
+-- line. Other data is stored as the editor saved it: in a file that isn't text,
+-- the last byte can be a newline that belongs to it.
 withoutAddedNewline :: Maybe ByteString -> ByteString -> ByteString
 withoutAddedNewline original saved
   | maybe False ("\n" `isSuffixOf`) original = saved

@@ -67,7 +67,7 @@ spec_typesOfData = do
     map snd <$> typed dir "markdown" `shouldReturn` [[]]
     done "mk c" dir
     vi dir "echo new > $0" "at c vi" `shouldReturn` (0, "", "")
-    map snd <$> typed dir "new" `shouldReturn` [["text/plain"]]
+    map snd <$> typed dir "new\n" `shouldReturn` [["text/plain"]]
     -- one of each type
     contents <- contentsIn dir
     length (filter ((== "plain") . snd) contents) `shouldBe` 1
@@ -84,7 +84,7 @@ spec_typesOfData = do
   it "leaves a type that the node has already" $ inGraph \_ dir -> do
     done ("mk a; tag " <> show mimeTypesNID <> "/text/x-mine a") dir
     vi dir "echo new > $0" "at a vi" >>= \(code, _, _) -> code `shouldBe` 0
-    map snd <$> typed dir "new" `shouldReturn` [["text/x-mine"]]
+    map snd <$> typed dir "new\n" `shouldReturn` [["text/x-mine"]]
   it "gives imports their types, and finds a node with the content and the type" $
     inGraph \scratch dir -> do
       let files = scratch </> "files"

@@ -681,11 +681,32 @@ spec_sqliteGraph = do
             dataIn dir
           pure (out, d)
     editing "sh -c 'echo hi > $0'" `shouldReturn` (0, "", "")
-    snd <$> dataOfA `shouldReturn` "hi"
+    snd <$> dataOfA `shouldReturn` "hi\n"
     -- what it saved before it failed stays
     (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
     code `shouldBe` 1
-    snd <$> dataOfA `shouldReturn` "again"
+    snd <$> dataOfA `shouldReturn` "again\n"
+  it "stores what vi's editor saved, but for the newline after a label's text" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          -- (what an editor saves of a file that ended without a newline)
+          vi path bytes =
+            geWith [("EDITOR", "sh -c 'printf \"" <> bytes <> "\" > $0'")] dir ["-e", "at " <> path <> " vi"]
+              `shouldReturn` (0, "", "")
+          contents = sort . map snd <$> dataIn dir
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a; mk c"]
+      vi "a" "\\377\\000\\012"
+      contents `shouldReturn` ["\255\0\n"]
+      vi "c" "one\\012two\\012"
+      contents `shouldReturn` ["one\ntwo\n", "\255\0\n"]
+      -- a plain label, whose text would be another one
+      vi (show plainLabelsNID <> "/a") "b\\012"
+      (code, out, _) <- ge dir ["-e", "ls b"]
+      (code, "b" `B.isInfixOf` out) `shouldBe` (0, True)
+      -- the node that holds the name of a semantic label
+      _ <- ge dir ["-e", "mk s/name/n"]
+      vi "s/name" "Author\\012"
+      ("Author" `elem`) <$> contents `shouldReturn` True
   it "sets the data that vi edited also when the graph is rebuilt meanwhile" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -702,7 +723,7 @@ spec_sqliteGraph = do
       setFileMode editor 0o755
       geWith [("EDITOR", editor)] dir ["-e", "at a vi"] `shouldReturn` (0, "", "")
       -- it replaces the version that the editor began with
-      map snd <$> dataIn dir `shouldReturn` ["edited"]
+      map snd <$> dataIn dir `shouldReturn` ["edited\n"]
   it "keeps what the editor saved when vi can't set it, and says where" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -727,7 +748,7 @@ spec_sqliteGraph = do
       kept <- listDirectory (dataHome </> "ge" </> "unsaved")
       [file] <- pure kept
       readFile (dataHome </> "ge" </> "unsaved" </> file)
-        `shouldReturn` ("edited" :: ByteString)
+        `shouldReturn` ("edited\n" :: ByteString)
       decodeUtf8 err
         `shouldSatisfy` ( ( "(graph-in-maintenance: rebuilding)\nNote: what the"
                               <> " editor saved was not made the data of @" ::
@@ -776,7 +797,7 @@ spec_sqliteGraph = do
       shouldKeepEdit scratch = do
         let unsaved = scratch </> "data" </> "ge" </> "unsaved"
         [file] <- listDirectory unsaved
-        readFile (unsaved </> file) `shouldReturn` ("edited" :: ByteString)
+        readFile (unsaved </> file) `shouldReturn` ("edited\n" :: ByteString)
         said <- saidBy scratch
         said `shouldSatisfy` ((pack (unsaved </> file) <> " (vi-edit-kept)") `isInfixOf`)
   it "says where the edit is also when the editor failed" $ inScratch \scratch -> do
@@ -805,7 +826,7 @@ spec_sqliteGraph = do
       eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
       interrupt p
       timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
-    map snd <$> dataIn (scratch </> "g") `shouldReturn` ["edited"]
+    map snd <$> dataIn (scratch </> "g") `shouldReturn` ["edited\n"]
   it "lets the user interrupt vi's wait for a large change, and keeps the edit" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

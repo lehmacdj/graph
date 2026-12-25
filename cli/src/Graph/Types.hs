@@ -9,6 +9,7 @@ module Graph.Types
     typesOf,
     extensionsOf,
     writeType,
+    holdsTextOfLabel,
     namesOf,
     newChild,
     spec_types,
@@ -100,7 +101,7 @@ namedFrom n = do
 writeType ::
   (Members [FreshNID, Labels] r, HasGraph LabelRef r) => NID -> MimeType -> Eff r ()
 writeType n mime =
-  whenM (labelsAreNodes <&&> (not <$> isPartOfLabel) <&&> (null <$> typesOf n)) do
+  whenM (labelsAreNodes <&&> (not <$> isUntyped) <&&> (null <$> typesOf n)) do
     kinds <- childrenNamed mimeTypesNID mime.type'
     types <- concat <$> traverse (`childrenNamed` mime.subtype) kinds
     t <- case (sort types, kinds) of
@@ -111,12 +112,17 @@ writeType n mime =
         newChild k mime.subtype noFileDates
     insertEdge (Edge t (labelRef memberLabelNID) n)
   where
-    isPartOfLabel
+    isUntyped
       | n `member` fixedNodes = pure True
-      | otherwise = do
-          isLabel <- maybe False (isPlain . Label n) . lookup n <$> getLabelInfos (singletonSet n)
-          names <- edgesInto n (Just (singletonSet (labelRef nameLabelNID)))
-          pure (isLabel || not (null names))
+      | otherwise = holdsTextOfLabel n
+
+-- | Whether the node is a plain label, or holds the name of a label. Its data
+-- counts as @text/noeol@, text without a newline at its end
+holdsTextOfLabel :: (LabelledReading r) => NID -> Eff r Bool
+holdsTextOfLabel n = do
+  isLabel <- maybe False (isPlain . Label n) . lookup n <$> getLabelInfos (singletonSet n)
+  names <- edgesInto n (Just (singletonSet (labelRef nameLabelNID)))
+  pure (isLabel || not (null names))
 
 -- | A new node with an edge from this one, in a graph whose labels are nodes
 newChild ::
