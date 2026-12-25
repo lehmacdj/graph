@@ -13,7 +13,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 | Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [pausing and recoveries](#pausing-and-recoveries), [the service as separate processes](#the-sync-service-as-separate-processes), [backups](#backups-with-a-command) |
 | Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
 | Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
-| Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [prototype tests](#checking-the-prototypes) |
+| Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [importing node files](#importing-node-files), [prototype tests](#checking-the-prototypes) |
 
 ## What to decide before building
 
@@ -570,6 +570,19 @@ As a control, 14 mistakes were put into the model one at a time, such as countin
 
 **Limits.** `ge` doesn't apply other devices' changes, so only the Swift store is tested on receiving. An upgrade is imitated by marking a change that waits for the clock as one that waits for a newer program. In half of the runs, the Swift store divides changes into rows from 200 bytes on instead of the item cap, so that many are stored in parts. The Swift edits go to the store directly, not through the app. The model checks what `ge`'s commands write only against the rules for every change, not that a command did what the user asked. There are no uploads, crashes, copies of a database or missing blobs.
 
+## Importing node files
+
+[verification/import](../verification/import/README.md) makes random graphs of node files, imports each with `ge`, and compares the result with a second implementation of the [import's rules](storage-sync-next/imports-types-and-migration.md#importing-node-files), written from the text without the importer's code. `ge` at `3c3bf452`:
+
+- **Same result.** In 6,150 random graphs, both refuse the same ones (about two in five) and name the same causes. Of the others, every node, edge, data value and time is as the rules say, and the source is unchanged. The same holds for one graph of 50,240 nodes, which took 4 minutes beside other work.
+- **Stopped at any moment.** In 336 imports that were interrupted, terminated, killed or lost the reader of their output, the target was either missing or complete, and the same command then worked or said `target-exists`. Only a kill that can't be caught left the hidden directory that the text describes.
+- **A source that changes meanwhile** is refused with `source-changed`, and the files are named: data swapped by `ge`, written again, cut off, renamed or deleted, and node files added or deleted. An earlier import took such data over without a word, some of it under another node.
+- **Two imports at once** to one target give one complete graph and one refusal.
+
+As a control, differences are planted in every third graph and have to be noticed.
+
+**Limits.** Types were found by the rules before [the present ones](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), so the comparison has to follow once `ge` does. Targets in iCloud Drive, a full disk, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for interruptions and changing sources aren't in the repository.
+
 ## Checking the prototypes
 
 These checks ran on the SQLite prototype, which the implementation of this design replaces. They are historical evidence, and the files are at `809106c0`. The [checks of both stores](#checking-both-stores) replace the tag checks.
@@ -621,7 +634,7 @@ MODEL=RestoredHead bash verification/tla/check.sh
 CASE=head-split TRACE=1 bash verification/tla/check.sh
 ```
 
-The [checks of both stores](#checking-both-stores) aren't part of the suite, since they need a Mac and both programs built. `compare.py` lists its commands.
+The [checks of both stores](#checking-both-stores) and [of the import](#importing-node-files) aren't part of the suite, since they need a Mac and built programs. `compare.py` and the README of `verification/import` list the commands.
 
 ```sh
 (cd cli && stack build)

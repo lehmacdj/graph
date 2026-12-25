@@ -1,0 +1,17 @@
+# Checking the import of node files
+
+`check.py` makes random graphs of node files, imports each with `ge`, and compares the result and the messages with a second implementation of the rules in [Importing node files](../../docs/storage-sync-next/imports-types-and-migration.md#importing-node-files). That one is written from the text, without the importer's code, so that a misreading in one shows as a difference.
+
+    export GE=/path/to/ge       # or --ge /path/to/ge as the first argument
+    ./check.py 0 3000           # seeds 0 to 2999, with 3 processes: 10 minutes
+    ./check.py reduce 42 TEXT   # a small graph with a difference that has TEXT
+    ./check.py cases            # targets, changes meanwhile, interruptions
+    ./check.py big 50000        # one large graph, with the time it takes
+
+It needs Python 3.9 or later and `file`, and exits with 1 if anything differs. Run it outside a sandbox, since `ge` opens node files through macOS's file coordination. It writes only to temporary directories, and gives `ge` one for its history.
+
+- `source.py` reads node files, `rules.py` works out what the import has to give, and `result.py` reads the SQLite graph with `verification/graph_log.py` and compares.
+- For each graph, it checks what is refused and named, in both directions, or else every node, edge, data value, time and count, and that the source is unchanged. For every third graph, it also compares what `ge` lists at each node in both graphs, imports it twice, and plants differences to see that they are noticed.
+- Half of the graphs with times later than now are imported with `--cut-future-times`. In some, every time is later than now, as on a device whose clock is far behind.
+
+Not checked: targets in iCloud Drive, changes that keep a file's name, size, date and inode, a full disk, and a kill that can't be caught.
