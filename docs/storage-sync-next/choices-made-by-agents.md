@@ -194,7 +194,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A type is one node, and its MIME type and its extensions are names that lead to it. The system label `kind-of` links it to more general types. The programs' table gives these edges to new type nodes, and afterwards the graph counts.
 - **Instead of:** (a) Separate nodes for types and extensions, with a file in both, as in the owner's script of 2024. They can disagree, and every program that changes one must change the other. (b) One tree of short names, which has no place for MIME types or UTIs. (c) Relationships only in the programs' table, which the user couldn't see or change. (d) Making a file a member of the general types too, with several edges for each file that can go out of date.
 - **Why:** The owner likes "the separate paths to the platonic ideal of the file type", and wants several extensions for one type and types that inherit from others (2026-12-25). The label and the table are agents' choices.
-- **Gives up:** The graph doesn't say of a file whether it was a `.jpg` or a `.jpeg`, apart from the name on the edge that leads to it.
+- **Gives up:** The graph doesn't say of a file whether it was a `.jpg` or a `.jpeg`, apart from the name on the edge that leads to it, unless the user makes a variant for one of them.
 - **Checked:** One agent, by reading. No program has it yet.
 - **To change it later:** Before the migration, change the import. Afterwards, edges between a few dozen type nodes change, and those of the files stay.
 - **Details:** [Media types and file extensions](imports-types-and-migration.md#media-types-and-file-extensions)
