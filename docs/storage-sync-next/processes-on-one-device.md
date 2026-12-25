@@ -58,7 +58,7 @@ The user picks a graph's directory in the Mac app once, and the app keeps a secu
 **Configuration changes.** The service keeps running even if no graphs are configured. Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. Programs that change either one post this notification after the change. It also watches the configuration file itself. [AGENT CHOICE: configuration-watched] The service combines bursts of notifications. It reads both again and then:
 
 - flushes and stops the engine of an entry that was removed, paused, marked or changed;
-- starts an engine for every entry that is neither paused nor marked and has none, which waits for that graph's lock. The service also does this when an engine has ended that let go because of a pause. An engine that ended because of `merge_remote` waits for the next notification; [AGENT CHOICE: recovery-marks]
+- starts an engine for every entry that is neither paused nor marked and has none, which waits for that graph's lock. The service compares after each notification, and again whenever an engine has ended that it stopped or that let go because of a pause. After an engine that ended for another reason, such as `merge_remote` or a newer database, it waits for the next notification; [AGENT CHOICE: recovery-marks]
 - restarts the engines that need credentials, if those changed.
 
 An engine doesn't start while its database holds a merge's pending `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]

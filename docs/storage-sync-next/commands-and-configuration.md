@@ -207,7 +207,7 @@ Before `ge sync resume` removes the marks and clears the flag, it writes a merge
 **Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It also watches the configuration file for changes, which the system reports, and handles them in the same way. So it notices an edit by hand, and a program that was killed before it posted. [AGENT CHOICE: configuration-watched] Then it makes its engines match:
 
 - If an entry is gone, paused, marked or changed, it stops its engine, after flushing it.
-- If an entry is neither paused nor marked and has no engine, it starts one, which waits for the graph's lock. It also does this when an engine has ended that let go because of a pause, but not after one that found `merge_remote`. [AGENT CHOICE: recovery-marks]
+- If an entry is neither paused nor marked and has no engine, it starts one, which waits for the graph's lock. It looks again whenever an engine has ended that it stopped or that let go because of a pause, but not after one that ended for another reason, such as `merge_remote` or a newer database. [AGENT CHOICE: recovery-marks]
 - If the directory at an entry's path isn't the one that its engine has open, for example after the user moved it away and joined again, it stops that engine and starts one for the directory that is there. `join` posts the notification when the graph is there.
 - If the credentials changed, it restarts each engine whose bucket needs them. If it can't read them, it logs that, and the engines go on with those they have.
 
