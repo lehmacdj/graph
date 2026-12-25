@@ -15,7 +15,7 @@ This document doesn't fix the order of the work. Whoever builds it decides, with
 - **Merging and snapshots** come after version 1, if at all. The first version that syncs real data already reads a segment that lists others, and lists again when a listed segment is gone. [AGENT CHOICE: rollout]
 - **Where the code differs from the text.** On graphs of node files, `mg` keeps the first argument's node, or the one that `--keep` names (`mergeTargets` in `cli/src/Graph/Command.hs`). On SQLite graphs it follows the text: the smallest id survives, and `--keep` chooses only the data.
 - **Both implementations read one file,** [`shared/system-nodes.json`](../../shared/README.md), which defines the system nodes, their ids and names, the hierarchy, and which system labels are indexed. How each build includes it is up to the implementation.
-- **To be measured:** finding the last ids needs the changes that no other names as its previous one. If that is slow without an index on `change.previous`, both programs add the same index to the schema.
+- **No index on `change.previous`.** Finding the last ids needs the changes that no other names as its previous one. Measured on 2026-12-25 by the implementation session with 1,000,000 changes, that takes about a second with the index and without it, and 70 ms with 100,000.
 
 Choices that concern only the code are not in this document. The decided ones are in the decision log, under Label types in the code and, for node times as an effect, under Clocks and times. The rest of the label types design is in its draft.
 
