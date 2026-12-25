@@ -884,8 +884,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## program-and-zone-details
 
 - **Chosen:** Both fields are present in every change, those of an import included. The program is a text with a name and a version. The zone is a whole number of minutes, and a day or more makes the change invalid. Neither affects anything but what is shown.
-- **Instead of:** (a) Making them optional. An absent one would mean nothing, and readers would have one more case. (b) The name of the time zone, such as `Asia/Tokyo`, which takes more bytes and needs a table of zones to be read. (c) Rules for the program's text, which could make a change invalid for something that is only shown.
+- **Instead of:** (a) Making them optional. An absent one would mean nothing, and readers would have one more case. (b) The name of the time zone, such as `Asia/Tokyo`, which takes more bytes and needs a table of zones to be read. (c) Rules for the program's text, which could make a change invalid for something that is only shown. (d) A version number that is raised by hand, which gets forgotten in just the case that it is for. (e) That number together with the commit, 6 bytes more for each change, for a number that never changes.
 - **Why:** The owner decided that each change has them (2026-12-25), not their form.
-- **Gives up:** From the zone alone, a program can't tell which place it was.
-- **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version.
+- **Gives up:** From the zone alone, a program can't tell which place it was. A commit that is rebased later is found only in the history that `jj` keeps on the machine. Two builds with different uncommitted changes look the same.
+- **To change it later:** What programs write as their version can change at any time. For the rest, change the text and the vectors until the format is frozen. Afterwards it needs a new format version.
 - **Details:** [The operation map](operations.md#the-operation-map)
