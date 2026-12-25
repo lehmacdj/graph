@@ -84,12 +84,20 @@ Word's type   -kind-of-> application/zip
 
 A node may have several types or extensions, or none. None means that the type is not stated, not that there is a fault.
 
+### Text without a final newline
+
+`text/noeol` is the type of text that doesn't end in a newline. It is a kind of `text/plain`, and has no extension.
+
+- **Labels have it without an edge:** every plain label and every node that holds a label's name counts as `text/noeol`. [AGENT CHOICE: labels-without-types]
+- The user can give it to any other text, like any type. No program finds it from the content.
+- **`vi` drops one final newline** from what the editor saved if the data has this type, unless the data ended in a newline before the edit. It stores all other data exactly as the editor saved it, text included. So a note that is edited in vim ends in a newline afterwards.
+
 ### Who writes types
 
 **Whoever first gives a node its data also writes its type,** in the same change. That covers the migration, for every data file whatever its size, imports of URLs and folders, `text`, `desc`, `vi` on a node without data, and notes written in the app. So descriptions have types too. [AGENT CHOICE: type-with-first-data]
 
 - It writes one type, found as the next section says. If several nodes stand for the top-level type, it uses a type node that exists under any of them before it makes a new one. If the node has a type already, it writes none. [AGENT CHOICE: type-with-first-data]
-- **Labels get no type:** neither plain labels nor the nodes that hold a label's name. [AGENT CHOICE: labels-without-types] The data of system nodes gets none either. [AGENT CHOICE: labels-without-types]
+- **Labels get no type edge:** neither plain labels nor the nodes that hold a label's name. They count as `text/noeol` without one. [AGENT CHOICE: labels-without-types] The data of system nodes gets none either. [AGENT CHOICE: labels-without-types]
 - **A later change of the data** corrects the type where the content leaves no doubt (see When a file changes). A node that gets its first data from `sd` or `swd` stays without a type, since its content may not be on the device. [AGENT CHOICE: type-with-first-data]
 - On node-file graphs, nothing writes types. The migration does that for every file.
 

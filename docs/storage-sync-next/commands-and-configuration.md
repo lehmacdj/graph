@@ -19,7 +19,7 @@
 
 **`--dry-run`** runs each command in a transaction that is rolled back, and prints what it would have changed. A request to download a blob that the command needs is kept, since it isn't an edit. `vi` writes nothing.
 
-**`vi`** gives the editor a temporary copy of the data. It stores what the editor saved, apart from a final newline that the editor added (see Labels and system nodes: Label texts on a device), even if the editor fails or is interrupted. Removing the file removes the data. If the data can't be stored, for example because maintenance started meanwhile, `ge` keeps the saved file in `unsaved/` in its data directory (`$XDG_DATA_HOME/ge`, by default `~/.local/share/ge`). The error says where it is (`vi-edit-kept`).
+**`vi`** gives the editor a temporary copy of the data. It stores what the editor saved, byte for byte, except for data of the type `text/noeol` (see Imports, types and migration: Text without a final newline), even if the editor fails or is interrupted. Removing the file removes the data. If the data can't be stored, for example because maintenance started meanwhile, `ge` keeps the saved file in `unsaved/` in its data directory (`$XDG_DATA_HOME/ge`, by default `~/.local/share/ge`). The error says where it is (`vi-edit-kept`).
 
 **`ge backup <graph> <new directory>`** copies a graph that is in use (see Rebuilding and recovery: Backups).
 

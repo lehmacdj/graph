@@ -591,9 +591,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## labels-without-types
 
-- **Chosen:** Plain labels, the nodes that hold a label's name, and system nodes get no type.
+- **Chosen:** Plain labels, the nodes that hold a label's name, and system nodes get no type edge. Labels and names count as `text/noeol` without one, since programs can see that a node is a label.
 - **Instead of:** Typing them as `text/plain` like other small texts. That is more than 100,000 further edges, and the list of texts would be mostly labels. An import could also take a label for a file with the same text.
-- **Why:** The owner said "except perhaps plain labels". Names and system nodes are left out for the same reason.
+- **Why:** The owner said "except perhaps plain labels", and on 2026-12-25 that labels use the type `text/noeol`, which leaves open whether it is stored. Names and system nodes are left out for the same reason.
 - **To change it later:** Write the types. The labels that the migration made would then show as modified, which no list of files shows.
 - **Details:** [Who writes types](imports-types-and-migration.md#who-writes-types), [Reusing a node with the same content](imports-types-and-migration.md#reusing-a-node-with-the-same-content)
 
