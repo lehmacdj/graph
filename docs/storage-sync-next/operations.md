@@ -89,7 +89,7 @@ The import flag says that the change's clock counts for no node's times. Those t
 
 Only the import of node files sets it. `mg` does not. The import of an ordinary folder doesn't either.
 
-The change's timestamp still orders it, can make it wait and places it in cuts of the history.
+The change's timestamp still orders it and places it in cuts of the history.
 
 ## Actions
 

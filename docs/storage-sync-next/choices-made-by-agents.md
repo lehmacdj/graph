@@ -875,7 +875,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## import-report
 
-- **Chosen:** After an import, `ge` names the nodes that lose a tag because the edge from the tag has a label of its own, and those whose time is in the future. It counts links that became one or were left out. Everything that stops the import, unknown fields included, is listed at once.
+- **Chosen:** After an import, `ge` names the nodes that lose a tag because the edge from the tag has a label of its own. It counts links that became one or were left out. Everything that stops the import, unknown fields included, is listed at once.
 - **Instead of:** (a) Saying nothing, as the rules are kept. The user would notice a missing tag much later. (b) Adding a member edge beside such an edge, which would also tag nodes that are sub-tags. (c) Stopping, although the edge is kept and can be corrected in the new graph.
 - **Why:** What the user meant by such an edge can't be known. The trial import shows whether the owner's graph has any. If so, the owner is asked before the migration.
 - **To change it later:** Change the import, before the migration.
@@ -889,3 +889,12 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Gives up:** From the zone alone, a program can't tell which place it was. A commit that is rebased later is found only in the history that `jj` keeps on the machine. Two builds with different uncommitted changes look the same.
 - **To change it later:** What programs write as their version can change at any time. For the rest, change the text and the vectors until the format is frozen. Afterwards it needs a new format version.
 - **Details:** [The operation map](operations.md#the-operation-map)
+
+## import-future-times
+
+- **Chosen:** An import stops if the source has times later than this device's clock shows. An option imports them cut to the moment of the import.
+- **Instead of:** (a) Naming the nodes afterwards. With a clock that is years behind, that would be nearly all of them, in a change that can't be taken back once it is synced. (b) Keeping such times as they are, against the rule that readers cut them, which holds for all changes. (c) Asking a time server, which needs a network.
+- **Why:** One wrong clock on the day of the migration would cost the dates of many nodes for good, and running the import again costs minutes.
+- **Limit:** A clock that is behind goes unnoticed if the source has no later time. Then nothing is cut either.
+- **To change it later:** Change the import, before the migration.
+- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)

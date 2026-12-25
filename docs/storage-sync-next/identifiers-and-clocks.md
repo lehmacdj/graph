@@ -52,12 +52,12 @@ The clock's counter is below 2^32 **(permanent)**.
 
 Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed (see Integers), and `counter` is a 32-bit unsigned integer. Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. Two data versions of one change are ordered by their index. No order uses a change's local number, which differs between devices.
 
-The clock state `(wall, counter)` is stored in the database. It advances in the same transaction that writes the change, so two programs that share a database cannot hand out the same timestamp. This holds in local graphs too.
+The clock state `(wall, counter)` is stored in the database. It begins at `(0, 0)` and advances in the same transaction that writes the change, so two programs that share a database never use the same state. The device's time is read once the transaction holds the write lock, since a writer may have waited long for it. This holds in local graphs too. After a wrong clock is corrected, a timestamp can occur twice. That does no harm, since the change ids break ties.
 
 Both steps leave out a time that is **far ahead**, which means more than `maxDrift` ahead of `now`, the device's physical clock.
 
-- **Local event:** if the state is far ahead, or `now > wall`, the new state is `(now, 0)`. Otherwise it is `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. The clock advances once for each change, and the change carries the new state.
-- **Receiving** a remote timestamp `(rw, rc)`: the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule. The second is left out if the state is far ahead, and the third if the remote timestamp is. A reader applies this rule once for each change.
+- **Local event:** if the state is far ahead, or `now > wall`, the new state is `(now, 0)`. Otherwise it is `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. If the wall time can't grow either, the edit is refused (`clock-at-its-end`). The clock advances once for each change, and the change carries the new state.
+- **Receiving** a remote timestamp `(rw, rc)`: the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule. The second is left out if the state is far ahead, and the third if the remote timestamp is. One that would leave the range of wall times is left out too. A reader applies this rule once for each change.
 
 A change is applied when it arrives, whatever its timestamp.
 
@@ -67,17 +67,19 @@ An invalid change doesn't advance the clock, since its timestamp cannot be trust
 
 A change that could have seen another has a larger timestamp, as long as no clock is far off. That holds if every device's clock is always within half of `maxDrift` of the real time. More exactly, it holds as long as no clock shows a time more than `maxDrift` before one that any device's clock showed earlier. See the [proof](../storage-sync-verification.md#clock-order-and-drift).
 
-No state of edges, node existence or data depends on the clock. It labels and orders data versions, gives nodes their times, and dates cuts of the history.
+Which edges, nodes and data exist after a set of changes doesn't depend on the clock. A command may read it, though: where data is in conflict, `split` leaves the oldest content on the node. It labels and orders data versions, gives nodes their times, and dates cuts of the history.
 
-**Cuts of the history.** A cut at a time `T` holds the changes whose timestamp is at or before `T`. It never holds part of a change. With clocks as above, it never holds an effect without its cause. If a clock was further off, it can: for example, a photo in an album that has no name yet. The times that add-node actions carry are information about nodes and don't affect cuts. Version 1 has no command that shows a cut.
+**Cuts of the history.** A cut at a time `T` holds those of the changes that the device has applied whose timestamp is at or before `T`. It never holds part of a change. With clocks as above, it never holds an effect without its cause, unless the cause hasn't arrived. If a clock was further off, it can: for example, a photo in an album that has no name yet. The times that add-node actions carry are information about nodes and don't affect cuts. Version 1 has no command that shows a cut.
 
 ## Drift
 
 **`maxDrift`** is 60 seconds. It decides only how a device dates its own changes. It is not part of any stored format, and can change without a migration.
 
-**A clock that was wrong** gives wrong dates only to the changes that its device writes meanwhile. If a Mac's clock is ten years ahead for one edit, that edit shows the wrong year on every device, and all edits arrive. The Mac's next edit has the right time again, since a state that is far ahead doesn't count. Other devices don't take the wrong year over. These dates stay:
+**A clock that was wrong** gives wrong dates only to the changes that its device writes meanwhile. If a Mac's clock is ten years ahead for one edit, that edit shows the wrong year on every device, and all edits arrive. The Mac's next edit has the right time again, since a state that is far ahead doesn't count. Other devices don't take the wrong year over. They follow a clock that is up to a minute ahead. These dates stay wrong:
 
-- The nodes that the edit touched show the wrong year as their modification time, and no later edit corrects that. If a clock was behind, it can be their creation time.
+- If the clock was ahead, the nodes that the edit touched show the wrong year as their modification time, until an edit has a later date than that. New nodes have it as their creation time too.
+- If the clock was behind, the creation time of the nodes that the edit added is too early. The modification time is right again after the next edit.
+- `mg` can carry a wrong creation time to the node that stays.
 - In a data conflict, that edit's version is listed at the wrong place.
 
 **The bound** keeps the order of edits right while clocks are nearly right, since a device passes the times of others up to a minute ahead. Without a bound, one clock far in the future would pull every device's clock there. With none of this, a device whose clock is a second behind would date its answer to an edit before that edit.
