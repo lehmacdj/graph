@@ -29,9 +29,6 @@ This visits every state. It fails if
 ACCEPTED lists the cases that occur all the same. RULES lists the rules that
 can be left out, with what goes wrong then.
 
-An engine that finds merge_remote no longer counts as the entry's engine once
-it has let go of the lock. The text doesn't say so.
-
 Not modelled: times, power loss, a full disk, a file that can't be written,
 edits of it by hand, iOS, join, retire, a repair without a move, what the look
 finds, and the wait for the outcome. The look under the lock and the step are
