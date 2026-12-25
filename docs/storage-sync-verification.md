@@ -378,7 +378,25 @@ As a control, an edit that was deleted from one database was reported.
 
 ## Backups with a command
 
-[`ge backup`](storage-sync-next/rebuilding-and-recovery.md#backups) isn't built. A prototype in Python followed the text at `ab055a2c`: the database with SQLite's online backup in one step, then the files. It ran beside the real store and service of that commit. The scripts aren't in the repository yet.
+[`ge backup`](storage-sync-next/rebuilding-and-recovery.md#backups) at `1e06575a` ran as a real program, beside the Swift store, `ge` and the sync service with a small S3 server. The scripts aren't in the repository.
+
+| Question | Runs | Result |
+|---|---|---|
+| Backups beside writers that don't pause | 43, with 22,933 files | each at one moment, no file missing; the longest edit of `ge` took 1.9 s, against 1.0 s without backups |
+| Backups beside a sync engine | 31, with 17,295 files | the same |
+| Backups that are stopped | 264 | nothing or a whole backup at the target |
+| Several at once to one target, or a target that appears meanwhile | 20 | one succeeds, and nothing is overwritten |
+| A full target disk | 6 | `disk-full`, and nothing is left |
+| A copy beside the original, and a third device | 6 rounds, 3,673 edits | nothing lost, nothing twice |
+| Graphs being joined or rebuilt, paused, or with a merge or move begun | 1 or 2 each | the copies become whole |
+
+- **A damaged database** is copied without a word if the damage is where the command doesn't read. The text has no rule for it yet.
+- **After a backup is put back** by the printed steps, the edits that weren't sent are only in the old directory: 13 to 60 in each of 8 rounds. `ge sync add` on the old directory brought all of them back.
+- **Files that are all unreadable** because `blobs/` can be listed but not entered count as not on this device, with status 0.
+
+The checks notice a missing file, a changed byte, a missing row, and a database from a later moment than the files.
+
+**The prototype.** Before that, a prototype in Python followed the text at `ab055a2c`: the database with SQLite's online backup in one step, then the files. It ran beside the real store and service of that commit.
 
 - **No file was missing** in 40 backups during constant edits, with 108,801 files checked. With the files copied before the database, all of 10 backups lacked some. A later version that evicts or collects files must spare a running backup.
 - **A copy beside the original loses nothing.** In 14 rounds with 11,200 edits, 8 of them with a backup during the first sync, a third device got every edit and file once.
