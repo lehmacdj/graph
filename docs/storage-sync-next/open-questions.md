@@ -2,7 +2,14 @@
 
 Sorted by when each must be answered, which follows what a wrong answer would cost later. Each group's heading says what that cost is. The independent check of this order is recorded in the [decision log](../storage-sync-decisions.md#how-open-questions-are-sorted). Entries marked "New" either came up while this document was written, or are known items that were narrowed, moved or given a place here. Their place is only a suggestion.
 
-**The next conversation.** No question for the owner is open.
+**The next conversation.** Six questions from a look at what version 1 could regret once its format is frozen:
+
+1. [waiting-for-clocks](#waiting-for-clocks): the one fault that the owner would notice.
+2. [ignorable-keys](#ignorable-keys): it settles how costly it is to add something later, so it bears on the last three.
+3. [kills-of-other-facts](#kills-of-other-facts): independent of the others.
+4. [program-in-changes](#program-in-changes)
+5. [time-zone-in-changes](#time-zone-in-changes)
+6. [naming-what-was-seen](#naming-what-was-seen): it matters less if the second is accepted.
 
 Agents settle entries that concern only internal correctness (see [Choices made by agents](choices-made-by-agents.md)), and the rest goes to the owner.
 
@@ -10,7 +17,84 @@ Agents settle entries that concern only internal correctness (see [Choices made 
 
 A wrong answer here needs a new format version. Some of these need only a yes.
 
-No question is left in this group.
+### waiting-for-clocks
+
+- **New:** From a look at the format before the freeze (2026-12-24).
+- **Problem:** Your Mac's clock is ten years ahead while you make one edit, and is then corrected. Its clock state never goes back, so every later edit of that Mac is dated 2036 too. Your iPhone receives them and holds each one back until 2036. Nothing tells you.
+- **Question:** Should devices apply every edit as soon as it arrives, whatever its date?
+- **The text assumes:** No. An edit dated more than a minute ahead of the receiver's clock waits until that time, as decided on 2026-10-22.
+- **Recommendation:** Yes, together with a rule for dating: a new edit gets a later time than what the device has seen only as far as that is at most a minute ahead of its own clock. The main tradeoff is in the history: a later view of the graph "as it was on March 3" can show an effect without its cause, if a clock was wrong around then. With right clocks it is exact. Version 1 has no such view.
+- **What happens in the example:** One edit has the wrong year, and every device shows all edits. The nodes that it touched say "modified 2036" on every device, and no later edit corrects that. Today that shows only on the Mac until 2036.
+- **What goes away:** Waiting for a time, waking up for it, and a rebuild that can hide an edit after a clock was set back.
+- **Alternatives:**
+  - *Keep waiting, with warnings.* A program asks before it writes an edit whose date is far from what it knows, and the other devices say that edits wait. More rules, and what slips through is still hidden for years. A graph that wasn't edited for long looks like a wrong clock.
+  - *Keep it as it is.* No work. The example stays.
+- **Changing it later:** The stored bytes are the same either way. The promise about views of the past is permanent, though, and devices with older programs would go on waiting.
+- **Decisive premise:** Whether two devices agree on the graph never depends on the clock, so waiting protects only views of the past. The text says so ([What the clock is for](identifiers-and-clocks.md#what-the-clock-is-for)), and the tests with the engine and a model agree.
+- **Checked:** The hidden edits and the rebuild, with the engine. The recommended rule, in a model with 300 random histories, and by reading. A run of the engine with the rule is under way.
+- **Details:** `tmp/agent-runs/removals/heads/REPORT.md`, section 5; [decision log](../storage-sync-decisions.md), 4.1
+
+### ignorable-keys
+
+- **New:** From a look at the format before the freeze (2026-12-24).
+- **Problem:** In two years, a new version of the app stores one more detail with each edit, such as the app that a link was shared from. Your iPad still has the old version. It doesn't know the detail, so it holds back every new edit until you update it.
+- **Question:** Should the format reserve room for details that older programs may ignore?
+- **The text assumes:** No. Anything unknown makes the whole edit wait. You decided on 2026-11-27 that unknown keys wait, and a range that may be ignored wasn't discussed.
+- **Recommendation:** Yes: the keys 128 to 255, in an edit and in each of its actions. Every other unknown key goes on waiting. The main tradeoff is a permanent rule about what may stand there: nothing that changes the graph, that makes an edit invalid, or that promises a file. That holds for a wrong value of such a key too.
+- **Alternatives:** *Leave it out.* One rule less. Each new detail then makes devices wait that aren't updated, or needs a second place to store it.
+- **Changing it later:** Programs that are installed by then don't know the range, so they would still hold edits back. The gain comes only once all are updated.
+- **Decisive premise:** Two devices, one of which knows such a detail, end with the same graph. That follows if the rule above is kept, since both apply the same actions. An agent read the code of both programs for it. No test ran.
+- **Details:** [Unknown operations wait](unknown-and-invalid-operations.md#unknown-operations-wait), [decision log](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
+
+### kills-of-other-facts
+
+- **New:** From a look at the format before the freeze (2026-12-24).
+- **Problem:** You remove a tag from a photo. The removal says which edge it means, and lists the ids of the adds that made it. Because of a bug, one listed id belongs to another photo's data. Every device then deletes that data too, and nothing tells you. The old content stays in the history.
+- **Question:** Should every device ignore a listed id that belongs to something else than the removal names?
+- **The text assumes:** No. Every listed id counts. You accepted that for the lists of replaced data on 2026-12-06. This danger wasn't weighed then.
+- **Recommendation:** No. Both programs will check their own edits when they write them ([Writing a change](writing-and-applying-changes.md#writing-a-change)). The main tradeoff: the check doesn't help if a device's database is damaged, or if another program without the check writes to your graph.
+- **Alternatives:** *Yes, a permanent rule for readers.* It covers those two cases as well. Each remembered removal then also keeps what it named, and both programs need another table layout, a rebuild of existing databases, and new test results. Up to 5.4 MB for 100,000 removals that arrive before their adds, in place of 1.0 MB.
+- **Changing it later:** The check can be improved at any time. For example, the engine could compare each edit with the history before it uploads it, which would catch a damaged database too. The permanent rule can come only now: the bytes would be the same, so old and new programs would show different graphs.
+- **Decisive premise:** The check catches a wrong id whenever the database is sound. In 50,000 random histories with a careless writer it always gave the same graph as the permanent rule. Without it, 48,633 differed.
+- **Checked:** In a model, repeated by a second agent. Neither program has the check yet.
+- **Details:** `tmp/agent-runs/removals/same-fact/REPORT.md`
+
+### program-in-changes
+
+- **New:** From a look at the format before the freeze (2026-12-24).
+- **Problem:** In a year, you learn that one version of the app wrote wrong dates for a week. You want to find the edits it made. An edit says which device wrote it, but not which program or version.
+- **Question:** Should each edit say which program and version wrote it?
+- **The text assumes:** No.
+- **Recommendation:** Yes, as a short text such as `ge 1.4.2`. The main tradeoff is about 10 bytes for each edit, 1.2 MB for the simulated year of 124,000 edits, on every device and for good.
+- **Alternatives:** *No.* A bad version's edits can then only be guessed from the device and the time.
+- **Changing it later:** Easy if older programs may ignore details, and otherwise each edit waits on devices that aren't updated. Edits written before then never say it.
+- **Decisive premise:** Nothing else in an edit says it. The list of fields in [The operation map](operations.md#the-operation-map) has the device, but no program.
+- **Details:** [The operation map](operations.md#the-operation-map)
+
+### time-zone-in-changes
+
+- **New:** From a look at the format before the freeze (2026-12-24).
+- **Problem:** You add a photo in Tokyo at 9 in the morning on December 25. Back in New York, your graph says December 24, 7 in the evening. It can't show the time that your clock showed, since nothing recorded where you were.
+- **Question:** Should each edit say how far the device's local time was from UTC?
+- **The text assumes:** No. Dates are shown in the time zone of the device that shows them.
+- **Recommendation:** Yes, only for showing dates, never for order or the times of nodes. The main tradeoff is 2 to 4 bytes for each edit, at most 0.5 MB for the simulated year, for something that version 1 doesn't show yet.
+- **Alternatives:** *No.* One field less, and dates of trips stay in the time zone that you read them in.
+- **Changing it later:** As for the program: possible, but only for edits written from then on. The import has none in either case.
+- **Decisive premise:** A time is stored as milliseconds since 1970 in UTC, without a zone ([Integers](identifiers-and-clocks.md#integers)).
+- **Details:** [The operation map](operations.md#the-operation-map)
+
+### naming-what-was-seen
+
+- **New:** From a look at the format before the freeze (2026-12-24).
+- **Problem:** Your iPhone deletes a link that your Mac made. Years later you look at the graph as it was that day. If the Mac's clock was wrong then, the dates alone can't tell which came first, and the view may show the deletion without the link. An edit that named the edits its device had already seen would settle that.
+- **Question:** Should version 1 leave that out?
+- **The text assumes:** Yes. An edit names only the one that its own database wrote before it.
+- **Recommendation:** Yes, leave it out. The main tradeoff: views of the past stay uncertain around a wrong clock, also for later versions, for all edits written until the list is added.
+- **What the list would give:** Views without an effect that lacks its cause. They would still be wrong in another way: after a clock that was behind, 47% too much is shown in old views, in a model with many wrong clocks.
+- **Alternatives:** *Add the list.* It is short, 1.0 to 1.4 ids on average, and at most 3.6% more history. Both programs need another table, and after some merges every device would say that an edit is missing, maybe for good. A program that leaves something out can't be found out.
+- **Changing it later:** If older programs may ignore details, the list can be added as such a detail. Otherwise each new edit waits on devices that aren't updated.
+- **Decisive premise:** Nothing in version 1 needs the list. The state of the graph doesn't, no command shows the past, and the notices about lost edits gain little: in 43,380 looks with losses, 33 were reported only with it.
+- **Details:** `tmp/agent-runs/removals/heads/REPORT.md`
 
 ## Before real data syncs
 

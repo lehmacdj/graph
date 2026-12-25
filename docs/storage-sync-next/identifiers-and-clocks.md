@@ -65,13 +65,13 @@ A change that could have seen another has a larger timestamp, assuming valid clo
 
 No state of edges, node existence or data depends on the clock. It labels and orders data versions, gives nodes their times, and makes cuts of the history consistent.
 
-**Cuts of the history (permanent).** A cut at a time `T` holds the changes whose timestamp is at or before `T`. It never holds part of a change. It never holds an effect without its cause, because a change that could have seen another has the larger timestamp. The times that add-node actions carry are information about nodes and don't affect cuts.
+**Cuts of the history (permanent).** A cut at a time `T` holds the changes whose timestamp is at or before `T`. It never holds part of a change. It never holds an effect without its cause, because a change that could have seen another has the larger timestamp. [OPEN: waiting-for-clocks] The times that add-node actions carry are information about nodes and don't affect cuts.
 
 ## Drift
 
 **`maxDrift`** is 60 seconds. It is the receiver's policy, not part of any stored format, and can change without a migration.
 
-A change too far ahead of the receiver's clock is deferred whole, never dropped. It waits until the known time `wall − maxDrift`, when the device wakes to apply it, with no polling. No other change waits because of it.
+A change too far ahead of the receiver's clock is deferred whole, never dropped. It waits until the known time `wall − maxDrift`, when the device wakes to apply it, with no polling. [OPEN: waiting-for-clocks] No other change waits because of it.
 
 A device must not apply a change that is too far ahead without advancing its clock. Its next edit could then get a smaller timestamp than a change it had seen, and a cut of the history could hold the edit without its cause. Capping the clock at `now + maxDrift` when receiving would break cuts in the same way.
 

@@ -58,7 +58,9 @@ Format version 1 **(permanent)**:
 **In every format version,** a change is a map in which key 0 is the format version, a uint below 2^63, key 5 is the array of actions, of any types, and key 7 holds exactly 8 random bytes **(permanent)**. The id depends on them.
 
 - **Device** says who wrote the change, for display. It orders nothing and names nothing, and two databases may write under one device id.
-- **Previous** only serves to notice losses (see Discovery and upload: What the bucket lacks). It never orders or blocks anything. The chain belongs to the database, not to the device id. So it goes on when the database takes a new device id, and a copy goes on from the same change as the original. A malformed one makes the change invalid.
+- No field says which version of which program wrote the change. [OPEN: program-in-changes]
+- No field says which time zone the device was in. [OPEN: time-zone-in-changes]
+- **Previous** only serves to notice losses (see Discovery and upload: What the bucket lacks). It never orders or blocks anything. [OPEN: naming-what-was-seen] The chain belongs to the database, not to the device id. So it goes on when the database takes a new device id, and a copy goes on from the same change as the original. A malformed one makes the change invalid.
 - **The random bytes** keep two edits apart whose other bytes are equal. That can happen without a copy: a device whose clock state is ahead of the time restores its disk and makes the same edit again. With equal ids, a removal of the first edit would hide the second.
 - The import flag is `true` on a change of an import and absent otherwise. Any other value, `false` included, makes the change invalid, since it would be a second encoding of a change that isn't an import.
 - A change with no actions is valid. Writers don't write one.
@@ -111,7 +113,7 @@ A list of tags is in ascending bytewise order of the encoded tags, with no dupli
 
 Removed tags and replaces lists may name tags and data versions that have not arrived yet, or that never appear **(permanent)**.
 
-A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it. Such a list can kill any tag, the change stays valid, and it does not touch the other nodes for node times or for the checks after a deletion.
+A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it. Such a list can kill any tag, the change stays valid, and it does not touch the other nodes for node times or for the checks after a deletion. [OPEN: kills-of-other-facts]
 
 ### Add node
 

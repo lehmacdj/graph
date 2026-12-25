@@ -46,7 +46,7 @@ Two consequences are accepted. A later edit can show before the one that waits. 
 
 Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. The three permanent keys and the computation of the id stay the same in every version. New action kinds and new keys can be added to version 1, and older readers keep the changes that use them until an upgrade.
 
-The [decision on unknown fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) puts no writer restriction on what a new field may mean. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field, so a later format version that wants some fields to be ignorable introduces that with its own marking.
+The [decision on unknown fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) puts no writer restriction on what a new field may mean. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field, so a later format version that wants some fields to be ignorable introduces that with its own marking. [OPEN: ignorable-keys]
 
 These are deliberately left for later:
 
