@@ -829,3 +829,20 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** By a second agent in a model: in 50,000 random histories with a careless writer, the check always gave the state in which only tags of the named fact die. Without it, 48,633 differed.
 - **To change it later:** Change the writers.
 - **Details:** [Writing a change](writing-and-applying-changes.md#writing-a-change)
+
+## check-types
+
+- **Chosen:** A command `check-types` without arguments lists the files whose content fits none of their stored types, with the commands that correct each. Types that only the user can know aren't listed where the content is plain text or unknown. It counts what it couldn't check, and always exits with 0.
+- **Instead of:** (a) Listing every file whose stored types lack the type found, which would list each type set by hand every time. (b) Comparing with the content that the file had when it got its type, which needs old content that may be gone from the device. (c) Correcting types, which could replace what the user set. (d) Failing when it finds something, as `fsck` does, though nothing is damaged.
+- **Why:** The owner asked for a command that lists such files (2026-12-25). How it decides, what it is called and what it prints were left open.
+- **Limit:** A CSV file that became plain text isn't listed, though `ge` warned at the change.
+- **To change it later:** Change the command. Nothing is stored.
+- **Details:** [Types that no longer fit](imports-types-and-migration.md#types-that-no-longer-fit)
+
+## app-type-notice
+
+- **Chosen:** The app's warning has the rule of the one in `ge`, and offers to change the type or to keep it. It appears only if the new content is text.
+- **Instead of:** (a) A notice without an action, since the app has no command to type. (b) Finding the types of other content in the app too, for which it has no `file`.
+- **Why:** The owner asked that the app warn as well (2026-12-25), not how. New content that isn't text can come only from resolving a conflict, and `check-types` finds what the app misses.
+- **To change it later:** Change the app. Nothing is stored.
+- **Details:** [Types that no longer fit](imports-types-and-migration.md#types-that-no-longer-fit)

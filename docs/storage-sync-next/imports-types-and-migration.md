@@ -72,7 +72,7 @@ A node may have several types or extensions, or none. None means that the type i
 
 - It writes one type, found as the next section says. If the node has a type already, it writes none. [AGENT CHOICE: type-with-first-data]
 - **Labels get no type:** neither plain labels nor the nodes that hold a label's name. [AGENT CHOICE: labels-without-types] The data of system nodes gets none either. [AGENT CHOICE: labels-without-types]
-- **Later changes of the data leave the type as it is,** and `ge` warns if it no longer fits (see Commands that rearrange facts: `sd` and `swd`). A node that gets its first data from `sd` or `swd` stays without a type, since its content may not be on the device. [AGENT CHOICE: type-with-first-data]
+- **Later changes of the data leave the type as it is,** and `ge` and the app warn if it no longer fits (see Types that no longer fit). A node that gets its first data from `sd` or `swd` stays without a type, since its content may not be on the device. [AGENT CHOICE: type-with-first-data]
 - **Only the user writes extensions.** The name or URL that a file came from stays on the edge that leads to it.
 - On node-file graphs, nothing writes types. The migration does that for every file.
 
@@ -106,6 +106,18 @@ So a bookmark is `text/uri-list`, and a note with a heading and a list is `text/
 - If the stated type contradicts the content, and the content is on the device, the program shows what the content is. The stated type is used for what the content can't tell yet, such as data that has not been downloaded. Nothing is corrected automatically, so lists by type show the stored types until the user corrects them.
 
 Types may be wrong after the data changes (see Commands that rearrange facts: `sd` and `swd`). In a data conflict, the node has the types it had. `split` copies them to every new node.
+
+### Types that no longer fit
+
+`ge` and the app warn when a change of data changes the type, and `check-types` in `ge` lists the files whose types don't fit their content. None of them corrects a type by itself.
+
+- **`ge`** warns after a command that sets data (see Commands that rearrange facts: `sd` and `swd`).
+- **The app** warns after an edit of a text or a resolved conflict, by the same rule. The notice names the stored types and the new one, and offers to change the type or to keep it. Changing it adds the new type and removes the stored ones, as one change. [AGENT CHOICE: app-type-notice] The app can find the type of text only, so it doesn't warn if the new content is something else. [AGENT CHOICE: app-type-notice]
+- **`check-types`** takes no path and reads the whole graph. For each file that has types, it finds the type of the content as an import would, and lists the file if no stored type fits. For each, it prints the node, its stored types, the type found, and the same commands as the warning. It writes nothing. [AGENT CHOICE: check-types]
+  - A stored type fits if it is the type found. If the type found is `text/plain`, every stored `text/` type fits except `text/uri-list`, since `text/plain` only means that nothing more exact was recognized. For the same reason every stored type fits `application/octet-stream`. So a type set by hand, such as `text/x-mine` for a note, isn't listed each time. [AGENT CHOICE: check-types]
+  - A file whose content isn't on the device, or whose data is in conflict, can't be checked. The last lines say how many files were listed, and how many couldn't be checked for each of the two reasons. It downloads nothing. [AGENT CHOICE: check-types]
+  - A file without any type isn't listed, since that means only that none is stated. [AGENT CHOICE: check-types]
+  - Its exit code is 0 whether or not it lists files, since a type that doesn't fit is no damage. On a graph of node files it is refused with a readable error, as nothing writes types there. [AGENT CHOICE: check-types]
 
 ### What uses types
 
