@@ -601,6 +601,45 @@ import Testing
         #expect(try await store.clock() == HLC(wall: .max - 1, counter: 0))
     }
 
+    /// A change that the database holds, because it wrote it or received it before.
+    @Test func changeThatIsHeld() async throws {
+        let store = try scratch.store("g")
+        try await store.write { try $0.addNode(node(1)) }
+        let own = try await store.ownChanges()
+        let clock = try await store.clock()
+        scratch.advance(5)
+        try await store.receive(own, from: try await store.deviceID())
+        #expect(try await store.clock() == clock)
+
+        let other = try operation(
+            wall: 1_760_000_000_500, counter: 3, [.addNode(node(2), created: nil)])
+        for position: UInt64 in 1...2 {
+            try await store.receive([other], at: position)
+            #expect(try await store.clock() == HLC(wall: 1_760_000_000_500, counter: 4))
+            scratch.advance(1_000)
+        }
+        #expect(try await store.states() == [3, 3])
+    }
+
+    /// A change that waited for an update of the program moves the clock once it applies.
+    @Test func clockAfterAnUpgrade() async throws {
+        let store = try scratch.store("g")
+        let change = try operation(
+            wall: 1_760_000_000_500, counter: 3, [.addNode(node(1), created: nil)])
+        try await store.receive([change])
+        // As if an older program had received it.
+        try await store.run(
+            """
+            UPDATE change SET state = 2, device = NULL, hlc_wall = NULL, hlc_counter = NULL;
+            DELETE FROM node; DELETE FROM node_time;
+            UPDATE meta SET value = 1760000000000 WHERE key = 'hlc_wall';
+            UPDATE meta SET value = 0 WHERE key = 'hlc_counter'
+            """)
+        await store.applyChangesThatWaitedForAnUpdate()
+        #expect(try await store.states() == [3])
+        #expect(try await store.clock() == HLC(wall: 1_760_000_000_500, counter: 4))
+    }
+
     /// The time before a wait for the lock could be before that of a change that another
     /// program wrote meanwhile.
     @Test func timeIsReadUnderTheWriteLock() async throws {
@@ -637,6 +676,9 @@ import Testing
             let zone = try #require(TimeZone(secondsFromGMT: seconds))
             #expect(LogStore.Options.minutes(of: zone, at: 0) == minutes)
         }
+        // Monrovia was 44 minutes and 30 seconds behind UTC in January 1971.
+        let monrovia = try #require(TimeZone(identifier: "Africa/Monrovia"))
+        #expect(LogStore.Options.minutes(of: monrovia, at: 32_000_000_000) == -44)
         #expect(LogStore.Options().program == "nodal")
 
         // It is that of the moment of writing, imports included.
@@ -1084,6 +1126,21 @@ import Testing
         let damaged = try await store.filesInLog(after: 4, through: 5)
         #expect(damaged.files == [blob.hash!: 5])
         #expect(damaged.damaged == [5])
+    }
+
+    /// What looks like a file's name in a change of an unknown format may be something else.
+    @Test func filesOfUnknownChanges() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let content = try store.content(Data(repeating: 0x54, count: 2_048))
+        var change = try operation([.setData(node(1), content, replaces: [])])
+        try await store.receive([change])
+        #expect(try await store.filesInLog(after: 0, through: 1).files == [content.hash!: 1])
+        // The version of the format, the value of the first key.
+        change[change.startIndex + 2] = 2
+        try await store.receive([change])
+        let found = try await store.filesInLog(after: 1, through: 2)
+        #expect(found.hasWaiting)
+        #expect(found.files.isEmpty)
     }
 
     /// Pages that SQLite itself can't read hold up only their change.

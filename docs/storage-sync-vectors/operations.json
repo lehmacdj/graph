@@ -2391,6 +2391,20 @@
    "cbor": "a90001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a20003016c4162336445663668496a394c0748c0c1c2c3c4c5c6c70868676520312e342e32093bffffffffffffffff"
   },
   {
+   "name": "zone-2^63-1",
+   "note": "The largest number of 64 bits with a sign.",
+   "outcome": "invalid",
+   "id": "0e6f6f1b109efce35f981373f7d5c3c1",
+   "cbor": "a90001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a20003016c4162336445663668496a394c0748c0c1c2c3c4c5c6c70868676520312e342e32091b7fffffffffffffff"
+  },
+  {
+   "name": "zone-minus-2^63",
+   "note": "The smallest one, whose absolute value doesn't fit into 64 bits.",
+   "outcome": "invalid",
+   "id": "b1cafc5fddaaeafe98e234a7702c265a",
+   "cbor": "a90001015000112233445566778899aabbccddeeff0250505152535455565758595a5b5c5d5e5f031b00000199c82cc00004000581a20003016c4162336445663668496a394c0748c0c1c2c3c4c5c6c70868676520312e342e32093b7fffffffffffffff"
+  },
+  {
    "name": "zone-null",
    "note": "Null isn't a number.",
    "outcome": "invalid",

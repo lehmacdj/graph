@@ -74,9 +74,10 @@ class History:
         self.last = {}
 
     def add(self, name, actions, device="A", at=None, imported=False,
-            zone=None, program="ge 1.4.2", twin=False):
+            zone=None, program="ge 1.4.2", twin=False, more={}, end=b""):
         """at is the wall time after WALL, or that and a counter. Twins have
-        the same random bytes and no previous change."""
+        the same random bytes and no previous change. more are other fields
+        of the change, and end is what follows it."""
         at = len(self.ids) * 1000 if at is None else at
         wall, counter = at if isinstance(at, tuple) else (at, 0)
         fields = {
@@ -89,7 +90,7 @@ class History:
             fields[2] = self.last[device]
         if imported:
             fields[6] = g.TRUE
-        encoded = g.encode(fields)
+        encoded = g.encode({**fields, **more}) + end
         verdict, id, _ = g.classify(encoded)
         self.ids[name], self.bytes[name] = id, (encoded, verdict)
         self.last[device] = id
@@ -496,7 +497,7 @@ def arrival(name, note, changes, clocks, state=(0, 0)):
                 name, store.clock, wanted))
     ARRIVALS.append({
         "name": name, "note": note, "state": start, "now": WALL,
-        "changes": [{"id": history.ids[c].hex(),
+        "changes": [{"id": history.ids[c] and history.ids[c].hex(),
                      "outcome": history.bytes[c][1],
                      "cbor": history.bytes[c][0].hex()}
                     for c, _, _ in changes],
@@ -515,11 +516,27 @@ def arrivals():
             [("one", [node("short")], ahead)], [(0, 0)])
     arrival("waits", "Nor does that of a change that waits for an update.",
             [("one", [node(N), {0: 6, 1: N}], ahead)], [(0, 0)])
+    arrival("waits-for-a-version", "Nor that of one with a format version that "
+            "isn't known, although its fields look like the known ones.",
+            [("one", [node(N)], {**ahead, "more": {0: 2}})], [(0, 0)])
+    arrival("waits-for-a-key", "Nor that of one with an unknown key.",
+            [("one", [node(N)], {**ahead, "more": {10: 0}})], [(0, 0)])
+    arrival("waits-twice", "It still waits the second time.",
+            [("one", [node(N), {0: 6, 1: N}], ahead)] * 2, [(0, 0)] * 2)
+    arrival("invalid-zone", "The time of a change with an invalid zone counts "
+            "for nothing.", [("one", [node(N)], {**ahead, "zone": 1440})],
+            [(0, 0)])
+    arrival("no-id", "Bytes without an id are skipped. These are a change and "
+            "one byte more.", [("one", [node(N)], {**ahead, "end": b"\0"})],
+            [(0, 0)])
     arrival("twice", "The device has it already the second time.",
             [("one", [node(N)], ahead)] * 2, [(500, 4)] * 2)
     arrival("two-in-a-row", "The clock takes a step for each.", [
         ("one", [node(N)], {"at": (500, 9)}), ("two", [node(M)], ahead)],
         [(500, 10), (500, 11)])
+    arrival("one-two-one", "The device has the first one still.", [
+        ("one", [node(N)], ahead), ("two", [node(M)], {"at": (500, 9)}),
+        ("one", [node(N)], ahead)], [(500, 4), (500, 10), (500, 10)])
     arrival("at-the-limit", "A minute ahead of the clock still counts.",
             [("one", [node(N)], {"at": 60_000})], [(60_000, 1)])
     arrival("far-ahead", "It applies like any other, and its time doesn't "

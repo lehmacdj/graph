@@ -29,7 +29,7 @@ A test applies the `changes` of each vector to an empty graph, in the given orde
 - `tombstones`: the killed tags of changes that haven't been applied, one that waits for an update included.
 - `times`: for every node that a change touched, when it was `created` and `modified`, as `[wall, counter]` or `null` if unknown.
 
-`arrivals` are changes that arrive at a device whose clock shows `now` and whose clock state is `state`. After each one, the state is that of `clocks`. Every `valid` one is applied when it arrives, whatever its time.
+`arrivals` are changes that arrive at a device whose clock shows `now` and whose clock state is `state`. After each one, the state is that of `clocks`. The `outcome` of bytes that aren't a change is `no-id`, and their `id` is `null`. Every `valid` one is applied when it arrives, whatever its time.
 
 ## Writer tag vectors
 

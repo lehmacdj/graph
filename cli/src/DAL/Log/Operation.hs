@@ -352,12 +352,12 @@ verdictId = \case
 
 -- | What the bytes are. Large operations are read one item at a time.
 checkOperation :: LByteString -> Verdict
-checkOperation = scanVerdict . scan itemCap
+checkOperation = scanVerdict . scan itemCap maximumSize
 
 -- | The actions of an operation that 'checkOperation' found valid, read one
 -- after another as they are needed
 operationActions :: LByteString -> [Action LogTag]
-operationActions = scanActions . scan itemCap
+operationActions = scanActions . scan itemCap maximumSize
 
 -- | What the bytes are, with the operation if it is valid. For operations
 -- that are small enough to hold in memory.
@@ -394,8 +394,9 @@ data Found = Found
     problem :: Maybe Text
   }
 
-scan :: Int -> LByteString -> Scan
-scan cap bytes =
+-- | With the item cap and the size limit (only tests choose others)
+scan :: Int -> Int64 -> LByteString -> Scan
+scan cap limit bytes =
   orMalformed (takeHead 5 (input cap bytes)) \case
     Nothing -> Finished (NoId "it is not a map")
     Just (count, afterHead) ->
@@ -412,7 +413,7 @@ scan cap bytes =
 
     entries :: Word64 -> Maybe ByteString -> Found -> Input -> Scan
     entries 0 _ found i
-      | bytesTaken i > maximumSize = Finished (NoId "it is larger than 4 GiB minus 61 bytes")
+      | bytesTaken i > limit = Finished (NoId "it is larger than 4 GiB minus 61 bytes")
       | atEnd i = Finished (verdictOf found)
       | otherwise = Finished (NoId "there are bytes after its end")
     entries count previous found i =
@@ -584,7 +585,7 @@ readAction position = \case
 minutes :: CBOR -> Either Text Int
 minutes v =
   wallTime v >>= \n ->
-    if abs n < 1440 then Right (fromIntegral n) else Left "it is a day or more"
+    if n > -1440 && n < 1440 then Right (fromIntegral n) else Left "it is a day or more"
 
 -- | A list of tags, which must be in order, each once, in the action with this
 -- index
@@ -636,15 +637,21 @@ spec_logOperation = do
         largest = maximumEx (map (length . encodeCBOR . actionCBOR) everyKind)
         header = Header device op.previous op.hlc False op.random op.program op.zone 6
     for_ [largest .. fromIntegral (L.length bytes) + 1] \cap -> do
-      let scanned = scan cap bytes
+      let scanned = scan cap maximumSize bytes
       scanVerdict scanned `shouldBe` Valid name header
       scanActions scanned `shouldBe` everyKind
       -- also where the bytes come in chunks
-      let chunked = scan cap (L.fromChunks (map (toStrict . L.singleton) (L.unpack bytes)))
+      let chunked = scan cap maximumSize (L.fromChunks (map (toStrict . L.singleton) (L.unpack bytes)))
       scanVerdict chunked `shouldBe` Valid name header
       scanActions chunked `shouldBe` everyKind
-    scanVerdict (scan (largest - 1) bytes)
+    scanVerdict (scan (largest - 1) maximumSize bytes)
       `shouldSatisfy` \case NoId _ -> True; _ -> False
+  it "names no operation that is larger than 4 GiB minus 61 bytes" do
+    maximumSize `shouldBe` 4294967235
+    let (name, bytes) = encoded (operation everyKind)
+        idWithin limit = verdictId (scanVerdict (scan itemCap limit bytes))
+    idWithin (L.length bytes) `shouldBe` Just name
+    idWithin (L.length bytes - 1) `shouldBe` Nothing
   it "gives every cut a verdict" do
     let (_, bytes) = encoded (operation everyKind)
     for_ [0 .. L.length bytes - 1] \size ->

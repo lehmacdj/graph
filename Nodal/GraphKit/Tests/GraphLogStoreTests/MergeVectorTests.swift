@@ -13,10 +13,15 @@ private struct MergeVectors: Decodable {
 }
 
 struct ArrivalVector: Decodable, CustomTestStringConvertible {
+    struct Change: Decodable {
+        /// Nil for bytes that aren't a change.
+        let id: String?
+        let outcome, cbor: String
+    }
     let name: String
     let state: [Int64]
     let now: Int64
-    let changes: [MergeVector.Change]
+    let changes: [Change]
     /// After each change.
     let clocks: [[Int64]]
 
@@ -183,10 +188,16 @@ extension LogStore {
                 [try #require(Data(hex: change.cbor))], at: UInt64(position + 1))
             #expect(try await store.clock()
                 == HLC(wall: clock[0], counter: UInt32(clock[1])))
-            let state = try await store.column(
-                "SELECT state FROM change WHERE hex(id) = upper('\(change.id)')")
-            #expect(state == [.integer(["valid": 3, "waits": 2, "invalid": 4][change.outcome]!)])
+            if let id = change.id {
+                let state = try await store.column(
+                    "SELECT state FROM change WHERE hex(id) = upper('\(id)')")
+                #expect(state == [
+                    .integer(["valid": 3, "waits": 2, "invalid": 4][change.outcome]!)
+                ])
+            }
         }
+        // Bytes without an id leave nothing.
+        #expect(try await store.states().count == Set(vector.changes.compactMap(\.id)).count)
     }
 }
 

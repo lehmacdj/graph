@@ -782,6 +782,10 @@ INVALID = [
      nid_change(k9=2**16 + 540)),
     ("zone-2^64-1", "64 bits with a sign would make it -1.", nid_change(k9=U64_MAX)),
     ("zone-minus-2^64", "64 bits would cut it to 0.", nid_change(k9=-2**64)),
+    ("zone-2^63-1", "The largest number of 64 bits with a sign.",
+     nid_change(k9=2**63 - 1)),
+    ("zone-minus-2^63", "The smallest one, whose absolute value doesn't fit into 64 "
+     "bits.", nid_change(k9=-2**63)),
     ("zone-null", "Null isn't a number.", nid_change(k9=None)),
     ("zone-text", "A zone that is text.", nid_change(k9="540")),
     ("zone-tagged", "A tagged number isn't a number.",
