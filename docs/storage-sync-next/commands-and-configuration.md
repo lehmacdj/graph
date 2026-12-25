@@ -190,13 +190,14 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 
 - the directory's path, with symbolic links resolved and spelled as the file system has it. Two paths name the same graph if they lead to the same directory, whatever their links and capitals, and one directory has only one entry;
 - an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
-- one `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it. An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
+- `recoveries`, a list of the marks of recoveries that are waiting, running or interrupted, each a random id with the kind of recovery and the date. The service runs no engine for an entry that has a mark or is paused; [AGENT CHOICE: recovery-marks]
+- a `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it. An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
 
 A program that rewrites the file keeps every field that it doesn't know, in an entry and outside of them, so an older program doesn't undo what a newer one wrote. An entry that is replaced, also by a move or a merge, passes them on. If several entries for one directory become one, the first wins where they differ.
 
 An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network. On iOS, the app keeps its object storage settings in its user defaults.
 
-A recovery uses the same `paused` flag (see Rebuilding and recovery: Running a recovery). Before `ge sync resume` clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
+Before `ge sync resume` removes the marks and clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash]
 
 **Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It also watches the configuration file for changes, which the system reports, and handles them in the same way. So it notices an edit by hand, and a program that was killed before it posted. [AGENT CHOICE: configuration-watched] Then it makes its engines match:
 

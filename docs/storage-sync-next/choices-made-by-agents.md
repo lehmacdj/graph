@@ -393,13 +393,14 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
 
-## one-pause-flag
+## recovery-marks
 
-- **Chosen:** A recovery and `ge sync pause` share one flag, and `ge sync resume` clears it, also after an interrupted recovery.
-- **Instead of:** A flag for each, which says who paused the graph but needs a rule for both at once.
-- **Why:** One state to show and one command to leave it. If the user pauses during a recovery, its end clears that pause.
-- **Checked:** Two agents read the text. Not modelled.
-- **To change it later:** Add a second flag to the configuration.
+- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. A recovery that finds, under the lock, that the user has paused the graph since it began changes nothing.
+- **Instead of:** (a) One flag for both. A rebuild that was waiting then took the user's pause for its own and ended it, and copies made after `pause` were half rebuilt (4 of 69 rounds). (b) One flag that says who set it, which needs a rule for two recoveries at once. (c) Letting the recovery go on and leaving the graph paused after it. The copy could still be made in the middle of its work.
+- **Why:** A backup by hand relies on what `pause` says. `ge sync resume` stays the one command that starts syncing again, whatever stopped it.
+- **Limit:** A rebuild that the user starts on a graph that is paused already runs, also if they copy it meanwhile.
+- **Checked:** Runs of separate processes showed the fault of one flag. This rule hasn't been run yet.
+- **To change it later:** Change the programs. The marks are only in this device's configuration.
 - **Details:** [Running a recovery](rebuilding-and-recovery.md#running-a-recovery)
 
 ## evict-checks-bucket
