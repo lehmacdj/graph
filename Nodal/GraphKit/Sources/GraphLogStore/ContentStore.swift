@@ -21,10 +21,11 @@ public struct ContentStore: Sendable {
         root.appending(path: String(hash.hex.prefix(2))).appending(path: hash.hex)
     }
 
-    /// Whether the blob's file is there. Only reading it tells whether it is
-    /// intact.
+    /// Whether the blob's file is there, or can't be looked for, as in a folder
+    /// without permission: it may hold the only copy. Only reading it tells
+    /// whether it is intact.
     public func contains(_ hash: ContentHash) -> Bool {
-        access(url(for: hash).path, F_OK) == 0
+        access(url(for: hash).path, F_OK) == 0 || errno != ENOENT
     }
 
     /// Stores the content. When this returns, the file is complete on stable

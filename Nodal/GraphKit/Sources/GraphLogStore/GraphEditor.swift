@@ -10,6 +10,7 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
     /// A new edge needs one label, and the text finds several.
     case ambiguousLabel(String, [NodeID])
     case labelMissing(NodeID)
+    case edgeMissing(NodeID, NodeID)
     case labelIsMerged(NodeID, [NodeID])
     case mergedIntoSeveral(NodeID, [NodeID])
     case indexKeyNotPlain(NodeID)
@@ -29,6 +30,9 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
                 + "\(Self.list(labels, "and")); choose one by its id (AmbiguousLabel)"
         case .labelMissing(let label):
             "The label @\(label) doesn't exist (no-such-label)"
+        case .edgeMissing(let source, let sink):
+            "There is no edge with this label from @\(source) to @\(sink) any more, so nothing was "
+                + "removed (no-such-edge)"
         case .labelIsMerged(let label, let survivors):
             "The label @\(label) was merged into \(Self.list(survivors, "and")); label the edge "
                 + "with that (label-is-merged)"
@@ -169,15 +173,17 @@ public struct GraphEditor {
     }
 
     /// Removes the edge between these nodes, with every edge between them
-    /// whose label is a twin of its label.
+    /// whose label is a twin of its label. Throws if there is none, since the
+    /// user would take the edge for removed.
     public func removeEdge(
         from source: NodeID, _ identity: GraphLabel.Identity, to sink: NodeID
     ) throws {
         if source == SystemNodes.plainLabels { throw GraphEditError.plainLabelsByPath }
-        for edge in try change.edges(.source, source)
-        where try edge.sink == sink && reader.label(edge.label).identity == identity {
-            try change.removeEdge(edge)
+        let edges = try change.edges(.source, source).filter {
+            try $0.sink == sink && reader.label($0.label).identity == identity
         }
+        if edges.isEmpty { throw GraphEditError.edgeMissing(source, sink) }
+        for edge in edges { try change.removeEdge(edge) }
     }
 
     // MARK: Data in conflict

@@ -190,12 +190,35 @@ import Testing
             try graph.insertEdge(from: node(1), .text("a"), to: node(3))
         }
         let view = try await store.view(of: node(1))
-        #expect(Set(view.outgoing.map(\.label.identity)) == [.plain([.known("a")])])
+        #expect(Set(view.outgoing.map(\.label.identity)) == [.plain(text: "a")])
         #expect(view.outgoing.contains { $0.node == node(3) && $0.label.id == twins[0] })
         try await store.edit {
-            try $0.removeEdge(from: node(1), .plain([.known("a")]), to: node(2))
+            try $0.removeEdge(from: node(1), .plain(text: "a"), to: node(2))
         }
         #expect(try await outgoing(node(1)) == ["a \(node(3))"])
+        await #expect(throws: GraphEditError.edgeMissing(node(1), node(2))) {
+            try await store.edit {
+                try $0.removeEdge(from: node(1), .plain(text: "a"), to: node(2))
+            }
+        }
+    }
+
+    /// The user saw the edge before the label's text arrived, and removes it after that,
+    /// or the other way round.
+    @Test(arguments: [false, true]) func removalWhileATextArrives(arrives: Bool) async throws {
+        let text = String(repeating: "a", count: 1_025), bytes = Data(text.utf8)
+        try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
+        let file = store.blobs.url(for: ContentHash(of: bytes))
+        if arrives { try FileManager.default.removeItem(at: file) }
+        let seen = try #require(try await store.view(of: node(1)).outgoing.first).label
+        #expect((seen.missingText != nil) == arrives)
+        if arrives {
+            _ = try store.blobs.store(bytes)
+        } else {
+            try FileManager.default.removeItem(at: file)
+        }
+        try await store.edit { try $0.removeEdge(from: node(1), seen.identity, to: node(2)) }
+        #expect(try await store.view(of: node(1)).outgoing.isEmpty)
     }
 
     /// A label with a name of its own, found under a key.

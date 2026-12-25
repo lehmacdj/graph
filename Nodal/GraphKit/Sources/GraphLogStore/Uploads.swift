@@ -299,7 +299,7 @@ extension LogStore {
     /// Those among them that are here again, or that can't be read. The engine uploads
     /// them after its next discovery.
     public func returnedFiles() throws -> Set<ContentHash> {
-        try missingFiles().filter { blobs.contains($0) && (try? blobs.isIntact($0)) ?? true }
+        try missingFiles().filter { (try? blobs.isIntact($0)) ?? true }
     }
 
     /// Records that the bucket has got some of them.

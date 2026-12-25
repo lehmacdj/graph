@@ -73,16 +73,25 @@ public struct GraphLabel: Hashable, Sendable {
     /// Plain labels with the same text ("twins") count as one label, and have
     /// the same key. Any other label is only itself.
     public enum Identity: Hashable, Sendable {
-        case plain(Set<Text>)
+        /// The hashes of its texts, which stay the same when a text arrives.
+        case plain(Set<ContentHash>)
         case node(NodeID)
+
+        /// That of the plain labels with this text.
+        public static func plain(text: String) -> Identity { .plain([LabelReader.hash(of: text)]) }
     }
 
     public var identity: Identity {
-        if case .plain(let texts) = kind, !texts.isEmpty, !texts.contains(.invalid) {
-            .plain(texts)
-        } else {
-            .node(id)
+        guard case .plain(let texts) = kind, !texts.isEmpty else { return .node(id) }
+        var hashes: Set<ContentHash> = []
+        for text in texts {
+            switch text {
+            case .known(let text): hashes.insert(LabelReader.hash(of: text))
+            case .notOnDevice(let hash): hashes.insert(hash)
+            case .invalid: return .node(id)
+            }
         }
+        return .plain(hashes)
     }
 
     private static func first(_ texts: Set<Text>) -> String? {
@@ -138,6 +147,11 @@ struct LabelReader {
         text.applyingTransform(StringTransform("Any-NFC"), reverse: false)!
     }
 
+    /// The hash of the data that a plain label with this text has.
+    static func hash(of text: String) -> ContentHash {
+        ContentHash(of: Data(normalized(text).utf8))
+    }
+
     static func membership(_ node: NodeID) -> LogEdge {
         LogEdge(source: SystemNodes.plainLabels, label: node, sink: node)
     }
@@ -149,7 +163,7 @@ struct LabelReader {
     /// The labels that the text finds. It is matched by its hash, so its
     /// labels are found also when their text isn't on this device.
     func labels(withText text: String) throws -> LabelsFound {
-        let hash = ContentHash(of: Data(Self.normalized(text).utf8))
+        let hash = Self.hash(of: text)
         let plain = try nodes(
             """
             SELECT DISTINCT d.n FROM data d WHERE d.hash = ?1 AND EXISTS

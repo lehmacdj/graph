@@ -91,7 +91,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async throws {
         // a label that is only a text means the plain labels that have it
-        let identity = transition.identity ?? .plain([.known(transition.text)])
+        let identity = transition.identity ?? .plain(text: transition.text)
         try await store.edit { try $0.removeEdge(from: from.node, identity, to: to.node) }
     }
 
