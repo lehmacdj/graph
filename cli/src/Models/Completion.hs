@@ -294,7 +294,7 @@ pathSiteBefore before = fromMaybe NoPathSite do
   case unsnoc end.groups of
     Nothing -> do
       partial <- getLegacyPartialPath end.outside
-      site end.quoted [] partial (finishedAt False end.outside)
+      site end.quoted [] partial (end.outside, False)
     Just (opened, current) -> do
       guard (startsTerm end.outside)
       LegacyPartialPath leading "" <- getLegacyPartialPath end.outside
@@ -307,15 +307,15 @@ pathSiteBefore before = fromMaybe NoPathSite do
         end.quoted
         (leading <> concat inner)
         partial
-        (finishedAt True current)
+        (current, True)
   where
-    -- the path before the label or term, the label or term, and whether
-    -- a label there is finished
-    site quoted leading partial finished = case partial of
+    -- the path before the label or term, the label or term, and the text
+    -- that they end, with whether it is in a group
+    site quoted leading partial text = case partial of
       MissingSlash _ -> guard (isNothing quoted) $> AfterTerm
       LegacyPartialPath segments label -> case quoted of
         Nothing
-          | finished && not (null label) -> Just AfterTerm
+          | uncurry (finished label) text -> Just AfterTerm
           | otherwise -> labelAfter segments (Unquoted (pack label))
         Just written -> do
           guard (null label)
@@ -330,11 +330,12 @@ pathSiteBefore before = fromMaybe NoPathSite do
               case checkCopies p of
                 Right _ -> Just (LabelAfter p typed)
                 Left _ -> Nothing
-    -- a label is finished by its closing quote, and in a group by a space
-    finishedAt inGroup t = case lastMay t of
-      Just '"' -> True
-      Just c -> inGroup && isSpace c
-      Nothing -> False
+    -- a label is finished by its closing quote, also an empty one, and in
+    -- a group by a space, where there is a label before the space
+    finished label t inGroup =
+      closed || (inGroup && not (null label) && maybe False isSpace (lastMay t))
+      where
+        closed = lastMay (if inGroup then T.stripEnd t else t) == Just '"'
     -- an argument starts after a space, a term after a /
     startsTerm t = maybe True (\c -> isSpace c || c == '/') (lastMay t)
 
@@ -431,6 +432,10 @@ spec_complete = do
         `shouldBe` Completions 0 [candidate "/" False]
       completeWithoutGraph "ls ((a & b) "
         `shouldBe` Completions 0 [candidate "/" False]
+    it "offers / after an empty label in quotes" $
+      for_ ["ls \"\"", "ls a/\"\"", "ls (a & \"\"", "ls (a/\"\" "] \before ->
+        completeWithoutGraph before
+          `shouldBe` Completions 0 [candidate "/" False]
     let nothingIn before = it (show before) do
           let (completions, looked) = completing [] before
           completions `shouldBe` noCompletions
