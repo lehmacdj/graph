@@ -193,8 +193,8 @@ Only engines read the secret: the app's engine on iOS, and `graph-syncd` on a Ma
 
 - the directory's path, with symbolic links resolved and spelled as the file system has it. Two paths name the same graph if they lead to the same directory, whatever their links and capitals, and one directory has only one entry;
 - an endpoint URL, a bucket, a region (`auto` for R2), and a prefix (see Object storage);
-- `recoveries`, a list of the marks of recoveries that are waiting, running or interrupted, each a random id with the kind of recovery and the date. The service runs no engine for an entry that has a mark or is paused; [AGENT CHOICE: recovery-marks]
-- a `paused` flag, with the date since which the graph is paused (`pausedSince`, in ISO 8601, absent while it isn't paused). `ge sync pause` sets it.
+- `recoveries`, a list of the marks of recoveries that are waiting, running or interrupted, each with a random `id`, its `kind` (`rebuild`, `merge` or `move`) and the date `since` which it is there. The list is absent if it is empty. A mark of a kind that a program doesn't know counts like any other. The service runs no engine for an entry that has a mark or is paused; [AGENT CHOICE: recovery-marks]
+- `pausedSince`, the date since which the graph is paused, in ISO 8601. Its presence is the `paused` flag, and it is absent while the graph isn't paused. `ge sync pause` sets it.
 
 An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
 
@@ -209,7 +209,7 @@ Before `ge sync resume` removes the marks and clears the flag, it writes a merge
 **Reloading.** Whoever changes the configuration or the credentials then posts the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`. The service registers for it before it first reads either, then reads both when it starts and after each notification. It handles a burst of notifications together. It also watches the configuration file for changes, which the system reports, and handles them in the same way. So it notices an edit by hand, and a program that was killed before it posted. [AGENT CHOICE: configuration-watched] Then it makes its engines match:
 
 - If an entry is gone, paused, marked or changed, it stops its engine, after flushing it.
-- If an entry is neither paused nor marked and has no engine, it starts one, which waits for the graph's lock. It looks again whenever an engine has ended that it stopped or that let go because of a pause, but not after one that ended for another reason, such as `merge_remote` or a newer database. Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one. [AGENT CHOICE: recovery-marks]
+- If an entry is neither paused nor marked and has no engine, it starts one, which waits for the graph's lock. It looks again whenever an engine has ended that it stopped or that let go because its entry had changed, but not after one that ended for another reason, such as `merge_remote` or a newer database. Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one. [AGENT CHOICE: recovery-marks]
 - If the directory at an entry's path isn't the one that its engine has open, for example after the user moved it away and joined again, it stops that engine and starts one for the directory that is there. `join` posts the notification when the graph is there.
 - If the credentials changed, it restarts each engine whose bucket needs them. If it can't read them, it logs that, and the engines go on with those they have.
 
