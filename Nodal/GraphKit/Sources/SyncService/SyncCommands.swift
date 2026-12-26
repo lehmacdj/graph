@@ -38,7 +38,7 @@ struct SyncCommands {
             let (path, store) = try openGraph(directory)
             try await ask(.retireThis(isForced: isForced), path, store)
         case .rejoin(let directory): try await rejoin(directory)
-        case .allFiles: throw ServiceError.notBuilt("Keeping all files on this device")
+        case .allFiles(let directory, let isOn): try await keepAllFiles(directory, isOn)
         }
         return 0
     }
@@ -598,6 +598,38 @@ struct SyncCommands {
     }
 
     // MARK: Repairing and rebuilding
+
+    private func keepAllFiles(_ directory: String, _ isOn: Bool) async throws {
+        let (path, store) = try openGraph(directory)
+        guard isOn else {
+            try await store.keepAllFiles(false)
+            say("This device keeps the files of \(path) that it has, and downloads others only when "
+                + "a program asks for them")
+            return
+        }
+        guard try await store.mode() == .synced else { throw LogStoreError.notSynced }
+        func shown(_ total: FilesToDownload.Total) -> String {
+            "\(shownNumber(total.files)) \(total.files == 1 ? "file" : "files") "
+                + "(\(shownSize(total.bytes)))"
+        }
+        let files = try await store.filesToDownload()
+        if files.all.files == 0 {
+            say("This device has every file of \(path)")
+        } else {
+            say("To be downloaded: \(shown(files.all))"
+                + (files.replaced.files == 0
+                    ? "" : ", of which \(shown(files.replaced)) only for replaced versions"))
+        }
+        if files.waitingChanges > 0 {
+            say("\(shownNumber(files.waitingChanges)) "
+                + (files.waitingChanges == 1 ? "change waits" : "changes wait")
+                + " for an update of this program, which can't tell yet which files they name "
+                + "(upgrade-needed)")
+        }
+        try await store.keepAllFiles(true)
+        say("The sync service keeps every file of the graph on this device from now on, replaced "
+            + "versions included")
+    }
 
     private func dismiss(_ directory: String) async throws {
         let (path, store) = try openGraph(directory)

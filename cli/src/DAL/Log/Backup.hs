@@ -203,7 +203,10 @@ describe source target region copied = do
     counted copied.absent "file"
       <> " of the graph "
       <> (if copied.absent == 1 then "isn't" else "aren't")
-      <> " on this device, and so not in the backup either (files-not-on-device)"
+      <> " on this device, and so not in the backup either (files-not-on-device)."
+      <> " `ge sync all-files "
+      <> shellWord (pack source)
+      <> " on` keeps all of them on this device"
   for_ (copied.facts >>= (.maintenance)) \what ->
     say $ case what of
       "joining" ->

@@ -76,6 +76,93 @@ import Testing
         #expect(try await store.wants() == [])
     }
 
+    /// A device that keeps every file has those of replaced versions too, and of the
+    /// changes that come later.
+    @Test func keepsAllFiles() async throws {
+        let front = HookedStore(bucket), clock = TimeBox()
+        let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock)
+        let contents = try (1...4).map { try a.store.content(Data(repeating: $0, count: 2_000)) }
+        let hashes = contents.map { $0.hash! }
+        func write(_ content: DataContent, of node: NodeID? = nil) async throws -> NodeID {
+            try await a.store.write {
+                let node = try node ?? $0.createNode()
+                try $0.setData(content, of: node)
+                return node
+            }
+        }
+        func sync() async throws {
+            for device in [a, b] { #expect(try await device.engine.completeCycle().error == nil) }
+        }
+        let node = try await write(contents[0])
+        _ = try await write(contents[1], of: node)
+        _ = try await write(contents[2])
+        try await sync()
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(!hashes.contains(where: b.store.blobs.contains))
+
+        var expected = FilesToDownload()
+        expected.all = .init(files: 3, bytes: 6_000)
+        expected.replaced = .init(files: 1, bytes: 2_000)
+        #expect(try await b.store.filesToDownload() == expected)
+        #expect(try await a.store.filesToDownload() == FilesToDownload())
+
+        // One of them is wanted by a client too.
+        try await b.store.want(hashes[2])
+        try await b.store.keepAllFiles(true)
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(hashes.prefix(3).allSatisfy(b.store.blobs.contains))
+        #expect(try await b.store.want(for: hashes[2])?.reasons == .pinnedByAll)
+        #expect(try await b.store.wants() == [])
+
+        _ = try await write(contents[3])
+        try await sync()
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(b.store.blobs.contains(hashes[3]))
+
+        // Turned off, it deletes no file and fetches no more.
+        try await b.store.run("UPDATE blob_want SET pinned = 3 WHERE hash = x'\(hashes[0].hex)'")
+        try await b.store.keepAllFiles(false)
+        #expect(hashes.allSatisfy(b.store.blobs.contains))
+        #expect(try await b.store.want(for: hashes[0])?.reasons == .pinned)
+        #expect(try await b.store.want(for: hashes[1]) == nil)
+        _ = try await write(try a.store.content(Data(repeating: 9, count: 2_000)))
+        try await sync()
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(try await b.store.filesToDownload().all.files == 1)
+
+        // And turned on again, it takes what came meanwhile.
+        try await b.store.keepAllFiles(true)
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(try await b.store.filesToDownload() == FilesToDownload())
+    }
+
+    /// What a client asks for while many files are fetched comes next.
+    @Test func clientsBeforeAllFiles() async throws {
+        let front = HookedStore(bucket), clock = TimeBox()
+        let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock)
+        let contents = try (1...6).map { try a.store.content(Data(repeating: $0, count: 2_000)) }
+        try await a.store.write { transaction in
+            for content in contents {
+                try transaction.setData(content, of: try transaction.createNode())
+            }
+        }
+        for device in [a, b] { #expect(try await device.engine.completeCycle().error == nil) }
+        try await b.store.keepAllFiles(true)
+        let store = b.store
+        // They come in this order otherwise, as all are pinned at once.
+        let hashes = contents.compactMap(\.hash).sorted { $0.hex < $1.hex }
+        let order = Shared<[ContentHash]>([])
+        front.after { request, key in
+            guard request == .head,
+                let hash = hashes.first(where: { self.key($0) == key })
+            else { return }
+            order.change { $0.append(hash) }
+            if order.value.count == 1 { try await store.want(hashes[5]) }
+        }
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(order.value == [hashes[0], hashes[5]] + hashes[1...4])
+    }
+
     @Test func retriesLater() async throws {
         let store = try makeStore()
         let content = Data(repeating: 1, count: 2_000)

@@ -78,6 +78,8 @@ public actor BlobTransfers {
     /// When to try again what failed. Kept only in memory, so a restart tries
     /// everything at once.
     private var retries: [ContentHash: ContinuousClock.Instant] = [:]
+    /// How far the wants of a device that keeps every file go.
+    private var pinned = LogMark()
 
     public init(
         remote: RemoteGraph, store: LogStore, cache: URL,
@@ -95,17 +97,26 @@ public actor BlobTransfers {
     /// for meanwhile comes next.
     /// - Returns: when to call this again because of blobs that failed.
     public func serveWants() async throws -> ContinuousClock.Instant? {
+        // There can be very many, so they aren't all read again after each download.
+        var waiting: [BlobWant] = []
         while true {
             try Task.checkCancellation()
-            let wants = try await store.wants()
-            // A client that asks again after an error has set the attempts back.
-            guard let want = wants.first(where: {
-                $0.attempts == 0 || retries[$0.hash].map { $0 <= now() } ?? true
-            }) else {
-                let hashes = Set(wants.map(\.hash))
-                retries = retries.filter { hashes.contains($0.key) }
-                return retries.values.min()
+            var next = try await store.wants(ofClients: true).first(where: isDue)
+            if next == nil {
+                if waiting.isEmpty {
+                    pinned = try await store.pinArrivals(since: pinned)
+                    let wants = try await store.wants()
+                    waiting = wants.filter(isDue).reversed()
+                    if waiting.isEmpty {
+                        let hashes = Set(wants.map(\.hash))
+                        retries = retries.filter { hashes.contains($0.key) }
+                        return retries.values.min()
+                    }
+                }
+                // Nobody may want it any more.
+                next = try await store.want(for: waiting.removeLast().hash)
             }
+            guard let want = next else { continue }
             do {
                 try await download(want.hash)
                 retries[want.hash] = nil
@@ -121,6 +132,11 @@ public actor BlobTransfers {
                     isMissing: error as? BlobDownloadError == .notInRemote)
             }
         }
+    }
+
+    /// A client that asks again after an error has set the attempts back.
+    private func isDue(_ want: BlobWant) -> Bool {
+        want.attempts == 0 || retries[want.hash].map { $0 <= now() } ?? true
     }
 
     private func download(_ hash: ContentHash) async throws {

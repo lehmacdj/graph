@@ -291,7 +291,8 @@ extension ContentStore {
 }
 
 /// How far someone has read the log of a database.
-struct LogMark: Sendable, Equatable {
+package struct LogMark: Sendable, Equatable {
+    package init() {}
     var newest: Int64 = 0
     /// Those that were only named. They keep their numbers when they arrive.
     var named: Set<Int64> = []
@@ -302,12 +303,12 @@ struct LogMark: Sendable, Equatable {
 
 extension LogStore {
     /// The changes that have come since, and the mark for the next call.
-    fileprivate func arrivals(since old: LogMark) throws -> ([LogMark.Span], LogMark) {
+    func arrivals(since old: LogMark) throws -> ([LogMark.Span], LogMark) {
         try read {
-            let now = LogMark(
-                newest: try syncState().newestChange,
-                named: Set(
-                    try db.rows("SELECT n FROM change WHERE state = 0").map { $0.int(0) }))
+            var now = LogMark()
+            now.newest = try syncState().newestChange
+            now.named = Set(
+                try db.rows("SELECT n FROM change WHERE state = 0").map { $0.int(0) })
             var spans = old.named.subtracting(now.named).sorted()
                 .map { LogMark.Span(last: $0 - 1, newest: $0) }
             if now.newest > old.newest {

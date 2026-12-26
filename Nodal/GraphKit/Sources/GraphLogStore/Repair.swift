@@ -226,6 +226,7 @@ extension LogStore {
     public struct FilesInLog: Sendable {
         /// Each with a change that names it.
         public var files: [ContentHash: Int64] = [:]
+        public var sizes: [ContentHash: UInt64] = [:]
         /// Changes that are damaged, so that they don't say it.
         public var damaged: [Int64] = []
         /// Whether some wait for an update of the program, which may know more.
@@ -248,7 +249,7 @@ extension LogStore {
             {
                 let change = row.int(0)
                 found.next = change
-                var files: Set<ContentHash> = []
+                var files: [ContentHash: UInt64] = [:]
                 do {
                     files = try readForUpload(change).1
                 } catch is HeldBackChange {
@@ -256,14 +257,18 @@ extension LogStore {
                     // The tables still know those of current versions.
                     for row in try db.rows(
                         """
-                        SELECT hash FROM data
+                        SELECT hash, size FROM data
                         WHERE change = ? AND hash IS NOT NULL AND inline IS NULL
                         """, [change])
                     {
-                        if let hash = ContentHash(bytes: row.blob(0)) { files.insert(hash) }
+                        if let hash = ContentHash(bytes: row.blob(0)) {
+                            files[hash] = UInt64(max(0, row.int(1)))
+                        }
                     }
                 }
-                for file in files where found.files[file] == nil { found.files[file] = change }
+                for (file, size) in files where found.files[file] == nil {
+                    (found.files[file], found.sizes[file]) = (change, size)
+                }
                 if row.int(2) == ChangeState.waiting.rawValue { found.hasWaiting = true }
                 size += max(0, min(row.int(1), Int64(LogSegment.maximumSize)))
                 if size > Int64(4 * Self.batchSize) { break }

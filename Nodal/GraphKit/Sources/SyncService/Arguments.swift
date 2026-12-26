@@ -111,7 +111,8 @@ public struct Invocation: Sendable, Equatable {
           rejoin <dir>
                   let a retired device sync again, as a new one
           all-files <dir> on|off
-                  keep every file on this device, or stop doing so (not built yet)
+                  keep every file on this device, those of replaced versions too, or
+                  stop doing so
           help    show this
 
         remote options:

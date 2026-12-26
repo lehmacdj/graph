@@ -1,0 +1,114 @@
+import Foundation
+import GraphEncryption
+import GraphLog
+import GraphStore
+
+/// The files that this device would have to download to have every one that the log
+/// names.
+public struct FilesToDownload: Sendable, Equatable {
+    public struct Total: Sendable, Equatable {
+        public var files = 0
+        public var bytes: UInt64 = 0
+    }
+    public var all = Total()
+    /// Those of them that only replaced versions have.
+    public var replaced = Total()
+    /// Changes that wait for an update of this program, which can't tell which files
+    /// they name.
+    public var waitingChanges = 0
+}
+
+/// Keeping every file on this device (docs/storage-sync-next/blobs.md, Wants and pins).
+extension LogStore {
+    public func keepsAllFiles() throws -> Bool { try read { try tables.keepsAllFiles() } }
+
+    /// The engine downloads them, replaced versions included. Turning it off deletes no
+    /// file.
+    public func keepAllFiles(_ isOn: Bool) async throws {
+        try await transaction {
+            guard try tables.mode() == .synced else { throw LogStoreError.notSynced }
+            try tables.setMeta("pin_all", isOn ? 1 : 0)
+            if !isOn {
+                let bit = BlobWant.Reasons.pinnedByAll.rawValue
+                try db.run("DELETE FROM blob_want WHERE pinned = ?", [bit])
+                try db.run("UPDATE blob_want SET pinned = pinned & ~?1 WHERE pinned & ?1", [bit])
+            }
+        }
+        announceChange()
+    }
+
+    public func filesToDownload() async throws -> FilesToDownload {
+        var result = FilesToDownload()
+        var seen: Set<ContentHash> = []
+        try await forEachPage(of: arrivals(since: LogMark()).0) { page in
+            for (hash, size) in page.sizes
+            where seen.insert(hash).inserted && !blobs.contains(hash) {
+                result.all.add(size)
+                let isCurrent = try read {
+                    try db.row("SELECT 1 FROM data WHERE hash = ? LIMIT 1", [hash]) != nil
+                }
+                if !isCurrent { result.replaced.add(size) }
+            }
+        }
+        result.waitingChanges = try read {
+            Int(try db.row(
+                "SELECT count(*) FROM change WHERE state = ?",
+                [ChangeState.waiting.rawValue])!.int(0))
+        }
+        return result
+    }
+
+    /// If every file is kept, adds the wants of those that the changes since `mark`
+    /// name.
+    /// - Returns: the mark for the next call.
+    package func pinArrivals(since mark: LogMark) async throws -> LogMark {
+        guard try keepsAllFiles() else { return LogMark() }
+        let (spans, now) = try arrivals(since: mark)
+        try await forEachPage(of: spans) { page in
+            if page.sizes.isEmpty { return }
+            try await transaction(by: .engine) {
+                // It may have been turned off meanwhile.
+                guard try tables.keepsAllFiles() else { return }
+                let time = options.now()
+                for hash in page.sizes.keys {
+                    try db.run(
+                        """
+                        INSERT INTO blob_want (hash, wanted_at, pinned, present_at, attempts)
+                        VALUES (?1, ?2, ?3, ?4, 0)
+                        ON CONFLICT (hash) DO UPDATE SET pinned = pinned | ?3
+                        WHERE pinned & ?3 = 0
+                        """, [
+                            hash, time, BlobWant.Reasons.pinnedByAll.rawValue,
+                            blobs.contains(hash) ? SQLValue.integer(time) : .null,
+                        ])
+                }
+            }
+        }
+        return now
+    }
+
+    private func forEachPage(
+        of spans: [LogMark.Span], _ body: (FilesInLog) async throws -> Void
+    ) async throws {
+        for span in spans {
+            var next: Int64? = span.last
+            while let from = next {
+                try Task.checkCancellation()
+                let page = try filesInLog(after: from, through: span.newest)
+                try await body(page)
+                next = page.next
+            }
+        }
+    }
+}
+
+extension FilesToDownload.Total {
+    fileprivate mutating func add(_ size: UInt64) {
+        files += 1
+        bytes += size
+    }
+}
+
+extension LogTables {
+    fileprivate func keepsAllFiles() throws -> Bool { try meta("pin_all") == .integer(1) }
+}

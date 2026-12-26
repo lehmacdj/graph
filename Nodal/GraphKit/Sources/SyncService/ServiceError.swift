@@ -5,7 +5,6 @@ import Security
 public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// The command line could not be parsed; the message says why.
     case usage(String)
-    case notBuilt(String)
     case invalidEndpoint(String)
     /// The configuration, or a file of keys or credentials.
     case file(path: String, reason: String)
@@ -51,8 +50,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         switch self {
         case .usage(let message):
             return message
-        case .notBuilt(let what):
-            return "\(what) isn't built yet in this version (not-built)"
         case .invalidEndpoint(let endpoint):
             return "The endpoint \(endpoint) is neither an https: URL of object storage nor "
                 + "a file: URL of a directory (invalid-endpoint)"

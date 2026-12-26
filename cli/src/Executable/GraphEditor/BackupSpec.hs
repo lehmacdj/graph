@@ -256,6 +256,7 @@ spec_backup = do
     for_ [1, 2] (removeFile . pathOf graph)
     synced <- run "synced"
     synced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
+    synced `shouldSatisfy` (("`ge sync all-files " <> pack graph <> " on`") `isInfixOf`)
     synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph) `isInfixOf`)
     let setState key value = opened graph \g ->
@@ -277,7 +278,6 @@ spec_backup = do
     says "merge-pending" merging
     merging `shouldSatisfy` (("`ge sync resume " <> pack graph <> "`") `isInfixOf`)
     saysNothingOf "ge sync add" merging
-    saysNothingOf "all-files" synced
     for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild`"), ("migrating", "may be")] \(what, hint) -> do
       setMeta graph "maintenance" what
       out <- run (unpack what)

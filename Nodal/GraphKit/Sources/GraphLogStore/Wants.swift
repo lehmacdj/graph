@@ -51,12 +51,13 @@ extension LogStore {
 
     /// The blobs to download, in the order in which to do that: what clients
     /// wait for, newest first, and then what is pinned, oldest first.
-    public func wants() throws -> [BlobWant] {
+    /// - Parameter ofClients: only what clients wait for.
+    public func wants(ofClients: Bool = false) throws -> [BlobWant] {
         try read {
             try db.rows(
                 """
                 SELECT hash, pinned, error, attempts FROM blob_want
-                WHERE pinned & 4 OR present_at IS NULL
+                WHERE pinned & 4 \(ofClients ? "" : "OR present_at IS NULL")
                 ORDER BY pinned & 4 DESC,
                   CASE WHEN pinned & 4 THEN -wanted_at ELSE wanted_at END, hash
                 """

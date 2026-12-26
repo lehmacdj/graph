@@ -143,6 +143,10 @@ private let english = Locale(identifier: "en_US")
 
 func shownNumber(_ number: Int) -> String { number.formatted(.number.locale(english)) }
 
+func shownSize(_ bytes: UInt64) -> String {
+    Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(english))
+}
+
 /// In local time.
 func shownDate(_ date: Date) -> String {
     let formatter = DateFormatter()

@@ -116,7 +116,9 @@ extension LogStore {
             let named: Set<ContentHash>
             let bytes: ByteSource
             do {
-                (bytes, named) = try readForUpload(last, isOwn: row.blob(2) == own.bytes)
+                let sizes: [ContentHash: UInt64]
+                (bytes, sizes) = try readForUpload(last, isOwn: row.blob(2) == own.bytes)
+                named = Set(sizes.keys)
                 if let settled, !named.isSubset(of: settled) {
                     throw HeldBackChange(
                         name: try tables.id(of: last).hex, reason: "its files come first",
@@ -178,17 +180,17 @@ extension LogStore {
         return .file(file)
     }
 
-    /// A change of the log, with the blobs that it refers to. Throws a
+    /// A change of the log, with the blobs that it refers to and their sizes. Throws a
     /// `HeldBackChange` if it can't be uploaded.
     func readForUpload(
         _ change: Int64, isOwn: Bool = false
-    ) throws -> (ByteSource, Set<ContentHash>) {
-        var blobs: Set<ContentHash> = []
+    ) throws -> (ByteSource, [ContentHash: UInt64]) {
+        var blobs: [ContentHash: UInt64] = [:]
         let (bytes, verdict): (ByteSource, OperationVerdict)
         do {
             (bytes, verdict) = try readChange(change) { _, action in
-                if case .setData(_, .content(let hash, _, inline: nil), _) = action {
-                    blobs.insert(hash)
+                if case .setData(_, .content(let hash, let size, inline: nil), _) = action {
+                    blobs[hash] = size
                 }
             }
         } catch let error as LogStoreError {
@@ -199,7 +201,7 @@ extension LogStore {
             throw HeldBackChange(name: verdict.id!.hex, reason: reason, change: change)
         }
         // In a format that this program doesn't know, the fields can mean something else.
-        guard case .valid = verdict else { return (bytes, []) }
+        guard case .valid = verdict else { return (bytes, [:]) }
         return (bytes, blobs)
     }
 

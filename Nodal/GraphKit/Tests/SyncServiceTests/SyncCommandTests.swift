@@ -864,13 +864,34 @@ private func eventually(
         #expect(try await store.notices().isEmpty)
     }
 
-    @Test func notBuiltYet() async throws {
+    @Test func allFiles() async throws {
         let mac = Mac()
         let store = try await mac.create("g")
-        let (status, text) = try await mac.run(["all-files", "g", "on"])
-        #expect(status == 1)
-        #expect(text.contains("isn't built yet in this version (not-built)"))
-        #expect(try await store.mode() == .local)
+        let contents = try (1...3).map { try store.content(Data(repeating: $0, count: 1_500_000)) }
+        try await store.write {
+            let node = try $0.createNode()
+            for content in contents { try $0.setData(content, of: node) }
+        }
+        let refused = try await mac.run(["all-files", "g", "on"])
+        #expect(refused.status == 1)
+        #expect(refused.text.contains("(not-synced)"))
+        #expect(try await !store.keepsAllFiles())
+
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let kept = "The sync service keeps every file of the graph on this device from now on, "
+            + "replaced versions included\n"
+        #expect(try await mac.run(["all-files", "g", "on"]).text
+            == "This device has every file of \(mac.path("g"))\n" + kept)
+        #expect(try await store.keepsAllFiles())
+        #expect(try await mac.run(["all-files", "g", "off"]).text.contains("only when a program"))
+        #expect(try await !store.keepsAllFiles())
+
+        for content in contents {
+            try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
+        }
+        #expect(try await mac.run(["all-files", "g", "on"]).text
+            == "To be downloaded: 3 files (4.5 MB), of which 2 files (3 MB) only for replaced "
+                + "versions\n" + kept)
     }
 
     // MARK: Retiring and rejoining
