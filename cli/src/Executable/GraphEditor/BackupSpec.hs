@@ -257,6 +257,16 @@ spec_backup = do
     synced <- run "synced"
     synced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
     synced `shouldSatisfy` (("`ge sync all-files " <> pack graph <> " on`") `isInfixOf`)
+    saysNothingOf "replaced versions" synced
+    -- a file that only a replaced version has
+    opened graph \g -> withTransaction g Writing id \tx -> Store.setBytes tx (smallNID 1) "small"
+    replaced <- run "replaced"
+    replaced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
+    replaced `shouldSatisfy` ("1 of them only for replaced versions" `isInfixOf`)
+    opened graph \g -> execute g.database "UPDATE meta SET value = 1 WHERE key = 'pin_all'" []
+    kept <- run "kept"
+    saysNothingOf "all-files" kept
+    kept `shouldSatisfy` (("haven't arrived yet. `ge sync status " <> pack graph <> "`") `isInfixOf`)
     synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph) `isInfixOf`)
     let setState key value = opened graph \g ->

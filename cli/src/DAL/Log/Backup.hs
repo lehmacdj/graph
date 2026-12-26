@@ -9,13 +9,15 @@ module DAL.Log.Backup
 where
 
 import DAL.Log.Blobs
-import DAL.Log.Database (checkGraph)
+import DAL.Log.Database (checkGraph, storedOperation)
 import DAL.Log.NewGraph
+import DAL.Log.Operation
 import DAL.Log.SyncWarnings (configuredRegion, shellWord)
 import DAL.SQLite.Database
 import DAL.Serialization (doesNodeExist)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Bits ((.&.), (.|.))
+import Data.ByteString qualified as B
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
@@ -37,7 +39,9 @@ data Copied = Copied
     unreadable :: [(FilePath, Text)],
     -- | how many files the graph names that aren't on this device, but maybe
     -- on others
-    absent :: Int
+    absent :: Int,
+    -- | those of them that only replaced versions have
+    absentReplaced :: Int
   }
 
 -- | What the database of a backup says of the graph
@@ -48,8 +52,12 @@ data Facts = Facts
     remote :: Maybe Remote,
     -- | whether a merge into another graph has begun
     isMerging :: Bool,
+    -- | whether every file is to be kept on this device
+    keepsAll :: Bool,
     -- | the files that current versions need
-    named :: [ByteString]
+    current :: Set ByteString,
+    -- | those that the log names, replaced versions included
+    named :: Set ByteString
   }
 
 data Remote = Remote {endpoint :: Text, bucket :: Text, prefix :: Text}
@@ -131,7 +139,7 @@ copyGraph source conn new = noticingFullDisk new do
       isUnreadable path = any ((`elem` [path, takeDirectory path, blobsDirectory source]) . fst) failed
       there = setFromList blobs :: Set ByteString
       isAbsent digest = digest `notMember` there && not (isUnreadable (blobPath source digest))
-      missing = filter isAbsent (maybe [] (.named) facts)
+      missing = filter isAbsent (maybe [] (toList . (.named)) facts)
       isLocal = maybe False ((== Local) . (.mode)) facts
       lost =
         [ ( blobPath source digest,
@@ -145,6 +153,8 @@ copyGraph source conn new = noticingFullDisk new do
       { files = length copied,
         unreadable = failed <> lost,
         absent = if isLocal then 0 else length missing,
+        absentReplaced =
+          length [() | Just known <- [facts], digest <- missing, digest `notMember` known.current],
         ..
       }
 
@@ -162,15 +172,30 @@ factsOf copy = do
   maintenance <- graphMaintenance copy
   remote <- state "remote"
   isMerging <- not . null <$> state "merge_remote"
+  keepsAll <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM meta WHERE key = 'pin_all'" []
   rows <- query copy "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
+  changes <- query copy "SELECT n FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
+  let current = setFromList [digest | [SQLBlob digest] <- rows]
+      add names n = do
+        -- the tables know the files of current versions, also if it is damaged
+        found <- tryAny $ filesOf copy n
+        pure $! either (const names) (foldl' (flip insertSet) names) found
+  named <- foldM add current [n | [SQLInteger n] <- changes]
   pure
     Facts
       { remote = listToMaybe [r | [SQLText t] <- remote, Right r <- [eitherDecodeStrict (encodeUtf8 t)]],
-        named = [digest | [SQLBlob digest] <- rows],
         ..
       }
   where
     state key = query copy "SELECT value FROM sync_state WHERE key = ?" [SQLText key]
+
+-- | The files that a change names
+filesOf :: Connection -> Int64 -> IO [ByteString]
+filesOf copy n = do
+  actions <- maybe [] operationActions <$> storedOperation copy n
+  -- read now, while the damage of a change can be caught, and without keeping
+  -- its bytes
+  traverse (evaluate . B.copy) [digest | SetData _ (Content digest _ Nothing) _ <- actions]
 
 -- | Copy all of the first database to the second. If this returns, the copy is
 -- complete: a step that can't go on, such as one that waits too long for a lock,
@@ -203,10 +228,17 @@ describe source target region copied = do
     counted copied.absent "file"
       <> " of the graph "
       <> (if copied.absent == 1 then "isn't" else "aren't")
-      <> " on this device, and so not in the backup either (files-not-on-device)."
-      <> " `ge sync all-files "
-      <> shellWord (pack source)
-      <> " on` keeps all of them on this device"
+      <> " on this device, and so not in the backup either (files-not-on-device). "
+      <> ( if copied.absentReplaced == 0
+             then ""
+             else tshow copied.absentReplaced <> " of them only for replaced versions. "
+         )
+      <> if maybe False (.keepsAll) copied.facts
+        then
+          "This device is set to keep all files, but these haven't arrived yet. `ge sync status "
+            <> shellWord (pack source)
+            <> "` shows whether the bucket lacks them"
+        else "`ge sync all-files " <> shellWord (pack source) <> " on` keeps all of them on this device"
   for_ (copied.facts >>= (.maintenance)) \what ->
     say $ case what of
       "joining" ->
