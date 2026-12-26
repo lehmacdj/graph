@@ -408,6 +408,18 @@ The checks notice a missing file, a changed byte, a missing row, and a database 
 
 **Limits.** Time Machine, Finder, iCloud Drive, other volumes, power loss and a really full disk weren't tried. A graph during a merge or a rebuild was set up by hand.
 
+## Keeping all files on a device
+
+[`ge sync all-files`](storage-sync-next/commands-and-configuration.md) at `a0b91cb7` ran with the real sync service, two devices and a bucket on the same Mac. The files that the log names were read with [the model](../verification/graph_log.py).
+
+- **Turned on late,** it downloads every file that the log names, those of replaced versions and deleted nodes included, and goes on with the files of later changes. The numbers that it shows first are right. A backup made afterwards lacks nothing.
+- **Stopped and killed** six times while it downloaded, in three rounds, it was complete afterwards.
+- **Files that the bucket lacks** are named in the status, and the others come. Once the files were back, they came without a restart.
+- **Turned off,** it deletes no file and fetches no new one.
+- **A fault:** turned off and on again while files are still being downloaded, the rest doesn't come until the service restarts. The engine then adds wants only for changes that arrive later.
+
+Not tried: a full disk, changes that wait for an update, and the switch in the app. The scripts aren't in the repository.
+
 ## The Swift engine with random faults
 
 [verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `91a8de45`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 160000 and 180000.
@@ -604,7 +616,9 @@ As a control, 14 mistakes were put into the model one at a time, such as countin
 
 As a control, differences are planted in every third graph and have to be noticed.
 
-**Limits.** Types were found by the rules before [the present ones](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), so the comparison has to follow once `ge` does. Targets in iCloud Drive, a full disk, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for interruptions and changing sources aren't in the repository.
+**Types.** The second implementation then got [the present rules for types](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), again from the text. `ge` at `776e91ee` agrees with it in 4,900 random graphs, many with types and extensions made by hand, and in one of 51,442 nodes. Of 13 mistakes planted in the rules, 11 are noticed. The other two matter only for a type without a node whose more general type the user made by hand. About 1,200 random commands (`tag`, `mv`, `cp` and `--dry-run`) that name a type in a path chose, made and refused types as the rules say. Correcting types and `check-types` aren't covered.
+
+**Limits.** Interruptions and changing sources weren't tried again with the present types. Targets in iCloud Drive, a full disk, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for interruptions and changing sources aren't in the repository.
 
 ## Checking the prototypes
 
