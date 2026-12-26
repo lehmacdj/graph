@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Generate types.json: which media type a content gets, by step 2 of "How a type
-is found" in docs/storage-sync-next/imports-types-and-migration.md. The expected
-types are written by hand, from the text."""
+"""Generate types.json: which media type a content gets in a graph without types, by
+"How a type is found" in docs/storage-sync-next/imports-types-and-migration.md. The
+expected types are written by hand, from the text and shared/file-types.json."""
 
 import json
 
 PLAIN, MARKDOWN, URLS = 'text/plain', 'text/markdown', 'text/uri-list'
 BINARY, EMPTY = 'application/octet-stream', 'inode/x-empty'
+JSON, CSV, MAIL, HTML = 'application/json', 'text/csv', 'message/rfc822', 'text/html'
+DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+PNG = b'\x89PNG\r\n\x1a\n\0'
 FENCE = '```'
 
 cases = []
@@ -20,17 +23,63 @@ def case(note, content, type, name=None, file=PLAIN):
     cases.append(one)
 
 
-# What file(1) names is the type, whatever is in the content.
-case('a kind that file names', '# a\n\n- b\n- c\n', 'text/csv', file='text/csv')
-case('a kind that file names, with the name of a Markdown file', '{"a": 1}',
-     'application/json', name='a.md', file='application/json')
+# What file(1) says of text, unless it often guesses wrong
+case('a kind of text that file names', '{"a": 1}', JSON, file=JSON)
+case('Markdown that file takes for a program', '# a\n\n- b\n- c\n', 'text/x-c', file='text/x-c')
+case('text that file takes for CSV', 'milk, bread, tea\n', PLAIN, file=CSV)
+case('Markdown that file takes for CSV', '# a, b\n\n- c, d\n- e, f\n', MARKDOWN, file=CSV)
+case('text that file takes for mail', 'Date: today\nI went out\n', PLAIN, file=MAIL)
+case('text that file takes for something else', 'a', PLAIN, file='image/x-tga')
+case('a kind of text that the table lacks', 'a', 'text/x-unheard-of', file='text/x-unheard-of')
+
+# A known kind
+case('a picture', PNG, 'image/png', file='image/png')
+case('a picture with the name of a text', PNG, 'image/png', name='a.txt', file='image/png')
+case('a kind that the table lacks', b'\xff\0', 'image/x-unheard-of', name='a.png',
+     file='image/x-unheard-of')
+case('a kind of ZIP by its extension', b'PK\3\4\xff', DOCX, name='a.docx', file='application/zip')
+case('a ZIP with the name of a picture', b'PK\3\4\xff', 'application/zip', name='a.png',
+     file='application/zip')
+case('a PDF that is all text', '%PDF-1.4\n# a\n- b\n- c\n', 'application/pdf',
+     file='application/pdf')
+case('a PDF with the name of a Markdown file', '%PDF-1.4\n', 'application/pdf', name='a.md',
+     file='application/pdf')
+case('data with a name that file does not recognize', b'\xff\0', 'image/png', name='a.png',
+     file=BINARY)
+case('data with the name of a text', b'\xff\0', BINARY, name='a.txt', file=BINARY)
+
+# A type of the extension
+case('the extension says which text', '{"a": 1}', MARKDOWN, name='a.md', file=JSON)
+case('the extension of a program', 'main = 1\n', 'text/x-haskell', name='src/A.hs')
+case('a kind of text under another top-level type', '{"a": 1}', 'application/geo+json',
+     name='a.geojson', file=JSON)
+case('CSV by its extension', 'a,b\n1,2\n', CSV, name='a.csv', file=CSV)
+case('CSV by its extension alone', 'a\n', CSV, name='a.csv')
+case('mail by its extension', 'Date: today\n\nHello\n', MAIL, name='a.eml', file=MAIL)
+case('prose with the extension of bookmarks', 'hello', PLAIN, name='a.uri')
+case('text with the name of a picture', 'hello', PLAIN, name='a.png')
+case('an extension that the table lacks', 'hello', PLAIN, name='a.unheardof')
+case('TypeScript, whose extension is one of video too', 'let a = 1\n', 'text/x-typescript',
+     name='a.ts')
+case('a video with that extension', b'G\xff\0', 'video/mp2t', name='a.ts', file='video/mp2t')
+case('an empty file with that extension', '', 'text/x-typescript', name='a.ts', file=EMPTY)
+case('an empty file with the name of a picture', '', 'image/png', name='a.png', file=EMPTY)
+case('a web page about a Markdown file', '<!DOCTYPE html><title>README.md</title>', HTML,
+     name='https://example.com/README.md', file=HTML)
+case('a web page in a Markdown file', '<!DOCTYPE html><title>a</title>', MARKDOWN,
+     name='README.md', file=HTML)
+case('a web page with its own extension', '<!DOCTYPE html><title>a</title>', HTML,
+     name='https://example.com/a.htm', file=HTML)
+case('no extension but a domain', 'hello', PLAIN, name='https://example.md')
+case('no extension but a directory', 'hello', PLAIN, name='https://example.com/a.md/b')
 
 # Text or not
 case('empty', '', PLAIN, file=EMPTY)
 case('text that file takes for data', 'a ' + chr(0xe9) + ' ' + chr(0x1f600), PLAIN, file=BINARY)
 case('U+0000 in text', b'a' + bytes(1) + b'b', BINARY, file=BINARY)
 case('no UTF-8', b'caf' + bytes([0xe9]), PLAIN)
-case('no UTF-8, with the name of a Markdown file', b'caf' + bytes([0xe9]), PLAIN, name='a.md')
+case('no UTF-8, with the name of a Markdown file', b'caf' + bytes([0xe9]), MARKDOWN, name='a.md')
+case('Markdown that is no UTF-8', b'# caf' + bytes([0xe9]) + b'\n- a\n- b\n', MARKDOWN)
 
 # URLs
 case('one URL', 'https://example.com/a', URLS)

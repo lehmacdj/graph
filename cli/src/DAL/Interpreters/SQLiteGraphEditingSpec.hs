@@ -13,6 +13,7 @@ import Effect.IOWrapper.GetTime
 import Effectful.State.Dynamic
 import Error.Missing
 import Error.UserError
+import Error.Warn
 import Graph.Dualizeable (IsDual (..), dualizingGraphMetadataEditing)
 import Graph.FreshNID
 import Graph.GraphDataEditing
@@ -22,6 +23,7 @@ import Graph.Import.FileSystem (ImportTree (..), addDirectories)
 import Graph.Labels
 import Graph.SystemNodes (memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared (hierarchyLabels, labelsNID, plainLabelsNID)
+import Graph.Types (withTypeTree)
 import Models.Connect
 import Models.Edge
 import Models.FileDates
@@ -385,6 +387,8 @@ spec_transactions = do
             . runErrorNoCallStack @Missing
             . runFreshNIDRandom
             . interpretTimeAsMonotonicIncreasingUnixTime
+            . ignoreWarnings @UserError
+            . withTypeTree
             $ addDirectories (folder size) nilNID
         work size = withGraph \g -> do
           first' <- allocatedBy (runOnSQLite g (importing size))

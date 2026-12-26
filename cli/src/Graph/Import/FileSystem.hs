@@ -9,6 +9,7 @@ module Graph.Import.FileSystem where
 import Data.List.NonEmpty qualified as NonEmpty
 import Effect.IOWrapper.FileSystem
 import Effect.IOWrapper.GetTime
+import Effectful.State.Dynamic (State)
 import Error.Missing
 import Error.UserError
 import Error.Warn
@@ -17,6 +18,7 @@ import Graph.GraphEditing (HasGraph)
 import Graph.Import.ByteString
 import Graph.Labels
 import Graph.Time (taggingFreshNodesWithTime)
+import Graph.TypeTree (TypeTree)
 import Graph.Types (newChild)
 import Graph.Utils
 import Models.FileDates
@@ -84,7 +86,7 @@ unreadableParts = \case
 
 -- | Import the directory read by 'readImport' under the node
 addDirectories ::
-  (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
+  (Members [FreshNID, Error Missing, GetTime, Labels, State TypeTree, Warn UserError] effs, HasGraph LabelRef effs) =>
   ImportTree Imported ->
   NID ->
   Eff effs ()

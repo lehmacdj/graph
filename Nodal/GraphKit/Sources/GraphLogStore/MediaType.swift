@@ -19,31 +19,24 @@ public struct MediaType: Hashable, Sendable, CustomStringConvertible {
 
     public var description: String { "\(type)/\(subtype)" }
 
-    /// The type of a content that is only known to be text or data, or nil if
-    /// it isn't text. `name` is the name or URL that it is imported from
+    /// The type of a text that is written in the app, or nil if it has the
+    /// character U+0000, with which it is no text
     /// (docs/storage-sync-next/imports-types-and-migration.md, How a type is
-    /// found, step 2). `ge` finds the same (`Models.ContentType`).
-    public init?(ofText content: Data, name: String? = nil) {
-        guard let text = String(validating: content, as: UTF8.self),
-            !text.unicodeScalars.contains("\0")
-        else { return nil }
+    /// found). `ge` finds the same (`Models.ContentType`), unless file(1)
+    /// knows more.
+    init?(ofText text: String) {
+        guard !text.unicodeScalars.contains("\0") else { return nil }
         let lines = text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
             .map { String($0.last == "\r" ? $0.dropLast() : $0) }
         let signs = MarkdownSigns()
         let filled = lines.filter { $0.contains(signs.filled) }
         if !filled.isEmpty, filled.allSatisfy({ $0.wholeMatch(of: signs.url) != nil }) {
             self.init("text", "uri-list")
-        } else if name.map(Self.isMarkdownName) == true || signs.count(in: lines) >= 2 {
+        } else if signs.count(in: lines) >= 2 {
             self.init("text", "markdown")
         } else {
             self.init("text", "plain")
         }
-    }
-
-    private static func isMarkdownName(_ name: String) -> Bool {
-        // the path of a URL
-        let path = name.contains("://") ? name.prefix { $0 != "?" && $0 != "#" } : name[...]
-        return [".md", ".markdown"].contains { path.lowercased().hasSuffix($0) }
     }
 }
 

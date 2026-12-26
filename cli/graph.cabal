@@ -126,6 +126,7 @@ library
       Graph.TextLabels
       Graph.Time
       Graph.Types
+      Graph.TypeTree
       Graph.Utils
       Graph.Versions
       Models.Augmentation.Bundled

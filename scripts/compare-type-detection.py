@@ -35,7 +35,13 @@ SIGNS = {
     'bold': re.compile(r'\*\*[^\s*](?:[^*]*[^\s*])?\*\*'),
     'table': re.compile(r'^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$'),
 }
-UNSPECIFIC = {'text/plain', 'application/octet-stream', 'inode/x-empty'}
+# file(1) takes notes with commas for CSV, and with a date for mail
+WEAK_GUESSES = {'text/plain', 'text/csv', 'message/rfc822'}
+TYPES = {
+    known['mime']: known
+    for known in json.loads(
+        (pathlib.Path(__file__).parent.parent / 'shared/file-types.json').read_text())['types']
+}
 # a file in iCloud Drive whose content isn't on this Mac: reading it would
 # download it
 SF_DATALESS = 0x40000000
@@ -76,28 +82,67 @@ def markdown_signs(lines):
     return signs
 
 
-def path_of(name):
-    """A file's name, or the path of a URL"""
-    return re.split('[?#]', name)[0] if '://' in name else name
+def extension_of(name):
+    """What follows the last dot of a file's name or of the last part of a URL's path"""
+    if '://' in name:
+        path = re.split('[?#]', name.split('://', 1)[1])[0]
+        name = path.rsplit('/', 1)[1] if '/' in path else ''
+    return name.rsplit('.', 1)[1].lower() if '.' in name else ''
 
 
-def refined_type(answer, content, names):
-    """The type of a content, given what file(1) says and the names that it was
-    imported from; and for Markdown, what decided"""
-    if answer not in UNSPECIFIC:
-        return answer, None
+def kinds_of(mime):
+    """The type and all that it is a kind of, by the table"""
+    kinds, todo = set(), [mime]
+    while todo:
+        kind = todo.pop()
+        if kind not in kinds:
+            kinds.add(kind)
+            todo += TYPES.get(kind, {}).get('kindOf', [])
+    return kinds
+
+
+def is_text(kinds):
+    return any(kind.startswith('text/') for kind in kinds)
+
+
+def found_type(answer, content, names):
+    """The type of a content in a graph without types, given what file(1) says and
+    the names that it was imported from; and for Markdown, what decided"""
     try:
         text = content.decode('utf8')
     except UnicodeDecodeError:
-        return answer, None
-    if chr(0) in text:
-        return answer, None
-    lines = [l.removesuffix('\r') for l in text.split('\n')]
+        text = None
+    if text is not None and (chr(0) in text or answer == 'application/pdf'):
+        text = None
+    lines = [l.removesuffix('\r') for l in content.decode('utf8', 'replace').split('\n')]
     filled = [l for l in lines if l.strip()]
-    if filled and all(URL.fullmatch(l) for l in filled):
+    if text and filled and all(URL.fullmatch(l) for l in filled):
         return 'text/uri-list', None
-    if any(MARKDOWN_NAME.search(path_of(name)) for name in names):
-        return 'text/markdown', 'its name'
+    shows_text = content and (text is not None or answer.startswith('text/'))
+
+    def usable(mime, name):
+        kinds = kinds_of(mime)
+        if answer == 'text/html' and '://' in name and 'text/html' not in kinds:
+            return False
+        if not content:
+            return True
+        if shows_text:
+            return is_text(kinds) and mime != 'text/uri-list'
+        if answer == 'application/octet-stream':
+            return not is_text(kinds)
+        return answer in kinds
+
+    for name in names:
+        extension = extension_of(name)
+        for mime, known in TYPES.items():
+            if extension in known.get('extensions', []) and usable(mime, name):
+                return mime, 'its name' if mime == 'text/markdown' else None
+    if not content:
+        return 'text/plain', None
+    if not shows_text:
+        return answer, None
+    if answer not in WEAK_GUESSES and is_text(kinds_of(answer)):
+        return answer, None
     if len(markdown_signs(lines)) >= 2:
         return 'text/markdown', 'signs in the text'
     return 'text/plain', None
@@ -107,10 +152,13 @@ def new_type(path, names):
     answer = subprocess.run(
         ['file', '--brief', '--mime-type', '--', path],
         capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    # only a content that file(1) can't name is read whole
-    content = pathlib.Path(path).read_bytes() if answer in UNSPECIFIC else b''
-    return refined_type(answer, content, names)
+    ).stdout.split('\n')[0].strip().lower()
+    with open(path, 'rb') as f:
+        content = f.read(65536)
+        # only a content that can be text is read whole
+        if b'\0' not in content and answer != 'application/pdf':
+            content += f.read()
+    return found_type(answer, content, sorted(names))
 
 
 def names_of(path):
@@ -127,7 +175,7 @@ def check_vectors():
     wrong = 0
     for case in json.loads(path.read_text())['cases']:
         names = [case['name']] if 'name' in case else []
-        found, _ = refined_type(case['file'], bytes.fromhex(case['hex']), names)
+        found, _ = found_type(case['file'], bytes.fromhex(case['hex']), names)
         if found != case['type']:
             wrong += 1
             print(f'{case["note"]}: {found} instead of {case["type"]}')

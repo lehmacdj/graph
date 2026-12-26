@@ -8,8 +8,8 @@ import DAL.Log.Store qualified as Store
 import DAL.Log.Versions (contentsHere)
 import Data.Text qualified as T
 import Executable.GraphEditor.SQLiteGraphSpec (geWith, link, servingHttp)
-import Graph.SystemNodes (memberLabelNID, mimeTypesNID)
-import Graph.SystemNodes.Shared (hierarchyLabels)
+import Graph.SystemNodes (fileExtensionsNID, memberLabelNID, mimeTypesNID)
+import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID)
 import Models.Edge
 import Models.NID
 import MyPrelude hiding (link)
@@ -51,6 +51,15 @@ spec_typesOfData = do
           | (n, d) <- contents,
             d == content
           ]
+      -- the edges with the texts of their labels
+      textEdgesIn :: FilePath -> IO [Edge Text]
+      textEdgesIn dir = do
+        contents <- contentsIn dir
+        edges <- withLogGraph "ge test" (pure ()) dir \g ->
+          withTransaction g Reading id (fmap toList . Store.allEdges . connection)
+        let systemTexts = [(memberLabelNID, "."), (kindOfNID, "kind-of")]
+            text n = fromMaybe (maybe "?" decodeUtf8 (lookup n contents)) (lookup n systemTexts)
+        pure [text e.transition <$ e | e <- edges]
       -- the contents of every node, also the labels
       contentsIn :: FilePath -> IO [(NID, ByteString)]
       contentsIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
@@ -81,6 +90,69 @@ spec_typesOfData = do
       (code, _, err) <- vi dir "echo note > $0" ("at " <> show own <> " vi")
       (code, err) `shouldBe` (0, "")
     map snd <$> typed dir "note" `shouldReturn` [[]]
+  it "makes one node for a type, with its names and what it is a kind of" $ inGraph \scratch dir -> do
+    let files = scratch </> "files"
+    createDirectoryIfMissing True files
+    for_ ["a.JPEG", "b.jpg", "c"] \name -> writeFile (files </> name) jpeg
+    writeFile (files </> "x.hs") ("main = 1\n" :: ByteString)
+    done (":import " <> files) dir
+    -- a type that is made later finds the ones that are there
+    done "text a **b** and [l](t)" dir
+    edges <- textEdgesIn dir
+    let from n label = [e.sink | e <- edges, e.source == n, e.transition == label]
+        [jpegType] = from mimeTypesNID "image" >>= (`from` "jpeg")
+        [plain] = from mimeTypesNID "text" >>= (`from` "plain")
+        [markdown] = from mimeTypesNID "text" >>= (`from` "markdown")
+        [haskell] = from mimeTypesNID "text" >>= (`from` "x-haskell")
+    for_ ["jpg", "jpeg"] \e -> (e, from fileExtensionsNID e) `shouldBe` (e, [jpegType])
+    from fileExtensionsNID "hs" `shouldBe` [haskell]
+    map (`from` "kind-of") [jpegType, plain, markdown, haskell] `shouldBe` [[], [], [plain], [plain]]
+    -- the three pictures are one node, which is a member of its type only
+    [(picture, _)] <- typed dir jpeg
+    from jpegType "." `shouldBe` [picture]
+    length (from plain ".") `shouldBe` 0
+  it "uses a variant that the user made for an extension" $ inGraph \scratch dir -> do
+    let files = scratch </> "files"
+        path root rest = show root <> rest
+        variant = smallNID 7
+    createDirectoryIfMissing True files
+    writeFile (files </> "a.jpg") jpeg
+    done (":import " <> files) dir
+    [(picture, _)] <- typed dir jpeg
+    done ("rm " <> path fileExtensionsNID "/jpeg") dir
+    changing dir \tx -> do
+      edges <- toList <$> Store.allEdges (connection tx)
+      -- its type, under the node for image
+      let types = [e.source | e <- edges, e.sink == picture, e.transition == memberLabelNID]
+      for_ types \t -> do
+        for_ [e.source | e <- edges, e.sink == t] \image ->
+          when (image /= fileExtensionsNID) (link tx image "jpeg" variant)
+        Store.insertEdge tx (Edge variant kindOfNID t)
+      link tx fileExtensionsNID "jpeg" variant
+    writeFile (files </> "b.jpeg") (jpeg <> "b")
+    writeFile (files </> "c.jpg") (jpeg <> "c")
+    done (":import " <> files) dir
+    edges <- textEdgesIn dir
+    let typesOf' content = do
+          found <- typed dir content
+          pure [e.source == variant | (n, _) <- found, e <- edges, e.sink == n, e.transition == "."]
+    typesOf' (jpeg <> "b") `shouldReturn` [True]
+    typesOf' (jpeg <> "c") `shouldReturn` [False]
+    -- the variant isn't the type of the content, so this is another file
+    writeFile (files </> "d") (jpeg <> "b")
+    done (":import " <> files) dir
+    length <$> typed dir (jpeg <> "b") `shouldReturn` 2
+  it "says so if an extension has several types that fit" $ inGraph \scratch dir -> do
+    let files = scratch </> "files"
+    createDirectoryIfMissing True files
+    writeFile (files </> "a.ts") ("" :: ByteString)
+    (code, _, err) <- ge dir (":import " <> files)
+    code `shouldBe` 0
+    decodeUtf8 err
+      `shouldSatisfy` (("the type of a.ts can be text/x-typescript or video/mp2t" :: Text) `isInfixOf`)
+  it "gives the same types while the graph is dualized" $ inGraph \_ dir -> do
+    done "d\ntext a hello" dir
+    map snd <$> typed dir "hello" `shouldReturn` [["text/plain"]]
   it "leaves a type that the node has already" $ inGraph \_ dir -> do
     done ("mk a; tag " <> show mimeTypesNID <> "/text/x-mine a") dir
     vi dir "echo new > $0" "at a vi" >>= \(code, _, _) -> code `shouldBe` 0
@@ -119,42 +191,43 @@ spec_typesOfData = do
     done (":import " <> files) dir
     found <- typed dir "hello"
     [t | (m, t) <- found, m /= n] `shouldBe` [["text/plain"]]
-  it "warns when a node's data is of another type than it was" $ inGraph \_ dir -> do
+  it "warns when a type that fitted the data contradicts the new data" $ inGraph \_ dir -> do
     done "text a hello\ntext b https://example.com" dir
-    [(a, _)] <- typed dir "hello"
-    (code, out, err) <- ge dir "at a sd ~a/b"
+    [(b, _)] <- typed dir "https://example.com"
+    (code, out, err) <- ge dir "at b sd ~b/a"
     (code, out) `shouldBe` (0, "")
     let warning = decodeUtf8 err
         commands = [T.drop 2 (snd (T.breakOn ": " l)) | l <- drop 1 (lines warning), ": " `isInfixOf` l]
     warning
-      `shouldSatisfy` ( ("the data of " <> tshow a <> " is now text/uri-list, but its type is text/plain (type-changed)")
+      `shouldSatisfy` ( ("the data of " <> tshow b <> " is now text/plain, but its type is text/uri-list (type-changed)")
                           `isInfixOf`
                       )
     length commands `shouldBe` 2
     -- the commands do what they say
     for_ commands \c -> done (unpack c) dir
-    lookup a <$> typed dir "https://example.com" `shouldReturn` Just ["text/uri-list"]
-  it "warns after swd and vi, in a dry run too, but not of a type set by hand" $ inGraph \_ dir -> do
+    lookup b <$> typed dir "hello" `shouldReturn` Just ["text/plain"]
+  it "warns after swd and vi, in a dry run too, but not between texts or of a type set by hand" $ inGraph \_ dir -> do
+    let warnings err = T.count "(type-changed)" (decodeUtf8 err)
     done "text a hello\ntext b https://example.com" dir
+    -- every text fits plain text, but text is no bookmark
+    (_, _, dry) <- geWith [] dir ["--dry-run", "-e", "at a swd ~a/b"]
+    warnings dry `shouldBe` 1
     (_, _, swapped) <- ge dir "at a swd ~a/b"
-    T.count "(type-changed)" (decodeUtf8 swapped) `shouldBe` 2
-    done "text c text" dir
-    (_, _, dry) <- geWith [] dir ["--dry-run", "-e", "at c sd ~c/a"]
-    decodeUtf8 dry `shouldSatisfy` (("(type-changed)" :: Text) `isInfixOf`)
-    vi dir "echo more > $0" "at c vi" `shouldReturn` (0, "", "")
-    (code, _, err) <- vi dir "echo https://a.com > $0" "at c vi"
-    code `shouldBe` 0
-    decodeUtf8 err `shouldSatisfy` (("(type-changed)" :: Text) `isInfixOf`)
-    done "mk d; text e one\ntext f two\nat d sd ~d/e" dir
-    done ("tag " <> show mimeTypesNID <> "/text/x-mine d") dir
-    ge dir "at d sd ~d/f" `shouldReturn` (0, "", "")
-  it "compares with the types alone if the node had no data, and knows a URL's type" $ inGraph \_ dir -> do
-    done ("text a hello\nmk b; tag " <> show mimeTypesNID <> "/text/x-mine b") dir
+    warnings swapped `shouldBe` 1
+    done "text c https://a.com" dir
+    vi dir "echo https://b.com > $0" "at c vi" `shouldReturn` (0, "", "")
+    (code, _, err) <- vi dir "echo words > $0" "at c vi"
+    (code, warnings err) `shouldBe` (0, 1)
+    done "text e one\ntext f two" dir
+    done ("tag " <> show mimeTypesNID <> "/image/x-mine e") dir
+    ge dir "at e sd ~e/f" `shouldReturn` (0, "", "")
+  it "compares with the types alone if the node had no data, and knows what a URL has" $ inGraph \_ dir -> do
+    done ("text a https://b.com\ntext t hello\nmk b; tag " <> show mimeTypesNID <> "/image/x-mine b") dir
     let warns line = do
           (code, _, err) <- ge dir line
           (line, code, T.count "(type-changed)" (decodeUtf8 err)) `shouldBe` (line, 0, 1)
-    warns "at b sd ~b/a"
-    servingHttp "https://example.com" \port -> do
+    warns "at b sd ~b/t"
+    servingHttp "words" \port -> do
       let url = "http://127.0.0.1:" <> show port <> "/data"
       (_, _, dry) <- geWith [] dir ["--dry-run", "-e", "at a {sd " <> url <> "}"]
       T.count "(type-changed)" (decodeUtf8 dry) `shouldBe` 1
@@ -173,8 +246,11 @@ spec_typesOfData = do
     nameFor "a" `shouldReturn` "data"
     nameFor "b" `shouldReturn` "txt"
     nameFor "c" `shouldReturn` "md"
-    done "tag @zsBuPkn5mh8F/rst c; tag @zsBuPkn5mh8F/\"a/b\" c" dir
-    nameFor "c" `shouldReturn` "rst"
+    -- a type without a MIME type
+    done "tag @zsBuPkn5mh8F/mine d; tag @zsBuPkn5mh8F/\"a/b\" d/e" dir
+    done "at d desc x" dir
+    nameFor "d" `shouldReturn` "mine"
+    nameFor "d/e" `shouldReturn` "data"
   it "refuses to show what is no image" $ inGraph \_ dir -> do
     done "text a hello" dir
     (code, _, err) <- ge dir "at a si"
@@ -186,4 +262,5 @@ spec_typesOfData = do
     code `shouldBe` 0
     map snd <$> typed dir "hello" `shouldReturn` [["text/plain"], ["text/plain"]]
   where
+    jpeg = "\xff\xd8\xff\xe0\0\x10JFIF\0\1\1\0\0\1\0\1\0\0" :: ByteString
     png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\8\6\0\0\0\x1f\x15\xc4\x89"

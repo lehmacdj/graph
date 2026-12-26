@@ -114,6 +114,43 @@ import Testing
         // each type has one node
         #expect(try await outgoing(SystemNodes.mimeTypes).count == 1)
         #expect(try await plainLabels("plain").count == 1)
+        // with its extensions, and what it is a kind of
+        let plain = try #require(try await typeNodes(of: node(1)).first)
+        let markdown = try #require(try await typeNodes(of: node(3)).first)
+        let extensions = try await outgoing(SystemNodes.fileExtensions)
+        #expect(
+            Set(extensions) == [
+                "md \(markdown)", "markdown \(markdown)", "txt \(plain)", "text \(plain)",
+                "log \(plain)",
+                "uri \(try await typeNodes(of: node(2)).first!)",
+            ])
+        #expect(try await store.edges(.source, markdown).filter { $0.label == SystemNodes.kindOf }
+            .map(\.sink) == [plain])
+    }
+
+    private func typeNodes(of node: NodeID) async throws -> [NodeID] {
+        try await store.edges(.sink, node).filter { $0.label == SystemNodes.member }.map(\.source)
+    }
+
+    @Test func usesTheTypeThatIsNoVariant() async throws {
+        let (text, variant, plain) = (node(5), node(6), node(7))
+        try await store.edit { graph in
+            try graph.insertEdge(from: SystemNodes.mimeTypes, .text("text"), to: text)
+            try graph.insertEdge(from: text, .text("plain"), to: variant)
+            try graph.insertEdge(from: text, .text("plain"), to: plain)
+            try graph.insertEdge(from: variant, .node(SystemNodes.kindOf), to: plain)
+            try graph.write("hello", to: node(1))
+        }
+        #expect(try await typeNodes(of: node(1)) == [plain])
+        // what the user removed isn't put back
+        #expect(try await outgoing(SystemNodes.fileExtensions).isEmpty)
+        // a type may have only an extension
+        try await store.edit { graph in
+            try graph.insertEdge(from: SystemNodes.fileExtensions, .text("mine"), to: node(8))
+            try graph.insertEdge(from: node(8), .node(SystemNodes.member), to: node(2))
+            try graph.write("hello", to: node(2))
+        }
+        #expect(try await typeNodes(of: node(2)) == [node(8)])
     }
 
     /// Its database goes with the directory, but a file would go to the graph that is at

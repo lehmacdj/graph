@@ -6,9 +6,9 @@
 module Effect.IOWrapper.FileTypeOracle
   ( runFileTypeOracle,
     getFileTypeInfo,
-    findTypes,
-    findType,
-    findTypeOfFile,
+    examineContents,
+    examineContent,
+    examineFile,
     FileTypeOracle (..),
   )
 where
@@ -26,43 +26,40 @@ import System.Process.Typed
 data FileTypeOracle :: Effect where
   GetFileTypeInfo ::
     Either ByteString FilePath -> FileTypeOracle m (Maybe FileTypeInfo)
-  -- | The media type of each content ('refinedType'), given the names or URLs
-  -- that it is imported from. None if file(1) can't be asked and the content
-  -- isn't text. file(1) is a process for each: not to be waited for in a
-  -- transaction.
-  FindTypes :: [([Text], ByteString)] -> FileTypeOracle m [Maybe MimeType]
+  -- | What each content shows of its type, given the names or URLs that it is
+  -- imported from. None if file(1) can't be asked and the content isn't text.
+  -- file(1) is a process for each: not to be waited for in a transaction.
+  ExamineContents :: [([Text], ByteString)] -> FileTypeOracle m [Maybe Evidence]
 
 makeEffect ''FileTypeOracle
 
-findType :: (FileTypeOracle :> r) => [Text] -> ByteString -> Eff r (Maybe MimeType)
-findType names content = join . headMay <$> findTypes [(names, content)]
+examineContent :: (FileTypeOracle :> r) => [Text] -> ByteString -> Eff r (Maybe Evidence)
+examineContent names content = join . headMay <$> examineContents [(names, content)]
 
-findTypeIO :: [Text] -> ByteString -> IO (Maybe MimeType)
-findTypeIO names content =
-  askForType [] (Left content) <&> \case
-    Just answer -> Just (refinedType answer names content)
-    Nothing -> refinedType unknown names content <$ guard (refinedType unknown names content /= unknown)
-  where
-    unknown = MimeType "application" "octet-stream"
+examineIO :: [Text] -> ByteString -> IO (Maybe Evidence)
+examineIO names content =
+  askForType [] (Left content) >>= \case
+    Just answer -> Just <$> evaluate (examine answer names content)
+    Nothing -> do
+      e <- evaluate (examine (MimeType "application" "octet-stream") names content)
+      pure (guard (e.shown /= Unrecognized) $> e)
 
 -- | What file(1) says
 askForType :: [String] -> Either ByteString FilePath -> IO (Maybe MimeType)
 askForType options source =
   tryAny (readProcessStdout_ (fileCommand ("--mime-type" : options) source)) <&> \case
     -- a program for several architectures has a line for each
-    Right output -> headMay (lines (decodeUtf8 (toStrict output))) >>= parseMimeType . T.strip
+    Right output -> headMay (lines (decodeUtf8 (toStrict output))) >>= parseMimeType . toLower . T.strip
     Left _ -> Nothing
 
--- | The type of a file's content, which is read as a whole only if it may be
--- text. None if file(1) can't be asked.
-findTypeOfFile :: [Text] -> FilePath -> IO (Maybe MimeType)
-findTypeOfFile names path =
-  askForType ["--dereference"] (Right path) >>= traverse \answer ->
-    if isUnspecific answer
-      then do
-        start <- withBinaryFile path ReadMode (`B.hGet` 65536)
-        if 0 `elem` start then pure answer else refinedType answer names <$> readFile path
-      else pure answer
+-- | What a file's content shows of its type. It is read as a whole only if it
+-- may be text. None if file(1) can't be asked.
+examineFile :: [Text] -> FilePath -> IO (Maybe Evidence)
+examineFile names path =
+  askForType ["--dereference"] (Right path) >>= traverse \answer -> do
+    start <- withBinaryFile path ReadMode (`B.hGet` 65536)
+    content <- if 0 `elem` start || answer == pdf then pure start else readFile path
+    evaluate (examine answer names content)
 
 -- | Extension lookup table for mimetypes where file(1) can't determine
 -- extension
@@ -162,4 +159,4 @@ runFileTypeOracle ::
   Eff r a
 runFileTypeOracle = interpret \_ -> \case
   GetFileTypeInfo source -> liftIO $ getFileTypeInfoIO source
-  FindTypes contents -> liftIO $ pooledMapConcurrentlyN 8 (uncurry findTypeIO) contents
+  ExamineContents contents -> liftIO $ pooledMapConcurrentlyN 8 (uncurry examineIO) contents

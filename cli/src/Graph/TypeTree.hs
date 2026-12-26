@@ -1,0 +1,412 @@
+-- | The types of files that a graph has, as a value, and how the type of a new
+-- file is found in them and in the programs' table
+-- (docs/storage-sync-next/imports-types-and-migration.md, "Media types and file
+-- extensions"). A type is one node, and its MIME type and its extensions are
+-- names that lead to it:
+--
+-- > @mime-types -image-> K -jpeg-> T -.-> file
+-- > @file-extensions -jpg-> T
+-- > T -kind-of-> a more general type
+module Graph.TypeTree
+  ( TypeTree (..),
+    emptyTree,
+    treeOf,
+    isType,
+    mimeTypesOf,
+    describeType,
+    usualExtension,
+    extensionToEdit,
+
+    -- * Finding a type
+    FoundType,
+    findType,
+    typeNamed,
+    hasFoundType,
+    Candidate (..),
+    withExtension,
+    usableTypes,
+    contradicts,
+
+    -- * Making one
+    TypeLabel (..),
+    ensureType,
+
+    -- * Tests
+    spec_typeTree,
+    test_typeVectors,
+  )
+where
+
+import Data.Aeson
+import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
+import Data.Char (isAlphaNum, isAscii)
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
+import Effectful.State.Dynamic (State, modify, runStateLocal, state)
+import Graph.SystemNodes
+import Models.ContentType
+import Models.Edge
+import Models.FileTypes
+import Models.MimeType
+import Models.NID
+import MyPrelude
+import Utils.Testing
+
+data TypeTree = TypeTree
+  { -- | the nodes that stand for a top-level type such as @image@
+    tops :: Map Text (Set NID),
+    -- | the types with a MIME type: several on one name are twins that two
+    -- devices made, or a type and a variant that is a kind of it
+    byMimeType :: Map MimeType (Set NID),
+    byExtension :: Map Text (Set NID),
+    -- | the types that each is directly a kind of
+    above :: Map NID (Set NID)
+  }
+  deriving stock (Eq, Show, Generic)
+
+emptyTree :: TypeTree
+emptyTree = TypeTree mempty mempty mempty mempty
+
+-- | How an edge of the tree is labelled
+data TypeLabel
+  = Named Text
+  | KindOf
+  deriving stock (Eq, Ord, Show, Generic)
+
+-- | The tree of these edges, of which those that aren't part of it are left out
+treeOf :: [Edge TypeLabel] -> TypeTree
+treeOf edges = foldl' withEdge emptyTree (fromRoot <> others)
+  where
+    (fromRoot, others) = partition ((== mimeTypesNID) . (.source)) edges
+
+-- | The tree with this edge. One from a top-level type must come after the edge
+-- that makes it one.
+withEdge :: TypeTree -> Edge TypeLabel -> TypeTree
+withEdge tree e = case e.transition of
+  KindOf -> tree {above = add e.source tree.above}
+  Named text
+    | e.source == mimeTypesNID -> tree {tops = add text tree.tops}
+    | e.source == fileExtensionsNID -> tree {byExtension = add text tree.byExtension}
+    | otherwise ->
+        tree {byMimeType = foldr (add . (`MimeType` text)) tree.byMimeType (namesIn tree.tops e.source)}
+  where
+    add :: (Ord k) => k -> Map k (Set NID) -> Map k (Set NID)
+    add k = Map.insertWith (<>) k (singletonSet e.sink)
+
+namesIn :: Map k (Set NID) -> NID -> [k]
+namesIn names t = [name | (name, ts) <- Map.toAscList names, t `member` ts]
+
+mimeTypesOf :: TypeTree -> NID -> [MimeType]
+mimeTypesOf tree = namesIn tree.byMimeType
+
+extensionsOf :: TypeTree -> NID -> [Text]
+extensionsOf tree = namesIn tree.byExtension
+
+isType :: TypeTree -> NID -> Bool
+isType tree t = not (null (mimeTypesOf tree t) && null (extensionsOf tree t))
+
+-- | How messages name a type: by its MIME types, or else its extensions
+describeType :: TypeTree -> NID -> Text
+describeType tree t = case (mimeTypesOf tree t, extensionsOf tree t) of
+  ([], es) -> "a type without a MIME type (" <> intercalate ", " es <> ")"
+  (ms, _) -> intercalate ", " (map tshow ms)
+
+-- | The extension for the name of a file of this type, if it has one that can
+-- be in a name
+usualExtension :: TypeTree -> NID -> Maybe Text
+usualExtension tree t = find (`elem` own) usual <|> headMay own
+  where
+    own = filter canBeInName (extensionsOf tree t)
+    usual = concat [k.extensions | m <- mimeTypesOf tree t, k <- toList (knownType m)]
+    canBeInName e = length e `elem` [1 .. 20] && all (\c -> isAscii c && isAlphaNum c) e
+
+-- | The nodes of the type itself and of all that it is a kind of
+nodesAbove :: TypeTree -> NID -> Set NID
+nodesAbove tree = reachable \t -> maybe [] toList (lookup t tree.above)
+
+-- | The MIME types of the type itself and of all that it is a kind of
+kindsOf :: TypeTree -> NID -> Set MimeType
+kindsOf tree = foldMap (setFromList . mimeTypesOf tree) . nodesAbove tree
+
+-- | 'kindsOf' for a name. The table counts while no node has it.
+kindsNamed :: TypeTree -> MimeType -> Set MimeType
+kindsNamed tree m = case lookup m tree.byMimeType of
+  Just ts -> foldMap (kindsOf tree) ts
+  Nothing -> knownAbove m
+
+-- * Finding a type
+
+-- | A type that is found, or its name if the graph has no node for it yet
+type FoundType = Either MimeType NID
+
+-- | The type that a writer uses for this name: not a variant, which is a kind
+-- of another type with the name, and the first by id of several
+typeNamed :: TypeTree -> MimeType -> FoundType
+typeNamed tree m = maybe (Left m) Right do
+  ts <- lookup m tree.byMimeType
+  let isVariant t = any (\o -> o /= t && isKindOf tree t o) ts
+  Set.lookupMin (Set.filter (not . isVariant) ts) <|> Set.lookupMin ts
+
+isKindOf :: TypeTree -> NID -> NID -> Bool
+isKindOf tree t other = other `member` nodesAbove tree t
+
+-- | A type with some extension
+data Candidate = Candidate
+  { found :: FoundType,
+    own :: Set MimeType,
+    kinds :: Set MimeType
+  }
+
+-- | The types with this extension
+withExtension :: TypeTree -> Text -> [Candidate]
+withExtension tree e =
+  [ Candidate {found = Right t, own = setFromList (mimeTypesOf tree t), kinds = kindsOf tree t}
+  | t <- maybe [] toList (lookup e tree.byExtension)
+  ]
+    <> [ Candidate {found = Left k.name, own = singletonSet k.name, kinds = knownAbove k.name}
+       | k <- knownWithExtension e,
+         isNothing (lookup k.name tree.byMimeType)
+       ]
+
+-- | Of the types with an extension, those that an import with the extension can
+-- give the content, the one that it uses first
+usableTypes :: TypeTree -> Evidence -> Bool -> [Candidate] -> [Candidate]
+usableTypes tree e isPage candidates = sortOn preference usable
+  where
+    usable = filter isUsable candidates
+    isUsable c =
+      (not isPage || MimeType "text" "html" `member` c.kinds) && case e.shown of
+        Bookmark -> True
+        OtherText -> isText c.kinds && not (isForBookmarks c.own)
+        Kind m -> m `member` c.kinds
+        Unrecognized -> not (isText c.kinds)
+        Empty -> True
+    preference c = (position c.own, not (isVariant c), c.found)
+    -- those that aren't in the table come last
+    position own = fromMaybe maxBound (minimumMay (mapMaybe (`lookup` positions) (toList own)))
+    -- a node that the user made for this extension alone
+    isVariant c =
+      or
+        [ t /= o && not (null (c.own `intersection` other.own)) && isKindOf tree t o
+        | Right t <- [c.found],
+          other <- usable,
+          Right o <- [other.found]
+        ]
+
+positions :: Map MimeType Int
+positions = mapFromList (zip (map (.name) knownTypes) [0 ..])
+
+isText :: Set MimeType -> Bool
+isText = any \m -> m.type' == "text"
+
+-- | Whether the type is only that of bookmarks, which no other text has
+isForBookmarks :: Set MimeType -> Bool
+isForBookmarks = (== singletonSet bookmarks)
+
+bookmarks, plainText :: MimeType
+bookmarks = MimeType "text" "uri-list"
+plainText = MimeType "text" "plain"
+
+-- | The extension of a file to edit data with one of these types: an editor
+-- shows text, so a type of text goes first
+extensionToEdit :: TypeTree -> [FoundType] -> Maybe Text
+extensionToEdit tree = headMay . mapMaybe extension . sortOn (not . isText . kinds)
+  where
+    extension = either (knownType >=> headMay . (.extensions)) (usualExtension tree)
+    kinds = either (kindsNamed tree) (kindsOf tree)
+
+-- | The type of new data, and what to tell the user if its extension has
+-- several types that it can have
+findType :: TypeTree -> Evidence -> (FoundType, Maybe Text)
+findType tree e
+  | e.shown == Bookmark = (typeNamed tree bookmarks, Nothing)
+  | otherwise =
+      fromMaybe (typeNamed tree fromContent, Nothing) . headMay $
+        [ (c.found, noteOf name extension (c : others))
+        | name <- e.names,
+          Just extension <- [extensionOf name],
+          c : others <- [usableTypes tree e (isWebPage e name) (withExtension tree extension)]
+        ]
+  where
+    fromContent = case e.shown of
+      Kind m -> m
+      Unrecognized -> e.answer
+      OtherText
+        | e.answer `notElem` weakGuesses && isText (kindsNamed tree e.answer) -> e.answer
+        | e.looksLikeMarkdown -> MimeType "text" "markdown"
+      _ -> plainText
+    -- file(1) takes notes with commas for CSV, and with a date for mail
+    weakGuesses = [plainText, MimeType "text" "csv", MimeType "message" "rfc822"]
+    -- several nodes with the same names are one type to the user
+    noteOf name extension cs = do
+      let described = ordNub (map (describeFound tree . (.found)) cs)
+      guard (length described > 1)
+      pure $
+        "the type of "
+          <> name
+          <> " can be "
+          <> intercalate " or " described
+          <> ", which have the extension "
+          <> extension
+          <> "; the first was used (several-types)"
+
+describeFound :: TypeTree -> FoundType -> Text
+describeFound tree = either tshow (describeType tree)
+
+-- | Whether one of these types is the one that was found, or a twin of it, which
+-- another device made
+hasFoundType :: TypeTree -> FoundType -> [NID] -> Bool
+hasFoundType tree found types = case found of
+  Left _ -> False
+  Right t -> t `elem` types || any (isTwin t) types
+  where
+    isTwin a b =
+      any (`elem` mimeTypesOf tree a) (mimeTypesOf tree b)
+        && not (isKindOf tree a b || isKindOf tree b a)
+
+-- | Whether a content can't be of the type. Nothing is known of a type that has
+-- no MIME type, nor has what it is a kind of.
+contradicts :: TypeTree -> Evidence -> NID -> Bool
+contradicts tree e t = not $ case e.shown of
+  _ | null kinds -> True
+  Unrecognized -> True
+  Empty -> True
+  shown | isForBookmarks own -> shown == Bookmark
+  Kind m -> m `member` kinds || any (`member` kindsNamed tree m) own
+  _ -> isText kinds
+  where
+    own = setFromList (mimeTypesOf tree t) :: Set MimeType
+    kinds = kindsOf tree t
+
+-- * Making one
+
+-- | The node of a type, which is made if there is none, with all the names that
+-- the table has for it and what it is a kind of. Given are how to make a node
+-- and how to write an edge.
+ensureType ::
+  (Monad m) => m NID -> (Edge TypeLabel -> m ()) -> TypeTree -> MimeType -> m (TypeTree, NID)
+ensureType newNode write tree0 m = case typeNamed tree0 m of
+  Right t -> pure (tree0, t)
+  Left _ -> do
+    (tree1, top) <- case lookup m.type' tree0.tops >>= Set.lookupMin of
+      Just top -> pure (tree0, top)
+      Nothing -> do
+        top <- newNode
+        (,top) <$> writing tree0 (Edge mimeTypesNID (Named m.type') top)
+    t <- newNode
+    tree2 <- writing tree1 (Edge top (Named m.subtype) t)
+    let known = knownType m
+    tree3 <- foldM (\tree e -> writing tree (Edge fileExtensionsNID (Named e) t)) tree2 (foldMap (.extensions) known)
+    (,t) <$> foldM (isKind t) tree3 (foldMap (.kindOf) known)
+  where
+    writing tree e = write e $> withEdge tree e
+    isKind t tree general = do
+      (tree', g) <- ensureType newNode write tree general
+      writing tree' (Edge t KindOf g)
+
+spec_typeTree :: Spec
+spec_typeTree = do
+  it "takes only the shape of the trees for types" do
+    mimeTypesOf jpeg (n 2) `shouldBe` [MimeType "image" "jpeg"]
+    map (isType jpeg) [n 1, n 2, n 9] `shouldBe` [False, True, False]
+  it "finds the only type of an extension, in the graph or in the table" do
+    found jpeg (Kind (MimeType "image" "jpeg")) ["a.JPG"] `shouldBe` (Right (n 2), Nothing)
+    found emptyTree OtherText ["a.hs"] `shouldBe` (Left (MimeType "text" "x-haskell"), Nothing)
+  it "says so if the extension has several types that fit" do
+    let (type', note) = found emptyTree Empty ["a.ts"]
+    type' `shouldBe` Left (MimeType "text" "x-typescript")
+    note `shouldSatisfy` maybe False ("several-types" `isInfixOf`)
+    snd (found emptyTree OtherText ["a.ts"]) `shouldBe` Nothing
+  it "uses a variant for its extension, and the general type for the name" do
+    let variant =
+          treeOf
+            [ Edge mimeTypesNID (Named "image") (n 1),
+              Edge (n 1) (Named "jpeg") (n 3),
+              Edge (n 1) (Named "jpeg") (n 2),
+              Edge fileExtensionsNID (Named "jpeg") (n 2),
+              Edge (n 2) KindOf (n 3)
+            ]
+    fst (found variant (Kind (MimeType "image" "jpeg")) ["a.jpeg"]) `shouldBe` Right (n 2)
+    typeNamed variant (MimeType "image" "jpeg") `shouldBe` Right (n 3)
+    hasFoundType variant (Right (n 3)) [n 2] `shouldBe` False
+  it "counts twins as one type" do
+    let twins = treeOf (edgesOfJpeg <> [Edge (n 1) (Named "jpeg") (n 4)])
+    hasFoundType twins (Right (n 2)) [n 4] `shouldBe` True
+    typeNamed twins (MimeType "image" "jpeg") `shouldBe` Right (n 2)
+  it "knows what contradicts a type" do
+    let tree = snd (made emptyTree (MimeType "application" "vnd.openxmlformats-officedocument.wordprocessingml.document"))
+        named m = either (const (n 0)) id (typeNamed tree m)
+        zip' = MimeType "application" "zip"
+    contradicts tree (evidence (Kind zip') []) (named zip') `shouldBe` False
+    contradicts tree (evidence (Kind (MimeType "image" "png")) []) (named zip') `shouldBe` True
+    contradicts tree (evidence OtherText []) (named zip') `shouldBe` True
+    contradicts tree (evidence Unrecognized []) (named zip') `shouldBe` False
+  it "makes a type with its names and all that it is a kind of" do
+    let (edges, tree) = made emptyTree (MimeType "text" "x-haskell")
+    mimeTypesOf tree
+      <$> toList (foldMap (nodesAbove tree) (typeNamed tree (MimeType "text" "x-haskell")))
+        `shouldMatchList` [[MimeType "text" "x-haskell"], [MimeType "text" "plain"]]
+    treeOf edges `shouldBe` tree
+    -- one node for text, and nothing more the next time
+    length (tree.tops) `shouldBe` 1
+    fst (made tree (MimeType "text" "plain")) `shouldBe` []
+  it "names files by the usual extension that the graph still has" do
+    usualExtension (snd (made emptyTree (MimeType "image" "jpeg"))) (n 101) `shouldBe` Just "jpg"
+    usualExtension (treeOf [Edge fileExtensionsNID (Named e) (n 1) | e <- ["zz", "b c", "a/b", "yy"]]) (n 1)
+      `shouldBe` Just "yy"
+  where
+    n = smallNID
+    edgesOfJpeg =
+      [ Edge mimeTypesNID (Named "image") (n 1),
+        Edge (n 1) (Named "jpeg") (n 2),
+        Edge fileExtensionsNID (Named "jpg") (n 2),
+        -- not the shape of a type
+        Edge (n 2) (Named "x") (n 9)
+      ]
+    jpeg = treeOf edgesOfJpeg
+    evidence shown names =
+      Evidence {shown, answer = MimeType "application" "octet-stream", looksLikeMarkdown = False, names}
+    found tree shown names = findType tree (evidence shown names)
+    -- the nodes that are made are @100 and so on
+    made tree m =
+      let ((tree', _), (_, edges)) =
+            runPureEff . runStateLocal (100, []) $ ensureType newNode write tree m
+       in (reverse edges, tree')
+    newNode :: Eff '[State (Int, [Edge TypeLabel])] NID
+    newNode = state @(Int, [Edge TypeLabel]) \(next, edges) -> (n next, (next + 1, edges))
+    write :: Edge TypeLabel -> Eff '[State (Int, [Edge TypeLabel])] ()
+    write e = modify @(Int, [Edge TypeLabel]) (second (e :))
+
+data Case = Case
+  { note :: Text,
+    hex :: Text,
+    file :: Text,
+    name :: Maybe Text,
+    type' :: Text
+  }
+
+instance FromJSON Case where
+  parseJSON = withObject "case" \o ->
+    Case <$> o .: "note" <*> o .: "hex" <*> o .: "file" <*> o .:? "name" <*> o .: "type"
+
+newtype Cases = Cases [Case]
+
+instance FromJSON Cases where
+  parseJSON = withObject "vectors" \o -> Cases <$> o .: "cases"
+
+-- | The shared vectors, docs/storage-sync-vectors/types.json, for a graph
+-- without types
+test_typeVectors :: IO TestTree
+test_typeVectors = do
+  let vectorsFile = "../docs/storage-sync-vectors/types.json"
+  Cases cases <- readFile vectorsFile >>= either fail pure . eitherDecodeStrict
+  pure $
+    testGroup
+      "type vectors"
+      [ testCase (unpack c.note) do
+          content <- either fail pure (convertFromBase Base16 (encodeUtf8 c.hex))
+          answer <- maybe (fail "no type") pure (parseMimeType c.file)
+          let (type', _) = findType emptyTree (examine answer (toList c.name) content)
+          either tshow tshow type' @?= c.type'
+      | c <- cases
+      ]

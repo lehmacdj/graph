@@ -25,15 +25,16 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime, posixSecondsToUTCTime)
-import Effect.IOWrapper.FileTypeOracle (findTypeOfFile)
+import Effect.IOWrapper.FileTypeOracle (examineFile)
 import Error.UserError
 import Graph.Fsck
 import Graph.Import.NodeFiles.Plan
 import Graph.Import.NodeFiles.Source
 import Graph.SystemNodes
-import Graph.SystemNodes.Shared (fixedNodes, nodesWithFixedData, systemNodeNamed)
+import Graph.SystemNodes.Shared (fixedNodes, kindOfNID, nodesWithFixedData, systemNodeNamed)
+import Graph.TypeTree
+import Models.ContentType (Evidence)
 import Models.Edge
-import Models.MimeType
 import Models.NID
 import MyPrelude
 import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
@@ -236,7 +237,7 @@ build :: (Stage -> IO ()) -> Text -> FilePath -> FilePath -> Plan -> Set NID -> 
 build reached program source new plan withData = do
   createLogGraph new
   contents <-
-    fmap (mapFromList @(Map NID (Content, Maybe MimeType))) $
+    fmap (mapFromList @(Map NID (Content, Maybe Evidence))) $
       pooledForConcurrentlyN 8 (toList withData) \n ->
         (n,) <$> importData n <* reached (DataRead n)
   withLogGraph program (pure ()) new \g -> do
@@ -251,7 +252,7 @@ build reached program source new plan withData = do
     importData n =
       ( do
           content <- withBinaryFile file ReadMode (L.hGetContents >=> contentOf new)
-          (content,) <$> if needsType n then Just <$> typeOf n else pure Nothing
+          (content,) <$> if needsType n then Just <$> evidenceOf n else pure Nothing
       )
         `catchAny` \e ->
           if maybe False isFullDisk (fromException e)
@@ -260,11 +261,12 @@ build reached program source new plan withData = do
       where
         file = legacyNodeDataFile source n
     needsType n = n `notMember` plan.typed && n `notMember` fixedNodes
-    typeOf n =
-      findTypeOfFile (toList (findWithDefault mempty n plan.names)) (legacyNodeDataFile source n)
+    -- the labels in code point order, whose first usable extension counts
+    evidenceOf n =
+      examineFile (toList (findWithDefault mempty n plan.names)) (legacyNodeDataFile source n)
         >>= maybe (failWith "its type can't be found, since file(1) gave no answer (no-file-type)") pure
 
-writePlan :: Transaction -> Plan -> Map NID (Content, Maybe MimeType) -> IO [(NID, NID)]
+writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO [(NID, NID)]
 writePlan tx plan contents = do
   ensureSystemNodes tx
   for_ plan.nodes \n -> case toList (findWithDefault mempty n plan.times) of
@@ -282,37 +284,41 @@ writePlan tx plan contents = do
               pure l
   -- some of them are in the hierarchy already
   for_ plan.edges \e -> label e.transition >>= Store.ensureEdge tx . (e $>)
-  children <-
+  let https = systemNodeNamed "https"
+  domains <-
     newIORef $
-      Map.fromListWith
-        (<>)
-        [ ((e.source, t), Set.singleton e.sink)
-        | e <- toList plan.edges,
-          PlainText t <- [e.transition]
-        ]
-  let childrenOf parent t = findWithDefault mempty (parent, t) <$> readIORef children
-      -- the first by id of those that have the text
-      childOf parent t =
-        Set.lookupMin <$> childrenOf parent t >>= \case
+      Map.fromListWith min [(t, e.sink) | e <- toList plan.edges, e.source == https, PlainText t <- [e.transition]]
+  let -- the first by id of those that have the name
+      domainNode name =
+        lookup name <$> readIORef domains >>= \case
           Just n -> pure n
           Nothing -> do
             n <- freshNode
-            l <- label (PlainText t)
-            Store.insertEdge tx (Edge parent l n)
-            modifyIORef' children (insertMap (parent, t) (Set.singleton n))
+            l <- label (PlainText name)
+            Store.insertEdge tx (Edge https l n)
+            modifyIORef' domains (insertMap name n)
             pure n
   for_ plan.urls \(domain, rest, n) -> do
-    d <- childOf (systemNodeNamed "https") domain
+    d <- domainNode domain
     l <- label (PlainText rest)
     Store.insertEdge tx (Edge d l n)
-  fmap catMaybes . for (mapToList contents) $ \(n, (content, type')) -> do
+  types <- newIORef (treeOf [Edge e.source (Named t) e.sink | e <- toList plan.edges, PlainText t <- [e.transition]])
+  let writeTypeEdge e = do
+        l <- case e.transition of
+          Named t -> label (PlainText t)
+          KindOf -> pure kindOfNID
+        Store.insertEdge tx (e $> l)
+  fmap catMaybes . for (mapToList contents) $ \(n, (content, found)) -> do
     Store.setData tx n content
-    for type' \mime -> do
-      kinds <- childrenOf mimeTypesNID mime.type'
-      types <- fold <$> traverse (`childrenOf` mime.subtype) (toList kinds)
-      t <- case Set.lookupMin types of
-        Just t -> pure t
-        Nothing -> childOf mimeTypesNID mime.type' >>= (`childOf` mime.subtype)
+    for found \evidence -> do
+      tree <- readIORef types
+      let (type', note) = findType tree evidence
+      for_ note \text -> sayErr ("warning: " <> text)
+      t <- case type' of
+        Right t -> pure t
+        Left mime -> do
+          (tree', t) <- ensureType freshNode writeTypeEdge tree mime
+          writeIORef types tree' $> t
       Store.ensureEdge tx (Edge t memberLabelNID n) $> (t, n)
   where
     freshNode = do

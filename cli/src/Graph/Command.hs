@@ -13,7 +13,6 @@ import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
-import Data.Char (isAlphaNum)
 import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -58,6 +57,7 @@ import Graph.Stubs
 import Graph.SystemNodes (mimeTypesNID, systemNodeNIDs, tagsNID)
 import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID, mergedIntoNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
+import Graph.TypeTree
 import Graph.Types
 import Graph.Utils
 import Graph.Versions
@@ -68,7 +68,7 @@ import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
 import Models.Command
 import Models.Connect
-import Models.ContentType (usualExtension)
+import Models.ContentType (Evidence)
 import Models.Damage
 import Models.Edge
 import Models.History
@@ -257,14 +257,14 @@ interpretDirective sourceRange = \case
         throwError . OtherError $
           "the URL " <> httpUrlText uri <> " was not imported (url-not-imported)"
   Splice expr ->
-    throwError $
-      OtherError $
-        "The splice directive %{"
-          ++ pack expr
-          ++ "} only works in the path quasiquoter, not the CLI; remove the"
-          ++ " one at "
-          ++ pack (showSpan sourceRange.startPos sourceRange.endPos)
-          ++ "."
+    throwError
+      $ OtherError
+      $ "The splice directive %{"
+        ++ pack expr
+        ++ "} only works in the path quasiquoter, not the CLI; remove the"
+        ++ " one at "
+        ++ pack (showSpan sourceRange.startPos sourceRange.endPos)
+        ++ "."
   -- 'handleDirectivesWith' lowers these itself
   Override settings p -> pure (Directive sourceRange (Override settings p))
   -- 'expandWith' makes these steps before the path comes here
@@ -483,8 +483,8 @@ fetching uri = do
   i <- imported <$> getHttp uri
   i.sha `seq` (runIdentity <$> findingTypes (Identity (httpUrlText uri, i)))
 
--- | Imports, given with their names or URLs, with their types: for a SQLite
--- graph, and before the transaction that writes them
+-- | Imports, given with their names or URLs, with what they show of their types:
+-- for a SQLite graph, and before the transaction that writes them
 findingTypes ::
   (Traversable t, Members [RawGraph, FileTypeOracle] effs) =>
   t (Text, Imported) ->
@@ -493,19 +493,31 @@ findingTypes named =
   getGraphStore >>= \case
     NodeFiles -> pure (snd <$> named)
     SQLiteStore _ -> do
-      types <- findTypes [([name], i.content) | (name, i) <- Foldable.toList named]
+      found <- examineContents [([name], i.content) | (name, i) <- Foldable.toList named]
       let next (_, i) = \case
-            t : ts -> (ts, i {mimeType = t})
+            evidence : rest -> (rest, i {evidence})
             [] -> ([], i)
-      pure . snd $ mapAccumL (flip next) types named
+      pure . snd $ mapAccumL (flip next) found named
 
--- | The type of data that a command writes, for a SQLite graph
-typeOfNew ::
-  (Members [RawGraph, FileTypeOracle] effs) => ByteString -> Eff effs (Maybe MimeType)
-typeOfNew content =
+-- | What data that a command writes shows of its type, for a SQLite graph
+examineNew ::
+  (Members [RawGraph, FileTypeOracle] effs) => ByteString -> Eff effs (Maybe Evidence)
+examineNew content =
   getGraphStore >>= \case
     NodeFiles -> pure Nothing
-    SQLiteStore _ -> findType [] content
+    SQLiteStore _ -> examineContent [] content
+
+-- | 'writeType' for one node. Its edges are the same ones while the graph is
+-- dualized.
+givingType ::
+  (Members [FreshNID, Labels, GraphMetadataEditing, GraphDataEditing, Dualizeable, Warn UserError, IOE] effs) =>
+  NID ->
+  Evidence ->
+  Eff effs ()
+givingType n evidence = do
+  dual <- get @IsDual
+  put (IsDual False)
+  withTypeTree (writeType n evidence) `finally` put dual
 
 -- | On a SQLite graph, store the blobs of data that a transaction will set
 -- before it, which may not wait for that, so that it doesn't have to run
@@ -1610,9 +1622,10 @@ mergeIntoStubs large args = do
   editing do
     plan <- plannedAt nid
     typesLeft <- for plan.dataFrom \source -> do
-      own <- map (.name) <$> typesOf source
-      types <- concat <$> traverse typesOf plan.discarded
-      pure (filter (`notElem` own) (ordNub (map (.name) types)))
+      tree <- typeTree
+      own <- typesOf tree source
+      types <- concat <$> traverse (typesOf tree) plan.discarded
+      pure . map (describeType tree) $ filter (`notElem` own) (ordNub types)
     mergeAsPlanned plan
     for_ plan.dropped \(stub, other) ->
       echo . unpack $ tshow stub ++ " no longer leads to " ++ tshow other
@@ -1625,7 +1638,7 @@ mergeIntoStubs large args = do
             "\nthe types of that data stay on "
               ++ tshow plan.survivor
               ++ ": "
-              ++ intercalate ", " (map tshow types)
+              ++ intercalate ", " types
     pure plan.survivor
   where
     sizeOf plan =
@@ -2013,7 +2026,7 @@ onNodeFiles command meaning action =
 editingCopyOfData ::
   forall effs.
   ( Members
-      [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, FileTypeOracle, FreshNID, GetTime, IOE, Error UserError]
+      [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError, Editor, FileTypeOracle, FreshNID, GetTime, Dualizeable, IOE, Error UserError]
       effs
   ) =>
   LogGraph ->
@@ -2025,28 +2038,25 @@ editingCopyOfData g n version = do
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  (original, seen, contents, extensions, types, isLabel) <- readingGraph do
+  (original, seen, contents, tree, types, isLabel) <- readingGraph do
+    tree <- typeTree
     original <- case version of
       Nothing -> getRawData n
       Just v -> contentOf n v >>= readContent n
     (original,,,,,)
       <$> getSeenVersions n
       <*> getDataContents n
-      <*> extensionsOf n
-      <*> (map (.name) <$> typesOf n)
+      <*> pure tree
+      <*> typesOf tree n
       <*> holdsTextOfLabel n
   found <- case (types, original) of
     ([], Just content) -> do
       names <- readingGraph (namesOf n)
-      toList <$> findType names content
-    _ -> pure types
+      map (fst . findType tree) . toList <$> examineContent names content
+    _ -> pure (map Right types)
   withSystemTempDirectory "ge-vi" \dir -> do
     -- an editor shows text, so a type of text goes first
-    let kinds = sortOn (\t -> t.type' /= "text") found
-        extension =
-          fromMaybe "data" . headMay $
-            filter isExtension extensions <> mapMaybe usualExtension kinds
-        isExtension e = not (null e) && length e <= 20 && all isAlphaNum e
+    let extension = fromMaybe "data" (extensionToEdit tree found)
         name = unpack (nidRepresentation n <> "." <> extension)
         file = dir </> name
     for_ original (writeFile file)
@@ -2075,14 +2085,14 @@ editingCopyOfData g n version = do
             either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
         setEdited edited = do
           -- (a node that had data keeps the types it had)
-          mime <-
+          evidence <-
             if any (isJust . (.hash)) contents
               then pure Nothing
-              else join <$> traverse typeOfNew edited
+              else join <$> traverse examineNew edited
           old <- readingGraph (contentsHere n)
           typed <- editing do
             replaceSeen edited
-            traverse_ (writeType n) mime
+            traverse_ (givingType n) evidence
             typedNode n
           warnOfType typed old (foldMap (\new -> singletonMap (contentHash new) (Just new)) edited)
         -- what another device wrote since then stays, in conflict with it
@@ -2152,9 +2162,8 @@ dataToShow version = do
 -- | A node whose data a command set, as 'warnOfType' needs it
 data TypedNode = TypedNode
   { node :: NID,
-    -- | the texts of the edges to it
-    names :: [Text],
-    stored :: [StoredType]
+    tree :: TypeTree,
+    stored :: [NID]
   }
 
 -- | In the transaction that sets the node's data
@@ -2162,8 +2171,10 @@ typedNode :: (LabelledReading effs) => NID -> Eff effs TypedNode
 typedNode node =
   labelsAreNodes >>= \case
     -- nothing writes types there
-    False -> pure TypedNode {node, names = [], stored = []}
-    True -> TypedNode node <$> namesOf node <*> typesOf node
+    False -> pure TypedNode {node, tree = emptyTree, stored = []}
+    True -> do
+      tree <- typeTree
+      TypedNode node tree <$> typesOf tree node
 
 -- | Contents by their hashes, none for one that isn't on this device
 type Contents = Map ByteString (Maybe ByteString)
@@ -2198,10 +2209,12 @@ contentsAtPath p0 =
                   [n] -> contentsHere n
                   _ -> pure mempty
 
--- | Warn of the node if its new data has a type that it doesn't have, unless its
--- old data had that type too: the user has then set its types by hand. Given its
--- contents before and after, which are read before the transaction
--- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`sd` and `swd`").
+-- | Warn of the types of the node that its new data contradicts, unless its old
+-- data did too: the user has then set them by hand. Given its contents before
+-- and after, which are read before the transaction
+-- (docs/storage-sync-next/imports-types-and-migration.md, "When a file
+-- changes"). This is where the types are to be corrected instead, in the same
+-- change.
 warnOfType ::
   (Members [FileTypeOracle, Warn UserError] effs) =>
   TypedNode ->
@@ -2212,23 +2225,28 @@ warnOfType typed old new = case toList new of
   [Just content]
     | Map.keys old /= Map.keys new,
       not (null typed.stored) ->
-        findType typed.names content >>= traverse_ \mime -> do
-          let same = fmap (== Just mime) . maybe (pure Nothing) (findType typed.names)
-          hadType <- if null old then pure False else and <$> traverse same (toList old)
-          unless (hadType || any ((== mime) . (.name)) typed.stored) . warnText $
+        examineContent [] content >>= traverse_ \new' -> do
+          oldEvidence <- case toList old of
+            [Just content'] -> examineContent [] content'
+            _ -> pure Nothing
+          let isSetByHand t = maybe False (\e -> contradicts typed.tree e t) oldEvidence
+              wrong = [t | t <- typed.stored, contradicts typed.tree new' t, not (isSetByHand t)]
+              (found, _) = findType typed.tree new'
+              named = describeType typed.tree
+          unless (null wrong) . warnText $
             "the data of "
               <> tshow typed.node
               <> " is now "
-              <> tshow mime
+              <> either tshow named found
               <> ", but its type is "
-              <> intercalate " and " [tshow t.name | t <- typed.stored]
+              <> intercalate " and " (map named wrong)
               <> " (type-changed)\nto give it the new type: tag "
-              <> pathOfType mime
+              <> either pathOfType tshow found
               <> " "
               <> tshow typed.node
               <> concat
-                [ "\nto remove the type " <> tshow t.name <> ": rm " <> tshow t.node <> "/./" <> tshow typed.node
-                | t <- typed.stored
+                [ "\nto remove the type " <> named t <> ": rm " <> tshow t <> "/./" <> tshow typed.node
+                | t <- wrong
                 ]
   -- no data, a conflict, or data that isn't on this device
   _ -> pure ()
@@ -2496,7 +2514,7 @@ runCommand' open = \case
   Text t s -> do
     nid <- currentLocation
     let bytes = encodeUtf8 s
-    mime <- typeOfNew bytes
+    evidence <- examineNew bytes
     -- text always adds a fresh data node, even if the label already exists
     editing do
       label <- Paths.labelFromTyped t
@@ -2504,7 +2522,7 @@ runCommand' open = \case
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
           (transitionsFreshVia nid label)
       writeRawData vNid bytes
-      traverse_ (writeType vNid) mime
+      traverse_ (givingType vNid) evidence
   Describe d -> runCommand' open (Text (ById Nothing descriptionLabelNID) d)
   At p0 c -> do
     p <- expandDirectives p0
@@ -2589,14 +2607,13 @@ runCommand' open = \case
     n <- currentLocation
     bytes <- dataToShow version
     forM_ bytes \content -> do
-      names <- readingGraph (namesOf n)
-      mime <- findType names content
-      for_ mime \t ->
-        when (t.type' /= "image") . throwText $
+      evidence <- examineContent [] content
+      for_ (evidence <&> fst . findType emptyTree) \found ->
+        unless (either ((== "image") . (.type')) (const False) found) . throwText $
           "the data of "
             <> tshow n
             <> " is "
-            <> tshow t
+            <> either tshow tshow found
             <> ", which si can't show as an image (not-an-image)"
       subsumeUserError @Missing . displayImage $ fromStrict content
   -- it probably would make sense to factor these commands out into separate
@@ -2612,7 +2629,7 @@ runCommand' open = \case
     -- none of it
     tree <- readImport fp' >>= findingTypes . withNames
     storingBlobsFirst ("a file of " <> pack fp') (Foldable.toList tree)
-    editing . subsumeUserError @Missing $ addDirectories tree nilNID
+    editing . subsumeUserError @Missing . withTypeTree $ addDirectories tree nilNID
     changeLocation nilNID
   Debug -> do
     echo "current node:"

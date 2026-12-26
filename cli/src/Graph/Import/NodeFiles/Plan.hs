@@ -48,7 +48,7 @@ data Plan = Plan
     -- | the nodes of dates that lead to no time of a node, which are left out
     -- like the others
     emptyDates :: Set NID,
-    -- | the nodes that have a type already
+    -- | the nodes that have a type already, maybe one without a MIME type
     typed :: Set NID,
     -- | the edges out of tag nodes and lists of favorites and worse nodes that
     -- have a label of their own: node files count them as membership too
@@ -226,7 +226,7 @@ planImport graph withData latest
           urls,
           names = Map.fromListWith (<>) [(e.sink, singletonSet e.transition) | e <- kept],
           emptyDates = Map.keysSet dates `difference` (usedDays <> usedMonths <> usedYears),
-          typed = setFromList [e.sink | e <- others, e.transition == "", e.source `member` types],
+          typed = setFromList [e.sink | e <- others, e.transition == "", any (e.source `member`) [types, extensions]],
           ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
           tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID],
           linksInOne = length kept - length edges - length urls,
@@ -385,6 +385,7 @@ spec_planImport = do
           Edge (n 1) "" (n 8),
           Edge fileExtensionsNID "md" (n 3),
           Edge (n 3) "" (n 9),
+          Edge (n 3) "" (n 7),
           Edge tagsNID "book" (n 4),
           Edge (n 4) "first" (n 9),
           Edge (n 4) "" (n 8),
@@ -393,9 +394,9 @@ spec_planImport = do
           Edge sequenceIDsNID "7" (n 5),
           Edge systemNodeNID "import-dates" importDatesNID
         ]
-    p.typed `shouldBe` singletonSet (n 9)
+    p.typed `shouldBe` setFromList [n 7, n 9]
     setFromList [(e.source, e.sink) | e <- toList p.edges, e.transition == SystemLabel memberLabelNID]
-      `shouldBe` asSet (setFromList [(n 2, n 9), (n 3, n 9), (n 4, n 8)])
+      `shouldBe` asSet (setFromList [(n 2, n 9), (n 3, n 9), (n 3, n 7), (n 4, n 8)])
     p.linksLeftOut `shouldBe` 3
   it "names edges with a label of their own unless another keeps the tag" do
     p <-

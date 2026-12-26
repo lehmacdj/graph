@@ -1,17 +1,233 @@
 {
  "cases": [
   {
-   "note": "a kind that file names",
-   "hex": "2320610a0a2d20620a2d20630a",
-   "file": "text/csv",
-   "type": "text/csv"
-  },
-  {
-   "note": "a kind that file names, with the name of a Markdown file",
+   "note": "a kind of text that file names",
    "hex": "7b2261223a20317d",
    "file": "application/json",
-   "type": "application/json",
+   "type": "application/json"
+  },
+  {
+   "note": "Markdown that file takes for a program",
+   "hex": "2320610a0a2d20620a2d20630a",
+   "file": "text/x-c",
+   "type": "text/x-c"
+  },
+  {
+   "note": "text that file takes for CSV",
+   "hex": "6d696c6b2c2062726561642c207465610a",
+   "file": "text/csv",
+   "type": "text/plain"
+  },
+  {
+   "note": "Markdown that file takes for CSV",
+   "hex": "2320612c20620a0a2d20632c20640a2d20652c20660a",
+   "file": "text/csv",
+   "type": "text/markdown"
+  },
+  {
+   "note": "text that file takes for mail",
+   "hex": "446174653a20746f6461790a492077656e74206f75740a",
+   "file": "message/rfc822",
+   "type": "text/plain"
+  },
+  {
+   "note": "text that file takes for something else",
+   "hex": "61",
+   "file": "image/x-tga",
+   "type": "text/plain"
+  },
+  {
+   "note": "a kind of text that the table lacks",
+   "hex": "61",
+   "file": "text/x-unheard-of",
+   "type": "text/x-unheard-of"
+  },
+  {
+   "note": "a picture",
+   "hex": "89504e470d0a1a0a00",
+   "file": "image/png",
+   "type": "image/png"
+  },
+  {
+   "note": "a picture with the name of a text",
+   "hex": "89504e470d0a1a0a00",
+   "file": "image/png",
+   "type": "image/png",
+   "name": "a.txt"
+  },
+  {
+   "note": "a kind that the table lacks",
+   "hex": "ff00",
+   "file": "image/x-unheard-of",
+   "type": "image/x-unheard-of",
+   "name": "a.png"
+  },
+  {
+   "note": "a kind of ZIP by its extension",
+   "hex": "504b0304ff",
+   "file": "application/zip",
+   "type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+   "name": "a.docx"
+  },
+  {
+   "note": "a ZIP with the name of a picture",
+   "hex": "504b0304ff",
+   "file": "application/zip",
+   "type": "application/zip",
+   "name": "a.png"
+  },
+  {
+   "note": "a PDF that is all text",
+   "hex": "255044462d312e340a2320610a2d20620a2d20630a",
+   "file": "application/pdf",
+   "type": "application/pdf"
+  },
+  {
+   "note": "a PDF with the name of a Markdown file",
+   "hex": "255044462d312e340a",
+   "file": "application/pdf",
+   "type": "application/pdf",
    "name": "a.md"
+  },
+  {
+   "note": "data with a name that file does not recognize",
+   "hex": "ff00",
+   "file": "application/octet-stream",
+   "type": "image/png",
+   "name": "a.png"
+  },
+  {
+   "note": "data with the name of a text",
+   "hex": "ff00",
+   "file": "application/octet-stream",
+   "type": "application/octet-stream",
+   "name": "a.txt"
+  },
+  {
+   "note": "the extension says which text",
+   "hex": "7b2261223a20317d",
+   "file": "application/json",
+   "type": "text/markdown",
+   "name": "a.md"
+  },
+  {
+   "note": "the extension of a program",
+   "hex": "6d61696e203d20310a",
+   "file": "text/plain",
+   "type": "text/x-haskell",
+   "name": "src/A.hs"
+  },
+  {
+   "note": "a kind of text under another top-level type",
+   "hex": "7b2261223a20317d",
+   "file": "application/json",
+   "type": "application/geo+json",
+   "name": "a.geojson"
+  },
+  {
+   "note": "CSV by its extension",
+   "hex": "612c620a312c320a",
+   "file": "text/csv",
+   "type": "text/csv",
+   "name": "a.csv"
+  },
+  {
+   "note": "CSV by its extension alone",
+   "hex": "610a",
+   "file": "text/plain",
+   "type": "text/csv",
+   "name": "a.csv"
+  },
+  {
+   "note": "mail by its extension",
+   "hex": "446174653a20746f6461790a0a48656c6c6f0a",
+   "file": "message/rfc822",
+   "type": "message/rfc822",
+   "name": "a.eml"
+  },
+  {
+   "note": "prose with the extension of bookmarks",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "a.uri"
+  },
+  {
+   "note": "text with the name of a picture",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "a.png"
+  },
+  {
+   "note": "an extension that the table lacks",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "a.unheardof"
+  },
+  {
+   "note": "TypeScript, whose extension is one of video too",
+   "hex": "6c65742061203d20310a",
+   "file": "text/plain",
+   "type": "text/x-typescript",
+   "name": "a.ts"
+  },
+  {
+   "note": "a video with that extension",
+   "hex": "47ff00",
+   "file": "video/mp2t",
+   "type": "video/mp2t",
+   "name": "a.ts"
+  },
+  {
+   "note": "an empty file with that extension",
+   "hex": "",
+   "file": "inode/x-empty",
+   "type": "text/x-typescript",
+   "name": "a.ts"
+  },
+  {
+   "note": "an empty file with the name of a picture",
+   "hex": "",
+   "file": "inode/x-empty",
+   "type": "image/png",
+   "name": "a.png"
+  },
+  {
+   "note": "a web page about a Markdown file",
+   "hex": "3c21444f43545950452068746d6c3e3c7469746c653e524541444d452e6d643c2f7469746c653e",
+   "file": "text/html",
+   "type": "text/html",
+   "name": "https://example.com/README.md"
+  },
+  {
+   "note": "a web page in a Markdown file",
+   "hex": "3c21444f43545950452068746d6c3e3c7469746c653e613c2f7469746c653e",
+   "file": "text/html",
+   "type": "text/markdown",
+   "name": "README.md"
+  },
+  {
+   "note": "a web page with its own extension",
+   "hex": "3c21444f43545950452068746d6c3e3c7469746c653e613c2f7469746c653e",
+   "file": "text/html",
+   "type": "text/html",
+   "name": "https://example.com/a.htm"
+  },
+  {
+   "note": "no extension but a domain",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "https://example.md"
+  },
+  {
+   "note": "no extension but a directory",
+   "hex": "68656c6c6f",
+   "file": "text/plain",
+   "type": "text/plain",
+   "name": "https://example.com/a.md/b"
   },
   {
    "note": "empty",
@@ -41,8 +257,14 @@
    "note": "no UTF-8, with the name of a Markdown file",
    "hex": "636166e9",
    "file": "text/plain",
-   "type": "text/plain",
+   "type": "text/markdown",
    "name": "a.md"
+  },
+  {
+   "note": "Markdown that is no UTF-8",
+   "hex": "2320636166e90a2d20610a2d20620a",
+   "file": "text/plain",
+   "type": "text/markdown"
   },
   {
    "note": "one URL",

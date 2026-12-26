@@ -4,12 +4,13 @@ import GraphLog
 import GraphStore
 
 /// The media types of nodes, which are edges like any others:
-/// `@mime-types -image-> K -png-> T -.-> file`
+/// `@mime-types -image-> K -jpeg-> T -.-> file`, `@file-extensions -jpg-> T` and
+/// `T -kind-of-> a more general type`
 /// (docs/storage-sync-next/imports-types-and-migration.md, Media types and
 /// file extensions).
 extension LogStore {
-    /// The types of each of these nodes that has one, in code point order. A
-    /// type whose text isn't on this device is left out.
+    /// The MIME types of each of these nodes that has one, in code point order. A
+    /// type that has none, or whose text isn't on this device, is left out.
     public func types(of nodes: Set<NodeID>) throws -> [NodeID: [MediaType]] {
         try read { try labelReader.types(of: nodes) }
     }
@@ -58,22 +59,63 @@ extension GraphEditor {
             try setData(
                 bytes.count <= 1_024 ? .inline(bytes) : try reader.blobs.store(bytes), of: node,
                 replacing: seen)
-            if isFirst, let type = MediaType(ofText: bytes) { try write(type, of: node) }
+            if isFirst, let type = MediaType(ofText: text) { try write(type, of: node) }
         }
     }
 
     private func write(_ type: MediaType, of node: NodeID) throws {
         let isPartOfLabel = try SystemNodes.fixedIDs.contains(node) || reader.isPlain(node)
             || change.edges(.sink, node).contains { $0.label == SystemNodes.name }
-        guard !isPartOfLabel, try reader.types(of: [node]).isEmpty else { return }
-        let kinds = try children(type.type, of: SystemNodes.mimeTypes)
-        let types = try kinds.flatMap { try children(type.subtype, of: $0) }
-        var typeNode = types.min { $0.text < $1.text }
-        if typeNode == nil {
-            let kind = try kinds.first ?? child(type.type, of: SystemNodes.mimeTypes)
-            typeNode = try child(type.subtype, of: kind)
+        guard !isPartOfLabel, try !hasType(node) else { return }
+        try insertEdge(from: typeNode(type), .node(SystemNodes.member), to: node)
+    }
+
+    /// Whether the node is a member of a type, also of one without a MIME type.
+    private func hasType(_ node: NodeID) throws -> Bool {
+        if try reader.types(of: [node])[node] != nil { return true }
+        return try change.edges(.sink, node).contains { edge in
+            try edge.label == SystemNodes.member
+                && change.edges(.sink, edge.source).contains {
+                    try $0.source == SystemNodes.fileExtensions && reader.isPlain($0.label)
+                }
         }
-        try insertEdge(from: typeNode!, .node(SystemNodes.member), to: node)
+    }
+
+    /// The node of a type, which is made if there is none, with all the names
+    /// that the table has for it and what it is a kind of.
+    private func typeNode(_ type: MediaType) throws -> NodeID {
+        let tops = try children(type.type, of: SystemNodes.mimeTypes)
+        let named = try Set(tops.flatMap { try children(type.subtype, of: $0) })
+        // a variant, which is a kind of another type with the name, is only for
+        // files with its extension
+        let general = try named.filter { try generalTypes(of: $0).isDisjoint(with: named) }
+        if let node = (general.isEmpty ? named : general).min(by: { $0.text < $1.text }) {
+            return node
+        }
+        let node = try child(
+            type.subtype, of: tops.first ?? child(type.type, of: SystemNodes.mimeTypes))
+        let known = FileType.byMediaType[type]
+        for name in known?.extensions ?? [] {
+            try insertEdge(
+                from: SystemNodes.fileExtensions, .node(plainLabel(for: name)), to: node)
+        }
+        for general in known?.kindOf ?? [] {
+            try insertEdge(from: node, .node(SystemNodes.kindOf), to: typeNode(general))
+        }
+        return node
+    }
+
+    /// All other types that this one is a kind of.
+    private func generalTypes(of type: NodeID) throws -> Set<NodeID> {
+        var found: Set<NodeID> = [type]
+        var new = [type]
+        while let next = new.popLast() {
+            for node in try reader.sinks(of: next, SystemNodes.kindOf)
+            where found.insert(node).inserted {
+                new.append(node)
+            }
+        }
+        return found.subtracting([type])
     }
 
     /// The nodes that an edge with a plain label of this text leads to, by id.
