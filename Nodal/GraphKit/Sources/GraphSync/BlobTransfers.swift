@@ -78,8 +78,7 @@ public actor BlobTransfers {
     /// When to try again what failed. Kept only in memory, so a restart tries
     /// everything at once.
     private var retries: [ContentHash: ContinuousClock.Instant] = [:]
-    /// How far the wants of a device that keeps every file go.
-    private var pinned = LogMark()
+    private var pinned = PinnedFiles()
 
     public init(
         remote: RemoteGraph, store: LogStore, cache: URL,

@@ -18,6 +18,15 @@ public struct FilesToDownload: Sendable, Equatable {
     public var waitingChanges = 0
 }
 
+/// How far the wants of a device that keeps every file go.
+package struct PinnedFiles: Sendable {
+    fileprivate var mark = LogMark()
+    /// How many this has added.
+    fileprivate var count: Int64 = 0
+
+    package init() {}
+}
+
 /// Keeping every file on this device (docs/storage-sync-next/blobs.md, Wants and pins).
 extension LogStore {
     public func keepsAllFiles() throws -> Bool { try read { try tables.keepsAllFiles() } }
@@ -58,18 +67,23 @@ extension LogStore {
         return result
     }
 
-    /// If every file is kept, adds the wants of those that the changes since `mark`
+    /// If every file is kept, adds the wants of those that the changes since `last`
     /// name.
-    /// - Returns: the mark for the next call.
-    package func pinArrivals(since mark: LogMark) async throws -> LogMark {
-        guard try keepsAllFiles() else { return LogMark() }
-        let (spans, now) = try arrivals(since: mark)
+    /// - Returns: what to call this with next.
+    package func pinArrivals(since last: PinnedFiles) async throws -> PinnedFiles {
+        // Turned off, and maybe on again, the setting has taken wants with it.
+        let isWhole = try read { try tables.keepsAllFiles() && tables.pinnedByAll() >= last.count }
+        var result = isWhole ? last : PinnedFiles()
+        guard try keepsAllFiles() else { return result }
+        let (spans, now) = try arrivals(since: result.mark)
+        result.mark = now
         try await forEachPage(of: spans) { page in
             if page.sizes.isEmpty { return }
             try await transaction(by: .engine) {
                 // It may have been turned off meanwhile.
                 guard try tables.keepsAllFiles() else { return }
                 let time = options.now()
+                let before = try tables.pinnedByAll()
                 for hash in page.sizes.keys {
                     try db.run(
                         """
@@ -82,9 +96,10 @@ extension LogStore {
                             blobs.contains(hash) ? SQLValue.integer(time) : .null,
                         ])
                 }
+                result.count += try tables.pinnedByAll() - before
             }
         }
-        return now
+        return result
     }
 
     private func forEachPage(
@@ -111,4 +126,10 @@ extension FilesToDownload.Total {
 
 extension LogTables {
     fileprivate func keepsAllFiles() throws -> Bool { try meta("pin_all") == .integer(1) }
+
+    fileprivate func pinnedByAll() throws -> Int64 {
+        try db.row(
+            "SELECT count(*) FROM blob_want WHERE pinned & ?",
+            [BlobWant.Reasons.pinnedByAll.rawValue])!.int(0)
+    }
 }

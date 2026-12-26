@@ -136,6 +136,38 @@ import Testing
         #expect(try await b.store.filesToDownload() == FilesToDownload())
     }
 
+    /// The engine must notice it if the setting was off only for a moment.
+    @Test func allFilesOffAndOn() async throws {
+        let front = HookedStore(bucket), clock = TimeBox()
+        let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock)
+        let contents = try (1...6).map { try a.store.content(Data(repeating: $0, count: 2_000)) }
+        try await a.store.write { transaction in
+            for content in contents {
+                try transaction.setData(content, of: try transaction.createNode())
+            }
+        }
+        for device in [a, b] { #expect(try await device.engine.completeCycle().error == nil) }
+        try await b.store.keepAllFiles(true)
+        let store = b.store
+        let count = Shared(0)
+        front.after { request, _ in
+            guard request == .head else { return }
+            count.change { $0 += 1 }
+            if count.value == 2 {
+                try await store.keepAllFiles(false)
+                try await store.keepAllFiles(true)
+            }
+        }
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(contents.allSatisfy { store.blobs.contains($0.hash!) })
+        // Also between two passes.
+        try await store.keepAllFiles(false)
+        try FileManager.default.removeItem(at: store.blobs.url(for: contents[0].hash!))
+        try await store.keepAllFiles(true)
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(store.blobs.contains(contents[0].hash!))
+    }
+
     /// What a client asks for while many files are fetched comes next.
     @Test func clientsBeforeAllFiles() async throws {
         let front = HookedStore(bucket), clock = TimeBox()
