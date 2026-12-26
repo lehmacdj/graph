@@ -92,6 +92,9 @@ final class HookedStore: ObjectStore {
     /// The connection is lost for every object with more bytes, which `refused` counts.
     let sizeLimit = Shared(Int.max), refused = Shared(0)
 
+    /// Sizes that the bucket gives instead of the objects' own.
+    let sizes = Shared<[String: Int64]>([:])
+
     /// How often each object was fetched whole.
     var gets: [String: Int] { counts.withLock { $0 } }
 
@@ -136,7 +139,7 @@ final class HookedStore: ObjectStore {
         try await perform(.get, key) { try await bucket.get(key, range: range, of: etag) }
     }
     func head(_ key: String) async throws -> ObjectInfo? {
-        try await perform(.head, key) { try await bucket.head(key) }
+        try await perform(.head, key) { try await bucket.head(key).map(withItsSize) }
     }
     func delete(_ key: String) async throws {
         try await perform(.delete, key) { try await bucket.delete(key) }
@@ -146,10 +149,17 @@ final class HookedStore: ObjectStore {
         maxKeys: Int?
     ) async throws -> ListPage {
         try await perform(.list, prefix) {
-            try await bucket.list(
+            var page = try await bucket.list(
                 prefix: prefix, delimiter: delimiter, startAfter: startAfter,
                 continuationToken: continuationToken, maxKeys: maxKeys)
+            page.objects = page.objects.map(withItsSize)
+            return page
         }
+    }
+    private func withItsSize(_ object: ObjectInfo) -> ObjectInfo {
+        var object = object
+        object.size = sizes.value[object.key] ?? object.size
+        return object
     }
 }
 

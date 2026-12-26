@@ -51,8 +51,7 @@ public struct EnvelopeSealer: ~Copyable {
         objectKey = keys.objectKey(kind: name.kind, salt: salt)
         paddedLength = Int(Envelope.padme(UInt64(contentLength) + UInt64(Envelope.frameLength)))
         chunkCount = Envelope.chunkCount(paddedLength: paddedLength)
-        length = EnvelopeHeader.length + paddedLength
-            + chunkCount * Envelope.authenticationTagLength
+        length = EnvelopeHeader.objectLength(forContentOf: contentLength)
         check = NameCheck(name: name, keys: keys)
     }
 

@@ -252,6 +252,26 @@ import Testing
         #expect(await requests(since: before) == [.get: 3, .list: 1])
     }
 
+    /// It could be of any size, so nothing of it is downloaded.
+    @Test func segmentThatIsTooLarge() async throws {
+        let all = try changes(1, 1...2)
+        let segment = try await remote.putSegment(1, from: 1, [all[0]])
+        try await remote.putSegment(1, from: 2, [all[1]])
+        try await announce(testStatus(1, count: 2))
+        // 4 GiB with the envelope and the padding.
+        #expect(RemoteGraph.largestSegment == 4_363_141_173)
+        front.sizes.change { $0[remote.key(segment)] = RemoteGraph.largestSegment + 1 }
+        let asked = Shared<Set<String>>([])
+        front.before { request, key in
+            if request == .get { asked.change { _ = $0.insert(key) } }
+        }
+        #expect(try await discovery.run() == .init())
+        #expect(!asked.value.contains(remote.key(segment)))
+        #expect(try await holds(all[1]))
+        #expect(try await readTo(1) == 2)
+        #expect(try await notices(.invalidSegment).first?.contains("larger than a segment") == true)
+    }
+
     /// A connection damaged two downloads of a good segment. The next complete
     /// listing has it fetched again, and the notice goes, also one from before a
     /// restart.

@@ -407,6 +407,11 @@ actor Discovery {
         switch reading {
         case .absent: return false
         case .junk(let junk): throw junk
+        case .tooLarge:
+            try await store.setListed(segment, .invalid)
+            try await reportInvalid(
+                segment, "it is larger than a segment can be (\(segment.size) bytes)")
+            return true
         case .opened(let content):
             switch try await store.receive(
                 segment: content.source(), of: segment.device, positions: segment.positions,

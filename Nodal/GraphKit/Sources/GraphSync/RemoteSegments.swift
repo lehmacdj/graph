@@ -88,7 +88,12 @@ extension RemoteGraph {
         /// One download was junk. That may be damage from transit, so only a
         /// second one says that the object is.
         case junk(JunkObject)
+        /// It is larger than any segment, so it isn't downloaded.
+        case tooLarge
     }
+
+    static let largestSegment = Int64(
+        EnvelopeHeader.objectLength(forContentOf: LogSegment.maximumSize))
 
     /// Larger envelopes are fetched in parts, each of this size, into a file.
     static let partSize: Int64 = 4 * 1_024 * 1_024
@@ -106,6 +111,7 @@ extension RemoteGraph {
     func fetch(
         _ segment: RemoteSegment, cache: URL, partSize: Int64
     ) async throws -> SegmentReading {
+        guard segment.size <= Self.largestSegment else { return .tooLarge }
         do {
             if segment.size <= partSize {
                 guard let object = try await store.get(key(segment.name)) else { return .absent }
@@ -115,6 +121,7 @@ extension RemoteGraph {
             // envelope. The parts must come from one, so begin again then.
             for attempt in 1...retries.attempts {
                 guard let info = try await store.head(key(segment.name)) else { return .absent }
+                guard info.size <= Self.largestSegment else { return .tooLarge }
                 let (reading, file, count) = try await fetchParts(
                     segment.name, of: info, cache: cache, partSize: partSize)
                 switch reading {

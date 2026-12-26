@@ -44,6 +44,12 @@ public struct EnvelopeHeader: Sendable, Equatable {
     public static let length = 53
     /// The length of the shortest envelope, with its header.
     public static let shortestObject = Envelope.minimumLength
+    /// The length of the envelope of content with this length.
+    public static func objectLength(forContentOf length: Int) -> Int {
+        let padded = Int(Envelope.padme(UInt64(length) + UInt64(Envelope.frameLength)))
+        return self.length + padded
+            + Envelope.chunkCount(paddedLength: padded) * Envelope.authenticationTagLength
+    }
     static let magic = Data("gso".utf8)
 
     public let kind: ObjectKind
