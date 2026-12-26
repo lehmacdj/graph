@@ -45,6 +45,7 @@ import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.Char (isAlphaNum, isAscii)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Text qualified as T
 import Effectful.State.Dynamic (State, modify, runStateLocal, state)
 import Graph.SystemNodes
 import Models.ContentType
@@ -191,9 +192,7 @@ usableTypes tree e isPage candidates = sortOn preference usable
         Kind m -> m `member` c.kinds
         Unrecognized -> not (isText c.kinds)
         Empty -> True
-    preference c = (position c.own, not (isVariant c), c.found)
-    -- those that aren't in the table come last
-    position own = fromMaybe maxBound (minimumMay (mapMaybe (`lookup` positions) (toList own)))
+    preference c = (tablePosition c, not (isVariant c), c.found)
     -- a node that the user made for this extension alone
     isVariant c =
       or
@@ -202,6 +201,10 @@ usableTypes tree e isPage candidates = sortOn preference usable
           other <- usable,
           Right o <- [other.found]
         ]
+
+-- | Those that aren't in the table come last
+tablePosition :: Candidate -> Int
+tablePosition c = fromMaybe maxBound (minimumMay (mapMaybe (`lookup` positions) (toList c.own)))
 
 positions :: Map MimeType Int
 positions = mapFromList (zip (map (.name) knownTypes) [0 ..])
@@ -243,7 +246,7 @@ typeForExtension tree e files = case ordNub (map (.own) candidates) of
     Just _ -> refuse "no file tells which one is meant"
     Nothing -> refuse "the data, which would tell which one is meant, is not on this device or is in conflict"
   where
-    candidates = withExtension tree e
+    candidates = sortOn tablePosition (withExtension tree e)
     chosen shown = (.found) <$> headMay (usableTypes tree shown (any (isWebPage shown) shown.names) candidates)
     nothing = examine plainText [] ""
     refuse why =
@@ -357,6 +360,13 @@ spec_typeTree = do
     type' `shouldBe` Left (MimeType "text" "x-typescript")
     note `shouldSatisfy` maybe False ("several-types" `isInfixOf`)
     snd (found emptyTree OtherText ["a.ts"]) `shouldBe` Nothing
+  it "lists the types of an extension in the table's order, whichever have nodes" do
+    let listed tree = either (snd . T.breakOnEnd "(several-types): ") tshow (typeForExtension tree "ts" [])
+        type' (top, sub) t = [Edge mimeTypesNID (Named top) (n (t + 1)), Edge (n (t + 1)) (Named sub) (n t), Edge fileExtensionsNID (Named "ts") (n t)]
+        typescript = type' ("text", "x-typescript") 5
+        video = type' ("video", "mp2t") 3
+    for_ [[], typescript, video, typescript <> video] \edges ->
+      listed (treeOf edges) `shouldBe` "text/x-typescript, video/mp2t"
   it "uses a variant for its extension, and the general type for the name" do
     let withVariant =
           treeOf

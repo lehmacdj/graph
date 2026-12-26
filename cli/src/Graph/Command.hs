@@ -1477,18 +1477,21 @@ data ToTypes = ToTypes
   { destination :: ParsedPath,
     withDestination :: ParsedPath -> Command,
     files :: Maybe ParsedPath,
+    -- | how to call that path when it matches nothing, if the command then
+    -- changes nothing and doesn't fail
+    canMatchNothing :: Maybe Text,
     -- | whether the last step of the destination is the new label of an edge
     isRelabeling :: Bool
   }
 
 toTypes :: Command -> Maybe ToTypes
 toTypes = \case
-  Make limit p -> Just (ToTypes p (Make limit) Nothing False)
-  Tag limit p q -> Just (ToTypes p (\p' -> Tag limit p' q) (Just q) False)
-  Move p q -> Just (ToTypes q (Move p) (Just p) False)
-  Copy p q -> Just (ToTypes q (Copy p) (Just p) False)
-  Rename parents p q -> Just (ToTypes q (Rename parents p) (Just p) True)
-  Alias parents p q -> Just (ToTypes q (Alias parents p) (Just p) True)
+  Make limit p -> Just (ToTypes p (Make limit) Nothing Nothing False)
+  Tag limit p q -> Just (ToTypes p (\p' -> Tag limit p' q) (Just q) Nothing False)
+  Move p q -> Just (ToTypes q (Move p) (Just p) (Just "the first argument of mv") False)
+  Copy p q -> Just (ToTypes q (Copy p) (Just p) (Just "the first argument of cp") False)
+  Rename parents p q -> Just (ToTypes q (Rename parents p) (Just p) Nothing True)
+  Alias parents p q -> Just (ToTypes q (Alias parents p) (Just p) Nothing True)
   _ -> Nothing
 
 -- | A file that a command may put under a type
@@ -1559,7 +1562,9 @@ filesToType c = do
 -- (docs/storage-sync-next/imports-types-and-migration.md, "Media types and file
 -- extensions" and "Another type").
 typingFiles ::
-  (CommandEffects effs, State ImportedUrls :> effs) =>
+  ( CommandEffects effs,
+    Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs
+  ) =>
   Maybe [FileToType] ->
   Command ->
   (Command -> Eff effs ()) ->
@@ -1567,50 +1572,68 @@ typingFiles ::
 typingFiles placed c run = case (placed, toTypes c) of
   (Just files, Just to) -> do
     nid <- currentLocation
-    (destination, before) <- editing . withTypeTree $ do
-      before <- typesOfFiles files =<< get
-      (,before) <$> onTypeNames nid (typeToUse to.isRelabeling (map (.shown') files)) to.destination
-    run (to.withDestination destination)
-    warnings <- readingGraph do
-      tree <- typeTree
-      now <- typesOfFiles files tree
-      pure
-        [ "the data of "
-            <> tshow n
-            <> " is "
-            <> either tshow (describeType tree) (fst (findType tree e))
-            <> ", which its new type "
-            <> describeType tree t
-            <> " doesn't fit; programs go on showing what the data is (type-contradicts-data)"
-        | (n, (Just e, types)) <- mapToList now,
-          t <- types,
-          t `notElem` maybe [] snd (lookup n before),
-          contradicts tree e t
-        ]
-    traverse_ warnText warnings
+    tree0 <- readingGraph typeTree
+    let choice tree = typeToUse tree to.isRelabeling (map (.shown') files)
+        isMade = either (const True) (any isLeft)
+        makesType = any (isMade . uncurry (choice tree0)) (typeNamesIn nid to.destination)
+    -- no type is made before it is known that there is something to do
+    unmatched <- case (,) <$> to.canMatchNothing <*> to.files of
+      Just (what, p0) | makesType -> do
+        p <- expandDirectives p0
+        targets <- readingGraph (Paths.queryTargets nid p)
+        pure (guard (null targets) $> (what, p0))
+      _ -> pure Nothing
+    case unmatched of
+      Just (what, p0) -> noticeNoMatch what p0 nid
+      Nothing -> do
+        (destination, before) <- editing . withTypeTree $ do
+          before <- typesOfFiles files =<< get
+          let nodeToUse name after' =
+                get >>= \tree ->
+                  either throwText (traverse (either nodeOfType pure)) (choice tree name after')
+          (,before) <$> onTypeNames nid nodeToUse to.destination
+        run (to.withDestination destination)
+        warnOfNewTypes files before
   _ -> run c
   where
+    warnOfNewTypes files before = do
+      warnings <- readingGraph do
+        tree <- typeTree
+        now <- typesOfFiles files tree
+        pure
+          [ "the data of "
+              <> tshow n
+              <> " is "
+              <> either tshow (describeType tree) (fst (findType tree e))
+              <> ", which its new type "
+              <> describeType tree t
+              <> " doesn't fit; programs go on showing what the data is (type-contradicts-data)"
+          | (n, (Just e, types)) <- mapToList now,
+            t <- types,
+            t `notElem` maybe [] snd (lookup n before),
+            contradicts tree e t
+          ]
+      traverse_ warnText warnings
     typesOfFiles :: (LabelledReading r, State ImportedUrls :> r) => [FileToType] -> TypeTree -> Eff r (Map NID (Maybe Evidence, [NID]))
     typesOfFiles files tree = do
       imports <- gets \(urls :: ImportedUrls) -> urls.nodes
       let nodes = [(n, f.shown') | f <- files, Just n <- [f.place >>= either (`lookup` imports) Just]]
       mapFromList <$> for nodes \(n, e) -> (n,) . (e,) <$> typesOf tree n
-    typeToUse isRelabeling evidences name after
+    -- none if the path is to be taken as it is
+    typeToUse :: TypeTree -> Bool -> [Maybe Evidence] -> TypeName -> [ParsedPath] -> Either Text (Maybe FoundType)
+    typeToUse tree isRelabeling evidences name after'
       -- a new name for a type, and not a type for a file
-      | isRelabeling && null after = pure Nothing
-      | otherwise = do
-          tree <- get
-          let several names = maybe False ((> 1) . length) names
-          case name of
-            ByMimeType m -> case lookup m tree.byMimeType of
-              Nothing -> traverse nodeOfType (m <$ knownType m)
-              ts | several ts -> either (fmap Just . nodeOfType) (pure . Just) (typeNamed tree m)
-              _ -> pure Nothing
-            ByExtension e ->
-              either throwText pure (typeForExtension tree e evidences) >>= \case
-                Just (Left m) -> Just <$> nodeOfType m
-                Just (Right t) | several (lookup e tree.byExtension) -> pure (Just t)
-                _ -> pure Nothing
+      | isRelabeling && null after' = Right Nothing
+      | otherwise = case name of
+          ByMimeType m -> Right case lookup m tree.byMimeType of
+            Nothing -> Left m <$ knownType m
+            ts | several ts -> Just (typeNamed tree m)
+            _ -> Nothing
+          ByExtension e ->
+            typeForExtension tree e evidences <&> \case
+              Just (Right _) | not (several (lookup e tree.byExtension)) -> Nothing
+              found -> found
+    several = maybe False ((> 1) . length)
 
 -- | Merge the nodes of @mg@'s arguments in a graph of node files, and return the
 -- survivor

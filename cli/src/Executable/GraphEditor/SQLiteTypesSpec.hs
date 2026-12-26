@@ -420,6 +420,31 @@ spec_typesOfData = do
     code `shouldBe` 0
     after <- textEdgesIn dir
     length after `shouldBe` length edges
+  it "makes no type if the command changes nothing" $ inGraph \scratch dir -> do
+    done "text a hello" dir
+    let jar = show fileExtensionsNID <> "/jar"
+        zipped = show mimeTypesNID <> "/application/zip"
+        nothingDone files edgesIn' = do
+          before <- edgesIn'
+          for_ ["cp", "mv"] \command -> for_ [jar, zipped] \to' -> do
+            (code, out, err) <- ge files (command <> " nothing " <> to')
+            (command, out, code) `shouldBe` (command, "", if files == dir then 0 else 1)
+            when (files == dir) $
+              decodeUtf8 err
+                `shouldBe` ("the first argument of " <> pack command <> " (\"nothing\") matched nothing; nothing was changed.\n" :: Text)
+          -- those that fail
+          for_ (["tag " <> to' <> " nothing" | to' <- [jar, zipped]] <> [c <> " nothing " <> jar <> "/./x" | c <- ["rn", "cl"]] <> ["cp @ " <> jar]) \line -> do
+            (code, _, _) <- ge files line
+            (line, code) `shouldBe` (line, 1)
+          edgesIn' `shouldReturn` before
+    nothingDone dir (sort . map show <$> textEdgesIn dir)
+    -- one that has something to do makes it
+    done ("cp a " <> jar) dir `shouldReturn` ()
+    edges <- textEdgesIn dir
+    map (.transition) edges `shouldSatisfy` elem "java-archive"
+    let nodeFiles = scratch </> "files"
+    _ <- geWith [] nodeFiles ["--new", "-e", "text a hello"]
+    nothingDone nodeFiles (sort <$> listDirectory nodeFiles)
   it "moves a file to the type of another extension, and warns if it doesn't fit" $ inGraph \scratch dir -> do
     let files = scratch </> "files"
         extension e = show fileExtensionsNID <> "/" <> e
