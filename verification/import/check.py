@@ -167,7 +167,7 @@ def check_reading(want, got, folder, said):
                 which, "not" if e in a else "wrongly", e)
     yield from compare("old", ((s, rules.shown(t), o)
                                for s, t, o in full.edges), old)
-    label = {rules.MEMBER: "."}
+    label = {rules.MEMBER: ".", rules.KIND_OF: "kind-of"}
     for text, n in rules.SYSTEM_LABELS.items():
         label[n] = text
     yield from compare("new", ((
@@ -350,8 +350,9 @@ def check_types():
     path = rules.ROOT_DIR / "docs/storage-sync-vectors/types.json"
     bad = 0
     for c in json.loads(path.read_text())["cases"]:
-        got = rules.type_of(c["file"], bytes.fromhex(c["hex"]),
-                            [c["name"]] if "name" in c else [])
+        got = rules.Types().find(
+            c["file"], bytes.fromhex(c["hex"]),
+            [c["name"]] if "name" in c else [])
         if got != c["type"]:
             bad += 1
             print("TYPE of the model: %s: %s, not %s" % (

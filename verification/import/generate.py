@@ -7,8 +7,8 @@ import os
 import random
 import string
 
-from rules import (BY_NAME, DATES, EXTENSIONS, HASHES, LISTS, MIME, ORIGIN,
-                   ROOT, SEQUENCE, TAGS, URLS)
+from rules import (BY_NAME, DATES, EXTENSIONS, FILE_TYPES, HASHES, LISTS,
+                   MIME, ORIGIN, ROOT, SEQUENCE, TAGS, URLS)
 
 SYSTEM = {n: BY_NAME[n] for n in (
     "origin", "tags", "import-urls", "historical-special-nodes",
@@ -30,7 +30,11 @@ TEXTS = [
     "2024", "12", "31", "12:00:00.000000000000", "0" * 128, "0", "-1",
     "notes.md", "README.MD", "x.markdown", "md", ".md", "a.md.txt",
     "https://example.com/a", "https://a.com/n.md?raw=1#top", "a?b.md",
-    "https://a.com/get?f=n.md", "x" * 1023, "x" * 1024, "x" * 1025,
+    "https://a.com/get?f=n.md", "a.ts", "a.TS", "a.docx", "a.json", "a.yaml",
+    "a.py", "a.html", "a.csv", "a.png", "a.jpg", "a.jpeg", "a.svg", "a.zip",
+    "a.epub", "a.mp4", "a.m4a", "a.eml", "a.uri", "a.mine", "a.", "a.b/c",
+    "https://a.com/r.json?x.png", "https://a.com/a.ts#t.md", "https://a.ts",
+    "x" * 1023, "x" * 1024, "x" * 1025,
     "\xe9" * 512, "\xe9" * 513, ("e" + ACUTE) * 400, "y" * 5000, "image",
     "text", "plain", "png", "@000000000000", "#t", 'regex:"a"', "NULL"]
 SCHEMES = ["https://"] * 4 + ["http://"] * 3 + ["HTTPS://", "Http://"]
@@ -61,6 +65,9 @@ CONTENTS = [
     b'<?xml version="1.0"?><a/>', b"#!/bin/sh\necho a\n",
     b'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
     b"x" * 1023, b"x" * 1024, b"x" * 1025, b"y\n" * 3000, b"\0" * 5000,
+    b"Date: 2026-12-25\nmilk\n", b"From: a@b.c\nSubject: x\n\nhello\n",
+    b"const a: number = 1\n", b"import os\nprint(os)\n", b"G@\0\x10" * 47,
+    b"%PDF-1.4\n\0\n", b"{\\rtf1 a}", b"%!PS-Adobe-3.0\nshowpage\n",
     b"\x1f\x8b\x08\0\0\0\0\0\0\x03", b"bplist00\xd0",
     b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom", b"ID3\x03\0\0\0\0\0\0"]
 MARKDOWN = [
@@ -68,6 +75,9 @@ MARKDOWN = [
     "- [x] y", "[a](b)", "![](i.png)", "**b**", "```", "```sh", "", "",
     "text", "| a | b |", "|---|---|", "---", "  more", "a b c",
     "https://a.com", "https://a.com/x y", "ftp://x"]
+EXTENSIONS_USED = [
+    "md", "jpg", "jpeg", "png", "ts", "docx", "zip", "json", "txt", "html",
+    "mine", "csv", "svg", "m4a", "mp4", "py", "TS"]
 NO_DAYS = [("2023", "02", "30"), ("2024", "02", "30"), ("2023", "02", "29"),
            ("2024", "04", "31"), ("1900", "02", "29"), ("2024", "06", "00"),
            ("2024", "13", "05"), ("2023", "00", "10")]
@@ -308,21 +318,31 @@ def damage(r, spec, users):
 def types(r, spec, files):
     """Types and extensions made by hand, with twins of the top level"""
     every = []
-    for _ in range(r.choice([1, 2, 4])):
+    for _ in range(r.choice([1, 2, 4, 8])):
         kind, t = spec.node(r), spec.node(r)
-        spec.edge(MIME, r.choice(["text", "text", "image", "application"]),
-                  kind)
+        mime = r.choice(["text/plain", "text/plain", "text/x-mine",
+                         "application/json", "application/json",
+                         "image/png", "video/x-mine", *r.sample(
+                             sorted(FILE_TYPES), 3)]).split("/")
+        spec.edge(MIME, mime[0], kind)
         if r.random() < .8:
-            spec.edge(kind, r.choice(["plain", "plain", "markdown", "png",
-                                      "octet-stream", "x-mine"]), t)
+            spec.edge(kind, mime[1], t)
             every.append(t)
-    for ext in "jpg", "md":
-        spec.edge(EXTENSIONS, ext, x := spec.node(r))
+            if r.random() < .3:         # one more name
+                spec.edge(kind, r.choice(["x-mine", "plain", "png",
+                                            "json", "x-lua"]), t)
+            if r.random() < .4:
+                spec.edge(EXTENSIONS, r.choice(EXTENSIONS_USED), t)
+    for _ in range(r.randrange(4)):
+        spec.edge(EXTENSIONS, r.choice(EXTENSIONS_USED), x := spec.node(r))
         every.append(x)
+    every = every or [spec.node(r)]
     if r.random() < .2:
         spec.edge(TAGS, "x", r.choice(every))
     for n in files:
-        for _ in range(r.choice([0, 1, 1, 2])):
+        if r.random() < .4:
+            spec.edge(ORIGIN, "a." + r.choice(EXTENSIONS_USED), n)
+        for _ in range(r.choice([0, 0, 1, 2])):
             spec.edge(r.choice(every), "" if r.random() < .8 else text(r), n)
 
 

@@ -26,10 +26,15 @@ MIME, EXTENSIONS = BY_NAME["mime-types"], BY_NAME["file-extensions"]
 DATES, HASHES = BY_NAME["import-dates"], BY_NAME["file-hashes"]
 SEQUENCE, PLAIN = BY_NAME["sequence-ids"], BY_NAME["plain-labels"]
 MEMBER = BY_NAME["."]
+KIND_OF = BY_NAME["kind-of"]
 LISTS = ("favorites", "worse")
+FILE_TYPES = {t["mime"]: (t.get("extensions", []), t.get("kindOf", []))
+              for t in json.loads(
+                  (ROOT_DIR / "shared/file-types.json").read_text())["types"]}
 SYSTEM_LABELS = {n: BY_NAME[n] for n in (*LISTS, "description")}
 FIXED_NODES = [n for n in TABLE["nodes"] if not n.get("nodeFilesOnly")]
 FIXED_LABELS = {p["text"]: p["id"] for p in TABLE["plainLabels"]}
+TEXT_OF = {i: t for t, i in FIXED_LABELS.items()}
 FIXED_DATA = {n["id"] for n in FIXED_NODES} | {
     n["description"]["id"] for n in FIXED_NODES if "description" in n}
 FIXED = FIXED_DATA | set(FIXED_LABELS.values())
@@ -106,10 +111,12 @@ def shown(text):
 
 # Types: "How a type is found"
 
-def is_markdown_name(name):
+def extension(name):
     if re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", name):
-        name = re.split(r"[?#]", name)[0]
-    return re.search(r"\.(md|markdown)\Z", name, re.I) is not None
+        name = re.split(r"[?#]", name)[0].split("://", 1)[1]
+        name = name.partition("/")[2]
+    last = name.rsplit("/", 1)[-1]
+    return last.rpartition(".")[2].lower() if "." in last else ""
 
 
 SIGNS = {
@@ -148,25 +155,102 @@ def signs(lines):
     return found
 
 
-def type_of(said, content, names):
-    """The type, given what file(1) says"""
-    if said not in ("text/plain", "application/octet-stream",
-                    "inode/x-empty"):
-        return said
+def what_shows(said, content):
+    """"empty", "bookmark", "text", "unknown", or the type of a known kind"""
+    if not content:
+        return "empty"
     try:
         text = content.decode("utf-8")
     except UnicodeDecodeError:
-        return said
-    if "\0" in text:
-        return said
-    lines = re.split(r"\r?\n", text)
-    full = [line for line in lines if line.strip()]
-    if full and all(re.match(r"[A-Za-z][A-Za-z0-9+.-]*://\S+\Z", line)
-                    for line in full):
-        return "text/uri-list"
-    if any(map(is_markdown_name, names)) or len(signs(lines)) > 1:
-        return "text/markdown"
-    return "text/plain"
+        text = "\0"
+    if "\0" not in text and said != "application/pdf":
+        full = [line for line in text.splitlines() if line.strip()]
+        return "bookmark" if full and all(
+            re.match(r"[A-Za-z][A-Za-z0-9+.-]*://\S+\Z", line)
+            for line in full) else "text"
+    if said.startswith("text/"):
+        return "text"
+    return "unknown" if said == "application/octet-stream" else said
+
+
+def is_text(mimes):
+    return any(m.startswith("text/") for m in mimes)
+
+
+class Types:
+    """The types that a graph has before the import adds any. A type is the
+    id of its node, or its MIME type if it has no node yet."""
+
+    def __init__(self, edges=()):
+        kinds, self.at, self.mimes, self.under = {}, {}, {}, {}
+        for s, l, o in edges:
+            text = l[1] if type(l) is tuple else TEXT_OF.get(l)
+            if s == MIME:
+                kinds.setdefault(o, []).append(text)
+            elif s == EXTENSIONS:
+                self.under.setdefault(text, set()).add(o)
+        for s, l, o in edges:
+            text = l[1] if type(l) is tuple else TEXT_OF.get(l)
+            for k in kinds.get(s, ()):
+                self.at.setdefault(k + "/" + text, set()).add(o)
+                self.mimes.setdefault(o, set()).add(k + "/" + text)
+
+    def general(self, t):
+        """The MIME types of a type and of all that it is a kind of. No node
+        of a node-file graph is a kind of another."""
+        if t in self.mimes or "/" not in t:
+            return self.mimes.get(t, set())
+        found, todo = set(), [t]
+        while todo:
+            m = todo.pop()
+            if m not in found:
+                found.add(m)
+                todo += [] if m in self.at else FILE_TYPES.get(m, ((), ()))[1]
+                for n in self.at.get(m, ()):
+                    found |= self.mimes[n]
+        return found
+
+    def node(self, mime):
+        return min(self.at.get(mime, [mime]))
+
+    def usable(self, t, shows, page):
+        """page: whether the name is a URL, and the data HTML"""
+        if self.mimes.get(t, {t}) == {"text/uri-list"} and shows == "text":
+            return False
+        text = is_text(self.general(t))
+        if page and "text/html" not in self.general(t):
+            return False
+        return shows == "empty" or (
+            text if shows == "text" else
+            not text if shows == "unknown" else shows in self.general(t))
+
+    def find(self, said, content, names):
+        shows = what_shows(said, content)
+        if shows == "bookmark":
+            return self.node("text/uri-list")
+        order = {m: i for i, m in enumerate(FILE_TYPES)}
+        for name in sorted(names):
+            ext = extension(name)
+            page = said == "text/html" and "://" in name
+            # An empty extension is none
+            ts = [t for t in self.under.get(ext, ()) if ext] + [
+                m for m, (exts, _) in FILE_TYPES.items()
+                if ext in exts and m not in self.at]
+            ts = [(min([order.get(m, 999) for m in self.mimes.get(t, [t])]
+                       or [999]), t)
+                  for t in ts if self.usable(t, shows, page)]
+            if ts:
+                return min(ts)[1]
+        if shows == "text" and said not in (
+                "text/plain", "text/csv", "message/rfc822") and is_text(
+                self.general(self.node(said))):
+            return self.node(said)
+        if shows == "text":
+            lines = content.decode("utf-8", "replace").splitlines()
+            return self.node("text/markdown" if len(signs(lines)) > 1
+                             else "text/plain")
+        return self.node({"empty": "text/plain", "unknown":
+                          "application/octet-stream"}.get(shows, shows))
 
 
 # What a message has to name. Each part is a tuple of ways to write it.
@@ -312,17 +396,18 @@ class Expected:
         self.data.update(src.data)
 
     def types(self):
-        under, called = {}, {}
-        for s, l, o in sorted(self.edges, key=repr):
-            if type(o) is str:
-                under.setdefault((s, l), []).append(o)
+        called = {}
         for s, t, o in self.kept:
             called.setdefault(o, []).append(t)
-        kinds = {o for s, _, o in self.edges if s == MIME}
-        of_types = {o for s, _, o in self.edges if s in kinds}
+        self.found = Types(self.edges)
+        of_types = set(self.found.mimes).union(*self.found.under.values())
         typed = {o for s, l, o in self.edges
                  if s in of_types and l == MEMBER}
         todo = sorted(set(self.source.data) - typed)
+        kinds = {}
+        for s, l, o in self.edges:
+            if s == MIME:
+                kinds.setdefault(l, []).append(o)
         for i in range(0, len(todo), 200):
             part = todo[i:i + 200]
             answers = subprocess.run(
@@ -330,18 +415,29 @@ class Expected:
                  *map(self.source.data_file, part)],
                 capture_output=True, check=True).stdout.decode().split("\n")
             for n, said in zip(part, answers):
-                k, t = type_of(said.strip(), self.source.data[n],
-                               called.get(n, ())).split("/", 1)
-                ks = under.get((MIME, plain(k)), [])
-                kind = min(ks) if ks else ("kind", k)
-                ts = [x for y in ks for x in under.get((y, plain(t)), [])]
-                sub = min(ts) if ts else ("type", k, t)
-                if not ts:
-                    self.node(kind)
-                    self.node(sub)
-                    self.edge(MIME, plain(k), kind)
-                    self.edge(kind, plain(t), sub)
-                self.edge(sub, MEMBER, n)
+                t = self.found.find(said.strip().lower(),
+                                    self.source.data[n], called.get(n, ()))
+                self.edge(self.type_node(t, kinds), MEMBER, n)
+
+    def type_node(self, t, kinds):
+        """The node of a type, made with all that the table says of it"""
+        if "/" not in t:
+            return t
+        k, sub = t.split("/", 1)
+        node = "type", k, sub
+        if node not in self.nodes:
+            kind = min(kinds.get(plain(k), [("kind", k)]))
+            self.node(kind)
+            self.node(node)
+            self.edge(MIME, plain(k), kind)
+            self.edge(kind, plain(sub), node)
+            extensions, general = FILE_TYPES.get(t, ((), ()))
+            for e in extensions:
+                self.edge(EXTENSIONS, plain(e), node)
+            for g in general:
+                self.edge(node, KIND_OF, self.type_node(
+                    self.found.node(g), kinds))
+        return node
 
     def report(self):
         """What the import has to say at the end"""
