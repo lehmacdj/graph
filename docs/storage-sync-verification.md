@@ -390,9 +390,11 @@ As a control, an edit that was deleted from one database was reported.
 | A copy beside the original, and a third device | 6 rounds, 3,673 edits | nothing lost, nothing twice |
 | Graphs being joined or rebuilt, paused, or with a merge or move begun | 1 or 2 each | the copies become whole |
 
-- **A damaged database** is copied without a word if the damage is where the command doesn't read. The text has no rule for it yet.
-- **After a backup is put back** by the printed steps, the edits that weren't sent are only in the old directory: 13 to 60 in each of 8 rounds. `ge sync add` on the old directory brought all of them back.
-- **Files that are all unreadable** because `blobs/` can be listed but not entered count as not on this device, with status 0.
+At `af7061e4`, after faults that these runs found:
+
+- **A damaged database** is noticed in the finished copy, in 5 of 5 places of the damage. The copy is kept, and the exit status is 1. Before, a copy with damage where the command doesn't read was made without a word.
+- **After a backup is put back** by the printed steps, no edit is missing, in 8 rounds with 2,652 edits. Before the steps named `ge sync add` for the old directory too, the 13 to 60 edits of each round that weren't sent were only there.
+- **Files that can't be read** because `blobs/` can be listed but not entered are named, with status 1. A missing file in a local graph is an error too. A pipe is left out, and no longer waited for.
 
 The checks notice a missing file, a changed byte, a missing row, and a database from a later moment than the files.
 
