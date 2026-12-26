@@ -429,7 +429,7 @@ public actor LogStore {
     ) async throws -> LogSegment.Verdict {
         let verdict = try LogSegment.read(
             segment, graph: try graphID(), device: device, positions: positions)
-        guard case .valid(let lists) = verdict else { return verdict }
+        guard case .valid = verdict else { return verdict }
         var rest = try LogSegment.Changes(of: segment)
         var isLast = false
         var changes: [Int64] = []
@@ -451,9 +451,7 @@ public actor LogStore {
                 if isLast {
                     let name = ObjectName.segment(device: device, positions: positions, tag: tag)
                     try addNotice(ofSkipped: skipped.count, in: name.path, because: skipped.reason)
-                    try tables.recordRead(
-                        LogSegment.Listed(positions: positions, tag: tag), of: device,
-                        listing: lists, changes: changes)
+                    try tables.recordRead(positions, tag, of: device, changes: changes)
                 }
                 return (changes, skipped)
             }

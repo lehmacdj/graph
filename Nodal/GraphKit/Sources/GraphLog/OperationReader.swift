@@ -115,7 +115,7 @@ extension LogOperation {
         onAction: (Int, LogAction) throws -> Void = { _, _ in }
     ) throws -> OperationVerdict {
         guard source.count <= maximumSize else {
-            return .noID(reason: "It is larger than 4 GiB minus 61 bytes")
+            return .noID(reason: "It is larger than 4 GiB minus 60 bytes")
         }
         var reader = OperationReader(ItemReader(source, itemCap: itemCap))
         do {

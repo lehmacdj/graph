@@ -34,11 +34,13 @@ public struct HeldBackChange: Error, Equatable {
 
 /// A segment that is in the bucket, with the numbers of its changes.
 public struct SentSegment: Sendable {
-    public var segment: LogSegment.Listed
+    public var positions: ClosedRange<UInt64>
+    public var tag: TagPrefix
     public var changes: [Int64]
 
-    public init(segment: LogSegment.Listed, changes: [Int64]) {
-        self.segment = segment
+    public init(positions: ClosedRange<UInt64>, tag: TagPrefix, changes: [Int64]) {
+        self.positions = positions
+        self.tag = tag
         self.changes = changes
     }
 }
@@ -284,7 +286,7 @@ extension LogStore {
                     try db.run("UPDATE change SET not_sent = 0 WHERE n = ?", [change])
                 }
                 try tables.recordRead(
-                    sent.segment, of: status.device, listing: [], changes: sent.changes)
+                    sent.positions, sent.tag, of: status.device, changes: sent.changes)
             }
             try db.run(
                 "UPDATE device SET read_to = ? WHERE device = ? AND read_to = ?",

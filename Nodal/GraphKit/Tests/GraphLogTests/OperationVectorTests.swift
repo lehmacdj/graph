@@ -76,7 +76,7 @@ import Testing
         let verdict = try LogSegment.read(
             ByteSource(content), graph: keys.graph, device: device, positions: positions)
         switch (vector.outcome, verdict) {
-        case ("valid", .valid(let lists)):
+        case ("valid", .valid):
             var rest = try LogSegment.Changes(of: ByteSource(content))
             var operations: [Data] = []
             while let bytes = try rest.next() {
@@ -94,13 +94,9 @@ import Testing
                         length: $0.count, sha256: ContentHash(of: $0).hex, id: $1?.hex)
                 })
             }
-            #expect(lists == vector.lists?.map(\.listed))
-            // No writer lists others.
-            if lists.isEmpty {
-                #expect(LogSegment.encode(
-                    graph: keys.graph, device: device, positions: positions,
-                    operations: operations) == content)
-            }
+            #expect(LogSegment.encode(
+                graph: keys.graph, device: device, positions: positions,
+                operations: operations) == content)
         case ("invalid", .invalid), ("newer-version", .newerVersion):
             break
         default:

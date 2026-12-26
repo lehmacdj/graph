@@ -173,7 +173,8 @@ actor Uploader {
             await files.forget(segment.blobs)
             do {
                 sent.append(SentSegment(
-                    segment: try await upload(segment), changes: segment.changes))
+                    positions: segment.positions, tag: try await upload(segment),
+                    changes: segment.changes))
                 missing.formUnion(segment.blobs.intersection(known.missing))
                 position = segment.positions.upperBound
                 failures = 0
@@ -225,7 +226,7 @@ actor Uploader {
         let old = try await statusToReplace()
         let changes = sent.flatMap(\.changes)
         var status = try await status(over: old, announcing: changes)
-        status.count = sent.last!.segment.positions.upperBound
+        status.count = sent.last!.positions.upperBound
         try await write(status)
         try await store.recordSent(
             sent, in: DeviceRecord(status, seen: Date()), after: old.count, missing: missing)
@@ -406,7 +407,7 @@ actor Uploader {
         var description: String { reason }
     }
 
-    func upload(_ segment: PreparedSegment) async throws -> LogSegment.Listed {
+    func upload(_ segment: PreparedSegment) async throws -> TagPrefix {
         var tagger = remote.keys.segmentTagger
         func name() -> ObjectName {
             .segment(device: segment.device, positions: segment.positions, tag: tagger.tagPrefix)
@@ -433,7 +434,7 @@ actor Uploader {
                 reason: "\(error)",
                 isTemporary: (error as? ObjectStoreError).map { !$0.isAboutTheSize } ?? !usesDisk)
         }
-        return LogSegment.Listed(positions: segment.positions, tag: tagger.tagPrefix)
+        return tagger.tagPrefix
     }
 }
 

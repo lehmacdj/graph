@@ -40,8 +40,8 @@ ITEM_CAP = 4 * 2**20 - 64 * 2**10
 # Longer bytes are given in pieces.
 MAX_HEX = 4_096
 MAX_SEGMENT = 2**32
-# What a segment that lists no others adds around a single change, at most
-MAX_CHANGE = MAX_SEGMENT - 61
+# What a segment adds around a single change, at most
+MAX_CHANGE = MAX_SEGMENT - 60
 I63_MAX = 2**63 - 1
 U32_MAX = 2**32 - 1
 U64_MAX = 2**64 - 1
@@ -1049,19 +1049,8 @@ def small(n, device=DEV_A):
     return canonical(operation(add_node(N_A), device=device, k7=bytes([n] * 8)))
 
 
-def segment_bytes(first, last, changes, lists=(), device=DEV_A, graph=GRAPH, version=1):
-    return canonical(
-        [version, graph.id, device, first, last, list(lists), list(changes)])
-
-
-def entry(first, last, content):
-    """What element 5 of a merged segment says of the segment with this content."""
-    return [first, last, GRAPH.tag(encryption.SEGMENT, content)[:16]]
-
-
-def is_entry(value):
-    return (type(value) is list and len(value) == 3 and is_uint(value[0])
-            and is_uint(value[1]) and is_bytes(value[2], 16))
+def segment_bytes(first, last, changes, device=DEV_A, graph=GRAPH, version=1):
+    return canonical([version, graph.id, device, first, last, list(changes)])
 
 
 def segment_outcome(content, device, first, last):
@@ -1076,12 +1065,9 @@ def segment_outcome(content, device, first, last):
     except Malformed:
         return "invalid"
     valid = (
-        version == 1 and len(s) == 7 and all(map(is_uint, s[3:5]))
+        version == 1 and len(s) == 6 and all(map(is_uint, s[3:5]))
         and s[1:5] == [GRAPH.id, device, first, last]
-        and type(s[5]) is list and all(map(is_entry, s[5]))
-        and ascending([canonical(e) for e in s[5]])
-        and all(e[0] <= e[1] and first <= e[0] and e[1] <= last for e in s[5])
-        and type(s[6]) is list and all(type(c) is bytes for c in s[6]))
+        and type(s[5]) is list and all(type(c) is bytes for c in s[5]))
     return "valid" if valid else "invalid"
 
 
@@ -1097,13 +1083,11 @@ BROKEN = canonical(nid_change(k4=2**32))
 AT_1 = segment_bytes(1, 1, [small(1)])
 AGAIN_AT_1 = segment_bytes(1, 1, [small(2)])
 AT_2 = segment_bytes(2, 3, [small(1), small(2)])
-E_1, E_AGAIN, E_2 = entry(1, 1, AT_1), entry(1, 1, AGAIN_AT_1), entry(2, 3, AT_2)
-AT_1_BOTH = sorted([E_1, E_AGAIN], key=canonical)
 
 # The smallest changes there are, which differ in their random bytes. More than 1,000
 # operations are given by their number, length and ids.
 MANY_CHANGES = 97_000
-MANY_LISTED = 1_000
+MOST_GIVEN = 1_000
 
 
 def smallest(random):
@@ -1121,7 +1105,6 @@ def smallest_run():
 SMALL_CHANGES = segment_bytes(
     1, MANY_CHANGES, [smallest(i.to_bytes(8, "big")) for i in range(MANY_CHANGES)])
 assert ITEM_CAP < len(SMALL_CHANGES) < 4 * 2**20
-WITHOUT_ID = segment_bytes(1, 1, [b"\xff"])
 
 # name, note, first and last position, content, long parts
 VALID_SEGMENTS = [
@@ -1144,15 +1127,14 @@ VALID_SEGMENTS = [
      "two valid ones, which apply.", 1, 5,
      segment_bytes(1, 5, [small(1), canonical([1, [], RANDOM]), b"", small(3)[:-1],
                           small(2)])),
-    ("lists-others-more-operations", "Two operations at one position, from the two "
-     "segments that it lists: one-operation and another-at-the-same-position.", 1, 1,
-     segment_bytes(1, 1, [small(1), small(2)], AT_1_BOTH)),
-    ("lists-others-fewer-operations", "Two operations at three positions. It lists "
-     "one-operation and operations-again, which share an operation.", 1, 3,
-     segment_bytes(1, 3, [small(1), small(2)], [E_1, E_2])),
-    ("lists-others-without-an-id", "An entry without an id, which came from the segment "
-     "that it lists. Only the entry is skipped, and the segment that it lists counts as "
-     "read.", 1, 2, segment_bytes(1, 2, [b"\xff"], [entry(1, 1, WITHOUT_ID)])),
+    ("more-operations-than-positions", "Two operations at one position, as a later "
+     "program can write that merges the segments one-operation and "
+     "another-at-the-same-position.", 1, 1, segment_bytes(1, 1, [small(1), small(2)])),
+    ("fewer-operations-than-positions", "Two operations at three positions, those of "
+     "one-operation and operations-again, which share one.", 1, 3,
+     segment_bytes(1, 3, [small(1), small(2)])),
+    ("only-one-without-an-id", "A byte string that has no id, which is skipped, and "
+     "nothing else.", 1, 1, segment_bytes(1, 1, [b"\xff"])),
     ("small-changes", "97,000 changes without actions. The whole segment is longer than "
      "the item cap and within 4 MiB.", 1, MANY_CHANGES, SMALL_CHANGES, [smallest_run()]),
     ("large-operation", "An operation of two actions at the item cap, alone.", 1, 1,
@@ -1164,16 +1146,10 @@ VALID_SEGMENTS = [
 
 def frame(index, value, first=1, last=1):
     """The segment one-operation with an element replaced."""
-    elements = [1, GRAPH.id, DEV_A, first, last, [], [small(1)]]
+    elements = [1, GRAPH.id, DEV_A, first, last, [small(1)]]
     return canonical(elements[:index] + [value] + elements[index + 1 :])
 
 
-def listing(*entries):
-    """A segment of the positions 2 to 3 that lists these."""
-    return segment_bytes(2, 3, [small(1), small(2)], entries)
-
-
-TAG_PREFIX = E_1[2]
 # name, note, first and last position of the name, content
 NEWER_SEGMENTS = [
     ("newer-version", "Format version 2 with other fields: the reader reports that "
@@ -1195,36 +1171,18 @@ INVALID_SEGMENTS = [
      "1.", 1, 1, frame(3, True)),
     ("last-position-true", "A last position that is true.", 1, 1, frame(4, True)),
     ("operation-not-bytes", "An operation that isn't in a byte string.", 1, 1,
-     frame(6, [operation(add_node(N_A))])),
+     frame(5, [operation(add_node(N_A))])),
     ("operations-not-array", "One operation without the array.", 1, 1,
-     frame(6, small(1))),
-    ("list-not-array", "Element 5 is null.", 1, 1, frame(5, None)),
-    ("list-unsorted-positions", "Element 5 is ascending.", 2, 3,
-     listing([3, 3, TAG_PREFIX], [2, 2, TAG_PREFIX])),
-    ("list-unsorted-tags", "Two entries of the same positions are ordered by their "
-     "tag prefixes.", 1, 1, frame(5, AT_1_BOTH[::-1])),
-    ("list-duplicate", "An entry is listed once.", 2, 3,
-     listing([2, 2, TAG_PREFIX], [2, 2, TAG_PREFIX])),
-    ("list-entry-first-0", "An entry whose first position is 0.", 2, 3,
-     listing([0, 2, TAG_PREFIX])),
-    ("list-entry-first-above-last", "An entry whose first position is above its "
-     "last.", 2, 3, listing([3, 2, TAG_PREFIX])),
-    ("list-entry-before-the-range", "An entry that starts before the segment.", 2, 3,
-     listing([1, 2, TAG_PREFIX])),
-    ("list-entry-after-the-range", "An entry that ends after the segment.", 2, 3,
-     listing([3, 4, TAG_PREFIX])),
-    ("list-entry-2^63", "Every integer of the frame is below 2^63.", 2, 3,
-     listing([2, 2**63, TAG_PREFIX])),
-    ("list-entry-two-elements", "An entry without a tag prefix.", 2, 3,
-     listing([2, 2])),
-    ("list-entry-four-elements", "An entry with another element.", 2, 3,
-     listing([2, 2, TAG_PREFIX, 0])),
-    ("list-entry-short-tag", "A tag prefix of 15 bytes.", 2, 3,
-     listing([2, 2, TAG_PREFIX[:15]])),
-    ("six-elements", "The operations are missing.", 1, 1,
-     canonical([1, GRAPH.id, DEV_A, 1, 1, []])),
-    ("eight-elements", "A segment that needs more elements takes a new format "
-     "version.", 1, 1, canonical([1, GRAPH.id, DEV_A, 1, 1, [], [small(1)], None])),
+     frame(5, small(1))),
+    ("first-position-0", "Positions are counted from 1.", 1, 1, frame(3, 0)),
+    ("first-position-above-last", "Positions 2 to 1.", 1, 1, frame(3, 2)),
+    ("five-elements", "The operations are missing.", 1, 1,
+     canonical([1, GRAPH.id, DEV_A, 1, 1])),
+    ("seven-elements", "A segment that needs more elements takes a new format "
+     "version.", 1, 1, canonical([1, GRAPH.id, DEV_A, 1, 1, [small(1)], None])),
+    ("seven-elements-with-a-list", "An array before the operations, as in an earlier "
+     "draft of the format.", 1, 1,
+     canonical([1, GRAPH.id, DEV_A, 1, 1, [], [small(1)]])),
     ("long-form-version", "The version in two bytes.", 1, 1,
      AT_1[:1] + b"\x18\x01" + AT_1[2:]),
     ("trailing-byte", "A byte after the array.", 1, 1, AT_1 + b"\x00"),
@@ -1242,27 +1200,15 @@ INVALID_SEGMENTS = [
 ]
 
 
-def lists_json(content):
-    """Element 5, or None if it isn't an array of entries of the right types and
-    with positions below 2^63."""
-    try:
-        lists = encryption.decode(content)[5]
-    except (Malformed, KeyError, IndexError, TypeError):
-        return None
-    if type(lists) is not list or not all(map(is_entry, lists)):
-        return None
-    return [[first, last, tag.hex()] for first, last, tag in lists]
-
-
 def segment_json(name, note, first, last, content, outcome):
     assert segment_outcome(content, DEV_A, first, last) == outcome, name
     return {"name": name, "note": note, "outcome": outcome, "device": DEV_A.hex(),
-            "first": first, "last": last, "lists": lists_json(content),
+            "first": first, "last": last,
             "objectName": encryption.segment_name(content, DEV_A, first, last)}
 
 
 def operations_of_segment(changes, ids):
-    if len(changes) > MANY_LISTED:
+    if len(changes) > MOST_GIVEN:
         length, = set(map(len, changes))
         return {"manyOperations": {"count": len(changes), "length": length,
                                    "idsSha256": sha256(b"".join(ids)).hex()}}
@@ -1275,7 +1221,7 @@ def segments_json():
     for name, note, first, last, content, *runs in VALID_SEGMENTS:
         salt = encryption.salt("segment " + name)
         sealed = encryption.seal(GRAPH, encryption.SEGMENT, salt, content)
-        changes = encryption.decode(content)[6]
+        changes = encryption.decode(content)[5]
         ids = [classify(c)[1] for c in changes]
         out.append({
             **segment_json(name, note, first, last, content, "valid"),

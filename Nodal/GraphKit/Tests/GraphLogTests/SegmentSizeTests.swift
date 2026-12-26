@@ -21,7 +21,7 @@ import Testing
             }
             return try LogSegment.read(source, graph: graph, device: device, positions: 1...1)
         }
-        #expect(try read(size: limit) == .valid(lists: []))
+        #expect(try read(size: limit) == .valid)
         #expect(try read(size: limit + 1) == .invalid(reason: "It is larger than 4 GiB"))
     }
 
@@ -56,18 +56,18 @@ import Testing
             }
         }
         // The id is from a Python program.
-        #expect(try LogOperation.read(change(size: 4_294_967_235))
-            == .waits(ChangeID(hex: "bc7b1139d33a85ed1f793b88bad19ca9")!, .formatVersion(2)))
-        #expect(try LogOperation.read(change(size: 4_294_967_236)).id == nil)
+        #expect(try LogOperation.read(change(size: 4_294_967_236))
+            == .waits(ChangeID(hex: "cbe181e0f26bc868ffc85c332ef55837")!, .formatVersion(2)))
+        #expect(try LogOperation.read(change(size: 4_294_967_237)).id == nil)
 
         // What a segment adds, at the first and the last position.
         let id = Data(count: 16)
-        for (position, added) in [(1, 45), (UInt64(Int64.max), 61)] {
+        for (position, added) in [(1, 44), (UInt64(Int64.max), 60)] {
             let header = LogSegment.header(
                 graph: GraphID(bytes: id)!, device: DeviceID(bytes: id)!,
                 positions: position...position, count: 1)
             #expect(
-                header.count + LogSegment.operationHeader(length: 4_294_967_235).count == added)
+                header.count + LogSegment.operationHeader(length: 4_294_967_236).count == added)
         }
     }
 }

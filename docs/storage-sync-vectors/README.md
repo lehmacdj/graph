@@ -80,9 +80,7 @@ Every vector has a `name`, a `note`, an `outcome` and its bytes: `cbor` in hex, 
   - `waits`: an operation of a newer program, which waits for an upgrade. `version` is its format version; when that is 1, an action kind or a key is unknown.
   - `invalid`: it applies as nothing. Each vector breaks exactly one rule.
   - `no-id`: the bytes have no id, so a reader skips them alone.
-- `segments`: plaintexts with the `device`, `first` and `last` of their `objectName`, whose content tag is right in every case. `lists` is element 5, as `[first, last, tag prefix hex]` for each segment that this one lists, or `null` if the element is missing or malformed, if one of its positions is 2^63 or more, or if the plaintext isn't well formed.
-  - `valid`: `operations` has the `length`, `sha256` and `id` of each operation, with `null` for one that has no id and is skipped. Where there are very many, `manyOperations` has their `count`, the `length` that each has, and `idsSha256`, the hash of their ids one after another. `envelope` describes the object that sealing it with `salt` gives. The segments that `lists-others-more-operations` and `lists-others-fewer-operations` list are vectors too.
-  - `invalid`: it must be refused before anything is applied. `newer-version` asks for an upgrade.
+- `segments`: plaintexts with the `device`, `first` and `last` of their `objectName`, whose content tag is right in every case.  - `valid`: `operations` has the `length`, `sha256` and `id` of each operation, with `null` for one that has no id and is skipped. Where there are very many, `manyOperations` has their `count`, the `length` that each has, and `idsSha256`, the hash of their ids one after another. `envelope` describes the object that sealing it with `salt` gives.  - `invalid`: it must be refused before anything is applied. `newer-version` asks for an upgrade.
 
 Names that are bad by their positions or their shape are in `encryption.json`, under `names.segmentNames`.
 

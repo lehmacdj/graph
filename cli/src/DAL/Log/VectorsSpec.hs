@@ -86,16 +86,16 @@ spec_segmentSize =
     let graph = replicate 16 1
         name = SegmentName (replicate 16 2) 1 1
         -- one operation, of zeros that share their memory
-        holding size = encodeSegment graph name [] [L.take size (L.cycle (L.replicate 65536 0))]
+        holding size = encodeSegment graph name [L.take size (L.cycle (L.replicate 65536 0))]
         ofSize size = holding (size - (L.length (holding 65536) - 65536))
         limit = 4294967296
         -- (without the bytes, which a failure would print)
         verdictOn bytes = case readSegment graph name bytes of
-          ValidSegment held operations -> Right (length held, map (verdictId . fst) operations)
+          ValidSegment operations -> Right (map (verdictId . fst) operations)
           NewerSegment version -> Left (tshow version)
           InvalidSegment e -> Left e
     L.length (ofSize limit) `shouldBe` limit
-    verdictOn (ofSize limit) `shouldBe` Right (0, [Nothing])
+    verdictOn (ofSize limit) `shouldBe` Right [Nothing]
     verdictOn (ofSize (limit + 1)) `shouldBe` Left "it is larger than 4 GiB"
 
 spec_changesInAWindow :: Spec
@@ -149,9 +149,9 @@ test_changeIdVectors = do
                   graph = replicate 16 2
                   name = SegmentName device 1 1
                   -- the same segment with these changes
-                  bytes = L.dropEnd 1 (encodeSegment graph name [] []) <> L.fromStrict items
+                  bytes = L.dropEnd 1 (encodeSegment graph name []) <> L.fromStrict items
               pure . testCase "changesOfASegment" $ case readSegment graph name bytes of
-                ValidSegment [] changes -> map (verdictId . fst) changes @?= ids
+                ValidSegment changes -> map (verdictId . fst) changes @?= ids
                 other -> assertFailure (show other)
           ]
 
@@ -232,11 +232,6 @@ segmentVector graph o = do
       unexpected = assertFailure ("expected " <> unpack outcome <> ", got " <> show verdict)
   (checkBytes >>) <$> case outcome of
     "valid" -> do
-      held <-
-        at "lists" o >>= list >>= traverse \v ->
-          list v >>= \case
-            [start, end, tag] -> HeldSegment <$> int64 start <*> int64 end <*> hex tag
-            other -> Left ("not a segment: " <> show other)
       checkOperations <- case optionalAt "manyOperations" o of
         Just v -> do
           many' <- object v
@@ -255,10 +250,9 @@ segmentVector graph o = do
           pure \operations ->
             [(L.length op, contentHash (toStrict op), verdictId v) | (v, op) <- operations] @?= expected
       pure case verdict of
-        ValidSegment held' operations -> do
-          held' @?= held
+        ValidSegment operations -> do
           checkOperations operations
-          encodeSegment graph name held (map snd operations) @?= bytes
+          encodeSegment graph name (map snd operations) @?= bytes
         _ -> unexpected
     "invalid" -> pure case verdict of
       InvalidSegment _ -> pure ()

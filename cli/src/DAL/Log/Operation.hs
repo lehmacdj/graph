@@ -137,11 +137,11 @@ data LimitError
     ChangeTooLarge Int64
   deriving stock (Eq, Show, Generic)
 
--- | Longer bytes are no operation (permanent): 4 GiB minus 61 bytes. A segment
--- of at most 4 GiB adds at most 61 bytes around one, so one that fits at some
+-- | Longer bytes are no operation (permanent): 4 GiB minus 60 bytes. A segment
+-- of at most 4 GiB adds at most 60 bytes around one, so one that fits at some
 -- position fits at every other.
 maximumSize :: Int64
-maximumSize = 4 * 1024 * 1024 * 1024 - 61
+maximumSize = 4 * 1024 * 1024 * 1024 - 60
 
 -- | The largest operation that a writer writes: 512 MiB. Readers accept
 -- larger ones.
@@ -413,7 +413,7 @@ scan cap limit bytes =
 
     entries :: Word64 -> Maybe ByteString -> Found -> Input -> Scan
     entries 0 _ found i
-      | bytesTaken i > limit = Finished (NoId "it is larger than 4 GiB minus 61 bytes")
+      | bytesTaken i > limit = Finished (NoId "it is larger than 4 GiB minus 60 bytes")
       | atEnd i = Finished (verdictOf found)
       | otherwise = Finished (NoId "there are bytes after its end")
     entries count previous found i =
@@ -646,8 +646,8 @@ spec_logOperation = do
       scanActions chunked `shouldBe` everyKind
     scanVerdict (scan (largest - 1) maximumSize bytes)
       `shouldSatisfy` \case NoId _ -> True; _ -> False
-  it "names no operation that is larger than 4 GiB minus 61 bytes" do
-    maximumSize `shouldBe` 4294967235
+  it "names no operation that is larger than 4 GiB minus 60 bytes" do
+    maximumSize `shouldBe` 4294967236
     let (name, bytes) = encoded (operation everyKind)
         idWithin limit = verdictId (scanVerdict (scan itemCap limit bytes))
     idWithin (L.length bytes) `shouldBe` Just name

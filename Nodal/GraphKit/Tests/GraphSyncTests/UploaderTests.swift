@@ -90,7 +90,7 @@ import Testing
             let verdict = try await store.receive(
                 segment: content.source(), of: device, positions: segment.positions,
                 tag: segment.tag)
-            #expect(verdict == .valid(lists: []))
+            #expect(verdict == .valid)
         }
     }
 

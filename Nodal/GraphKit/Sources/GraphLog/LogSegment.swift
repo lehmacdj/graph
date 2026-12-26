@@ -11,18 +11,6 @@ public enum LogSegment {
     /// Writers keep a segment of several operations within this size.
     public static let writtenSize = 4 * 1_024 * 1_024
 
-    /// Another segment of the same log whose changes a segment holds, by the
-    /// parts of its name.
-    public struct Listed: Hashable, Sendable {
-        public var positions: ClosedRange<UInt64>
-        public var tag: TagPrefix
-
-        public init(positions: ClosedRange<UInt64>, tag: TagPrefix) {
-            self.positions = positions
-            self.tag = tag
-        }
-    }
-
     /// The plaintext of a segment of these operations, given as their bytes.
     /// For segments that are small enough to hold in memory.
     public static func encode(
@@ -39,16 +27,15 @@ public enum LogSegment {
     }
 
     /// What the plaintext of a segment starts with. Its operations follow, each
-    /// after its `operationHeader`. It lists no other segments, since this
-    /// version merges none.
+    /// after its `operationHeader`.
     public static func header(
         graph: GraphID, device: DeviceID, positions: ClosedRange<UInt64>, count: Int
     ) -> Data {
         var out: [UInt8] = []
-        CBOR.appendHead(major: 4, argument: 7, to: &out)
+        CBOR.appendHead(major: 4, argument: 6, to: &out)
         for item in [
             CBOR.unsigned(formatVersion), .bytes(graph.bytes), .bytes(device.bytes),
-            .unsigned(positions.lowerBound), .unsigned(positions.upperBound), .array([]),
+            .unsigned(positions.lowerBound), .unsigned(positions.upperBound),
         ] {
             item.encode(into: &out)
         }
@@ -63,8 +50,7 @@ public enum LogSegment {
     }
 
     public enum Verdict: Equatable, Sendable {
-        /// The changes of the segments that it lists are among its own.
-        case valid(lists: [Listed])
+        case valid
         /// A newer program wrote it: an upgrade is needed.
         case newerVersion(UInt64)
         case invalid(reason: String)
@@ -91,7 +77,7 @@ public enum LogSegment {
             guard positions.lowerBound > 0 else {
                 return .invalid(reason: "Positions are counted from 1")
             }
-            guard count == 7 else { return .invalid(reason: "It isn't an array of seven items") }
+            guard count == 6 else { return .invalid(reason: "It isn't an array of six items") }
             guard try items.item(depth: 1).bytesValue == graph.bytes else {
                 return .invalid(reason: "It belongs to another graph")
             }
@@ -99,13 +85,10 @@ public enum LogSegment {
                 try items.item(depth: 1).naturalValue == positions.lowerBound,
                 try items.item(depth: 1).naturalValue == positions.upperBound
             else { return .invalid(reason: "Its name gives another device or range") }
-            guard let lists = try readLists(&items, within: positions) else {
-                return .invalid(reason: "Its list of other segments is malformed")
-            }
             var changes = try Changes(source, items)
             while try changes.next() != nil {}
             try changes.items.checkEnd()
-            return .valid(lists: lists)
+            return .valid
         } catch let error as MalformedBytes {
             return .invalid(reason: error.reason)
         }
@@ -124,7 +107,6 @@ public enum LogSegment {
             var items = ItemReader(source)
             _ = try items.head(4)
             for _ in 0..<5 { _ = try items.item(depth: 1) }
-            _ = try LogSegment.readLists(&items, within: 1...UInt64(Int64.max))
             try self.init(source, items)
         }
 
@@ -150,27 +132,5 @@ public enum LogSegment {
             index += 1
             return bytes
         }
-    }
-
-    /// Nil if the list is malformed, not in order, or names something outside
-    /// of `positions`.
-    private static func readLists(
-        _ items: inout ItemReader, within positions: ClosedRange<UInt64>
-    ) throws -> [Listed]? {
-        guard let count = try items.countHead(4, bytesPerElement: 1) else { return nil }
-        var lists: [Listed] = []
-        var previous: Data?
-        for _ in 0..<count {
-            let (item, encoding) = try items.itemWithEncoding(depth: 2)
-            guard let parts = item.arrayValue, parts.count == 3,
-                let first = parts[0].naturalValue, let last = parts[1].naturalValue,
-                let tag = parts[2].bytesValue.flatMap(TagPrefix.init(bytes:)),
-                first <= last, positions.contains(first), positions.contains(last),
-                previous?.lexicographicallyPrecedes(encoding) ?? true
-            else { return nil }
-            previous = encoding
-            lists.append(Listed(positions: first...last, tag: tag))
-        }
-        return lists
     }
 }

@@ -365,37 +365,12 @@ import Testing
         for change in all { #expect(try await holds(change)) }
     }
 
-    /// A later program merges segments and deletes them.
-    @Test func mergedSegments() async throws {
-        let all = try changes(1, 1...3)
-        let first = try await remote.putSegment(1, from: 1, [all[0]])
-        let second = try await remote.putSegment(1, from: 2, [all[1]])
-        let merged = try await putMerged(1, all[..<2] + [], of: [first, second])
-        var status = testStatus(1, count: 2)
-        status.lastIDs = []
-        try await announce(status)
-        // The longest comes first, and what it lists isn't fetched.
-        let sequential = Discovery(
-            remote: remote, store: store, options: testOptions(clock, fetches: 1))
-        #expect(try await sequential.run() == .init())
-        #expect(front.gets[remote.key(first)] == nil)
-        #expect(front.gets[remote.key(merged)] == 1)
-        #expect(try await holds(all[1]))
+    enum OtherSegments: CaseIterable { case kept, deleted, readBefore }
 
-        // The merged one is gone, so the others count again.
-        try await bucket.delete(remote.key(merged))
-        clock.advance(by: .seconds(86_400))
-        #expect(try await sequential.run() == .init())
-        #expect(front.gets[remote.key(first)] == 1)
-        #expect(try await notices(.changesMissing) == [])
-    }
-
-    enum ListedSegments: CaseIterable { case kept, deleted, readBefore }
-
-    /// What a merged segment lists counts as read, whether the listed ones are there,
-    /// were deleted before this device saw them, or after it had read them.
-    @Test(arguments: ListedSegments.allCases)
-    func listedSegmentsCountAsRead(_ listed: ListedSegments) async throws {
+    /// A later program writes a segment with the changes of two others, and may delete
+    /// those. All that are there are read, and each change counts once.
+    @Test(arguments: OtherSegments.allCases)
+    func segmentWithTheChangesOfOthers(_ case: OtherSegments) async throws {
         let all = try changes(1, 1...3)
         var others: [ObjectName] = []
         for index in 0..<2 {
@@ -404,53 +379,32 @@ import Testing
         var status = testStatus(1, count: 2)
         status.lastIDs = [try LogOperation.read(ByteSource(all[1])).id!]
         try await announce(status)
-        if listed == .readBefore { #expect(try await discovery.run() == .init()) }
+        if `case` == .readBefore { #expect(try await discovery.run() == .init()) }
 
-        let merged = try await putMerged(1, Array(all[..<2]), of: others)
+        let merged = try await remote.putSegment(1, from: 1, Array(all[..<2]))
         try await remote.putSegment(1, from: 3, [all[2]])
         (status.count, status.lastIDs) = (3, [try LogOperation.read(ByteSource(all[2])).id!])
         try await announce(status)
-        if listed != .kept { for name in others { try await bucket.delete(remote.key(name)) } }
+        func delete(_ names: [ObjectName]) async throws {
+            for name in names { try await bucket.delete(remote.key(name)) }
+        }
+        if `case` != .kept { try await delete(others) }
 
-        // One at a time, so that the merged one, which is the longest, comes first.
-        let sequential = Discovery(
-            remote: remote, store: store, options: testOptions(clock, fetches: 1))
-        for _ in 0..<2 {
+        for round in 0..<3 {
             clock.advance(by: .seconds(86_400))
-            #expect(try await sequential.run() == .init())
+            #expect(try await discovery.run() == .init())
             #expect(try await readTo(1) == 3)
             for change in all { #expect(try await holds(change)) }
+            #expect(try await store.count("change") == 3)
             #expect(try await store.missingChanges().isEmpty)
             #expect(try await store.notices() == [])
             #expect(front.gets[remote.key(merged)] == 1)
             for name in others {
-                #expect(front.gets[remote.key(name)] == (listed == .readBefore ? 1 : nil))
+                #expect(front.gets[remote.key(name)] == (`case` == .deleted ? nil : 1))
             }
+            // Those that this device has read already may go too.
+            if `case` == .kept, round == 0 { try await delete(others) }
         }
-    }
-
-    func putMerged(
-        _ device: UInt8, _ operations: [Data], of names: [ObjectName]
-    ) async throws -> ObjectName {
-        let lists = names.compactMap { name -> CBOR? in
-            guard case .segment(_, let positions, let tag) = name else { return nil }
-            return .array([
-                .unsigned(positions.lowerBound), .unsigned(positions.upperBound),
-                .bytes(tag.bytes),
-            ])
-        }.sorted { $0.encoded().lexicographicallyPrecedes($1.encoded()) }
-        let content = CBOR.array([
-            .unsigned(1), .bytes(testGraph.bytes), .bytes(testDevice(device).bytes),
-            .unsigned(1), .unsigned(UInt64(operations.count)), .array(lists),
-            .array(operations.map { .bytes($0) }),
-        ]).encoded()
-        var tagger = testKeys().segmentTagger
-        tagger.update(content)
-        let name = ObjectName.segment(
-            device: testDevice(device), positions: 1...UInt64(operations.count),
-            tag: tagger.tagPrefix)
-        try await put(content, as: name)
-        return name
     }
 
     /// A listed segment is gone when it is fetched, since it was merged.
@@ -463,7 +417,7 @@ import Testing
             guard request == .get, key == remote.key(first) else { return }
             front.before(nil)
             try await bucket.delete(key)
-            _ = try await putMerged(1, all, of: [first])
+            try await remote.putSegment(1, from: 1, all)
         }
         #expect(try await discovery.run() == .init())
         #expect(try await holds(all[0]))
@@ -675,12 +629,12 @@ import Testing
         #expect(front.gets[remote.root + "ops/v1/x"] == nil)
     }
 
-    @Test(arguments: ["keys/v1/a", "ops/v2/a", "devices/v2/a", "snapshots/v9/a"])
+    @Test(arguments: ["keys/v1/a", "ops/v2/a", "devices/v2/a", "snapshots/v9/a", "merged/v1/a"])
     func newerFormats(name: String) async throws {
         try await remote.putSegment(1, from: 1, try changes(1, 1...1))
         try await announce(testStatus(1, count: 1))
         try await bucket.put(remote.root + name, .data(Data()))
-        let isNewer = !name.hasPrefix("snapshots")
+        let isNewer = !name.hasPrefix("snapshots") && !name.hasPrefix("merged")
         #expect(try await discovery.run() == .init())
         #expect(try await notices(.upgradeNeeded).count == (isNewer ? 1 : 0))
         // Any change may be in a newer log, also the one that the status names.

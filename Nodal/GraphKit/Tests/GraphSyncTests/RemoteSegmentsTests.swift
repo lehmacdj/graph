@@ -77,7 +77,7 @@ extension RemoteGraph {
         let content = try #require(try bytes(try await fetch()))
         #expect(try LogSegment.read(
             ByteSource(content), graph: testGraph, device: testDevice(1), positions: 1...40)
-            == .valid(lists: []))
+            == .valid)
 
         // Written again, as a retried upload does, in another envelope.
         try await store.put(

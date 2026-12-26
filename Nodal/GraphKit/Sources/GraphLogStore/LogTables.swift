@@ -233,28 +233,16 @@ struct LogTables {
         }
     }
 
-    /// Records that this device has read a segment, and with it those that it
-    /// lists.
+    /// Records that this device has read the segment of this name.
     func recordRead(
-        _ segment: LogSegment.Listed, of device: DeviceID, listing lists: [LogSegment.Listed],
-        changes: [Int64]
+        _ positions: ClosedRange<UInt64>, _ tag: TagPrefix, of device: DeviceID, changes: [Int64]
     ) throws {
-        func record(_ segment: LogSegment.Listed, listedIn: Int64?) throws -> Int64 {
-            let row = try db.row(
-                """
-                INSERT INTO segment (device, first, last, tag, listed_in) VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (device, last, first, tag) DO UPDATE SET
-                  listed_in = CASE WHEN excluded.listed_in IS NULL THEN NULL ELSE listed_in END
-                RETURNING n
-                """,
-                [
-                    device, segment.positions.lowerBound, segment.positions.upperBound,
-                    segment.tag.bytes, listedIn.map(SQLValue.integer) ?? .null,
-                ])!
-            return row.int(0)
-        }
-        let n = try record(segment, listedIn: nil)
-        for listed in lists where listed != segment { _ = try record(listed, listedIn: n) }
+        // The assignment changes nothing: without one, a row that is there isn't returned.
+        let n = try db.row(
+            """
+            INSERT INTO segment (device, first, last, tag) VALUES (?, ?, ?, ?)
+            ON CONFLICT (device, last, first, tag) DO UPDATE SET tag = tag RETURNING n
+            """, [device, positions.lowerBound, positions.upperBound, tag.bytes])!.int(0)
         for change in changes {
             try db.run(
                 "INSERT OR IGNORE INTO segment_change (segment, change) VALUES (?, ?)", [n, change])

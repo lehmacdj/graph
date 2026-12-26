@@ -83,17 +83,6 @@ struct SegmentVector: Decodable, CustomTestStringConvertible {
         let count, length: Int
         let idsSha256: String
     }
-    struct Listed: Decodable {
-        let listed: LogSegment.Listed
-
-        init(from decoder: any Decoder) throws {
-            var c = try decoder.unkeyedContainer()
-            let (first, last) = (try c.decode(UInt64.self), try c.decode(UInt64.self))
-            let tag = TagPrefix(hex: try c.decode(String.self))!
-            // The entries of an invalid segment may be no ranges.
-            listed = LogSegment.Listed(positions: min(first, last)...last, tag: tag)
-        }
-    }
     struct Envelope: Decodable {
         let salt: String
         let length: Int
@@ -104,7 +93,6 @@ struct SegmentVector: Decodable, CustomTestStringConvertible {
     let device: String
     let first: UInt64
     let last: UInt64
-    let lists: [Listed]?
     let operations: [Operation]?
     let manyOperations: ManyOperations?
     let objectName: String

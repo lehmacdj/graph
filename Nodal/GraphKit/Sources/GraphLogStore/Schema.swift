@@ -57,7 +57,6 @@ enum LogSchema {
           device BLOB NOT NULL,
           first INTEGER NOT NULL, last INTEGER NOT NULL,
           tag BLOB NOT NULL,
-          listed_in INTEGER,
           UNIQUE (device, last, first, tag)) STRICT;
         CREATE TABLE segment_change (
           segment INTEGER NOT NULL, change INTEGER NOT NULL,

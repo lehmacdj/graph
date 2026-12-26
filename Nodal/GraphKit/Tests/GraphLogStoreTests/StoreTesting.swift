@@ -116,22 +116,11 @@ extension LogStore {
     /// Delivers a segment of these changes.
     @discardableResult
     func receive(
-        _ changes: [Data], from device: DeviceID = otherDevice, at first: UInt64 = 1,
-        listing: [LogSegment.Listed] = []
+        _ changes: [Data], from device: DeviceID = otherDevice, at first: UInt64 = 1
     ) async throws -> LogSegment.Verdict {
         let positions = first...(first + UInt64(max(changes.count, 1)) - 1)
-        var segment = LogSegment.encode(
+        let segment = LogSegment.encode(
             graph: try graphID(), device: device, positions: positions, operations: changes)
-        if !listing.isEmpty {
-            var items = try CBOR.decode(segment).arrayValue!
-            items[5] = .array(listing.map {
-                .array([
-                    .unsigned($0.positions.lowerBound), .unsigned($0.positions.upperBound),
-                    .bytes($0.tag.bytes),
-                ])
-            })
-            segment = CBOR.array(items).encoded()
-        }
         return try await receive(
             segment: ByteSource(segment), of: device, positions: positions, tag: testTag(segment))
     }

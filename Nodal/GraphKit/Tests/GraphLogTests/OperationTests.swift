@@ -156,7 +156,7 @@ import Testing
                 graph: graph, device: device, positions: positions, operations: [])
             let verdict = try LogSegment.read(
                 ByteSource(segment), graph: graph, device: device, positions: positions)
-            #expect((verdict == .valid(lists: [])) == isValid)
+            #expect((verdict == .valid) == isValid)
         }
     }
 
@@ -170,7 +170,10 @@ import Testing
             .appending(path: "GraphLogTests-\(UUID().uuidString)")
         try vector.bytes().write(to: url)
         let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
+        defer {
+            try? file.close()
+            try? FileManager.default.removeItem(at: url)
+        }
         var largestRead = 0
         let source = ByteSource(count: try #require(vector.length)) { range in
             largestRead = max(largestRead, range.count)
@@ -180,7 +183,7 @@ import Testing
         let verdict = try LogSegment.read(
             source, graph: OperationVectors.shared.graph.keys.graph,
             device: DeviceID(hex: vector.device)!, positions: vector.first...vector.last)
-        #expect(verdict == .valid(lists: []))
+        #expect(verdict == .valid)
         #expect(largestRead <= ItemReader.itemCap)
     }
 }

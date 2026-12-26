@@ -36,7 +36,7 @@ public struct RemoteSegment: Sendable, Hashable {
 public enum ListedState: Int64, Sendable {
     /// It is to be read.
     case waiting = 0
-    /// This device has read it, or one that lists it.
+    /// This device has read it.
     case read = 1
     case invalid = 2
     /// Of a format version that this program doesn't know.
@@ -126,14 +126,13 @@ extension LogStore {
               device BLOB NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,
               tag BLOB NOT NULL,
               size INTEGER NOT NULL,
-              span INTEGER NOT NULL,
               state INTEGER NOT NULL,
               listing INTEGER NOT NULL,           -- the last one that showed it
               round INTEGER NOT NULL DEFAULT 0,   -- the last one that fetched it
               failures INTEGER NOT NULL DEFAULT 0,
               was_junk INTEGER NOT NULL DEFAULT 0,
               PRIMARY KEY (device, last, first, tag)) STRICT, WITHOUT ROWID;
-            CREATE INDEX IF NOT EXISTS temp.listed_next ON listed (state, failures, span DESC);
+            CREATE INDEX IF NOT EXISTS temp.listed_next ON listed (state, failures);
             """)
     }
 
@@ -142,11 +141,6 @@ extension LogStore {
         try db.execute("DROP TABLE IF EXISTS temp.listed")
         try endBlobListing()
     }
-
-    private static let isRead = """
-        EXISTS (SELECT 1 FROM main.segment s WHERE s.device = listed.device
-          AND s.last = listed.last AND s.first = listed.first AND s.tag = listed.tag)
-        """
 
     /// Adds a page of a listing.
     /// - Parameter end: segments that end above it aren't announced, and are
@@ -166,8 +160,8 @@ extension LogStore {
                 }
                 try db.run(
                     """
-                    INSERT INTO temp.listed (device, first, last, tag, size, span, listing, state)
-                    SELECT ?1, ?2, ?3, ?4, ?5, ?3 - ?2, ?6, EXISTS (
+                    INSERT INTO temp.listed (device, first, last, tag, size, listing, state)
+                    SELECT ?1, ?2, ?3, ?4, ?5, ?6, EXISTS (
                       SELECT 1 FROM main.segment
                       WHERE device = ?1 AND first = ?2 AND last = ?3 AND tag = ?4)
                     WHERE true
@@ -191,15 +185,13 @@ extension LogStore {
     }
 
     /// The same for a listing of all logs. What this device has read of segments
-    /// that are gone counts no more: the segments that they listed are to be
-    /// read themselves if they are there.
-    /// - Returns: whether segments are gone that an earlier listing showed, but for
-    ///   those that another one lists.
+    /// that are gone counts no more.
+    /// - Returns: whether segments are gone that an earlier listing showed.
     public func finishListing(_ listing: Int64) async throws -> Bool {
         try db.run("DELETE FROM temp.listed WHERE listing < ?", [listing])
         let hasLost = db.changes > 0
         let gone = """
-            SELECT n FROM main.segment s WHERE listed_in IS NULL AND NOT EXISTS (
+            SELECT n FROM main.segment s WHERE NOT EXISTS (
               SELECT 1 FROM temp.listed l WHERE l.device = s.device AND l.last = s.last
                 AND l.first = s.first AND l.tag = s.tag)
             """
@@ -210,28 +202,19 @@ extension LogStore {
                 try db.run("DELETE FROM segment_change WHERE segment = ?", [segment])
                 try db.run("DELETE FROM segment WHERE n = ?", [segment])
             }
-            // There is no index for these, since only a later program merges
-            // segments.
-            try db.run(
-                """
-                DELETE FROM segment WHERE listed_in IS NOT NULL
-                  AND listed_in NOT IN (SELECT n FROM segment)
-                """)
         }
-        try db.run("UPDATE temp.listed SET state = 0 WHERE state = 1 AND NOT \(Self.isRead)")
         return true
     }
 
     /// The next segment to fetch, which this round won't get again: first those
-    /// that haven't failed, and of these the ones with the longest ranges, since
-    /// they may list others.
+    /// that haven't failed.
     /// - Parameter device: only segments of its log.
     public func nextListed(round: Int64, of device: DeviceID? = nil) throws -> RemoteSegment? {
         guard let row = try db.row(
             """
             SELECT device, first, last, tag, size FROM temp.listed WHERE state = 0 AND round < ?1
               AND (?2 IS NULL OR device = ?2)
-            ORDER BY failures, span DESC LIMIT 1
+            ORDER BY failures LIMIT 1
             """, [round, device.map { SQLValue.blob($0.bytes) } ?? .null])
         else { return nil }
         let segment = RemoteSegment(row)
@@ -251,17 +234,6 @@ extension LogStore {
 
     public func setListed(_ segment: RemoteSegment, _ state: ListedState) throws {
         try update(segment, "state = ?5", [state.rawValue])
-    }
-
-    /// Records that a segment has been read, and with it those that it lists.
-    public func setListedAsRead(_ segment: RemoteSegment, lists: [LogSegment.Listed]) throws {
-        try setListed(segment, .read)
-        for listed in lists {
-            try setListed(
-                RemoteSegment(
-                    device: segment.device, positions: listed.positions, tag: listed.tag, size: 0),
-                .read)
-        }
     }
 
     /// Records that a segment couldn't be fetched, so that others come first

@@ -143,7 +143,7 @@ import Testing
         failSegments(after: 0)
         _ = await b.engine.cycle(.now)
         #expect(try await b.store.historyProgress() == HistoryProgress(read: 2, total: 9))
-        // One that lists others stands for them, and can bring more than were listed.
+        // More can have come than the listing showed.
         try await b.store.run("UPDATE sync_state SET value = 1 WHERE key = 'joining_total'")
         #expect(try await b.store.historyProgress() == HistoryProgress(read: 2, total: 2))
         front.before(nil)

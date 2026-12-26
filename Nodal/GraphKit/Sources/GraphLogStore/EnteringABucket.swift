@@ -113,7 +113,7 @@ extension LogStore {
         try read {
             guard try tables.maintenance() == .joining else { return nil }
             let read = try tables.readSegments()
-            // A merged segment counts as those that it lists once it is read.
+            // More can have come since that listing.
             let total = try tables.syncState(SyncStateKey.joiningTotal)?.int64
                 .map { max(Int($0), read) }
             return HistoryProgress(read: read, total: total)

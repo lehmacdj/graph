@@ -412,8 +412,8 @@ actor Discovery {
                 segment: content.source(), of: segment.device, positions: segment.positions,
                 tag: segment.tag)
             {
-            case .valid(let lists):
-                try await store.setListedAsRead(segment, lists: lists)
+            case .valid:
+                try await store.setListed(segment, .read)
                 try await store.dropNotices(.invalidSegment, about: remote.key(segment.name))
             case .newerVersion:
                 try await store.setListed(segment, .newer)
@@ -462,7 +462,8 @@ actor Discovery {
         newerFormat = (false, false)
         let folders = try await remote.store.listAll(prefix: remote.root, delimiter: "/")
             .commonPrefixes.map { String($0.dropFirst(remote.root.count)) }
-        if !Set(folders).isSubset(of: ["ops/", "blobs/", "devices/", "snapshots/"]) {
+        // What a later program puts under the last two is in the log too.
+        if !Set(folders).isSubset(of: ["ops/", "blobs/", "devices/", "snapshots/", "merged/"]) {
             newerFormat.any = true
         }
         for folder in ["ops/", "blobs/", "devices/"] {

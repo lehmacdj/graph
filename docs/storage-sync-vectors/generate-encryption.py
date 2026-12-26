@@ -298,7 +298,7 @@ def change_id(change):
 
 def segment(device, first, changes, graph=GRAPH):
     last = first + len(changes) - 1
-    return cbor([1, graph.id, device, first, last, [], [cbor(c) for c in changes]])
+    return cbor([1, graph.id, device, first, last, [cbor(c) for c in changes]])
 
 
 def status(device, count, last_ids, *later, retired=None, graph=GRAPH):

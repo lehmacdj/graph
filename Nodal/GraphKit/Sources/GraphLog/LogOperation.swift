@@ -117,9 +117,9 @@ public enum OperationLimitError: Error, Equatable, CustomStringConvertible, Loca
 }
 
 extension LogOperation {
-    /// Longer bytes are no operation (**permanent**). A segment adds at most 61
+    /// Longer bytes are no operation (**permanent**). A segment adds at most 60
     /// bytes around one, so one that fits at some position fits at every other.
-    static let maximumSize = LogSegment.maximumSize - 61
+    static let maximumSize = LogSegment.maximumSize - 60
     /// The largest operation that a writer writes: 512 MiB. Readers accept
     /// larger ones.
     public static let maximumWrittenSize = 512 * 1_024 * 1_024

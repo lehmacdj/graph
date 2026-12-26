@@ -591,34 +591,25 @@ import Testing
     @Test func segments() async throws {
         let store = try scratch.store("g", mode: .synced)
         let changes = try (1...3).map { try operation([.addNode(node($0), created: nil)]) }
-        let listed = LogSegment.Listed(
-            positions: 2...2, tag: TagPrefix(uncheckedBytes: Data(repeating: 1, count: 16)))
-        #expect(try await store.receive([changes[0], changes[1]], listing: [listed])
-            == .valid(lists: [listed]))
+        #expect(try await store.receive([changes[0], changes[1]]) == .valid)
         try await store.receive([changes[1], changes[2]], from: testDevice(5), at: 4)
         func rows() async throws -> [[SQLValue]] {
-            try await store.rows("SELECT n, first, last, listed_in FROM segment ORDER BY n")
+            try await store.rows("SELECT n, first, last FROM segment ORDER BY n")
         }
         #expect(try await rows() == [
-            [.integer(1), .integer(1), .integer(2), .null],
-            [.integer(2), .integer(2), .integer(2), .integer(1)],
-            [.integer(3), .integer(4), .integer(5), .null],
+            [.integer(1), .integer(1), .integer(2)], [.integer(2), .integer(4), .integer(5)],
         ])
         #expect(try await store.rows("SELECT * FROM segment_change") == [
             [.integer(1), .integer(1)], [.integer(1), .integer(2)],
-            [.integer(3), .integer(2)], [.integer(3), .integer(3)],
+            [.integer(2), .integer(2)], [.integer(2), .integer(3)],
         ])
         // One that holds nothing is read too.
         try await store.receive([], at: 9)
-        #expect(try await store.count("segment") == 4)
-        // A segment that was listed may be read itself, and not the reverse.
-        let segment = LogSegment.encode(
-            graph: testGraph, device: otherDevice, positions: 2...2, operations: [changes[1]])
-        _ = try await store.receive(
-            segment: ByteSource(segment), of: otherDevice, positions: 2...2, tag: listed.tag)
-        #expect(try await rows()[1] == [.integer(2), .integer(2), .integer(2), .null])
-        try await store.receive([changes[0], changes[1]], listing: [listed])
-        #expect(try await rows()[1] == [.integer(2), .integer(2), .integer(2), .null])
+        #expect(try await store.count("segment") == 3)
+        // One that is read again keeps its row.
+        try await store.receive([changes[0], changes[1]])
+        #expect(try await store.count("segment") == 3)
+        #expect(try await store.count("segment_change") == 4)
     }
 
     /// A backlog holds up other writers only for a moment at a time. The segment
@@ -1186,7 +1177,7 @@ import Testing
             let verdict = try LogSegment.read(
                 ByteSource(content), graph: testGraph, device: device,
                 positions: segment.positions)
-            #expect(verdict == .valid(lists: []))
+            #expect(verdict == .valid)
             var rest = try LogSegment.Changes(of: ByteSource(content))
             var changes: [Data] = []
             while let bytes = try rest.next() { changes.append(try bytes.read(0..<bytes.count)) }
