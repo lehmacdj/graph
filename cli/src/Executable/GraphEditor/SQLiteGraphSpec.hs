@@ -323,7 +323,11 @@ spec_sqliteGraph = againIfGeIsKilled do
                 & setEnv (("PATH", bin <> ":" <> path) : environment)
         withProcessTerm config \p -> do
           Just pid <- getPid p
-          let wait condition = condition >>= \is -> unless is (threadDelay 1000 >> wait condition)
+          let wait condition =
+                condition >>= \is -> unless is do
+                  traverse_ notKilled =<< getExitCode p
+                  threadDelay 1000
+                  wait condition
               -- so that they arrive during all of the end
               signalling =
                 getExitCode p >>= \case
@@ -351,7 +355,10 @@ spec_sqliteGraph = againIfGeIsKilled do
                 & setEnv environment
         err <- withProcessTerm config \p -> do
           Just pid <- getPid p
-          let wait = doesPathExist dir >>= \is -> unless is wait
+          let wait =
+                doesPathExist dir >>= \is -> unless is do
+                  traverse_ notKilled =<< getExitCode p
+                  wait
           timeout 60000000 wait `shouldReturn` Just ()
           void . tryAny $ Signals.signalProcess signal pid
           _ <- waitExitCode p
