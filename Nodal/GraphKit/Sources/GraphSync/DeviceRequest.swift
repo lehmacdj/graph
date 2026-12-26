@@ -175,10 +175,6 @@ public actor DeviceRequest {
 
     private func look() async throws -> Progress {
         let state = try await store.syncState()
-        guard (state.graph, state.remote) == (source.graph, source.remote),
-            // After a rejoin, it would retire the new id.
-            device != source.device || state.device == source.device
-        else { throw LogStoreError.lookAgain }
         if let outcome = try await outcome(state) { return .ended(outcome) }
         do {
             try await checkNotPaused()
@@ -200,7 +196,12 @@ public actor DeviceRequest {
         return .waiting(try await waiting(state))
     }
 
+    /// Throws if the graph isn't the one any more that was asked for.
     private func outcome(_ state: SyncState) async throws -> Outcome? {
+        guard (state.graph, state.remote) == (source.graph, source.remote),
+            // After a rejoin, it would retire the new id.
+            device != source.device || state.device == source.device
+        else { throw LogStoreError.lookAgain }
         switch kind {
         case .retire(let device):
             guard let now = try await store.retirement(of: device), now.isRetired,
@@ -287,11 +288,7 @@ public actor DeviceRequest {
     /// - Returns: what the engine has done by then. Throws if it is writing now.
     private func takeBack() async throws -> Outcome? {
         guard hasAsked else { return nil }
-        if let device {
-            try await store.endRetirement(of: device, error: nil)
-        } else {
-            try await store.dropRejoinRequest()
-        }
+        try await store.takeBackRequest(of: device, from: source)
         let state = try await store.syncState()
         if let outcome = try await outcome(state) { return outcome }
         try await checkNotRetiring(state)

@@ -143,14 +143,18 @@ actor Machine: GraphEntry {
     nonisolated let world: World
     /// What clients use. The engine has a store of its own.
     nonisolated let store: LogStore
-    private(set) var entry: ConfiguredGraph?
+    private nonisolated let current: Shared<ConfiguredGraph?>
+    private(set) var entry: ConfiguredGraph? {
+        get { current.value }
+        set { current.change { $0 = newValue } }
+    }
     private var running: TestDevice?
     private var fails = false
     private var failing: RemoteOptions?
 
     init(_ world: World, _ directory: URL, _ entry: ConfiguredGraph? = nil) throws {
         self.world = world
-        self.entry = entry
+        current = Shared(entry)
         store = try LogStore(at: directory, options: world.options)
     }
 
@@ -176,7 +180,8 @@ actor Machine: GraphEntry {
         guard let entry, !entry.isStopped else { return nil }
         let device = try await TestDevice(
             world.bucket(entry.remote.remote), world.clock, at: store.directory,
-            remote: entry.remote.remote, keys: world.keys)
+            remote: entry.remote.remote, keys: world.keys,
+            change: { [current] in $0.isStopped = { current.value?.isStopped ?? true } })
         device.didCommit.change { [commit = world.commit] in $0 = { try commit.value() } }
         running = device
         return device

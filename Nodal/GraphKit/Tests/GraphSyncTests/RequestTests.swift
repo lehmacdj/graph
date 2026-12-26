@@ -87,6 +87,28 @@ private actor SlowEntry: GraphEntry {
         #expect(try await statuses.read(other)?.retired == nil)
     }
 
+    /// The graph is paused, or a recovery waits, and neither the service nor the command has
+    /// seen that yet.
+    @Test(arguments: Kind.allCases, [false, true])
+    func stoppedBeforeTheEngineLooks(kind: Kind, isPaused: Bool) async throws {
+        let (a, b) = try await base.pair()
+        let ids = [try await a.id(), try await b.id()]
+        let device = try #require(try await a.device())
+        let request = try await DeviceRequest.begin(
+            try await request(kind, b), a.store, entry: a)
+        try await a.change {
+            $0?.pausedSince = isPaused ? .now : nil
+            $0?.recoveries = isPaused ? [] : [RecoveryMark(.rebuild)]
+        }
+        _ = await device.engine.cycle(.now)
+        #expect(try await a.id() == ids[0])
+        for id in ids { #expect(try await statuses.read(id)?.retired == nil) }
+        await base.expectFailure(isPaused ? "(graph-paused)" : "(recovery-unfinished)") {
+            _ = try await request.advance()
+        }
+        #expect(try await !a.store.isAsked())
+    }
+
     /// As `droppedMeanwhile`, for another device: the user takes the request back while
     /// the engine reads the status.
     @Test func droppedMeanwhileForAnother() async throws {
@@ -445,7 +467,7 @@ private actor SlowEntry: GraphEntry {
         let (a, b) = try await base.pair()
         let id = try await b.id()
         try await ask(.another, a, b)
-        try await a.store.beginRetirement(of: id)
+        try await a.store.beginRetirement(of: id, isStopped: { false })
         await a.stopEngine()
         try await a.store.requestRepair(of: otherRemote)
         try await a.store.moveToRequestedRemote(otherRemote)
@@ -483,6 +505,27 @@ private actor SlowEntry: GraphEntry {
                 #expect(status.retired == nil)
             }
         }
+    }
+
+    /// The graph is merged while a command waits for a rejoin, and another command asks
+    /// for one of the merged graph. The first one leaves that alone, and takes the id that
+    /// the merge has given for nothing of its own.
+    @Test(arguments: [false, true]) func rejoinAcrossAMerge(givesUp: Bool) async throws {
+        let (a, _) = try await base.pair()
+        _ = try await world.synced(targetGraph, newOptions, 50)
+        let plan = try await a.plan(into: targetGraph)
+        let report = try await a.look()
+        let first = try await DeviceRequest.begin(.rejoin, a.store, entry: a)
+        try await a.recovery.carryOut(plan, after: report)
+        let merged = try await a.id()
+        let second = try await DeviceRequest.begin(.rejoin, a.store, entry: a)
+        await #expect(throws: LogStoreError.lookAgain) {
+            _ = givesUp ? try await first.giveUp("(test)") : try await first.run()
+        }
+        #expect(try await a.store.syncState().isRejoinRequested)
+        guard case .rejoined(let id) = try await a.finish(second) else { throw Stopped() }
+        #expect(id != merged)
+        #expect(try await a.id() == id)
     }
 
     // MARK: Waiting

@@ -131,6 +131,7 @@ public struct GraphRecovery: Sendable {
             if let report, try await store.hasChanged(since: report) {
                 throw LogStoreError.lookAgain
             }
+            try Task.checkCancellation()
             if let target = plan.target {
                 try await store.merge(
                     into: target.graph, at: plan.remote, key: target.key, from: source)
@@ -156,13 +157,15 @@ public struct GraphRecovery: Sendable {
         _ = try await checkMaintenance(besides: .rebuilding)
         try await withGraph(for: .rebuild) {
             _ = try await checkMaintenance(besides: .rebuilding)
+            try Task.checkCancellation()
             onBegin()
             try await store.rebuildFromLog()
         }
     }
 
     /// Runs a local step while no engine and no other recovery has the graph. The step has
-    /// to look again at what was checked before.
+    /// to look again at what was checked before, and then whether it was cancelled: after
+    /// that, it is too late.
     private func withGraph(
         for kind: RecoveryMark.Kind, _ step: () async throws -> Void
     ) async throws {
@@ -176,7 +179,6 @@ public struct GraphRecovery: Sendable {
         do {
             if hasEntry { try await entry.change { $0?.recoveries.append(mark) } }
             lock = try await takeLock()
-            try Task.checkCancellation()
             try await step()
         } catch {
             failure = error
@@ -252,15 +254,19 @@ public struct GraphRecovery: Sendable {
         var lock: EngineLock?
         defer { withExtendedLifetime(lock) {} }
         var hasFinished = false
-        if try await store.pendingMerge() != nil {
-            // Another program can finish it first, and then move the graph.
-            lock = try await takeLock()
-            hasFinished = try await finishMerge()
-        }
-        try await entry.change {
-            $0?.pausedSince = nil
-            $0?.recoveries = []
-        }
+        repeat {
+            if try await store.pendingMerge() != nil {
+                // Another program can finish it first, and then move the graph.
+                lock = try await takeLock()
+                hasFinished = try await finishMerge()
+            }
+            try await entry.change {
+                $0?.pausedSince = nil
+                $0?.recoveries = []
+            }
+            // A merge that was running can have done its step meanwhile and have stopped
+            // then. Its mark, which said so, is gone.
+        } while try await store.pendingMerge() != nil
         return hasFinished
     }
 

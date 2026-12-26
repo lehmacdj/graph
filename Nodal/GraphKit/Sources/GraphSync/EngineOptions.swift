@@ -20,6 +20,10 @@ public struct EngineOptions: Sendable {
     /// a repair of another bucket than its own is requested. Nil if there is none,
     /// or it isn't known: then the engine leaves the request to another one.
     public var configuredRemote: @Sendable () -> SyncRemote? = { nil }
+    /// Whether the graph's entry is paused or has a recovery's mark at this moment
+    /// (`ConfiguredGraph.isStopped`). The engine asks right before it carries out a request
+    /// to retire a device or to rejoin, and leaves the request alone then.
+    public var isStopped: @Sendable () -> Bool = { false }
     public var now: @Sendable () -> ContinuousClock.Instant = { .now }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 

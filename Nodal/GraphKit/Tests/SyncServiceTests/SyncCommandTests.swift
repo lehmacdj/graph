@@ -863,6 +863,35 @@ private func eventually(
         #expect(try await store.syncState().remote?.prefix == "new")
     }
 
+    /// Another program changes the entry after the command has read it, as a move does. The
+    /// request of that one stays.
+    @Test(arguments: [nil, RecoveryMark.Kind.move]) func movedBeforeTheRequest(
+        mark: RecoveryMark.Kind?
+    ) async throws {
+        let (mac, store) = try await configured()
+        var new = mac.place
+        new.prefix = "new"
+        try await store.requestRepair(of: new)
+        // The command warns after it has read the entry.
+        let (status, text) = try await mac.run(["repair", "g"] + mac.remote + ["--region", "eu"]) {
+            guard $0.contains("(region-ignored)") else { return }
+            do {
+                try mac.configuration.change {
+                    if let mark {
+                        $0.graphs[0].recoveries = [RecoveryMark(mark)]
+                    } else {
+                        $0.graphs[0].prefix = "new"
+                    }
+                }
+            } catch { Issue.record(error) }
+        }
+        #expect(status == 1)
+        #expect(
+            text.contains(mark == nil ? "(configuration-changed)" : "(recovery-unfinished)"),
+            "\(text)")
+        #expect(try await store.syncState().repairRemote == new)
+    }
+
     /// An error of the engine that stays ends the wait.
     @Test func repairStopsWaiting() async throws {
         let bucket = InMemoryObjectStore()
@@ -965,6 +994,41 @@ private func eventually(
         #expect(try await mac.run(["pause", "g"]).status == 0)
         #expect(try mac.configuration.load().graphs.map(\.directory) == [mac.path("g")])
         #expect(try mac.configuration.load().graphs.first?.isPaused == true)
+    }
+
+    /// `..` after a symbolic link leads where the file system says, which is another graph
+    /// here than the one beside the link.
+    @Test func parentOfASymbolicLink() async throws {
+        let (mac, _) = try await configured()
+        _ = try await mac.create("b/g")
+        #expect(try await mac.run(["add", "b/g"] + mac.remote).status == 0)
+        try FileManager.default.createDirectory(
+            atPath: mac.path("b/x"), withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(
+            atPath: mac.path("link"), withDestinationPath: mac.path("b/x"))
+        #expect(try await mac.run(["pause", "link/../g"]).status == 0)
+        let configuration = try mac.configuration.load()
+        #expect(configuration.graph(directory: mac.path("b/g"))?.isPaused == true)
+        #expect(configuration.graph(directory: mac.path("g"))?.isPaused == false)
+    }
+
+    /// Of several entries for a directory, the first one counts, also if another one has the
+    /// path that the command gives.
+    @Test func firstOfSeveralEntries() async throws {
+        let (mac, _) = try await configured()
+        let link = mac.root.appending(path: "link").path
+        try FileManager.default.createSymbolicLink(
+            atPath: link, withDestinationPath: mac.path("g"))
+        let mark = RecoveryMark(.rebuild)
+        try mac.configuration.change {
+            var first = $0.graphs[0]
+            (first.directory, first.pausedSince, first.recoveries) = (link, .now, [mark])
+            $0.graphs.insert(first, at: 0)
+        }
+        #expect(try await mac.run(["add", "g"]).status == 0)
+        let entries = try mac.configuration.load().graphs
+        #expect(entries.map(\.directory) == [mac.path("g")])
+        #expect(entries[0].isPaused && entries[0].recoveries == [mark])
     }
 
     /// A program that was killed left a file with a secret.
@@ -1283,7 +1347,8 @@ private func eventually(
             defer { withExtendedLifetime(lock) {} }
             let command = Task { try await mac.run(["retire", "g"]) }
             try await eventually { try await isAsked(store) }
-            try await store.beginRetirement(of: try await store.deviceID())
+            try await store.beginRetirement(
+                of: try await store.deviceID(), isStopped: { false })
             command.cancel()
             let (status, text) = try await command.value
             #expect(status == 130)
@@ -1413,6 +1478,53 @@ private func eventually(
             silent.continuation.yield()
             try await eventually { mac.log.contains("Syncing \(mac.path("g"))") }
         }
+    }
+
+    /// The service hasn't heard of the pause yet, so its engine still runs. It carries out no
+    /// request then.
+    @Test func pausedBeforeTheServiceHears() async throws {
+        let mac = Mac {
+            $0.notifications = { AsyncStream(Void.self, { _ in }) }
+            $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
+        }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+            let device = try await store.deviceID()
+            try mac.configuration.change { $0.graphs[0].pausedSince = .now }
+            try await store.requestRejoin(of: device)
+            // Once this is sent, the engine has looked.
+            try await store.write { _ = try $0.createNode() }
+            try await eventually { try await store.unsentChanges().count == 0 }
+            #expect(try await store.deviceID() == device)
+            #expect(try await isAsked(store))
+        }
+    }
+
+    /// Another command joins the graph while this one begins, and the user pauses it.
+    @Test func pausedDuringAnotherJoin() async throws {
+        let id = GraphID.random()
+        let mac = Mac { context in
+            let (configuration, root) = (context.configuration, context.workingDirectory)
+            context.bucket = { remote, _ in
+                let directory = root.appending(path: "new", directoryHint: .isDirectory)
+                _ = try LogStore.create(
+                    at: directory, mode: .synced, graph: id, remote: remote.remote,
+                    isJoining: true, options: .test)
+                try configuration.change {
+                    $0.set(GraphConfiguration(
+                        directory: realPath(directory.path),
+                        ConfiguredGraph(remote: remote, pausedSince: .now)))
+                }
+                return InMemoryObjectStore()
+            }
+        }
+        let (status, text) = try await mac.run(["join", "new", id.hex] + mac.remote)
+        #expect(status == 0)
+        #expect(text.contains("\(mac.path("new")) is a new device of graph"), "\(text)")
+        #expect(text.contains("(graph-paused)"))
+        #expect(try mac.configuration.load().graphs.map(\.isPaused) == [true])
     }
 
     /// The service makes nothing where there is no graph, so the join can be repeated.

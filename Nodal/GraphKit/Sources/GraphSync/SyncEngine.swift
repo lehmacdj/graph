@@ -449,7 +449,11 @@ public actor SyncEngine {
         parts = nil
         await files?.stop()
         await endWaits()
-        guard try await store.becomeNewDevice() else { return }
+        do {
+            guard try await store.becomeNewDevice(isStopped: options.isStopped) else { return }
+        } catch is GraphIsStopped {
+            return
+        }
         (wrongKey, problems) = (nil, [:])
     }
 
@@ -492,11 +496,16 @@ public actor SyncEngine {
                     let status = try await parts.remote.retire(
                         device, by: state.device, at: state.now,
                         isUnclear: state.retiring == device,
-                        begin: { try await store.beginRetirement(of: device) })
+                        begin: { [options] in
+                            try await store.beginRetirement(
+                                of: device, isStopped: options.isStopped)
+                        })
                     try await store.record(DeviceRecord(status, seen: Date()))
                 }
             } catch is RequestIsGone {
                 // The next discovery says how an earlier attempt has ended.
+            } catch is GraphIsStopped {
+                // The program that asked takes the request back.
             } catch {
                 try rethrowCancellation(error)
                 // Only the database fails with these. The request stays then.

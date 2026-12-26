@@ -731,7 +731,7 @@ struct Statuses: Sendable {
         try await expectWhole([again, b])
         // It is on stable storage before anything is written under the new id.
         try await again.store.requestRejoin(of: new)
-        #expect(try await again.store.becomeNewDevice())
+        #expect(try await again.store.becomeNewDevice(isStopped: { false }))
         #expect(try await again.store.isFlushed())
     }
 

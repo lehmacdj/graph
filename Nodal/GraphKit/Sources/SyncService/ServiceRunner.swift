@@ -285,6 +285,9 @@ private actor EntryRunner {
         options.configuredRemote = { [configuration = context.configuration, entry] in
             try? configuration.load().graph(directory: entry.directory)?.remote.remote
         }
+        options.isStopped = { [configuration = context.configuration, entry] in
+            (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
+        }
         let engine = SyncEngine(
             store: store, lock: lock, bucket: bucket, remote: remote.remote, keys: keys,
             options: options)

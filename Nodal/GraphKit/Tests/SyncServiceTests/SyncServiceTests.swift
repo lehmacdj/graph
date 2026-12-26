@@ -275,13 +275,17 @@ func temporaryDirectory() -> URL {
     @Test func paths() {
         let base = URL(filePath: "/work/dir", directoryHint: .isDirectory)
         #expect(absolutePath("g", relativeTo: base) == "/work/dir/g")
-        #expect(absolutePath("../g/", relativeTo: base) == "/work/g")
-        #expect(absolutePath("/abs/./g", relativeTo: base) == "/abs/g")
-        // Whether anything is there makes no difference.
-        #expect(absolutePath("/private/tmp", relativeTo: base) == "/private/tmp")
-        #expect(absolutePath("/private/tmp/none", relativeTo: base) == "/private/tmp/none")
+        #expect(absolutePath("../g", relativeTo: base) == "/work/dir/../g")
+        #expect(absolutePath("/abs/g", relativeTo: base) == "/abs/g")
         #expect(absolutePath("~/g", relativeTo: base)
             == FileManager.default.homeDirectoryForCurrentUser.appending(path: "g").path)
+        // Nothing is there.
+        #expect(realPath("/work/dir/../g/") == "/work/g")
+        #expect(realPath("/abs/./g") == "/abs/g")
+        #expect(realPath("/../abs") == "/abs")
+        #expect(realPath("/") == "/")
+        #expect(realPath("/tmp/none") == "/private/tmp/none")
+        #expect(realPath("/tmp/../none") == "/private/none")
     }
 
     @Test func objectStores() throws {

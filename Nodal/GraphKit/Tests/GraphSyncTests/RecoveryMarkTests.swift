@@ -6,6 +6,24 @@ import Testing
 @testable import GraphLogStore
 @testable import GraphSync
 
+/// The entry of a machine. Reading it under the graph's lock interrupts the reader.
+private struct InterruptingEntry: GraphEntry {
+    let machine: Machine
+    let hasInterrupted = Shared(false)
+
+    func read() async throws -> ConfiguredGraph? {
+        if try EngineLock.isHeld(graph: machine.store.directory) {
+            withUnsafeCurrentTask { $0?.cancel() }
+            hasInterrupted.change { $0 = true }
+        }
+        return await machine.read()
+    }
+
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+    ) async throws -> T { try await machine.change(body) }
+}
+
 /// Several recoveries, pauses and `ge sync resume` at once
 /// (docs/storage-sync-next/rebuilding-and-recovery.md, Running a recovery).
 /// `verification/test_recovery_marks.py` has a model of these rules.
@@ -246,6 +264,23 @@ import Testing
         withExtendedLifetime(lock) {}
     }
 
+    /// Interrupted while it looks again under the lock, it hasn't begun with its step yet.
+    @Test(arguments: [RecoveryMark.Kind.merge, .move])
+    func interruptedUnderTheLock(kind: RecoveryMark.Kind) async throws {
+        let prepared = try await prepare(kind), source = prepared.source
+        await source.stopEngine()
+        let entry = InterruptingEntry(machine: source)
+        let command = Task {
+            try await prepared.carryOut(GraphRecovery(source.store, entry: entry))
+        }
+        await #expect(throws: CancellationError.self) { try await command.value }
+        #expect(entry.hasInterrupted.value)
+        #expect(await source.entry == ConfiguredGraph(remote: oldOptions))
+        let state = try await source.store.syncState()
+        #expect(state.graph == testGraph && !state.isMergePending)
+        #expect(state.repairRemote != otherRemote)
+    }
+
     // MARK: Resuming
 
     /// An engine that let go for a merge, or that the service hasn't started, hears of it.
@@ -278,6 +313,28 @@ import Testing
             #expect(!hasFinished)
         }
         #expect(await source.entry == ConfiguredGraph(remote: third))
+    }
+
+    /// A merge that is running does its step after `resume` has looked for one, and is
+    /// killed then. Nothing would say any more that the graph doesn't sync.
+    @Test func resumeDuringAMerge() async throws {
+        let source = try await world.synced(testGraph, oldOptions)
+        let store = source.store
+        await source.stopEngine()
+        let lock = Shared(try await EngineLock.tryAcquire(graph: store.directory))
+        try #require(lock.value != nil)
+        let entry = InMemoryGraphEntry(
+            ConfiguredGraph(remote: oldOptions, recoveries: [RecoveryMark(.merge)])
+        ) { _ in
+            guard lock.value != nil else { return }
+            try await store.merge(
+                into: targetGraph, at: newOptions, key: testKeys(targetGraph).id,
+                from: try await store.syncState())
+            lock.change { $0 = nil }
+        }
+        #expect(try await GraphRecovery(store, entry: entry).resume())
+        #expect(await entry.read() == ConfiguredGraph(remote: newOptions))
+        #expect(try await store.pendingMerge() == nil)
     }
 
     /// The merge that it would finish may still be running.

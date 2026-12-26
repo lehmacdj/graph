@@ -296,15 +296,17 @@ struct SyncCommands {
         try remote.checkEndpoint()
         let setup = SyncSetup(remote: remote.remote, keys: try context.requireKeys())
         try requireCredentials(remote)
-        let isNew = try LogStore.isFree(url)
-        let store = try await setup.join(
-            graph, at: url, in: try context.openBucket(remote), options: .service)
-        try context.configuration.change {
+        let bucket = try context.openBucket(remote)
+        // As in `add`, others see the graph and its entry, or neither.
+        let (store, isNew) = try await context.configuration.change { configuration in
+            let isNew = try LogStore.isFree(url)
+            let store = try await setup.join(graph, at: url, in: bucket, options: .service)
             // An old entry can be of a graph that was here before.
-            var graph = (isNew ? nil : $0.graph(directory: path)?.graph)
+            var graph = (isNew ? nil : configuration.graph(directory: path)?.graph)
                 ?? ConfiguredGraph(remote: remote)
             graph.remote = remote
-            $0.set(GraphConfiguration(directory: path, graph))
+            configuration.set(GraphConfiguration(directory: path, graph))
+            return (store, isNew)
         }
         // An earlier join can have ended without its command.
         let isJoining = try await store.syncState().maintenance == .joining
@@ -636,7 +638,18 @@ struct SyncCommands {
                 question(path, from: state.remote, to: entry.remote),
                 "Go on without that? [y/N] ", isAgreed: isAgreed)
         }
-        try await store.requestRepair(of: new)
+        // A move has a mark until the entry names its bucket. So while nobody can change the
+        // entry, this can't write over the request of one.
+        try await context.configuration.change { configuration in
+            guard let now = configuration.graph(directory: path)?.graph else {
+                throw RecoveryError.notConfigured(store.directory)
+            }
+            try now.checkNotStopped(store.directory)
+            guard now.remote.remote == new else {
+                throw RecoveryError.placeChanged(store.directory)
+            }
+            try await store.requestRepair(of: new)
+        }
         try await waitForRepair(of: store)
     }
 

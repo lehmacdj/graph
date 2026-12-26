@@ -312,7 +312,10 @@ actor Uploader {
                 own = nil  // Nothing may be written over it any more.
                 guard case .written = try await remote.writeRetirement(
                     status, over: old.etag,
-                    begin: { try await store.beginRetirement(of: before.device) })
+                    begin: {
+                        try await store.beginRetirement(
+                            of: before.device, isStopped: options.isStopped)
+                    })
                 else {
                     isUnclear = true
                     throw StatusHasChanged()

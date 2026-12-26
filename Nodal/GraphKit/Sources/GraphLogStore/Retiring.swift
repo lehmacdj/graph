@@ -160,6 +160,28 @@ extension LogStore {
         try await dropRejoinRequest(because: error)
     }
 
+    /// Takes back the request of a program that stops waiting for it.
+    /// - Parameter device: as for `renewRequest`.
+    /// - Parameter source: the graph when it asked. If the graph has left that bucket, the
+    ///   request went with it, as one to rejoin does with the device id. What is asked now
+    ///   is another program's.
+    public func takeBackRequest(of device: DeviceID?, from source: SyncState) async throws {
+        try await transaction(by: .request) {
+            let state = try syncState()
+            guard (state.graph, state.remote) == (source.graph, source.remote) else { return }
+            if let device {
+                try db.run(
+                    """
+                    UPDATE device SET retire_requested_ms = NULL, retire_error = NULL
+                    WHERE device = ? AND retire_requested_ms IS NOT NULL
+                    """, [device])
+            } else if state.device == source.device {
+                try tables.dropSyncState(SyncStateKey.rejoinRequested)
+            }
+        }
+        announceChange()
+    }
+
     /// Ends the request to retire this device, or all of them, without a retirement.
     public func endRetirement(of device: DeviceID?, error: String?) async throws {
         let isAsked = "retire_requested_ms IS NOT NULL AND (?1 IS NULL OR device = ?1)"
@@ -202,8 +224,13 @@ extension LogStore {
     /// that the write begins, since a program that stops waiting can't take it back any
     /// more. `record` or `forgetRetiring` ends that. Throws `RequestIsGone` if nobody
     /// waits any longer, or if a repair of the bucket has to come first.
-    public func beginRetirement(of device: DeviceID) async throws {
+    /// - Parameter isStopped: whether the graph is paused now, or has a recovery's mark. Then
+    ///   this throws `GraphIsStopped`, and the request stays.
+    public func beginRetirement(
+        of device: DeviceID, isStopped: @Sendable () -> Bool
+    ) async throws {
         let mayWrite = try await transaction(by: .engine) {
+            if isStopped() { throw GraphIsStopped() }
             try dropExpired()
             let state = try syncState()
             guard try requestedRetirements().contains(device),
@@ -228,10 +255,12 @@ extension LogStore {
     /// Carries out a request to rejoin: the database gets a new device id, and is
     /// otherwise as it was. The request goes in the same transaction, so that one
     /// request never gives two ids.
+    /// - Parameter isStopped: as for `beginRetirement`.
     /// - Returns: false if nobody waits for it any longer, or something else has to end first.
-    public func becomeNewDevice() async throws -> Bool {
+    public func becomeNewDevice(isStopped: @Sendable () -> Bool) async throws -> Bool {
         try Task.checkCancellation()
         let isNew = try await transaction(by: .engine, isFlushed: true) {
+            if isStopped() { throw GraphIsStopped() }
             try dropExpired()
             guard try tables.syncState(SyncStateKey.rejoinRequested) != nil,
                 try tables.mode() == .synced,
@@ -286,6 +315,9 @@ extension LogStore {
 
 /// Nobody waits for it any longer, or a repair of the bucket comes first.
 public struct RequestIsGone: Error {}
+
+/// The graph is paused or has a recovery's mark, so no request is carried out.
+public struct GraphIsStopped: Error {}
 
 extension LogTables {
     /// What was said of the old id goes with it.

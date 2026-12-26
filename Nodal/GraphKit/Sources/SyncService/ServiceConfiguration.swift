@@ -140,15 +140,17 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
             .sorted { $0.account < $1.account }
     }
 
-    /// The entry of the graph in `directory`, however the entry spells it.
+    /// The entry of the graph in `directory`, however the entry spells it. Of several, the
+    /// first one counts, as for the service.
     public func graph(directory: String) -> GraphConfiguration? {
         index(of: directory).map { graphs[$0] }
     }
 
     private func index(of directory: String) -> Int? {
         let place = FileID(directory)
-        return graphs.firstIndex { $0.directory == directory }
-            ?? graphs.firstIndex { place != nil && FileID($0.directory) == place }
+        return graphs.firstIndex {
+            $0.directory == directory || place != nil && FileID($0.directory) == place
+        }
     }
 
     /// Adds an entry, or replaces whatever there is for the same directory, but for the
@@ -229,29 +231,27 @@ private struct FileGraphEntry: GraphEntry {
     }
 }
 
-/// An absolute, standardized path for a directory given on the command line. It doesn't depend
-/// on what is there: `standardizedFileURL` leaves out `/private` only once the directory exists.
+/// An absolute path for one given on the command line. It keeps `..`, since only the file
+/// system knows where that leads after a symbolic link.
 func absolutePath(_ path: String, relativeTo base: URL) -> String {
     let expanded = (path as NSString).expandingTildeInPath
-    let url = expanded.hasPrefix("/")
-        ? URL(filePath: expanded, directoryHint: .isDirectory)
-        : base.appending(path: expanded, directoryHint: .isDirectory)
-    var standardized = url.standardized.path(percentEncoded: false)
-    while standardized.count > 1 && standardized.hasSuffix("/") { standardized.removeLast() }
-    return standardized
+    return expanded.hasPrefix("/") ? expanded : "\(base.path)/\(expanded)"
 }
 
-/// The path with symbolic links resolved, and spelled as the file system has it. What isn't
-/// there yet stays as it is given.
+/// An absolute path with symbolic links, `.` and `..` resolved, and spelled as the file
+/// system has it. Names of what isn't there yet stay as they are given.
 func realPath(_ path: String) -> String {
-    if let found = realpath(path, nil) {
-        defer { free(found) }
-        return String(cString: found)
+    (path as NSString).pathComponents.reduce("/") { place, name in
+        switch name {
+        case "/", ".": return place
+        case "..": return (place as NSString).deletingLastPathComponent
+        default:
+            let next = (place as NSString).appendingPathComponent(name)
+            guard let found = realpath(next, nil) else { return next }
+            defer { free(found) }
+            return String(cString: found)
+        }
     }
-    let url = URL(filePath: path, directoryHint: .notDirectory)
-    if url.pathComponents.count < 2 { return path }
-    return URL(filePath: realPath(url.deletingLastPathComponent().path), directoryHint: .isDirectory)
-        .appending(path: url.lastPathComponent, directoryHint: .notDirectory).path
 }
 
 /// A readable description of an error, keeping its domain and code.
