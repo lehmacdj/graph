@@ -2197,6 +2197,14 @@ editingCopyOfData g n version = do
       names <- readingGraph (namesOf n)
       map (fst . findType tree) . toList <$> examineContent names content
     _ -> pure (map Right types)
+  -- one can have arrived since the user listed them; 'seen' is of the same read
+  when (length contents > 1) do
+    now <- currentLocalTime
+    echo
+      . unpack
+      . intercalate "\n"
+      $ ("saving replaces these versions of the data of " <> tshow n <> ":")
+        : listContents now contents
   withSystemTempDirectory "ge-vi" \dir -> do
     -- an editor shows text, so a type of text goes first
     let extension = fromMaybe "data" (extensionToEdit tree found)

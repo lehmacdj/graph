@@ -16,6 +16,7 @@ import DAL.SQLite.Database
   ( Connection,
     Hlc (..),
     SQLData (..),
+    Tag (..),
     execute,
     executeScript,
     query,
@@ -1734,11 +1735,38 @@ spec_versionsInCommands = do
     (code, length (lines out)) `shouldBe` (0, 2)
     versionsIn dir `shouldReturn` [Deleted]
   it "settles the conflict when the editor saves a version, also unchanged" $ withVersions [one, two] \dir -> do
-    let vi script = geWith (editor script) dir ["-e", "at a {vi " <> unpack v1 <> "}"]
-    vi "true" `shouldReturn` (0, "", "")
+    let vi script = do
+          (code, out, err) <- printed <$> geWith (editor script) dir ["-e", "at a {vi " <> unpack v1 <> "}"]
+          pure (code, take 1 (words out), err)
+    vi "true" `shouldReturn` (0, ["saving"], "")
     length <$> versionsIn dir `shouldReturn` 2
-    vi "printf one > $0" `shouldReturn` (0, "", "")
+    vi "printf one > $0" `shouldReturn` (0, ["saving"], "")
     versionsIn dir `shouldReturn` [one]
+    -- there is nothing to choose any more
+    vi "printf two > $0" `shouldReturn` (0, [], "")
+  it "says before the editor starts which versions saving will replace" $ withVersions [one, two, Deleted] \dir -> do
+    changing dir \tx -> Store.setData tx (smallNID 2) (inlineContent "three")
+    seen <- withLogGraph "ge test" (pure ()) dir \graph ->
+      withTransaction graph Reading id \tx -> do
+        ids <- query (connection tx) "SELECT n, id FROM change" []
+        versions <- Store.dataVersions (connection tx) n1
+        pure [TagOf change i | Tag n i <- map (.tag) versions, [SQLInteger n', SQLBlob change] <- ids, n == n']
+    -- another ge writes in the place of another device while the editor runs
+    let script = "echo editor; ge " <> dir <> " -e \"at a {sd x}\" >/dev/null; printf mine > $0"
+    (code, out, err) <- printed <$> geWith (editor script) dir ["-e", "at a {vi " <> unpack v1 <> "}"]
+    code `shouldBe` 0
+    let (listed, rest) = List.break (== "editor") (lines out)
+    take 1 listed `shouldBe` ["saving replaces these versions of the data of " <> tshow n1 <> ":"]
+    map (take 1 . words) (drop 1 listed) `shouldBe` [[v1], [v2], ["^deleted"]]
+    rest `shouldBe` ["editor"]
+    -- the one that arrived was not listed, and stays
+    err `shouldSatisfy` isInfixOf "it is now in conflict between 2 versions"
+    versionsIn dir `shouldReturn` [inlineContent "three", inlineContent "mine"]
+    -- the set-data names those that were listed, and no other
+    [[SQLBlob bytes]] <- withLogGraph "ge test" (pure ()) dir \graph ->
+      query graph.database "SELECT bytes FROM change ORDER BY n DESC LIMIT 1" []
+    let actions = maybe [] (toList . (.actions)) (snd (decodeOperation (BL.fromStrict bytes)))
+    [sort replaced | SetData _ _ replaced <- actions] `shouldBe` [sort seen]
   it "keeps what is written while the editor runs" $ withVersions [one] \dir -> do
     changing dir \tx -> Store.setData tx (smallNID 2) two
     -- another ge, in the place of another device
