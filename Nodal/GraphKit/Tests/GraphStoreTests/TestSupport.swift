@@ -1,9 +1,13 @@
 import Foundation
 
-/// A fresh directory under the system temporary directory. Test directories
-/// are left for the system to clean up.
-func temporaryGraphDirectory(_ name: String = "graph") -> URL {
-    FileManager.default.temporaryDirectory
+/// The directory of this run's tests, which is removed when the run ends.
+private let directoryOfTheRun: URL = {
+    atexit { try? FileManager.default.removeItem(at: directoryOfTheRun) }
+    return FileManager.default.temporaryDirectory
         .appending(path: "GraphKitTests-\(UUID().uuidString)")
-        .appending(path: name)
+}()
+
+/// A fresh directory under the system temporary directory.
+func temporaryGraphDirectory(_ name: String = "graph") -> URL {
+    directoryOfTheRun.appending(path: UUID().uuidString).appending(path: name)
 }

@@ -7,9 +7,16 @@ import Security
 import Synchronization
 import Testing
 
-func temporaryDirectory() -> URL {
-    let url = FileManager.default.temporaryDirectory
+/// The directory of this run's tests, which is removed when the run ends.
+private let directoryOfTheRun: URL = {
+    atexit { try? FileManager.default.removeItem(at: directoryOfTheRun) }
+    return FileManager.default.temporaryDirectory
         .appending(path: "SyncServiceTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+}()
+
+func temporaryDirectory() -> URL {
+    let url = directoryOfTheRun
+        .appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }

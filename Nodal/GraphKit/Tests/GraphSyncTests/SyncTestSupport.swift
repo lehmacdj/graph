@@ -24,10 +24,15 @@ extension LogStore.Options {
     }
 }
 
-func temporaryGraphDirectory(_ name: String = "graph") -> URL {
-    FileManager.default.temporaryDirectory
+/// The directory of this run's tests, which is removed when the run ends.
+private let directoryOfTheRun: URL = {
+    atexit { try? FileManager.default.removeItem(at: directoryOfTheRun) }
+    return FileManager.default.temporaryDirectory
         .appending(path: "GraphSyncTests-\(UUID().uuidString)")
-        .appending(path: name)
+}()
+
+func temporaryGraphDirectory(_ name: String = "graph") -> URL {
+    directoryOfTheRun.appending(path: UUID().uuidString).appending(path: name)
 }
 
 /// The time of a test, which goes on only when it says so, or when somebody
