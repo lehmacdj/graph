@@ -7,8 +7,8 @@ import GraphStore
 import GraphSync
 import os
 
-/// `graph-syncd run`: an engine for each graph of the configuration that isn't paused, until
-/// SIGTERM or SIGINT (docs/storage-sync-next/processes-on-one-device.md, The macOS service).
+/// `graph-syncd run`: an engine for each graph of the configuration that isn't stopped,
+/// until SIGTERM or SIGINT (docs/storage-sync-next/processes-on-one-device.md, The macOS service).
 struct ServiceRunner {
     let context: ServiceContext
     private let logger = Logger(subsystem: LaunchAgent.label, category: "service")
@@ -121,7 +121,7 @@ private actor Service {
             FileID($0.directory).map { places.insert($0).inserted } ?? true
         }
         let wanted = Dictionary(
-            entries.filter { !$0.isPaused }.map { ($0.directory, $0) }, uniquingKeysWith: { $1 })
+            entries.filter { !$0.graph.isStopped }.map { ($0.directory, $0) }, uniquingKeysWith: { $1 })
         let before = credentials
         credentials = [:]
         for bucket in ServiceConfiguration(graphs: Array(wanted.values)).bucketsWithCredentials {
@@ -237,12 +237,26 @@ private actor EntryRunner {
                     last = text
                 }
                 if hasNews { continue }
-                failures += 1
-                let time = Duration.seconds(min(30 << min(failures - 1, 4), 300))
-                let pause = Task { try await Task.sleep(for: time) }
+                let pause: Task<Void, any Error>
+                if Self.needsAnotherProgram(error) {
+                    pause = Task { for await _ in AsyncStream(Void.self, { _ in }) {} }
+                } else {
+                    failures += 1
+                    let time = Duration.seconds(min(30 << min(failures - 1, 4), 300))
+                    pause = Task { [context] in try await context.sleep(time) }
+                }
                 self.pause = pause
                 _ = await pause.result
             }
+        }
+    }
+
+    /// Whether time doesn't help: `ge sync resume` tells the service when it has finished a
+    /// merge, and an update of this program starts the service again.
+    private static func needsAnotherProgram(_ error: any Error) -> Bool {
+        switch error {
+        case LogStoreError.mergePending, GraphStoreError.newerSchema: true
+        default: false
         }
     }
 
@@ -259,7 +273,8 @@ private actor EntryRunner {
             log("Waiting until another program stops syncing \(entry.directory)")
         }
         let lock = try await EngineLock.acquireCancellably(graph: url)
-        // Whoever had the lock can have paused the graph, before the service has seen it.
+        // Whoever had the lock can have changed the entry, before the service has seen it, and
+        // the user can have paused the graph meanwhile.
         guard try context.configuration.load().graph(directory: entry.directory) == entry,
             FileID(entry.directory) == directory
         else { throw IsOutOfDate() }
@@ -278,7 +293,7 @@ private actor EntryRunner {
         defer { self.engine = nil }
         log("Syncing \(entry.directory)")
         await engine.run()
-        // The lock goes with this engine. The next try waits for an update of this program.
+        // The lock goes with this engine.
         if let newer = await engine.newerDatabase { throw newer }
         log("Stopped syncing \(entry.directory)")
     }

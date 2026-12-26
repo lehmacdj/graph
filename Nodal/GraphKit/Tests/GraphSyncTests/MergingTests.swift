@@ -212,21 +212,15 @@ import Testing
         try await expectRefusal(source, "(old-bucket-unread)") {
             try await source.recovery.carryOut(plan)
         }
-        // It was paused, or became another graph, while the user decided.
+        // It is being rebuilt, or became another graph, while the user decided.
         let report = try await source.look()
-        await source.set(ConfiguredGraph(remote: oldOptions, pausedSince: .distantPast))
-        try await expectRefusal(source, "(graph-paused)") {
-            try await source.recovery.carryOut(plan, after: report)
-        }
-        await source.set(ConfiguredGraph(remote: oldOptions))
-        try await source.cycle()
         try await source.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
         try await expectRefusal(source, "(graph-in-maintenance") {
             try await source.recovery.carryOut(plan, after: report)
         }
         try await source.store.run("DELETE FROM meta WHERE key = 'maintenance'")
         #expect(try await source.leave(into: targetGraph)?.isComplete == true)
-        try await expectRefusal(source, "(look-again)") {
+        try await expectRefusal(source, "(configuration-changed)") {
             try await source.recovery.carryOut(plan, after: report)
         }
     }
@@ -276,7 +270,7 @@ import Testing
         let held = Shared<EngineLock?>(lock)
         async let merged: Void = recovery.carryOut(plan, after: report)
         while waits.value.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(await source.entry?.isPaused == true)
+        #expect(await source.entry?.recoveries.map(\.kind) == [.merge])
         held.change { $0 = nil }
         _ = consume lock
         try await merged
@@ -299,9 +293,9 @@ import Testing
         } throws: { "\($0)".contains("(still-paused)") }
         #expect(try await original.store.pendingMerge() == newOptions)
         let source = try await original.restarted()
-        // Someone clears the flag by hand.
+        // Someone removes the mark by hand.
         if var entry = await source.entry {
-            entry.pausedSince = nil
+            entry.recoveries = []
             await source.set(entry)
         } else {
             await source.set(ConfiguredGraph(remote: oldOptions))
@@ -318,6 +312,8 @@ import Testing
             try await source.store.requestRepair(of: otherRemote)
         }
         if kind == .local { await source.set(nil) }
+        // As the service does while the merge isn't finished.
+        await source.stopEngine()
         try await source.recovery.resume()
         #expect(await source.entry == ConfiguredGraph(remote: newOptions))
         #expect(try await source.store.pendingMerge() == nil)
@@ -326,8 +322,9 @@ import Testing
 
     /// The step is on stable storage before the configuration changes, and the
     /// configuration before the step's flag goes.
-    @Test func order() async throws {
-        let (_, source) = try await setup(.local)
+    /// The mark goes only after that, and before the lock. Without an entry there is none.
+    @Test(arguments: [Source.local, .synced]) func order(kind: Source) async throws {
+        let (_, source) = try await setup(kind)
         let old = try await source.store.syncState()
         let other = try source.copied()
         try await other.leave(into: targetGraph)
@@ -336,16 +333,28 @@ import Testing
                 into: targetGraph, at: newOptions, key: testKeys(targetGraph).id, from: old)
         }
         let writes = Shared<[String]>([])
-        let entry = InMemoryGraphEntry { [store = source.store] entry in
+        let configured = await source.entry
+        let entry = InMemoryGraphEntry(configured) { [store = source.store] entry in
             let isPending = try await store.pendingMerge() != nil
             let isFlushed = try await store.isFlushed()
+            let isHeld = try EngineLock.isHeld(graph: store.directory)
+            // The machine's own engine has the lock before the first change.
+            if entry?.remote == oldOptions { await source.stopEngine() }
             writes.change {
-                $0.append("\(entry.isPaused) \(isPending) \(isFlushed)")
+                $0.append(
+                    "\(entry?.recoveries.count ?? 0) \(entry?.remote == newOptions) \(isPending) "
+                        + "\(isFlushed) \(isHeld)")
             }
         }
-        let recovery = GraphRecovery(source.store, entry: entry)
-        try await recovery.carryOut(try await source.planMerge())
-        #expect(writes.value == ["true true true", "false false true"])
+        let plan = try await source.planMerge()
+        let report = plan.needsLook ? try await source.look() : nil
+        try await GraphRecovery(source.store, entry: entry).carryOut(plan, after: report)
+        #expect(
+            writes.value.suffix(2) == (kind == .local
+                ? ["0 true true true true"]
+                : ["1 true true true true", "0 true false true true"]))
+        #expect(writes.value.count == (kind == .local ? 1 : 3))
+        #expect(try !EngineLock.isHeld(graph: source.store.directory))
     }
 
     /// After a stop at every request, transaction and write of the entry, the user
@@ -373,7 +382,7 @@ import Testing
                 try await target.store.missingIDs().isSubset(of: source.store.unsentWithFiles()),
                 "after \(step)")
             try await source.recovery.resume()
-            #expect(await source.entry?.isPaused != true)
+            #expect(await source.entry?.isStopped != true)
             try await source.addFile(8)
             if try await !source.hasLeft(for: targetGraph) {
                 try await source.leave(into: targetGraph)

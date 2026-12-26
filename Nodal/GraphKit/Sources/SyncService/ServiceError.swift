@@ -8,8 +8,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case invalidEndpoint(String)
     /// The configuration, or a file of keys or credentials.
     case file(path: String, reason: String)
-    /// Another program changed the entry of a graph while this one was about to.
-    case configurationChanged(String)
     /// There is no `--credentials-file` or `--keys-file`.
     case keychainNotBuilt
     case noCredentials(BucketID)
@@ -36,10 +34,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     /// There is no terminal to ask on.
     case needsConfirmation
     case declined
-    /// The sync service did not let go of a graph in time.
-    case serviceBusy(String, isPaused: Bool)
-    /// A rebuild couldn't let the graph sync again. It is done if there is no failure.
-    case stillPaused(String, failure: String?, reason: String)
     /// The engine gets no further.
     case stoppedWaiting(problem: String)
     /// The user interrupted the command. This says what goes on.
@@ -55,9 +49,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "a file: URL of a directory (invalid-endpoint)"
         case .file(let path, let reason):
             return "Can't use the file \(path): \(reason) (unusable-file)"
-        case .configurationChanged(let directory):
-            return "Another program changed the configuration of \(directory) at the same moment. "
-                + "Try again (configuration-changed)"
         case .keychainNotBuilt:
             return "This version can't store keys and credentials in the Keychain yet, so nothing "
                 + "was changed (keychain-not-built)"
@@ -106,17 +97,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "to agree. Nothing was changed (needs-confirmation)"
         case .declined:
             return "Nothing was changed (declined)"
-        case .serviceBusy(let directory, let isPaused):
-            return "The sync service didn't stop syncing \(directory) within 60 seconds"
-                + (isPaused
-                    ? ", so something may still be syncing it. The graph stays paused"
-                    : ", so nothing was changed. Try again")
-                + ". ge sync status says what it is doing (sync-service-busy)"
-        case .stillPaused(let directory, let failure, let reason):
-            return (failure.map { "The graph wasn't rebuilt: \($0). It" }
-                ?? "The graph was rebuilt, but it")
-                + " is still paused, since that couldn't be changed: \(reason). ge sync resume "
-                + "\(shellQuoted(directory)) starts it again (still-paused)"
         case .stoppedWaiting(let problem):
             return "Nothing has got on for a while, so this command stopped waiting. The sync "
                 + "service goes on trying (stopped-waiting): \(problem)"

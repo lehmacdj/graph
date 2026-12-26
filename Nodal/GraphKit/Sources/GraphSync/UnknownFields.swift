@@ -1,11 +1,11 @@
 /// The fields of a JSON object that this version doesn't know. A newer one wrote them, and
 /// they stay when this one rewrites the file.
-struct UnknownFields: Sendable, Equatable {
+package struct UnknownFields: Sendable, Equatable {
     private var values: [String: JSONValue] = [:]
 
-    init() {}
+    package init() {}
 
-    init(of decoder: any Decoder, besides known: [any CodingKey]) throws {
+    package init(of decoder: any Decoder, besides known: [any CodingKey]) throws {
         let names = Set(known.map(\.stringValue))
         let fields = try decoder.container(keyedBy: FieldName.self)
         for name in fields.allKeys where !names.contains(name.stringValue) {
@@ -13,13 +13,13 @@ struct UnknownFields: Sendable, Equatable {
         }
     }
 
-    func encode(to encoder: any Encoder) throws {
+    package func encode(to encoder: any Encoder) throws {
         var fields = encoder.container(keyedBy: FieldName.self)
         for (name, value) in values { try fields.encode(value, forKey: FieldName(name)) }
     }
 
     /// Adds those of `other` that this lacks.
-    mutating func add(_ other: UnknownFields) {
+    package mutating func add(_ other: UnknownFields) {
         values.merge(other.values) { own, _ in own }
     }
 }

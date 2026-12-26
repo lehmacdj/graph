@@ -16,12 +16,14 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// `auto` for R2.
     public var region: String
     public var prefix: String
-    /// Since when no engine syncs the graph. Absent if it isn't paused.
+    /// Since when the user has paused the graph. Absent if it isn't paused.
     public var pausedSince: Date?
+    /// The marks of recoveries. Absent if there are none.
+    public var recoveries: [RecoveryMark]
     fileprivate var unknown = UnknownFields()
 
     private enum CodingKeys: CodingKey, CaseIterable {
-        case directory, endpoint, bucket, region, prefix, pausedSince
+        case directory, endpoint, bucket, region, prefix, pausedSince, recoveries
     }
 
     public init(from decoder: any Decoder) throws {
@@ -32,6 +34,7 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
         region = try fields.decode(String.self, forKey: .region)
         prefix = try fields.decode(String.self, forKey: .prefix)
         pausedSince = try fields.decodeIfPresent(Date.self, forKey: .pausedSince)
+        recoveries = try fields.decodeIfPresent([RecoveryMark].self, forKey: .recoveries) ?? []
         unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
     }
 
@@ -43,6 +46,7 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
         try fields.encode(region, forKey: .region)
         try fields.encode(prefix, forKey: .prefix)
         try fields.encodeIfPresent(pausedSince, forKey: .pausedSince)
+        if !recoveries.isEmpty { try fields.encode(recoveries, forKey: .recoveries) }
         try unknown.encode(to: encoder)
     }
 
@@ -52,10 +56,8 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
         bucket = graph.remote.bucket
         region = graph.remote.region
         prefix = graph.remote.prefix
-        // The file has whole seconds.
-        pausedSince = graph.pausedSince.map {
-            Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down))
-        }
+        pausedSince = graph.pausedSince?.wholeSeconds
+        recoveries = graph.recoveries
     }
 
     public var remote: RemoteOptions {
@@ -63,9 +65,11 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     }
 
     /// What a recovery reads of it.
-    public var graph: ConfiguredGraph { ConfiguredGraph(remote: remote, pausedSince: pausedSince) }
+    public var graph: ConfiguredGraph {
+        ConfiguredGraph(remote: remote, pausedSince: pausedSince, recoveries: recoveries)
+    }
 
-    public var isPaused: Bool { pausedSince != nil }
+    public var isPaused: Bool { graph.isPaused }
 
     /// Strings are also equal if they only look the same, which is another place in the bucket.
     public static func == (one: GraphConfiguration, other: GraphConfiguration) -> Bool {
@@ -200,39 +204,28 @@ public struct ConfigurationFile: Sendable {
         return result
     }
 
-    /// The entry of the graph in this directory, for one command.
+    /// The entry of the graph in this directory.
     public func entry(directory: String) -> any GraphEntry {
         FileGraphEntry(file: self, directory: directory)
     }
 }
 
-/// Recoveries read an entry and write it whole later. So this refuses to write over what
-/// another program has written since it last read or wrote the entry.
-private actor FileGraphEntry: GraphEntry {
-    private let file: ConfigurationFile
-    private let directory: String
-    /// Nil before the first use.
-    private var known: GraphConfiguration??
+private struct FileGraphEntry: GraphEntry {
+    let file: ConfigurationFile
+    let directory: String
 
-    init(file: ConfigurationFile, directory: String) {
-        self.file = file
-        self.directory = directory
-    }
+    func read() throws -> ConfiguredGraph? { try file.load().graph(directory: directory)?.graph }
 
-    func read() throws -> ConfiguredGraph? {
-        let entry = try file.load().graph(directory: directory)
-        known = .some(entry)
-        return entry?.graph
-    }
-
-    func write(_ entry: ConfiguredGraph) throws {
-        known = .some(try file.change {
-            if let known, known != $0.graph(directory: directory) {
-                throw ServiceError.configurationChanged(directory)
-            }
-            $0.set(GraphConfiguration(directory: directory, entry))
-            return $0.graph(directory: directory)
-        })
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+    ) throws -> T {
+        try file.change {
+            let old = $0.graph(directory: directory)?.graph
+            var graph = old
+            let result = try body(&graph)
+            if let graph, graph != old { $0.set(GraphConfiguration(directory: directory, graph)) }
+            return result
+        }
     }
 }
 

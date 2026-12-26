@@ -149,7 +149,7 @@ public actor DeviceRequest {
     }
 
     private func checkNotPaused() async throws {
-        if try await entry.read()?.isPaused == true { throw RecoveryError.paused(store.directory) }
+        try await entry.read()?.checkNotStopped(store.directory)
     }
 
     /// Says that somebody still waits, and looks at what the engine has done. Throws if

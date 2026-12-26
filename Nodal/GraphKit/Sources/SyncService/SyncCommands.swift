@@ -78,7 +78,7 @@ struct SyncCommands {
     /// Runs what an interruption by the user only cuts short.
     /// - Parameter rest: a sentence about what goes on then.
     private func interruptible<T: Sendable>(
-        _ rest: String, _ body: @escaping @Sendable () async throws -> T
+        _ rest: @autoclosure () -> String, _ body: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         let task = Task { try await body() }
         // The system lets go of a handler later, and the result can be a lock.
@@ -98,7 +98,9 @@ struct SyncCommands {
                 task.cancel()
             }
         } catch where task.isCancelled {
-            throw ServiceError.interrupted(rest)
+            // The user has to know this all the same.
+            if let error = error as? RecoveryError, case .stillPaused = error { throw error }
+            throw ServiceError.interrupted(rest())
         }
     }
 
@@ -137,39 +139,27 @@ struct SyncCommands {
         case .noEngine:
             // The last look can have been before the engine's last words.
             if try await progress(try await store.syncState()) == nil { return true }
-            say("The sync service doesn't sync \(store.directory.path) now. \(work) goes on when it "
-                + "does. ge sync status \(name) says more (sync-service-not-running)")
+            let entry = try context.configuration.load().graph(directory: store.directory.path)
+            if let entry, entry.graph.isStopped {
+                show(entry.graph.stops(of: store.directory))
+                say("\(work) goes on after that")
+            } else {
+                say("The sync service doesn't sync \(store.directory.path) now. \(work) goes on when "
+                    + "it does. ge sync status \(name) says more (sync-service-not-running)")
+            }
             return false
         }
     }
 
-    /// Waits until no engine syncs the paused graph. If another recovery ends the pause
-    /// meanwhile, an engine can be faster, so this pauses the graph again.
-    /// - Parameter onPause: called when it has done so.
-    /// - Returns: nil if it took too long.
-    private func takeLock(
-        _ store: LogStore, _ recovery: GraphRecovery, onPause: @escaping @Sendable () -> Void = {}
-    ) async throws -> EngineLock? {
-        if let lock = try await EngineLock.tryAcquire(graph: store.directory) { return lock }
-        say("Waiting for the sync service to stop syncing \(store.directory.path)…")
-        let changes = try? context.fileChanges(context.configuration.url)
-        let pausing = Task {
-            // A graph that isn't configured can't be paused, and has no engine.
-            func pause() async { if (try? await recovery.pause()) == true { onPause() } }
-            await pause()
-            for await _ in changes ?? AsyncStream(unfolding: { nil }) { await pause() }
-        }
-        let lock: Result<EngineLock?, any Error>
-        do {
-            lock = .success(try await EngineLock.acquire(
-                graph: store.directory, timeout: context.lockPatience))
-        } catch {
-            lock = .failure(error)
-        }
-        // So that it doesn't pause the graph after this.
-        pausing.cancel()
-        await pausing.value
-        return try lock.get()
+    private func show(_ stops: [RecoveryError]) {
+        for stop in stops { say("\(stop)") }
+    }
+
+    private func recovery(_ path: String, _ store: LogStore) -> GraphRecovery {
+        var recovery = GraphRecovery(store, entry: context.configuration.entry(directory: path))
+        recovery.patience = context.lockPatience
+        recovery.onWait = context.output
+        return recovery
     }
 
     // MARK: Credentials
@@ -224,7 +214,7 @@ struct SyncCommands {
     private func add(_ directory: String, remote given: RemoteOptions?) async throws {
         let (path, store) = try openGraph(directory)
         // Another program that adds the graph meanwhile waits, and then sees what this did.
-        let (remote, state, isPaused) = try await context.configuration.change { configuration in
+        let (graph, state) = try await context.configuration.change { configuration in
             let entry = configuration.graph(directory: path)
             guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
             try remote.checkEndpoint()
@@ -232,11 +222,13 @@ struct SyncCommands {
             let state = try await store.syncState()
             if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
             if state.mode == .local { try await switchToSynced(store, path, remote) }
-            // A pause is the user's, or belongs to a recovery that is running.
-            configuration.set(GraphConfiguration(
-                directory: path, ConfiguredGraph(remote: remote, pausedSince: entry?.pausedSince)))
-            return (remote, state, entry?.isPaused == true)
+            // What stops the graph isn't for this command to end.
+            var graph = entry?.graph ?? ConfiguredGraph(remote: remote)
+            graph.remote = remote
+            configuration.set(GraphConfiguration(directory: path, graph))
+            return (graph, state)
         }
+        let remote = graph.remote
         // The engine sends nothing to another bucket by itself.
         let isElsewhere = state.mode == .synced && state.remote != remote.remote
             && state.repairRemote != remote.remote
@@ -258,10 +250,7 @@ struct SyncCommands {
         } else {
             say("Syncing \(path) (graph \(state.graph.hex)) with \(remote.remote)")
         }
-        if isPaused {
-            warn("Syncing \(path) is paused. ge sync resume \(shellQuoted(path)) starts it again "
-                + "(graph-paused)")
-        }
+        for stop in graph.stops(of: store.directory) { warn("\(stop)") }
         say("On another device: ge sync join <dir> \(state.graph.hex) \(remote.arguments)")
     }
 
@@ -312,9 +301,10 @@ struct SyncCommands {
             graph, at: url, in: try context.openBucket(remote), options: .service)
         try context.configuration.change {
             // An old entry can be of a graph that was here before.
-            let paused = isNew ? nil : $0.graph(directory: path)?.pausedSince
-            $0.set(GraphConfiguration(
-                directory: path, ConfiguredGraph(remote: remote, pausedSince: paused)))
+            var graph = (isNew ? nil : $0.graph(directory: path)?.graph)
+                ?? ConfiguredGraph(remote: remote)
+            graph.remote = remote
+            $0.set(GraphConfiguration(directory: path, graph))
         }
         // An earlier join can have ended without its command.
         let isJoining = try await store.syncState().maintenance == .joining
@@ -338,7 +328,7 @@ struct SyncCommands {
         try remote.checkEndpoint()
         let keys = try context.requireKeys()
         // Before it asks for anything.
-        if configured?.isPaused == true { throw RecoveryError.paused(store.directory) }
+        try configured?.graph.checkNotStopped(store.directory)
         try requireCredentials(remote)
         try await leave(
             path, store, isAgreed: isAgreed,
@@ -396,11 +386,9 @@ struct SyncCommands {
         plan: @escaping @Sendable (GraphRecovery) async throws -> GraphRecovery.Plan
     ) async throws {
         let entry = context.configuration.entry(directory: path)
-        var recovery = GraphRecovery(store, entry: entry)
-        recovery.patience = context.lockPatience
-        recovery.onWait = context.output
+        let recovery = recovery(path, store)
         while true {
-            let plan = try await interruptible("Nothing was changed") { [recovery] in
+            let plan = try await interruptible("Nothing was changed") {
                 try await plan(recovery)
             }
             let text = question(try await store.syncState())
@@ -472,20 +460,14 @@ struct SyncCommands {
         _ plan: GraphRecovery.Plan, after report: LeavingReport?, _ path: String,
         _ recovery: GraphRecovery
     ) async throws {
-        // An interruption ends the wait for the service, and otherwise comes too late.
-        let end = try await interruptible(
+        // An interruption ends the wait for the lock, and otherwise comes too late.
+        let isInterrupted = try await interruptible(
             "Nothing was changed, and the graph syncs as before"
-        ) { () -> (error: RecoveryError?, isInterrupted: Bool) in
-            do {
-                try await recovery.carryOut(plan, after: report)
-                return (nil, Task.isCancelled)
-            } catch let error as RecoveryError {
-                if case .stillPaused = error { return (error, Task.isCancelled) }
-                throw error
-            }
+        ) {
+            try await recovery.carryOut(plan, after: report)
+            return Task.isCancelled
         }
-        if let error = end.error { throw error }
-        if end.isInterrupted {
+        if isInterrupted {
             throw ServiceError.interrupted(
                 "It was too late to stop the step, which is done. The sync service sends what the "
                     + "bucket lacks, and ge sync status \(shellQuoted(path)) shows how far it is")
@@ -501,9 +483,8 @@ struct SyncCommands {
         guard state.mode == .synced else { throw LogStoreError.notSynced }
         if state.isRetired { throw LogStoreError.retiredDevice }
         let device = try await store.device(named: text)
-        if try context.configuration.load().graph(directory: path)?.isPaused == true {
-            throw RecoveryError.paused(store.directory)
-        }
+        try context.configuration.load().graph(directory: path)?.graph
+            .checkNotStopped(store.directory)
         try confirm(
             """
             The device \(try await store.label(of: device)) stops syncing \(path) when it next \
@@ -562,38 +543,29 @@ struct SyncCommands {
 
     private func pause(_ directory: String) async throws {
         let (path, store) = try openGraph(directory)
-        let entry = context.configuration.entry(directory: path)
-        let recovery = GraphRecovery(store, entry: entry)
-        if let date = try await entry.read()?.pausedSince {
-            say("Syncing \(path) is paused already, since \(shownDate(date))")
-        } else {
-            try await recovery.pause()
+        let recovery = recovery(path, store)
+        if let date = try await recovery.pause() {
+            say("Syncing \(path) is paused already, since \(date.shown)")
         }
-        // The user may be about to copy the directory.
-        let lock = try await interruptible("The graph stays paused") {
-            try await takeLock(store, recovery)
-        }
-        guard let lock else { throw ServiceError.serviceBusy(path, isPaused: true) }
-        // A recovery that had the lock ends every pause.
-        try await recovery.pause()
-        withExtendedLifetime(lock) {}
+        try await interruptible("The graph stays paused") { try await recovery.waitForPause() }
         say("Syncing \(path) is paused. What you change waits here until ge sync resume "
             + shellQuoted(path))
     }
 
     private func resume(_ directory: String) async throws {
         let (path, store) = try openGraph(directory)
-        let entry = context.configuration.entry(directory: path)
-        let isMergePending = try await store.pendingMerge() != nil
-        let before = try await entry.read()
-        guard before != nil || isMergePending else {
+        let recovery = recovery(path, store)
+        let before = try context.configuration.load().graph(directory: path)
+        if before == nil, try await store.pendingMerge() == nil {
             throw RecoveryError.notConfigured(store.directory)
         }
-        try await GraphRecovery(store, entry: entry).resume()
-        if isMergePending, let remote = try await store.syncState().remote {
+        let hasFinished = try await interruptible(
+            "What stopped the graph stays until ge sync resume is run again"
+        ) { try await recovery.resume() }
+        if hasFinished, let remote = try await store.syncState().remote {
             say("Finished the merge that was interrupted. \(path) syncs with \(remote) now")
         }
-        say(before?.isPaused == true || isMergePending
+        say(hasFinished || before?.graph.isStopped == true
             ? "Resumed syncing \(path)" : "Syncing \(path) isn't paused")
     }
 
@@ -650,7 +622,7 @@ struct SyncCommands {
         guard let entry = try context.configuration.load().graph(directory: path) else {
             throw RecoveryError.notConfigured(store.directory)
         }
-        if entry.isPaused { throw RecoveryError.paused(store.directory) }
+        try entry.graph.checkNotStopped(store.directory)
         if let given, given.remote != entry.remote.remote {
             return try await move(path, store, from: entry.remote, to: given, isAgreed: isAgreed)
         }
@@ -711,63 +683,21 @@ struct SyncCommands {
 
     private func rebuild(_ directory: String) async throws {
         let (path, store) = try openGraph(directory)
-        let state = try await store.syncState()
-        if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
-        // One that was interrupted goes on.
-        if let maintenance = state.maintenance, maintenance != .rebuilding {
-            throw GraphStoreError.inMaintenance(maintenance)
-        }
-        let entry = context.configuration.entry(directory: path)
-        let recovery = GraphRecovery(store, entry: entry)
-        let isPaused = try await interruptible(
-            "If the rebuild had begun, the graph can't be changed until it is finished, by the "
-                + "sync service or by ge sync rebuild"
-        ) { () -> Bool in
-            // Another pause is the user's, or of a recovery that ends it before it lets go of
-            // the lock.
-            let isOwnPause = Mutex(false)
-            do {
-                if try await entry.read() != nil, try await recovery.pause() {
-                    isOwnPause.withLock { $0 = true }
-                }
-                let lock = try await takeLock(store, recovery) { isOwnPause.withLock { $0 = true } }
-                guard let lock else {
-                    throw ServiceError.serviceBusy(path, isPaused: false)
-                }
-                // An engine that began before the end of the pause could only stop at once.
-                defer { withExtendedLifetime(lock) {} }
-                let isStillPaused = try await entry.read()?.isPaused == true
-                let isPaused = isStillPaused && !isOwnPause.withLock { $0 }
+        let recovery = recovery(path, store)
+        let hasBegun = Mutex(false)
+        try await interruptible(hasBegun.withLock { $0 }
+            ? "The rebuild had begun. If it isn't done, the graph can't be changed until the sync "
+                + "service or ge sync rebuild finishes it"
+            : "Nothing was changed"
+        ) {
+            try await recovery.rebuild {
+                hasBegun.withLock { $0 = true }
                 context.output("Rebuilding \(path) from its log")
-                try await store.rebuildFromLog()
-                if !isPaused { try await resume(recovery, path, after: nil) }
-                return isPaused
-            } catch let failure {
-                if case ServiceError.stillPaused = failure { throw failure }
-                if isOwnPause.withLock({ $0 }) {
-                    try await resume(recovery, path, after: failure)
-                }
-                throw failure
             }
         }
         say("Rebuilt \(path)")
-        if isPaused {
-            say("Syncing it is still paused, as before. ge sync resume \(shellQuoted(path)) starts it "
-                + "again")
-        }
-    }
-
-    /// Ends the pause of a rebuild, also of one that was interrupted.
-    /// - Parameter failure: why the graph wasn't rebuilt.
-    private func resume(
-        _ recovery: GraphRecovery, _ path: String, after failure: (any Error)?
-    ) async throws {
-        do {
-            try await Task { try await recovery.resume() }.value
-        } catch {
-            throw ServiceError.stillPaused(
-                path, failure: failure.map(describe), reason: describe(error))
-        }
+        show(try context.configuration.load().graph(directory: path)?.graph
+            .stops(of: store.directory) ?? [])
     }
 
     // MARK: Status

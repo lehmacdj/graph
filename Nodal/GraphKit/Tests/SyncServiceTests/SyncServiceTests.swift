@@ -202,25 +202,58 @@ func temporaryDirectory() -> URL {
         #expect(Set(try file.load().graphs.map(\.directory)).count == 40)
     }
 
-    /// An entry that was read isn't written over once another program has changed it.
-    @Test func entriesAreCompared() async throws {
-        let one = file.entry(directory: "/g"), other = file.entry(directory: "/g")
-        #expect(try await one.read() == nil)
-        try await other.write(ConfiguredGraph(remote: remote))
-        await #expect(throws: ServiceError.configurationChanged("/g")) {
-            try await one.write(ConfiguredGraph(remote: remote, pausedSince: .now))
+    /// Programs that change one entry at once lose nothing: each changes what is there then,
+    /// not what it read before.
+    @Test func entriesAtOnce() async throws {
+        let entry = file.entry(directory: "/g")
+        #expect(try await entry.read() == nil)
+        try await entry.change { [remote] in $0 = ConfiguredGraph(remote: remote) }
+        let marks = (0..<20).map { _ in RecoveryMark(.rebuild) }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for mark in marks {
+                group.addTask { [file] in
+                    let one = ConfigurationFile(url: file.url).entry(directory: "/g")
+                    _ = try await one.read()
+                    try await one.change { $0?.recoveries.append(mark) }
+                }
+            }
+            group.addTask { try await entry.change { $0?.pausedSince = .now } }
+            try await group.waitForAll()
         }
-        #expect(try await one.read() == ConfiguredGraph(remote: remote))
-        try await one.write(ConfiguredGraph(remote: remote, pausedSince: .now))
-        try await one.write(ConfiguredGraph(remote: remote))
-        #expect(try await other.read()?.isPaused == false)
+        let now = try #require(try await entry.read())
+        #expect(Set(now.recoveries.map(\.id)) == Set(marks.map(\.id)))
+        #expect(now.isPaused)
         // Another place, although its name looks the same.
         for prefix in ["\u{e9}", "e\u{301}"] {
-            var remote = remote
-            remote.prefix = prefix
-            try await one.write(ConfiguredGraph(remote: remote))
+            try await entry.change { $0?.remote.prefix = prefix }
             #expect(try file.load().graphs[0].prefix.utf8.elementsEqual(prefix.utf8))
         }
+    }
+
+    /// A newer version can have other kinds of recoveries, and more to say of them.
+    @Test func marks() async throws {
+        let text = """
+            {"graphs": [{"directory": "/g", "endpoint": "https://e", "bucket": "b", "region": "auto",
+              "prefix": "p", "recoveries": [
+                {"id": "one", "kind": "polish", "since": "2027-01-15T08:00:00Z", "future": [1]}]}]}
+            """
+        try FileManager.default.createDirectory(
+            at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file.url)
+        let entry = file.entry(directory: "/g"), mark = RecoveryMark(.move)
+        try await entry.change { $0?.recoveries.append(mark) }
+        typealias Object = [String: Any]
+        func recoveries() throws -> [NSDictionary]? {
+            let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? Object
+            return (json?["graphs"] as? [Object])?.first?["recoveries"] as? [NSDictionary]
+        }
+        #expect(try recoveries() == [
+            ["id": "one", "kind": "polish", "since": "2027-01-15T08:00:00Z", "future": [1]],
+            ["id": mark.id, "kind": "move", "since": mark.since.ISO8601Format()],
+        ])
+        #expect(try await entry.read()?.recoveries.last == mark)
+        try await entry.change { $0?.recoveries = [] }
+        #expect(try recoveries() == nil)
     }
 
     @Test func brokenFile() throws {

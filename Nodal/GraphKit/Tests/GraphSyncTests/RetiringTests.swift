@@ -1050,7 +1050,7 @@ struct Statuses: Sendable {
             a = try await a.restarted()
             try await a.recovery.resume()
             #expect(try await a.store.pendingMerge() == nil)
-            #expect(await a.entry?.isPaused == false)
+            #expect(await a.entry?.isStopped == false)
             let isMerged = try await a.store.graphID() == targetGraph
             if isMerged { #expect(try await !a.store.isAsked(), "step \(step)") }
             let id = try await a.id()
@@ -1310,7 +1310,7 @@ struct Statuses: Sendable {
             case ..<97:
                 // Whoever asked has gone. The engine still does it for a minute.
                 try? await machine.store.requestRejoin(of: try await machine.id())
-                try? await machine.recovery.pause()
+                _ = try? await machine.recovery.pause()
             default:
                 guard machines.count < 5 else { break }
                 machines.append(try machine.copied(ConfiguredGraph(remote: oldOptions)))

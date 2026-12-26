@@ -35,7 +35,9 @@ syncWarnings g =
           "SELECT 1 FROM device WHERE retired_ms IS NOT NULL \
           \  AND device = (SELECT value FROM meta WHERE key = 'device_id')"
       unsent <- number <$> rows "SELECT count(*) FROM change WHERE not_sent = 1"
+      merging <- not . null <$> state "merge_remote"
       let waiting = counted (fromMaybe 0 unsent) "change" "waits" "wait" <> " to be sent. "
+          day date = pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> utcToLocalZonedTime date
       if
         | runs -> pure []
         | not (null retired) ->
@@ -44,17 +46,38 @@ syncWarnings g =
                   <> command "rejoin"
                   <> " makes it a new device (device-retired)"
               ]
+        | merging ->
+            pure
+              [ "a merge of this graph into another one was begun and isn't finished; "
+                  <> command "resume"
+                  <> " goes on with it (merge-pending)"
+              ]
         | otherwise ->
             configured g.directory >>= \case
               Just (Just Entry {pausedSince = Just date}) -> do
-                local <- utcToLocalZonedTime date
+                since <- day date
                 pure
                   [ "syncing this graph is paused since "
-                      <> pack (formatTime defaultTimeLocale "%Y-%m-%d %H:%M" local)
+                      <> since
                       <> "; "
                       <> waiting
                       <> command "resume"
                       <> " starts it again (graph-paused)"
+                  ]
+              Just (Just Entry {recoveries = Just (mark : _)}) -> do
+                since <- day mark.since
+                pure
+                  [ "syncing this graph waits for the end of a "
+                      <> mark.kind
+                      <> " that began on "
+                      <> since
+                      <> "; "
+                      <> waiting
+                      <> "If the "
+                      <> mark.kind
+                      <> " was interrupted, "
+                      <> command "resume"
+                      <> " starts syncing again (recovery-unfinished)"
                   ]
               Just Nothing ->
                 pure
@@ -117,8 +140,15 @@ syncWarnings g =
 data Entry = Entry
   { directory :: FilePath,
     region :: Maybe Text,
-    pausedSince :: Maybe UTCTime
+    pausedSince :: Maybe UTCTime,
+    recoveries :: Maybe [Mark]
   }
+  deriving stock (Generic)
+  deriving anyclass (FromJSON)
+
+-- | A recovery that waits, runs, or was interrupted. Nothing syncs the graph
+-- until it ends.
+data Mark = Mark {kind :: Text, since :: UTCTime}
   deriving stock (Generic)
   deriving anyclass (FromJSON)
 

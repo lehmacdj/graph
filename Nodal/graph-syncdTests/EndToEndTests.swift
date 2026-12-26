@@ -12,9 +12,16 @@ private final class BundleMarker {}
 private let executable = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent()
     .appending(path: "graph-syncd.app/Contents/MacOS/graph-syncd")
 
-private func newDirectory() throws -> URL {
-    let url = FileManager.default.temporaryDirectory
+/// The directory of this run's tests, which is removed when the run ends.
+private let directoryOfTheRun: URL = {
+    atexit { try? FileManager.default.removeItem(at: directoryOfTheRun) }
+    return FileManager.default.temporaryDirectory
         .appending(path: "graph-syncd-\(UUID().uuidString)", directoryHint: .isDirectory)
+}()
+
+private func newDirectory() throws -> URL {
+    let url = directoryOfTheRun
+        .appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
@@ -300,7 +307,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         try await eventually("it goes on") { try await store.unsentChanges().count == 0 }
     }
 
-    /// An interruption ends a wait, and leaves nothing paused.
+    /// An interruption ends a wait, and leaves nothing stopped.
     @Test func interruptions() async throws {
         let device = try Device()
         let store = try await device.create()
@@ -309,7 +316,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
         // It keeps the lock, and does nothing.
         try await suspend(service.process, syncing: store)
-        for (command, shown) in [("repair", "Reading what the bucket holds"), ("rebuild", "Waiting for")] {
+        for (command, shown) in [("repair", "Reading what the bucket holds"), ("rebuild", "Waiting until")] {
             let (process, log) = try device.start([command, "g"])
             func text() throws -> String { try String(contentsOf: log, encoding: .utf8) }
             try await eventually("it waits") { try text().contains(shown) }
@@ -319,7 +326,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
             #expect(process.terminationStatus == 130)
             #expect(try text().contains("(interrupted)"))
         }
-        #expect(!(try String(contentsOf: device.configuration, encoding: .utf8)).contains("paused"))
+        #expect(!(try String(contentsOf: device.configuration, encoding: .utf8)).contains("recoveries"))
         kill(service.process.processIdentifier, SIGCONT)
         try await eventually("the repair goes on") { try await store.syncState().repair == nil }
     }
@@ -399,7 +406,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         try await eventually("the file came along") { target.blobs.contains(hash) }
         // The other device syncs the old graph as before.
         #expect(try await second.open().graphID() == old.graph)
-        #expect(!(try String(contentsOf: first.configuration, encoding: .utf8)).contains("paused"))
+        #expect(!(try String(contentsOf: first.configuration, encoding: .utf8)).contains("recoveries"))
     }
 
     @Test func movesAndGoesBack() async throws {
@@ -520,12 +527,12 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         #expect(asked.process.terminationReason == .uncaughtSignal)
         #expect(try configured() == before)
 
-        // The service doesn't let go. An interruption undoes the pause.
+        // The service doesn't let go. An interruption removes the mark.
         let waiting = try await device.ask(words)
         try await suspend(service, syncing: store)
         try waiting.type("y")
-        try await eventually("it waits") { try waiting.text().contains("Waiting for the sync service") }
-        #expect(try configured().contains("pausedSince"))
+        try await eventually("it waits") { try waiting.text().contains("Waiting until no other program") }
+        #expect(try configured().contains("\"kind\" : \"move\""))
         waiting.process.interrupt()
         try await end(of: waiting.process)
         #expect(waiting.process.terminationStatus == 130)
@@ -534,15 +541,15 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         kill(service.processIdentifier, SIGCONT)
         try await eventually("it syncs") { try EngineLock.isHeld(graph: store.directory) }
 
-        // Killed there, it stays paused, and resume ends that.
+        // Killed there, its mark stays, and resume ends that.
         let killed = try await device.ask(words)
         try await suspend(service, syncing: store)
         try killed.type("y")
-        try await eventually("it waits") { try killed.text().contains("Waiting for the sync service") }
+        try await eventually("it waits") { try killed.text().contains("Waiting until no other program") }
         kill(killed.process.processIdentifier, SIGKILL)
         try await end(of: killed.process)
         kill(service.processIdentifier, SIGCONT)
-        #expect(try configured().contains("pausedSince"))
+        #expect(try configured().contains("\"kind\" : \"move\""))
         #expect(try await device.run(["resume", "g"]).status == 0)
         #expect(try configured() == before)
         try await eventually("it syncs") { try EngineLock.isHeld(graph: store.directory) }
@@ -606,7 +613,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         }
     }
 
-    /// A rebuild ends the pause that it began with, and another command meanwhile asked for one.
+    /// A rebuild ends only its own mark. A pause meanwhile stays, and another rebuild waits.
     @Test func pauseDuringARebuild() async throws {
         let (device, store, _) = try await syncing(nodes: 3_000)
         for second in ["pause", "rebuild"] {
@@ -616,11 +623,11 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
             }
             let other = try await device.run([second, "g"])
             #expect(other.status == 0, "\(other.text)")
-            #expect(!other.text.contains("still paused"))
             try await end(of: rebuild)
             #expect(rebuild.terminationStatus == 0)
             let configuration = try String(contentsOf: device.configuration, encoding: .utf8)
             #expect(configuration.contains("pausedSince") == (second == "pause"))
+            #expect(!configuration.contains("recoveries"))
             if second == "pause" {
                 #expect(try !EngineLock.isHeld(graph: store.directory))
                 try await addNode(store)
@@ -703,7 +710,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         try await suspend(service, syncing: store)
         let (hungUp, log) = try device.start(["rebuild", "g"])
         try await eventually("it waits", posting: false) {
-            try String(contentsOf: log, encoding: .utf8).contains("Waiting for the sync service")
+            try String(contentsOf: log, encoding: .utf8).contains("Waiting until no other program")
         }
         kill(hungUp.processIdentifier, SIGHUP)
         try await end(of: hungUp)

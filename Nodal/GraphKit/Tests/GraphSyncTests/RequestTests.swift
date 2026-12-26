@@ -22,7 +22,9 @@ private actor SlowEntry: GraphEntry {
         return try await entry.read()
     }
 
-    func write(_ new: ConfiguredGraph) async throws { try await entry.write(new) }
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+    ) async throws -> T { try await entry.change(body) }
 }
 
 /// Requests end with their command, and a retirement says what is only here

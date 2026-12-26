@@ -528,14 +528,14 @@ import Testing
         #expect(try await b.store.hasChanged(since: report))
     }
 
-    /// The user is asked once more if the graph became another one meanwhile.
+    /// The user agreed to leave another bucket than the one that the graph syncs with now.
     @Test func moveBetweenPlanAndStep() async throws {
         let (_, b) = try await pair()
         let plan = try await b.recovery.planMove(to: newOptions, in: world.new)
         let report = try await b.look()
         try await b.store.requestRepair(of: otherRemote)
         try await b.store.moveToRequestedRemote(otherRemote)
-        await #expect(throws: LogStoreError.lookAgain) {
+        await #expect(throws: RecoveryError.placeChanged(b.store.directory)) {
             try await b.recovery.carryOut(plan, after: report)
         }
         #expect(await b.entry == ConfiguredGraph(remote: oldOptions))
@@ -737,7 +737,7 @@ import Testing
         #expect(try await a.hasLeft())
     }
 
-    /// The graph can't be resumed. The user has to learn that it is paused, and
+    /// The mark can't be removed. The user has to learn that the graph doesn't sync, and
     /// whether it has moved.
     @Test(arguments: [false, true]) func resumeFails(isDone: Bool) async throws {
         let (_, b) = try await pair()
@@ -752,12 +752,13 @@ import Testing
             try await recovery.carryOut(plan, after: report)
         } throws: { error in
             let text = "\(error)"
-            return text.contains("ge sync resume") && text.contains("still paused")
+            return text.contains("ge sync resume") && text.contains("still doesn't sync")
                 && text.contains("errno 28") && text.contains("sync-service-busy") != isDone
-                && text.contains("The graph was merged or moved") == isDone
+                && text.contains("The graph was moved") == isDone
         }
         #expect(await entry.read()?.remote == (isDone ? newOptions : oldOptions))
-        #expect(await entry.read()?.isPaused == true)
+        #expect(await entry.read()?.recoveries.map(\.kind) == [.move])
+        #expect(await entry.read()?.isPaused == false)
     }
 
     /// A stop after every request, transaction and write of the entry. The user
@@ -780,7 +781,7 @@ import Testing
 
             a = try await a.restarted()
             try await a.recovery.resume()
-            #expect(await a.entry?.isPaused == false)
+            #expect(await a.entry?.isStopped == false)
             try await a.addFile(8)
             if await a.entry?.remote == oldOptions {
                 #expect(await world.new.bucket.keys == [])
@@ -797,18 +798,24 @@ import Testing
     }
 }
 
-/// Can be paused, and not resumed.
+private struct DiskFull: Error, CustomStringConvertible {
+    var description: String { "The disk is full (errno 28)" }
+}
+
+/// Can be stopped, and not resumed.
 private actor StuckEntry: GraphEntry {
     private var entry = ConfiguredGraph(remote: oldOptions)
 
     func read() -> ConfiguredGraph? { entry }
 
-    func write(_ new: ConfiguredGraph) throws {
-        struct DiskFull: Error, CustomStringConvertible {
-            var description: String { "The disk is full (errno 28)" }
-        }
-        if !new.isPaused { throw DiskFull() }
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+    ) throws -> T {
+        var new = Optional(entry)
+        let result = try body(&new)
+        guard let new, new.isStopped else { throw DiskFull() }
         entry = new
+        return result
     }
 }
 

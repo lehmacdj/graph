@@ -156,19 +156,24 @@ actor Machine: GraphEntry {
 
     func read() -> ConfiguredGraph? { entry }
 
-    func write(_ entry: ConfiguredGraph) async throws {
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+    ) async throws -> T {
         try await world.event.value()
-        if entry.remote == failing { throw Stopped() }
         if fails, try await store.pendingMerge() != nil { throw Stopped() }
-        self.entry = entry
+        var new = entry
+        let result = try body(&new)
+        if let failing, new?.remote == failing { throw Stopped() }
+        entry = new
         running = nil
         try await world.event.value()
+        return result
     }
 
     /// Nil if none may run.
     func device() async throws -> TestDevice? {
         if let running { return running }
-        guard let entry, !entry.isPaused else { return nil }
+        guard let entry, !entry.isStopped else { return nil }
         let device = try await TestDevice(
             world.bucket(entry.remote.remote), world.clock, at: store.directory,
             remote: entry.remote.remote, keys: world.keys)
@@ -226,7 +231,7 @@ actor Machine: GraphEntry {
     func add(to remote: RemoteOptions, canLook: Bool = true) async throws {
         _ = try await world.setup(remote).add(
             store, to: canLook ? world.bucket(remote.remote) : nil)
-        try await write(ConfiguredGraph(remote: remote))
+        try await change { $0 = ConfiguredGraph(remote: remote) }
     }
 
     func look() async throws -> LeavingReport {

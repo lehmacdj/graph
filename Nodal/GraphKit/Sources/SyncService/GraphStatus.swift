@@ -1,6 +1,7 @@
 import Foundation
 import GraphLogStore
 import GraphStore
+import GraphSync
 
 /// What `status` shows of one graph
 /// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`).
@@ -9,10 +10,15 @@ enum GraphStatus {
         _ path: String, _ entry: GraphConfiguration?, _ say: (String) -> Void
     ) async throws {
         let word = shellQuoted(path)
-        say(entry.map { "remote: \($0.remote.remote)" }
-            ?? "not configured (ge sync add \(word) syncs it)")
-        if let date = entry?.pausedSince {
-            say("paused since \(shownDate(date)) (ge sync resume \(word) starts it again)")
+        if let entry { say("remote: \(entry.remote.remote)") }
+        if let entry, entry.graph.isStopped {
+            if let date = entry.pausedSince {
+                say("paused since \(date.shown) (ge sync resume \(word) starts it again)")
+            }
+            for mark in entry.recoveries {
+                say("a \(mark.kind.rawValue) began on \(mark.since.shown), and nothing syncs until it "
+                    + "ends (if it was interrupted, ge sync resume \(word) starts syncing again)")
+            }
             if !FileManager.default.fileExists(atPath: path) {
                 return say("the directory is gone, so there is nothing to sync")
             }
@@ -23,6 +29,10 @@ enum GraphStatus {
             readOnly: true)
         let state = try await store.syncState()
         let status = try await store.syncStatus()
+        if entry == nil {
+            say("not configured"
+                + (state.isMergePending ? "" : " (ge sync add \(word) syncs it)"))
+        }
         say("graph id: \(state.graph.hex)")
         if state.mode == .local {
             say("local, not synced")
@@ -147,14 +157,6 @@ func shownSize(_ bytes: UInt64) -> String {
     Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(english))
 }
 
-/// In local time.
-func shownDate(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy-MM-dd HH:mm"
-    return formatter.string(from: date)
-}
-
 private func shownDate(milliseconds: Int64) -> String {
-    shownDate(Date(timeIntervalSince1970: Double(milliseconds) / 1_000))
+    Date(timeIntervalSince1970: Double(milliseconds) / 1_000).shown
 }

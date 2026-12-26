@@ -40,7 +40,9 @@ public struct ServiceContext: Sendable {
     }
     /// The changes of the configuration file, whoever makes them.
     var fileChanges: @Sendable (URL) throws -> AsyncStream<Void> = { try FileWatch.changes(of: $0) }
-    /// How long the service has to stop syncing a graph.
+    /// The service's pause before it tries again what failed.
+    var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// How long the service, or another recovery, has to let go of a graph.
     public var lockPatience = Duration.seconds(60)
     /// How long a command waits while there is a problem and nothing gets on. An engine
     /// tries again 30 seconds after a failure, and then after a minute.

@@ -1435,6 +1435,23 @@ spec_labelsInCommands = do
       before <- readFile (service </> "config.json") :: IO ByteString
       opening dir >>= (`shouldSatisfy` (" starts it again (graph-paused)\n" `isSuffixOf`))
       readFile (service </> "config.json") `shouldReturn` before
+      -- a recovery that waits, runs, or was interrupted
+      let marked = ", \"recoveries\": [{\"id\": \"x\", \"kind\": \"rebuild\", \"since\": \"2027-01-15T08:00:00Z\"}]"
+          command name = "`ge sync " <> name <> " " <> pack dir <> "`"
+      configure (entry dir marked)
+      opening dir
+        `shouldReturn` ( "warning: syncing this graph waits for the end of a rebuild that began on\
+                         \ 2027-01-15 08:00; 1 change waits to be sent. If the rebuild was interrupted, "
+                           <> command "resume"
+                           <> " starts syncing again (recovery-unfinished)\n"
+                       )
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "INSERT INTO sync_state VALUES ('merge_remote', '{}')" []
+      opening dir
+        `shouldReturn` ( "warning: a merge of this graph into another one was begun and isn't finished; "
+                           <> command "resume"
+                           <> " goes on with it (merge-pending)\n"
+                       )
       -- an engine that runs makes the entry not matter
       asEngine dir $ opening dir `shouldReturn` ""
   it "warns of what the sync service recorded, on a synced graph" $
