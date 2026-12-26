@@ -154,12 +154,12 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 
 ### When a file changes
 
-**New content.** After a command that sets a node's data (`sd`, `swd`, `vi`, or a resolved conflict), `ge` corrects the types in the same change: [AGENT CHOICE: types-and-extensions-together]
+**New content.** After a command that sets a node's data (`sd`, `swd` or `vi`), `ge` corrects the types in the same change: [AGENT CHOICE: types-and-extensions-together]
 
 - A stored type that fitted the old content and contradicts the new one is replaced by the type found for the new content. No name or extension counts for that. If `sd` or `swd` copies the data of another node, that node's types that fit the content are used instead. A type that is replaced can be one that the user set.
 - **Between texts, nothing is corrected** and there is no warning, since every text fits them all. The one exception is a bookmark that no longer holds only URLs.
 - A type that contradicted the old content too was set by the user, and stays.
-- If the old content isn't on the device, or was in conflict, nothing is corrected. If a stored type contradicts the new content, `ge` warns and names the commands that correct it. If the new content isn't on the device, nothing happens.
+- If there was no content before, or it isn't on the device or was in conflict (so also when the command resolves the conflict), nothing is corrected. If a stored type contradicts the new content, `ge` warns and names the commands that correct it. If the new content isn't on the device, nothing happens.
 - `ge` prints what it corrected, such as `type changed: image/png → audio/mpeg`. A dry run prints it too. It reads the contents before the write transaction.
 
 **Another type.** The user changes the type by moving the file to another type node, by any of its names. That is the whole change. If the type contradicts the content, such as Word's type on a PNG, `ge` warns, and programs go on showing the PNG. [AGENT CHOICE: types-and-extensions-together]
@@ -171,7 +171,7 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 `ge check-types` lists the files whose types don't fit their content. It finds what the rules above miss: content that wasn't on the device, edits in the app, and changes that two devices made at once.
 
 - **`check-types`** takes no path and reads the whole graph. For each file that has types, it finds the type of the content as an import without a name would, and lists the file if a stored type contradicts the content, even if another one fits. Two devices can leave such a type, and so can `split`. For each, it prints the node, its stored types, the type found, and the commands that correct them. It writes nothing. [AGENT CHOICE: check-types]
-  - A file whose content isn't on the device, or whose data is in conflict, can't be checked. The last lines say how many files were listed, and how many couldn't be checked for each of the two reasons. It downloads nothing. [AGENT CHOICE: check-types]
+  - A file whose content isn't on the device, or whose data is in conflict, can't be checked. The last lines say how many files were listed, and how many couldn't be checked for each of the two reasons. A damaged file gives a warning of its own, and the check goes on. It downloads nothing. [AGENT CHOICE: check-types]
   - A file without any type isn't listed, since that means only that none is stated. Labels aren't listed either, and nothing corrects their type. [AGENT CHOICE: check-types]
   - Its exit code is 0 whether or not it lists files, since a type that doesn't fit is no damage. On a graph of node files it is refused with a readable error, as nothing writes types there. [AGENT CHOICE: check-types]
 
