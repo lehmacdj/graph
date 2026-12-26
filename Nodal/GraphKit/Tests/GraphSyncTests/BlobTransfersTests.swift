@@ -160,7 +160,19 @@ import Testing
         }
         #expect(try await b.engine.serveWants() == nil)
         #expect(contents.allSatisfy { store.blobs.contains($0.hash!) })
-        // Also between two passes.
+        // Also between two passes of an engine that found all of them there.
+        let transfers = BlobTransfers(
+            remote: remote, store: store,
+            cache: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        #expect(try await transfers.serveWants() == nil)
+        try await store.keepAllFiles(false)
+        try FileManager.default.removeItem(at: store.blobs.url(for: contents[1].hash!))
+        try await store.keepAllFiles(true)
+        _ = try await transfers.serveWants()
+        #expect(try await store.want(for: contents[1].hash!)?.reasons == .pinnedByAll)
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(store.blobs.contains(contents[1].hash!))
+        // And of the engine that added them.
         try await store.keepAllFiles(false)
         try FileManager.default.removeItem(at: store.blobs.url(for: contents[0].hash!))
         try await store.keepAllFiles(true)

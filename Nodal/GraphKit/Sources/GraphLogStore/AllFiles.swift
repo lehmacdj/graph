@@ -21,8 +21,8 @@ public struct FilesToDownload: Sendable, Equatable {
 /// How far the wants of a device that keeps every file go.
 package struct PinnedFiles: Sendable {
     fileprivate var mark = LogMark()
-    /// How many this has added.
-    fileprivate var count: Int64 = 0
+    /// How many there have to be. Nil before the first.
+    fileprivate var count: Int64?
 
     package init() {}
 }
@@ -72,16 +72,25 @@ extension LogStore {
     /// - Returns: what to call this with next.
     package func pinArrivals(since last: PinnedFiles) async throws -> PinnedFiles {
         // Turned off, and maybe on again, the setting has taken wants with it.
-        let isWhole = try read { try tables.keepsAllFiles() && tables.pinnedByAll() >= last.count }
-        var result = isWhole ? last : PinnedFiles()
+        var result = try read {
+            let count = try tables.pinnedByAll()
+            if try tables.keepsAllFiles(), let known = last.count, count >= known { return last }
+            var fromTheStart = PinnedFiles()
+            // Those of an engine before this one can be taken away too.
+            fromTheStart.count = count
+            return fromTheStart
+        }
         guard try keepsAllFiles() else { return result }
         let (spans, now) = try arrivals(since: result.mark)
         result.mark = now
+        var wasOff = false
         try await forEachPage(of: spans) { page in
             if page.sizes.isEmpty { return }
             try await transaction(by: .engine) {
-                // It may have been turned off meanwhile.
-                guard try tables.keepsAllFiles() else { return }
+                guard try tables.keepsAllFiles() else {
+                    wasOff = true
+                    return
+                }
                 let time = options.now()
                 let before = try tables.pinnedByAll()
                 for hash in page.sizes.keys {
@@ -96,10 +105,10 @@ extension LogStore {
                             blobs.contains(hash) ? SQLValue.integer(time) : .null,
                         ])
                 }
-                result.count += try tables.pinnedByAll() - before
+                result.count! += try tables.pinnedByAll() - before
             }
         }
-        return result
+        return wasOff ? PinnedFiles() : result
     }
 
     private func forEachPage(
