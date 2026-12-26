@@ -196,7 +196,7 @@ def verdicts(runs):
 
 # Receiving
 
-Segment = namedtuple("Segment", "device first last tag lists changes")
+Segment = namedtuple("Segment", "device first last tag changes")
 
 
 def large_content(rng):
@@ -248,7 +248,7 @@ class Writer:
             tags += [(name, i) for i in range(len(actions))]
 
     def segment(self, rng):
-        """New, or one that was made before, or one that lists others"""
+        """New, or made before, or one with all changes of some others"""
         choice = rng.random()
         if self.segments and choice < 0.1:
             return rng.choice(self.segments)
@@ -257,22 +257,20 @@ class Writer:
             merged = self.segments[i:i + rng.randint(1, 3)]
             first = min(s.first for s in merged)
             last = max(s.last for s in merged)
-            lists = [[s.first, s.last, s.tag] for s in merged]
             changes = [c for s in merged for c in s.changes]
         else:
             count = min(len(self.log), rng.choice((1, 1, 2, 5, 20)))
             changes = rng.sample(self.log, count)
             first, last = self.position + 1, self.position + count
-            self.position, lists = last, []
+            self.position = last
         rng.shuffle(changes)
-        made = Segment(self.id, first, last, rng.randbytes(16),
-                       sorted(lists, key=g.encode), changes)
+        made = Segment(self.id, first, last, rng.randbytes(16), changes)
         self.segments.append(made)
         return made
 
 
 def send(swift, store, s, now):
-    data = g.encode([1, GRAPH, s.device, s.first, s.last, s.lists, s.changes])
+    data = g.encode([1, GRAPH, s.device, s.first, s.last, s.changes])
     swift(store, now=now, receive=data.hex(), device=s.device.hex(),
           positions=[s.first, s.last], tag=s.tag.hex())
 
@@ -362,17 +360,16 @@ def connect(path):
 
 
 def segments_read(db):
-    """{name: (whether only another one lists it, the ids of its changes)}"""
+    """{name: the ids of its changes}"""
     found = {}
-    for *name, listed, change in db.execute(
-            "SELECT s.device, s.first, s.last, s.tag, "
-            "s.listed_in IS NOT NULL, c.id FROM segment s "
+    for *name, change in db.execute(
+            "SELECT s.device, s.first, s.last, s.tag, c.id FROM segment s "
             "LEFT JOIN segment_change x ON x.segment = s.n "
             "LEFT JOIN change c ON c.n = x.change"):
-        ids = found.setdefault(tuple(name), (bool(listed), set()))[1]
+        ids = found.setdefault(tuple(name), set())
         if change:
             ids.add(change)
-    return {k: (a, frozenset(b)) for k, (a, b) in found.items()}
+    return {k: frozenset(ids) for k, ids in found.items()}
 
 
 def compare_store(path, store, segments):
@@ -461,9 +458,7 @@ def receive_run(swift, program, seed, scratch, seen):
             for data in s.changes:
                 count_arrival(store, data, seen)
                 ids.add(store.receive(data, now)[0])
-            segments[s[:4]] = False, frozenset(ids - {None})
-            for part in s.lists:
-                segments.setdefault((s.device, *part), (True, frozenset()))
+            segments[s[:4]] = frozenset(ids - {None})
         elif what < 0.75:
             swift(seed, now=now, rebuild=True)
             store.rebuild(now, ask(g.order))
@@ -595,7 +590,7 @@ class Side:
         first = self.position + 1
         self.position += len(lacks)
         send(self.swift, other.label, Segment(
-            self.id, first, self.position, g.sha(b"".join(lacks))[:16], [],
+            self.id, first, self.position, g.sha(b"".join(lacks))[:16],
             [log[n].data for n in lacks]), now_ms())
         problems = other.ask(g.check_database)
         assert not problems, ("after receiving", problems)

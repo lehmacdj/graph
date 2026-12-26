@@ -70,7 +70,7 @@ func name(_ verdict: OperationVerdict) -> String {
     }
     guard let id = command.id else { return "ok" }
     if let path = command.open {
-        var options = LogStore.Options(now: { clock.now })
+        var options = LogStore.Options(now: { clock.now }, program: "test")
         if let cap = command.itemCap { options.itemCap = cap }
         let directory = URL(filePath: path)
         stores[id] = command.create == true
