@@ -15,7 +15,6 @@ import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
 import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict qualified as Map
 import Data.Sequence qualified as Seq
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Traversable (mapAccumL)
@@ -54,9 +53,10 @@ import Graph.PathPattern.Resolve
     resolveQuery,
   )
 import Graph.Stubs
-import Graph.SystemNodes (mimeTypesNID, systemNodeNIDs, tagsNID)
+import Graph.SystemNodes (systemNodeNIDs, tagsNID)
 import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID, mergedIntoNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
+import Graph.TypeCorrection
 import Graph.TypeNames
 import Graph.TypeTree
 import Graph.Types
@@ -78,7 +78,7 @@ import Models.Label
 import Models.MimeType
 import Models.NID
 import Models.Node (Node, nodeEdges)
-import Models.Path.Parse (pPath, renderLabel)
+import Models.Path.Parse (pPath)
 import Models.Path.ParsedPath
 import Models.Path.Simple (Path)
 import Models.Path.Simple qualified as Simple
@@ -516,10 +516,8 @@ givingType ::
   NID ->
   Evidence ->
   Eff effs ()
-givingType n evidence = do
-  dual <- get @IsDual
-  put (IsDual False)
-  withTypeTree (writeType n evidence) `finally` put dual
+givingType n evidence =
+  withoutDualizing (withTypeTree (writeType n evidence))
 
 -- | On a SQLite graph, store the blobs of data that a transaction will set
 -- before it, which may not wait for that, so that it doesn't have to run
@@ -2183,7 +2181,7 @@ editingCopyOfData g n version = do
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  (original, seen, contents, tree, types, isLabel) <- readingGraph do
+  (original, seen, contents, tree, types, isLabel) <- readingGraph . withoutDualizing $ do
     tree <- typeTree
     original <- case version of
       Nothing -> getRawData n
@@ -2217,9 +2215,11 @@ editingCopyOfData g n version = do
           isUntouched <- case saved of
             Nothing -> pure (isNothing original)
             Just _ -> liftIO $ (== unsaved') <$> getModificationTime file
-          evidence <- join <$> traverse examineNew saved
-          let isText = maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) evidence
-              endsWithout = isLabel || isText && any (hasKind tree (MimeType "text" "noeol")) types
+          isText <-
+            if any (hasKind tree (MimeType "text" "noeol")) types
+              then maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) . join <$> traverse examineNew saved
+              else pure False
+          let endsWithout = isLabel || isText
               edited = (if endsWithout then withoutAddedNewline original else id) <$> saved
               -- saving one of several versions chooses it, also unchanged
               isChoice = length contents > 1 && not isUntouched
@@ -2232,17 +2232,15 @@ editingCopyOfData g n version = do
                   keepEdit edited >>= warn
             either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
         setEdited edited = do
+          known <- examined (toList edited <> (guard (not (null types)) *> toList original))
           -- (a node that had data keeps the types it had)
-          newEvidence <-
-            if any (isJust . (.hash)) contents
-              then pure Nothing
-              else join <$> traverse examineNew edited
-          old <- readingGraph (contentsHere n)
-          typed <- editing do
+          let firstEvidence = do
+                guard (all (isNothing . (.hash)) contents)
+                new <- edited
+                lookup (contentHash new) known
+          editing . correctingTypes (if null types then mempty else known) [(n, Nothing)] $ do
             replaceSeen edited
-            traverse_ (givingType n) newEvidence
-            typedNode n
-          warnOfType typed old (foldMap (\new -> singletonMap (contentHash new) (Just new)) edited)
+            traverse_ (givingType n) firstEvidence
         -- what another device wrote since then stays, in conflict with it
         replaceSeen edited = do
           writeDataOver n seen edited
@@ -2307,22 +2305,20 @@ dataToShow version = do
                 <> " (deleted-version)"
           content -> readContent n content
 
--- | A node whose data a command set, as 'warnOfType' needs it
-data TypedNode = TypedNode
-  { node :: NID,
-    tree :: TypeTree,
-    stored :: [NID]
-  }
+-- | What a command that sets the data of the current node knows of its types: the
+-- contents that it has now, for 'examined'. Nothing if it has no types.
+contentsToCompare :: (CommandEffects effs) => NID -> Eff effs (Maybe Contents)
+contentsToCompare nid =
+  readingGraph
+    . withoutDualizing
+    $ groupsOf nid
+      >>= \case
+        [] -> pure Nothing
+        _ -> Just <$> contentsHere nid
 
--- | In the transaction that sets the node's data
-typedNode :: (LabelledReading effs) => NID -> Eff effs TypedNode
-typedNode node =
-  labelsAreNodes >>= \case
-    -- nothing writes types there
-    False -> pure TypedNode {node, tree = emptyTree, stored = []}
-    True -> do
-      tree <- typeTree
-      TypedNode node tree <$> typesOf tree node
+-- | What @check-types@ counts
+data TypeCheck = Misfit | DataAbsent | InConflict
+  deriving stock (Eq)
 
 -- | Contents by their hashes, none for one that isn't on this device
 type Contents = Map ByteString (Maybe ByteString)
@@ -2356,51 +2352,6 @@ contentsAtPath p0 =
                 toList <$> Paths.queryTargets nid p >>= \case
                   [n] -> contentsHere n
                   _ -> pure mempty
-
--- | Warn of the types of the node that its new data contradicts, unless its old
--- data did too: the user has then set them by hand. Given its contents before
--- and after, which are read before the transaction
--- (docs/storage-sync-next/imports-types-and-migration.md, "When a file
--- changes"). This is where the types are to be corrected instead, in the same
--- change.
-warnOfType ::
-  (Members [FileTypeOracle, Warn UserError] effs) =>
-  TypedNode ->
-  Contents ->
-  Contents ->
-  Eff effs ()
-warnOfType typed old new = case toList new of
-  [Just content]
-    | Map.keys old /= Map.keys new,
-      not (null typed.stored) ->
-        examineContent [] content >>= traverse_ \new' -> do
-          oldEvidence <- case toList old of
-            [Just content'] -> examineContent [] content'
-            _ -> pure Nothing
-          let isSetByHand t = maybe False (\e -> contradicts typed.tree e t) oldEvidence
-              wrong = [t | t <- typed.stored, contradicts typed.tree new' t, not (isSetByHand t)]
-              (found, _) = findType typed.tree new'
-              named = describeType typed.tree
-          unless (null wrong) . warnText $
-            "the data of "
-              <> tshow typed.node
-              <> " is now "
-              <> either tshow named found
-              <> ", but its type is "
-              <> intercalate " and " (map named wrong)
-              <> " (type-changed)\nto give it the new type: tag "
-              <> either pathOfType tshow found
-              <> " "
-              <> tshow typed.node
-              <> concat
-                [ "\nto remove the type " <> named t <> ": rm " <> tshow t <> "/./" <> tshow typed.node
-                | t <- wrong
-                ]
-  -- no data, a conflict, or data that isn't on this device
-  _ -> pure ()
-  where
-    pathOfType mime =
-      intercalate "/" [tshow mimeTypesNID, renderLabel mime.type', renderLabel mime.subtype]
 
 -- | The hash of the version of the node's data that the user named, or none if
 -- that is the deletion
@@ -2818,6 +2769,35 @@ runCommand' open = \case
     for_ listed \(heading, chosen) -> do
       say $ tshow (length chosen) <> (if length chosen == 1 then " node" else " nodes") <> " that " <> heading <> ":"
       for_ chosen \n -> say . listing $ \tz now -> "  " <> docNodeListing tz now [] n
+  CheckTypes -> do
+    (tree, files) <- readingGraph . withoutDualizing $ do
+      unlessM labelsAreNodes
+        . throwText
+        $ "check-types can't check a graph of node files, since nothing writes types there"
+          <> " (check-types-on-node-files)"
+      tree <- typeTree
+      (tree,) <$> typedFiles tree
+    checked <- for files \(n, types) -> do
+      -- each in a transaction of its own, so that none is held for long
+      read' <- tryError @UserError . readingGraph $ do
+        standing <- getStanding n
+        if standing.contents > 0 then pure Nothing else Just . toList <$> contentsHere n
+      case read' of
+        Right Nothing -> pure (Just InConflict)
+        Right (Just [Nothing]) -> pure (Just DataAbsent)
+        Right (Just [Just content]) -> do
+          misfit <- (>>= misfitTypes tree n types) <$> examineContent [] content
+          traverse_ (traverse_ (echo . unpack) . describeMisfit tree) misfit
+          pure (misfit $> Misfit)
+        Right _ -> pure Nothing
+        -- a damaged file doesn't stop the check of the others
+        Left (_, e) -> warn e $> Nothing
+    let count result singular plural =
+          let k = length (filter (== Just result) checked)
+           in echo . unpack $ tshow k <> " " <> if k == 1 then singular else plural
+    count Misfit "file has a type that its data contradicts" "files have types that their data contradicts"
+    count DataAbsent "file couldn't be checked: its data isn't on this device" "files couldn't be checked: their data isn't on this device"
+    count InConflict "file couldn't be checked: its data is in conflict" "files couldn't be checked: their data is in conflict"
   Check -> onNodeFiles "fsck" "no damage to check for" fsck
   Fix mode scope -> onNodeFiles "fix" "nothing to repair" do
     result <- tryError @UserError (fix mode scope)
@@ -2880,21 +2860,23 @@ runCommand' open = \case
     nid <- currentLocation
     -- before the contents are read
     checkingWritable
-    old <- readingGraph (contentsHere nid)
-    (typed, new) <- case source of
-      VersionOfData version -> editing . tellingReplaced nid $ do
-        _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
-        case version of
-          DeletedVersion -> deleteRawData nid >> (,mempty) <$> typedNode nid
-          VersionPrefix _ -> do
-            content <- contentOf nid version
-            copyContent nid content nid
-            (,Map.filterWithKey (\hash _ -> Just hash == content) old) <$> typedNode nid
+    old <- contentsToCompare nid
+    let knowing new = maybe (pure mempty) (examined . mapMaybe snd . mapToList . (<> new)) old
+    case source of
+      VersionOfData version -> do
+        known <- knowing mempty
+        editing . correctingTypes known [(nid, Nothing)] . tellingReplaced nid $ do
+          _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
+          case version of
+            DeletedVersion -> deleteRawData nid
+            VersionPrefix _ -> do
+              content <- contentOf nid version
+              copyContent nid content nid
       DataOfNode p0 -> do
-        new <- contentsAtPath p0
+        known <- knowing =<< contentsAtPath p0
         inOneOperation (urlsIn p0) do
           p <- expandDirectives p0
-          editing . tellingReplaced nid $ do
+          editing do
             _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
             other <-
               the' (singleErr "set-data") =<< Paths.queryTargets nid p
@@ -2907,23 +2889,21 @@ runCommand' open = \case
                 ++ (if tshow p0 == tshow other then "" else " (" ++ tshow p0 ++ ")")
                 ++ " has no data to copy\n"
                 ++ "to remove the current node's data, write set-data ^deleted"
-            when (other /= nid) (copyRawData other nid)
-            (,new) <$> typedNode nid
-    warnOfType typed old new
+            when (other /= nid) $
+              correctingTypes known [(nid, Just other)] (tellingReplaced nid (copyRawData other nid))
   SwapData p0 -> do
     nid <- currentLocation
     checkingWritable
     own <- readingGraph (contentsHere nid)
     others <- contentsAtPath p0
-    (typed, typedOther) <- inOneOperation (urlsIn p0) do
+    known <- examined (mapMaybe snd (mapToList (own <> others)))
+    inOneOperation (urlsIn p0) do
       p <- expandDirectives p0
       editing do
         _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
         other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
-        when (other /= nid) (swapRawData nid other)
-        (,) <$> typedNode nid <*> typedNode other
-    warnOfType typed own others
-    warnOfType typedOther others own
+        when (other /= nid) $
+          correctingTypes known [(nid, Just other), (other, Just nid)] (swapRawData nid other)
   Split version -> do
     nid <- currentLocation
     editing do

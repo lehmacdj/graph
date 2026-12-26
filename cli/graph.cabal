@@ -125,6 +125,7 @@ library
       Graph.SystemNodes.Shared
       Graph.TextLabels
       Graph.Time
+      Graph.TypeCorrection
       Graph.TypeNames
       Graph.Types
       Graph.TypeTree

@@ -11,6 +11,7 @@ module Graph.TypeTree
   ( TypeTree (..),
     emptyTree,
     treeOf,
+    allTypes,
     isType,
     mimeTypesOf,
     describeType,
@@ -103,6 +104,9 @@ mimeTypesOf tree = namesIn tree.byMimeType
 
 extensionsOf :: TypeTree -> NID -> [Text]
 extensionsOf tree = namesIn tree.byExtension
+
+allTypes :: TypeTree -> Set NID
+allTypes tree = fold tree.byMimeType <> fold tree.byExtension
 
 isType :: TypeTree -> NID -> Bool
 isType tree t = not (null (mimeTypesOf tree t) && null (extensionsOf tree t))

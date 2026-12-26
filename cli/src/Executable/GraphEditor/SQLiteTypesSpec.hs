@@ -3,9 +3,11 @@ module Executable.GraphEditor.SQLiteTypesSpec where
 
 import DAL.Log.Database
 import DAL.Log.Labels
+import DAL.Log.Operation
 import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store qualified as Store
 import DAL.Log.Versions (contentsHere)
+import DAL.SQLite.Database
 import Data.Text qualified as T
 import Executable.GraphEditor.SQLiteGraphSpec (geWith, link, servingHttp)
 import Graph.SystemNodes (fileExtensionsNID, memberLabelNID, mimeTypesNID)
@@ -60,6 +62,10 @@ spec_typesOfData = do
         let systemTexts = [(memberLabelNID, "."), (kindOfNID, "kind-of")]
             text n = fromMaybe (maybe "?" decodeUtf8 (lookup n contents)) (lookup n systemTexts)
         pure [text e.transition <$ e | e <- edges]
+      -- the edges of the members of types
+      typesByNode dir = sort . map show . filter ((== ".") . (.transition)) <$> textEdgesIn dir
+      changed :: NID -> ByteString -> ByteString -> ByteString
+      changed n old new = "type changed: " <> old <> encodeUtf8 " → " <> new <> " (" <> encodeUtf8 (tshow n) <> ")\n"
       -- the contents of every node, also the labels
       contentsIn :: FilePath -> IO [(NID, ByteString)]
       contentsIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
@@ -191,48 +197,190 @@ spec_typesOfData = do
     done (":import " <> files) dir
     found <- typed dir "hello"
     [t | (m, t) <- found, m /= n] `shouldBe` [["text/plain"]]
-  it "warns when a type that fitted the data contradicts the new data" $ inGraph \_ dir -> do
+  it "corrects a type that fitted the old data and contradicts the new, in one change" $ inGraph \scratch dir -> do
+    let files = scratch </> "files"
+        changes = withLogGraph "ge test" (pure ()) dir \g ->
+          withTransaction g Reading id \tx -> query (connection tx) "SELECT count(*) FROM change" []
+    createDirectoryIfMissing True files
+    writeFile (files </> "p.png") png
+    writeFile (files </> "song") mp3
+    done (":import " <> files) dir
+    [(p, _)] <- typed dir png
+    done "rm files/song" dir
+    [[SQLInteger before]] <- changes
+    -- the name says png, but only the content counts
+    vi dir ("cp " <> files <> "/song $0") "at files/p.png vi"
+      `shouldReturn` (0, changed p "image/png" "audio/mpeg", "")
+    changes `shouldReturn` [[SQLInteger (before + 1)]]
+    lookup p <$> typed dir mp3 `shouldReturn` Just ["audio/mpeg"]
+    -- a list of URLs that became a note is the one text that is corrected
+    done "text c https://a.com" dir
+    [(c, _)] <- typed dir "https://a.com"
+    vi dir "echo https://b.com > $0" "at c vi" `shouldReturn` (0, "", "")
+    vi dir "echo words > $0" "at c vi" `shouldReturn` (0, changed c "text/uri-list" "text/plain", "")
+    lookup c <$> typed dir "words\n" `shouldReturn` Just ["text/plain"]
+  it "uses the types of the node that sd or swd copies from, if they fit" $ inGraph \scratch dir -> do
+    createDirectoryIfMissing True (scratch </> "files")
+    writeFile (scratch </> "files" </> "p") png
+    done (":import " <> (scratch </> "files")) dir
+    done "text a hello\ntext b https://example.com" dir
+    [(a, _)] <- typed dir "hello"
+    done ("tag " <> show mimeTypesNID <> "/text/markdown a; rm " <> show mimeTypesNID <> "/text/plain/./" <> show a) dir
+    [(b, _)] <- typed dir "https://example.com"
+    [(p, _)] <- typed dir png
+    ge dir "at b sd ~b/a" `shouldReturn` (0, changed b "text/uri-list" "text/markdown", "")
+    sort . map snd <$> typed dir "hello" `shouldReturn` [["text/markdown"], ["text/markdown"]]
+    -- both nodes, each with what the other had
+    (code, out, err) <- ge dir "at b swd ~b/files/p"
+    (code, err) `shouldBe` (0, "")
+    sort (lines (decodeUtf8 out))
+      `shouldBe` sort (lines (decodeUtf8 (changed b "text/markdown" "image/png" <> changed p "image/png" "text/markdown")))
+    typed dir png `shouldReturn` [(b, ["image/png"])]
+    -- a source without a type that fits says nothing, so the content does
+    done ("text n note\nmk m; at m sd ~m/n") dir
+    ge dir "at b sd ~b/m" `shouldReturn` (0, changed b "image/png" "text/plain", "")
+  it "says what it would correct in a dry run, and corrects while the graph is dualized" $ inGraph \_ dir -> do
     done "text a hello\ntext b https://example.com" dir
     [(b, _)] <- typed dir "https://example.com"
-    (code, out, err) <- ge dir "at b sd ~b/a"
-    (code, out) `shouldBe` (0, "")
-    let warning = decodeUtf8 err
-        commands = [T.drop 2 (snd (T.breakOn ": " l)) | l <- drop 1 (lines warning), ": " `isInfixOf` l]
-    warning
-      `shouldSatisfy` ( ("the data of " <> tshow b <> " is now text/plain, but its type is text/uri-list (type-changed)")
-                          `isInfixOf`
-                      )
-    length commands `shouldBe` 2
-    -- the commands do what they say
-    for_ commands \c -> done (unpack c) dir
+    [(a, _)] <- typed dir "hello"
+    (_, dry, _) <- geWith [] dir ["--dry-run", "-e", "at b sd ~b/a"]
+    decodeUtf8 dry `shouldSatisfy` (decodeUtf8 (changed b "text/uri-list" "text/plain") `isInfixOf`)
+    typed dir "https://example.com" `shouldReturn` [(b, ["text/uri-list"])]
+    ge dir ("d; at " <> show b <> " sd " <> show a) `shouldReturn` (0, changed b "text/uri-list" "text/plain", "")
     lookup b <$> typed dir "hello" `shouldReturn` Just ["text/plain"]
-  it "warns after swd and vi, in a dry run too, but not between texts or of a type set by hand" $ inGraph \_ dir -> do
-    let warnings err = T.count "(type-changed)" (decodeUtf8 err)
-    done "text a hello\ntext b https://example.com" dir
-    -- every text fits plain text, but text is no bookmark
-    (_, _, dry) <- geWith [] dir ["--dry-run", "-e", "at a swd ~a/b"]
-    warnings dry `shouldBe` 1
-    (_, _, swapped) <- ge dir "at a swd ~a/b"
-    warnings swapped `shouldBe` 1
-    done "text c https://a.com" dir
-    vi dir "echo https://b.com > $0" "at c vi" `shouldReturn` (0, "", "")
-    (code, _, err) <- vi dir "echo words > $0" "at c vi"
-    (code, warnings err) `shouldBe` (0, 1)
-    done "text e one\ntext f two" dir
-    (_, _, contradicting) <- ge dir ("tag " <> show mimeTypesNID <> "/image/x-mine e")
-    decodeUtf8 contradicting `shouldSatisfy` (("(type-contradicts-data)" :: Text) `isInfixOf`)
-    ge dir "at e sd ~e/f" `shouldReturn` (0, "", "")
-  it "compares with the types alone if the node had no data, and knows what a URL has" $ inGraph \_ dir -> do
-    done ("text a https://b.com\ntext t hello\nmk b; tag " <> show mimeTypesNID <> "/image/x-mine b") dir
-    let warns line = do
-          (code, _, err) <- ge dir line
-          (line, code, T.count "(type-changed)" (decodeUtf8 err)) `shouldBe` (line, 0, 1)
-    warns "at b sd ~b/t"
+  it "corrects nothing that the content leaves in doubt, or that the user set" $ inGraph \_ dir -> do
+    let setType name n = void (ge dir ("tag " <> show mimeTypesNID <> "/" <> name <> " " <> show n))
+        node = smallNID
+        -- each: its type, its data and what it becomes
+        cases =
+          [ ("application/json", "{}", "no longer JSON"),
+            ("text/markdown", "# a", "https://example.com"),
+            ("image/png", "words", mp3),
+            ("image/png", png, unknown),
+            ("image/png", png, ""),
+            ("application/vnd.oasis.opendocument.text", zipFile, zipFile <> "b"),
+            ("image/png", png, png)
+          ]
+    for_ (zip [10 ..] cases) \(k, (name, old, new)) -> do
+      changing dir \tx -> Store.setData tx (node k) (inlineContent old) >> Store.setData tx (node (k + 100)) (inlineContent new)
+      setType name (node k)
+      ge dir ("at " <> show (node k) <> " sd " <> show (node (k + 100))) `shouldReturn` (0, "", "")
+      (name,) . lookup (node k) <$> typed dir new `shouldReturn` (name, Just [pack name])
+    -- what file(1) doesn't know fitted every type
+    changing dir \tx -> Store.setData tx (node 50) (inlineContent unknown) >> Store.setData tx (node 51) (inlineContent mp3)
+    setType "image/png" (node 50)
+    ge dir ("at " <> show (node 50) <> " sd " <> show (node 51))
+      `shouldReturn` (0, changed (node 50) "image/png" "audio/mpeg", "")
+    -- of two types, only the one that fitted is replaced
+    changing dir \tx -> Store.setData tx (node 53) (inlineContent png)
+    for_ ["image/png", "text/markdown"] \name -> setType name (node 53)
+    ge dir ("at " <> show (node 53) <> " sd " <> show (node 51))
+      `shouldReturn` (0, changed (node 53) "image/png" "audio/mpeg", "")
+    lookup (node 53) <$> typed dir mp3 `shouldReturn` Just ["audio/mpeg", "text/markdown"]
+    -- a type of extensions alone, and the text of a label
+    changing dir \tx -> Store.setData tx (node 52) (inlineContent png)
+    done ("tag " <> show fileExtensionsNID <> "/mine " <> show (node 52)) dir
+    ge dir ("at " <> show (node 52) <> " sd " <> show (node 51)) `shouldReturn` (0, "", "")
+    done "mk \"https://label.example\"" dir
+    [(label, _)] <- typed dir "https://label.example"
+    setType "text/uri-list" label
+    vi dir "echo words > $0" ("at " <> show label <> " vi") `shouldReturn` (0, "", "")
+    map snd <$> typed dir "words" `shouldReturn` [["text/uri-list"]]
+  it "warns if the old data was not here, in conflict or none, with commands that correct the types" $ inGraph \_ dir -> do
+    let n = smallNID 10
+        absent = Content (contentHash "elsewhere") 2000 Nothing
+        olds = [("not here", [absent]), ("in conflict", [inlineContent png, Deleted]), ("none", [])]
+        warningOf line = do
+          (code, out, err) <- ge dir line
+          (code, "type changed" `isInfixOf` (decodeUtf8 out :: Text)) `shouldBe` (0, False)
+          pure (lines (decodeUtf8 err))
+    changing dir \tx -> Store.setData tx (smallNID 11) (inlineContent "hello")
+    for_ olds \(name :: Text, contents) -> do
+      changing dir \tx -> do
+        Store.setData tx n Deleted
+        -- each beside the others
+        for_ (take 1 contents) (Store.setData tx n)
+      for_ (drop 1 contents) \content -> changing dir \tx -> Store.setDataReplacing tx n [] content
+      done ("tag " <> show mimeTypesNID <> "/image/png " <> show n) dir
+      warning <- warningOf ("at " <> show n <> " sd " <> show (smallNID 11))
+      (name, take 1 warning)
+        `shouldBe` (name, ["the data of " <> tshow n <> " is now text/plain, but its type is image/png (type-changed)"])
+      let commands = [drop 2 (snd (T.breakOn ": " l)) | l <- drop 1 warning]
+      length commands `shouldBe` 2
+      for_ commands \c -> done (unpack c) dir
+      lookup n <$> typed dir "hello" `shouldReturn` Just ["text/plain"]
+      done ("rm " <> show mimeTypesNID <> "/text/plain/./" <> show n) dir
+    -- nothing is known of data that is not here
+    changing dir \tx -> Store.setData tx (smallNID 12) (inlineContent "https://a.com") >> Store.setData tx (smallNID 13) absent
+    done ("tag " <> show mimeTypesNID <> "/text/uri-list " <> show (smallNID 12)) dir
+    ge dir ("at " <> show (smallNID 12) <> " sd " <> show (smallNID 13)) `shouldReturn` (0, "", "")
+  it "knows what a URL has" $ inGraph \_ dir -> do
+    done "text a https://b.com" dir
+    [(a, _)] <- typed dir "https://b.com"
     servingHttp "words" \port -> do
-      let url = "http://127.0.0.1:" <> show port <> "/data"
-      (_, _, dry) <- geWith [] dir ["--dry-run", "-e", "at a {sd " <> url <> "}"]
-      T.count "(type-changed)" (decodeUtf8 dry) `shouldBe` 1
-      warns ("at a {sd " <> url <> "}")
+      let line = "at a {sd http://127.0.0.1:" <> show port <> "/data}"
+      (_, dry, _) <- geWith [] dir ["--dry-run", "-e", line]
+      decodeUtf8 dry `shouldSatisfy` (decodeUtf8 (changed a "text/uri-list" "text/plain") `isInfixOf`)
+      ge dir line `shouldReturn` (0, changed a "text/uri-list" "text/plain", "")
+  it "lists the files whose types don't fit, with commands that correct them" $ inGraph \scratch dir -> do
+    let node = smallNID
+        setData k content = changing dir \tx -> Store.setData tx (node k) content
+        setType name k = void (ge dir ("tag " <> show mimeTypesNID <> "/" <> name <> " " <> show (node k)))
+        check = do
+          (code, out, err) <- ge dir "check-types"
+          (code, err) `shouldBe` (0, "")
+          pure (lines (decodeUtf8 out))
+    done "text a hello" dir
+    check
+      `shouldReturn` [ "0 files have types that their data contradicts",
+                       "0 files couldn't be checked: their data isn't on this device",
+                       "0 files couldn't be checked: their data is in conflict"
+                     ]
+    -- a type that a second node for image has too, and one that is in no table
+    setData 10 (inlineContent "words")
+    setType "image/x-mine" 10
+    changing dir \tx -> link tx mimeTypesNID "audio" (node 30) >> link tx mimeTypesNID "audio" (node 31)
+    setData 11 (inlineContent mp3)
+    setType "text/markdown" 11
+    -- one of its types fits
+    setData 12 (inlineContent "# a note")
+    setType "text/markdown" 12
+    setType "image/png" 12
+    -- not here, in conflict, without data, and without a type
+    setData 13 (Content (contentHash "elsewhere") 2000 Nothing)
+    setData 14 (inlineContent "one")
+    changing dir \tx -> Store.setDataReplacing tx (node 14) [] (inlineContent "two")
+    for_ [13, 14, 15] (setType "image/png")
+    setData 16 (inlineContent png)
+    -- of a type that is in no table
+    setData 17 (inlineContent sound)
+    setType "image/png" 17
+    before <- typesByNode dir
+    listed <- check
+    [take 1 (words l) | l <- listed, "@" `isPrefixOf` l] `shouldBe` map (singleton . tshow . node) [10, 11, 12, 17]
+    listed `shouldSatisfy` elem (tshow (node 10) <> " has the type image/x-mine, but its data is text/plain")
+    listed `shouldSatisfy` elem (tshow (node 11) <> " has the type text/markdown, but its data is audio/mpeg")
+    filter ("tag " `isInfixOf`) listed `shouldSatisfy` ((== 3) . length)
+    drop (length listed - 3) listed
+      `shouldBe` [ "4 files have types that their data contradicts",
+                   "1 file couldn't be checked: its data isn't on this device",
+                   "1 file couldn't be checked: its data is in conflict"
+                 ]
+    -- it writes nothing, and what it prints does what it says
+    typesByNode dir `shouldReturn` before
+    for_ [T.strip l | l <- listed, "  " `isPrefixOf` l] \command -> done (unpack command) dir
+    fixed <- check
+    take 1 fixed `shouldBe` ["0 files have types that their data contradicts"]
+    lookup (node 11) <$> typed dir mp3 `shouldReturn` Just ["audio/mpeg"]
+    lookup (node 17) <$> typed dir sound `shouldReturn` Just ["audio/basic"]
+    -- the type of the table has all its names
+    edges <- textEdgesIn dir
+    [e.transition | e <- edges, e.source == fileExtensionsNID] `shouldSatisfy` elem "mp3"
+    lookup (node 12) <$> typed dir "# a note" `shouldReturn` Just ["text/markdown"]
+    -- not on node files
+    (code, out, err) <- geWith [] (scratch </> "files") ["--new", "-e", "check-types"]
+    (code, out) `shouldBe` (1, "")
+    decodeUtf8 err `shouldSatisfy` (("(check-types-on-node-files)" :: Text) `isInfixOf`)
   it "says which types of discarded data mg --keep leaves" $ inGraph \_ dir -> do
     done "text a hello\ntext b https://example.com\ntext c more" dir
     (code, _, err) <- ge dir "mg --keep a b c"
@@ -336,5 +484,8 @@ spec_typesOfData = do
     map snd <$> typed dir "hello" `shouldReturn` [["text/plain"], ["text/plain"]]
   where
     jpeg = "\xff\xd8\xff\xe0\0\x10JFIF\0\1\1\0\0\1\0\1\0\0" :: ByteString
+    mp3 = "\xff\xfb\x90\x64\0\0" :: ByteString
+    sound = ".snd\0\0\0\x18\0\0\0\0\0\0\0\1\0\0\x1f\x40\0\0\0\1" :: ByteString
+    unknown = "\1\2\3\4\0\xff" :: ByteString
     zipFile = "PK\3\4\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0a" :: ByteString
     png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\8\6\0\0\0\x1f\x15\xc4\x89"

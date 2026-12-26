@@ -56,6 +56,8 @@ data Command
     Import FilePath
   | -- | gc [--tagged]: list the nodes that the origin doesn't lead to
     ListUnreached TaggedNodes
+  | -- | check-types: list the files with types that their data contradicts
+    CheckTypes
   | -- | fsck
     Check
   | -- | fix [--dry-run] [@nid…]: repair the damage that fsck lists, or only

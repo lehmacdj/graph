@@ -6,6 +6,9 @@ module Graph.Types
     withTypeTree,
     isInTypeTrees,
     typesOf,
+    groupsOf,
+    edgesOn,
+    isUntyped,
     writeType,
     nodeOfType,
     holdsTextOfLabel,
@@ -111,17 +114,20 @@ writeType ::
   NID ->
   Evidence ->
   Eff r ()
-writeType n evidence = whenM (labelsAreNodes <&&> (not <$> isUntyped)) do
+writeType n evidence = whenM (labelsAreNodes <&&> (not <$> isUntyped n)) do
   tree <- get
   whenM (null <$> typesOf tree n) do
     let (found, note) = findType tree evidence
     traverse_ warnText note
     t <- either nodeOfType pure found
     insertEdge (Edge t (labelRef memberLabelNID) n)
-  where
-    isUntyped
-      | n `member` fixedNodes = pure True
-      | otherwise = holdsTextOfLabel n
+
+-- | Whether the data of the node has no type of its own: that of a system node,
+-- or the text of a label
+isUntyped :: (LabelledReading r) => NID -> Eff r Bool
+isUntyped n
+  | n `member` fixedNodes = pure True
+  | otherwise = holdsTextOfLabel n
 
 -- | The node of the type, which is made if there is none
 nodeOfType ::

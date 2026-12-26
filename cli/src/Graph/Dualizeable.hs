@@ -6,6 +6,7 @@ module Graph.Dualizeable
     ifDualized,
     Dualizeable,
     dualize,
+    withoutDualizing,
     runDualizeable,
     dualizingGraphMetadataEditing,
   )
@@ -41,6 +42,14 @@ dualize = modify @IsDual (omap not)
 
 runDualizeable :: Eff (Dualizeable : effs) ~> Eff effs
 runDualizeable = map fst . runStateLocal (IsDual False)
+
+-- | Run what reads or writes edges that mean the same while the graph is
+-- dualized, such as those of types
+withoutDualizing :: (Members [Dualizeable, IOE] effs) => Eff effs a -> Eff effs a
+withoutDualizing action = do
+  dual <- get @IsDual
+  put (IsDual False)
+  action `finally` put dual
 
 -- | While the graph is dualized, present every node and edge reversed: nodes
 -- read have their incoming and outgoing edges swapped, and edges written are

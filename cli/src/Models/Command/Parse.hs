@@ -75,6 +75,7 @@ commandPaths = \case
   ShowImage _ -> []
   Import _ -> []
   ListUnreached _ -> []
+  CheckTypes -> []
   Check -> []
   Fix _ _ -> []
   Edit _ -> []
@@ -325,6 +326,7 @@ commandSyntaxes =
     (["show-image", "si"], pShowImage),
     (importNames, pImport),
     (["gc"], pListUnreached),
+    (["check-types"], pure CheckTypes),
     (["fsck"], pCheck),
     (["fix"], pFix),
     (["mv"], pMove),
@@ -474,6 +476,8 @@ test_parseCommand =
       "fsck" `parsesTo` Check,
       "gc" `parsesTo` ListUnreached LeaveOutTagged,
       "gc --tagged" `parsesTo` ListUnreached ListTagged,
+      "check-types" `parsesTo` CheckTypes,
+      "at a check-types" `parsesTo` At (Literal "a") CheckTypes,
       "fix" `parsesTo` Fix ApplyRepairs AllDamage,
       "fix --dry-run" `parsesTo` Fix ListRepairs AllDamage,
       "fix @000000000001 @000000000002"
