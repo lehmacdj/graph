@@ -57,6 +57,7 @@ import Graph.Stubs
 import Graph.SystemNodes (mimeTypesNID, systemNodeNIDs, tagsNID)
 import Graph.SystemNodes.Shared (descriptionLabelNID, fixedNodes, labelsNID, mergedIntoNID)
 import Graph.Time (tagNodesWithTime, taggingFreshNodesWithTime)
+import Graph.TypeNames
 import Graph.TypeTree
 import Graph.Types
 import Graph.Utils
@@ -68,9 +69,10 @@ import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
 import Models.Command
 import Models.Connect
-import Models.ContentType (Evidence)
+import Models.ContentType (Evidence (..), Shown (..))
 import Models.Damage
 import Models.Edge
+import Models.FileTypes (knownType)
 import Models.History
 import Models.Label
 import Models.MimeType
@@ -1447,7 +1449,9 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
   when (needsOpenGraph c) (raise (open EnsureOpen))
   result <-
     tryError @UserError $
-      deciding (asItsOperation c (runCommand' (raise . open) c))
+      deciding do
+        files <- filesToType c
+        asItsOperation c (typingFiles files c (runCommand' (raise . open)))
   -- a %all(…) is expanded once for each walk that comes to it
   EmptyTargets empties <- gets \(EmptyTargets noted) -> EmptyTargets (ordNub noted)
   case result of
@@ -1468,6 +1472,147 @@ runCommand open c = evalStateLocal (EmptyTargets []) do
     deciding = case c of
       Seq _ -> id
       _ -> asOneDecision
+
+-- | A path of a command that can put files under a type, how to change it, and
+-- the path to the files. @mk@ has them in the same path.
+data ToTypes = ToTypes
+  { destination :: ParsedPath,
+    withDestination :: ParsedPath -> Command,
+    files :: Maybe ParsedPath,
+    -- | whether the last step of the destination is the new label of an edge
+    isRelabeling :: Bool
+  }
+
+toTypes :: Command -> Maybe ToTypes
+toTypes = \case
+  Make limit p -> Just (ToTypes p (Make limit) Nothing False)
+  Tag limit p q -> Just (ToTypes p (\p' -> Tag limit p' q) (Just q) False)
+  Move p q -> Just (ToTypes q (Move p) (Just p) False)
+  Copy p q -> Just (ToTypes q (Copy p) (Just p) False)
+  Rename parents p q -> Just (ToTypes q (Rename parents p) (Just p) True)
+  Alias parents p q -> Just (ToTypes q (Alias parents p) (Just p) True)
+  _ -> Nothing
+
+-- | A file that a command may put under a type
+data FileToType = FileToType
+  { -- | not known of what a URL in a longer path leads to
+    place :: Maybe (Either HttpUrl NID),
+    -- | unless its data isn't on this device or is in conflict
+    shown' :: Maybe Evidence
+  }
+
+-- | The files that the command may put under a type, with what they show, which
+-- is found before its transaction. None if its path leads nowhere near the
+-- types, which is so for most commands.
+filesToType ::
+  ( CommandEffects effs,
+    Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs
+  ) =>
+  Command ->
+  Eff effs (Maybe [FileToType])
+filesToType c = do
+  store <- getGraphStore
+  dual <- get @IsDual
+  nid <- currentLocation
+  case (store, toTypes c) of
+    (SQLiteStore _, Just to) | not dual.isDual -> do
+      let ids = nid : concatMap snd (placesIn (\_ -> idAt) to.destination)
+      isNearTypes <- readingGraph (or <$> traverse isInTypeTrees (ordNub ids))
+      if isNearTypes
+        then do
+          checkingWritable
+          Just <$> maybe (atNodes (filesOfMk nid to.destination)) atPath to.files
+        else pure Nothing
+    _ -> pure Nothing
+  where
+    idAt = \case
+      Absolute n -> Just [n]
+      _ -> Nothing
+    filesOfMk nid p =
+      [n | (_, [Literal l, Absolute n]) <- typeNamesIn nid p, l == memberLabel]
+    atPath p = do
+      prefetchingUrls (urlsIn p)
+      fetched <- gets \(urls :: ImportedUrls) -> urls.fetched
+      case p of
+        Directive _ (HttpResource uri)
+          | Just new <- lookup uri fetched ->
+              pure [FileToType (Just (Left uri)) new.evidence]
+        _
+          | any (`member` fetched) (urlsIn p) -> pure [FileToType Nothing Nothing]
+          | otherwise -> do
+              nid <- currentLocation
+              readingGraph (expandDirectives p >>= Paths.queryTargets nid) >>= atNodes . toList
+    atNodes ns = do
+      contents <- readingGraph (traverse contentsHere ns)
+      let one (n, found) = (n,) <$> single (toList found)
+          -- a node without data counts as an empty file
+          single = \case
+            [] -> Just ""
+            [content] -> content
+            _ -> Nothing
+          known = mapMaybe one (zip ns contents)
+      shown <- examineContents [([], content) | (_, content) <- known]
+      let evidences = mapFromList (zip (map fst known) shown) :: Map NID (Maybe Evidence)
+      pure [FileToType (Just (Right n)) (join (lookup n evidences)) | n <- ns]
+
+-- | Run a command that may put these files under a type. A name of a type in its
+-- path is that of the type that an import would use, which is made if only the
+-- programs' table has it. Warns of a new type that contradicts the data
+-- (docs/storage-sync-next/imports-types-and-migration.md, "Media types and file
+-- extensions" and "Another type").
+typingFiles ::
+  (CommandEffects effs, State ImportedUrls :> effs) =>
+  Maybe [FileToType] ->
+  Command ->
+  (Command -> Eff effs ()) ->
+  Eff effs ()
+typingFiles placed c run = case (placed, toTypes c) of
+  (Just files, Just to) -> do
+    nid <- currentLocation
+    (destination, before) <- editing . withTypeTree $ do
+      before <- typesOfFiles files =<< get
+      (,before) <$> onTypeNames nid (typeToUse to.isRelabeling (map (.shown') files)) to.destination
+    run (to.withDestination destination)
+    warnings <- readingGraph do
+      tree <- typeTree
+      now <- typesOfFiles files tree
+      pure
+        [ "the data of "
+            <> tshow n
+            <> " is "
+            <> either tshow (describeType tree) (fst (findType tree e))
+            <> ", which its new type "
+            <> describeType tree t
+            <> " doesn't fit; programs go on showing what the data is (type-contradicts-data)"
+        | (n, (Just e, types)) <- mapToList now,
+          t <- types,
+          t `notElem` maybe [] snd (lookup n before),
+          contradicts tree e t
+        ]
+    traverse_ warnText warnings
+  _ -> run c
+  where
+    typesOfFiles :: (LabelledReading r, State ImportedUrls :> r) => [FileToType] -> TypeTree -> Eff r (Map NID (Maybe Evidence, [NID]))
+    typesOfFiles files tree = do
+      imports <- gets \(urls :: ImportedUrls) -> urls.nodes
+      let nodes = [(n, f.shown') | f <- files, Just n <- [f.place >>= either (`lookup` imports) Just]]
+      mapFromList <$> for nodes \(n, e) -> (n,) . (e,) <$> typesOf tree n
+    typeToUse isRelabeling evidences name after
+      -- a new name for a type, and not a type for a file
+      | isRelabeling && null after = pure Nothing
+      | otherwise = do
+          tree <- get
+          let several names = maybe False ((> 1) . length) names
+          case name of
+            ByMimeType m -> case lookup m tree.byMimeType of
+              Nothing -> traverse nodeOfType (m <$ knownType m)
+              ts | several ts -> either (fmap Just . nodeOfType) (pure . Just) (typeNamed tree m)
+              _ -> pure Nothing
+            ByExtension e ->
+              either throwText pure (typeForExtension tree e evidences) >>= \case
+                Just (Left m) -> Just <$> nodeOfType m
+                Just (Right t) | several (lookup e tree.byExtension) -> pure (Just t)
+                _ -> pure Nothing
 
 -- | Merge the nodes of @mg@'s arguments in a graph of node files, and return the
 -- survivor
@@ -2072,7 +2217,10 @@ editingCopyOfData g n version = do
           isUntouched <- case saved of
             Nothing -> pure (isNothing original)
             Just _ -> liftIO $ (== unsaved') <$> getModificationTime file
-          let edited = (if isLabel then withoutAddedNewline original else id) <$> saved
+          evidence <- join <$> traverse examineNew saved
+          let isText = maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) evidence
+              endsWithout = isLabel || isText && any (hasKind tree (MimeType "text" "noeol")) types
+              edited = (if endsWithout then withoutAddedNewline original else id) <$> saved
               -- saving one of several versions chooses it, also unchanged
               isChoice = length contents > 1 && not isUntouched
           when (edited /= original || isChoice) do
@@ -2085,14 +2233,14 @@ editingCopyOfData g n version = do
             either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
         setEdited edited = do
           -- (a node that had data keeps the types it had)
-          evidence <-
+          newEvidence <-
             if any (isJust . (.hash)) contents
               then pure Nothing
               else join <$> traverse examineNew edited
           old <- readingGraph (contentsHere n)
           typed <- editing do
             replaceSeen edited
-            traverse_ (givingType n) evidence
+            traverse_ (givingType n) newEvidence
             typedNode n
           warnOfType typed old (foldMap (\new -> singletonMap (contentHash new) (Just new)) edited)
         -- what another device wrote since then stays, in conflict with it
@@ -2363,10 +2511,10 @@ splitNode n version = do
           insertEdge (Edge (moved e.source) e.transition (moved e.sink))
       pure new
 
--- | What an editor saved as the text of a label, without the newline that it
--- put at the end, since with it the text would be another one: it ends in a
--- newline only if it did before (given first) or if the user left an empty last
--- line. Other data is stored as the editor saved it: in a file that isn't text,
+-- | What an editor saved as the text of a label, or as other text of the type
+-- text/noeol, without the newline that it put at the end, since with it the text
+-- would be another one: it ends in a newline only if it did before (given first)
+-- or if the user left an empty last line. Other data is stored as the editor saved it: in a file that isn't text,
 -- the last byte can be a newline that belongs to it.
 withoutAddedNewline :: Maybe ByteString -> ByteString -> ByteString
 withoutAddedNewline original saved

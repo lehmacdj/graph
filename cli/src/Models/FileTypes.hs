@@ -49,7 +49,6 @@ knownTypes :: [KnownType]
 knownTypes =
   either (error . ("shared/file-types.json: " <>)) definitionsTypes . eitherDecodeStrict $
     encodeUtf8 @Text $(sharedFile "file-types.json")
-
   where
     definitionsTypes (Definitions types) = types
 

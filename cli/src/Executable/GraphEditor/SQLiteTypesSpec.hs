@@ -219,7 +219,8 @@ spec_typesOfData = do
     (code, _, err) <- vi dir "echo words > $0" "at c vi"
     (code, warnings err) `shouldBe` (0, 1)
     done "text e one\ntext f two" dir
-    done ("tag " <> show mimeTypesNID <> "/image/x-mine e") dir
+    (_, _, contradicting) <- ge dir ("tag " <> show mimeTypesNID <> "/image/x-mine e")
+    decodeUtf8 contradicting `shouldSatisfy` (("(type-contradicts-data)" :: Text) `isInfixOf`)
     ge dir "at e sd ~e/f" `shouldReturn` (0, "", "")
   it "compares with the types alone if the node had no data, and knows what a URL has" $ inGraph \_ dir -> do
     done ("text a https://b.com\ntext t hello\nmk b; tag " <> show mimeTypesNID <> "/image/x-mine b") dir
@@ -251,6 +252,78 @@ spec_typesOfData = do
     done "at d desc x" dir
     nameFor "d" `shouldReturn` "mine"
     nameFor "d/e" `shouldReturn` "data"
+  it "makes a type of the table for a path that names it" $ inGraph \_ dir -> do
+    done "text a hello\nmk b" dir
+    done ("tag " <> show mimeTypesNID <> "/text/markdown a") dir
+    done ("tag " <> show fileExtensionsNID <> "/docx b") dir
+    edges <- textEdgesIn dir
+    let from n label = [e.sink | e <- edges, e.source == n, e.transition == label]
+        [markdown] = from mimeTypesNID "text" >>= (`from` "markdown")
+        [plain] = from mimeTypesNID "text" >>= (`from` "plain")
+        [word] = from fileExtensionsNID "docx"
+        [zipped] = from mimeTypesNID "application" >>= (`from` "zip")
+    from fileExtensionsNID "md" `shouldBe` [markdown]
+    from markdown "kind-of" `shouldBe` [plain]
+    from word "kind-of" `shouldBe` [zipped]
+    (from mimeTypesNID "application" >>= (`from` "vnd.openxmlformats-officedocument.wordprocessingml.document"))
+      `shouldBe` [word]
+    -- a command that only reads makes none
+    (code, _, _) <- ge dir ("ls " <> show mimeTypesNID <> "/image/png")
+    code `shouldBe` 0
+    after <- textEdgesIn dir
+    length after `shouldBe` length edges
+  it "moves a file to the type of another extension, and warns if it doesn't fit" $ inGraph \scratch dir -> do
+    let files = scratch </> "files"
+        extension e = show fileExtensionsNID <> "/" <> e
+    createDirectoryIfMissing True files
+    writeFile (files </> "a.zip") zipFile
+    writeFile (files </> "p.png") png
+    done (":import " <> files) dir
+    done ("mv " <> extension "zip/." <> " " <> extension "docx") dir
+    map snd
+      <$> typed dir zipFile
+        `shouldReturn` [["application/vnd.openxmlformats-officedocument.wordprocessingml.document"]]
+    (code, _, err) <- ge dir ("mv " <> extension "png/." <> " " <> extension "docx")
+    code `shouldBe` 0
+    decodeUtf8 err `shouldSatisfy` \e ->
+      all (`isInfixOf` e) ["is image/png, which its new type application/vnd.openxml" :: Text, "(type-contradicts-data)"]
+  it "tells the types of one extension apart by the content, or refuses" $ inGraph \scratch dir -> do
+    let files = scratch </> "files"
+        ts = show fileExtensionsNID <> "/ts"
+        refused line = do
+          (code, _, err) <- ge dir line
+          (line, code) `shouldBe` (line, 1)
+          decodeUtf8 err `shouldSatisfy` \e ->
+            all (`isInfixOf` e) ["(several-types)" :: Text, "text/x-typescript", "video/mp2t"]
+    createDirectoryIfMissing True files
+    writeFile (files </> "p.png") png
+    done (":import " <> files) dir
+    done "text a hello\nmk e" dir
+    refused ("tag " <> ts <> " files/p.png")
+    refused ("mk " <> ts)
+    done ("tag " <> ts <> " a") dir
+    map snd <$> typed dir "hello" `shouldReturn` [["text/plain", "text/x-typescript"]]
+    servingHttp "let a = 1" \port -> do
+      done ("tag " <> ts <> " http://127.0.0.1:" <> show port <> "/data") dir
+      map snd <$> typed dir "let a = 1" `shouldReturn` [["text/plain", "text/x-typescript"]]
+    -- in a group too, where each name is that of a type
+    [(a, _)] <- typed dir "hello"
+    done ("mk " <> show fileExtensionsNID <> "/(yaml & toml)/./" <> show a) dir
+    map (length . snd) <$> typed dir "hello" `shouldReturn` [4]
+    -- a new name for a type is no type for a file
+    done ("rn " <> show fileExtensionsNID <> "/txt " <> ts) dir
+    edges <- textEdgesIn dir
+    length [() | e <- edges, e.source == fileExtensionsNID, e.transition == "ts"] `shouldBe` 2
+  it "drops the newline that an editor adds to text/noeol" $ inGraph \_ dir -> do
+    done "text a hello\ntext b hi" dir
+    done ("tag " <> show mimeTypesNID <> "/text/noeol a") dir
+    vi dir "echo new > $0" "at a vi" `shouldReturn` (0, "", "")
+    length <$> typed dir "new" `shouldReturn` 1
+    vi dir "echo old > $0" "at b vi" `shouldReturn` (0, "", "")
+    length <$> typed dir "old\n" `shouldReturn` 1
+    -- the last byte of what isn't text can belong to it
+    _ <- vi dir "printf \"\\000\\n\" > $0" "at a vi"
+    length <$> typed dir "\0\n" `shouldReturn` 1
   it "refuses to show what is no image" $ inGraph \_ dir -> do
     done "text a hello" dir
     (code, _, err) <- ge dir "at a si"
@@ -263,4 +336,5 @@ spec_typesOfData = do
     map snd <$> typed dir "hello" `shouldReturn` [["text/plain"], ["text/plain"]]
   where
     jpeg = "\xff\xd8\xff\xe0\0\x10JFIF\0\1\1\0\0\1\0\1\0\0" :: ByteString
+    zipFile = "PK\3\4\x14\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\0\0a" :: ByteString
     png = "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\8\6\0\0\0\x1f\x15\xc4\x89"

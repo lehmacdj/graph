@@ -14,6 +14,7 @@ module Graph.TypeTree
     isType,
     mimeTypesOf,
     describeType,
+    hasKind,
     usualExtension,
     extensionToEdit,
 
@@ -25,6 +26,7 @@ module Graph.TypeTree
     Candidate (..),
     withExtension,
     usableTypes,
+    typeForExtension,
     contradicts,
 
     -- * Making one
@@ -128,6 +130,10 @@ nodesAbove tree = reachable \t -> maybe [] toList (lookup t tree.above)
 kindsOf :: TypeTree -> NID -> Set MimeType
 kindsOf tree = foldMap (setFromList . mimeTypesOf tree) . nodesAbove tree
 
+-- | Whether the type is this one, or a kind of it
+hasKind :: TypeTree -> MimeType -> NID -> Bool
+hasKind tree m t = m `member` kindsOf tree t
+
 -- | 'kindsOf' for a name. The table counts while no node has it.
 kindsNamed :: TypeTree -> MimeType -> Set MimeType
 kindsNamed tree m = case lookup m tree.byMimeType of
@@ -214,6 +220,36 @@ extensionToEdit tree = headMay . mapMaybe extension . sortOn (not . isText . kin
   where
     extension = either (knownType >=> headMay . (.extensions)) (usualExtension tree)
     kinds = either (kindsNamed tree) (kindsOf tree)
+
+-- | The type that a command uses for files which it puts under the extension,
+-- the one that an import would use, or none if nobody knows the extension.
+-- Given is what each file shows, if that is known. If the extension has several
+-- types and that doesn't settle which one, this is why.
+typeForExtension :: TypeTree -> Text -> [Maybe Evidence] -> Either Text (Maybe FoundType)
+typeForExtension tree e files = case ordNub (map (.own) candidates) of
+  [] -> Right Nothing
+  -- all of them are one type to the user
+  [_] -> Right (headMay (map (.found) (usableTypes tree nothing False candidates)))
+  _ -> case sequence files of
+    Just shown | not (null shown) -> case traverse chosen shown of
+      Just found -> case ordNub found of
+        [t] -> Right (Just t)
+        _ -> refuse "the files differ in which one fits them"
+      Nothing -> refuse "none of them fits the data"
+    Just _ -> refuse "no file tells which one is meant"
+    Nothing -> refuse "the data, which would tell which one is meant, is not on this device or is in conflict"
+  where
+    candidates = withExtension tree e
+    chosen shown = (.found) <$> headMay (usableTypes tree shown (any (isWebPage shown) shown.names) candidates)
+    nothing = examine plainText [] ""
+    refuse why =
+      Left $
+        "the extension "
+          <> e
+          <> " has several types, and "
+          <> why
+          <> "; name one by its MIME type (several-types): "
+          <> intercalate ", " (ordNub (map (describeFound tree . (.found)) candidates))
 
 -- | The type of new data, and what to tell the user if its extension has
 -- several types that it can have
@@ -318,7 +354,7 @@ spec_typeTree = do
     note `shouldSatisfy` maybe False ("several-types" `isInfixOf`)
     snd (found emptyTree OtherText ["a.ts"]) `shouldBe` Nothing
   it "uses a variant for its extension, and the general type for the name" do
-    let variant =
+    let withVariant =
           treeOf
             [ Edge mimeTypesNID (Named "image") (n 1),
               Edge (n 1) (Named "jpeg") (n 3),
@@ -326,9 +362,9 @@ spec_typeTree = do
               Edge fileExtensionsNID (Named "jpeg") (n 2),
               Edge (n 2) KindOf (n 3)
             ]
-    fst (found variant (Kind (MimeType "image" "jpeg")) ["a.jpeg"]) `shouldBe` Right (n 2)
-    typeNamed variant (MimeType "image" "jpeg") `shouldBe` Right (n 3)
-    hasFoundType variant (Right (n 3)) [n 2] `shouldBe` False
+    fst (found withVariant (Kind (MimeType "image" "jpeg")) ["a.jpeg"]) `shouldBe` Right (n 2)
+    typeNamed withVariant (MimeType "image" "jpeg") `shouldBe` Right (n 3)
+    hasFoundType withVariant (Right (n 3)) [n 2] `shouldBe` False
   it "counts twins as one type" do
     let twins = treeOf (edgesOfJpeg <> [Edge (n 1) (Named "jpeg") (n 4)])
     hasFoundType twins (Right (n 2)) [n 4] `shouldBe` True

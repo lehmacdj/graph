@@ -4,6 +4,7 @@
 module Graph.Types
   ( typeTree,
     withTypeTree,
+    isInTypeTrees,
     typesOf,
     writeType,
     nodeOfType,
@@ -49,6 +50,15 @@ typeTree =
       pure (treeOf (tops <> types <> extensions <> kinds))
   where
     edgesOut n = map (\(text, t) -> Edge n (Named text) t) <$> namedEdges Out n
+
+-- | Whether the node is a type, one for a top-level type, or a root of theirs
+isInTypeTrees :: (LabelledReading r) => NID -> Eff r Bool
+isInTypeTrees n = do
+  tops <- map (.node) <$> edgesOn Out mimeTypesNID Nothing
+  let roots = [mimeTypesNID, fileExtensionsNID] <> tops
+  if n `elem` roots
+    then pure True
+    else any ((`elem` roots) . (.node)) <$> edgesOn In n Nothing
 
 -- | Run what gives types to several nodes, which reads the graph's types once
 withTypeTree :: (LabelledReading r) => Eff (State TypeTree : r) a -> Eff r a
