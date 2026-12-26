@@ -131,6 +131,10 @@ input, the output), so they could be run through
 
 After changing the path language or a command, run `test/fuzz/fuzz.py` (outside a sandbox): it runs the installed `ge` on random graphs and command lines and checks what must hold for all of them; the top of the file says what that is and how to run a case again.
 
+### A test program that hangs
+
+In December 2026, 3 of about 55 runs of `stack test --ta "-p SQLiteGraph"` hung in the tests of editing. The test program was idle: it had no database open and no child process, and all its threads waited. 40 runs of the test program itself, with a signal handler to list its threads, didn't hang, so the cause isn't known. If it happens again, take a `sample` and an `lsof` of the process before you stop it.
+
 ## Avoiding Cyclic Imports
 
 When writing tests in MyPrelude modules:
