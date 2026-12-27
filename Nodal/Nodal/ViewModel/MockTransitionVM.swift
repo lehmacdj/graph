@@ -11,6 +11,7 @@ import Foundation
 class MockTransitionVM: TransitionVM {
     let destinationNid: NID
     var transition: EdgeLabel
+    let tagNames: [EdgeLabel]
     let direction: Direction
     let thumbnail: Loading<ThumbnailValue>
     let timestamp: Loading<Date?>
@@ -34,6 +35,7 @@ class MockTransitionVM: TransitionVM {
         self.thumbnail = thumbnail
         self.timestamp = timestamp
         self.tags = tags
+        self.tagNames = section.tagNames
         self.direction = section.direction
         self.isFavorite = section == .favorites
         self.isWorse = section == .worse

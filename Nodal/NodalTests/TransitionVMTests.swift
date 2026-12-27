@@ -37,6 +37,17 @@ private func makeVM(
     )
 }
 
+/// Swiping all the way never removes a link.
+@MainActor
+@Test func aFullSwipeOnlyChangesLists() {
+    func allowsFullSwipe(_ section: NodeSection) -> Bool {
+        MockTransitionVM(section: section).allowsFullTrailingSwipe
+    }
+    #expect(allowsFullSwipe(.other) && allowsFullSwipe(.worse))
+    // these have no other button at the trailing edge
+    #expect(!allowsFullSwipe(.favorites) && !allowsFullSwipe(.backlink) && !allowsFullSwipe(.tag(names: ["t"])))
+}
+
 private var isCloudFile: (Loading<ThumbnailValue>) -> Bool {
     { if case .loaded(.cloudFile) = $0 { true } else { false } }
 }

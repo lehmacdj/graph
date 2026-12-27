@@ -72,6 +72,33 @@ private func firstValue<T: Sendable>(
     }
 }
 
+/// Any label of an edge from a tag node counts as membership, and one with a text stays a backlink.
+@MainActor @Test func aTagOfNodeFiles() async throws {
+    let (repository, _, _, directory) = try await nodeFileGraphWithAMissingChild()
+    let (tagged, tag, named) = (NID.random(), NID.random(), NID.random())
+    for node in [
+        Node(id: tagged, outgoing: [:], incoming: ["": [tag], "note": [tag, named]]),
+        Node(id: tag, outgoing: ["": [tagged], "note": [tagged]], incoming: ["t": [.tags]]),
+        Node(id: named, outgoing: ["note": [tagged]], incoming: ["u": [.tags]]),
+        Node(id: .tags, outgoing: ["t": [tag], "u": [named]], incoming: [:]),
+    ] {
+        try JSONEncoder().encode(node).write(to: directory.appending(metaPathFor: node.id))
+    }
+    let vm = GraphRepositoryNodeVM(nid: tagged, graphRepository: repository)
+    let subscription = Task { await vm.subscribe() }
+    defer { subscription.cancel() }
+    try await eventually("the node") { vm.state.loaded != nil }
+    let state = try #require(vm.state.loaded)
+    #expect(state.tags.map(\.destinationNid) == [tag, tag, named])
+    #expect(state.tags.map(\.tagNames) == [["t"], ["t"], ["u"]])
+    #expect(state.tags.map(\.transition) == ["", "note", "note"])
+    #expect(state.backlinks.map(\.transition) == ["note", "note"])
+    #expect(Set(state.backlinks.map(\.destinationNid)) == [tag, named])
+    // each has a view model of its own
+    #expect(Set((state.tags + state.backlinks).map(\.id)).count == 5)
+    #expect(state.tags.allSatisfy { $0.isTag && !$0.canRemoveLinks } && state.backlinks.allSatisfy { !$0.isTag })
+}
+
 /// The node screen shows a node whose child's file is missing, among children with the same label
 /// (which are sorted by timestamp, and the missing child has none), instead of loading forever.
 @MainActor @Test func aNodeWithAMissingChildFileIsShown() async throws {

@@ -81,6 +81,10 @@ public struct GraphLabel: Hashable, Sendable {
 
         /// That of the plain labels with this text.
         public static func plain(text: String) -> Identity { .plain([LabelReader.hash(of: text)]) }
+
+        /// Whether an edge with this label says that its sink is in its source: that it has the tag,
+        /// if the source is a tag node.
+        public var isMembership: Bool { self == .node(SystemNodes.member) }
     }
 
     public var identity: Identity {

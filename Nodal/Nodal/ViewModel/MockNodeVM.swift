@@ -34,7 +34,7 @@ class MockNodeVM: NodeVM {
                     links: links.map(\.asOther),
                     worseLinks: worseLinks.map { $0.map(\.asWorse) },
                     backlinks: backlinks.map(\.asBacklink),
-                    tags: tags
+                    tags: tags.map { TransitionTemplate().intoVM(section: .tag(names: [$0])) }
                 )
             )
         )
@@ -45,8 +45,6 @@ class MockNodeVM: NodeVM {
     func subscribe() async {}
     func reload() async {}
     func addTag(_ tag: String) async throws {}
-    let canRemoveLinks = true
-    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {}
     func retryData(at url: URL) async {}
     func dataFile() async throws -> URL { URL(filePath: nid.dataPath) }
     func dataDescription() async -> DataDescription? { nil }

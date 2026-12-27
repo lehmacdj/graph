@@ -23,7 +23,6 @@ struct NodeScreen: View {
     @State var dataDescription: DataDescription?
     /// A write that the graph refused or that failed, shown until dismissed.
     @State var writeProblem: WriteProblem?
-    @State private var removal: Removal?
 
     /// Where getting the node's data stands, while it can't be shown.
     @ViewBuilder
@@ -85,21 +84,8 @@ struct NodeScreen: View {
 
             if !state.tags.isEmpty {
                 Section("Tags") {
-                    FlowLayout(spacing: 4) {
-                        ForEach(state.tags, id: \.self) { tag in
-                            EdgeLabelText(label: tag, prefix: "#")
-                                .pillStyled()
-                        }
-                    }
-                    // a row of a list has only one menu
-                    .contextMenu {
-                        if vm.canRemoveLinks {
-                            Section("Remove tag") {
-                                RemoveTagButtons(
-                                    tags: state.tags, remove: vm.removeTag, removal: $removal,
-                                    problem: $writeProblem)
-                            }
-                        }
+                    ForEach(state.tags) { tag in
+                        TransitionCell(tag)
                     }
                 }
             }
@@ -269,7 +255,6 @@ struct NodeScreen: View {
                 }
             )
             .addTagAlert(isPresented: $addingTag, problem: $writeProblem, addTag: vm.addTag)
-            .removalAlert($removal, problem: $writeProblem)
             .writeProblemAlert($writeProblem)
     }
 

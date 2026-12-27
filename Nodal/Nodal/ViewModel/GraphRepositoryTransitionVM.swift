@@ -24,6 +24,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         self.destinationNid = transition.nid
         self.transition = transition.transition
         self.timestamp = timestamp
+        self.tagNames = section.tagNames
         self.direction = section.direction
         self.isFavorite = section == .favorites
         self.isWorse = section == .worse
@@ -33,6 +34,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
     let destinationNid: NID
     var direction: Direction
     var transition: EdgeLabel
+    var tagNames: [EdgeLabel]
     var isFavorite: Bool
     var isWorse: Bool
 
@@ -298,6 +300,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         isFavorite = section == .favorites
         isWorse = section == .worse
         direction = section.direction
+        tagNames = section.tagNames
     }
 }
 

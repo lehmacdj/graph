@@ -50,8 +50,12 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
 
     /// Whether an edge with this label out of a tag node or a list node says that its sink is in it.
     /// Where labels are texts, every label does.
-    var isMembership: Bool {
-        identity == nil || identity == .node(GraphLogStore.SystemNodes.member)
+    var isMembership: Bool { identity?.isMembership ?? true }
+
+    /// Whether an edge with this label says nothing besides its membership: the label is the member
+    /// label, or `""` where labels are texts.
+    var isMemberLabel: Bool {
+        identity == nil ? text.isEmpty : identity == .node(GraphLogStore.SystemNodes.member)
     }
 
     static func == (lhs: EdgeLabel, rhs: EdgeLabel) -> Bool {

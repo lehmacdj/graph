@@ -667,9 +667,11 @@ import Testing
         #expect(try await store.view(of: node(1)).incoming.count == 2)
         try await store.edit { graph in
             try graph.insertEdge(from: .origin, .text("a"), to: node(1))
+            // it doesn't say that the node has the tag
+            try graph.insertEdge(from: node(2), .text("note"), to: node(1))
             try graph.removeTag(tag, from: node(1), evenIfLost: false)
         }
-        #expect(try await store.view(of: node(1)).incoming.map(\.label.shownText) == ["a"])
+        #expect(Set(try await store.view(of: node(1)).incoming.map(\.label.shownText)) == ["a", "note"])
         await #expect(throws: GraphEditError.tagMissing(node(1))) {
             try await store.edit { try $0.removeTag(tag, from: node(1), evenIfLost: false) }
         }

@@ -50,6 +50,9 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     var transition: EdgeLabel { get set }
 
+    /// Of the destination, if this is a tag of the open node, and none for any other link.
+    var tagNames: [EdgeLabel] { get }
+
     var thumbnail: Loading<ThumbnailValue> { get }
 
     var timestamp: Loading<Date?> { get }
@@ -95,4 +98,12 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     /// Takes one of the destination's tags away.
     func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws
+}
+
+extension TransitionVM {
+    var isTag: Bool { !tagNames.isEmpty }
+
+    /// Whether the first button at the trailing edge of the row changes a list, so that swiping all the
+    /// way may press it. Otherwise the only one removes the link, and must be tapped.
+    var allowsFullTrailingSwipe: Bool { direction == .forward && (isWorse || !isFavorite) }
 }

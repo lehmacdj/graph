@@ -112,7 +112,7 @@ struct RemoveTagButtons: View {
 
     var body: some View {
         ForEach(tags, id: \.self) { tag in
-            Button((tag.isTextKnown ? "#" : "") + tag.text, role: .destructive) {
+            Button((tag.isTextKnown ? "#" : "") + tag.shownName, role: .destructive) {
                 Removal(what: "tag") { try await remove(tag, $0) }
                     .begin(asking: $removal, reportingTo: $problem)
             }
@@ -215,7 +215,8 @@ struct TransitionCell: View {
 
     @ViewBuilder
     var cellButton: some View {
-        if isRemote {
+        // the row of a tag is there to open it
+        if isRemote && !vm.isTag {
             Button(role: .none) {
                 vm.fetchThumbnail()
             } label: {
@@ -273,12 +274,24 @@ struct TransitionCell: View {
     }
 
     @ViewBuilder
+    private var title: some View {
+        if vm.isTag {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(vm.tagNames, id: \.self) { EdgeLabelText(label: $0, prefix: "#") }
+            }
+        } else {
+            EdgeLabelText(label: vm.transition)
+        }
+    }
+
+    @ViewBuilder
     var content: some View {
         HStack {
             thumbnail
-            ViewThatFits {
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 4) {
-                    EdgeLabelText(label: vm.transition)
+                    // the line between rows starts at the symbol of a system label, not after it
+                    title.alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     Spacer()
                     // it's useful for tags to still be in a flow layout
                     // because their might be a thumbnail that gives more than
@@ -292,7 +305,7 @@ struct TransitionCell: View {
                     timestamp
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    EdgeLabelText(label: vm.transition)
+                    title.alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     FlowLayout(spacing: 4) {
                         // timestamp comes first to be more scannable
                         timestamp
@@ -305,23 +318,30 @@ struct TransitionCell: View {
         }
     }
 
+    /// Removes the link by the ids of its nodes, so never another one that took its place in the list.
+    private func removeButton(role: ButtonRole?) -> some View {
+        let what = vm.isTag ? "tag" : "link"
+        return Button(role: role) {
+            Removal(
+                what: what, node: vm.direction == .forward ? "this node" : "the open node",
+                remove: vm.removeLink
+            ).begin(asking: $removal, reportingTo: $writeProblem)
+        } label: {
+            Label("Remove \(what)", systemImage: vm.isTag ? "tag.slash" : "minus.circle")
+        }
+    }
+
     @ViewBuilder
     private var removalItems: some View {
-        if let tags = vm.tags.loaded, !tags.isEmpty {
+        // on the row of a tag, "Remove tag" means that one
+        if !vm.isTag, let tags = vm.tags.loaded, !tags.isEmpty {
             Menu {
                 RemoveTagButtons(tags: tags, remove: vm.removeTag, removal: $removal, problem: $writeProblem)
             } label: {
                 Label("Remove tag", systemImage: "tag.slash")
             }
         }
-        Button(role: .destructive) {
-            Removal(
-                what: "link", node: vm.direction == .forward ? "this node" : "the open node",
-                remove: vm.removeLink
-            ).begin(asking: $removal, reportingTo: $writeProblem)
-        } label: {
-            Label("Remove link", systemImage: "minus.circle")
-        }
+        removeButton(role: .destructive)
     }
 
     var body: some View {
@@ -362,7 +382,7 @@ struct TransitionCell: View {
                     .tint(.purple)
                 }
             }
-            .swipeActions(edge: .trailing) {
+            .swipeActions(edge: .trailing, allowsFullSwipe: vm.allowsFullTrailingSwipe) {
                 if vm.direction == .forward && vm.isWorse {
                     Button {
                         toggleWorse()
@@ -378,6 +398,10 @@ struct TransitionCell: View {
                         Label("Favorite", systemImage: "star")
                     }
                     .tint(.yellow)
+                }
+                if vm.canRemoveLinks {
+                    // with the destructive role, the row would go before the question is answered
+                    removeButton(role: nil).tint(.red)
                 }
             }
             .addTagAlert(isPresented: $addingTag, problem: $writeProblem, addTag: vm.addTag)

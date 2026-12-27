@@ -230,10 +230,12 @@ public struct GraphEditor {
     public func removeTag(
         _ identity: GraphLabel.Identity, from node: NodeID, evenIfLost: Bool
     ) throws {
-        let edges = try change.edges(.source, SystemNodes.tags)
-            .filter { try reader.label($0.label).identity == identity }
-            .map { LogEdge(source: $0.sink, label: SystemNodes.member, sink: node) }
-            .filter { try change.edgeExists($0) }
+        let tags = Set(
+            try change.edges(.source, SystemNodes.tags)
+                .filter { try reader.label($0.label).identity == identity }.map(\.sink))
+        let edges = try change.edges(.sink, node).filter {
+            try tags.contains($0.source) && reader.label($0.label).identity.isMembership
+        }
         if edges.isEmpty { throw GraphEditError.tagMissing(node) }
         try remove(edges, to: node, evenIfLost: evenIfLost)
     }

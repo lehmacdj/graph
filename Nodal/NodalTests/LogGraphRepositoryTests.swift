@@ -17,6 +17,7 @@ import UIKit
 
 /// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
 private typealias NID = Nodal.NID
+private typealias SystemNodes = GraphLogStore.SystemNodes
 
 @Suite struct LogGraphRepositoryTests {
     let store: LogStore
@@ -247,7 +248,7 @@ private typealias NID = Nodal.NID
     /// A label is marked where it is on an edge, and its own screen shows the conflict.
     @Test func namesInConflict() async throws {
         let (label, name) = (node(b), node(a))
-        let nameLabel = GraphLogStore.SystemNodes.all.first { $0.name == "name" }!.id
+        let nameLabel = SystemNodes.all.first { $0.name == "name" }!.id
         try await store.edit { graph in
             try graph.insertEdge(from: label, .node(nameLabel), to: name)
             try graph.insertEdge(from: .origin, .node(label), to: name)
@@ -307,7 +308,7 @@ private typealias NID = Nodal.NID
     }
 
     @MainActor @Test func aReappearedStubIsMarkedOnItsOwnScreen() async throws {
-        let mergedInto = GraphLogStore.SystemNodes.all.first { $0.name == "merged-into" }!.id
+        let mergedInto = SystemNodes.all.first { $0.name == "merged-into" }!.id
         try await store.edit { [from = node(a), to = node(b)] in
             try $0.insertEdge(from: from, .node(mergedInto), to: to)
         }
@@ -366,8 +367,8 @@ private typealias NID = Nodal.NID
         let subscription = Task { await vm.subscribe() }
         defer { subscription.cancel() }
         try await eventually("the child") { vm.state.loaded?.links.map(\.destinationNid) == [b] }
-        #expect(vm.canRemoveLinks)
         let child = try #require(vm.state.loaded?.links.first)
+        #expect(child.canRemoveLinks)
         try await child.removeLink(evenIfLost: false)
         try await eventually("no child") { vm.state.loaded?.links.isEmpty == true }
         await #expect(throws: GraphEditError.wouldBeLost(node(b))) {
@@ -384,6 +385,90 @@ private typealias NID = Nodal.NID
         }
         try await backlink.removeLink(evenIfLost: true)
         try await eventually("no backlink") { vm.state.loaded?.backlinks.isEmpty == true }
+    }
+
+    /// Makes `nid` a tag node with this name, and puts the node into it.
+    private func addTag(_ name: String, consistingOf nid: NID, to tagged: NID) async throws {
+        try await repository.insertEdge(from: .tags, to: nid, via: name)
+        try await store.edit { [from = node(nid), to = node(tagged)] in
+            try $0.insertEdge(from: from, .node(SystemNodes.member), to: to)
+        }
+    }
+
+    /// The backlinks leave out exactly the edges that have a row among the tags.
+    @MainActor @Test func eachTagNodeHasARow() async throws {
+        let (t, sameName, other) = (NID(fake: 1), NID(fake: 2), NID(fake: 3))
+        try await addTag("t", consistingOf: t, to: a)
+        try await addTag("t", consistingOf: sameName, to: a)
+        try await addTag("z", consistingOf: other, to: a)
+        try await repository.insertEdge(from: .tags, to: other, via: "t")
+        try await repository.insertEdge(from: other, to: a, via: "note")
+        // a member of something that isn't a tag
+        try await store.edit { [from = node(b), to = node(a)] in
+            try $0.insertEdge(from: from, .node(SystemNodes.member), to: to)
+        }
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the tags") { vm.state.loaded?.tags.count == 3 }
+        let state = try #require(vm.state.loaded)
+        #expect(state.tags.map { $0.tagNames.map(\.text) } == [["t"], ["t"], ["t", "z"]])
+        #expect(state.tags.map(\.destinationNid) == [t, sameName, other])
+        #expect(state.tags.allSatisfy { $0.isTag && $0.transition.isMembership })
+        #expect(Set(state.backlinks.map(\.destinationNid)) == [b, other])
+        #expect(state.backlinks.first { $0.destinationNid == other }?.transition.text == "note")
+        #expect(state.backlinks.allSatisfy { !$0.isTag })
+        vm.sortOrder = .timestampThenTransition(timestampOrder: .newerFirst)
+        #expect(vm.state.loaded?.tags.map(\.destinationNid) == [t, sameName, other])
+    }
+
+    /// A row can be swiped open while another device removes its tag.
+    @MainActor @Test func theRowOfATagRemovesOnlyThatTag() async throws {
+        let (first, second) = (NID(fake: 1), NID(fake: 2))
+        try await repository.insertEdge(from: .origin, to: b, via: "elsewhere")
+        try await addTag("t", consistingOf: first, to: a)
+        try await addTag("t", consistingOf: second, to: a)
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        func tags() -> [NID]? { vm.state.loaded?.tags.map(\.destinationNid) }
+        try await eventually("the tags") { tags() == [first, second] }
+        let row = try #require(vm.state.loaded?.tags.first)
+        try await store.edit { [from = node(first), to = node(a)] in
+            try $0.removeEdge(from: from, .node(SystemNodes.member), to: to)
+        }
+        try await eventually("the other tag") { tags() == [second] }
+        await #expect(throws: GraphEditError.edgeMissing(node(first), node(a))) {
+            try await row.removeLink(evenIfLost: true)
+        }
+        #expect(try await store.view(of: node(a)).incoming.map(\.node) == [node(second)])
+
+        let rest = try #require(vm.state.loaded?.tags.first)
+        await #expect(throws: GraphEditError.wouldBeLost(node(a))) { try await rest.removeLink(evenIfLost: false) }
+        try await rest.removeLink(evenIfLost: true)
+        try await eventually("no tag") { tags() == [] }
+    }
+
+    @Test func systemLabelsHaveTheirOwnLook() throws {
+        for label in SystemNodes.all.filter(\.isLabel) {
+            let shown = EdgeLabel(GraphLabel(id: label.id, kind: .other(names: [], keys: [])))
+            let symbol = try #require(shown.systemSymbol)
+            #expect(UIImage(systemName: symbol) != nil && symbol != "gearshape", "\(label.name)")
+            #expect(shown.shownName == (label.name == "." ? "member" : label.name))
+            // what "Copy transition" copies
+            #expect(shown.text == label.name)
+            // one that the user typed
+            let typed = EdgeLabel(GraphLabel(id: node(a), kind: .plain([.known(label.name)])))
+            #expect(typed.systemSymbol == nil && typed.shownName == label.name)
+        }
+        func renamed(_ label: NodeID, _ key: String) -> EdgeLabel {
+            EdgeLabel(GraphLabel(id: label, kind: .other(names: [], keys: [.known(key)])))
+        }
+        let contains = renamed(SystemNodes.member, "contains")
+        #expect(contains.systemSymbol != nil && contains.shownName == "contains")
+        let dot = renamed(SystemNodes.favorites, ".")
+        #expect(dot.systemSymbol == "star" && dot.shownName == ".")
+        #expect(EdgeLabel(".").systemSymbol == nil)
     }
 
     private func toggle(_ link: AnyTransitionVM, in list: ChildList) async throws {
@@ -526,7 +611,7 @@ private typealias NID = Nodal.NID
         let subscription = Task { await vm.subscribe() }
         defer { subscription.cancel() }
         try await eventually("the tag") { vm.state.loaded?.tags.count == 1 }
-        let tag = try #require(vm.state.loaded?.tags.first)
+        let tag = try #require(vm.state.loaded?.tags.first?.tagNames.first)
         #expect(!tag.isTextKnown && tag.missingText == hash)
         #expect(tag.text == label.id.text)
     }

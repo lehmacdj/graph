@@ -8,15 +8,12 @@
 struct TransitionKey: Hashable {
     let transition: NodeTransition
     let direction: Direction
+    /// Where labels are texts, an edge can have a row among the tags and one among the backlinks.
+    let isTag: Bool
 
-    init(_ transition: NodeTransition, direction: Direction) {
+    init(_ transition: NodeTransition, in section: NodeSection) {
         self.transition = transition
-        self.direction = direction
-    }
-
-    init(transition: EdgeLabel, destination: NID, direction: Direction) {
-        self.transition = NodeTransition(transition: transition, nid: destination)
-        self.direction = direction
+        direction = section.direction
+        isTag = !section.tagNames.isEmpty
     }
 }
-

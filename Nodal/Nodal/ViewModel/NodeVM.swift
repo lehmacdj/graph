@@ -14,7 +14,9 @@ struct NodeState {
     let links: [AnyTransitionVM]
     let worseLinks: [AnyTransitionVM]?
     let backlinks: [AnyTransitionVM]
-    let tags: [EdgeLabel]
+    /// The links from the tag nodes that the node is in. `backlinks` leaves out those whose label says
+    /// nothing else.
+    let tags: [AnyTransitionVM]
     /// Nil if the data isn't in conflict.
     var conflict: DataConflict?
     /// Of the nodes that name this one, if it is a label.
@@ -23,17 +25,23 @@ struct NodeState {
     var isReappearedStub = false
 }
 
-enum NodeSection {
+enum NodeSection: Equatable {
     case favorites
     case worse
     case other
     case backlink
+    /// A link from a tag node with these names.
+    case tag(names: [EdgeLabel])
 
     var direction: Direction {
         switch self {
         case .favorites, .worse, .other: .forward
-        case .backlink: .backward
+        case .backlink, .tag: .backward
         }
+    }
+
+    var tagNames: [EdgeLabel] {
+        if case .tag(let names) = self { names } else { [] }
     }
 }
 
@@ -95,12 +103,6 @@ protocol NodeVM: Observable {
 
     /// Tags the node, as the CLI's `tag #tag node` does. Throws if the graph refused it or it failed.
     func addTag(_ tag: String) async throws
-
-    /// See ``GraphRepository/canRemoveLinks``.
-    var canRemoveLinks: Bool { get }
-
-    /// See ``GraphRepository/removeTag(_:from:evenIfLost:)``.
-    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws
 
     /// Asks for the node's data that is offered, or again after it was unavailable
     /// (``GraphRepository/retryData(of:at:)``).

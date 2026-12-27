@@ -62,7 +62,11 @@ final class GraphRepositoryNodeVM: NodeVM {
                     links: rows(value.otherLinks, .other),
                     worseLinks: rows(value.worseLinks, .worse),
                     backlinks: rows(value.backlinks, .backlink),
-                    tags: value.tags,
+                    tags: value.tags.map {
+                        getTransitionVM(
+                            transition: $0.link, timestamp: $0.timestamp,
+                            configuredForSection: .tag(names: $0.names))
+                    },
                     conflict: value.facts?.conflict,
                     nameConflicts: value.facts?.nameConflicts ?? [],
                     isReappearedStub: value.facts?.isReappearedStub ?? false
@@ -110,7 +114,7 @@ final class GraphRepositoryNodeVM: NodeVM {
         timestamp: Loading<Date?>,
         configuredForSection section: NodeSection
     ) -> AnyTransitionVM {
-        let key = TransitionKey(transition, direction: section.direction)
+        let key = TransitionKey(transition, in: section)
         if let vm = transitionVMsPrevious[key] {
             vm.configureForSection(section)
             vm.timestamp = timestamp
@@ -178,12 +182,6 @@ final class GraphRepositoryNodeVM: NodeVM {
     func addTag(_ tag: String) async throws {
         try await graphRepository.addTag(tag, to: nid)
     }
-
-    var canRemoveLinks: Bool { graphRepository.canRemoveLinks }
-
-    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {
-        try await graphRepository.removeTag(tag, from: nid, evenIfLost: evenIfLost)
-    }
 }
 
 fileprivate struct NodeStateAugmentation: Sendable {
@@ -192,7 +190,8 @@ fileprivate struct NodeStateAugmentation: Sendable {
     let worseLinks: [(NodeTransition, Loading<Date?>)]
     let backlinks: [(NodeTransition, Loading<Date?>)]
     let otherLinks: [(NodeTransition, Loading<Date?>)]
-    let tags: [EdgeLabel]
+    /// By name, and then by node.
+    let tags: [(names: [EdgeLabel], link: NodeTransition, timestamp: Loading<Date?>)]
 }
 
 private extension NID {
@@ -232,14 +231,23 @@ private extension NID {
         let links = node
             .outgoingTransitions
             .map { transition in (transition, timestamp(of: transition.nid)) }
+        let tagNodes = try self.computeNodeWithTags(dependencyManager: dependencyManager).tagNodes
+        func isTag(_ link: NodeTransition) -> Bool { link.transition.isMembership && tagNodes[link.nid] != nil }
         let backlinks = node
             .incomingTransitions
+            .filter { !(isTag($0) && $0.transition.isMemberLabel) }
             .map { transition in (transition, timestamp(of: transition.nid)) }
-
-
-        let tags = try self.computeNodeWithTags(dependencyManager: dependencyManager)
-            .tags
-            .sorted()
+        let tags = node
+            .incomingTransitions
+            .filter(isTag)
+            .map { link in
+                (names: tagNodes[link.nid]!.sorted(), link: link, timestamp: timestamp(of: link.nid))
+            }
+            .sorted { a, b in
+                a.names == b.names
+                    ? (a.link.nid.representation, a.link.transition) < (b.link.nid.representation, b.link.transition)
+                    : a.names.lexicographicallyPrecedes(b.names)
+            }
         let data = try dependencyManager
             .fetch(nid: self, dataNeed: .needDataEvenIfRemote)
             .data

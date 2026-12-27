@@ -37,6 +37,8 @@ import Foundation
         set { underlying.transition = newValue }
     }
 
+    var tagNames: [EdgeLabel] { underlying.tagNames }
+
     var thumbnail: Loading<ThumbnailValue> {
         get { underlying.thumbnail }
     }
