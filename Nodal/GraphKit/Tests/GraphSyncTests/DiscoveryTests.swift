@@ -733,6 +733,12 @@ import Testing
             let devices = try await store.syncStatus().devices
             #expect(devices.first { $0.record.device == testDevice(1) }?.isBehind == isBehind)
         }
+        // One that waits for an update of the program names no previous one here.
+        status.lastIDs = [ids[0]]
+        try await announce(status)
+        try await store.run("UPDATE change SET state = 2 WHERE state <> 0 AND device = x'\(testDevice(2).hex)'")
+        _ = try await discovery.run()
+        #expect(try await store.syncStatus().devices.allSatisfy { !$0.isBehind || $0.record.device != testDevice(1) })
     }
 
     /// Changes that were reported as missing were only late.

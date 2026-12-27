@@ -124,23 +124,28 @@ extension LogStore {
     }
 
     /// Whether following the previous ids from the last ids of a device's status gets
-    /// to all of these.
+    /// to all of these, or can't tell since it gets to a change whose previous one isn't known
+    /// here.
     private func leads(from ids: Set<ChangeID>, to expected: Set<ChangeID>) throws -> Bool {
         func numbers(_ ids: Set<ChangeID>) throws -> [Int64] {
             try ids.compactMap { try db.row("SELECT n FROM change WHERE id = ?", [$0])?.int(0) }
         }
         var left = Set(try numbers(expected.subtracting(ids)))
         if left.isEmpty { return true }
+        var isUnclear = false
         let starts = try numbers(ids).map(String.init).joined(separator: ",")
         try db.forEach(
             """
             WITH RECURSIVE known (n) AS (
               SELECT value FROM json_each(?)
               UNION SELECT previous FROM change JOIN known USING (n) WHERE previous IS NOT NULL)
-            SELECT n FROM known
+            SELECT n, state IN (0, 1, 2) FROM known JOIN change USING (n)
             """, ["[\(starts)]"]
-        ) { left.remove($0.int(0)) }
-        return left.isEmpty
+        ) {
+            left.remove($0.int(0))
+            if $0.int(1) == 1 { isUnclear = true }
+        }
+        return isUnclear || left.isEmpty
     }
 
     /// Dismisses every notice. Changes that were missing in the bucket until now get no
