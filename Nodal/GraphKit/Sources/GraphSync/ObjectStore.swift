@@ -101,7 +101,7 @@ public enum RangeResult: Sendable, Equatable {
     case absent
 }
 
-/// The operations the sync engine needs from S3-compatible object storage.
+/// The operations the sync engine needs from object storage.
 public protocol ObjectStore: Sendable {
     /// Writes an object if `condition` holds, checked atomically with the
     /// write.
@@ -248,11 +248,13 @@ extension ListPage {
 
 public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// The service answered with an error status; `code` and `message` are
-    /// from the S3 error document when there is one.
+    /// from the error document when there is one.
     case http(status: Int, code: String?, message: String?, request: String)
     /// The request did not complete (`URLError` code).
     case transport(code: Int, description: String, request: String)
     case invalidResponse(String)
+    /// The bucket can't hold a graph, and the text says why.
+    case unsuitable(String)
 
     /// Whether a write that failed with this may have taken effect all the
     /// same, or may still: the response was lost, or the service answered
@@ -265,6 +267,8 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
             return status == 408 || status == 409 || status == 429 || status >= 500
         case .transport, .invalidResponse:
             return true
+        case .unsuitable:
+            return false
         }
     }
 
@@ -285,6 +289,8 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
                 + "(NSURLErrorDomain \(code))"
         case .invalidResponse(let message):
             return "Unexpected response from object storage: \(message)"
+        case .unsuitable(let message):
+            return "This bucket can't hold a graph: \(message)"
         }
     }
 

@@ -38,9 +38,9 @@ import Testing
     }
 }
 
-/// What every store does alike. S3's runs against a server on this machine.
+/// What every store does alike. Those of services run against servers on this machine.
 @Suite struct ObjectStoreSemanticsTests {
-    enum Kind: CaseIterable { case memory, files, s3 }
+    enum Kind: CaseIterable { case memory, files, s3, azure }
 
     /// Runs a test on a new store of this kind.
     func with(_ kind: Kind, _ test: (any ObjectStore) async throws -> Void) async throws {
@@ -50,6 +50,10 @@ import Testing
             try await test(FileSystemObjectStore(directory: temporaryGraphDirectory("bucket")))
         case .s3:
             let server = try await LocalS3Server()
+            try await test(server.client())
+            withExtendedLifetime(server) {}
+        case .azure:
+            let server = try await LocalAzureServer()
             try await test(server.client())
             withExtendedLifetime(server) {}
         }

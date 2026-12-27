@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// AWS credentials, supplied by the caller (the Keychain wiring is the
-/// app's and the service's).
+/// The credentials of a bucket, supplied by the caller (the Keychain wiring is the
+/// app's and the service's). On Azure, the secret is an `AzureSAS`, and the id its policy.
 public struct S3Credentials: Sendable, Equatable {
     public var accessKeyID: String
     public var secretAccessKey: String
@@ -13,6 +13,12 @@ public struct S3Credentials: Sendable, Equatable {
         self.secretAccessKey = secretAccessKey
         self.sessionToken = sessionToken
     }
+}
+
+/// Without the secret, wherever they are printed.
+extension S3Credentials: CustomStringConvertible, CustomReflectable {
+    public var description: String { "credentials \(accessKeyID)" }
+    public var customMirror: Mirror { Mirror(self, children: ["accessKeyID": accessKeyID]) }
 }
 
 /// AWS Signature Version 4 (header-based), as used by S3 and R2.
