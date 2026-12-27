@@ -42,7 +42,8 @@ import Testing
 
     /// The other reasons for these statuses say nothing about the condition.
     @Test(arguments: [
-        (412, "LeaseIdMissing", false), (409, "SnapshotsPresent", true),
+        (412, "LeaseIdMissing", false), (412, "LeaseIdMismatchWithBlobOperation", false),
+        (409, "LeaseAlreadyPresent", true), (409, "SnapshotsPresent", true),
         (404, "ContainerNotFound", false), (404, "ResourceNotFound", false),
         (400, "Md5Mismatch", false), (503, "ServerBusy", true),
     ])
@@ -56,6 +57,7 @@ import Testing
             } catch let error as ObjectStoreError {
                 #expect(error.mayHaveWritten == mayHaveWritten)
                 #expect("\(error)".contains(code))
+                #expect("\(error)".contains("(blob-leased)") == code.hasPrefix("Lease"))
             }
         }
     }

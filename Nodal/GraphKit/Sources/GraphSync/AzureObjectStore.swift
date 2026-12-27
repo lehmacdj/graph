@@ -92,6 +92,9 @@ package struct AzureObjectStore: HTTPObjectStore {
         case "AuthorizationFailure":
             "the storage account doesn't let this device in, probably because of its network "
                 + "settings"
+        case let code? where code.hasPrefix("Lease"):
+            "somebody has locked this object or its container with a lease in the storage account. "
+                + "An administrator has to break the lease there (blob-leased)"
         case "ContainerNotFound":
             "there is no container \(container) in this storage account"
         // The next lines only name the request and the time. A text that could repeat a part of
