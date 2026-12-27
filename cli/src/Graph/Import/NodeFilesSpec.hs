@@ -24,6 +24,7 @@ import Graph.SystemNodes.Init (systemEdges)
 import Graph.SystemNodes.Shared (hierarchyLabels)
 import Graph.TextLabels (textLabels)
 import Graph.TypeTree
+import Graph.Types (typeTree)
 import Models.Augmentation.Fetcher (fetchAll)
 import Models.Augmentation.Tags
 import Models.Connect
@@ -431,6 +432,23 @@ spec_importNodeFiles = do
       [(n 5, "hello"), (n 6, "words")]
     importNodeFiles "ge test" False source target
     typesIn target [n 5, n 6] `shouldReturn` [(n 4, n 5), (n 3, n 6)]
+  it "takes a member edge that it adds for no type of a file" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+    -- an extension that is also a list
+    write
+      source
+      [ Edge fileExtensionsNID "jpeg" (n 1),
+        Edge (n 2) "worse" (n 1),
+        Edge (n 1) "31" (n 2)
+      ]
+      [(n 2, "words")]
+    importNodeFiles "ge test" False source target
+    tree <-
+      withLogGraph "ge test" (pure ()) target \g ->
+        runWithAccess g Reading typeTree >>= either (fail . show) pure
+    types <- map fst <$> typesIn target [n 2]
+    [(t == n 1, mimeTypesOf tree t) | t <- types]
+      `shouldMatchList` [(True, []), (False, [MimeType "text" "plain"])]
   it "finds the extension of a name after NFC" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         separate = "e\x301"
