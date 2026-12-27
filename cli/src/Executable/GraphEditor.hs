@@ -451,6 +451,11 @@ graphDirInitialization program graphDir options = do
 -- | Run the action so that SIGINT (Ctrl-C), SIGTERM and SIGHUP end the process
 -- only after what the action does when it is stopped, however many arrive. One
 -- that the action no longer notices ends the process after it.
+--
+-- SIGTERM and SIGHUP keep the handlers that they get here, which then end the
+-- process at once. If they got back their default action, the runtime would
+-- drop one that arrives as the action ends and that it has not yet passed on.
+-- SIGINT gets back the runtime's own handler, which such a one then goes to.
 cleaningUpAtSignal :: IO a -> IO a
 cleaningUpAtSignal action = do
   main <- myThreadId
@@ -464,7 +469,7 @@ cleaningUpAtSignal action = do
     old <- for handled \s -> (s,) <$> Signals.installHandler s (Signals.Catch (handler s)) Nothing
     result <- E.try @SomeException (restore action)
     E.uninterruptibleMask_ do
-      for_ old \(s, h) -> Signals.installHandler s h Nothing
+      for_ old \(s, h) -> when (s == Signals.sigINT) . void $ Signals.installHandler s h Nothing
       ended <- atomicModifyIORef' state \case
         StoppedBy s -> (StoppedBy s, Just s)
         _ -> (Done, Nothing)
@@ -972,6 +977,19 @@ spec_repl = do
                 getProcessStatus True False pid
           isLeft <- doesPathExist made
           (outcome, isLeft) `shouldBe` (Just (Terminated signal False), False)
+  it "ends also at a signal that arrives as what cleans up ends" $
+    for_ [s | _ <- [1 :: Int .. 5], s <- [Signals.sigTERM, Signals.sigHUP]] \signal ->
+      inACollectingChild
+        ( \isReady -> do
+            Signals.installHandler signal Signals.Default Nothing
+            isReady
+            cleaningUpAtSignal (Signals.raiseSignal signal)
+            -- time for the signal to be passed on, counted in work
+            replicateM_ 1000 performMajorGC
+            exitImmediately (ExitFailure 3)
+        )
+        (\pid _ -> getProcessStatus True False pid)
+        `shouldReturn` Just (Terminated signal False)
   it "runs the handler of an interrupt as unmasked as what was interrupted" do
     -- with the interpreter of the REPL: under a handler that ran masked, a
     -- command would not see the next Ctrl-C
