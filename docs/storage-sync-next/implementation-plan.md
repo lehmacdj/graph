@@ -26,7 +26,7 @@ Choices that concern only the code are not in this document. The decided ones ar
 - Parity data, with which a damaged file could be repaired. It can be a separate node, marked as parity data by a system node, and needs no format change. Format and upgrade decisions should leave room for it.
 - Deduplicating twins during a merge of two graphs, and a smarter merge of copies that diverged long ago. These are built only if they are wanted in practice.
 - Other ways to give a device the key, such as entering a key code. The protocol must keep this possible.
-- Native support for Azure Blob Storage, if it is used.
+- More than five devices on one Azure container, with an Entra ID service principal for each.
 - Log exports: the changes of a graph in plain files, written by a command, as a backup that is smaller than a copy of the directory and can be read without the database. They need no format change.
 - **A read-only view of the edits as nodes** (an idea that the owner is interested in, not a decision to build it; not designed in detail). Paths could follow what an edit did, and nothing of that would be stored, since it is worked out from the log. Notes, tags and links about an edit would be ordinary facts on a node whose id is worked out from the change id. It needs no format change. Its design has to settle that `*` leaves out these edges, and that a rewrite of the history, which gives changes new ids, would cut such notes off.
 - Finding nodes by date. Dates are ideally parsed from natural language as in the owner's `wiki-lsp` (with Duckling), sharing its code. A copy with a note is fine until the two projects converge. If the app later uses the Haskell path language, it links the CLI's single library, and there is no separate library for the app.

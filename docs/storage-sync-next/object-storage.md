@@ -44,17 +44,19 @@ Nothing in the protocol depends on whether a listing's start position is inclusi
 
 Every engine's credential must allow reading, listing and writing objects. Version 1 deletes nothing in the bucket, so a credential without the right to delete works.
 
-**Azure Blob Storage** has no S3 endpoint. If it is used, GraphKit gets a native backend for it, not a gateway or a self-hosted S3 server. Its REST API has everything the protocol needs:
+**Azure Blob Storage** has no S3 endpoint, so GraphKit has a native backend for it, not a gateway or a self-hosted S3 server. The endpoint is `https://<account>.blob.core.windows.net`, by which the programs know that it is Azure, and the bucket is the container. The objects and their names are the same as on S3, so a graph can move between the two like between any two buckets (see Rebuilding and recovery: Moving a graph). Its REST API has everything the protocol needs:
 
-- Put Blob takes `If-Match` and `If-None-Match` (`*` fails if the blob exists) and fails with 412. Get Blob and Get Blob Properties take `If-None-Match` and answer 304.
+- Put Blob takes `If-Match` and `If-None-Match` (`*` fails if the blob exists) and fails with 412. The error 409 with the code `BlobAlreadyExists` means the same as that 412. Any other 409 establishes nothing (see Conditional writes). Get Blob and Get Blob Properties take `If-None-Match` and answer 304.
+- One Put Blob request may be up to 5,000 MiB with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB).
 - List Blobs lists in alphabetical order, with each blob's `Etag` and `Last-Modified`, up to 5,000 a page with an opaque `NextMarker`. Since version 2023-05-03 it takes `startFrom`, which is inclusive where S3's `start-after` is exclusive, so the backend skips an exact match.
 - The account must not have a hierarchical namespace, which sorts `/` differently.
 - An ETag changes at every write, whatever the bytes. Nothing may rely on equal bytes keeping an ETag.
 
-Each device has its own credential, so that one device can be cut off. On R2 and S3 that is one token per device. Azure has two ways, and the choice limits the number of devices:
+Each device has its own credential, so that one device can be cut off. On R2 and S3 that is one token per device. On Azure it is a shared access signature (SAS):
 
-- A service SAS bound to a stored access policy can be revoked, but a container holds at most five policies, so this allows at most five devices per container. An ad hoc SAS can only be revoked by rotating the account key, which revokes every device.
-- An Entra ID service principal per device has a role on the container and is revoked by deleting it. The backend then fetches OAuth tokens.
+- A service SAS for the container, bound to a stored access policy of its own for each device, with the rights to read, create, write and list, and none to delete. Deleting the policy revokes it. A container holds at most five policies, so at most five devices can sync through one container. [AGENT CHOICE: azure-credentials] A SAS without a policy can be revoked only by rotating the account key, which revokes every device, so the programs refuse it and say why. [AGENT CHOICE: azure-credentials]
+- The policy has an expiry date. A request that fails since the SAS has expired or was revoked is reported in words, and what waits is sent once there are new credentials.
+- For more than five devices, a later version can add an Entra ID service principal for each device, with a role on the container. The engine then fetches OAuth tokens. Nothing in the format depends on it.
 
 Storing the credentials is under Commands and configuration.
 
@@ -89,7 +91,7 @@ A **segment** holds changes, whoever wrote them. Its plaintext is a deterministi
 
 Writers keep the whole plaintext of every segment with more than one change within 4 MiB (4,194,304 bytes), framing included. [AGENT CHOICE: segment-cap] A writer puts a change larger than that alone in its segment.
 
-**Large segments.** A segment larger than 4 MiB is sealed chunk by chunk (see Encryption: Sealing and opening in pieces) and uploaded in one request. Its envelope stays below R2's limit for one request, as a blob's does; Azure's limit hasn't been checked (see Choices made by agents: blob-size-limit). In version 1 an interrupted upload is sent again whole. A later program may upload it in parts (multipart uploads in S3 and R2, Put Block in Azure) with no format change, since readers see one object. That needs requests for each provider, the cleanup of unfinished uploads, and the same sealed bytes when an upload resumes.
+**Large segments.** A segment larger than 4 MiB is sealed chunk by chunk (see Encryption: Sealing and opening in pieces) and uploaded in one request. Its envelope stays below R2's limit for one request, as a blob's does, and below Azure's. In version 1 an interrupted upload is sent again whole. A later program may upload it in parts (multipart uploads in S3 and R2, Put Block in Azure) with no format change, since readers see one object. That needs requests for each provider, the cleanup of unfinished uploads, and the same sealed bytes when an upload resumes.
 
 **Fetching.** A reader fetches a segment with one `GET`, or with ranged `GET`s so that an interrupted fetch resumes (see Encryption: Sealing and opening in pieces). It opens a segment larger than 4 MiB into a temporary file in the engine's cache. Nothing of a segment reaches the database until it has opened whole and passed the checks below. An abandoned fetch leaves only a cache file.
 

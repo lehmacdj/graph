@@ -102,7 +102,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** Both writers refuse content above 4 GiB (4,294,967,296 bytes) before storing it, with the code `blob-too-large`. Readers have no such limit. Each blob is uploaded in one request.
 - **Instead of:** Multipart uploads in version 1, which would accept larger files. They need different requests for each provider, a way to handle and delete unfinished parts, and rules for their ETags.
-- **Why:** One limit is much simpler, and the review says that none of the owner's files are near it. Local graphs need it too, since they can be synced later. The envelope of the largest blob is about 4.06 GiB: 4 GiB of content, 64 MiB of padding and about 1 MiB of chunk tags. This is below R2's limit of 5 GiB for one request, as given in the review. Azure's limit wasn't checked, and has to be before Azure is used.
+- **Why:** One limit is much simpler, and the review says that none of the owner's files are near it. Local graphs need it too, since they can be synced later. The envelope of the largest blob is about 4.06 GiB: 4 GiB of content, 64 MiB of padding and about 1 MiB of chunk tags. This is below R2's limit of 5 GiB for one request, as given in the review. It is also below Azure's limit of 5,000 MiB for one Put Blob request (Microsoft's documentation, read on 2026-12-26).
 - **To change it later:** Add multipart uploads, or chunked data, and raise the writers' limit. With multipart uploads, the finished objects look the same to readers, so no existing blob changes. Chunked data is left out of version 1, and Blobs says what adding it later costs. Lowering the limit for another provider doesn't change existing blobs, but any above its limit can't be uploaded there.
 - **Details:** [review question 14](../storage-sync-drafts/review-findings-questions.md#14-blobs-above-the-providers-single-request-limit)
 
@@ -405,6 +405,14 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** Two agents. Of 566 merges of a synced graph, 206 had unsent changes and 99 hadn't read announced ones. With the look, none did, and 53 attempts had to wait or ask. That was with numbered changes. Files weren't modelled. The order of a move's steps, and leaving without a look after `graph-already-exists`, were checked in two models that visit every state ([moving](../storage-sync-verification.md#moving-a-graph-while-programs-stop), [first sync](../storage-sync-verification.md#two-copies-that-sync-for-the-first-time)). One case moves without the question: a move stops before it changes the entry, no engine runs, and the user then writes the new bucket into the entry by hand. They had agreed to that bucket already.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
+
+## azure-credentials
+
+- **Chosen:** On Azure, each device has a service SAS bound to a stored access policy of its own. The SAS is the secret, and the policy's name is the id. A SAS without a policy is refused.
+- **Instead of:** (a) An Entra ID service principal for each device, which has no limit of five devices, but needs a tenant, a client id and a secret that expires, and an engine that fetches tokens. (b) The account key, which gives every device full access to the whole account and can't be revoked for one device.
+- **Why:** It fits the credentials that the programs store already, and the devices that the decision log reckons with, at most three Macs and a phone, stay within five.
+- **To change it later:** Add service principals beside it. Neither the format nor stored data changes.
+- **Details:** [What a provider must offer](object-storage.md#what-a-provider-must-offer)
 
 ## small-status-colors
 

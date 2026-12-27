@@ -163,7 +163,7 @@ With a `<dir>`, it shows only that graph, even if it isn't configured.
 
 ## Credentials
 
-The credentials are an access key id and a secret. Each device has its own bucket token, so each can be revoked on its own. The token gives access only. It isn't an encryption key, and nothing is encrypted more than once for it (see Encryption). It must allow reading, listing and writing. A device stores credentials for each bucket, which is an endpoint and a bucket name, so graphs in one bucket share them. A token may be limited to one bucket, and a move needs the old and the new bucket at once. [AGENT CHOICE: credentials-per-bucket]
+The credentials are an access key id and a secret. On Azure, the secret is the SAS, and the id is the name of its stored access policy, which the program reads from the SAS (`si`), so only the SAS is asked for. [AGENT CHOICE: azure-credentials] A SAS is part of a request's URL. So no error, log or status ever shows the query of a URL. Each device has its own bucket token, so each can be revoked on its own. The token gives access only. It isn't an encryption key, and nothing is encrypted more than once for it (see Encryption). It must allow reading, listing and writing. A device stores credentials for each bucket, which is an endpoint and a bucket name, so graphs in one bucket share them. A token may be limited to one bucket, and a move needs the old and the new bucket at once. [AGENT CHOICE: credentials-per-bucket]
 
 The credentials of a bucket are one generic password item in the data protection keychain:
 
