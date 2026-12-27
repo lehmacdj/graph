@@ -34,6 +34,10 @@ extension LogStore {
             try tables.setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
             try tables.setRemote(SyncStateKey.repairRemote, remote)
             try tables.dropSyncState(SyncStateKey.repairReport)
+            // It is about the bucket that the graph leaves, or says that it has to move.
+            if try tables.remote(SyncStateKey.remote) != remote {
+                try tables.dropSyncState(SyncStateKey.lastError)
+            }
         }
         announceChange()
     }

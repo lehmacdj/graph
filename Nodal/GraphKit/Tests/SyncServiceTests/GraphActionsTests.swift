@@ -27,6 +27,7 @@ import Testing
                 return agrees
             }
             context.handlesSignals = false
+            context.advice = .app
             return GraphActions(store, context)
         }
     }
@@ -58,6 +59,34 @@ import Testing
         #expect(dialog.asked.withLock { $0.count } == 1)
         #expect(dialog.asked.withLock { $0.first?.contains("The move makes it sync with") } == true)
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "q")
+    }
+
+    /// The app has no commands and options, but the same ways out.
+    @Test func namesWhatTheAppHasForAnotherBucket() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let dialog = Dialog(agrees: false)
+        let actions = dialog.actions(store, on: mac)
+        let old = remote(mac), new = remote(mac, prefix: "q")
+        try await actions.configure(old)
+        // As by `ge sync add`, or in a backup from before a move.
+        try mac.configuration.change {
+            $0.graphs[0] = GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(remote: new))
+        }
+        await #expect(throws: ServiceError.declined) { try await actions.repair() }
+        // The graph isn't configured any more, and "Enable sync" gets the new bucket.
+        try mac.configuration.change { $0.graphs = [] }
+        try await actions.configure(new)
+        let question = try #require(dialog.asked.withLock { $0.first })
+        let warning = try #require(
+            dialog.said.withLock { $0.first { $0.contains("(remote-changed)") } })
+        #expect(warning.contains("until you choose “Repair the bucket” in the sync settings"))
+        for text in [question, warning].map({ SyncAdvice.app.adapted($0, of: store.directory) }) {
+            #expect(!text.contains("ge sync") && !text.contains("--"), "\(text)")
+            #expect(!text.contains("Enable sync"), "\(text)")
+            #expect(text.contains("“Change the storage” in the sync settings with \(old.remote)"), "\(text)")
+            #expect(text.contains("again with \(new.remote)"), "\(text)")
+        }
     }
 
     @Test func doesNothingWithoutAYes() async throws {
@@ -158,7 +187,7 @@ import Testing
 
     // MARK: Texts
 
-    @Test func namesTheSettingsInsteadOfCommands() {
+    @Test func namesTheSettingsInsteadOfCommands() throws {
         let directory = URL(filePath: "/graphs/my notes", directoryHint: .isDirectory)
         func app(_ error: any Error) -> String {
             SyncAdvice.app.adapted(describe(error), of: directory)
@@ -186,6 +215,9 @@ import Testing
             "ge sync join --merge '/graphs/my notes' <graph id> --endpoint https://e --bucket b "
                 + "--prefix p merges it", of: directory)
             == "“Merge into another graph” in the sync settings merges it")
+        let key = GraphKeys(graph: graph, key: try GraphKey.random()).id
+        #expect(app(WrongGraphKey(object: "o", found: key, expected: key)).contains(
+            "with “Merge into another graph” in the sync settings. Otherwise"))
         let command = "ge sync resume '/graphs/my notes' does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }

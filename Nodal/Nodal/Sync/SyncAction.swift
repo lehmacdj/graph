@@ -89,6 +89,7 @@ final class SyncAction: Identifiable {
         context.showProgress = { event.yield(.progress(adapted($0))) }
         context.confirm = { [weak self] text in await self?.ask(adapted(text)) ?? false }
         context.handlesSignals = false
+        context.advice = .app
         let actions = GraphActions(settings.store, context)
         task = Task {
             let listening = Task {

@@ -28,6 +28,8 @@ public struct ServiceContext: Sendable {
     /// Asks for a secret, without echo on a terminal; all of standard input
     /// otherwise.
     public var readSecret: @Sendable (_ prompt: String) -> String = { _ in "" }
+    /// For whom the actions say what else to do.
+    public var advice = SyncAdvice.ge
     /// Asks a question that takes a yes to go on. nil: `readLine` asks it.
     public var confirm: (@Sendable (_ text: String) async -> Bool)?
     /// Gets how far an action is, in place of what it got before. nil: it goes to the output.

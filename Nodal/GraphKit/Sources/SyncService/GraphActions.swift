@@ -194,16 +194,22 @@ public struct GraphActions: Sendable {
         } else if isElsewhere {
             let old = state.remote.map { "syncs with \($0)" }
                 ?? "doesn't say which bucket it syncs with"
+            let advice = context.advice == .app
+                ? "choose “Repair the bucket” in the sync settings."
+                    + (state.remote.map { " " + lookingFirst(in: $0, before: remote) } ?? "")
+                : "run ge sync repair \(shellQuoted(path)). To move a graph, it is better to leave "
+                    + "its configuration as it is, and to run ge sync repair with the new remote "
+                    + "options, since that looks at the old bucket first"
             warn("The graph \(old), and is configured for \(remote.remote) now. Nothing is sent or "
-                + "received until you run ge sync repair \(shellQuoted(path)). To move a graph, it is "
-                + "better to leave its configuration as it is, and to run ge sync repair with the "
-                + "new remote options, since that looks at the old bucket first (remote-changed)")
+                + "received until you \(advice) (remote-changed)")
         } else {
             say("Syncing \(path) (graph \(state.graph.hex)) with \(remote.remote)")
         }
         await warnOfCopies(of: state.graph, elsewhereThan: remote.remote)
         for stop in graph.stops(of: store.directory) { warn("\(stop)") }
-        say("On another device: ge sync join <dir> \(state.graph.hex) \(remote.arguments)")
+        if !isElsewhere {
+            say("On another device: ge sync join <dir> \(state.graph.hex) \(remote.arguments)")
+        }
     }
 
     /// Copies of a graph on this device exchange their edits only through one bucket.
@@ -239,7 +245,7 @@ public struct GraphActions: Sendable {
                 + "before it sends anything: \(problem)")
         }
         // The app offers the code itself.
-        if context.confirm == nil {
+        if context.advice == .ge {
             say("If every copy of the graph's key is lost, nobody can read the bucket any more. The "
                 + "Nodal app can show the key as a code to save")
         }
@@ -635,13 +641,27 @@ public struct GraphActions: Sendable {
                 + "\(new.remote). What this device hasn't read or sent in another bucket doesn't "
                 + "come along."
         }
-        let back = RemoteOptions(endpoint: old.endpoint, bucket: old.bucket, prefix: old.prefix)
-        let word = shellQuoted(path)
         return """
             \(path) syncs with \(old), and its configuration names \(new.remote) now. The repair \
             moves the graph there. What this device hasn't read or sent in the old bucket doesn't \
-            come along. In a backup from before a move, that can also be what was deleted since. To \
-            look in the old bucket first, configure it again, let the graph sync, and then move it:
+            come along. In a backup from before a move, that can also be what was deleted since. \
+            \(lookingFirst(in: old, before: new))
+            """
+    }
+
+    /// How to move the graph after all as if its configuration hadn't been changed.
+    private func lookingFirst(in old: SyncRemote, before new: RemoteOptions) -> String {
+        if context.advice == .app {
+            return """
+                To look in the old bucket first, choose “Change the storage” in the sync settings with \
+                \(old), and with its region if it needs another one than auto. Let the graph sync, and \
+                then choose “Change the storage” again with \(new.remote).
+                """
+        }
+        let back = RemoteOptions(endpoint: old.endpoint, bucket: old.bucket, prefix: old.prefix)
+        let word = shellQuoted(path)
+        return """
+            To look in the old bucket first, configure it again, let the graph sync, and then move it:
               ge sync add \(word) \(back.arguments)
               ge sync repair \(word) \(new.arguments)
             Add --region to the first if the old bucket needs another region than auto.

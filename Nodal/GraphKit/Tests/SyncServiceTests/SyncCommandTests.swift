@@ -166,6 +166,7 @@ func eventually(
         let elsewhere = try await mac.run(["add", "g", "--endpoint", mac.bucketURL.absoluteString,
             "--bucket", "c", "--prefix", "p"])
         #expect(elsewhere.text.contains("(remote-changed)"))
+        #expect(!elsewhere.text.contains("On another device"))
         // The copy "old" still syncs with the first bucket.
         #expect(elsewhere.text.contains("\(mac.path("old")) is a copy of the same graph"))
         #expect(elsewhere.text.contains("(copy-in-another-bucket)"))
@@ -175,6 +176,8 @@ func eventually(
             "(remote-changed)", "\(mac.place)", "Nothing was changed", "ge sync repair \(mac.path("g"))",
             "ge sync join --merge \(mac.path("g")) <graph id> --endpoint",
         ] { #expect(again.text.contains(part)) }
+        // The graph isn't in that bucket.
+        #expect(!again.text.contains("On another device"))
         graphs = try mac.configuration.load().graphs
         #expect(graphs.first { $0.directory == mac.path("g") }?.bucket == "c")
         #expect(try await mac.run(["add", "old"]).text.contains("(remote-changed)") == false)
@@ -1024,6 +1027,25 @@ func eventually(
             #expect(agreed.status == 0, "\(agreed.text)")
         }
         #expect(try await store.syncState().remote?.prefix == "new")
+    }
+
+    /// The engine has said that the configuration names another bucket, and how to go there. While
+    /// that is done, it is no problem any more.
+    @Test func moveIsNoProblemOfItself() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await !store.syncState().isFirstSyncPending }
+            _ = try await mac.run(["add", "g"] + mac.remote.dropLast() + ["new"])
+            try await eventually {
+                try await store.syncState().lastError?.contains("(remote-changed)") == true
+            }
+        }
+        let repair = try await mac.run(["repair", "g", "--yes"])
+        #expect(repair.status == 0)
+        #expect(!repair.text.contains("(remote-changed)"), "\(repair.text)")
+        #expect(try await store.syncState().lastError == nil)
     }
 
     /// Another program changes the entry after the command has read it, as a move does. The
