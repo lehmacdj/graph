@@ -119,7 +119,7 @@ The state is `<provider>/terraform.tfstate`. OpenTofu writes it only encrypted (
 
 ## A test bucket
 
-`./buckets r2 add test` makes a second, separate bucket, whose credential may also delete. It can't reach the graphs. On Azure it is a storage account of its own. It serves `40_real_bucket.py` (`tmp/agent-runs/removals/az-08eb/py/` on Devin's Mac, for all three providers), and the script prints how to call it. That asks for the credential, which you copy from 1Password.
+`./buckets r2 add test` makes a second, separate bucket, whose credential may also delete. It can't reach the graphs. On Azure it is a storage account of its own. It serves `40_real_bucket.py` (`tmp/agent-runs/removals/new-8968/py/` on Devin's Mac, for all three providers), and the script prints how to call it. That asks for the credential, which you copy from 1Password.
 
 `./buckets r2 revoke test` removes the bucket **with everything in it**, and the credential.
 
