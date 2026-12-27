@@ -2,12 +2,13 @@
 -- (docs/storage-sync-next/local-database.md and processes-on-one-device.md). The
 -- app and @ge sync@ have the same rules and texts (GraphPlaces.swift).
 module DAL.Log.Places
-  ( refuseICloudDrive,
+  ( refuseUnfitPlace,
     warnOfProtectedFolder,
     isWithin,
 
     -- * Tests
     inICloudDrive,
+    onNetworkDrive,
     inProtectedFolder,
   )
 where
@@ -16,22 +17,32 @@ import Data.List (scanl1)
 import Error.UserError
 import MyPrelude
 import System.Directory (canonicalizePath, getHomeDirectory, makeAbsolute)
+import System.Directory.LocalDisk (isOnLocalDisk)
 import System.FilePath (splitDirectories)
 import System.Info (os)
 import System.Posix.Files (deviceID, fileID, getFileStatus)
 
--- | Refuse to make a graph in iCloud Drive, by whatever name. Nothing has to be
--- at the path yet.
-refuseICloudDrive :: FilePath -> IO ()
-refuseICloudDrive target = do
+-- | Refuse to make a graph in iCloud Drive or on a network drive, by whatever
+-- name. Nothing has to be at the path yet.
+refuseUnfitPlace :: FilePath -> IO ()
+refuseUnfitPlace target = do
   drive <- (</> "Library/Mobile Documents") <$> getHomeDirectory
   whenM (target `isWithin` drive) . throwIO . OtherError $ inICloudDrive target
+  -- what isn't there yet will be on the disk of the directory it is made in
+  known <- traverse isOnLocalDisk . reverse =<< withParents target
+  when (headMay (catMaybes known) == Just False) . throwIO . OtherError $ onNetworkDrive target
 
 inICloudDrive :: FilePath -> Text
 inICloudDrive target =
   pack target
     <> " is in iCloud Drive, which would damage the graph's database (target-in-icloud):"
     <> " choose another place"
+
+onNetworkDrive :: FilePath -> Text
+onNetworkDrive target =
+  pack target
+    <> " is on a network drive, which could damage the graph's database"
+    <> " (target-on-network-drive): choose another place"
 
 -- | Warn on a Mac if macOS may sync a graph at this path with iCloud, or keep the
 -- sync service from it
@@ -68,9 +79,14 @@ inProtectedFolder mayBeSynced target =
 isWithin :: FilePath -> FilePath -> IO Bool
 isWithin path directory = do
   outer <- identity directory
-  above <- scanl1 (</>) . splitDirectories <$> canonicalizePath path
+  above <- withParents path
   if isNothing outer then pure False else elem outer <$> traverse identity above
   where
     identity p =
       (Just . (\s -> (deviceID s, fileID s)) <$> getFileStatus p)
         `catch` \(_ :: IOException) -> pure Nothing
+
+-- | The directories that lead to the path, from the root on, and it, with links
+-- resolved
+withParents :: FilePath -> IO [FilePath]
+withParents path = scanl1 (</>) . splitDirectories <$> canonicalizePath path

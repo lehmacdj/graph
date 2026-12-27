@@ -255,7 +255,9 @@ func eventually(
     /// The rest is tested in GraphPlacesTests.
     @Test func placesOfGraphs() async throws {
         @Sendable func inHome(_ context: inout ServiceContext) {
-            context.places = GraphPlaces(home: context.workingDirectory.appending(path: "home"))
+            context.places = GraphPlaces(home: context.workingDirectory.appending(path: "home")) {
+                !$0.contains("/share")
+            }
         }
         let mac = Mac(adjust: inHome), other = Mac(bucketOf: mac, adjust: inHome)
         for path in ["Library/Mobile Documents", "Documents"] {
@@ -270,14 +272,21 @@ func eventually(
         let inDrive = try await mac.create("drive/g")
         let id = try await inDrive.graphID().hex
         let bucket = ["--endpoint", "https://e", "--bucket", "b", "--prefix", "p"]
-        for words in [["add", "drive/g"], ["join", "drive/new", id], ["join", "--merge", "drive/g", id]] {
-            let (status, text) = try await mac.run(words + bucket, answers: ["AK", "secret"])
-            #expect(status == 1)
-            #expect(text.contains("(target-in-icloud)"), "\(words): \(text)")
+        let onShare = try await mac.create("share/g")
+        for (place, code) in [("drive", "target-in-icloud"), ("share", "target-on-network-drive")] {
+            for words in [
+                ["add", "\(place)/g"], ["join", "\(place)/new", id],
+                ["join", "--merge", "\(place)/g", id],
+            ] {
+                let (status, text) = try await mac.run(words + bucket, answers: ["AK", "secret"])
+                #expect(status == 1)
+                #expect(text.contains("(\(code))"), "\(words): \(text)")
+            }
+            #expect(!FileManager.default.fileExists(atPath: mac.path("\(place)/new")))
         }
         #expect(try await inDrive.mode() == .local)
+        #expect(try await onShare.mode() == .local)
         #expect(mac.credentials.accessKeyID(for: BucketID(endpoint: "https://e", bucket: "b")) == nil)
-        #expect(!FileManager.default.fileExists(atPath: mac.path("drive/new")))
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
 
         let store = try await mac.create("home/Documents/g")

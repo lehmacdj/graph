@@ -28,14 +28,14 @@ public struct GraphJoin: Sendable {
     /// `LogStore.historyProgress` is nil, the graph is incomplete. A refusal and a cancellation
     /// create nothing. After a crash, the same call goes on.
     /// - Parameter directory: missing or empty, or with a device of the same graph. Not in iCloud
-    ///   Drive.
+    ///   Drive, and not on a network drive.
     /// - Parameter code: the graph's key code, if this device may lack the key.
     /// - Returns: the graph, and whether this has created it.
     @discardableResult
     public func join(
         _ graph: GraphID, at directory: URL, code: String? = nil
     ) async throws -> (store: LogStore, isNew: Bool) {
-        try context.places.checkNotInICloudDrive(directory)
+        try context.places.check(directory)
         let path = realPath(directory.path)
         // As in `add`, others see the graph and its entry, or neither.
         return try await context.configuration.change { configuration in

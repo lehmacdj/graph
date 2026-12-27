@@ -11,6 +11,8 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     case alreadyExists(URL)
     /// iCloud Drive would damage the database of a graph there.
     case inICloudDrive(URL)
+    /// SQLite's WAL needs memory that programs share, which a network file system doesn't give.
+    case onNetworkDrive(URL)
     /// The database's `user_version` is newer than this binary knows.
     case newerSchema(found: Int64, supported: Int64)
     case unexpectedSchema(found: Int64)
@@ -62,6 +64,9 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
         case .inICloudDrive(let url):
             return "\(url.path) is in iCloud Drive, which would damage the graph's database "
                 + "(target-in-icloud): choose another place"
+        case .onNetworkDrive(let url):
+            return "\(url.path) is on a network drive, which could damage the graph's database "
+                + "(target-on-network-drive): choose another place"
         case .newerSchema(let found, let supported):
             return "The database uses schema version \(found), newer than this "
                 + "version understands (\(supported)); update the program (newer-database)"

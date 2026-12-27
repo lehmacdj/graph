@@ -131,7 +131,7 @@ checkPlaces making source target = do
       <> ", which "
       <> article
       <> " doesn't change (target-inside-source): choose another place"
-  refuseICloudDrive target
+  refuseUnfitPlace target
   left <-
     ( do
         withTempDirectory parent (buildPrefix making target) \_ -> pure ()

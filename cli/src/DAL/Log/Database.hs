@@ -56,7 +56,7 @@ import Crypto.Random (getRandomBytes)
 import DAL.Log.Blobs (blobPath, blobsDirectory, storeBlobs, syncDirectory)
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
-import DAL.Log.Places (refuseICloudDrive)
+import DAL.Log.Places (refuseUnfitPlace)
 import DAL.SQLite.ChangeNotification (postChange)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
@@ -216,7 +216,7 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 createLogGraph :: FilePath -> IO ()
 createLogGraph dir = handle (throwIO . databaseFailure) do
   absolute <- dropTrailingPathSeparator <$> makeAbsolute dir
-  refuseICloudDrive absolute
+  refuseUnfitPlace absolute
   made <- takeWhileM (fmap not . doesDirectoryExist) (iterate takeDirectory absolute)
   createDirectoryIfMissing True dir
   graphId :: ByteString <- getRandomBytes 16

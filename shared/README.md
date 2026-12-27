@@ -30,6 +30,7 @@ What the programs say of a place where a graph can't be ([Local database](../doc
 
 - `directory`: where the graph would be.
 - `target-in-icloud`: the refusal if that is in iCloud Drive.
+- `target-on-network-drive`: the refusal if that is on a network drive.
 
 ## `file-types.json`
 

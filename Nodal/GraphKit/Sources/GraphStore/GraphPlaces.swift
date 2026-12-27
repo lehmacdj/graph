@@ -5,14 +5,23 @@ import Foundation
 /// rules and texts (DAL/Log/Places.hs).
 public struct GraphPlaces: Sendable {
     private let home: String
+    private let isLocal: @Sendable (String) -> Bool?
 
-    /// - Parameter home: tests give another one.
-    public init(home: URL = .homeDirectory) { self.home = home.path }
+    /// Tests give others.
+    /// - Parameter isLocal: whether what is at a path is on a disk of this device. Nil if
+    ///   nothing is there.
+    public init(
+        home: URL = .homeDirectory, isLocal: @escaping @Sendable (String) -> Bool? = onLocalDisk
+    ) {
+        self.home = home.path
+        self.isLocal = isLocal
+    }
 
-    /// Throws if a graph would be in iCloud Drive, by whatever name. Nothing has to be at the
-    /// directory yet.
-    public func checkNotInICloudDrive(_ directory: URL) throws(GraphStoreError) {
+    /// Throws if a graph would be in iCloud Drive or on a network drive, by whatever name.
+    /// Nothing has to be at the directory yet.
+    public func check(_ directory: URL) throws(GraphStoreError) {
         if isWithin("Library/Mobile Documents", directory) { throw .inICloudDrive(directory) }
+        if isOnNetworkDrive(directory) { throw .onNetworkDrive(directory) }
     }
 
     /// What to warn of if macOS may sync a graph in this directory with iCloud, or the sync
@@ -34,6 +43,22 @@ public struct GraphPlaces: Sendable {
                 : " is in a folder that macOS protects from background programs, so the sync service "
                     + "may get no access to it.")
             + " Keep graphs elsewhere, such as in ~/Graphs (protected-folder)"
+    }
+
+    /// What isn't there yet will be on the disk of the directory that it is made in.
+    private func isOnNetworkDrive(_ directory: URL) -> Bool {
+        var path = realPath(directory.path)
+        while path != "/" {
+            if let isLocal = isLocal(path) { return !isLocal }
+            path = (path as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
+    public static let onLocalDisk: @Sendable (String) -> Bool? = { path in
+        var volume = statfs()
+        guard statfs(path, &volume) == 0 else { return nil }
+        return volume.f_flags & UInt32(MNT_LOCAL) != 0
     }
 
     /// Whether the directory is this folder of the home directory or somewhere in it, by what

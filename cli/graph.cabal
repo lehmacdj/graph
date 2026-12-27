@@ -215,6 +215,7 @@ library
       System.Directory.Clone
       System.Directory.CreationDate
       System.Directory.ExtendedAttributes
+      System.Directory.LocalDisk
       System.FileCoordination
       System.Flock
       System.HeldSignals

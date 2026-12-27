@@ -10,10 +10,11 @@ import Utils.Testing
 
 -- | The app and @ge sync@ are checked against the same text (GraphPlacesTests.swift).
 spec_sharedWords :: Spec
-spec_sharedWords = it "refuses iCloud Drive and warns of folders in the shared words" do
+spec_sharedWords = it "refuses iCloud Drive and network drives and warns of folders in the shared words" do
   let texts = eitherDecodeStrict $ encodeUtf8 @Text $(sharedFile "graph-places.json") :: Either String (Map Text Text)
       get key = either (const Nothing) (lookup key) texts
   (inICloudDrive . unpack <$> get "directory") `shouldBe` get "target-in-icloud"
+  (onNetworkDrive . unpack <$> get "directory") `shouldBe` get "target-on-network-drive"
   for_ [(False, "protected-folder"), (True, "protected-folder-in-icloud")] \(synced, key) ->
     (inProtectedFolder synced . unpack <$> get "directory") `shouldBe` get key
   get "directory" `shouldSatisfy` isJust

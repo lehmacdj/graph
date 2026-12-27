@@ -174,7 +174,7 @@ public struct GraphActions: Sendable {
     /// Syncs the graph. One that is synced already only gets its configuration.
     /// - Parameter given: nil for the one that is configured already.
     public func add(_ given: RemoteOptions?) async throws {
-        try context.places.checkNotInICloudDrive(store.directory)
+        try context.places.check(store.directory)
         var (graph, state) = try await whatToAdd(given, context.configuration.load())
         var (hasCredentials, isAdded) = (false, false)
         while !isAdded {
@@ -356,7 +356,7 @@ public struct GraphActions: Sendable {
         try remote.checkEndpoint()
         let keys = context.keys
         // Before it asks for anything.
-        try context.places.checkNotInICloudDrive(store.directory)
+        try context.places.check(store.directory)
         try configured?.graph.checkNotStopped(store.directory)
         try requireCredentials(remote)
         try await leave(

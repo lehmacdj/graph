@@ -115,7 +115,7 @@ struct SyncCommands {
         guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
         try remote.checkEndpoint()
         // Before it asks for anything.
-        try context.places.checkNotInICloudDrive(url)
+        try context.places.check(url)
         guard try askForCredentials(remote) else {
             throw ServiceError.noCredentials(remote.bucketID)
         }

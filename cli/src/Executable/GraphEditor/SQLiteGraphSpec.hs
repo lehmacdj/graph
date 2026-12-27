@@ -346,6 +346,20 @@ spec_sqliteGraph = againIfGeIsKilled do
       refuses ["--new", "--sqlite", dir, "-e", "nid"]
     listDirectory drive `shouldReturn` ["empty"]
     listDirectory (drive </> "empty") `shouldReturn` []
+  it "makes no SQLite graph on a network drive" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        graph = scratch </> "g.sqlite"
+        -- no network drive, but macOS says the same of it (see 'isOnLocalDisk')
+        share = "/System/Volumes/Data/home"
+        link = scratch </> "share"
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    _ <- geNew ["--new", "--sqlite", graph, "-e", "mk a"]
+    createDirectoryLink share link
+    for_ [share </> "g", link </> "g"] \dir ->
+      for_ [["--import-node-files", source, dir, "-e", "nid"], ["backup", graph, dir], ["--new", "--sqlite", dir, "-e", "nid"]] \arguments -> do
+        (code, _, err) <- geNew arguments
+        (arguments, code) `shouldBe` (arguments, 1)
+        decodeUtf8 err `shouldSatisfy` (("(target-on-network-drive)" :: Text) `isInfixOf`)
   it "cleans up after an import that is ended by signals, however many" $ inScratch \scratch -> do
     let (source, bin, reached) = (scratch </> "s.g", scratch </> "bin", scratch </> "reached")
     _ <- geNew ["--new", source, "-e", "mk a; mk b"]
