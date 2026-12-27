@@ -126,6 +126,7 @@ import Testing
         try await put(content, as: .status(testDevice(1)))
         for _ in 0..<2 {
             #expect(try await discovery.run().needsUpgrade)
+            #expect(try await notices(.upgradeNeeded).count == 1)
         }
         #expect(try await record(1) == nil)
         #expect(try await record(2)?.count == 3)
