@@ -177,13 +177,18 @@ final class Entry: GraphEntry, @unchecked Sendable {
 
     func read() -> ConfiguredGraph? { device.entry }
 
-    func write(_ entry: ConfiguredGraph) async throws {
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+    ) async throws -> T {
         try await world.beforeRequest("entry")
-        device.entry = entry
+        var entry = Optional(device.entry)
+        let result = try body(&entry)
+        if let entry { device.entry = entry }
         // The service can end its engine well, which sends what it can.
-        if entry.isPaused, world.random.chance(0.5) { await device.engine?.stop() }
+        if device.entry.isStopped, world.random.chance(0.5) { await device.engine?.stop() }
         device.engine = nil
         try await world.beforeRequest("entry")
+        return result
     }
 }
 
@@ -526,7 +531,7 @@ final class World: @unchecked Sendable {
     }
 
     func pause(_ d: Device) async throws {
-        guard isPresent(d), !d.entry.isPaused else { return }
+        guard isPresent(d), !d.entry.isStopped else { return }
         try await GraphRecovery(try open(d), entry: Entry(self, d)).pause()
         note("\(d.name) is paused")
         count("pauses")
@@ -656,7 +661,7 @@ final class World: @unchecked Sendable {
                 if faults.contains("pause"), random.chance(0.05) { try await pause(d) }
                 if random.chance(0.05) { return nil }
             }
-            if !d.entry.isPaused {
+            if !d.entry.isStopped {
                 _ = try await engine(of: d, store).completeCycle()
             }
             clock += 40_000
@@ -735,9 +740,10 @@ final class World: @unchecked Sendable {
         mayBeLost.formUnion(added.subtracting(held))
     }
 
-    /// Resumes a graph that a stopped program has left paused. False if it still is.
+    /// Resumes a graph that is paused, or that a stopped program has left with its mark. False
+    /// if it still doesn't sync.
     func resumed(_ d: Device) async throws -> Bool {
-        guard d.entry.isPaused else { return true }
+        guard d.entry.isStopped else { return true }
         if !isCalm, random.chance(0.4) { return false }
         let recovery = GraphRecovery(try open(d), entry: Entry(self, d))
         let done: Bool? = try await crashable {
@@ -935,7 +941,7 @@ final class World: @unchecked Sendable {
             case .ended(let report): return report
             case .waiting(let now): problem = now
             }
-            if !d.entry.isPaused {
+            if !d.entry.isStopped {
                 let engine = try await engine(of: d, store)
                 _ = try await engine.completeCycle()
                 _ = try await engine.serveWants()
@@ -1114,6 +1120,8 @@ final class World: @unchecked Sendable {
         let store = try open(d)
         let engine = try await engine(of: d, store)
         let id = try await store.deviceID(), start = clock + d.offset
+        // A request made before can still be carried out under a newer id.
+        ids[d.name, default: []].insert(id)
         let ended = try await cycle(engine, occasion)
         if let now = try? await open(d).deviceID(), now != id,
             !isWaitedFor(Ask(by: id, of: id, isRejoin: true), at: start) {
@@ -1237,6 +1245,7 @@ final class World: @unchecked Sendable {
         options.sleep = { [unowned self] in clock += Int64($0 / .milliseconds(1)) }
         let remote = d.entry.remote.remote
         options.configuredRemote = { d.entry.remote.remote }
+        options.isStopped = { d.entry.isStopped }
         let engine = SyncEngine(
             store: store, lock: lock, bucket: Requests(self, bucket(remote)), remote: remote,
             keys: d.keys ?? keys, options: options)
@@ -1385,9 +1394,9 @@ final class World: @unchecked Sendable {
         if leaves {
             // Otherwise it would be a move.
             let state = try await store.syncState()
-            guard state.remote == d.entry.remote.remote, !d.entry.isPaused else { return }
+            guard state.remote == d.entry.remote.remote, !d.entry.isStopped else { return }
         }
-        if try await store.syncState().isRetired || d.entry.isPaused { return }
+        if try await store.syncState().isRetired || d.entry.isStopped { return }
         try await askFor(d, store)
         try await store.requestRepair(of: d.entry.remote.remote)
         note("\(d.name) is asked for a repair")
