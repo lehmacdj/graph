@@ -249,6 +249,83 @@ private func eventually(
             .contains("(empty-secret)"))
     }
 
+    static let azure = ["--endpoint", "https://account.blob.core.windows.net", "--bucket", "graphs"]
+    static let sas = "sv=2024-11-04&si=mac-2026-12&sr=c&spr=https&sig=FAKE%2Bfake%2F%3D"
+
+    /// On Azure, only the SAS is asked for, in any of its forms, also without a terminal.
+    @Test func credentialsOfAzure() async throws {
+        let mac = Mac()
+        let bucket = BucketID(endpoint: Self.azure[1], bucket: "graphs")
+        let expected = S3Credentials(
+            accessKeyID: "mac-2026-12",
+            secretAccessKey: "si=mac-2026-12&sig=FAKE%2Bfake%2F%3D&spr=https&sr=c&sv=2024-11-04")
+        for (words, answer) in [
+            ([], Self.sas), ([], "?\(Self.sas)\n"), (["--access-key-id", "mac-2026-12"], Self.sas),
+            ([], "https://account.blob.core.windows.net/graphs?\(Self.sas)"),
+        ] {
+            mac.credentials.delete(for: bucket)
+            #expect(try await mac.run(["set-credentials"] + Self.azure + words, answers: [answer]).text
+                == "Stored the credentials mac-2026-12 for bucket graphs in the Keychain\n")
+            #expect(mac.credentials.load(for: bucket) == expected)
+        }
+        #expect(try await mac.run(["set-credentials"] + Self.azure).text.contains("(empty-secret)"))
+        for (words, answer, code) in [
+            ([], "secret", "(not-a-sas)"), ([], "sr=c&sig=FAKE", "(sas-without-policy)"),
+            ([], "https://other.blob.core.windows.net/graphs?\(Self.sas)", "(sas-for-another-container)"),
+            (["--access-key-id", "mac"], Self.sas, "(sas-of-another-policy)"),
+        ] {
+            let (status, text) = try await mac.run(
+                ["set-credentials"] + Self.azure + words, answers: [answer])
+            #expect(status == 1)
+            #expect(text.contains(code))
+            #expect(!text.contains("FAKE"))
+        }
+        #expect(mac.credentials.load(for: bucket) == expected)
+    }
+
+    /// A SAS in the wrong place is refused without being shown.
+    @Test func neverShowsASAS() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        let url = "https://account.blob.core.windows.net/graphs?\(Self.sas)"
+        for options in [
+            ["--endpoint", url, "--bucket", "graphs"], ["--endpoint=\(url)", "--bucket", "graphs"],
+            ["--endpoint", String(url.dropFirst(8)), "--bucket", "graphs"],
+            ["--endpoint", "https://account.blob.core.windows.net", "--bucket", "graphs?\(Self.sas)"],
+        ] {
+            for words in [["add", "g"], ["join", "h", String(repeating: "0", count: 32)]] {
+                let text = try await mac.run(words + options + ["--prefix", "p"], answers: []).text
+                #expect(text.contains("(endpoint-with-query)"))
+                #expect(!text.contains("FAKE"))
+            }
+            let text = try await mac.run(["set-credentials"] + options, answers: [Self.sas]).text
+            #expect(text.contains("(endpoint-with-query)"))
+            #expect(!text.contains("FAKE"))
+        }
+        #expect(try mac.configuration.load().graphs.isEmpty)
+    }
+
+    /// The service can't reach the storage account, and says so everywhere without the SAS.
+    @Test func problemsWithAzureDontShowTheSAS() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        // Nothing listens there.
+        let options = ["--endpoint", "azure+http://127.0.0.1:9", "--bucket", "graphs"]
+        _ = try await mac.run(["set-credentials"] + options, answers: [Self.sas])
+        let added = try await mac.run(["add", "g"] + options + ["--prefix", "p"])
+        #expect(added.text.contains("(NSURLErrorDomain "))
+        try await mac.whileServing {
+            try await eventually { try await store.syncState().lastError?.contains("NSURLErrorDomain") == true }
+        }
+        let status = try await mac.run(["status"]).text
+        #expect(status.contains("stored for mac-2026-12"))
+        #expect(status.contains("(NSURLErrorDomain "))
+        for text in [added.text, status, mac.log, try await store.syncState().lastError ?? ""] {
+            #expect(!text.contains("FAKE"))
+            #expect(!text.contains("sig="))
+        }
+    }
+
     /// The service has no credentials at first, and gets others later. It also records how far
     /// the clock is off.
     @Test func newCredentialsReachTheService() async throws {

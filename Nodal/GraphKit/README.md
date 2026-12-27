@@ -33,7 +33,7 @@ The service runs the engine, `SyncEngine`. The app runs the same code inside its
   - `Retiring.swift` has the requests to retire a device and to rejoin, which `DeviceRequest` makes, and what the engine records of them. The engine carries out a request to retire this device without waiting for anything, so `requestOwnRetirement` records one only once nothing has to come before. A request is the time at which the program that asked last said that it waits (`renewRequest`, which tells nobody). `beginRetirement` and `becomeNewDevice` drop one that is more than a minute old, and `syncState().retiring` is the device whose retirement the engine is writing.
   - Not built: wants for all versions of pinned nodes.
 - **`GraphSync`**: object storage, and the engine that syncs a graph with it ([`docs/storage-sync-next/discovery-and-upload.md`](../../docs/storage-sync-next/discovery-and-upload.md)).
-  - `ObjectStore` protocol, `InMemoryObjectStore` (tests), `FileSystemObjectStore` (a bucket in a local directory, shared between processes; `file:` endpoints), `S3ObjectStore` (S3/R2, path-style, SigV4 via CryptoKit, clock offset from the `Date` header), `SigV4Signer`. A conditional write answers "written" or "refused", and throws when its outcome is unclear (`ObjectStoreError.mayHaveWritten`). Reads can be conditional, limited in size, or of a part of one version, and content can come from a file.
+  - `ObjectStore` protocol, `InMemoryObjectStore` (tests), `FileSystemObjectStore` (a bucket in a local directory, shared between processes; `file:` endpoints), `S3ObjectStore` (S3/R2, path-style, SigV4 via CryptoKit), `SigV4Signer`, `AzureObjectStore` (Azure Blob Storage, for endpoints `https://<account>.blob.core.windows.net`, with an `AzureSAS`). `HTTPObjectStore` is what the last two have in common: conditions, reads, and the clock offset from the `Date` header. A conditional write answers "written" or "refused", and throws when its outcome is unclear (`ObjectStoreError.mayHaveWritten`). Reads can be conditional, limited in size, or of a part of one version, and content can come from a file.
   - `RemoteGraph` reads and writes a graph's device statuses and its directory (`DeviceStatus`, `DeviceDirectory`), sealed with the graph's key, and handles writes whose outcome is unclear. It also lists segments page by page and downloads them, large ones in parts into a file.
   - `SyncEngine` puts the rest together, for one graph and while it holds the engine lock. `KeyFinder` finds the graph's key first, in a `GraphKeyStore` (its `add` must return only once the key will last). While the directory is sealed with another key, the engine sends and fetches nothing, says `wrong-graph-key` in every cycle, and looks at the directory again at each discovery. An error of a discovery or an upload stays in `Cycle.error` and `last_error` until the same work succeeds. `Discovery` reads the directory, the statuses and what they announce, and once a day lists everything. `Uploader` uploads the changes that aren't sent and writes this device's status. `FileUploads` uploads the files that they name, beside the cycle, and a change goes into a segment only once its files are settled: they are in the bucket, or missing here too. Each file has a backoff of its own. A flush waits for small files only. `BlobTransfers` downloads the blobs that programs want, and then those that `LogStore.keepAllFiles` keeps on the device (`AllFiles.swift`): it reads the log for them once when an engine starts, and then only what is new.
   - `RemoteGraph.fetchesInFlight` says how many segments are fetched at once (`EngineOptions.fetchesInFlight` for one engine), and `Discovery.memoryLimit` how much memory they take together. `EngineOptions.filesInFlight` says how many files are uploaded at once. Each goes through a sealed file in the cache, and of files over 16 MiB only one is uploaded at a time.
@@ -71,6 +71,28 @@ ge sync run "${options[@]}"
 ```
 
 A second device is another configuration file with the same file of keys. These files hold the keys unprotected, so use them only for graphs made for the trial.
+
+## Azure Blob Storage
+
+A graph can sync through a container of an Azure storage account. Each device signs in with a shared access signature (SAS) of its own, bound to a stored access policy of the container, so that deleting the policy cuts off that device. A container has at most five policies. The storage account must have no hierarchical namespace (Data Lake Storage), and must allow access with its key ("Allow storage account key access"), since a SAS with a policy works only then.
+
+In the [portal](https://learn.microsoft.com/en-us/azure/storage/blobs/blob-containers-portal), in the storage account under Containers:
+
+1. Create the container, with private access.
+2. In the container's menu (...), under Access policy, add a stored access policy. Its identifier names the device and the date, such as `mac-2026-12`. Give it the permissions read, create, write and list, and an expiry time. Then save. Don't use the name of a deleted policy again: that would make the old SAS valid again, also on a stolen device.
+3. In the same menu, under Generate SAS, choose the signing method Account key and the policy, and leave the permissions and times to the policy. Copy the token or the URL. The portal shows them only once.
+
+Or with [`az`](https://learn.microsoft.com/en-us/cli/azure/storage/container), after `az login`:
+
+```
+az storage container create --account-name <account> --name <container>
+az storage container policy create --account-name <account> --container-name <container> \
+  --name mac-2026-12 --permissions rcwl --expiry 2027-12-31T00:00Z
+az storage container generate-sas --account-name <account> --name <container> \
+  --policy-name mac-2026-12 --https-only --output tsv
+```
+
+Then `ge sync add <dir> --endpoint https://<account>.blob.core.windows.net --bucket <container> --prefix <prefix>` asks for the SAS, and `ge sync set-credentials` with the same endpoint and bucket stores a new one. A new policy can take up to 30 seconds to work. Changing the key of the storage account ends every SAS that it signed.
 
 ## Testing
 
@@ -110,6 +132,12 @@ The tests include the shared cross-language vectors in `docs/storage-sync-vector
 - listings: pages of 1,000 keys, what a token looks like, whether `LastModified` has fractions of a second, and that an object is listed as soon as its write has ended;
 - TLS, HTTP/2 and HTTP/3, proxies, redirects, and how long uploads of large blobs may take before the connection or URLSession gives up;
 - the real error documents for wrong credentials, missing rights and a clock that is off, and the requests and costs that a sync really makes.
+
+`AzureObjectStore` runs through the same tests against `LocalAzureServer`, which answers as Microsoft's documentation says and checks each SAS with code of its own. An endpoint `azure+http://127.0.0.1:<port>` names such a server to `graph-syncd`, for tests only. Beside the points above, these remain to be tested with a real container:
+
+- what the documentation leaves open: whether a create on an existing blob answers 412 or 409, whether `If-Match` on a missing one answers 412 or 404, how listings sort `-` and `.`, and whether `startFrom` works together with a marker;
+- the code of the error if the storage account doesn't allow access with its key, and what a SAS answers in the first 30 seconds of its policy;
+- a storage account with a hierarchical namespace, which is noticed only once the container has an object.
 
 With `GRAPHS_TO_KEEP=<directory>`, `ConvergenceTests` and `CompareWithGeTests` leave graphs in that directory, in new directories of their own (delete those of an earlier run first). `ge`'s tests check one such graph if `GRAPH_TO_CHECK` names it.
 

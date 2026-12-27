@@ -195,16 +195,20 @@ struct SyncCommands {
     }
 
     private func storeCredentials(for bucket: BucketID, accessKeyID given: String?) throws {
-        if given == nil, !context.isInteractive { throw ServiceError.accessKeyIDNeeded }
-        let id = (given ?? context.readLine("Access key id: "))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty else { throw ServiceError.emptyAccessKeyID }
-        let secret = context.readSecret("Secret access key: ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !secret.isEmpty else { throw ServiceError.emptySecret }
-        try context.credentials.save(S3Credentials(accessKeyID: id, secretAccessKey: secret), for: bucket)
+        let remote = RemoteOptions(endpoint: bucket.endpoint, bucket: bucket.bucket, prefix: "")
+        var id = given
+        if id == nil, remote.asksForAccessKeyID {
+            guard context.isInteractive else { throw ServiceError.accessKeyIDNeeded }
+            id = context.readLine("Access key id: ")
+            // Before it asks for the secret.
+            if id!.allSatisfy(\.isWhitespace) { throw ServiceError.emptyAccessKeyID }
+        }
+        let secret = context.readSecret(
+            remote.asksForAccessKeyID ? "Secret access key: " : "Shared access signature (SAS): ")
+        let credentials = try remote.credentials(accessKeyID: id, secret: secret)
+        try context.credentials.save(credentials, for: bucket)
         DarwinNotification.post(ConfigurationFile.changedNotification)
-        say("Stored the credentials \(id) for bucket \(bucket.bucket) in \(context.credentialsPlace)")
+        say("Stored the credentials \(credentials.accessKeyID) for bucket \(bucket.bucket) in \(context.credentialsPlace)")
     }
 
     // MARK: Beginning to sync

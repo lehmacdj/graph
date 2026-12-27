@@ -300,6 +300,25 @@ func temporaryDirectory() -> URL {
         }
         let s3 = try graph.objectStore { S3Credentials(accessKeyID: "a", secretAccessKey: "s") }
         #expect((s3 as? S3ObjectStore)?.configuration.bucket == "b")
+        for endpoint in ["https://a.blob.core.windows.net", "https://A.blob.core.windows.net/"] {
+            graph.endpoint = endpoint
+            let azure = try graph.objectStore {
+                S3Credentials(accessKeyID: "p", secretAccessKey: "si=p&sr=c&sig=x")
+            }
+            #expect((azure as? AzureObjectStore)?.container == "b")
+            #expect(throws: AzureSASError.unreadable) {
+                _ = try graph.objectStore { S3Credentials(accessKeyID: "a", secretAccessKey: "s") }
+            }
+        }
+        for endpoint in ["http://a.blob.core.windows.net", "https://a.blob.core.windows.net/b"] {
+            graph.endpoint = endpoint
+            #expect(throws: ServiceError.invalidAzureEndpoint) { try graph.checkEndpoint() }
+        }
+        // Only on this machine.
+        graph.endpoint = "azure+http://a.example"
+        #expect(throws: ServiceError.invalidEndpoint("azure+http://a.example")) {
+            try graph.checkEndpoint()
+        }
         graph.endpoint = "ftp://x"
         #expect(throws: ServiceError.invalidEndpoint("ftp://x")) {
             _ = try graph.objectStore { throw ServiceError.accessKeyIDNeeded }

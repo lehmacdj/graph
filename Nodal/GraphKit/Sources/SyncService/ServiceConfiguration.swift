@@ -9,8 +9,8 @@ import GraphSync
 public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// The graph directory, as `realPath` has it. An entry made by hand can spell it otherwise.
     public var directory: String
-    /// An `https:` URL of an S3-compatible service, or a `file:` URL of a
-    /// directory holding buckets (`FileSystemObjectStore`).
+    /// An `https:` URL of an S3-compatible service or an Azure storage account, or a `file:`
+    /// URL of a directory holding buckets (`FileSystemObjectStore`).
     public var endpoint: String
     public var bucket: String
     /// `auto` for R2.
@@ -84,7 +84,25 @@ extension RemoteOptions {
     /// Whether the endpoint needs credentials (it is not a local directory).
     var needsCredentials: Bool { !(URL(string: endpoint)?.isFileURL ?? false) }
 
+    /// The storage account that the endpoint is, if it is Azure's. The scheme `azure+http` means
+    /// a server on this machine that stands in for it. It is for tests, and in no help.
+    var azureEndpoint: URL? {
+        guard let url = URL(string: endpoint) else { return nil }
+        if AzureObjectStore.isAzure(url) { return url }
+        guard url.scheme == "azure+http", url.host() == "127.0.0.1" else { return nil }
+        return URL(string: String(endpoint.dropFirst("azure+".count)))
+    }
+
     func checkEndpoint() throws {
+        // First, since a query can be a secret, which no other message may show.
+        guard !endpoint.contains("?"), !bucket.contains("?") else {
+            throw ServiceError.endpointWithQuery
+        }
+        if let azure = azureEndpoint {
+            guard azure.path().allSatisfy({ $0 == "/" }), azure.scheme == "https" || azure.port != nil
+            else { throw ServiceError.invalidAzureEndpoint }
+            return
+        }
         guard let scheme = URL(string: endpoint)?.scheme?.lowercased(),
             ["https", "http", "file"].contains(scheme)
         else { throw ServiceError.invalidEndpoint(endpoint) }
@@ -97,9 +115,31 @@ extension RemoteOptions {
         try checkEndpoint()
         let url = URL(string: endpoint)!
         if !needsCredentials { return FileSystemObjectStore(directory: url.appending(path: bucket)) }
+        if let azure = azureEndpoint {
+            return try AzureObjectStore(
+                endpoint: azure, container: bucket, credentials: try credentials())
+        }
         return S3ObjectStore(
             configuration: S3Configuration(endpoint: url, bucket: bucket, region: region),
             credentials: try credentials())
+    }
+
+    /// Whether credentials have an id that has to be asked for. A SAS of Azure has its own.
+    public var asksForAccessKeyID: Bool { azureEndpoint == nil }
+
+    /// The credentials that a user has entered, if they can be ones of this bucket.
+    /// - Parameter accessKeyID: can be nil if it isn't asked for.
+    public func credentials(accessKeyID: String?, secret: String) throws -> S3Credentials {
+        let id = accessKeyID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if id?.isEmpty ?? asksForAccessKeyID { throw ServiceError.emptyAccessKeyID }
+        guard !secret.isEmpty else { throw ServiceError.emptySecret }
+        guard let azure = azureEndpoint else {
+            return S3Credentials(accessKeyID: id!, secretAccessKey: secret)
+        }
+        let sas = try AzureSAS(secret, endpoint: azure, container: bucket)
+        if let id, id != sas.policy { throw AzureSASError.otherPolicy(given: id, found: sas.policy) }
+        return S3Credentials(accessKeyID: sas.policy, secretAccessKey: sas.query)
     }
 
     /// The options that name it on a command line.

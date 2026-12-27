@@ -7,6 +7,9 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     /// The command line could not be parsed; the message says why.
     case usage(String)
     case invalidEndpoint(String)
+    /// An endpoint or a bucket with a query, which can be a SAS.
+    case endpointWithQuery
+    case invalidAzureEndpoint
     /// The configuration, or a file of keys or credentials.
     case file(path: String, reason: String)
     case noCredentials(BucketID)
@@ -46,6 +49,14 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .invalidEndpoint(let endpoint):
             return "The endpoint \(endpoint) is neither an https: URL of object storage nor "
                 + "a file: URL of a directory (invalid-endpoint)"
+        case .endpointWithQuery:
+            return "The endpoint and the bucket can't have a query (what follows a \"?\"). If that "
+                + "was a shared access signature (SAS) of Azure, give it to ge sync set-credentials "
+                + "when it asks for it. It may be in the history of your shell now "
+                + "(endpoint-with-query)"
+        case .invalidAzureEndpoint:
+            return "The endpoint of an Azure storage account is https://<account>.blob.core.windows.net "
+                + "without a path. The container is the bucket (invalid-azure-endpoint)"
         case .file(let path, let reason):
             return "Can't use the file \(path): \(reason) (unusable-file)"
         case .noCredentials(let bucket):
@@ -59,7 +70,7 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
             return "The configured graphs use several buckets. Say which one the credentials are for "
                 + "(which-bucket):\n" + buckets.map { "  \($0.arguments)" }.joined(separator: "\n")
         case .emptySecret:
-            return "No secret access key was given (empty-secret)"
+            return "No secret was given (empty-secret)"
         case .emptyAccessKeyID:
             return "No access key id was given (empty-access-key-id)"
         case .accessKeyIDNeeded:
