@@ -7,6 +7,7 @@
 
 import Foundation
 import GraphLogStore
+import GraphStore
 
 /// The open SQLite graphs, shared by every window.
 @MainActor
@@ -55,10 +56,4 @@ extension LogStore.Options {
 }
 
 /// A readable description of an error that keeps its domain and code.
-func describe(_ error: any Error) -> String {
-    if let described = error as? any LocalizedError & CustomStringConvertible {
-        return described.description
-    }
-    let nsError = error as NSError
-    return "\(nsError.localizedDescription) (\(nsError.domain) \(nsError.code))"
-}
+func describe(_ error: any Error) -> String { GraphStore.describe(error) }

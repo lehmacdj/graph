@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SQLite3
 
 /// A value in a SQLite column or parameter.
@@ -49,6 +50,7 @@ private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 /// A single SQLite connection with a statement cache. Not thread-safe: the
 /// owner (the store actor) serializes all use.
 package final class SQLiteConnection {
+    private static let logger = Logger(subsystem: "io.github.lehmacdj.graph", category: "sqlite")
     private let handle: OpaquePointer
     private var statements: [String: OpaquePointer] = [:]
     let path: String
@@ -78,8 +80,12 @@ package final class SQLiteConnection {
     /// (counted work, for tests).
     package var totalChanges: Int64 { sqlite3_total_changes64(handle) }
 
+    /// The user isn't shown the statement, so the system's log keeps it. It has no values
+    /// of the graph, which are parameters.
     private func error(_ rc: Int32, _ context: String) -> GraphStoreError {
-        .sqlite(code: rc, message: String(cString: sqlite3_errmsg(handle)), context: context)
+        let message = String(cString: sqlite3_errmsg(handle))
+        Self.logger.info("sqlite-error \(rc): \(message, privacy: .public); in \(context, privacy: .public)")
+        return .sqlite(code: rc, message: message, context: context)
     }
 
     /// Runs one or more statements without parameters.

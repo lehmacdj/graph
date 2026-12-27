@@ -1,4 +1,5 @@
 import Foundation
+import GraphStore
 
 /// The service's launchd agent, which the Mac Catalyst build of Nodal embeds
 /// and registers (docs/storage-sync-next/processes-on-one-device.md, The macOS service).
@@ -106,7 +107,7 @@ public enum ProgramLink {
                 let code = errno
                 try? manager.removeItem(at: temporary)
                 throw ServiceError.programLink(
-                    path: link.path, reason: "\(String(cString: strerror(code))) (errno \(code))")
+                    path: link.path, reason: systemReason(code))
             }
         } catch let error as ServiceError {
             throw error

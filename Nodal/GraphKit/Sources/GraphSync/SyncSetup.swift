@@ -48,7 +48,7 @@ public struct SyncSetup: Sendable {
                 found = try await look(for: state.graph, in: bucket)
             } catch {
                 try rethrowCancellation(error)
-                failure = "\(error)"
+                failure = describe(error)
             }
             if let found {
                 throw GraphAlreadyExists(
@@ -94,7 +94,7 @@ public struct SyncSetup: Sendable {
             try await keys.add(new)
         } catch {
             try rethrowCancellation(error)
-            throw SyncSetupError.keyNotStored(reason: "\(error)")
+            throw SyncSetupError.keyNotStored(reason: describe(error))
         }
     }
 

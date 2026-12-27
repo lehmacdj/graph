@@ -434,7 +434,7 @@ actor Uploader {
             try rethrowCancellation(error)
             // One large change can also be too large for the disk here.
             throw SegmentRefused(
-                reason: "\(error)",
+                reason: describe(error),
                 isTemporary: (error as? ObjectStoreError).map { !$0.isAboutTheSize } ?? !usesDisk)
         }
         return tagger.tagPrefix

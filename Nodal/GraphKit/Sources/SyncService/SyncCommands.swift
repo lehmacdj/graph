@@ -192,6 +192,10 @@ struct SyncCommands {
 /// Throws unless the directory holds a SQLite graph.
 func checkGraph(at path: String) throws {
     if LogStore.isGraph(URL(filePath: path, directoryHint: .isDirectory)) { return }
+    // Without permission to look, a graph would seem to be one of node files.
+    if access("\(path)/graph.sqlite3", F_OK) != 0, [EACCES, EPERM].contains(errno) {
+        throw GraphStoreError.fileSystem(path: path, errno: errno)
+    }
     throw FileManager.default.fileExists(atPath: path)
         ? ServiceError.notASQLiteGraph(path) : ServiceError.noGraphDirectory(path)
 }

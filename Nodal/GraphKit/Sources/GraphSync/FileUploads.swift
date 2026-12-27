@@ -373,12 +373,12 @@ actor FileUploads {
             path.hasPrefix(blobs.root.path)
         {
             return Failure(
-                description: "the file \(path) can't be read: \(String(cString: strerror(code))) "
-                    + "(errno \(code)). If you delete it, they sync without it (unreadable-blob)",
+                description: "the file \(path) can't be read: \(systemReason(code)). "
+                    + "If you delete it, they sync without it (unreadable-blob)",
                 isTemporary: false)
         }
         return Failure(
-            description: "the file \(blobs.url(for: hash).path) can't be uploaded now: \(error)",
+            description: "the file \(blobs.url(for: hash).path) can't be uploaded now: \(describe(error))",
             isTemporary: (error as? ObjectStoreError).map { !$0.isAboutTheSize } ?? false)
     }
 }

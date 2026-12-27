@@ -232,7 +232,7 @@ private actor SlowEntry: GraphEntry {
                 return
             }
             #expect(now.files == 1)
-            #expect(now.problem?.contains("Permission denied") == true)
+            #expect(now.problem?.contains("(errno 13)") == true)
         }
         chmod(folder, 0o755)
         #expect(try await a.finish(request) == .retiredThis(unsent: 0))

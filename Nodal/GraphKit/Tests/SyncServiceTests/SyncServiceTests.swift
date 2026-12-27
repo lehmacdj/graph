@@ -264,7 +264,7 @@ func temporaryDirectory() -> URL {
         } throws: { error in
             let text = (error as? ServiceError)?.description ?? ""
             return text.hasPrefix("Can't use the file \(url.path): ")
-                && text.contains("invalid JSON: graphs.0.directory: ")
+                && text.contains("invalid JSON: graphs.0.directory is a value of another kind")
                 && text.hasSuffix("(NSCocoaErrorDomain 4864) (unusable-file)")
         }
         // It is the user's to mend, and nothing writes over it.

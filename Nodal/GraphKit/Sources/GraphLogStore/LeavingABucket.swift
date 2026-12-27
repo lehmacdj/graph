@@ -285,7 +285,7 @@ extension ContentStore {
         do {
             return try isIntact(hash) ? nil : Self.isMissing
         } catch {
-            return "\(error)"
+            return describe(error)
         }
     }
 }

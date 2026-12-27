@@ -176,7 +176,7 @@ public actor SyncEngine {
             cycle.next = cycle.next ?? options.now() + Self.shortestInterval
         }
         let errors = Work.allCases.flatMap { problems[$0]?.prefix(3) ?? [] }
-        cycle.errors = errors.map { "\($0)" }
+        cycle.errors = errors.map { describe($0) }
         do {
             if cycle.state != .remoteChanged, let reason = try await earlierRefusal() {
                 cycle.errors = [reason]
@@ -186,7 +186,7 @@ public actor SyncEngine {
                 try await store.recordClockOffset(offset)
             }
         } catch {
-            if cycle.errors.isEmpty { cycle.errors = ["\(error)"] }
+            if cycle.errors.isEmpty { cycle.errors = [describe(error)] }
         }
         return cycle
     }
@@ -405,7 +405,7 @@ public actor SyncEngine {
             nextDiscovery = options.now() + interval
             interval = min(interval * 2, Self.longestInterval)
             if error as? KeyProblem == .needed {
-                try await store.addNotice(.keyNeeded, "\(error)")
+                try await store.addNotice(.keyNeeded, describe(error))
             }
         }
     }
@@ -532,7 +532,7 @@ public actor SyncEngine {
             let advice = isOwn
                 ? ". To stop syncing without the bucket, run ge sync pause "
                     + "'\(store.directory.path)'. Or retire this device from another one" : ""
-            return "Couldn't retire \(name): \(error)\(advice) (not-retired)"
+            return "Couldn't retire \(name): \(describe(error))\(advice) (not-retired)"
         }
     }
 

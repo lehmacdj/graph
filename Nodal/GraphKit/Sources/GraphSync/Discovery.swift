@@ -29,7 +29,7 @@ actor Discovery {
 
         fileprivate mutating func fail(_ object: String, _ error: any Error) {
             failureCount += 1
-            if failures.count < 5 { failures[object] = "\(error)" }
+            if failures.count < 5 { failures[object] = describe(error) }
         }
     }
 
@@ -380,7 +380,7 @@ actor Discovery {
                 } catch {
                     try rethrowCancellation(error)
                     if try await store.noteFailure(of: segment, isJunk: error is JunkObject) {
-                        try await reportInvalid(segment, "\(error)")
+                        try await reportInvalid(segment, describe(error))
                     } else {
                         report.fail(segment.name.path, error)
                         failuresInARow += 1

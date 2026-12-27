@@ -264,7 +264,7 @@ public actor DeviceRequest {
                 let files = try await store.returnedFiles()
                 waiting.files = files.count
                 for file in files where waiting.problem == nil {
-                    do { _ = try store.blobs.isIntact(file) } catch { waiting.problem = "\(error)" }
+                    do { _ = try store.blobs.isIntact(file) } catch { waiting.problem = describe(error) }
                 }
             }
         }

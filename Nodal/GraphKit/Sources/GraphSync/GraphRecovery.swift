@@ -139,7 +139,7 @@ public struct GraphRecovery: Sendable {
                     try await finishMerge()
                 } catch {
                     throw RecoveryError.stillPaused(
-                        store.directory, .merge, failure: nil, reason: "\(error)")
+                        store.directory, .merge, failure: nil, reason: describe(error))
                 }
             } else {
                 // The request can be refused. If it stops between the two, the engine
@@ -194,7 +194,7 @@ public struct GraphRecovery: Sendable {
                     throw failure
                 }
                 throw RecoveryError.stillPaused(
-                    store.directory, kind, failure: failure.map { "\($0)" }, reason: "\(error)")
+                    store.directory, kind, failure: failure.map { describe($0) }, reason: describe(error))
             }
         }
         if let failure { throw failure }

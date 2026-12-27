@@ -345,34 +345,3 @@ func absolutePath(_ path: String, relativeTo base: URL) -> String {
     let expanded = (path as NSString).expandingTildeInPath
     return expanded.hasPrefix("/") ? expanded : "\(base.path)/\(expanded)"
 }
-
-/// A readable description of an error, keeping its domain and code.
-func describe(_ error: any Error) -> String {
-    // GraphKit's own errors describe themselves, codes included.
-    if let described = error as? any LocalizedError & CustomStringConvertible {
-        return described.description
-    }
-    let ns = error as NSError
-    if let decoding = error as? DecodingError {
-        return "invalid JSON: \(decodingContext(decoding)) (\(ns.domain) \(ns.code))"
-    }
-    var text = ns.localizedDescription
-    if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
-        text += ": \(underlying.localizedDescription) (\(underlying.domain) \(underlying.code))"
-    }
-    return text + " (\(ns.domain) \(ns.code))"
-}
-
-private func decodingContext(_ error: DecodingError) -> String {
-    let context: DecodingError.Context
-    switch error {
-    case .typeMismatch(_, let c), .valueNotFound(_, let c), .keyNotFound(_, let c),
-        .dataCorrupted(let c):
-        context = c
-    @unknown default:
-        return String(describing: error)
-    }
-    let path = context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }
-        .joined(separator: ".")
-    return path.isEmpty ? context.debugDescription : "\(path): \(context.debugDescription)"
-}

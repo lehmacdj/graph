@@ -127,7 +127,7 @@ public actor BlobTransfers {
                 let delay = min(30 * (1 << min(want.attempts, 7)), 3_600)
                 retries[want.hash] = now() + .seconds(delay)
                 try await store.recordFailure(
-                    of: want.hash, "\(error)",
+                    of: want.hash, describe(error),
                     isMissing: error as? BlobDownloadError == .notInRemote)
             }
         }

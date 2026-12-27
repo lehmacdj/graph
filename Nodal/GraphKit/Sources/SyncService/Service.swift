@@ -1,4 +1,5 @@
 import Foundation
+import GraphStore
 
 /// The `graph-syncd` program, which `ge sync` runs
 /// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`).

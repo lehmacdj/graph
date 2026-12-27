@@ -219,6 +219,16 @@ func eventually(
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
     }
 
+    @Test func aFolderWithoutPermissionIsNoGraphOfNodeFiles() async throws {
+        let mac = Mac()
+        try await mac.create("g")
+        chmod(mac.path("g"), 0)
+        defer { chmod(mac.path("g"), 0o700) }
+        let (status, text) = try await mac.run(["add", "g"] + mac.remote)
+        #expect(status == 1)
+        #expect(text.contains("there is no permission for it (errno 13)"), "\(text)")
+    }
+
     /// The rest is tested in GraphPlacesTests.
     @Test func placesOfGraphs() async throws {
         @Sendable func inHome(_ context: inout ServiceContext) {
