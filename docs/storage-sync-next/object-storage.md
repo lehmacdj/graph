@@ -49,7 +49,7 @@ Every engine's credential must allow reading, listing and writing objects. Versi
 - Put Blob takes `If-Match` and `If-None-Match` (`*` fails if the blob exists) and fails with 412. The error 409 with the code `BlobAlreadyExists` means the same as that 412. Any other 409 establishes nothing (see Conditional writes). Get Blob and Get Blob Properties take `If-None-Match` and answer 304.
 - One Put Blob request may be up to 5,000 MiB with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB).
 - List Blobs lists in alphabetical order, with each blob's `Etag` and `Last-Modified`, up to 5,000 a page with an opaque `NextMarker`. Since version 2023-05-03 it takes `startFrom`, which is inclusive where S3's `start-after` is exclusive, so the backend skips an exact match.
-- The account must not have a hierarchical namespace, which sorts `/` differently.
+- The account must not have a hierarchical namespace, which sorts `/` differently. With the rights of a device's SAS, this shows only once the container holds an object, in the resource type that listings and reads give. So the first sync can write its first objects before the next listing refuses with `hierarchical-namespace`. Nothing is lost, since the graph stays on the device, and the setup steps name the setting.
 - An ETag changes at every write, whatever the bytes. Nothing may rely on equal bytes keeping an ETag.
 
 Each device has its own credential, so that one device can be cut off. On R2 and S3 that is one token per device. On Azure it is a shared access signature (SAS):
