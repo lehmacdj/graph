@@ -16,6 +16,8 @@ module DAL.Log.NewGraph
   )
 where
 
+import Control.Concurrent (forkIO, threadDelay)
+import Control.Exception qualified as E
 import DAL.FileSystemOperations.Metadata (isNameTaken)
 import DAL.Log.Blobs (syncDirectory)
 import DAL.Log.Places
@@ -161,7 +163,7 @@ checkPlaces making source target = do
 -- flushes what it writes. If it fails or is interrupted, nothing is left, or
 -- what can't be removed is named, such as when the parent became read-only. The
 -- last action says that the graph is there, which neither an interrupt nor a
--- failure to flush the move hides.
+-- failure to flush the move hides ('finishingAtInterrupt').
 buildInPlace :: Making -> FilePath -> (FilePath -> IO a) -> (a -> IO ()) -> IO a
 buildInPlace making target build announce = do
   made <- newIORef Nothing
@@ -173,7 +175,7 @@ buildInPlace making target build announce = do
         mask_ do
           renameDirectory new target
             `catch` \(e :: IOException) -> checkNothingAt making target >> throwIO e
-          announce result `finally` uninterruptibleMask_ (syncDirectory parent)
+          finishingAtInterrupt (announce result) `finally` uninterruptibleMask_ (syncDirectory parent)
         pure result
   building `finally` (readIORef made >>= traverse_ nameIfLeft)
   where
@@ -185,3 +187,18 @@ buildInPlace making target build announce = do
           <> name' making
           <> "). Nothing uses it, so you can delete it"
     parent = takeDirectory target
+
+-- | Run the action, which writes to the terminal, to its end also if an
+-- interrupt arrives: writing can wait for whoever reads it, and masking doesn't
+-- keep an interrupt out then. It gets 10 seconds more, since a terminal that
+-- takes nothing would wait for good.
+finishingAtInterrupt :: IO () -> IO ()
+finishingAtInterrupt action = do
+  ended <- newEmptyMVar
+  _ <- forkIO (tryAny action >>= putMVar ended)
+  outcome <-
+    takeMVar ended `E.catch` \(interrupt :: SomeException) -> uninterruptibleMask_ do
+      _ <- forkIO (threadDelay 10000000 >> void (tryPutMVar ended (Right ())))
+      _ <- takeMVar ended
+      E.throwIO interrupt
+  either throwIO pure outcome

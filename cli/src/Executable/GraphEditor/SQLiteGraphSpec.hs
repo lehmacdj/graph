@@ -396,6 +396,33 @@ spec_sqliteGraph = againIfGeIsKilled do
         decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
           "imported " `isInfixOf` said && not ("EndedBySignal" `isInfixOf` said)
         removePathForcibly dir
+  it "says all of a long summary that waits to be read when a signal arrives" $ inScratch \scratch -> do
+    -- more than a pipe holds
+    let (source, dir, long) = (scratch </> "s.g", scratch </> "g", replicate 200000 'x')
+    _ <- geNew ["--new", source, "-e", "mk #book/" <> long <> "/y"]
+    withSystemTempDirectory "ge-data" \dataHome -> do
+      environment <- geEnvironment dataHome <$> getEnvironment
+      let config =
+            proc "ge" ["--import-node-files", source, dir, "-e", "nid"]
+              & setStdin nullStream
+              & setStdout nullStream
+              & setStderr createPipe
+              & setEnv environment
+      withProcessTerm config \p -> do
+        Just pid <- getPid p
+        let wait =
+              doesPathExist dir >>= \is -> unless is do
+                traverse_ notKilled =<< getExitCode p
+                threadDelay 1000
+                wait
+        timeout 60000000 wait `shouldReturn` Just ()
+        -- until it waits
+        threadDelay 500000
+        Signals.signalProcess Signals.sigINT pid
+        threadDelay 200000
+        said <- B.hGetContents (getStderr p)
+        waitExitCode p `shouldReturn` ExitFailure (negate (fromIntegral Signals.sigINT))
+        decodeUtf8 said `shouldSatisfy` ((pack long <> "\"-> ") `isInfixOf`)
   it "goes on with an interrupted creation, which is no graph" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         create = geNew ["--new", "--sqlite", dir, "-e", "mk a"]
