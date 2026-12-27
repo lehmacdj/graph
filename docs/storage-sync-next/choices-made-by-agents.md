@@ -210,10 +210,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## import-edge-cases
 
-- **Chosen:** The import of node files stops if a file's type or data can't be read. It warns about data files without a node file, and leaves them out. For Markdown, any label of an edge into a file counts as its name.
+- **Chosen:** The import of node files stops if a file's type or data can't be read. It warns about data files without a node file, and leaves them out. For Markdown, any label of an edge into a file counts as its name. A member edge added for a tag counts as no type, and `sequence-ids` gets none as a tag.
 - **Instead of:** (a) Leaving out a type or data that can't be read, which nobody would notice later. (b) Making nodes for data files that have none. They would be reached by nothing, and show up only in `gc`.
 - **Why:** The old graph stays as it is, so stopping costs only another run, and nothing that is left out is gone.
-- **Not checked:** Whether the owner's graph has data files without a node file. The import's warnings show it before the old graph is given up.
+- **Checked:** The owner's graph has 8 data files without a node file, and no type nodes (counts of 2026-12-27).
 - **To change it later:** Before the owner's graph is migrated, change the import. Afterwards, add what is missing by hand.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
 
