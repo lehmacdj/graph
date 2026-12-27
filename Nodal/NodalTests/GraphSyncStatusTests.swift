@@ -1,0 +1,68 @@
+//
+//  GraphSyncStatusTests.swift
+//  NodalTests
+//
+//  Created by Devin Lehmacher on 12/26/26.
+//
+
+import Foundation
+import GraphLogStore
+import GraphStore
+import GraphSync
+@testable import Nodal
+import SyncService
+import Testing
+
+@MainActor
+@Suite struct GraphSyncStatusTests {
+    let directory = FileManager.default.temporaryDirectory
+        .appending(path: "GraphSyncStatusTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let store: LogStore
+    let configuration: ConfigurationFile
+
+    init() async throws {
+        let graph = directory.appending(path: "g", directoryHint: .isDirectory)
+        store = try await LogGraphRepository.createGraph(at: graph, options: .app)
+        configuration = ConfigurationFile(url: directory.appending(path: "service/config.json"))
+    }
+
+    private func eventually(
+        _ status: GraphSyncStatus, _ comment: Comment, _ holds: (GraphSyncStatus) -> Bool
+    ) async throws {
+        let end = ContinuousClock.now + .seconds(20)
+        while !holds(status), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(holds(status), comment)
+    }
+
+    @Test func followsTheDatabaseAndTheConfiguration() async throws {
+        let status = GraphSyncStatus(store: store, configuration: configuration)
+        try await eventually(status, "a local graph") { $0.state?.isSynced == false }
+        #expect(status.problem == nil)
+
+        // as the engine records it, in another program
+        let other = try LogStore(at: store.directory, options: .app)
+        try await other.setLastError("no network (test)")
+        try await eventually(status, "the error") { $0.state?.lastError == "no network (test)" }
+
+        let since = Date(timeIntervalSince1970: 1_700_000_000)
+        try configuration.change {
+            $0.set(GraphConfiguration(
+                directory: store.directory.path,
+                ConfiguredGraph(
+                    remote: RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p"),
+                    pausedSince: since)))
+        }
+        try await eventually(status, "the pause") { $0.state?.pausedSince == since }
+    }
+
+    @Test func keepsTheLastStateIfItCantBeRead() async throws {
+        let status = GraphSyncStatus(store: store, configuration: configuration)
+        try await eventually(status, "the state") { $0.state != nil }
+        try FileManager.default.createDirectory(
+            at: configuration.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{".utf8).write(to: configuration.url)
+        try await store.setLastError("something")
+        try await eventually(status, "the problem") { $0.problem?.contains("(unusable-file)") == true }
+        #expect(status.state?.lastError == nil)
+    }
+}

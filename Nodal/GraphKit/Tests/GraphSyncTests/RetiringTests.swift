@@ -1069,6 +1069,30 @@ struct Statuses: Sendable {
         #expect(step > 6, "\(step)")
     }
 
+    /// What the app shows, through the life of a device.
+    @Test func stateInShort() async throws {
+        func state(_ machine: Machine) async throws -> GraphSyncState {
+            try await GraphSyncState(of: machine.store, machine.entry)
+        }
+        let (a, b) = try await pair()
+        let synced = try await state(a)
+        #expect(synced.isSynced && synced.unsent == 0 && synced.lastError == nil)
+        #expect(!synced.isRetired && synced.pausedSince == nil && synced.recoveries.isEmpty)
+        #expect(abs(try #require(synced.lastSynced).timeIntervalSinceNow) < 60)
+
+        try await a.addNode()
+        try await a.store.setLastError("It failed (test)")
+        let waiting = try await state(a)
+        #expect(waiting.unsent == 1 && waiting.lastError == "It failed (test)")
+        #expect(waiting.lastSynced == synced.lastSynced)
+        try await a.recovery.pause()
+        #expect(try await state(a).pausedSince == a.entry?.pausedSince)
+        #expect(try await state(a).pausedSince != nil)
+
+        _ = try await b.perform(.retireThis(isForced: false))
+        #expect(try await state(b).isRetired)
+    }
+
     // MARK: Pausing
 
     @Test func pauses() async throws {
