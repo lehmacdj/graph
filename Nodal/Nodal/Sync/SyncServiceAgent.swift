@@ -21,12 +21,18 @@ enum SyncServiceAgent {
     /// Also points the link that `ge sync` runs at the service.
     static func turnOn() async throws {
         try pointLink()
-        try await Task.detached { try service.register() }.value
+        do {
+            try await Task.detached { try service.register() }.value
+        } catch {
+            // The link says that the service is installed, which it also is while it waits for approval.
+            if ![.enabled, .requiresApproval].contains(status) { try removeLink() }
+            throw error
+        }
     }
 
     static func turnOff() async throws {
         try await service.unregister()
-        try ProgramLink.remove(ProgramLink.defaultURL, ifInside: Bundle.main.bundleURL)
+        try removeLink()
     }
 
     /// The app can have been moved since the service was turned on.
@@ -44,6 +50,10 @@ enum SyncServiceAgent {
     private static func pointLink() throws {
         try ProgramLink.point(
             ProgramLink.defaultURL, at: Bundle.main.bundleURL.appending(path: LaunchAgent.embeddedProgram))
+    }
+
+    private static func removeLink() throws {
+        try ProgramLink.remove(ProgramLink.defaultURL, ifInside: Bundle.main.bundleURL)
     }
 }
 #endif
