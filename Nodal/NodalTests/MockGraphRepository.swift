@@ -85,6 +85,7 @@ actor MockGraphRepository: GraphRepository {
     func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async throws {}
     func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {}
     func addTag(_ tag: String, to nid: NID) async throws {}
+    func dataFile(of nid: NID) async throws -> URL { URL(filePath: nid.dataPath) }
 }
 
 /// Serves an empty node for every NID, with the mock's data as its data.

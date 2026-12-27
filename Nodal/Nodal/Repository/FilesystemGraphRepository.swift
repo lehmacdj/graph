@@ -112,6 +112,9 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         throw ReadOnly()
     }
 
+    /// The file itself, which is made to be edited.
+    func dataFile(of nid: NID) async throws -> URL { basePath.appending(dataPathFor: nid) }
+
     // MARK: NodeUpdatesSource
 
     private var metadataCache: ConcurrentCache<NID, NodeMetadataPresenter>

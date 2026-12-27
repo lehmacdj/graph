@@ -79,6 +79,10 @@ protocol GraphRepository: Actor {
     /// for example after a download failed.
     func retryData(of nid: NID) async
 
+    /// A file with the node's data that other programs may read, and also write if the graph can't be
+    /// damaged by that.
+    func dataFile(of nid: NID) async throws -> URL
+
     // MARK: Data in conflict
 
     /// Keeps one version. One that isn't in `conflict`, which the user hasn't seen, stays.

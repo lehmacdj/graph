@@ -1,0 +1,79 @@
+import Foundation
+import GraphEncryption
+import GraphStore
+import Testing
+@testable import GraphLogStore
+
+@Suite struct DataCopyTests {
+    private let scratch: Scratch
+    private let store: LogStore
+
+    init() async throws {
+        scratch = try Scratch()
+        store = try scratch.store("g")
+        try await store.ensureSystemNodes()
+    }
+
+    private func copy(_ number: Int) async throws -> URL? {
+        try await store.copyData(
+            of: node(number), to: scratch.root.appending(path: UUID().uuidString))
+    }
+
+    private func set(_ data: Data, _ number: Int) async throws -> ContentHash {
+        let content = try store.content(data)
+        try await store.edit { try $0.setData(content, of: node(number)) }
+        return try #require(content.hash)
+    }
+
+    /// Whoever saves over the copy leaves the graph's file as it is.
+    @Test func copiesAreNotTheGraphsFile() async throws {
+        let data = Data(repeating: 65, count: 3_000)
+        let hash = try await set(data, 1)
+        let copy = try #require(try await copy(1))
+        #expect(copy.lastPathComponent == "\(node(1).text).txt")
+        #expect(try Data(contentsOf: copy) == data)
+        #expect(FileID(copy.path) != FileID(store.blobs.url(for: hash).path))
+        let handle = try FileHandle(forWritingTo: copy)
+        try handle.write(contentsOf: Data("other".utf8))
+        try handle.close()
+        #expect(try store.blobs.read(hash) == data)
+    }
+
+    @Test func dataThatCannotBeCopied() async throws {
+        #expect(try await copy(1) == nil)
+        let hash = try await set(Data(repeating: 65, count: 3_000), 1)
+        try Data("damaged".utf8).write(to: store.blobs.url(for: hash))
+        await #expect(throws: LogStoreError.blobMissing(hash)) { try await copy(1) }
+    }
+
+    @Test func namesHaveTheExtensionOfTheType() async throws {
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+        let texts: [(Data, extension: String)] = [
+            (Data("hello".utf8), "txt"), (Data("https://example.com".utf8), "uri"),
+            (Data("# T\n- a\n- b".utf8), "md"), (png, "png"), (Data([0xff, 0, 0xfe]), "data"),
+        ]
+        for (index, (data, name)) in texts.enumerated() {
+            _ = try await set(data, index)
+            #expect(try await copy(index)?.pathExtension == name)
+        }
+        // a stated type counts unless the data is an image
+        try await store.edit { graph in
+            try graph.insertEdge(from: SystemNodes.mimeTypes, .text("audio"), to: node(20))
+            try graph.insertEdge(from: node(20), .text("mpeg"), to: node(21))
+            for name in ["a b", "aaa", "mp3"] {
+                try graph.insertEdge(from: SystemNodes.fileExtensions, .text(name), to: node(21))
+            }
+            for member in [3, 4] {
+                try graph.insertEdge(from: node(21), .node(SystemNodes.member), to: node(member))
+            }
+        }
+        #expect(try await copy(3)?.pathExtension == "png")
+        #expect(try await copy(4)?.pathExtension == "mp3")
+        // the usual extension was removed, and the first one can't be in a name
+        try await store.edit { graph in
+            try graph.removeEdge(
+                from: SystemNodes.fileExtensions, .plain(text: "mp3"), to: node(21))
+        }
+        #expect(try await copy(4)?.pathExtension == "aaa")
+    }
+}

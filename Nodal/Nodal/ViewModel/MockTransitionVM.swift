@@ -19,7 +19,7 @@ class MockTransitionVM: TransitionVM {
     var isFavorite: Bool
     var isWorse: Bool
     let destination: AnyNodeVM
-    let dataURL: Loading<URL?>
+    let hasData = false
 
     init(
         transition: EdgeLabel = "",
@@ -27,7 +27,6 @@ class MockTransitionVM: TransitionVM {
         thumbnail: Loading<ThumbnailValue> = .loaded(.noThumbnail),
         timestamp: Loading<Date?> = .loaded(nil),
         tags: Loading<[EdgeLabel]> = .loaded([]),
-        dataURL: Loading<URL?> = .loaded(nil),
         destination: AnyNodeVM? = nil
     ) {
         self.destinationNid = Self.nextNid()
@@ -35,7 +34,6 @@ class MockTransitionVM: TransitionVM {
         self.thumbnail = thumbnail
         self.timestamp = timestamp
         self.tags = tags
-        self.dataURL = dataURL
         self.direction = section.direction
         self.isFavorite = section == .favorites
         self.isWorse = section == .worse
@@ -47,6 +45,7 @@ class MockTransitionVM: TransitionVM {
     func toggleWorse() async throws {}
     func addTag(_ tag: String) async throws {}
     func fetchThumbnail() {}
+    func dataFile() async throws -> URL { URL(filePath: destinationNid.dataPath) }
     func updateTransitionName(to newName: String) {}
     func removeTransition() {}
 

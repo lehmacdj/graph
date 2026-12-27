@@ -141,6 +141,10 @@ final class GraphRepositoryNodeVM: NodeVM {
         await graphRepository.retryData(of: nid)
     }
 
+    func dataFile() async throws -> URL {
+        try await graphRepository.dataFile(of: nid)
+    }
+
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         try await graphRepository.keep(version, in: conflict)
     }

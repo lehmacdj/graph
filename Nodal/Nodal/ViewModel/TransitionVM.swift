@@ -60,7 +60,11 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     var destination: AnyNodeVM { get }
 
-    var dataURL: Loading<URL?> { get }
+    /// Whether the destination has data, as far as is known.
+    var hasData: Bool { get }
+
+    /// A file with the destination's data for other programs (``GraphRepository/dataFile(of:)``).
+    func dataFile() async throws -> URL
 
     func subscribe() async
 

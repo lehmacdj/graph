@@ -19,8 +19,6 @@ struct NodeState {
     var conflict: DataConflict?
     /// Of the nodes that name this one, if it is a label.
     var nameConflicts: [DataConflict] = []
-
-    var dataURL: URL? { data.url }
 }
 
 enum NodeSection {
@@ -98,6 +96,9 @@ protocol NodeVM: Observable {
 
     /// Asks again for the node's data after it was unavailable.
     func retryData() async
+
+    /// A file with the node's data for other programs (``GraphRepository/dataFile(of:)``).
+    func dataFile() async throws -> URL
 
     /// Keeps one version of data in conflict.
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws

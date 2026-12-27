@@ -92,14 +92,19 @@ private typealias NID = Nodal.NID
             let data = Data(repeating: 7, count: size)
             let (content, node) = (try store.content(data), node(a))
             try await store.edit { try $0.setData(content, of: node) }
-            let loaded = try await recorder.value("\(size) bytes") { $0.loaded?.data == data }
-            #expect(try Data(contentsOf: loaded.url!) == data)
+            _ = try await recorder.value("\(size) bytes") { $0.loaded?.data == data }
+            #expect(try Data(contentsOf: await repository.dataFile(of: a)) == data)
         }
         let hash = try #require(try await store.dataVersions(of: node(a)).first?.content.hash)
+        let copy = try await repository.dataFile(of: a)
+        #expect(!copy.path.hasPrefix(store.directory.path) && copy.pathExtension != "")
         try FileManager.default.removeItem(at: store.blobs.url(for: hash))
         await repository.retryData(of: a)
         _ = try await recorder.value("unavailable data") {
             if case .unavailable = $0 { true } else { false }
+        }
+        await #expect { try await repository.dataFile(of: a) } throws: {
+            describe($0).contains("(blob-missing)") || describe($0).contains("isn't on this device")
         }
     }
 

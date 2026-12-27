@@ -127,6 +127,22 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         await refresh(nid)
     }
 
+    /// A copy, made now: a program that saved over the graph's own file would destroy the data.
+    func dataFile(of nid: NID) async throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "Copied data").appending(path: UUID().uuidString)
+        do {
+            guard let copy = try await store.copyData(of: nid.node, to: directory) else {
+                throw DataProblem("This node has no data, or its data is in conflict (no-data)")
+            }
+            return copy
+        } catch LogStoreError.blobMissing(let hash) {
+            throw DataProblem(
+                "The data isn't on this device yet, or its file is damaged. Open the node to download it "
+                    + "(\(LogStoreError.blobMissing(hash)))")
+        }
+    }
+
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         try await store.edit {
             try $0.setData(version.content, of: conflict.node.node, replacing: conflict.seen)
@@ -270,7 +286,8 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         case .none:
             return (.noData, nil)
         case .content(let hash, _, let inline?):
-            let url = try Self.file(of: inline, hash)
+            // where a file would be: it only tells this data from other data
+            let url = store.blobs.url(for: hash)
             return (.availableLocally(url), .content(inline, url: url))
         case .content(let hash, _, nil):
             let url = store.blobs.url(for: hash)
@@ -342,18 +359,6 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         let isIntact = await Task.detached { (try? blobs.isIntact(hash)) ?? false }.value
         watch.checked = (hash, file, isIntact)
         return isIntact
-    }
-
-    /// Small data is in the database. Its file is only for those that want one, such as "Copy data
-    /// file path".
-    private static func file(of data: Data, _ hash: ContentHash) throws -> URL {
-        let directory = URL.cachesDirectory.appending(path: "InlineData")
-        let url = directory.appending(path: hash.hex)
-        if !FileManager.default.fileExists(atPath: url.path) {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: url, options: .atomic)
-        }
-        return url
     }
 }
 

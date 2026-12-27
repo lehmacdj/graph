@@ -7,18 +7,16 @@
 
 import SwiftUI
 
+/// - Parameter copyDataFilePath: nil if the node has no data.
 @ViewBuilder
-func nodeMenuItems(nid: NID, dataURL: URL?, transition: String?) -> some View {
+func nodeMenuItems(nid: NID, copyDataFilePath: (() -> Void)?, transition: String?) -> some View {
     Button {
         UIPasteboard.general.string = String(describing: nid)
     } label: {
         Label(String(describing: nid), systemImage: "link")
     }
-    if let dataURL {
-        Button {
-            UIPasteboard.general.url = dataURL
-            UIPasteboard.general.string = dataURL.absoluteString
-        } label: {
+    if let copyDataFilePath {
+        Button(action: copyDataFilePath) {
             Label("Copy data file path", systemImage: "document")
         }
     }
@@ -37,4 +35,13 @@ func nodeMenuItems(nid: NID, dataURL: URL?, transition: String?) -> some View {
             Label("Copy transition", systemImage: "character")
         }
     }
+}
+
+/// Puts the path of a file with the node's data on the pasteboard.
+@MainActor
+func copyPath(of dataFile: @escaping () async throws -> URL, reportingTo problem: Binding<WriteProblem?>) {
+    perform(
+        { UIPasteboard.general.string = try await dataFile().absoluteString },
+        reportingTo: problem, as: "Can't copy the data"
+    )
 }

@@ -242,7 +242,8 @@ struct TransitionCell: View {
             .contextMenu {
                 nodeMenuItems(
                     nid: vm.destination.nid,
-                    dataURL: vm.dataURL.loaded ?? nil,
+                    copyDataFilePath: vm.hasData
+                        ? { copyPath(of: vm.dataFile, reportingTo: $writeProblem) } : nil,
                     transition: vm.transition.text
                 )
                 if vm.direction == .forward {

@@ -44,6 +44,10 @@ import Foundation
         await underlying.retryData()
     }
 
+    func dataFile() async throws -> URL {
+        try await underlying.dataFile()
+    }
+
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         try await underlying.keep(version, in: conflict)
     }

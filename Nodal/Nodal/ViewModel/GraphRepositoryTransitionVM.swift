@@ -150,19 +150,19 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                     } else {
                         thumbnail = .loaded(.noThumbnail)
                     }
-                    dataURL = .loaded(dataWithURL.url)
+                    hasData = true
                 case .data(.noData), .dataIfLocal(.noData):
                     thumbnail = .loaded(.noThumbnail)
-                    dataURL = .loaded(nil)
-                case .data(.pending(let url)):
+                    hasData = false
+                case .data(.pending):
                     thumbnail = .loaded(.thumbnail(.loading))
-                    dataURL = .loaded(url)
-                case .data(.unavailable(let url, let problem)):
+                    hasData = true
+                case .data(.unavailable(_, let problem)):
                     thumbnail = .loaded(.thumbnail(.failed(problem)))
-                    dataURL = .loaded(url)
-                case .dataIfLocal(.remoteDataExists(let url)):
+                    hasData = true
+                case .dataIfLocal(.remoteDataExists):
                     thumbnail = .loaded(.cloudFile)
-                    dataURL = .loaded(url)
+                    hasData = true
                 }
             }
             logDebug("exited update loop (Task.isCancelled=\(Task.isCancelled))")
@@ -178,7 +178,11 @@ final class GraphRepositoryTransitionVM: TransitionVM {
 
     var facts: NodeFacts?
 
-    var dataURL: Loading<URL?> = .idle
+    var hasData = false
+
+    func dataFile() async throws -> URL {
+        try await graphRepository.dataFile(of: destinationNid)
+    }
 
     private var isSubscribedToTags = false
 

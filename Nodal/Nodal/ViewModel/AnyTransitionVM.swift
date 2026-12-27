@@ -61,8 +61,10 @@ import Foundation
         set { underlying.isWorse = newValue }
     }
 
-    var dataURL: Loading<URL?> {
-        get { underlying.dataURL }
+    var hasData: Bool { underlying.hasData }
+
+    func dataFile() async throws -> URL {
+        try await underlying.dataFile()
     }
 
     func subscribe() async {

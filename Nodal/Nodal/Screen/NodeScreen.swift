@@ -136,7 +136,12 @@ struct NodeScreen: View {
     func toolbarContent(for state: NodeState) -> some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
-                nodeMenuItems(nid: vm.nid, dataURL: state.dataURL, transition: nil)
+                nodeMenuItems(
+                    nid: vm.nid,
+                    copyDataFilePath: state.data == .noData
+                        ? nil : { copyPath(of: vm.dataFile, reportingTo: $writeProblem) },
+                    transition: nil
+                )
             } label: {
                 Image(systemName: "link")
             } primaryAction: {
