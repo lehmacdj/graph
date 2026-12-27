@@ -348,7 +348,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** A reader of key codes requires the prefix `gk1`, reads `i` and `l` in it as `1`, and drops all white space of Unicode and hyphens, also inside the prefix. Only ASCII letters have two cases.
 - **Instead of:** Accepting a code without its prefix, which would leave no way to tell a later kind of code apart. Or refusing line breaks, which would fail for a code pasted from a wrapped note.
 - **Why:** The check in the code catches mistakes, so being lenient about spacing is safe.
-- **To change it later:** Accepting more spellings is always possible. Accepting fewer could refuse one that used to work. Version 1 has no way to enter a code.
+- **To change it later:** Accepting more spellings is always possible. Accepting fewer could refuse one that used to work.
 - **Details:** [Keys on devices](encryption.md#keys-on-devices)
 
 ## flush-before-relying
@@ -399,6 +399,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change either program. Both write ordinary removals.
 - **Details:** [Plain labels](labels-and-system-nodes.md#plain-labels)
 
+## removing-links-in-the-app
+
+- **Chosen:** The app removes a link or a tag at once, and asks only if it is the last way to the node from the origin or a tag. It looks at the node itself, not at what hangs below a type or label node. Removing the last link from a parent also takes the node out of the parent's favorites and worse lists.
+- **Instead of:** Asking every time, which people learn to tap away. Or never asking, after which a node can be found only with `ge`. Or leaving the node in the lists, which would name something that the parent doesn't link to any more.
+- **Why:** The question comes only where the user would lose sight of something. Nothing is deleted in either case.
+- **Checked:** Reviewed by another agent, with tests and screenshots. The owner hasn't seen the wording yet.
+- **To change it later:** Change the app. It writes ordinary removals.
+- **Details:** [Labels and system nodes](labels-and-system-nodes.md)
+
 ## look-before-leaving
 
 - **Chosen:** Before a move or a merge leaves a bucket, the engine runs the repair there and downloads every file that it lacks. It names what is missing, and the user can go on. A merge doesn't retire the device in the old bucket. A move is started with `ge sync repair` and the remote options of the new bucket, and always asks first; `--yes` answers the question. If no engine can look at the old bucket, the command says so at once, and what may stay behind there.
@@ -439,7 +448,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** The app offers "Join a synced graph" where it opens and creates graphs, and lists the graphs that it finds under the prefix.
 - **Instead of:** Only a field for the graph's id, 32 digits to type on a phone. Or joining only with `ge`, which leaves an iPhone without a way to get a graph that is only in the bucket.
 - **Why:** An iPhone has no `ge`. Listing the ids needs no key and nothing new in the bucket.
-- **Checked:** Not yet, since it isn't built.
+- **Checked:** Built, and covered by the app's tests. Not yet tried by hand with a signed build and a real bucket.
 - **To change it later:** Change the app.
 - **Details:** [Settings in the app](commands-and-configuration.md#settings-in-the-app), [New devices](rebuilding-and-recovery.md#new-devices)
 
