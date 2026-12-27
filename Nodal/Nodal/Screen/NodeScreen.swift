@@ -158,12 +158,12 @@ struct NodeScreen: View {
                     } else {
                         TextScreen(text: text, wholeSize: wholeSize)
                     }
-                case .unknown:
+                case .unknown(let size):
                     // TODO: add support for more data types
                     ContentUnavailableView(
                         "This data can't be shown here",
                         systemImage: "doc",
-                        description: Text((dataDescription ?? DataDescription(type: nil, size: data.size)).text)
+                        description: Text((dataDescription ?? DataDescription(type: nil, size: size)).text)
                     )
                 }
             }

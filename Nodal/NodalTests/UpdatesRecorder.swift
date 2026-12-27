@@ -14,7 +14,7 @@ struct TimedOut: Error, CustomStringConvertible {
 
 extension LocalData {
     /// All of it.
-    var bytes: Data? { try? prefix(.max) }
+    var bytes: Data? { try? start(.max).bytes }
 }
 
 /// Records the values of an `updates(computeValue:)` sequence so a test can wait for one.

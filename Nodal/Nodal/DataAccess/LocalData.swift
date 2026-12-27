@@ -28,21 +28,16 @@ struct LocalData: Equatable, Sendable {
         source = .file(file, identity)
     }
 
-    var size: UInt64 {
+    /// The first bytes, at most `limit`, and how many there are in all. A file is asked for that while it
+    /// is read, since it can have changed after it was found.
+    func start(_ limit: Int) throws -> (bytes: Data, wholeSize: UInt64) {
         switch source {
-        case .memory(let data): UInt64(data.count)
-        case .file(_, let identity): UInt64(identity.size)
-        }
-    }
-
-    /// The first bytes, at most `limit`.
-    func prefix(_ limit: Int) throws -> Data {
-        switch source {
-        case .memory(let data): return data.prefix(limit)
+        case .memory(let data): return (data.prefix(limit), UInt64(data.count))
         case .file(let url, _):
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }
-            return try file.read(upToCount: limit) ?? Data()
+            let bytes = try file.read(upToCount: limit) ?? Data()
+            return (bytes, bytes.count < limit ? UInt64(bytes.count) : try file.seekToEnd())
         }
     }
 
@@ -61,7 +56,7 @@ enum ShownData: Equatable, Sendable {
     case image(UIImage, size: CGSize)
     /// `wholeSize` is the size of the data in bytes if the text is only its first part.
     case text(String, wholeSize: UInt64?)
-    case unknown
+    case unknown(size: UInt64)
 
     /// How much of data is shown, and so how much memory that takes.
     struct Detail: Sendable {
@@ -77,20 +72,22 @@ enum ShownData: Equatable, Sendable {
     }
 }
 
-/// Reads data away from the main actor, one at a time, so that large images don't add up in memory.
+/// Reads data away from the main actor, one at a time, so that large images don't add up in memory. What
+/// nobody waits for any more is skipped, and throws `CancellationError`.
 actor DataReader {
     static let shared = DataReader()
 
     func read(_ data: LocalData, _ detail: ShownData.Detail) throws -> ShownData {
-        if let image = image(data, pixels: detail.pixels) { return image }
-        let start = try data.prefix(detail.bytes)
-        let isWhole = UInt64(start.count) >= data.size
-        guard let text = isWhole ? start.text : start.textBeforeCut else { return .unknown }
-        return .text(text, wholeSize: isWhole ? nil : data.size)
+        if let image = try image(data, pixels: detail.pixels) { return image }
+        let (start, size) = try data.start(detail.bytes)
+        let isWhole = UInt64(start.count) >= size
+        guard let text = isWhole ? start.text : start.textBeforeCut else { return .unknown(size: size) }
+        return .text(text, wholeSize: isWhole ? nil : size)
     }
 
     /// Nil if the data isn't an image.
-    func image(_ data: LocalData, pixels: Int) -> ShownData? {
+    func image(_ data: LocalData, pixels: Int) throws -> ShownData? {
+        try Task.checkCancellation()
         guard let source = data.imageSource,
               // ImageIO also reads PDF documents
               let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true
@@ -131,16 +128,18 @@ extension Data {
         return text
     }
 
-    /// The text that this is the beginning of, without its last character, which the cut may have gone
-    /// through.
+    /// The text that this is the beginning of, if it is one, without its last character, which the cut
+    /// may have gone through.
     var textBeforeCut: String? {
         // the first byte of a code point has as many leading ones as the code point has bytes, or none if
         // that is its only one, and each other byte has one
         guard let last = suffix(4).lastIndex(where: { (~$0).leadingZeroBitCount != 1 }) else { return nil }
-        let isWhole = distance(from: last, to: endIndex) >= (~self[last]).leadingZeroBitCount
-        guard var text = (isWhole ? self : self[..<last]).text else { return nil }
+        let missing = (~self[last]).leadingZeroBitCount - distance(from: last, to: endIndex)
+        // some bytes begin no code point: then neither the lowest nor the highest that can follow make one
+        if missing > 0, ![0x80, 0xBF].contains(where: { next in
+            String(data: self[last...] + Data(repeating: next, count: missing), encoding: .utf8) != nil
+        }) { return nil }
         // what follows the cut may belong to the same character as the last code point
-        if text.count > 1 { text.removeLast() }
-        return text
+        return (missing > 0 ? self[..<last] : self).text.map { String($0.dropLast()) }
     }
 }

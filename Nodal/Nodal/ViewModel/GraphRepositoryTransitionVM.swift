@@ -151,9 +151,10 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                 case .data(.loaded(let dataWithURL)), .dataIfLocal(.localData(let dataWithURL)):
                     hasData = true
                     if thumbnailData != dataWithURL.data {
-                        thumbnailData = dataWithURL.data
-                        thumbnailImage = await DataReader.shared.image(
+                        let image = try await DataReader.shared.image(
                             dataWithURL.data, pixels: ShownData.Detail.preview.pixels)
+                        try Task.checkCancellation()
+                        (thumbnailData, thumbnailImage) = (dataWithURL.data, image)
                     }
                     if case .image(let image, _) = thumbnailImage {
                         thumbnail = .loaded(.thumbnail(.loaded(image)))
@@ -178,6 +179,8 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                 }
             }
             logDebug("exited update loop (Task.isCancelled=\(Task.isCancelled))")
+        } catch is CancellationError {
+            // nobody sees the row any more
         } catch {
             logError(error)
             thumbnail = .failed(error)

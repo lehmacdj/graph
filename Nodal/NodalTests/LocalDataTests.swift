@@ -28,8 +28,8 @@ import UIKit
         try handle.truncate(atOffset: 1 << 38)
         try handle.close()
         let data = try LocalData(file: url)
-        #expect(data.size == 1 << 38)
-        #expect(try data.prefix(1_000).count == 1_000)
+        let start = try data.start(1_000)
+        #expect(start.bytes.count == 1_000 && start.wholeSize == 1 << 38)
         let shown = try await DataReader.shared.read(data, detail)
         #expect(shown == .text(String(repeating: "a", count: 999), wholeSize: 1 << 38))
     }
@@ -51,8 +51,48 @@ import UIKit
             let whole = text.indices.count { text[...$0].utf8.count <= count }
             #expect(part.count >= whole - 1, "cut after \(count) bytes")
         }
-        #expect(Data([0xFF, 0xFE, 0x41, 0x41]).textBeforeCut == nil)
+        // one character, however long
+        #expect(Data(("e" + String(repeating: "\u{301}", count: 9)).utf8).textBeforeCut == "")
         #expect(Data("a\0bc".utf8).textBeforeCut == nil)
+    }
+
+    /// Only what more bytes can complete is a character that the cut went through.
+    @Test func illegalBytesAtTheCutAreNoText() {
+        let illegal: [[UInt8]] = [
+            [0xFF], [0xF8], [0xF5], [0xC0], [0xC1], [0x80], [0xE0, 0x80], [0xED, 0xA0], [0xF0, 0x80],
+            [0xF4, 0x90], [0xE2, 0x41], [0xFF, 0xFE, 0x41, 0x41],
+        ]
+        for end in illegal { #expect((Data("abcd".utf8) + end).textBeforeCut == nil, "\(end)") }
+        let cut: [[UInt8]] = [
+            [0xC2], [0xE0], [0xE0, 0xA0], [0xED], [0xED, 0x9F], [0xF0], [0xF0, 0x90, 0x80], [0xF4], [0xF4, 0x8F],
+        ]
+        for end in cut { #expect((Data("abcd".utf8) + end).textBeforeCut == "abc", "\(end)") }
+    }
+
+    /// The file of a graph of node files can change between being found and being read.
+    @Test func aFileIsAsLargeAsWhenItIsRead() async throws {
+        let (small, large) = ("hello", String(repeating: "é", count: 5_000))
+        for (before, after) in [(small, large), (large, small)] {
+            let url = try file(Data(before.utf8))
+            defer { try? FileManager.default.removeItem(at: url) }
+            let data = try LocalData(file: url)
+            try Data(after.utf8).write(to: url)
+            let shown = try await DataReader.shared.read(data, detail)
+            #expect(shown == (after == small
+                ? .text(small, wholeSize: nil) : .text(String(large.prefix(499)), wholeSize: 10_000)))
+        }
+    }
+
+    @Test func whatNobodyWaitsForIsSkipped() async throws {
+        let data = LocalData(Data("a".utf8))
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let reading = Task {
+            for await _ in gate { break }
+            return try await DataReader.shared.read(data, .full)
+        }
+        reading.cancel()
+        open.finish()
+        await #expect(throws: CancellationError.self) { try await reading.value }
     }
 
     @Test func aLargeImageHasFewerPixels() async throws {
@@ -72,7 +112,7 @@ import UIKit
         defer { try? FileManager.default.removeItem(at: url) }
 
         for (pixels, shownSize) in [(300, CGSize(width: 200, height: 300)), (5_000, CGSize(width: 600, height: 900))] {
-            let shown = await DataReader.shared.image(try LocalData(file: url), pixels: pixels)
+            let shown = try await DataReader.shared.image(LocalData(file: url), pixels: pixels)
             guard case .image(let image, let size) = shown else {
                 Issue.record("not an image")
                 return
@@ -87,7 +127,7 @@ import UIKit
         let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData {
             $0.beginPage()
         }
-        #expect(try await DataReader.shared.read(LocalData(pdf), .full) == .unknown)
+        #expect(try await DataReader.shared.read(LocalData(pdf), .full) == .unknown(size: UInt64(pdf.count)))
     }
 
     /// A file that was written again is other data, also at the same place.
