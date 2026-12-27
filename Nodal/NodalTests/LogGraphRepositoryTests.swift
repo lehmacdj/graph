@@ -104,7 +104,7 @@ private typealias NID = Nodal.NID
             if case .unavailable = $0 { true } else { false }
         }
         await #expect { try await repository.dataFile(of: a) } throws: {
-            describe($0).contains("(blob-missing)") || describe($0).contains("isn't on this device")
+            Nodal.describe($0).contains("(blob-missing)") || Nodal.describe($0).contains("isn't on this device")
         }
     }
 
