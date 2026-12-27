@@ -3,8 +3,9 @@ module Models.Augmentation.FetchSpec where
 
 import Effectful.State.Dynamic
 import Error.UserError
+import Graph.Augmentation
 import Graph.GraphMetadataEditing
-import Graph.Labels (Labels)
+import Graph.Labels (Labels (..))
 import Graph.SystemNodes
 import Graph.TextLabels
 import Models.Augmentation.Fetcher
@@ -13,8 +14,10 @@ import Models.Augmentation.Tags
 import Models.Edge
 import Models.FileTypeInfo
 import Models.Graph (Graph)
+import Models.Label
 import Models.MimeType
 import Models.NID
+import Models.Node
 import MyPrelude
 import Utils.Testing
 
@@ -48,6 +51,65 @@ runFetch g action =
       & runErrorNoCallStack
       & evalStateLocal g
       & runPureEff
+
+data Reading
+  = WholeNode NID
+  | EdgesOf NID Direction (Maybe (Set LabelRef))
+  | TextOf NID
+  deriving stock (Eq, Ord, Show)
+
+-- | List the node with its tags, in a graph whose labels are nodes (though
+-- texts stand for them here): the tags, and everything that was read for it
+listingOfFile :: Graph Text () -> Either String (Map NID (Set Text), [Reading])
+listingOfFile g =
+  fmap (bimap (map (.augmentation.tags)) sort)
+    . runFetch g
+    . runStateLocal []
+    . interpose @GraphMetadataEditing
+      ( \env op -> do
+          case op of
+            GetNodeMetadata n -> noting [WholeNode n]
+            GetNodeEdges n direction labels -> noting [EdgesOf n direction labels]
+            _ -> pure ()
+          passthrough env op
+      )
+    . interpose @Labels
+      ( \env -> \case
+          LabelsAreNodes -> pure True
+          op@(GetLabelInfos ns) -> noting (map TextOf (toList ns)) *> passthrough env op
+          op -> passthrough env op
+      )
+    $ getNodesWith fetchTags (singletonSet file)
+  where
+    noting :: (State [Reading] :> r) => [Reading] -> Eff r ()
+    noting = modify . (<>)
+
+spec_listingReads :: Spec
+spec_listingReads = describe "listing a node" do
+  let listed =
+        listingOfFile . graphWithEdges $
+          [ Edge tagsNID "foo" (smallNID 2),
+            Edge (smallNID 2) "" file,
+            Edge tagsNID "of another node" (smallNID 3),
+            Edge (smallNID 3) "" (smallNID 4),
+            Edge file "to" (smallNID 4),
+            Edge (smallNID 4) "from" file
+          ]
+      readings = snd <$> listed
+      member' = textNID ""
+  it "finds its tags" $
+    fst <$> listed `shouldBe` Right (singletonMap file (singletonSet "foo"))
+  it "reads the names of only the tags that it has" $
+    fmap (\rs -> [l | TextOf l <- rs]) readings
+      `shouldBe` Right (sort [member', textNID "foo"])
+  it "reads whether it is there, and of its edges only those from tags" $
+    fmap (filter (/= EdgesOf tagsNID Out Nothing) . filter (\case TextOf _ -> False; _ -> True)) readings
+      `shouldBe` Right
+        ( sort
+            [ EdgesOf file Out (Just mempty),
+              EdgesOf file In (Just (singletonSet (labelRef member')))
+            ]
+        )
 
 spec_fetchAugmentations :: Spec
 spec_fetchAugmentations = describe "fetching augmentations" do

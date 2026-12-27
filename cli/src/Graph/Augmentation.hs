@@ -8,7 +8,8 @@ import Models.NID
 import Models.Node
 import MyPrelude
 
--- | The nodes that are there of these, with what the fetcher finds out
+-- | The nodes that are there of these, with what the fetcher finds out, but
+-- without their edges: a node that is listed can have any number of them
 getNodesWith ::
   (Members '[GraphMetadataReading] r) =>
   Fetcher (Eff r) a ->
@@ -17,6 +18,8 @@ getNodesWith ::
 getNodesWith augmentation nids
   | null nids = pure mempty
   | otherwise = do
-      nodes <- catMaybes <$> traverse getNodeMetadata (toList nids)
+      nodes <- catMaybes <$> traverse alone (toList nids)
       augmentations <- fetchAll augmentation nids
       pure $ Map.intersectionWith ($>) (mapFromList [(n.nid, n) | n <- nodes]) augmentations
+  where
+    alone n = getNodeEdges n Out (Just mempty)

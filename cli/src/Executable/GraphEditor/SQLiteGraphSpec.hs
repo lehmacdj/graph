@@ -27,7 +27,7 @@ import Data.List qualified as List
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Executable.GraphEditor.GoldenSpec
-import Graph.SystemNodes (importUrlsNID, memberLabelNID, tagsNID)
+import Graph.SystemNodes (fileHashesNID, importUrlsNID, memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared
   ( hierarchyLabels,
     labelsNID,
@@ -2374,6 +2374,11 @@ spec_listedTags =
               tag "w" 4,
               member' 4 5,
               member' 4 6,
+              tag "x" 7,
+              member' 7 6,
+              -- lists what has a hash, and is no tag
+              \tx -> link tx (systemNodeNamed "tags") "y" fileHashesNID,
+              \tx -> Store.insertEdge tx (Edge fileHashesNID memberLabelNID (smallNID 6)),
               -- says something about the tag, and is no membership
               tag "v" 3,
               \tx -> link tx (smallNID 3) "note" (smallNID 5)
@@ -2384,11 +2389,11 @@ spec_listedTags =
         traverse_ ($ tx) edits
       (code, out, err) <- geWith [] dir ["-e", "ls"]
       (code, err) `shouldBe` (0, "")
-      [ [name | name <- ["#t", "#u", "#v", "#w"], name `isInfixOf` l]
+      [ [name | name <- ["#t", "#u", "#v", "#w", "#x", "#y"], name `isInfixOf` l]
         | l <- lines (decodeUtf8 out :: Text),
           any (`isInfixOf` l) [tshow (smallNID 5), tshow (smallNID 6)]
         ]
-        `shouldBe` [["#t", "#u", "#w"], ["#w"]]
+        `shouldBe` [["#t", "#u", "#w"], ["#w", "#x"]]
 
 -- | Facts that other devices write
 -- (docs/storage-sync-next/data-model.md, "The graph and its log")
