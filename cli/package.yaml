@@ -184,6 +184,8 @@ when:
 
 library:
   source-dirs: src
+  c-sources:
+  - src/System/Flock.c
   when:
     - condition: os(darwin)
       then:
