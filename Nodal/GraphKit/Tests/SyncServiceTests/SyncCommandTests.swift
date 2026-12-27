@@ -1029,6 +1029,41 @@ func eventually(
         #expect(try await store.syncState().remote?.prefix == "new")
     }
 
+    /// After a merge on another device, a repair would put this copy beside the merged graph.
+    @Test func repairNamesOtherGraphsInTheNewBucket() async throws {
+        let isOffline = Mutex(false)
+        let mac = Mac {
+            $0.bucket = { remote, credentials in
+                if isOffline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
+                return try remote.objectStore(credentials: credentials)
+            }
+        }
+        let new = Array(mac.remote.dropLast()) + ["new"]
+        let target = try await mac.create("target")
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "target"] + new)
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await !target.syncState().isFirstSyncPending }
+            try await eventually { try await !store.syncState().isFirstSyncPending }
+        }
+        _ = try await mac.run(["add", "g"] + new)
+        let id = try await target.graphID().hex
+        let asked = try await mac.run(["repair", "g"], answers: ["n"])
+        #expect(asked.status == 1)
+        let merge = "ge sync join --merge \(shellQuoted(mac.path("g"))) <graph id> "
+        let found = try #require(asked.text.range(of: "but another one: \(id). "), "\(asked.text)")
+        #expect(asked.text.contains(merge + new.joined(separator: " ")), "\(asked.text)")
+        let moves = try #require(asked.text.range(of: "The repair moves the graph there"))
+        #expect(found.lowerBound < moves.lowerBound)
+
+        isOffline.withLock { $0 = true }
+        let offline = try await mac.run(["repair", "g", "--yes"])
+        #expect(offline.status == 1)
+        #expect(offline.text.contains("-1009"), "\(offline.text)")
+        #expect(try await store.syncState().repairRemote?.prefix != "new")
+    }
+
     /// The engine has said that the configuration names another bucket, and how to go there. While
     /// that is done, it is no problem any more.
     @Test func moveIsNoProblemOfItself() async throws {

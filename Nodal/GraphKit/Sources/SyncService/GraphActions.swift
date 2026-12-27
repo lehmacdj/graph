@@ -199,26 +199,28 @@ public struct GraphActions: Sendable {
                 + "\(remote.remote). Nothing was changed, and nothing is sent or received. The "
                 + "database is probably a backup from before the graph was moved or merged. If it was "
                 + "moved, ge sync repair \(shellQuoted(path)) moves this copy too. If it was merged, "
-                + "ge sync join --merge \(shellQuoted(path)) <graph id> \(remote.arguments) merges "
-                + "this copy into that graph (remote-changed)")
+                + "\(mergeCommand(at: remote)) merges this copy into that graph (remote-changed)")
         } else if isElsewhere {
             let old = state.remote.map { "syncs with \($0)" }
                 ?? "doesn't say which bucket it syncs with"
             let advice = context.advice == .app
-                ? "choose “Repair the bucket” in the sync settings."
-                    + (state.remote.map { " " + lookingFirst(in: $0, before: remote) } ?? "")
+                ? "choose “Repair the bucket” in the sync settings"
+                    + (state.remote.map { ". " + lookingFirst(in: $0, before: remote) } ?? "")
                 : "run ge sync repair \(shellQuoted(path)). To move a graph, it is better to leave "
                     + "its configuration as it is, and to run ge sync repair with the new remote "
                     + "options, since that looks at the old bucket first"
             warn("The graph \(old), and is configured for \(remote.remote) now. Nothing is sent or "
-                + "received until you \(advice) (remote-changed)")
+                + "received until you \(advice). If it was merged into another graph, "
+                + "\(mergeCommand(at: remote)) merges this copy into that graph (remote-changed)")
         } else {
             say("Syncing \(path) (graph \(state.graph.hex)) with \(remote.remote)")
         }
         await warnOfCopies(of: state.graph, elsewhereThan: remote.remote)
         for stop in graph.stops(of: store.directory) { warn("\(stop)") }
         if !isElsewhere {
-            say("On another device: ge sync join <dir> \(state.graph.hex) \(remote.arguments)")
+            say("On another device: " + (context.advice == .app
+                ? "“Join a synced graph…” with \(remote.remote) and the graph id \(state.graph.hex)"
+                : "ge sync join <dir> \(state.graph.hex) \(remote.arguments)"))
         }
     }
 
@@ -609,8 +611,10 @@ public struct GraphActions: Sendable {
         }
         let new = entry.remote.remote
         if state.remote != new, !state.isMovePending(to: new) {
+            let others = try await otherGraphs(than: state.graph, at: entry.remote)
+            let question = question(from: state.remote, to: entry.remote)
             try await confirm(
-                question(from: state.remote, to: entry.remote),
+                [others, question].compactMap(\.self).joined(separator: "\n"),
                 "Go on without that? [y/N] ", isAgreed: isAgreed)
         }
         // A move has a mark until the entry names its bucket. So while nobody can change the
@@ -649,6 +653,29 @@ public struct GraphActions: Sendable {
         }
     }
 
+    private func mergeCommand(at remote: RemoteOptions) -> String {
+        "ge sync join --merge \(shellQuoted(path)) <graph id> \(remote.arguments)"
+    }
+
+    /// What to say if a bucket holds other graphs, but not this one, which was then probably
+    /// merged into one of them.
+    private func otherGraphs(than graph: GraphID, at remote: RemoteOptions) async throws -> String? {
+        try requireCredentials(remote)
+        progress("Looking which graphs are in \(remote.remote)")
+        let found = try await interruptible("Nothing was changed") { [context] in
+            try await GraphJoin(from: remote, context).graphs()
+        }
+        if found.isEmpty || found.contains(graph) { return nil }
+        return """
+            \(remote.remote) doesn't hold this graph (\(graph.hex)), but \
+            \(found.count == 1 ? "another one" : "others"): \
+            \(found.map(\.hex).joined(separator: ", ")). If this graph was merged into \
+            \(found.count == 1 ? "that one" : "one of them"), don't go on: \(mergeCommand(at: remote)) \
+            merges this copy into it. The repair would put it there as a graph of its own, whose \
+            edits reach no other device.
+            """
+    }
+
     /// Before a plain repair of another bucket than the graph's.
     private func question(from old: SyncRemote?, to new: RemoteOptions) -> String {
         guard let old else {
@@ -660,7 +687,7 @@ public struct GraphActions: Sendable {
             \(path) syncs with \(old), and its configuration names \(new.remote) now. The repair \
             moves the graph there. What this device hasn't read or sent in the old bucket doesn't \
             come along. In a backup from before a move, that can also be what was deleted since. \
-            \(lookingFirst(in: old, before: new))
+            \(lookingFirst(in: old, before: new)).
             """
     }
 
@@ -670,7 +697,7 @@ public struct GraphActions: Sendable {
             return """
                 To look in the old bucket first, choose “Change the storage” in the sync settings with \
                 \(old), and with its region if it needs another one than auto. Let the graph sync, and \
-                then choose “Change the storage” again with \(new.remote).
+                then choose “Change the storage” again with \(new.remote)
                 """
         }
         let back = RemoteOptions(endpoint: old.endpoint, bucket: old.bucket, prefix: old.prefix)
@@ -679,7 +706,7 @@ public struct GraphActions: Sendable {
             To look in the old bucket first, configure it again, let the graph sync, and then move it:
               ge sync add \(word) \(back.arguments)
               ge sync repair \(word) \(new.arguments)
-            Add --region to the first if the old bucket needs another region than auto.
+            Add --region to the first if the old bucket needs another region than auto
             """
     }
 

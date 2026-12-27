@@ -240,6 +240,22 @@
       ]
     },
     {
+      "name": "another bucket than the database's",
+      "state": {
+        "runs": true,
+        "lastError": "This graph syncs with p in bucket b, but its configuration names q in bucket b. Nothing is sent or received. If the graph was moved there, ge sync repair '/graphs/my notes' moves this copy too. If it was merged into another graph, ge sync join --merge '/graphs/my notes' <graph id> --endpoint 'https://e' --bucket 'b' --prefix 'q' (and --region if the bucket needs another one than auto) merges this copy into that graph. Otherwise correct the configuration (remote-changed)",
+        "unsent": 0
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: This graph syncs with p in bucket b, but its configuration names q in bucket b. Nothing is sent or received. If the graph was moved there, ge sync repair '/graphs/my notes' moves this copy too. If it was merged into another graph, ge sync join --merge '/graphs/my notes' <graph id> --endpoint 'https://e' --bucket 'b' --prefix 'q' (and --region if the bucket needs another one than auto) merges this copy into that graph. Otherwise correct the configuration (remote-changed) (sync-error)",
+          "app": "syncing the graph failed: This graph syncs with p in bucket b, but its configuration names q in bucket b. Nothing is sent or received. If the graph was moved there, “Repair the bucket” in the sync settings moves this copy too. If it was merged into another graph, “Merge into another graph” in the sync settings merges this copy into that graph. Otherwise correct the configuration (remote-changed) (sync-error)"
+        }
+      ]
+    },
+    {
       "name": "notices",
       "state": {
         "runs": true,

@@ -43,6 +43,7 @@ import Testing
         let actions = dialog.actions(store, on: mac)
         try await actions.configure(remote(mac))
         #expect(try await store.syncState().remote == mac.place)
+        #expect(dialog.said.withLock { $0.last?.contains("“Join a synced graph…”") } == true)
         // The same place again changes only the entry.
         var other = remote(mac)
         other.region = "x"
@@ -81,9 +82,12 @@ import Testing
         let warning = try #require(
             dialog.said.withLock { $0.first { $0.contains("(remote-changed)") } })
         #expect(warning.contains("until you choose “Repair the bucket” in the sync settings"))
+        #expect(SyncAdvice.app.adapted(warning, of: store.directory).contains(
+            "“Merge into another graph” in the sync settings merges this copy"))
         for text in [question, warning].map({ SyncAdvice.app.adapted($0, of: store.directory) }) {
             #expect(!text.contains("ge sync") && !text.contains("--"), "\(text)")
             #expect(!text.contains("Enable sync"), "\(text)")
+            #expect(!text.contains("<graph id>") && !text.contains(".."), "\(text)")
             #expect(text.contains("“Change the storage” in the sync settings with \(old.remote)"), "\(text)")
             #expect(text.contains("again with \(new.remote)"), "\(text)")
         }

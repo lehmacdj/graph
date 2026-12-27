@@ -230,7 +230,9 @@ extension LogStore {
             #expect(cycle.sent == 0)
             #expect(cycle.next == nil)
             let error = try #require(cycle.error)
-            for part in ["https://other.example", "remote-changed", "ge sync repair"] {
+            for part in [
+                "https://other.example", "remote-changed", "ge sync repair", "ge sync join --merge",
+            ] {
                 #expect(error.contains(part))
             }
             #expect(try await device.store.syncText("last_error") == error)

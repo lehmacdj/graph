@@ -34,7 +34,8 @@ extension SyncAdvice {
             .map(NSRegularExpression.escapedPattern).joined(separator: "|")
         let path = "(?:\(paths))(?!\\w)"
         let options = "(?: --(?:endpoint|bucket|prefix|region) (?:'[^']*'|\\S+))*"
-        replace("ge sync join --merge \(path) ([0-9a-f]+)\(options)(?: \\(and --region[^)]*\\))?",
+            + "(?: \\(and --region[^)]*\\))?"
+        replace("ge sync join --merge \(path) ([0-9a-f]+)\(options)",
             "“Merge into another graph” in the sync settings, with the graph id $1")
         replace("ge sync join --merge\\b(?: \(path) <graph id>\(options))?",
             "“Merge into another graph” in the sync settings")
