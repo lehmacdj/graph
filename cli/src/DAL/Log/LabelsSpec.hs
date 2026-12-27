@@ -56,6 +56,18 @@ spec_logLabels = do
       setData tx n1 (inlineContent "tags")
     writing g (`labelFor` "tags") `shouldReturn` n1
 
+  it "knows a label as the transaction has changed it, or a part that failed" $ inSystemGraph \g ->
+    writing g \tx -> do
+      l <- labelFor tx "before"
+      let known t = labelInfo tx l `shouldReturn` PlainLabel (setFromList [text t])
+          change t = setData tx l (inlineContent t)
+      known "before"
+      change "after"
+      known "after"
+      withTransaction g Writing id (\_ -> change "undone" >> known "undone" >> fail "stop")
+        `shouldThrow` \(_ :: IOException) -> True
+      known "after"
+
   it "goes by the text that the user gives a system label" $ inSystemGraph \g -> do
     own <- maybe (fail "no label") pure (lookup "description" hierarchyLabels)
     let shown = shownText . Label descriptionLabelNID <$> info g descriptionLabelNID

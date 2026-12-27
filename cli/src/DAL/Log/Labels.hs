@@ -111,7 +111,7 @@ longestShownText :: Int64
 longestShownText = 64 * 1024
 
 labelInfo :: Transaction -> NID -> IO LabelInfo
-labelInfo tx n =
+labelInfo tx n = rememberingLabel tx n $
   isPlainLabel conn n >>= \case
     True -> PlainLabel <$> texts n
     False -> do

@@ -1883,6 +1883,38 @@ spec_versionsInCommands = do
     for_ ["cat ^3", "vi ^3", "sd ^3", "split"] \command ->
       ge dir ["-e", "at a {" <> command <> "}"] >>= (`shouldSatisfy` refusedWithCode "no-versions-on-node-files")
 
+spec_listedTags :: Spec
+spec_listedTags =
+  it "lists a node with every name of the tags that it is a member of" $
+    withSystemTempDirectory "ge-tags" \scratch -> do
+      let dir = scratch </> "g"
+          tag name n = \tx -> link tx (systemNodeNamed "tags") name (smallNID n)
+          member' n m = \tx -> Store.insertEdge tx (Edge (smallNID n) memberLabelNID (smallNID m))
+          edits =
+            [ \tx -> link tx nilNID "a" (smallNID 5),
+              \tx -> link tx nilNID "b" (smallNID 6),
+              tag "t" 2,
+              tag "u" 2,
+              member' 2 5,
+              tag "w" 4,
+              member' 4 5,
+              member' 4 6,
+              -- says something about the tag, and is no membership
+              tag "v" 3,
+              \tx -> link tx (smallNID 3) "note" (smallNID 5)
+            ]
+      createLogGraph dir
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        ensureSystemNodes tx
+        traverse_ ($ tx) edits
+      (code, out, err) <- geWith [] dir ["-e", "ls"]
+      (code, err) `shouldBe` (0, "")
+      [ [name | name <- ["#t", "#u", "#v", "#w"], name `isInfixOf` l]
+        | l <- lines (decodeUtf8 out :: Text),
+          any (`isInfixOf` l) [tshow (smallNID 5), tshow (smallNID 6)]
+        ]
+        `shouldBe` [["#t", "#u", "#w"], ["#w"]]
+
 -- | @gc@ (docs/storage-sync-next/data-conflicts-in-use.md, "Garbage
 -- collection")
 spec_unreachedNodes :: Spec

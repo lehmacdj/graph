@@ -30,6 +30,7 @@ module DAL.Log.Database
     isDryRun,
     isImporting,
     record,
+    rememberingLabel,
     nodesWithNewData,
     storedOperation,
 
@@ -63,6 +64,7 @@ import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
+import Models.Label (LabelInfo)
 import Models.NID
 import MyPrelude
 import System.Directory
@@ -392,7 +394,10 @@ data Pending = Pending
     -- | in a dry run, the actions, the last one first
     actions :: [Action Tag],
     -- | the content that it refers to and that isn't stored ('BlobsNotStored')
-    blobs :: Map ByteString ByteString
+    blobs :: Map ByteString ByteString,
+    -- | what is known of the labels that were read since the last action
+    -- ('rememberingLabel')
+    labels :: Map NID LabelInfo
   }
 
 connection :: Transaction -> Connection
@@ -413,6 +418,18 @@ largeChangeSize = 64 * 1024 * 1024
 
 largeChangeWarning :: Text
 largeChangeWarning = "this change takes more than 64 MB to sync (large-change)"
+
+-- | What is known of the label, which is read only if it wasn't since the last
+-- action of the transaction: most edges that a command meets have few different
+-- labels
+rememberingLabel :: Transaction -> NID -> IO LabelInfo -> IO LabelInfo
+rememberingLabel tx n readIt =
+  lookup n . (.labels) <$> readIORef tx.pending >>= \case
+    Just info -> pure info
+    Nothing -> do
+      info <- readIt
+      modifyIORef' tx.pending \p -> p {labels = insertMap n info p.labels}
+      pure info
 
 -- | The nodes whose data the transaction has set or deleted so far
 nodesWithNewData :: Transaction -> IO (Set NID)
@@ -487,7 +504,7 @@ withTransaction g access committing action = withRunInIO \run -> do
       traverse_ say wouldChange
       when isLarge g.onLargeChange
       pure result
-    nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty
+    nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty mempty
 
 -- | Whether this thread has a transaction of the graph in progress
 inTransaction :: LogGraph -> IO Bool
@@ -613,7 +630,8 @@ recordOne tx named = do
         dataChanges = case action of
           SetData n _ _ -> insertSet n p.dataChanges
           _ -> p.dataChanges,
-        actions = if isDryRun tx then action : p.actions else []
+        actions = if isDryRun tx then action : p.actions else [],
+        labels = mempty
       }
   pure (Tag change.number (fromIntegral header.actionCount), header.hlc, action)
 

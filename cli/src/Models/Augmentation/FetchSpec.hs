@@ -7,6 +7,7 @@ import Graph.GraphMetadataEditing
 import Graph.Labels (Labels)
 import Graph.SystemNodes
 import Graph.TextLabels
+import Models.Augmentation.Fetcher
 import Models.Augmentation.FileType
 import Models.Augmentation.Tags
 import Models.Edge
@@ -51,10 +52,10 @@ runFetch g action =
 spec_fetchAugmentations :: Spec
 spec_fetchAugmentations = describe "fetching augmentations" do
   it "reads every tag of a node" $
-    fmap (.tags) (runFetch fixture (fetchTags file))
+    fmap (.tags) (runFetch fixture (fetchOne fetchTags file))
       `shouldBe` Right (setFromList ["foo", "bar"])
   it "reads no tags of an untagged node" $
-    fmap (.tags) (runFetch fixture (fetchTags (smallNID 2)))
+    fmap (.tags) (runFetch fixture (fetchOne fetchTags (smallNID 2)))
       `shouldBe` Right mempty
   it "reads the file extension" $
     fmap (.extension) (runFetch fixture (fetchFileExtension file))

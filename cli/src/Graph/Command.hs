@@ -2120,12 +2120,12 @@ listingOf waits nid p = do
       listed route = (route.root, [(typed h.label, h.target) | h <- route.hops])
       lacking = setFromList (filter lacksText labels) :: Set KnownLabel
   when (waits && not (null lacking)) $ textsNotRead True lacking
-  targets <-
-    for (ordNub (map listed routes)) \(root, hops) -> do
-      let listedNid = maybe root snd (lastMay hops)
-          transitions = map fst hops
-      node <- getNodeWith (perNode fetchTags ## perNode fetchTimestamps #| perNode getStanding) listedNid
-      pure (transitions, listedNid, node)
+  let listedNodes =
+        [ (map fst hops, maybe root snd (lastMay hops))
+        | (root, hops) <- ordNub (map listed routes)
+        ]
+  nodes <- getNodesWith fetchPreview (setFromList (map snd listedNodes))
+  let targets = [(transitions, n, lookup n nodes) | (transitions, n) <- listedNodes]
   let disputedNames =
         [ (tshow (typedLabel l), n)
         | l <- toList (asSet (setFromList labels)),
@@ -2143,6 +2143,9 @@ listingOf waits nid p = do
       }
   where
     routeOrder route = [(listingOrder h.label, h.target) | h <- route.hops]
+
+fetchPreview :: (LabelledReading r) => Fetcher (Eff r) PreviewAugmentation
+fetchPreview = fetchTags ## perNode fetchTimestamps #| perNode getStanding
 
 -- | Have the sync engine fetch the texts of labels with these hashes, which
 -- nothing waits for. Whether one runs; nothing if they can't be fetched.
@@ -2791,21 +2794,19 @@ runCommand' open = \case
         "gc can't list the unreached nodes of a graph of node files"
           <> " (gc-on-node-files)"
       unreached <- getUnreached
-      for
-        [ (heading, chosen)
-        | (ledToBy, heading) <-
-            [ (NoSystemNode, "nothing leads to"),
-              (AnotherSystemNode, "only types, import URLs and the like lead to")
+      let headed =
+            [ (heading <> state, chosen)
+            | (ledToBy, heading) <-
+                [ (NoSystemNode, "nothing leads to"),
+                  (AnotherSystemNode, "only types, import URLs and the like lead to")
+                ]
+                  <> [(ATag, "only tags, or tags and the like, lead to") | tagged == ListTagged],
+              (isDeleted, state) <- [(False, ""), (True, ", deleted or merged but still in use")],
+              let chosen = [u.node | u <- unreached, u.ledToBy == ledToBy, u.isDeleted == isDeleted],
+              not (null chosen)
             ]
-              <> [(ATag, "only tags, or tags and the like, lead to") | tagged == ListTagged],
-          (isDeleted, state) <- [(False, ""), (True, ", deleted or merged but still in use")],
-          let chosen = [u.node | u <- unreached, u.ledToBy == ledToBy, u.isDeleted == isDeleted],
-          heading <- [heading <> state],
-          not (null chosen)
-        ]
-        \(heading, chosen) ->
-          (heading,) . catMaybes
-            <$> traverse (getNodeWith (perNode fetchTags ## perNode fetchTimestamps #| perNode getStanding)) chosen
+      nodes <- getNodesWith fetchPreview (setFromList (concatMap snd headed))
+      pure [(heading, mapMaybe (`lookup` nodes) chosen) | (heading, chosen) <- headed]
     listing <- listingLine
     when (null listed) $ say "no nodes to list"
     for_ listed \(heading, chosen) -> do
