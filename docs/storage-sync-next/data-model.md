@@ -21,7 +21,7 @@ The log is the definitive copy of metadata only. It names each content by hash a
 
 Each edge is stored once, by its source, with a row for each live tag. Queries see it as one triple, however many tags it has. The incoming edges of a node come from an index on the sink, not from a second copy, so there are no two records of an edge that could disagree.
 
-Schema validation is eventual. For example, a node reached through `tags` may lack the expected shape. Such a violation is reported, and never used to refuse a write that came from another device.
+The graph may break the schema. For example, a node reached through `tags` may lack the expected shape. That is never a reason to refuse a write that came from another device. Version 1 doesn't look for such nodes or report them. The chapters on tags and labels say what readers make of them.
 
 ## Labels are nodes
 
