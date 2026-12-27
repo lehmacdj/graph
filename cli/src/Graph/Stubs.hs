@@ -15,7 +15,6 @@ module Graph.Stubs
   )
 where
 
-import Data.List.NonEmpty (NonEmpty (..))
 import Error.UserError
 import Models.NID
 import Models.Path.ParsedPath
@@ -89,12 +88,12 @@ resolvingStubs resolve = go
       d@(Splice _) -> pure d
       d@(HttpResource _) -> pure d
 
--- | 'resolvingStubs' for a path of any phase, given what to do with its
+-- | 'resolvingStubs' for a path of either phase, given what to do with its
 -- directives
 resolvingStubsWith ::
-  (Applicative m, Ord (NIDVal p)) =>
+  (Applicative m) =>
   (DirectiveVal p -> m (DirectiveVal p)) ->
-  (NIDVal p -> m (NIDVal p)) ->
+  (NID -> m NID) ->
   Path' p ->
   m (Path' p)
 resolvingStubsWith directive resolve = go
@@ -113,7 +112,6 @@ resolvingStubsWith directive resolve = go
       p@Wild -> pure p
       p@(Literal _) -> pure p
       p@(RegexMatch _) -> pure p
-      p@(Hole _) -> pure p
 
 -- | The ids of a path that is nothing but ids: @\@a@, or @\@a + \@b@
 bareIds :: ParsedPath -> Maybe (Set NID)

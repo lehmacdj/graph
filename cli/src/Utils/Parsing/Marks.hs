@@ -5,7 +5,8 @@
 -- word can be ('expecting'). A mark whose word the text ends in is noted, and
 -- a run gives what was noted besides its result ('runMarked'), also when the
 -- text does not parse. So completion knows of a place what the parser knows:
--- the parser gets to a mark only over text that it accepts. A mark changes
+-- the parser gets to a mark only over text that it accepts, or that it refuses
+-- and reads on after ('refuse'). A mark changes
 -- nothing about what is parsed, and where one is forgotten nothing is offered.
 --
 -- For a text that is wrong before its end, the parsers can read on after what
@@ -35,6 +36,8 @@ data ParserOptions = ParserOptions
     here :: ~(Maybe (Here (Path' 'WithDirectives))),
     -- | Whether this is run by an @at@, whose node no @cd@ or @back@ changes
     inAt :: Bool,
+    -- | Whether a splice is refused, as in a command, where nothing can run it
+    refusesSplices :: Bool,
     -- | Whether to read on after an error. Then only the marks mean something,
     -- not the result.
     readsOn :: Bool,
@@ -49,6 +52,7 @@ defaultParserOptions =
     { useFakeSourceRanges = False,
       here = Just atStart,
       inAt = False,
+      refusesSplices = False,
       readsOn = False,
       ends = []
     }
@@ -101,6 +105,12 @@ expecting wanted p = do
   typed <- getInput
   when (begins wanted typed) . lift . lift $ S.modify' (Expected {typed, wanted} :)
   p
+
+-- | Say what is wrong at a place, and read on: the text is not accepted, but
+-- what comes after it is read, so that more errors are found.
+refuse :: Int -> CustomParseError -> Parser ()
+refuse offset =
+  registerParseError . FancyError offset . singletonSet . ErrorCustom
 
 -- | Do this only when reading on after errors.
 whenReadingOn :: Parser () -> Parser ()

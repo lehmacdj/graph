@@ -1908,10 +1908,10 @@ $ ls %override({plus = shared, plus = relational}, a)
 The setting plus is given twice at line 1, columns 30-46.
     (InvalidOverrideSetting)
 $ ls a/%{foo}
-<interactive>:1:12:
+<interactive>:1:6:
   |
 1 | ls a/%{foo}
-  |            ^
+  |      ^
 The splice directive %{foo} only works in the path quasiquoter, not the CLI;
     remove the one at line 1, columns 6-11. (SpliceInCommand)
 $ ls @asdf

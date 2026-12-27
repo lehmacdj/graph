@@ -173,7 +173,6 @@ library
       Models.Path.Here
       Models.Path.Parse
       Models.Path.ParsedPath
-      Models.Path.PartialPath
       Models.Path.Simple
       Models.Path.TH
       Models.PathPattern

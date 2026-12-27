@@ -4,10 +4,10 @@
 mk z; mk b/%{foo}
 ls
 ==========stdout==========
-g> <interactive>:1:18:
+g> <interactive>:1:12:
   |
 1 | mk z; mk b/%{foo}
-  |                  ^
+  |            ^
 The splice directive %{foo} only works in the path quasiquoter, not the CLI; remove the one at line 1, columns 12-17. (SpliceInCommand)
 
 g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m

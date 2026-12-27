@@ -7,7 +7,7 @@ where
 import Models.NID
 import MyPrelude
 import Text.Megaparsec
-import Text.Megaparsec as X hiding (getOffset, getSourcePos, runParser, runParser', try)
+import Text.Megaparsec as X hiding (getSourcePos, runParser, runParser', try)
 import Text.Megaparsec.State as X (initialPosState)
 
 data CustomParseError
@@ -84,8 +84,6 @@ showSpan start end
         <> show (max (unPos (sourceColumn start)) (unPos (sourceColumn end) - 1))
   | otherwise = sourcePosPretty start <> " to " <> sourcePosPretty end
 
-type ParseError' = ParseError Text CustomParseError
-
 type ParseErrorBundle' = ParseErrorBundle Text CustomParseError
 
 data SourceRange = SourceRange
@@ -93,9 +91,6 @@ data SourceRange = SourceRange
     endPos :: SourcePos
   }
   deriving (Eq, Ord, Show, Generic, Lift)
-
-testOffset :: Int
-testOffset = 0
 
 testPos :: SourcePos
 testPos = initialPos "<test>"

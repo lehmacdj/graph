@@ -24,68 +24,13 @@ import Utils.Parsing
 import Utils.Testing
 
 -- | Every command's path keeps its directives; they are expanded when the
--- command runs (see 'Graph.Command.expandDirectives').
+-- command runs (see 'Graph.Command.expandDirectives'), but a splice is never.
 path :: Parser ParsedPath
-path = whenReadingOn unknownOptions *> consuming pPath
+path =
+  whenReadingOn unknownOptions
+    *> local (\o -> o {refusesSplices = True}) (consuming pPath)
   where
     unknownOptions = skipMany (try (string "--" *> takeWhileP Nothing isIdentChar *> some (char ' ')))
-
--- | Splices can never work in the CLI, so a command line containing one is
--- rejected as a whole, before anything runs (checked after parsing so that
--- the error isn't lost when @;@ backtracks).
-rejectSplices :: Command -> Parser Command
-rejectSplices c = case concatMap splices (commandPaths c) of
-  [] -> pure c
-  (range, expr) : _ -> customFailure (SpliceInCommand range expr)
-  where
-    splices = \case
-      Backwards q -> splices q
-      l :/ r -> splices l ++ splices r
-      Union _ l r -> splices l ++ splices r
-      DefaultUnion _ l r -> splices l ++ splices r
-      l :& r -> splices l ++ splices r
-      Directive range (Splice expr) -> [(range, expr)]
-      Directive _ (Targets q) -> splices q
-      Directive _ (AllOf q) -> splices q
-      Directive _ (Override _ q) -> splices q
-      _ -> []
-
--- | Every path a command (and the commands it contains) takes.
-commandPaths :: Command -> [ParsedPath]
-commandPaths = \case
-  ChangeNode p -> [p]
-  Make _ p -> [p]
-  Merge _ args -> map mergeArgumentPath (toList args)
-  Tag _ p q -> [p, q]
-  Remove _ p -> [p]
-  RemoveNode _ p -> [p]
-  At p c -> p : commandPaths c
-  Move p q -> [p, q]
-  Rename _ p q -> [p, q]
-  Copy p q -> [p, q]
-  Alias _ p q -> [p, q]
-  Seq cs -> concatMap commandPaths (toList cs)
-  Preview p -> [p]
-  Resolve _ p -> [p]
-  Dualize -> []
-  Text _ _ -> []
-  Describe _ -> []
-  Dedup _ -> []
-  NodeId -> []
-  Debug -> []
-  Cat _ -> []
-  ShowImage _ -> []
-  Import _ -> []
-  ListUnreached _ -> []
-  CheckTypes -> []
-  Check -> []
-  Fix _ _ -> []
-  Edit _ -> []
-  Split _ -> []
-  SetData (DataOfNode p) -> [p]
-  SetData (VersionOfData _) -> []
-  SwapData p -> [p]
-  Back _ -> []
 
 pChangeNode :: Parser Command
 pChangeNode = ChangeNode <$> path
@@ -162,7 +107,7 @@ pTag :: Parser Command
 pTag = Tag <$> pMaxRepairs "tag" <*> path <*> path
 
 pText :: Parser Command
-pText = Text <$> pCompleteTypedLabel <*> restOfLine
+pText = Text <$> pTypedLabel pFullNID <*> restOfLine
 
 pDescribe :: Parser Command
 pDescribe = Describe <$> restOfLine
@@ -389,8 +334,8 @@ pCommandTerm =
   aCommand . endingAt ";}\r\n" $ recovering readOn term
   where
     term =
-      choice [try (commandFrom names *> rest) | (names, rest) <- commandSyntaxes]
-        <|> try (braces pCommand)
+      choice [commandFrom names *> rest | (names, rest) <- commandSyntaxes]
+        <|> braces pCommand
     -- the arguments after what is wrong may have their place
     readOn = optional (misplaced anyPath) *> skipMany anyPath $> NodeId
 
@@ -444,7 +389,7 @@ parseCommand = left errorBundlePretty . parseCommandLine
 -- that shows where they are ('Utils.Parsing.Problems.syntaxProblems').
 parseCommandLine :: Text -> Either ParseErrorBundle' Command
 parseCommandLine =
-  runParser (pCommand <* eof >>= rejectSplices) "<interactive>"
+  runParser (pCommand <* eof) "<interactive>"
 
 test_parseCommand :: TestTree
 test_parseCommand =

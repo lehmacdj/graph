@@ -121,7 +121,7 @@ $ at a {desc foo}
 1 | at a {desc foo}
   |                ^
 unexpected end of input
-expecting "++", '&', '+', '/', ';', '|', '}', or end of line
+expecting ';', '}', or end of line
 ```
 
 TAB completion offers what can come at the cursor, in every command of

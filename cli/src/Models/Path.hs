@@ -11,12 +11,9 @@ module Models.Path
     PathPhase (..),
     SourceRange (..),
     Directive (..),
-    NIDVal,
-    IncompleteNID (..),
     TypedLabel,
     TypedLabel' (..),
     memberLabel,
-    HoleVal,
     DirectiveVal,
     DefaultUnionVal,
     Path'Constraints,
@@ -26,7 +23,6 @@ module Models.Path
     directivePlaces,
     placesIn,
     handleDirectivesQ,
-    parsedFromPartial,
   )
 where
 
@@ -72,14 +68,14 @@ data Path' (p :: PathPhase)
   | -- | match a regex
     RegexMatch CheckedRegex
   | -- | Matches the labels that something typed finds
-    Literal (TypedLabel' (NIDVal p))
+    Literal TypedLabel
   | -- | marks a specific NID. Acts like an anchor if after a :/, and as a root
     -- if at the start of a path. Creates Pointlike paths when :&-ed with
     -- other paths
-    Absolute (NIDVal p)
+    Absolute NID
   | -- | negative assertion for some set of NIDs, written `!{@1, @2}`
     -- otherwise acts as an anchor, i.e. `@` when used as a node-location
-    ExcludingNIDs (Set (NIDVal p))
+    ExcludingNIDs (Set NID)
   | -- | backlink-ify. traversing Backwards (Literal t) traverses the backlink
     -- (Literal t) instead, likewise for Wild. It inverts the order of paths and
     -- has no effect on node-location specifying path components or
@@ -101,8 +97,6 @@ data Path' (p :: PathPhase)
     -- Currently I'm only including the source range for directives, but I'd
     -- like to add it to all path components eventually
     Directive SourceRange (DirectiveVal p)
-  | -- | A hole representing a parse error. Only available in the Partial phase.
-    Hole (HoleVal p)
   deriving (Generic)
 
 infixl 7 ::/
@@ -167,40 +161,17 @@ data OverrideSettings = OverrideSettings
 -- | Compilation phase of a path
 -- Used for "Trees That Grow" style extensions
 data PathPhase
-  = -- | Partially parsed paths that may contain parse errors
-    -- We will use this for providing precise completions of paths + as the
-    -- return value of parsers that recover and return more than 1 parse failure
-    Partial
-  | -- | paths may contain directives that need to be resolved before the path
+  = -- | paths may contain directives that need to be resolved before the path
     -- can be normalized
     WithDirectives
   | -- | Plain paths that are ready for normalization. These paths have no
     -- dependencies necessary for normalization
     Prenormal
 
--- | Determines what type of holes/errors can appear in a path based on the phase
-type family HoleVal (p :: PathPhase) :: Type where
-  HoleVal 'Partial = ParseError'
-  HoleVal 'WithDirectives = Void
-  HoleVal 'Prenormal = Void
-
-data IncompleteNID = IncompleteNID
-  { offset :: Int,
-    sourceRange :: SourceRange,
-    base62Chars :: Text
-  }
-  deriving (Generic, Eq, Ord, Show, Lift)
-
 -- | @+@ only exists before directives are expanded.
 type family DefaultUnionVal (p :: PathPhase) :: Type where
-  DefaultUnionVal 'Partial = ()
   DefaultUnionVal 'WithDirectives = ()
   DefaultUnionVal 'Prenormal = Void
-
-type family NIDVal (p :: PathPhase) :: Type where
-  NIDVal 'Partial = Either IncompleteNID NID
-  NIDVal 'WithDirectives = NID
-  NIDVal 'Prenormal = NID
 
 -- | Effectively this is an effectful sublanguage of the path language
 -- Directives must be interpreted using handleDirectivesWith or
@@ -278,7 +249,6 @@ instance
   showsPrec _ = showsDirective
 
 type family DirectiveVal (p :: PathPhase) :: Type where
-  DirectiveVal 'Partial = Directive 'Partial
   DirectiveVal 'WithDirectives = Directive 'WithDirectives
   DirectiveVal 'Prenormal = Void
 
@@ -419,54 +389,11 @@ handleDirectivesQ plus interpretDirective = \case
   where
     go = handleDirectivesQ plus interpretDirective
 
--- | Convert a PartialPath to a ParsedPath, collecting all parse errors.
--- Returns either a list of all errors found, or a successfully parsed path.
-parsedFromPartial ::
-  Path' 'Partial ->
-  Either (NonNull [ParseError']) (Path' 'WithDirectives)
-parsedFromPartial = (.either) . go
-  where
-    go ::
-      Path' 'Partial ->
-      Validation (NonNull [ParseError']) (Path' 'WithDirectives)
-    go = \case
-      One -> pure One
-      Zero -> pure Zero
-      Wild -> pure Wild
-      RegexMatch r -> pure (RegexMatch r)
-      Literal l -> Literal <$> traverse goNID l
-      Absolute nid -> Absolute <$> goNID nid
-      ExcludingNIDs nids -> ExcludingNIDs <$> traverseSetInOrder goNID nids
-      Backwards' p -> Backwards' <$> go p
-      l ::/ r -> (::/) <$> go l <*> go r
-      Union k l r -> Union k <$> go l <*> go r
-      DefaultUnion () l r -> DefaultUnion () <$> go l <*> go r
-      l ::& r -> (::&) <$> go l <*> go r
-      Directive ann directive -> Directive ann <$> goDirective directive
-      Hole err -> Validation (Left (singletonNN err))
-    goNID ::
-      Either IncompleteNID NID ->
-      Validation (NonNull [ParseError']) NID
-    goNID = \case
-      (Left IncompleteNID {..}) ->
-        Validation . Left . singletonNN $
-          FancyError offset (singletonSet (ErrorCustom IncompleteFullNID {..}))
-      (Right nid) -> pure nid
-    goDirective = \case
-      HttpResource uri -> pure (HttpResource uri)
-      LocationFromHistory i -> pure (LocationFromHistory i)
-      Targets p -> Targets <$> go p
-      AllOf p -> AllOf <$> go p
-      Splice s -> pure (Splice s)
-      Override settings p -> Override settings <$> go p
-
 -- | helper for producing the necessary constraints for a Path'
 type Path'Constraints ::
   (Type -> Constraint) -> PathPhase -> Constraint
 type Path'Constraints c p =
   ( c (DirectiveVal p),
-    c (HoleVal p),
-    c (NIDVal p),
     c (DefaultUnionVal p)
   )
 
@@ -507,7 +434,6 @@ showsPath d (DefaultUnion _ l r) =
   showParen (d > 5) $
     showsPrec 6 l . showString " + " . showsPrec 6 r
 showsPath _ (Directive _ d) = shows d
-showsPath _ (Hole err) = shows err
 
 instance (Path'Constraints Show p) => Show (Path' p) where
   showsPrec = showsPath @p

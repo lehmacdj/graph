@@ -5,12 +5,10 @@ module Models.Path.Parse where
 import Control.Monad.Reader (local)
 import Data.Char (isDigit, isPrint, ord)
 import Data.Functor
-import Graph.SystemNodes (memberLabelNID, originNID, systemNodeNID, tagsNID)
+import Graph.SystemNodes (originNID, systemNodeNID, tagsNID)
 import Models.NID
 import Models.Path.Here
-import Models.Path.ParsedPath (ParsedPath)
-import Models.Path.ParsedPath qualified as Parsed
-import Models.Path.PartialPath
+import Models.Path.ParsedPath
 import MyPrelude hiding (many, try)
 import Text.Megaparsec (try)
 import Text.Megaparsec.Char (char)
@@ -26,11 +24,9 @@ pTransition = expectingLabel TextOnly (lexeme pLabelText) <?> "<transition>"
 expectingLabel :: LabelForm -> Parser a -> Parser a
 expectingLabel form p = asks (.here) >>= \h -> expecting (ALabel form h) p
 
--- | Read what stands in this too. Nothing if that can't be told.
-standing :: Maybe (Around ParsedPath) -> Parser a -> Parser a
-standing a = local \o -> o {here = inner <$> o.here <*> a}
-  where
-    inner h x = h {around = h.around <> [x]}
+-- | Read what stands in this too
+standing :: Around ParsedPath -> Parser a -> Parser a
+standing a = local \o -> o {here = (\h -> h {around = h.around <> [a]}) <$> o.here}
 
 pLabelText :: Parser Text
 pLabelText = try pWord <|> unlexedStringLiteral
@@ -43,30 +39,21 @@ pLabelText = try pWord <|> unlexedStringLiteral
 
 -- | A label as a path writes it ('TypedLabel'''). No space separates its text
 -- from its id, since @a \@N@ can be two arguments of a command.
-pTypedLabel :: Parser nid -> (NID -> nid) -> Parser (TypedLabel' nid)
+pTypedLabel :: Parser NID -> Parser TypedLabel
 pTypedLabel = pTypedLabelAs TextOrId
 
 -- | 'pTypedLabel' where a parser beside it reads the other labels
-pTypedLabelAs ::
-  LabelForm -> Parser nid -> (NID -> nid) -> Parser (TypedLabel' nid)
-pTypedLabelAs form pNID known =
+pTypedLabelAs :: LabelForm -> Parser NID -> Parser TypedLabel
+pTypedLabelAs form pNID =
   expectingLabel form (lexeme member <|> withText) <?> "<transition>"
   where
     member =
-      ById Nothing (known memberLabelNID)
+      memberLabel
         <$ try (char '.' *> notFollowedBy (satisfy isIdentChar))
     withText = do
       text <- pLabelText
       (ById (Just text) <$> (lookAhead (char '@') *> pNID))
         <|> (ByText text <$ whitespace)
-
--- | 'pTypedLabel' for an argument that is a label and not a path
-pCompleteTypedLabel :: Parser TypedLabel
-pCompleteTypedLabel =
-  pTypedLabel pFullNID Right >>= traverse \case
-    Right n -> pure n
-    Left IncompleteNID {..} ->
-      parseError (FancyError offset (singletonSet (ErrorCustom IncompleteFullNID {..})))
 
 -- | Whether a label is written as a plain word, without quotes: one that
 -- 'pTransition' reads whole. The word @.@ is the member label.
@@ -145,7 +132,10 @@ test_renderLabel =
   where
     rendersAs l e = testCase (show l) $ renderLabel l @?= e
 
-pFullNID :: Parser (NIDVal Partial)
+-- | An id. One that is too short is refused, and the text read on with the last
+-- of all ids, which no node has: a new node's is random. So completion finds
+-- nothing after it, and after a @!{…}@ with it what there is without that.
+pFullNID :: Parser NID
 pFullNID = expecting ANodeId (lexeme p) <?> "@<nid>"
   where
     p = do
@@ -153,20 +143,20 @@ pFullNID = expecting ANodeId (lexeme p) <?> "@<nid>"
       (sourceRange, base62Chars) <- withSourceRange do
         _ <- char '@'
         takeWhile1P Nothing isBase62Char
-      let result
-            | length base62Chars < nidDigits =
-                pure . Left $ IncompleteNID {..}
-            | length base62Chars == nidDigits =
-                pure . Right $ unsafeNID base62Chars
-            | otherwise = fail "too many base62 characters in NID"
-      result
+      when (length base62Chars > nidDigits) $
+        fail "too many base62 characters in NID"
+      if length base62Chars == nidDigits
+        then pure (unsafeNID base62Chars)
+        else
+          unsafeNID (replicate nidDigits 'z')
+            <$ refuse offset IncompleteFullNID {..}
 
 -- | Parse a small integer and convert to NID
 pSmallNID :: Parser NID
 pSmallNID = lexeme $ smallNID <$> (char '@' *> positiveNumber)
 
-partialPathTerm' :: Parser (NIDVal Partial) -> Parser PartialPath
-partialPathTerm' pNID =
+pathTerm :: Parser NID -> Parser ParsedPath
+pathTerm pNID =
   try (Absolute <$> pNID)
     <|> try pTag
     <|> (symbol "@" $> One)
@@ -181,26 +171,33 @@ partialPathTerm' pNID =
       (ExcludingNIDs . setFromList <$> pNID `sepEndBy1` symbol ",")
     <|> (RegexMatch <$> try pRegex)
     <|> (uncurry Directive <$> withSourceRange pDirective)
-    <|> (Literal <$> pTypedLabelAs AnyLabel pNID Right)
-    <|> parens (endingAt ")" (pPartialPath' pNID))
+    <|> (Literal <$> pTypedLabelAs AnyLabel pNID)
+    <|> parens (endingAt ")" (pPath' pNID))
   where
-    pTag :: Parser PartialPath
+    pTag :: Parser ParsedPath
     pTag =
-      (Absolute (Right tagsNID) :/) . Literal
-        <$> (char '#' *> standing (Just (After (Parsed.Absolute tagsNID))) (pTypedLabel pNID Right))
+      (Absolute tagsNID :/) . Literal
+        <$> (char '#' *> standing (After (Absolute tagsNID)) (pTypedLabel pNID))
 
-pDirective :: Parser (Directive 'Partial)
+pDirective :: Parser (Directive 'WithDirectives)
 pDirective =
   try (HttpResource <$> lexeme (pHttpUrl <* expecting MoreOfIt (pure ())))
     <|> choice (map (uncurry pNamedDirective) namedDirectives)
-    <|> (Splice <$> between (symbol "%{") (symbol "}") (many (noneOf ['}'])))
+    <|> do
+      offset <- getOffset
+      (sourceRange, expr) <-
+        withSourceRange $
+          between (symbol "%{") (symbol "}") (many (noneOf ['}']))
+      asks (.refusesSplices)
+        >>= flip when (refuse offset (SpliceInCommand sourceRange expr))
+      pure (Splice expr)
 
 -- | How a directive that is a name after @%@ is written after its name.
 data DirectiveForm
   = -- | Nothing follows the name: it stands for this directive.
-    BareDirective (Directive 'Partial)
+    BareDirective (Directive 'WithDirectives)
   | -- | Arguments follow in parentheses, which this parses.
-    DirectiveArguments (Parser (Directive 'Partial))
+    DirectiveArguments (Parser (Directive 'WithDirectives))
 
 -- | The directives that are a name after @%@: what 'pDirective' parses
 -- besides URLs and splices, and what completion offers ('percentNames').
@@ -208,8 +205,8 @@ namedDirectives :: [(Text, DirectiveForm)]
 namedDirectives =
   [ ("history", DirectiveArguments (LocationFromHistory <$> number)),
     ("last", BareDirective (LocationFromHistory 1)),
-    ("targets", DirectiveArguments (Targets <$> fromStart pPartialPath)),
-    ("all", DirectiveArguments (AllOf <$> pPartialPath)),
+    ("targets", DirectiveArguments (Targets <$> fromStart pPath)),
+    ("all", DirectiveArguments (AllOf <$> pPath)),
     ("override", DirectiveArguments pOverride)
   ]
 
@@ -217,18 +214,18 @@ namedDirectives =
 fromStart :: Parser a -> Parser a
 fromStart = local \o -> o {here = (\h -> h {around = []}) <$> o.here}
 
-pNamedDirective :: Text -> DirectiveForm -> Parser (Directive 'Partial)
+pNamedDirective :: Text -> DirectiveForm -> Parser (Directive 'WithDirectives)
 pNamedDirective name = \case
   BareDirective d -> d <$ symbol ("%" <> name)
   DirectiveArguments p -> pDirectiveNamed name p
 
 -- | The names after @%@ that always mean the same path, so that they are
 -- replaced when the path is parsed.
-namedPaths :: [(Text, PartialPath)]
+namedPaths :: [(Text, ParsedPath)]
 namedPaths =
   [ ("never", Zero),
-    ("origin", Absolute (Right originNID)),
-    ("system-nodes", Absolute (Right systemNodeNID))
+    ("origin", Absolute originNID),
+    ("system-nodes", Absolute systemNodeNID)
   ]
 
 -- | Every name that a path can have after a @%@: 'namedPaths' and
@@ -243,14 +240,14 @@ percentNames =
       DirectiveArguments _ -> "("
 
 -- | @{plus = shared}, p@: settings, then the path they apply to.
-pOverride :: Parser (Directive 'Partial)
+pOverride :: Parser (Directive 'WithDirectives)
 pOverride = do
   settings <-
     between (symbol "{") (symbol "}") $
       option [] (pSettings ["plus", "label-texts"])
   settings' <- foldM addSetting (OverrideSettings Nothing Nothing) settings
   _ <- symbol ","
-  Override settings' <$> pPartialPath
+  Override settings' <$> pPath
   where
     -- the names are those that aren't given yet
     pSettings names = do
@@ -268,30 +265,30 @@ pOverride = do
           _ -> []
         pure (key, value)
       pure ((offset, range), setting)
-    addSetting s (range, (key, value)) = case key of
+    addSetting s ((offset, range), (key, value)) = case key of
       "plus" -> case s.plus of
-        Just _ -> invalid range "The setting plus is given twice"
+        Just _ -> wrong "The setting plus is given twice"
         Nothing -> case value of
           "shared" -> pure s {plus = Just Shared}
           "relational" -> pure s {plus = Just Relational}
           _ ->
-            invalid range $
+            wrong $
               "Unknown value "
                 <> value
                 <> " for plus; it accepts shared or relational"
       "label-texts" -> case s.labelTexts of
-        Just _ -> invalid range "The setting label-texts is given twice"
+        Just _ -> wrong "The setting label-texts is given twice"
         Nothing -> case value of
           "skip" -> pure s {labelTexts = Just SkipLabels}
           "wait" -> pure s {labelTexts = Just WaitForTexts}
           _ ->
-            invalid range $
+            wrong $
               "Unknown value "
                 <> value
                 <> " for label-texts; it accepts skip or wait"
       -- it was a setting once; it limits the walks of the whole path
       "max-repairs" ->
-        invalid range $
+        wrong $
           "max-repairs is not a setting of %override any more: it is an "
             <> "option of mk and tag, written before the path "
             <> "(mk --max-repairs N <path>, with N a positive number or "
@@ -299,35 +296,29 @@ pOverride = do
             <> "remove the setting max-repairs = "
             <> value
       _ ->
-        invalid range $
+        wrong $
           "Unknown setting "
             <> key
             <> " in %override; the settings are plus and label-texts"
-    invalid (offset, range) = failAt offset . InvalidOverrideSetting range
+      where
+        wrong = (s <$) . refuse offset . InvalidOverrideSetting range
 
 pDirectiveNamed :: Text -> Parser a -> Parser a
 pDirectiveNamed name p =
   between (symbol ("%" <> name <> "(")) (symbol ")") $
     endingAt ")" p
 
-partialPathTerm :: Parser PartialPath
-partialPathTerm = partialPathTerm' pFullNID
-
-pathTerm :: Parser ParsedPath
-pathTerm = parsedParserFromPartialParser partialPathTerm
-
 -- | Terms joined by @/@, and those joined by @&@, which binds less tightly.
 -- Both associate to the left. A @~@ belongs to one term.
-pIntersection :: Parser (NIDVal Partial) -> Parser PartialPath
+pIntersection :: Parser NID -> Parser ParsedPath
 pIntersection pNID = chain (:&) (symbol "&") (const id) steps
   where
-    steps = chain (:/) (expecting (AWord Operator ["/"]) (symbol "/")) after step
-    after = standing . either (const Nothing) (Just . After) . parsedFromPartial
+    steps = chain (:/) (expecting (AWord Operator ["/"]) (symbol "/")) (standing . After) step
     step =
       option False (True <$ symbol "~") >>= \case
-        True -> Backwards <$> standing (Just InReverse) term
+        True -> Backwards <$> standing InReverse term
         False -> term
-    term = recovering unknownStep (partialPathTerm' pNID)
+    term = recovering unknownStep (pathTerm pNID)
     -- the reading of an operand is told the ones before it
     chain join operator reading p = p >>= more
       where
@@ -336,14 +327,14 @@ pIntersection pNID = chain (:&) (symbol "&") (const id) steps
 
 -- | When reading on after an error: a step that is wrong, or none where one is
 -- missing
-unknownStep :: Parser PartialPath
+unknownStep :: Parser ParsedPath
 unknownStep =
   optional (char '%' *> takeWhileP Nothing isIdentChar *> expecting MoreOfIt (pure ()))
     *> whitespace
     $> unknown
 
 -- | A path of which can't be told where it leads, as of a splice
-unknown :: PartialPath
+unknown :: ParsedPath
 unknown = Directive testRange (Splice "")
 
 -- | Read what one of these characters ends. When reading on after an error,
@@ -369,7 +360,7 @@ anyPath = do
   notFollowedBy . oneOf =<< asks (.ends)
   void p <|> (lexeme anySingle *> void (optional p))
   where
-    p = consuming pPartialPath
+    p = consuming pPath
 
 -- | What this reads, unless that is nothing, as a path can be after an error
 consuming :: Parser a -> Parser a
@@ -378,7 +369,7 @@ consuming p = match p >>= \(t, x) -> bool (pure x) empty (null t)
 -- | The union operators, which share the lowest precedence. A chain of one
 -- of them associates to the left; two different ones need parentheses.
 pUnionOperator ::
-  Parser (SourceRange, Text, PartialPath -> PartialPath -> PartialPath)
+  Parser (SourceRange, Text, ParsedPath -> ParsedPath -> ParsedPath)
 pUnionOperator = do
   (range, (op, f)) <-
     withSourceRange $
@@ -388,8 +379,9 @@ pUnionOperator = do
   whitespace
   pure (range, op, f)
 
-pPartialPath' :: Parser (NIDVal Partial) -> Parser PartialPath
-pPartialPath' pNID = do
+-- | A path, given how an id is written
+pPath' :: Parser NID -> Parser ParsedPath
+pPath' pNID = do
   first <- operand
   rest <- many do
     offset <- getOffset
@@ -400,35 +392,14 @@ pPartialPath' pNID = do
     ((_, _, op), _, _) : more
       | (offset, range, op') : _ <-
           [o | (o@(_, _, op'), _, _) <- more, op' /= op] ->
-          recovering (pure unknown) $
-            failAt offset (MixedUnionOperators range op op')
-    _ -> pure (foldl' (\l (_, f, r) -> f l r) first rest)
+          refuse offset (MixedUnionOperators range op op')
+    _ -> pure ()
+  pure (foldl' (\l (_, f, r) -> f l r) first rest)
   where
     operand = pIntersection pNID
 
--- | Fail with a custom error at an earlier offset.
-failAt :: Int -> CustomParseError -> Parser a
-failAt offset =
-  parseError . FancyError offset . singletonSet . ErrorCustom
-
-pPartialPath :: Parser PartialPath
-pPartialPath = pPartialPath' pFullNID
-
-registerErrors :: Either (NonNull [ParseError']) a -> Parser a
-registerErrors = \case
-  Left (splitFirst -> (e, es)) -> do
-    for_ es registerParseError
-    parseError e
-  Right p -> pure p
-
-parsedParserFromPartialParser :: Parser PartialPath -> Parser ParsedPath
-parsedParserFromPartialParser p = p >>= registerErrors . parsedFromPartial
-
-pPath' :: Parser NID -> Parser ParsedPath
-pPath' pNID = parsedParserFromPartialParser (pPartialPath' (Right <$> pNID))
-
 pPath :: Parser ParsedPath
-pPath = parsedParserFromPartialParser pPartialPath
+pPath = pPath' pFullNID
 
 -- | A whole path, with its directives and with space around it: what the
 -- path quasiquoter reads, and what a caller that only has a path parses.
@@ -454,29 +425,22 @@ test_pPath =
       parseFails "%origin()",
       "foo" `parsesTo` Literal "foo",
       "@000000000002" `parsesTo` mkAbsolute (smallNID 2),
-      "@asdf" `parsesTo` Absolute (Left (IncompleteNID testOffset testRange "asdf")),
+      parseFails "@asdf",
       "!{ @000000000001, } " `parsesTo` mkExcludingNIDs (setFromList [smallNID 1]),
       "!{@000000000001, @000000000002}" `parsesTo` mkExcludingNIDs (setFromList [smallNID 1, smallNID 2]),
-      "!{@000000000001, @asdf,}"
-        `parsesTo` ExcludingNIDs
-          ( setFromList
-              [ Right $ smallNID 1,
-                Left $ IncompleteNID testOffset testRange "asdf"
-              ]
-          ),
+      parseFails "!{@000000000001, @asdf,}",
       "foo/@000000000002" `parsesTo` (Literal "foo" :/ mkAbsolute (smallNID 2)),
       "foo/bar" `parsesTo` (Literal "foo" :/ Literal "bar"),
       "foo@000000000002/bar"
-        `parsesTo` (Literal (ById (Just "foo") (Right (smallNID 2))) :/ Literal "bar"),
+        `parsesTo` (Literal (ById (Just "foo") (smallNID 2)) :/ Literal "bar"),
       "\"a b\"@000000000002"
-        `parsesTo` Literal (ById (Just "a b") (Right (smallNID 2))),
+        `parsesTo` Literal (ById (Just "a b") (smallNID 2)),
       "~*@000000000002"
-        `parsesTo` Backwards (Literal (ById Nothing (Right (smallNID 2)))),
+        `parsesTo` Backwards (Literal (ById Nothing (smallNID 2))),
       "*/@000000000002" `parsesTo` (Wild :/ mkAbsolute (smallNID 2)),
-      "foo@asdf"
-        `parsesTo` Literal (ById (Just "foo") (Left (IncompleteNID testOffset testRange "asdf"))),
-      "x/." `parsesTo` (Literal "x" :/ Literal (Right <$> memberLabel)),
-      ". & y" `parsesTo` (Literal (Right <$> memberLabel) :& Literal "y"),
+      parseFails "foo@asdf",
+      "x/." `parsesTo` (Literal "x" :/ Literal memberLabel),
+      ". & y" `parsesTo` (Literal memberLabel :& Literal "y"),
       "x/\".\"" `parsesTo` (Literal "x" :/ Literal "."),
       "..a" `parsesTo` Literal "..a",
       parseFails "foo @000000000002",
@@ -568,18 +532,18 @@ test_pPath =
       parseFails "a +++ b"
     ]
   where
-    parsesTo :: Text -> PartialPath -> TestTree
+    parsesTo :: Text -> ParsedPath -> TestTree
     parsesTo input =
       testCase ("parse: " ++ show input)
-        . testParserParses pPartialPath input
+        . testParserParses pPath input
     parseFails :: Text -> TestTree
     parseFails input =
       testCase ("parse fails: " ++ show input) $
-        testParserFails (pPartialPath <* eof) input
-    mkAbsolute :: NID -> PartialPath
-    mkAbsolute nid = Absolute (Right nid)
-    mkExcludingNIDs :: Set NID -> PartialPath
-    mkExcludingNIDs nids = ExcludingNIDs (mapSet Right nids)
+        testParserFails (pPath <* eof) input
+    mkAbsolute :: NID -> ParsedPath
+    mkAbsolute nid = Absolute nid
+    mkExcludingNIDs :: Set NID -> ParsedPath
+    mkExcludingNIDs nids = ExcludingNIDs nids
 
 test_pDirective :: TestTree
 test_pDirective =
@@ -660,7 +624,7 @@ test_pDirective =
       parseFails "http:"
     ]
   where
-    parsesTo :: Text -> Directive 'Partial -> TestTree
+    parsesTo :: Text -> Directive 'WithDirectives -> TestTree
     parsesTo input =
       testCase ("parse: " ++ show input)
         . testParserParses pDirective input
@@ -678,5 +642,5 @@ test_pDirective =
              in expected
                   `isInfixOf` shown
                   @? ("expected " ++ show expected ++ " in:\n" ++ shown)
-    mkAbsolute :: NID -> PartialPath
-    mkAbsolute nid = Absolute (Right nid)
+    mkAbsolute :: NID -> ParsedPath
+    mkAbsolute nid = Absolute nid

@@ -3,10 +3,10 @@
 ==========input==========
 ls %{foo}
 ==========stdout==========
-g> <interactive>:1:10:
+g> <interactive>:1:4:
   |
 1 | ls %{foo}
-  |          ^
+  |    ^
 The splice directive %{foo} only works in the path quasiquoter, not the CLI; remove the one at line 1, columns 4-9. (SpliceInCommand)
 
 g> Goodbye!

@@ -77,9 +77,7 @@ command :: Text -> Parser Text
 command i = L.lexeme s (string i <* lookAhead (space1 <|> eof <|> ((symbol ";" <|> symbol "}") $> ())))
 
 commandFrom :: [Text] -> Parser Text
-commandFrom [] = empty
-commandFrom [x] = command x
-commandFrom (x : xs) = try (command x) <|> commandFrom xs
+commandFrom = choice . map (try . command)
 
 sepBy2 :: Parser a -> Parser sep -> Parser (TwoElemList a)
 sepBy2 p sep = twoElemList <$> p <*> (sep *> p) <*> many (sep *> p)
@@ -98,10 +96,6 @@ via1 p sep = do
   initial <- p
   remainder <- some ((,) <$> sep <*> p)
   pure (initial, impureNonNull remainder)
-
-getOffset :: Parser Int
-getOffset =
-  asks (.useFakeSourceRanges) >>= bool Megaparsec.getOffset (pure 0)
 
 getSourcePos :: Parser SourcePos
 getSourcePos =

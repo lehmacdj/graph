@@ -29,8 +29,7 @@ data SyntaxProblem = SyntaxProblem
   }
   deriving stock (Eq, Ord, Show, Generic)
 
--- | The problems of a parse that failed, in the order the parser found
--- them.
+-- | The problems of a parse that failed, in the order of their places.
 syntaxProblems :: ParseErrorBundle' -> NonEmpty SyntaxProblem
 syntaxProblems bundle = problem <$> bundleErrors bundle
   where
@@ -44,8 +43,7 @@ syntaxProblems bundle = problem <$> bundleErrors bundle
         }
       where
         (start, end) = stretchOf e
-    -- a custom error's own range, not where the parser was: errors found
-    -- after the whole text is read are at its end
+    -- a custom error's own range
     stretchOf = \case
       TrivialError o (Just (Tokens ts)) _ -> (o, o + length ts)
       FancyError o errors ->
@@ -97,7 +95,6 @@ spec_syntaxProblems = do
     let commandProblems t =
           either (toList . syntaxProblems) (const []) (parseCommandLine t)
         commandStretches t = [(p.start, p.end) | p <- commandProblems t]
-    -- refused after the whole line is read, where the parser is at its end
     it "gives the stretch of a splice" do
       commandStretches "mk %{foo}" `shouldBe` [(3, 9)]
       commandStretches "mk z; mk q/%{foo}" `shouldBe` [(11, 17)]

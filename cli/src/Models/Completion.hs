@@ -23,7 +23,7 @@ import Data.Text qualified as T
 import Graph.SystemNodes (originNID, systemNodeNID, tagsNID)
 import Models.Command.Parse (commandNames, expectedAtEnd, parseCommandLine)
 import Models.NID
-import Models.Path hiding (PartialPath)
+import Models.Path
 import Models.Path.Here
 import Models.Path.Parse
 import Models.Path.ParsedPath (ParsedPath)
