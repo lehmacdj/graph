@@ -14,7 +14,8 @@ public enum GraphStatus {
     }
 
     /// - Parameter advice: for whom the lines say what to do. The app shows the problems, the place,
-    ///   the ids and the devices by themselves, so its lines are without them.
+    ///   the ids, the devices and `GraphSyncState.summary` by themselves, so its lines are without
+    ///   what those say.
     public static func lines(
         of path: String, _ entry: GraphConfiguration?, advice: SyncAdvice
     ) async throws -> [String] {
@@ -44,12 +45,12 @@ public enum GraphStatus {
         if state.mode == .local {
             say("local, not synced" + (state.isMergePending || !isWhole
                 ? "" : " (ge sync add \(shellQuoted(path)) syncs it)"))
-        } else {
+        } else if isWhole {
             say("engine: " + (!short.isRunning ? "not running"
                 : state.maintenance == .rebuilding ? "not syncing until the rebuild ends"
                 : "running"))
         }
-        lines += try await work(store, state, status)
+        lines += try await work(store, state, status, isWhole: isWhole)
         if state.mode == .synced {
             lines += bucket(state, status, isWhole ? shellQuoted(path) : nil)
         }
@@ -68,10 +69,10 @@ public enum GraphStatus {
 
     /// What goes on, and which changes wait.
     private static func work(
-        _ store: LogStore, _ state: SyncState, _ status: SyncStatus
+        _ store: LogStore, _ state: SyncState, _ status: SyncStatus, isWhole: Bool
     ) async throws -> [String] {
         var lines: [String] = []
-        if let history = try await store.historyProgress() { lines.append(history.description) }
+        if isWhole, let history = try await store.historyProgress() { lines.append(history.description) }
         if state.maintenance == .rebuilding { lines.append("The graph is being rebuilt") }
         if status.isLongWriteRunning { lines.append("a large change is being written") }
         if let repair = state.repair {
@@ -80,7 +81,7 @@ public enum GraphStatus {
                     + "\(count(status.segmentsRead, "segment")) so far"
                 : "repair: sending what the bucket lacks")
         }
-        if state.repair != nil || status.unsent > 0 {
+        if isWhole, state.repair != nil || status.unsent > 0 {
             lines.append("not sent: \(unsent(status))")
         }
         if status.waitingForUpdate > 0 {

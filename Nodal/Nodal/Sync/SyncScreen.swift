@@ -80,6 +80,10 @@ private struct SyncStatusSection: View {
                 ForEach(Array(settings.problems.enumerated()), id: \.offset) { _, problem in
                     Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
                 }
+                if let state = settings.status.state, state.isSynced {
+                    // it says how long ago the last sync was
+                    TimelineView(.everyMinute) { _ in if let text = state.summary() { Text(text) } }
+                }
                 ForEach(Array(details.lines.enumerated()), id: \.offset) { _, line in row(line) }
                 if settings.status.state?.notices.isEmpty == false {
                     Button("Dismiss notices") { settings.dismissNotices() }
@@ -89,7 +93,7 @@ private struct SyncStatusSection: View {
         }
     }
 
-    /// Such as "engine: running".
+    /// Such as "log: 2 changes, 4 kB".
     @ViewBuilder private func row(_ line: String) -> some View {
         let parts = line.split(separator: ": ", maxSplits: 1).map(String.init)
         if parts.count == 2 {
@@ -233,8 +237,9 @@ private struct DevicesSection: View {
             }
             if !details.state.isRetired {
                 Button("Retire this device", role: .destructive) { settings.retireThisDevice() }
+            } else {
+                Button("Rejoin as a new device") { settings.rejoin() }
             }
-            Button("Rejoin as a new device") { settings.rejoin() }
         } header: {
             Text("Devices")
         }

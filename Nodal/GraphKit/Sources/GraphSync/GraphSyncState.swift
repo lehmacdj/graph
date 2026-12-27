@@ -12,6 +12,8 @@ public struct GraphSyncState: Sendable, Equatable {
     /// When this device last wrote its status into the bucket, after everything it had sent
     /// by then. Nil if it never has.
     public var lastSynced: Date?
+    /// How far a new device has read the history. Until that is done, the graph is incomplete.
+    public var history: HistoryProgress?
     /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`. Nil if nobody can tell.
     public var unsent: Int?
     public var isConfigured = false
@@ -51,6 +53,7 @@ public struct GraphSyncState: Sendable, Equatable {
         lastSynced = try await store.devices().first { $0.device == state.device }.map {
             Date(timeIntervalSince1970: Double($0.seen) / 1_000)
         }
+        history = try await store.historyProgress()
         unsent = try await store.unsentChanges().count
         clockOffset = try await store.clockOffset()
         if notices.contains(where: { $0.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") }) {

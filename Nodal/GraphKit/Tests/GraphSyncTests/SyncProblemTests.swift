@@ -1,4 +1,5 @@
 import Foundation
+@testable import GraphLogStore
 import GraphStore
 @testable import GraphSync
 import Testing
@@ -64,6 +65,10 @@ import Testing
         var state = GraphSyncState(nil)
         let now = Date(timeIntervalSince1970: 1_800_000_000)  // 08:00 in UTC
         #expect(state.summary(now: now) == "Not synced yet")
+        state.history = HistoryProgress(read: 2, total: 5)
+        #expect(state.summary(now: now) == "Reading the history: 2 of 5 segments. The graph is "
+            + "incomplete until this is done.")
+        state.history = nil
         state.lastSynced = now - 30
         state.unsent = 0
         #expect(state.summary(now: now) == "Synced just now")
