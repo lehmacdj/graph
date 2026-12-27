@@ -19,6 +19,8 @@ final class SyncAction: Identifiable {
         let label: String
         var isDestructive = false
         let work: @Sendable (GraphActions) async throws -> Void
+        /// Done once the work has succeeded. It says what came of it.
+        var next: (@MainActor () async -> String?)?
         var id: String { label }
     }
 
@@ -100,6 +102,7 @@ final class SyncAction: Identifiable {
             let end: Phase
             do {
                 try await choice.work(actions)
+                if let text = await choice.next?() { event.yield(.said(text)) }
                 end = .done
             } catch ServiceError.declined {
                 end = .declined

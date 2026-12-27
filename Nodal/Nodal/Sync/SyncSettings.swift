@@ -51,16 +51,19 @@ final class SyncSettings: Identifiable {
 
     /// Called when the graph has become another one, so that it has to be opened again.
     @ObservationIgnored private let onNewGraph: @MainActor (URL) -> Void
+    @ObservationIgnored private let startService: @MainActor () async -> String?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var mustLoadAgain = false
 
     init(
         store: LogStore, context: ServiceContext = .app,
-        onNewGraph: @escaping @MainActor (URL) -> Void = { GraphSessions.shared.reopen($0) }
+        onNewGraph: @escaping @MainActor (URL) -> Void = { GraphSessions.shared.reopen($0) },
+        startService: @escaping @MainActor () async -> String? = SyncServiceStart.turnOn
     ) {
         self.store = store
         self.context = context
         self.onNewGraph = onNewGraph
+        self.startService = startService
         status = GraphSyncStatus(store: store, configuration: context.configuration)
     }
 
@@ -155,10 +158,12 @@ final class SyncSettings: Identifiable {
 
     /// Enables sync, or changes the bucket.
     func configure(_ remote: RemoteOptions) {
-        let isNew = details.loaded?.isSynced == false
+        let begins = details.loaded?.entry == nil
         begin(
-            isNew ? "Enable sync" : "Change the storage", offersKeyCode: isNew,
-            .init(label: "") { try await $0.configure(remote) })
+            begins ? "Enable sync" : "Change the storage",
+            offersKeyCode: details.loaded?.isSynced == false,
+            .init(
+                label: "", work: { try await $0.configure(remote) }, next: begins ? startService : nil))
     }
 
     func merge(into graph: GraphID, at remote: RemoteOptions) {

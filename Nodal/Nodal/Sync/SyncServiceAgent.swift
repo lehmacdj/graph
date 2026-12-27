@@ -47,3 +47,45 @@ enum SyncServiceAgent {
     }
 }
 #endif
+
+/// Turns on what syncs a graph while the app is closed, for one that begins to sync. iOS has nothing
+/// like it.
+enum SyncServiceStart {
+    /// What is said before. Nil if there is nothing to turn on.
+    static var announcement: String? {
+        #if targetEnvironment(macCatalyst)
+        if SyncServiceAgent.status == .enabled { return nil }
+        return """
+            This also turns on the sync service, which syncs all your graphs in the background, also while \
+            Nodal is closed. macOS can ask you to allow it.
+            """
+        #else
+        return nil
+        #endif
+    }
+
+    /// - Returns: what came of it. Nil if there was nothing to turn on.
+    static func turnOn() async -> String? {
+        #if targetEnvironment(macCatalyst)
+        // not as the host of unit tests, which must never touch the agent or the link
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return nil }
+        if SyncServiceAgent.status == .enabled { return nil }
+        var problem: (any Error)?
+        do { try await SyncServiceAgent.turnOn() } catch { problem = error }
+        // macOS also refuses the registration of one that waits for this
+        if SyncServiceAgent.status == .requiresApproval {
+            return """
+                The sync service is installed, but macOS doesn't run it until you allow it under Login \
+                Items in System Settings.
+                """
+        }
+        guard let problem else { return "Turned on the sync service" }
+        return """
+            The sync service couldn't be turned on, so nothing syncs on this Mac yet. "Turn on" in the \
+            sync settings tries again: \(describe(problem))
+            """
+        #else
+        return nil
+        #endif
+    }
+}

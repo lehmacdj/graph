@@ -118,7 +118,10 @@ struct BucketForm: View {
             } header: {
                 Text("Object storage")
             } footer: {
-                Text(purpose.explanation)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(purpose.explanation)
+                    if purpose == .enable, let text = SyncServiceStart.announcement { Text(text) }
+                }
             }
             if entered.needsCredentials, !entered.endpoint.isEmpty, !entered.bucket.isEmpty {
                 Section("Credentials") {

@@ -97,6 +97,28 @@ import Testing
         #expect(try await end(settings) == .done)
     }
 
+    /// Only when the graph begins to sync, and only if it does.
+    @Test func turnsOnTheServiceToo() async throws {
+        var starts = 0
+        let settings = SyncSettings(store: try await graph("g"), context: context) { _ in } startService: {
+            starts += 1
+            return "Turned it on"
+        }
+        await settings.load().value
+        settings.configure(RemoteOptions(endpoint: "ftp://x", bucket: "b", prefix: ""))
+        guard case .failed = try await end(settings) else {
+            Issue.record("\(String(describing: settings.action?.phase))")
+            return
+        }
+        #expect(starts == 0)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        #expect(settings.action?.lines.last == "Turned it on")
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        #expect(starts == 1)
+    }
+
     @Test func asksBeforeItGoesOn() async throws {
         let settings = await settings(try await graph("g"))
         settings.configure(remote)
