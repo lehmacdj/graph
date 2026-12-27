@@ -522,6 +522,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change `ge`. Nothing is stored.
 - **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
 
+## unreadable-label-texts
+
+- **Chosen:** A label text whose file is there but can't be read is treated as a missing one: the label is shown by its id, with a note that names the file and the reason. Only what asks for the text itself fails.
+- **Instead of:** Failing the command (`blob-not-readable`). Then one unreadable file stops every listing that shows the label, although a listing is what the user needs to find and rename it. Which commands fail would also depend on what the program happens to load.
+- **Why:** Missing and damaged files are treated this way, and an unreadable one is the mildest of the three. No write or delete rests on a text that wasn't read.
+- **Checked:** One agent compared two versions of `ge` in about 170 pairs of runs, without knowing anyone's opinion. Not checked with a running sync service. No label of the owner's graph is long enough to be a file.
+- **To change it later:** Change the programs. Nothing is stored.
+- **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
+
 ## label-listing-details
 
 - **Chosen:** Labels are listed by their text, then by label id and target id, and those without a text last. If a label's name is in conflict, `ge` writes it with its id and adds one note with the versions.
