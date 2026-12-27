@@ -145,7 +145,10 @@ private struct GraphSection: View {
             ValueRow(name: "Name", value: settings.name)
             ValueRow(name: "Graph id", value: details.state.graph.hex, isCode: true)
             ValueRow(name: "Mode", value: details.isSynced ? "Synced" : "Only on this device")
-            if !details.isSynced || details.entry == nil {
+            if !details.isSynced, details.state.isMergePending {
+                // the section of the devices has it otherwise
+                Button("Resume") { settings.resume() }
+            } else if !details.isSynced || details.entry == nil {
                 NavigationLink("Enable sync") {
                     BucketForm(settings: settings, purpose: .enable, remote: details.remote)
                 }
