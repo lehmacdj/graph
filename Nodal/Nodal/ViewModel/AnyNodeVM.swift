@@ -48,6 +48,10 @@ import Foundation
         try await underlying.dataFile()
     }
 
+    func dataDescription() async -> DataDescription? {
+        await underlying.dataDescription()
+    }
+
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         try await underlying.keep(version, in: conflict)
     }

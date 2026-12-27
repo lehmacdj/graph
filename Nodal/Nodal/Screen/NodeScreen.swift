@@ -19,6 +19,8 @@ struct NodeScreen: View {
     @State var showingLinks: Bool = false
     @State var showingForceDeleteNodeConfirmation: Bool = false
     @State var addingTag = false
+    /// Of data that isn't shown, if the graph says anything of it.
+    @State var dataDescription: DataDescription?
     /// A write that the graph refused or that failed, shown until dismissed.
     @State var writeProblem: WriteProblem?
 
@@ -30,6 +32,7 @@ struct NodeScreen: View {
             Section {
                 Label {
                     Text("Downloading the data…")
+                    if let dataDescription { Text(dataDescription.text) }
                 } icon: {
                     ProgressView()
                 }
@@ -40,6 +43,11 @@ struct NodeScreen: View {
                     .font(.callout)
                     .foregroundStyle(problem.kind == .broken ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .textSelection(.enabled)
+                if let dataDescription {
+                    Text(dataDescription.text)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
                 if problem.kind != .notSyncing {
                     Button("Try again") {
                         Task { await vm.retryData() }
@@ -118,13 +126,20 @@ struct NodeScreen: View {
                     .onTapGesture { navigationVisible = !navigationVisible }
                     .navigationBarHidden(!navigationVisible)
                     .statusBar(hidden: !navigationVisible)
-            } else if let string = String(data: data, encoding: .utf8),
-                      let url = URL(string: string.trimmingCharacters(in: .whitespacesAndNewlines)),
-                      url.scheme?.starts(with: "http") ?? false {
-                SafariView(url: url)
+            } else if let text = data.text {
+                if let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                   url.scheme?.starts(with: "http") ?? false {
+                    SafariView(url: url)
+                } else {
+                    TextDataView(text: text)
+                }
             } else {
                 // TODO: add support for more data types
-                Text("Node has data with unknown kind")
+                ContentUnavailableView(
+                    "This data can't be shown here",
+                    systemImage: "doc",
+                    description: Text((dataDescription ?? DataDescription(type: nil, size: UInt64(data.count))).text)
+                )
             }
         } else {
             links(state)
@@ -221,6 +236,7 @@ struct NodeScreen: View {
     var body: some View {
         Suspense(vm.state) { state in
             content(for: state)
+                .task(id: state.data) { dataDescription = await vm.dataDescription() }
         }
         .task { await vm.subscribe() }
     }

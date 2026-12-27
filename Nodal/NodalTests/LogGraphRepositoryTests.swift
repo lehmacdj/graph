@@ -108,6 +108,28 @@ private typealias NID = Nodal.NID
         }
     }
 
+    @Test func dataThatIsNotShownIsDescribed() async throws {
+        #expect(try await repository.dataDescription(of: a) == nil)
+        let node = node(a)
+        try await store.edit { try $0.write(String(repeating: "a", count: 2_000), to: node) }
+        var description = try #require(try await repository.dataDescription(of: a))
+        #expect(description == DataDescription(type: MediaType("text", "plain"), size: 2_000))
+        // also while the file is elsewhere
+        let hash = try #require(try await store.dataVersions(of: node).first?.content.hash)
+        try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+        #expect(try await repository.dataDescription(of: a) == description)
+
+        description = DataDescription(type: MediaType("application", "x-of-nobody"), size: 3)
+        #expect(description.text.hasPrefix("application/x-of-nobody, 3"))
+        #expect(DataDescription(type: nil, size: 3).text.hasPrefix("Unknown kind, 3"))
+    }
+
+    @Test func whatCountsAsText() {
+        #expect(Data("a\nb".utf8).text == "a\nb")
+        #expect(Data("a\0b".utf8).text == nil)
+        #expect(Data([0xFF, 0xFE]).text == nil)
+    }
+
     @Test func dataInConflict() async throws {
         let node = node(a)
         for text in ["one", "two"] {

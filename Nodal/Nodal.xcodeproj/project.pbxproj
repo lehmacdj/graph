@@ -26,6 +26,7 @@
 		0300B6CD2D2777C000316337 /* NID+ComputeNodeWithTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0300B6CC2D2777B400316337 /* NID+ComputeNodeWithTimestamp.swift */; };
 		030CD85829F62B6800C27442 /* FillableSymbol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 030CD85729F62B6800C27442 /* FillableSymbol.swift */; };
 		0310B09D2D470F88003D9F28 /* TimestampView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B09C2D470F80003D9F28 /* TimestampView.swift */; };
+		03F38392308A00000000E5F1 /* DataViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000E5F0 /* DataViews.swift */; };
 		03F38392308A00000000A3F1 /* EdgeLabelText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A3F0 /* EdgeLabelText.swift */; };
 		0310B0A22D470FD3003D9F28 /* DateProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A12D470FCE003D9F28 /* DateProvider.swift */; };
 		0310B0A42D472C75003D9F28 /* NID+ComputeNodeWithTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A32D472C6F003D9F28 /* NID+ComputeNodeWithTags.swift */; };
@@ -191,6 +192,7 @@
 		0300B6CC2D2777B400316337 /* NID+ComputeNodeWithTimestamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NID+ComputeNodeWithTimestamp.swift"; sourceTree = "<group>"; };
 		030CD85729F62B6800C27442 /* FillableSymbol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FillableSymbol.swift; sourceTree = "<group>"; };
 		0310B09C2D470F80003D9F28 /* TimestampView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimestampView.swift; sourceTree = "<group>"; };
+		03F38392308A00000000E5F0 /* DataViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataViews.swift; sourceTree = "<group>"; };
 		03F38392308A00000000A3F0 /* EdgeLabelText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeLabelText.swift; sourceTree = "<group>"; };
 		0310B0A12D470FCE003D9F28 /* DateProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateProvider.swift; sourceTree = "<group>"; };
 		0310B0A32D472C6F003D9F28 /* NID+ComputeNodeWithTags.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NID+ComputeNodeWithTags.swift"; sourceTree = "<group>"; };
@@ -368,6 +370,7 @@
 			children = (
 				0310B0A72D473DB7003D9F28 /* SortOrderIcon.swift */,
 				0310B09C2D470F80003D9F28 /* TimestampView.swift */,
+				03F38392308A00000000E5F0 /* DataViews.swift */,
 				03F38392308A00000000A3F0 /* EdgeLabelText.swift */,
 				0300B6C32D275D8400316337 /* ImageView.swift */,
 				0375E7C72782C06000FB6548 /* SafariView.swift */,
@@ -916,6 +919,7 @@
 				0310B0A22D470FD3003D9F28 /* DateProvider.swift in Sources */,
 				03ABF7862CD6D0A800738F76 /* NID.swift in Sources */,
 				0310B09D2D470F88003D9F28 /* TimestampView.swift in Sources */,
+				03F38392308A00000000E5F1 /* DataViews.swift in Sources */,
 				03F38392308A00000000A3F1 /* EdgeLabelText.swift in Sources */,
 				03C84EA42C27734C00DB3869 /* MockNodeVM.swift in Sources */,
 				03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */,

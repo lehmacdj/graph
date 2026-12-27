@@ -83,6 +83,9 @@ protocol GraphRepository: Actor {
     /// damaged by that.
     func dataFile(of nid: NID) async throws -> URL
 
+    /// Nil if the node has no data, or data in conflict, or if the graph says nothing of it.
+    func dataDescription(of nid: NID) async throws -> DataDescription?
+
     // MARK: Data in conflict
 
     /// Keeps one version. One that isn't in `conflict`, which the user hasn't seen, stays.
@@ -112,6 +115,8 @@ extension AsyncStream<Loading<Data>> {
 
 extension GraphRepository {
     func retryData(of nid: NID) async {}
+
+    func dataDescription(of nid: NID) async throws -> DataDescription? { nil }
 
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         throw NoVersions()

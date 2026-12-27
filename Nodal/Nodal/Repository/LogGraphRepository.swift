@@ -143,6 +143,11 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         }
     }
 
+    func dataDescription(of nid: NID) async throws -> DataDescription? {
+        guard case .content(_, let size, _) = try await store.data(of: nid.node) else { return nil }
+        return DataDescription(type: try await store.types(of: [nid.node])[nid.node]?.first, size: size)
+    }
+
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         try await store.edit {
             try $0.setData(version.content, of: conflict.node.node, replacing: conflict.seen)

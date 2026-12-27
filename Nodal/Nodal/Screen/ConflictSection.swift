@@ -129,7 +129,7 @@ private struct VersionContent: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxHeight: isPreview ? 120 : nil)
-            } else if let text = String(data: data, encoding: .utf8) {
+            } else if let text = data.text {
                 if isPreview {
                     // a long text takes a while to lay out, also when most of it isn't shown
                     Text(text.prefix(500)).lineLimit(3)

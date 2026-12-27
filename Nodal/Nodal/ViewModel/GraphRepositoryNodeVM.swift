@@ -145,6 +145,15 @@ final class GraphRepositoryNodeVM: NodeVM {
         try await graphRepository.dataFile(of: nid)
     }
 
+    func dataDescription() async -> DataDescription? {
+        do {
+            return try await graphRepository.dataDescription(of: nid)
+        } catch {
+            logError("can't read what the data of \(nid) is: \(describe(error))")
+            return nil
+        }
+    }
+
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {
         try await graphRepository.keep(version, in: conflict)
     }

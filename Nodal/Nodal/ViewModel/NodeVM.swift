@@ -100,6 +100,9 @@ protocol NodeVM: Observable {
     /// A file with the node's data for other programs (``GraphRepository/dataFile(of:)``).
     func dataFile() async throws -> URL
 
+    /// Nil if the node has no data, or data in conflict, or if the graph says nothing of it.
+    func dataDescription() async -> DataDescription?
+
     /// Keeps one version of data in conflict.
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws
 
