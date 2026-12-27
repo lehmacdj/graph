@@ -147,8 +147,20 @@ import Testing
         }
         #expect(isIdle)
         #expect(try await two.want(for: hash) == nil)
-        let versionUpdates = await repository.dataUpdates(of: version, downloading: true)
         try await waitForProblem("not-configured", data)
+        try JSONSerialization.data(withJSONObject: ["graphs": [["directory": secondGraph.path]]])
+            .write(to: secondFile.url)
+        DarwinNotification.post(ConfigurationFile.changedNotification)
+        try await waitForProblem("unreadable-entry", data)
+        var versionUpdates = await repository.dataUpdates(of: version, downloading: true).makeAsyncIterator()
+        var kinds: [DataProblem.Kind] = [], versionData: Data?
+        func nextOfVersion() async throws -> Bool {
+            guard let update = await versionUpdates.next() else { return false }
+            if case .failed(let error) = update { kinds.append(try #require(error as? DataProblem).kind) }
+            versionData = update.loaded?.bytes
+            return true
+        }
+        while kinds.isEmpty, try await nextOfVersion() {}
         try configure(pausedSince: .now)
         try await waitForProblem("graph-paused", data)
         try configure(pausedSince: nil)
@@ -157,11 +169,7 @@ import Testing
         _ = try await data.value("the data, without asking again") { [contents] in $0.loaded?.data.bytes == contents[0] }
         _ = try await label.value("its text") { $0?.text == longText }
         // it ends with the data, after the problems
-        var kinds: [DataProblem.Kind] = [], versionData: Data?
-        for await update in versionUpdates {
-            if case .failed(let error) = update { kinds.append(try #require(error as? DataProblem).kind) }
-            versionData = update.loaded?.bytes
-        }
+        while try await nextOfVersion() {}
         #expect(versionData == contents[2])
         // (the engine may have started before this one noticed that none ran)
         #expect(kinds.prefix(2) == [.notSyncing, .notSyncing] && kinds.dropFirst(2).allSatisfy { $0 == .waits })

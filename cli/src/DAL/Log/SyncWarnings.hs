@@ -16,7 +16,7 @@ import DAL.Log.Wants (engineRuns)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (maxDrift)
 import Data.Text qualified as T
-import Data.Time (LocalTime, ZonedTime, getCurrentTime, nominalDay, utcToLocalZonedTime, zonedTimeToLocalTime, zonedTimeToUTC)
+import Data.Time (getCurrentTime, nominalDay, utcToLocalZonedTime, zonedTimeToUTC)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import MyPrelude
 
@@ -34,6 +34,8 @@ data SyncState = SyncState
     isConfigured :: Bool,
     -- | why the graph's entry in the configuration can't be read
     unreadableEntry :: Maybe Text,
+    -- | whether the database says which bucket the graph syncs with
+    isBucketKnown :: Bool,
     pausedSince :: Maybe LocalTime,
     -- | the kinds of the recoveries that wait, and since when they do
     recoveries :: [(Text, LocalTime)],
@@ -88,7 +90,7 @@ warningsOf dir now s
       "the sync configuration has an entry for this graph that can't be read, since "
         <> reason
         <> end
-        <> command "add"
+        <> commandWith (if s.isBucketKnown then "" else " --endpoint <url> --bucket <bucket> --prefix <prefix>") "add"
         <> " replaces it (unreadable-entry)"
     paused since =
       "syncing this graph is paused since "
@@ -150,7 +152,8 @@ warningsOf dir now s
         <> command "dismiss"
         <> " dismisses the notices (sync-notice)"
     day = pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
-    command name = "`ge sync " <> name <> " " <> shellWord dir <> "`"
+    command = commandWith ""
+    commandWith options name = "`ge sync " <> name <> " " <> shellWord dir <> options <> "`"
     counted n one several =
       (if n == mostUnsentCounted then "at least " else "")
         <> tshow n
@@ -182,6 +185,7 @@ syncState g = handle (throwIO . databaseFailure) do
             <> ")"
         )
   merging <- state "merge_remote"
+  remotes <- (<>) <$> state "repair_remote" <*> state "remote"
   offset <- state "clock_offset_ms"
   failure <- state "last_error"
   failingSince <- traverse (utcToLocalZonedTime . fromMilliseconds) . number =<< state "failing_since_ms"
@@ -200,6 +204,7 @@ syncState g = handle (throwIO . databaseFailure) do
     SyncState
       { isRetired = not (null retired),
         isMerging = not (null merging),
+        isBucketKnown = isSynced && not (null remotes),
         isConfigured = configuration /= NotConfigured,
         unreadableEntry = case configuration of
           Unreadable reason -> Just reason

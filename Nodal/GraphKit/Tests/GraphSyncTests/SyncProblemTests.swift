@@ -19,7 +19,7 @@ import Testing
     }
     private struct State: Decodable {
         struct Mark: Decodable { var kind: String, since: Date }
-        var isSynced, runs, isRetired, isMerging, isConfigured: Bool?
+        var isSynced, runs, isRetired, isMerging, isConfigured, isBucketKnown: Bool?
         var pausedSince: Date?
         var recoveries: [Mark]?
         var unsent: Int
@@ -54,6 +54,7 @@ import Testing
             (state.unsent, state.clockOffset) = (given.unsent, given.clockOffset)
             (state.lastErrors, state.notices) = (given.lastErrors ?? [], given.notices ?? [])
             state.unreadableEntry = given.unreadableEntry
+            state.isBucketKnown = given.isBucketKnown ?? false
             (state.failingSince, state.invalidChanges) = (given.failingSince, given.invalidChanges ?? 0)
             for advice in [SyncAdvice.ge, .app] {
                 let problems = state.problems(

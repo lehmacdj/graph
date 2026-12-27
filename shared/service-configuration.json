@@ -70,6 +70,37 @@
       "reason": null
     },
     {
+      "name": "times with fractions of a second",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00.5Z",
+        "recoveries": [
+          {
+            "id": "x",
+            "kind": "move",
+            "since": "2026-12-20T10:05:00.123Z"
+          }
+        ]
+      },
+      "reason": null
+    },
+    {
+      "name": "a time of another zone",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00+01:00"
+      },
+      "reason": null
+    },
+    {
       "name": "no directory",
       "entry": {
         "endpoint": "https://e",
@@ -160,6 +191,105 @@
         "pausedSince": "yesterday"
       },
       "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a pause since a day",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a time without seconds",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a time with a space",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20 10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a time without a zone",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a directory that no file system can have",
+      "entry": {
+        "directory": "/graphs/a\u0000b",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its directory can't be read"
+    },
+    {
+      "name": "an empty directory",
+      "entry": {
+        "directory": "",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its directory can't be read"
+    },
+    {
+      "name": "a relative directory",
+      "entry": {
+        "directory": "graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its directory is no absolute path"
+    },
+    {
+      "name": "a directory from the home directory",
+      "entry": {
+        "directory": "~/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its directory is no absolute path"
+    },
+    {
+      "name": "a relative directory and nothing else",
+      "entry": {
+        "directory": "notes"
+      },
+      "reason": "its directory is no absolute path"
     },
     {
       "name": "a recovery without an id",

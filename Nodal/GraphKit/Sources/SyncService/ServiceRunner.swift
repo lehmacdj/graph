@@ -146,15 +146,15 @@ private actor Service {
         }
         if !mustLook, configuration == self.configuration { return }
         (mustLook, self.configuration) = (false, configuration)
-        // Of a directory with several entries, the first one counts.
-        var places: Set<FileID> = []
         if configuration.unreadable != unreadable {
             unreadable = configuration.unreadable
             for entry in unreadable {
                 log("Can't read the configuration's entry for \(entry.directory ?? "a graph"), since "
-                    + "\(entry.reason), so no graph syncs by it (unreadable-entry)")
+                    + "\(entry.reason), so no engine runs for it (unreadable-entry)")
             }
         }
+        // Of a directory with several entries, the first one counts, or none if one can't be read.
+        var places = Set(configuration.unreadable.compactMap(\.directory).compactMap { FileID($0) })
         let entries = configuration.graphs.filter {
             FileID($0.directory).map { places.insert($0).inserted } ?? true
         }

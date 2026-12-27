@@ -29,7 +29,7 @@ Cases of what is wrong with syncing a graph, and how the programs say it ([Comma
 
 Entries of the sync service's configuration file, and why each can't be read ([Commands and configuration](../docs/storage-sync-next/commands-and-configuration.md#sync-configuration)). `graph-syncd`, the app and `ge` read the file, and the tests of both implementations check them against these cases. The programs don't read this file.
 
-- `cases`: each with an `entry` and the `reason` that the programs give, or null if the entry can be read. A reason never shows a value, which can be a secret.
+- `cases`: each with an `entry` and the `reason` that the programs give, or null if the entry can be read. A reason never shows a value, which can be a secret. The cases are of a Mac. On iOS, where only the app reads the file, a directory may be relative.
 
 ## `graph-places.json`
 

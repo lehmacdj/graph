@@ -287,9 +287,31 @@ func temporaryDirectory() -> URL {
             #expect(read.unreadable.map(\.reason) == [test["reason"] as? String].compactMap(\.self),
                 "\(name)")
             #expect(read.graphs.count == 1 - read.unreadable.count, "\(name)")
-            #expect(read.unreadable.first.map { $0.directory == (entry as? Object)?["directory"] as? String }
-                != false, "\(name)")
+            let path = (entry as? Object)?["directory"] as? String ?? ""
+            let isUsable = path.hasPrefix("/") && !path.contains("\0")
+            #expect((read.graphs.map(\.directory) + read.unreadable.compactMap(\.directory))
+                == (isUsable ? [path] : []), "\(name)")
         }
+    }
+
+    /// Nobody knows what the one that can't be read meant.
+    @Test(arguments: [false, true]) func entryBesideAnUnreadableOne(isFirst: Bool) throws {
+        let good: [String: Any] = [
+            "directory": "/g", "endpoint": "https://e", "bucket": "b", "region": "auto", "prefix": "p",
+            "recoveries": [["id": "x", "kind": "move", "since": "2027-01-15T08:00:00Z"]],
+        ]
+        let bad: [String: Any] = ["directory": "/g", "pausedSince": 1]
+        try write(["graphs": isFirst ? [bad, good] : [good, bad]])
+        var read = try file.load()
+        #expect(read.graph(directory: "/g") == nil)
+        #expect(read.unreadable(directory: "/g")?.reason == "it has no endpoint")
+        #expect(read.directories == ["/g"])
+        #expect(read.lostStops("/g")?.contains("It had a pause and the mark of a recovery, which is lost") == true)
+        #expect(read.lostStops("/h") == nil)
+        read.set(GraphConfiguration(directory: "/g", ConfiguredGraph(remote: read.graphs[0].remote)))
+        #expect(read.graphs.count == 1 && read.unreadable.isEmpty)
+        #expect(read.graph(directory: "/g")?.graph.isStopped == false)
+        #expect(read.lostStops("/g") == nil)
     }
 
     private func write(_ json: [String: Any]) throws {

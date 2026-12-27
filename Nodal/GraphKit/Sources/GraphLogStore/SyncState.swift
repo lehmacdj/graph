@@ -65,6 +65,10 @@ public struct SyncState: Sendable {
     /// it isn't known what the bucket lacks, no status may be written.
     public var mayRetire: Bool { maySync && isRetiring && repair != .reading }
 
+    /// The bucket that an entry of the configuration gets if nobody names one: that of a move that
+    /// was asked for, and otherwise the graph's. Nil if the database names none.
+    public var remoteToConfigure: SyncRemote? { mode == .synced ? repairRemote ?? remote : nil }
+
     /// Whether the graph is still this device of the same graph in the same bucket.
     public func isPlace(of old: SyncState) -> Bool {
         (graph, device, mode, remote) == (old.graph, old.device, old.mode, old.remote)

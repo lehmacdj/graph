@@ -2256,7 +2256,7 @@ spec_labelsInCommands = do
           configure :: Text -> IO ()
           configure text = writeFile (service </> "config.json") (encodeUtf8 text)
           entryWith fields at more =
-            "{\"graphs\": [{\"directory\": \"/none\"}, 1, {\"directory\": \"" <> pack at <> "\"" <> fields <> more <> "}]}"
+            "{\"graphs\": [{\"directory\": \"/none\"}, {\"directory\": \"/a\\u0000\"}, 1, {\"directory\": \"" <> pack at <> "\"" <> fields <> more <> "}]}"
           entry = entryWith ", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"region\": \"auto\", \"prefix\": \"p\""
           paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\""
           ordinary = ("(sync-service-not-running)" `isInfixOf`)
@@ -2279,6 +2279,16 @@ spec_labelsInCommands = do
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
                          \ since it has no bucket; 1 change waits to be sent. `ge sync add "
+                           <> pack dir
+                           <> " --endpoint <url> --bucket <bucket> --prefix <prefix>` replaces it (unreadable-entry)\n"
+                       )
+      -- beside one of the same graph, and the database knows the bucket
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "INSERT INTO sync_state VALUES ('remote', '{}')" []
+      configure (T.replace "]}" (", {\"directory\": \"" <> pack dir <> "\"}]}") (entry dir ""))
+      opening dir
+        `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
+                         \ since it has no endpoint; 1 change waits to be sent. `ge sync add "
                            <> pack dir
                            <> "` replaces it (unreadable-entry)\n"
                        )

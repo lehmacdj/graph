@@ -10,6 +10,8 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     var empty: Content
     /// Its permissions.
     var mode: mode_t = 0o644
+    /// For the decoder.
+    var userInfo: [CodingUserInfoKey: any Sendable] = [:]
     /// Called when a change has waited a second for another program's.
     var onWait: @Sendable () -> Void = {}
 
@@ -29,7 +31,18 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     private func read() throws -> Content {
         do {
             let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
+            decoder.userInfo = userInfo
+            // Programs write whole seconds, but a person can have written others.
+            decoder.dateDecodingStrategy = .custom {
+                let value = try $0.singleValueContainer(), text = try value.decode(String.self)
+                for style in [
+                    Date.ISO8601FormatStyle(), .init(includingFractionalSeconds: true),
+                ] {
+                    if let date = try? style.parse(text) { return date }
+                }
+                throw DecodingError.dataCorruptedError(
+                    in: value, debugDescription: "This is no time in ISO 8601")
+            }
             return try decoder.decode(Content.self, from: Data(contentsOf: url))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return empty

@@ -26,6 +26,8 @@ public struct GraphSyncState: Sendable, Equatable {
     /// Why the graph's configuration entry can't be read, such as "it has no bucket". Then
     /// the graph doesn't count as configured.
     public var unreadableEntry: String?
+    /// Whether the database says which bucket the graph syncs with.
+    public var isBucketKnown = false
     /// Since when the user has paused the graph.
     public var pausedSince: Date?
     /// Of recoveries that keep the graph from syncing.
@@ -63,6 +65,7 @@ public struct GraphSyncState: Sendable, Equatable {
         isMerging = state.isMergePending
         isRebuilding = state.maintenance == .rebuilding
         isRetired = state.isRetired
+        isBucketKnown = state.remoteToConfigure != nil
         lastErrors = state.lastErrors
         failingSince = state.failingSince.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
         notices = try await store.notices()

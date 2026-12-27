@@ -26,31 +26,55 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
         case directory, endpoint, bucket, region, prefix, pausedSince, recoveries
     }
 
-    /// Throws `UnreadableEntry.Reason`.
-    public init(from decoder: any Decoder) throws {
-        guard let fields = try? decoder.container(keyedBy: CodingKeys.self) else {
-            throw UnreadableEntry.Reason(text: "it is no JSON object")
+    /// The fields of an entry. What it throws is an `UnreadableEntry.Reason`.
+    private struct Fields {
+        let container: KeyedDecodingContainer<CodingKeys>
+
+        init(of decoder: any Decoder) throws {
+            guard let container = try? decoder.container(keyedBy: CodingKeys.self) else {
+                throw UnreadableEntry.Reason(text: "it is no JSON object")
+            }
+            self.container = container
         }
+
         func optional<T: Decodable>(_ key: CodingKeys, _ type: T.Type) throws -> T? {
             do {
-                return try fields.decodeIfPresent(type, forKey: key)
+                return try container.decodeIfPresent(type, forKey: key)
             } catch {
                 throw UnreadableEntry.Reason(text: "its \(key.stringValue) can't be read")
             }
         }
+
         func text(_ key: CodingKeys) throws -> String {
             guard let text = try optional(key, String.self) else {
                 throw UnreadableEntry.Reason(text: "it has no \(key.stringValue)")
             }
             return text
         }
-        directory = try text(.directory)
-        endpoint = try text(.endpoint)
-        bucket = try text(.bucket)
-        region = try text(.region)
-        prefix = try text(.prefix)
-        pausedSince = try optional(.pausedSince, Date.self)
-        recoveries = try optional(.recoveries, [RecoveryMark].self) ?? []
+    }
+
+    /// The entry's directory, also if something else of the entry can't be read.
+    fileprivate static func directory(from decoder: any Decoder) throws -> String {
+        let directory = try Fields(of: decoder).text(.directory)
+        if directory.isEmpty || directory.utf8.contains(0) {
+            throw UnreadableEntry.Reason(text: "its directory can't be read")
+        }
+        if directory.utf8.first != UInt8(ascii: "/"), decoder.userInfo[.mayBeRelative] == nil {
+            throw UnreadableEntry.Reason(text: "its directory is no absolute path")
+        }
+        return directory
+    }
+
+    /// Throws `UnreadableEntry.Reason`.
+    public init(from decoder: any Decoder) throws {
+        let fields = try Fields(of: decoder)
+        directory = try Self.directory(from: decoder)
+        endpoint = try fields.text(.endpoint)
+        bucket = try fields.text(.bucket)
+        region = try fields.text(.region)
+        prefix = try fields.text(.prefix)
+        pausedSince = try fields.optional(.pausedSince, Date.self)
+        recoveries = try fields.optional(.recoveries, [RecoveryMark].self) ?? []
         unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
         // Everything shows these.
         guard (try? remote.checkForSecrets()) != nil else {
@@ -108,20 +132,31 @@ public struct UnreadableEntry: Sendable, Equatable {
         var text: String
     }
 
-    /// Nil if the entry doesn't say it.
+    /// Nil if the entry has none that can be used.
     public fileprivate(set) var directory: String?
     public let reason: String
+    /// Whether it seems to say that the user has paused the graph, or that a recovery stops it.
+    fileprivate let isPaused: Bool, hasMarks: Bool
     fileprivate let value: JSONValue
     fileprivate var unknown = UnknownFields()
 
     fileprivate init(from decoder: any Decoder, because error: any Error) throws {
         reason = (error as? Reason)?.text ?? describe(error)
         value = try JSONValue(from: decoder)
-        guard let fields = try? decoder.container(keyedBy: GraphConfiguration.CodingKeys.self)
-        else { return }
-        directory = try? fields.decode(String.self, forKey: .directory)
+        guard case .object(let fields) = value else {
+            (isPaused, hasMarks) = (false, false)
+            return
+        }
+        isPaused = fields["pausedSince"].map { $0 != .null } ?? false
+        hasMarks = fields["recoveries"].map { $0 != .null && $0 != .array([]) } ?? false
+        directory = try? GraphConfiguration.directory(from: decoder)
         unknown = try UnknownFields(of: decoder, besides: GraphConfiguration.CodingKeys.allCases)
     }
+}
+
+extension CodingUserInfoKey {
+    /// Set if entries may name their directories relative to one that the reader knows.
+    fileprivate static let mayBeRelative = CodingUserInfoKey(rawValue: "mayBeRelative")!
 }
 
 extension RemoteOptions {
@@ -269,26 +304,50 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
     }
 
     /// The entry of the graph in `directory`, however the entry spells it. Of several, the
-    /// first one counts, as for the service.
+    /// first one counts, as for the service. Nil if one of them can't be read, since nobody
+    /// knows what that one meant.
     public func graph(directory: String) -> GraphConfiguration? {
+        if unreadable(directory: directory) != nil { return nil }
         let isSame = Self.isSame(directory)
         return graphs.first { isSame($0.directory) }
     }
 
-    /// The entry of the graph in `directory`, if it has only one that can't be read.
+    /// The entry of the graph in `directory` that can't be read, if there is one.
     public func unreadable(directory: String) -> UnreadableEntry? {
-        if graph(directory: directory) != nil { return nil }
+        if unreadable.isEmpty { return nil }
         let isSame = Self.isSame(directory)
         return unreadable.first { $0.directory.map(isSame) == true }
     }
 
-    /// What to say to someone who needs the entry of the graph in `directory`, and there is none
-    /// that can be read.
-    func lacksEntry(_ directory: URL) -> any Error {
-        guard let entry = unreadable(directory: directory.path) else {
-            return RecoveryError.notConfigured(directory)
-        }
-        return ServiceError.unreadableEntry(directory.path, reason: entry.reason)
+    /// Each directory that an entry names, once.
+    var directories: [String] {
+        var found: [String] = []
+        for directory in graphs.map(\.directory) + unreadable.compactMap(\.directory)
+        where !found.contains(where: Self.isSame(directory)) { found.append(directory) }
+        return found
+    }
+
+    /// What to say to someone who has to name the bucket of the graph in `directory`.
+    func needsRemote(_ directory: String) -> ServiceError {
+        .needsRemote(directory, unreadable: unreadable(directory: directory)?.reason)
+    }
+
+    /// What to say once `set` has replaced an entry of `directory` that couldn't be read, if that
+    /// ends what stopped the graph.
+    func lostStops(_ directory: String) -> String? {
+        let isSame = Self.isSame(directory)
+        let old = unreadable.filter { $0.directory.map(isSame) == true }
+        if old.isEmpty { return nil }
+        let others = graphs.filter { isSame($0.directory) }.map(\.graph)
+        let lost = [
+            old.contains(where: \.isPaused) || others.contains(where: \.isPaused) ? "a pause" : nil,
+            old.contains(where: \.hasMarks) || others.contains { !$0.recoveries.isEmpty }
+                ? "the mark of a recovery" : nil,
+        ].compactMap(\.self).joined(separator: " and ")
+        if lost.isEmpty { return nil }
+        return "The old entry of \(directory) in the sync configuration couldn't be read. It had "
+            + "\(lost), which is lost, so nothing keeps the graph from syncing now. ge sync pause "
+            + "\(shellQuoted(directory)) pauses it (stop-lost)"
     }
 
     /// Whether another path leads to this directory.
@@ -330,7 +389,9 @@ public struct ConfigurationFile: Sendable {
     /// change. Everybody else sees whole paths.
     private let base: String?
     private var file: LockedFile<ServiceConfiguration> {
-        LockedFile(url: url, empty: ServiceConfiguration(), onWait: onWait)
+        LockedFile(
+            url: url, empty: ServiceConfiguration(),
+            userInfo: base == nil ? [:] : [.mayBeRelative: true], onWait: onWait)
     }
 
     public init(url: URL = defaultURL, base: URL? = nil) {

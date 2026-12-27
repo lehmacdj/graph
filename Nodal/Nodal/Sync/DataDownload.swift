@@ -108,7 +108,8 @@ struct DataDownloads: Sendable {
         guard let want = try await store.want(for: hash), want.reasons.contains(.client) else {
             return (.arrived, false)
         }
-        let entry = try configuration.load().graph(directory: store.directory.path)?.graph
+        let configuration = try configuration.load(), path = store.directory.path
+        let entry = configuration.graph(directory: path)?.graph
         if let entry, entry.isPaused {
             return (.failed(Self.paused), false)
         }
@@ -117,6 +118,9 @@ struct DataDownloads: Sendable {
         }
         if let error = want.error { return (.failed(Self.problem(error)), false) }
         if try EngineLock.isHeld(graph: store.directory) { return (nil, true) }
+        if let entry = configuration.unreadable(directory: path) {
+            return (.failed(Self.unreadable(entry)), false)
+        }
         return (entry == nil ? .failed(Self.notConfigured) : nil, false)
     }
 
@@ -142,6 +146,12 @@ struct DataDownloads: Sendable {
     private static let notConfigured = DataProblem(
         "This data isn't on this device, and syncing this graph isn't set up here, "
             + "so it can't be downloaded (not-configured)", .notSyncing)
+    private static func unreadable(_ entry: UnreadableEntry) -> DataProblem {
+        DataProblem(
+            "This data isn't on this device, and it can't be downloaded, since the sync configuration has "
+                + "an entry for this graph that can't be read: \(entry.reason) (unreadable-entry)",
+            .notSyncing)
+    }
     private static let noEngine = DataProblem(
         "This data isn't on this device, and nothing syncs this graph now. "
             + "It is downloaded once syncing runs again (sync-service-not-running)", .waits)

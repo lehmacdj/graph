@@ -111,21 +111,26 @@ struct SyncCommands {
     ) async throws {
         let path = path(directory)
         let url = URL(filePath: path, directoryHint: .isDirectory)
-        let entry = try context.configuration.load().graph(directory: path)
-        guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
+        let configuration = try context.configuration.load()
+        guard let remote = given ?? configuration.graph(directory: path)?.remote else {
+            throw configuration.needsRemote(path)
+        }
         try remote.checkEndpoint()
         // Before it asks for anything.
         try context.places.check(url)
         guard try askForCredentials(remote) else {
             throw ServiceError.noCredentials(remote.bucketID)
         }
-        let (store, isNew) = try await GraphJoin(from: remote, context).join(graph, at: url)
+        let (store, isNew, lostStops) = try await GraphJoin(from: remote, context)
+            .join(graph, at: url)
         // An earlier join can have ended without its command.
         let isJoining = try await store.syncState().maintenance == .joining
         say((isNew ? "Created \(path) as a new device"
                 : isJoining ? "\(path) is a new device" : "\(path) is a device already")
             + " of graph \(graph.hex), which syncs with \(remote.remote)")
-        if let warning = context.places.warning(for: url) { warn(warning) }
+        for warning in [context.places.warning(for: url), lostStops].compactMap(\.self) {
+            warn(warning)
+        }
         let isDone = try await actions(store).waitForEngine("Reading the history") { state in
             state.maintenance == .joining ? try await store.historyProgress()?.description : nil
         }
@@ -142,15 +147,13 @@ struct SyncCommands {
                 + credentials(of: bucket))
         }
         say("Configuration: \(context.configuration.url.path)")
-        // An entry that can't be read is shown with its graph, unless it doesn't say which that is.
+        // An entry that can't be read is shown with its graph, unless it names none.
         for entry in configuration.unreadable where entry.directory == nil {
             say("problem: the sync configuration has an entry that can't be read, since \(entry.reason). "
                 + "No graph syncs by it. Correct it in the file, or delete it there "
                 + "(unreadable-entry)")
         }
-        var graphs = configuration.graphs.map(\.directory)
-        graphs += configuration.unreadable.compactMap(\.directory)
-            .filter { configuration.unreadable(directory: $0) != nil }
+        var graphs = configuration.directories
         if let directory {
             graphs = [path(directory)]
         } else if graphs.isEmpty {

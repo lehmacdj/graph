@@ -5,7 +5,7 @@ module DAL.Log.SyncWarningsSpec where
 import DAL.Log.SyncWarnings
 import Data.Aeson (Value, withObject, (.!=), (.:), (.:?))
 import Data.Aeson.Types (Parser, parseEither)
-import Data.Time (LocalTime, utc, utcToLocalTime, utcToZonedTime)
+import Data.Time (utcToZonedTime)
 import MyPrelude
 import Utils.SharedFile (sharedFile)
 import Utils.Testing
@@ -31,6 +31,7 @@ syncState = withObject "state" \o -> do
   isRetired <- flag "isRetired"
   isMerging <- flag "isMerging"
   isConfigured <- flag "isConfigured"
+  isBucketKnown <- flag "isBucketKnown"
   unreadableEntry <- o .:? "unreadableEntry"
   pausedSince <- fmap day <$> o .:? "pausedSince"
   marks <- o .:? "recoveries" .!= []

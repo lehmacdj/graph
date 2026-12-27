@@ -98,7 +98,9 @@ extension GraphSyncState {
             guard let unreadableEntry else { return }
             add("unreadable-entry", .repair, "The sync configuration can't be read",
                 "the sync configuration has an entry for this graph that can't be read, since "
-                + "\(unreadableEntry)\(waiting). " + todo("add", "replaces it"))
+                + "\(unreadableEntry)\(waiting). " + advice.adapted(
+                    "`\(GraphSyncState.addCommand(directory.path, isBucketKnown: isBucketKnown))` "
+                        + "replaces it", of: directory))
         }
         guard isSynced else {
             if isMerging { merging() }
@@ -180,6 +182,12 @@ extension GraphSyncState {
                 + todo("dismiss", "dismisses the notices"))
         }
         return problems
+    }
+
+    /// The command that begins an entry of a graph, with the options that it needs then.
+    package static func addCommand(_ directory: String, isBucketKnown: Bool) -> String {
+        "ge sync add \(shellQuoted(directory))"
+            + (isBucketKnown ? "" : " --endpoint <url> --bucket <bucket> --prefix <prefix>")
     }
 
     /// Whether what the engine or a download failed with can end by itself, as the code at its end

@@ -499,6 +499,57 @@ func eventually(
         #expect(try await mac.run(["add", "bad"] + mac.remote.dropLast() + ["bad"]).status == 0)
         #expect(!(try await mac.run(["status"]).text.contains(problem)))
         #expect(try file()["graphs"].map { ($0 as? [Object])?.count } == 3)
+
+        // Beside one that can be read, it still keeps the graph from syncing.
+        written = try file()
+        let graphs = try #require(written["graphs"] as? [Object])
+        written["graphs"] = graphs + [["directory": mac.path("g"), "bucket": 1]]
+        try JSONSerialization.data(withJSONObject: written).write(to: mac.configuration.url)
+        let beside = try await mac.run(["status"]).text
+        #expect(beside.components(separatedBy: "since it has no endpoint; ").count == 2)
+        try await mac.whileServing {
+            try await eventually { try EngineLock.isHeld(graph: mac.store("bad").directory) }
+            #expect(try !EngineLock.isHeld(graph: store.directory))
+        }
+    }
+
+    /// Its successor doesn't stop the graph, and the command says so.
+    @Test(arguments: ["add", "join"]) func replacesAnEntryThatCantBeRead(command: String) async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        try await mac.whileServing {
+            try await eventually { try await GraphSyncState(of: store, nil).lastSynced != nil }
+        }
+        let graph = try await store.graphID().hex
+        _ = try await other.create("local")
+        let name = command == "add" ? "local" : "new"
+        try FileManager.default.createDirectory(
+            at: other.configuration.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let entry: [String: Any] = [
+            "directory": other.path(name), "pausedSince": "2027-01-15T08:00:00Z", "future": 1,
+        ]
+        try JSONSerialization.data(withJSONObject: ["graphs": [entry]])
+            .write(to: other.configuration.url)
+        let words = command == "add" ? ["add", name] : ["join", name, graph]
+        let refusal = try await other.run(words)
+        #expect(refusal.status == 1 && refusal.text.contains("can't be read, since it has no endpoint"))
+        #expect(refusal.text.contains("(needs-remote)") && !refusal.text.contains("isn't configured yet"))
+        if command == "add" {
+            let status = try await other.run(["status", name]).text
+            #expect(status.contains("--endpoint <url> --bucket <bucket> --prefix <prefix>` replaces it"))
+            #expect(try await other.run(["pause", name]).text.contains("--prefix <prefix> replaces it"))
+        }
+
+        let remote = command == "add" ? mac.remote.dropLast() + ["q"] : mac.remote
+        let (status, text) = try await other.run(words + remote)
+        #expect(status == 0)
+        #expect(text.contains("It had a pause, which is lost") && text.contains("(stop-lost)"))
+        let configuration = try other.configuration.load()
+        #expect(configuration.unreadable.isEmpty)
+        #expect(configuration.graph(directory: other.path(name))?.isPaused == false)
+        #expect(try String(contentsOf: other.configuration.url, encoding: .utf8).contains("\"future\" : 1"))
+        #expect(!(try await other.run(words + remote).text.contains("(stop-lost)")))
     }
 
     /// The service can't reach the storage account, and says so everywhere without the SAS.

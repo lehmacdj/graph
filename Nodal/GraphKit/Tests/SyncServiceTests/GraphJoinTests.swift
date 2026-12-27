@@ -138,7 +138,7 @@ import Testing
         let store = try await sync(["g"], mac)[0]
         let graph = try await store.graphID()
         let join = try GraphJoin(from: remote(mac), other.context)
-        let (copy, isNew) = try await join.join(graph, at: directory("new", other))
+        let (copy, isNew, _) = try await join.join(graph, at: directory("new", other))
         #expect(isNew)
         #expect(try await copy.historyProgress() != nil)
         #expect(try other.configuration.load().graph(directory: other.path("new"))?.remote
@@ -207,7 +207,7 @@ import Testing
                 ConfiguredGraph(
                     remote: old, pausedSince: .now, recoveries: [RecoveryMark(.merge)])))
         }
-        let (copy, isNew) = try await GraphJoin(from: remote(mac), other.context)
+        let (copy, isNew, _) = try await GraphJoin(from: remote(mac), other.context)
             .join(try await store.graphID(), at: directory("new", other))
         #expect(isNew)
         #expect(try other.configuration.load().graphs.map(\.graph)
@@ -265,7 +265,7 @@ import Testing
             try Data().write(to: new.appending(path: "graph.sqlite3"))
             #expect(try LogStore.isFree(new))
         }
-        let (copy, isNew) = try await GraphJoin(from: remote(mac), other.context).join(graph, at: new)
+        let (copy, isNew, _) = try await GraphJoin(from: remote(mac), other.context).join(graph, at: new)
         #expect(isNew != isCreated)
         try await other.whileServing {
             try await eventually("the history") { try await copy.historyProgress() == nil }

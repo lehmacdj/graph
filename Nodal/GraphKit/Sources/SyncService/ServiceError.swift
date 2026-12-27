@@ -33,9 +33,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     /// Nothing at the path.
     case noGraphDirectory(String)
     /// A graph that is not configured, without remote options.
-    case needsRemote(String)
+    /// - Parameter unreadable: why the graph's entry can't be read, if it has one.
+    case needsRemote(String, unreadable: String? = nil)
     /// The configuration has an entry for the graph that nobody can go by.
-    case unreadableEntry(String, reason: String)
+    case unreadableEntry(String, reason: String, isBucketKnown: Bool)
     /// The graph is to move to the bucket that it hasn't left.
     case configuredElsewhere(String, database: RemoteOptions, entry: RemoteOptions)
     /// There is no terminal to ask on.
@@ -106,12 +107,17 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
             return "There is nothing at \(directory). ge --new --sqlite \(word) creates a graph, "
                 + "and ge sync join \(word) <graph id> makes it a device of a synced graph "
                 + "(no-graph-directory)"
-        case .needsRemote(let directory):
+        case .needsRemote(let directory, let reason?):
+            return "The sync configuration has an entry for \(directory) that can't be read, since "
+                + "\(reason), and nothing else says which bucket the graph syncs with. So this needs "
+                + "--endpoint, --bucket and --prefix (needs-remote)"
+        case .needsRemote(let directory, nil):
             return "\(directory) isn't configured yet, so this needs --endpoint, --bucket and "
                 + "--prefix (needs-remote)"
-        case .unreadableEntry(let directory, let reason):
+        case .unreadableEntry(let directory, let reason, let isBucketKnown):
+            let command = GraphSyncState.addCommand(directory, isBucketKnown: isBucketKnown)
             return "The sync configuration has an entry for \(directory) that can't be read, since "
-                + "\(reason). ge sync add \(shellQuoted(directory)) replaces it (unreadable-entry)"
+                + "\(reason). \(command) replaces it (unreadable-entry)"
         case .configuredElsewhere(let directory, let database, let entry):
             return "\(directory) syncs with \(database.remote) already, but its configuration names "
                 + "\(entry.remote). ge sync add \(shellQuoted(directory)) \(database.arguments) "

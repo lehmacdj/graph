@@ -10,10 +10,9 @@ module DAL.Log.ServiceConfiguration
   )
 where
 
-import Data.Aeson (Value (..), withObject, (.:), (.:?))
+import Data.Aeson (Value (..), withObject, withText, (.:), (.:?))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap (KeyMap)
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseMaybe)
 import Data.Text qualified as T
 import MyPrelude
@@ -35,13 +34,25 @@ data Mark = Mark {kind :: Text, since :: UTCTime}
 instance FromJSON Mark where
   parseJSON = withObject "mark" \o -> do
     _ :: Text <- o .: "id"
-    Mark <$> o .: "kind" <*> o .: "since"
+    kind <- o .: "kind"
+    Time since <- o .: "since"
+    pure Mark {..}
+
+-- | A time as the sync service reads it, which takes fewer forms of ISO 8601
+-- than aeson
+newtype Time = Time UTCTime
+
+instance FromJSON Time where
+  parseJSON = withText "time" \text ->
+    maybe (fail "no time in ISO 8601") (pure . Time) $
+      asum [parseTimeM False defaultTimeLocale form (unpack text) | form <- ["%FT%T%QZ", "%FT%T%Q%Ez"]]
 
 data Configured
   = -- | The file can't be read, or there is none.
     Unknown
   | NotConfigured
-  | -- | The graph has only an entry that can't be read, and why it can't.
+  | -- | The graph has an entry that can't be read, and why it can't. Whether it
+    -- has others too doesn't matter, since nobody knows what this one meant.
     Unreadable Text
   | Configured Entry
   deriving stock (Show, Eq)
@@ -55,23 +66,42 @@ newtype Configuration = Configuration {graphs :: [Value]}
 -- the same rules (SyncService/ServiceConfiguration.swift), and
 -- shared/service-configuration.json checks both.
 parseEntry :: Value -> Either Text Entry
-parseEntry (Object o) = do
-  directory <- unpack <$> text "directory"
+parseEntry value = do
+  directory <- directoryOf value
+  o <- fields value
+  let text = textOf o
+      field :: (FromJSON a) => Text -> Either Text (Maybe a)
+      field = fieldOf o
   addresses <- traverse text ["endpoint", "bucket", "region", "prefix"]
-  pausedSince <- field "pausedSince"
+  pausedSince <- fmap (\(Time time) -> time) <$> field "pausedSince"
   recoveries <- fromMaybe [] <$> field "recoveries"
   when (any ("?" `isInfixOf`) (take 2 addresses) || any hasSignature addresses) $
     Left "it has a query or a signature, which only credentials may have"
   pure Entry {..}
   where
-    text :: Text -> Either Text Text
-    text key = field key >>= maybe (Left ("it has no " <> key)) Right
-    field :: (FromJSON a) => Text -> Either Text (Maybe a)
-    field key =
-      maybe (Left ("its " <> key <> " can't be read")) Right $
-        parseMaybe (.:? Key.fromText key) o
     hasSignature address = "=" `isSuffixOf` address || "sig=" `isInfixOf` T.toLower address
-parseEntry _ = Left "it is no JSON object"
+
+-- | The entry's directory, also if something else of the entry can't be read
+directoryOf :: Value -> Either Text FilePath
+directoryOf value = do
+  o <- fields value
+  directory <- unpack <$> textOf o "directory"
+  when (null directory || '\0' `elem` directory) $ Left "its directory can't be read"
+  unless ("/" `isPrefixOf` directory) $ Left "its directory is no absolute path"
+  pure directory
+
+fields :: Value -> Either Text (KeyMap Value)
+fields = \case
+  Object o -> Right o
+  _ -> Left "it is no JSON object"
+
+fieldOf :: (FromJSON a) => KeyMap Value -> Text -> Either Text (Maybe a)
+fieldOf o key =
+  maybe (Left ("its " <> key <> " can't be read")) Right $
+    parseMaybe (.:? Key.fromText key) o
+
+textOf :: KeyMap Value -> Text -> Either Text Text
+textOf o key = fieldOf o key >>= maybe (Left ("it has no " <> key)) Right
 
 configured :: FilePath -> IO Configured
 configured dir = handle (\(_ :: IOException) -> pure Unknown) do
@@ -80,16 +110,16 @@ configured dir = handle (\(_ :: IOException) -> pure Unknown) do
     Left _ -> pure Unknown
     Right (Configuration entries) -> do
       place <- canonicalizePath dir
-      own <- filterM (fmap (== Just place) . traverse canonicalizePath . directoryOf) entries
+      own <- filterM (either (const (pure False)) (leadsTo place) . directoryOf) entries
       let (unreadable, readable) = partitionEithers (map parseEntry own)
-      pure case (readable, unreadable) of
-        (entry : _, _) -> Configured entry
-        ([], reason : _) -> Unreadable reason
+      pure case (unreadable, readable) of
+        (reason : _, _) -> Unreadable reason
+        ([], entry : _) -> Configured entry
         ([], []) -> NotConfigured
   where
-    directoryOf = \case
-      Object o | Just (String path) <- KeyMap.lookup "directory" (o :: KeyMap Value) -> Just (unpack path)
-      _ -> Nothing
+    -- a path that can't be looked at is that of another graph
+    leadsTo place path =
+      handle (\(_ :: IOException) -> pure False) $ (== place) <$> canonicalizePath path
 
 -- | A file of the sync service, which can be missing
 serviceFile :: FilePath -> IO FilePath
