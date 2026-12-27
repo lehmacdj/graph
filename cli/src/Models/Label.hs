@@ -20,6 +20,7 @@ module Models.Label
     shownText,
     lacksText,
     missingTexts,
+    textsNotHere,
     renderKnownLabel,
     labelAsTyped,
     typedLabel,
@@ -160,8 +161,11 @@ lacksText = not . null . missingTexts
 
 -- | The hashes of the texts for want of which the label is shown by its id
 missingTexts :: KnownLabel -> [ByteString]
-missingTexts l =
-  if isJust (shownText l) then [] else [hash | NotOnDevice hash <- toList texts]
+missingTexts l = if isJust (shownText l) then [] else textsNotHere l
+
+-- | The hashes of all of its texts that aren't on this device
+textsNotHere :: KnownLabel -> [ByteString]
+textsNotHere l = [hash | NotOnDevice hash <- toList texts]
   where
     texts = case l.augmentation of
       PlainLabel own -> own

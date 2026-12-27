@@ -65,7 +65,8 @@ graphReader =
       readEdges =
         Just \nid direction labels ->
           getNodeEdges nid direction labels >>= knowingLabels,
-      readNamed = labelsNamed
+      readNamed = labelsNamed,
+      untested = textsNotRead
     }
 
 -- | Resolve with any way of reading nodes. Resolutions are ordered by their

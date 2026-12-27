@@ -316,7 +316,7 @@ expandWith ::
   ParsedPath ->
   Eff effs (ParsedPath, Path)
 expandWith use p0 = do
-  let (marked, marks) = markAllOf p0
+  let (marked, marks) = markAllOf (markingWaits p0)
       (plus, written) = case use of
         Queried -> (Relational, plusWritten)
         InArgument directive -> (Relational, plusWrittenIn directive)
@@ -2106,16 +2106,20 @@ data Listing = Listing
 -- are listed by their ids because their texts are not on this device.
 listingOf ::
   (LabelledReading r) =>
+  -- | whether to wait for the texts of the labels that it lists
+  Bool ->
   NID ->
   Path ->
   Eff r Listing
-listingOf nid p = do
+listingOf waits nid p = do
   -- preview joins its outputs like every other query
   mp <- resolvePath nid (p Simple.:/ One)
   let routes = sortOn routeOrder (concatMap selectedRoutes mp.resolutions)
       labels = [h.label | route <- routes, h <- route.hops]
       typed = typedIn labels
       listed route = (route.root, [(typed h.label, h.target) | h <- route.hops])
+      lacking = setFromList (filter lacksText labels) :: Set KnownLabel
+  when (waits && not (null lacking)) $ textsNotRead True lacking
   targets <-
     for (ordNub (map listed routes)) \(root, hops) -> do
       let listedNid = maybe root snd (lastMay hops)
@@ -3022,7 +3026,7 @@ runCommand' open = \case
     -- writers
     Listing {..} <- inOneOperationWithUrls (urlsIn p) do
       p' <- expandDirectives p
-      readingGraph (listingOf nid p')
+      readingGraph (listingOf (waitsThroughout p) nid p')
     unless (null nonexistent) $
       say
         ( "nonexistent nodes: "

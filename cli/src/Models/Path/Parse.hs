@@ -223,7 +223,7 @@ pOverride :: Parser (Directive 'Partial)
 pOverride = do
   settings <-
     between (symbol "{") (symbol "}") (pSetting `sepBy` symbol ",")
-  settings' <- foldM addSetting (OverrideSettings Nothing) settings
+  settings' <- foldM addSetting (OverrideSettings Nothing Nothing) settings
   _ <- symbol ","
   Override settings' <$> pPartialPath
   where
@@ -246,6 +246,16 @@ pOverride = do
               "Unknown value "
                 <> value
                 <> " for plus; it accepts shared or relational"
+      "label-texts" -> case s.labelTexts of
+        Just _ -> invalid range "The setting label-texts is given twice"
+        Nothing -> case value of
+          "skip" -> pure s {labelTexts = Just SkipLabels}
+          "wait" -> pure s {labelTexts = Just WaitForTexts}
+          _ ->
+            invalid range $
+              "Unknown value "
+                <> value
+                <> " for label-texts; it accepts skip or wait"
       -- it was a setting once; it limits the walks of the whole path
       "max-repairs" ->
         invalid range $
@@ -259,7 +269,7 @@ pOverride = do
         invalid range $
           "Unknown setting "
             <> key
-            <> " in %override; the only setting is plus"
+            <> " in %override; the settings are plus and label-texts"
     invalid (offset, range) = failAt offset . InvalidOverrideSetting range
 
 pDirectiveNamed :: Text -> Parser a -> Parser a
@@ -500,15 +510,19 @@ test_pDirective =
       -- parse anything here
       "%override({plus = shared}, a + b)"
         `parsesTo` Override
-          (OverrideSettings (Just Shared))
+          (OverrideSettings (Just Shared) Nothing)
           (Literal "a" :+ Literal "b"),
+      "%override({label-texts = wait, plus = shared}, a)"
+        `parsesTo` Override
+          (OverrideSettings (Just Shared) (Just WaitForTexts))
+          (Literal "a"),
       "%override({ plus=relational }, %targets(a) + b)"
         `parsesTo` Override
-          (OverrideSettings (Just Relational))
+          (OverrideSettings (Just Relational) Nothing)
           (Directive testRange (Targets (Literal "a")) :+ Literal "b"),
       "%override({}, a)"
         `parsesTo` Override
-          (OverrideSettings Nothing)
+          (OverrideSettings Nothing Nothing)
           (Literal "a"),
       "%{some text here}" `parsesTo` Splice "some text here",
       "%{Absolute nid}" `parsesTo` Splice "Absolute nid",
@@ -547,7 +561,7 @@ test_pDirective =
       "%override({plus = shared, max-repairs = many}, a)"
         `failsWith` "remove the setting max-repairs = many",
       "%override({minus = shared}, a)"
-        `failsWith` "the only setting is plus",
+        `failsWith` "the settings are plus and label-texts",
       -- these were old regex syntax
       parseFails "re\"asdf\"",
       parseFails "re'asdf'",

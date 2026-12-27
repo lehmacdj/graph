@@ -53,6 +53,7 @@ type OnSQLite =
     GraphDataEditing,
     RawGraph,
     State StdGen,
+    Warn UserError,
     Error UserError,
     IOE
   ]
@@ -70,6 +71,7 @@ runWithAccess g access action = do
   writes <- newGraphWrites
   runEff
     . runErrorNoCallStack @UserError
+    . ignoreWarnings @UserError
     . evalStateLocal (mkStdGen 0)
     . runRawGraphWith (pure g.directory) (SQLiteStore g) writes
     . retryingForBlobs g

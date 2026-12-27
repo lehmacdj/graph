@@ -23,7 +23,7 @@ import DAL.Log.Operation (Content (..))
 import DAL.Log.Store qualified as Store
 import DAL.Log.Unreached (unreachedNodes)
 import DAL.Log.Versions qualified as Versions
-import DAL.Log.Wants (fetchBlob)
+import DAL.Log.Wants (fetchBlob, wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database
   ( Hlc (..),
@@ -60,7 +60,7 @@ import System.Random (StdGen, uniform)
 -- data whose blob is not on this device fails with 'BlobNotDownloaded',
 -- for 'retryingForBlobs'.
 runGraphEditingSQLite ::
-  (Members [RawGraph, State StdGen, IOE, Error UserError] r) =>
+  (Members [RawGraph, State StdGen, Warn UserError, IOE, Error UserError] r) =>
   LogGraph ->
   Access ->
   Eff (Concat GraphEditing r) a ->
@@ -68,10 +68,20 @@ runGraphEditingSQLite ::
 runGraphEditingSQLite g access action = do
   writes <- getGraphWrites
   created <- newIORef (0 :: Int)
+  skipped <- newIORef (mempty :: Set NID)
+  let noteSkipped = do
+        n <- length <$> readIORef skipped
+        when (n > 0) . warn . OtherError $
+          "a regex skipped "
+            <> tshow n
+            <> (if n == 1 then " label whose text is" else " labels whose texts are")
+            <> " not on this device (label-text-missing); "
+            <> "%override({label-texts = wait}, …) around it waits for them"
   -- what the transaction itself fails with (beginning, finishing the
   -- operation) is the command's error, as what its steps fail with is
   (`catch` (throwError . databaseFailure))
     . (`catch` \(e :: UserError) -> throwError e)
+    . (<* noteSkipped)
     $ withTransaction g access (changingGraphFile writes) \tx -> do
       let conn = connection tx
       action
@@ -91,6 +101,11 @@ runGraphEditingSQLite g access action = do
               GetLabelInfos ns ->
                 db $ mapFromList <$> for (toList ns) \n -> (n,) <$> labelInfo tx n
               FindLabels typed -> db (labelsTyped tx typed)
+              TextsNotRead waits labels
+                | waits ->
+                    liftIO . throwIO . TextsNotDownloaded $
+                      mapFromList [(digest, l.nid) | l <- toList labels, digest <- textsNotHere l]
+                | otherwise -> modifyIORef' skipped (<> setFromList (map (.nid) (toList labels)))
               PlainLabelFor t -> do
                 (n, isNew) <- withRunInIO \run ->
                   run . db . Labels.plainLabelFor tx (run (state @StdGen uniform)) $ t
@@ -254,7 +269,8 @@ inOneTransaction g = retryingForBlobs g . holdingOutput
 -- that they are durable before the transaction that refers to them commits,
 -- and no transaction waits for that. One that reads data whose blob is not on
 -- this device ('BlobNotDownloaded') runs again once the sync engine has
--- downloaded it ('fetchBlob').
+-- downloaded it ('fetchBlob'), and so does one that waits for the texts of
+-- labels ('TextsNotDownloaded').
 retryingForBlobs ::
   (Members [IOE, Error UserError] r) =>
   LogGraph ->
@@ -265,10 +281,13 @@ retryingForBlobs g action = attempt mempty
     attempt stored =
       tryJust runsAgain action >>= \case
         Right result -> pure result
-        Left (Left missing@(BlobNotDownloaded _ digest)) -> do
-          refuseIfStored [digest]
-          catchingDatabaseErrors (fetchBlob g missing)
-          attempt (insertSet digest stored)
+        Left (Left missing) -> do
+          refuseIfStored (keys missing)
+          catchingDatabaseErrors do
+            -- all are asked for before the first is waited for
+            when (length missing > 1) . void $ wantIfFree g (keysSet missing)
+            for_ (mapToList missing) \(digest, n) -> fetchBlob g (BlobNotDownloaded n digest)
+          attempt (keysSet missing <> stored)
         Left (Right (BlobsNotStored blobs)) -> do
           refuseIfStored (keys blobs)
           for_ (toList blobs) (storingBlob "the data" g)
@@ -278,7 +297,14 @@ retryingForBlobs g action = attempt mempty
         -- one that was stored already and is gone again is not stored for good
         refuseIfStored =
           traverse_ (throwError . blobGone g.directory) . find (`member` stored)
-    runsAgain e = (Left <$> fromException e) <|> (Right <$> fromException e)
+    runsAgain e = (Left <$> notDownloaded e) <|> (Right <$> fromException e)
+
+-- | The blobs for want of which an action failed, each with the node whose data
+-- it is
+notDownloaded :: SomeException -> Maybe (Map ByteString NID)
+notDownloaded e =
+  (fromException e <&> \(BlobNotDownloaded n digest) -> singletonMap digest n)
+    <|> (fromException e <&> \(TextsNotDownloaded texts) -> texts)
 
 -- | Store content for transactions of the graph to refer to ('storeBlobFor').
 -- The first argument says what it is, for an error.
@@ -323,7 +349,7 @@ holdingOutput action = do
   where
     runsAgain :: SomeException -> Maybe SomeException
     runsAgain e
-      | isJust (fromException @BlobNotDownloaded e)
+      | isJust (notDownloaded e)
           || isJust (fromException @BlobsNotStored e) =
           Just e
       | otherwise = Nothing

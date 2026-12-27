@@ -27,6 +27,10 @@ data Labels :: Effect where
   -- have it, and those that the index has under it. An id finds that label if
   -- it exists; it is refused if the label doesn't have the text typed with it.
   FindLabels :: TypedLabel -> Labels m (Set NID)
+  -- | These labels have texts that aren't on this device and that were needed.
+  -- If the command waits for them, the transaction ends here, and runs again
+  -- once they are; otherwise the user is told how many labels were skipped.
+  TextsNotRead :: Bool -> Set KnownLabel -> Labels m ()
   -- | The plain label for a new edge, which is created if there is none: to
   -- be asked for only when the edge is certain to be written
   PlainLabelFor :: Text -> Labels m LabelRef

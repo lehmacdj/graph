@@ -10,6 +10,8 @@ module MyPrelude.Regex
     getRegex,
     textRegexing,
     byteStringRegexing,
+    waitingForTexts,
+    waitsForTexts,
     re,
     spec_compileRegex,
   )
@@ -33,21 +35,23 @@ import Prelude (fail)
 data CheckedRegex = UnsafeCheckedRegex
   { pat :: ByteString,
     options :: [PCREOption],
-    compiled :: Regex
+    compiled :: Regex,
+    -- | 'waitsForTexts'
+    waits :: Bool
   }
   deriving (Generic)
 
 instance Eq CheckedRegex where
-  UnsafeCheckedRegex p1 o1 _ == UnsafeCheckedRegex p2 o2 _ =
+  UnsafeCheckedRegex p1 o1 _ w1 == UnsafeCheckedRegex p2 o2 _ w2 =
     -- it's ok to ignore the compiled field because it's semantics is uniquely
     -- determined by the pattern and options
-    p1 == p2 && o1 == o2
+    p1 == p2 && o1 == o2 && w1 == w2
 
 instance Ord CheckedRegex where
-  compare (UnsafeCheckedRegex p1 o1 _) (UnsafeCheckedRegex p2 o2 _) =
+  compare (UnsafeCheckedRegex p1 o1 _ w1) (UnsafeCheckedRegex p2 o2 _ w2) =
     -- it's ok to ignore the compiled field because it's semantics is uniquely
     -- determined by the pattern and options
-    compare (p1, o1) (p2, o2)
+    compare (p1, o1, w1) (p2, o2, w2)
 
 instance NFData CheckedRegex where
   rnf UnsafeCheckedRegex {..} =
@@ -55,10 +59,13 @@ instance NFData CheckedRegex where
       rnf (unsafeCoerce options :: [CInt])
 
 instance Show CheckedRegex where
-  show (UnsafeCheckedRegex p _ _) =
-    -- we need to avoid escaping the backslashes pattern since we don't require
-    -- them when parsing
-    "regex:\"" ++ asString (unpack (decodeUtf8 p)) ++ "\""
+  show (UnsafeCheckedRegex p _ _ waits)
+    | waits = "%override({label-texts = wait}, " ++ written ++ ")"
+    | otherwise = written
+    where
+      -- we need to avoid escaping the backslashes pattern since we don't require
+      -- them when parsing
+      written = "regex:\"" ++ asString (unpack (decodeUtf8 p)) ++ "\""
 
 -- | Smart constructor that validates the regex pattern.
 --
@@ -101,7 +108,16 @@ spec_compileRegex = do
 compileRegex' :: ByteString -> [PCREOption] -> Either String CheckedRegex
 compileRegex' pat options =
   PCRE.compileM pat options
-    & bimap pack (UnsafeCheckedRegex pat options)
+    & bimap pack \compiled -> UnsafeCheckedRegex pat options compiled False
+
+-- | The regex, in a path that waits for the texts of labels that aren't on
+-- this device instead of skipping the labels
+waitingForTexts :: CheckedRegex -> CheckedRegex
+waitingForTexts (UnsafeCheckedRegex pat options compiled _) =
+  UnsafeCheckedRegex pat options compiled True
+
+waitsForTexts :: CheckedRegex -> Bool
+waitsForTexts (UnsafeCheckedRegex _ _ _ waits) = waits
 
 re :: QuasiQuoter
 re =
@@ -120,14 +136,14 @@ getRegex :: CheckedRegex -> PCRE.Regex
 getRegex UnsafeCheckedRegex {..} = compiled
 
 textRegexing :: CheckedRegex -> IndexedTraversal' Int Text Text.Match
-textRegexing (UnsafeCheckedRegex _ _ r) = Text.regexing r
+textRegexing (UnsafeCheckedRegex _ _ r _) = Text.regexing r
 
 byteStringRegexing ::
   CheckedRegex -> IndexedTraversal' Int ByteString ByteString.Match
-byteStringRegexing (UnsafeCheckedRegex _ _ r) = ByteString.regexing r
+byteStringRegexing (UnsafeCheckedRegex _ _ r _) = ByteString.regexing r
 
 instance Lift CheckedRegex where
   lift UnsafeCheckedRegex {..} =
-    [|UnsafeCheckedRegex pat options (PCRE.compile pat options)|]
-  liftTyped (UnsafeCheckedRegex pat options _) =
-    [||UnsafeCheckedRegex pat options (PCRE.compile pat options)||]
+    [|UnsafeCheckedRegex pat options (PCRE.compile pat options) waits|]
+  liftTyped (UnsafeCheckedRegex pat options _ waits) =
+    [||UnsafeCheckedRegex pat options (PCRE.compile pat options) waits||]

@@ -1903,8 +1903,8 @@ created 2 new nodes and 2 new edges
 ## 5. Settings and limits
 
 `%override({key = value, …}, p)` changes a setting for the part `p` of
-a path. There is one setting, `plus` (5.3), which says how `+` is
-read. The limits are `mk`'s and `tag`'s: they refuse a path whose size
+a path. `plus` (5.3) says how `+` is read, and `label-texts` (5.4)
+what a regex does with labels whose texts aren't on this device. The limits are `mk`'s and `tag`'s: they refuse a path whose size
 they estimate at more than 256 route steps (4.8), and they have a limit
 on the walks they make, which the option `--max-repairs` changes
 (5.2). Nothing limits what a query compiles to (5.1).
@@ -2106,6 +2106,19 @@ reached (2.6). An unknown key or value (`max-repairs` among them,
 5.2), or a key given twice, is a parse error
 (`InvalidOverrideSetting`,
 [path-language.md](path-language.md#33-parse-errors)).
+
+### 5.4 `%override({label-texts = …}, p)`
+
+On a synced SQLite graph the text of a long label can be missing from
+this device. A regex can't test such a label. With `label-texts = skip`,
+the default, it skips the label, and the command says how many labels
+were skipped (`label-text-missing`). With `label-texts = wait` the
+command has the sync service download the texts that the regexes in `p`
+need, and waits for them, also for a regex inside a `%targets(…)` in
+`p`. Around the whole path of an `ls`, it also waits for the texts of
+the labels that are listed. If a text doesn't come within 30 seconds, or
+the sync service isn't running, the command fails and changes nothing.
+The innermost override wins.
 
 ## 6. When a command fails
 

@@ -1393,6 +1393,55 @@ spec_labelsInCommands = do
       code' `shouldBe` 0
       decodeUtf8 note'''
         `shouldSatisfy` (("(label-text-missing)\n" :: Text) `isInfixOf`)
+  it "skips labels without their texts in a regex, or waits for the texts" $
+    withAuthors \dir _ -> do
+      let long = replicate 1100 'x' :: String
+          digest = contentHash (encodeUtf8 (pack long :: Text))
+          skipping = "ls regex:'x'"
+          waiting = "ls %override({label-texts = wait}, regex:'^x*$')"
+          has (part :: Text) bytes = decodeUtf8 bytes `shouldSatisfy` (part `isInfixOf`)
+      _ <- ge dir ("mk " <> long <> " ; mk xy")
+      Just content <- readBlob dir digest
+      removeFile (blobPath dir digest)
+      -- the label that has its text is found, and the other one is skipped
+      (code, out, note) <- ge dir skipping
+      (code, length (lines (decodeUtf8 out))) `shouldBe` (0, 1)
+      has "a regex skipped 1 label whose text is not on this device (label-text-missing)" note
+      -- nothing can bring the text of a local graph's label
+      (code', out', err') <- ge dir waiting
+      (code', out') `shouldBe` (1, "")
+      has "(blob-missing)" err'
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      (code'', _, err'') <- ge dir waiting
+      code'' `shouldBe` 1
+      has "sync-service-not-running" err''
+      -- a part that waits doesn't change what the others do, and the
+      -- innermost setting counts
+      (_, _, note') <- ge dir ("ls %override({label-texts = wait}, %override({label-texts = skip}, regex:'x'))")
+      has "a regex skipped 1 label" note'
+      (_, _, note'') <- ge dir ("ls regex:'x' | %override({label-texts = wait}, xy)")
+      has "a regex skipped 1 label" note''
+      -- the listing waits for the texts that it shows
+      (code''', _, _) <- ge dir "ls %override({label-texts = wait}, *)"
+      code''' `shouldBe` 1
+      -- the engine brings it
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "DELETE FROM blob_want" []
+      let engine = withLogGraph "ge test" (pure ()) dir \g -> do
+            let go =
+                  query g.database "SELECT hash FROM blob_want" [] >>= \case
+                    [] -> threadDelay 20000 >> go
+                    _ -> do
+                      _ <- storeBlob dir (fromStrict content)
+                      execute g.database "DELETE FROM blob_want" []
+                      postChange
+            go
+      asEngine dir . withAsync engine $ \running -> do
+        (found, listed, quiet) <- ge dir waiting
+        (found, quiet) `shouldBe` (0, "")
+        has (pack long) listed
+        wait running
   it "says why the sync service doesn't sync a graph, by its configuration" $
     withAuthors \dir _ -> withSystemTempDirectory "ge-home" \home -> do
       withLogGraph "ge test" (pure ()) dir \g -> do

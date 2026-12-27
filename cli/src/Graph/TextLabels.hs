@@ -44,6 +44,8 @@ textLabels = labels . metadata
         (Just t, _) -> pure (singletonSet (textNID t))
         (_, ById _ n) -> refuseNode n
         (_, ByText _) -> error "a typed text has a text"
+      -- the texts are the labels
+      TextsNotRead _ _ -> pure ()
       PlainLabelFor t -> pure (textLabelRef t)
       CreatedPlainLabels -> pure 0
       LabelsAreNodes -> pure False

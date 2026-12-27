@@ -235,7 +235,8 @@ readingOnce =
             S.modify' (insertMap n node)
             pure node,
       readEdges = Nothing,
-      readNamed = lift . graphReader.readNamed
+      readNamed = lift . graphReader.readNamed,
+      untested = \waits -> lift . graphReader.untested waits
     }
 
 -- | What a construction says when it fails: the arguments are the

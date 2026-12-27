@@ -82,6 +82,7 @@ import Models.PathPattern.Match
     loadPattern,
     matchPatternWithin,
     readingLookup,
+    reportUntested,
     stepEdges,
   )
 import MyPrelude
@@ -665,7 +666,7 @@ walkedWithin limit reader chooser cur q = case refusals cur q of
               chooser m <&> \case
                 Just l | acceptsLabel m (Known (OfGraph l)) -> Known (OfGraph l)
                 _ -> Missing m
-          walksOf (subtract done.cost.walks <$> limit) reader.readNode (named Map.!) cur p own >>= \case
+          walksOf (subtract done.cost.walks <$> limit) reader.readNode (reportUntested reader) (named Map.!) cur p own >>= \case
             Nothing -> pure (Left (TooManyRepairs (fromMaybe maxBound limit)))
             Just (walks, cost) ->
               go
@@ -802,13 +803,15 @@ walksOf ::
   (Monad m) =>
   Maybe Int ->
   (NID -> m (Maybe (Node KnownLabel ()))) ->
+  -- | told of each node that a step may leave
+  (EdgeSpec -> Node KnownLabel () -> m ()) ->
   -- | the labels that a literal label finds
   (P.TypedLabel -> Set KnownLabel) ->
   NID ->
   PatternPath ->
   Map EdgeId PatchLabel ->
   m (Maybe ([Walk], WalkCost))
-walksOf limit lookupNode named cur p own
+walksOf limit lookupNode report named cur p own
   | not startsPass = pure (Just ([], mempty))
   | maybe False (< 1) limit = pure Nothing
   | otherwise = go [(initial, plan.batches)] 1 [] 0
@@ -902,8 +905,10 @@ walksOf limit lookupNode named cur p own
       let spec = specOf e
           x = valueIn w spec.source
       existing <- case x of
-        Ex n ->
-          lookupNode n <&> \node ->
+        Ex n -> do
+          node <- lookupNode n
+          traverse_ (report spec) node
+          pure
             [ (Known (OfGraph l), Ex t, mempty)
             | (l, t) <- stepEdges (Lookup (const node) named) n spec
             ]

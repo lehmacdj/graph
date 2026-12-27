@@ -18,6 +18,7 @@ module DAL.Log.Blobs
 
     -- * Blobs that aren't there
     BlobNotDownloaded (..),
+    TextsNotDownloaded (..),
     blobGone,
     blobMissing,
     blobDamaged,
@@ -245,6 +246,13 @@ instance Exception BlobNotDownloaded where
         <> " is not on this device (blob-not-downloaded "
         <> hashHex digest
         <> ")"
+
+-- | The texts of labels with these hashes, each with its label, are to be
+-- waited for, and are not on this device
+newtype TextsNotDownloaded = TextsNotDownloaded (Map ByteString NID)
+  deriving stock (Eq, Show, Generic)
+
+instance Exception TextsNotDownloaded
 
 -- | A blob that was stored in the graph in this directory is not there any
 -- more

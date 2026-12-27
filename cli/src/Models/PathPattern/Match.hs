@@ -34,6 +34,7 @@ module Models.PathPattern.Match
     firstWitnessKey,
     concreteEdge,
     stepEdges,
+    reportUntested,
   )
 where
 
@@ -236,7 +237,11 @@ data GraphReader m = GraphReader
           m (Maybe (Node KnownLabel ()))
         ),
     -- | the labels that a literal label finds
-    readNamed :: TypedLabel -> m (Set KnownLabel)
+    readNamed :: TypedLabel -> m (Set KnownLabel),
+    -- | told of labels that a regex can't test, since a text of theirs isn't
+    -- on this device, and whether it waits for the texts. If it does, this
+    -- ends the reading, to begin again once they are here.
+    untested :: Bool -> Set KnownLabel -> m ()
   }
 
 -- | Read what a lookup has
@@ -245,8 +250,28 @@ readingLookup graph =
   GraphReader
     { readNode = pure . graph.node,
       readEdges = Nothing,
-      readNamed = pure . graph.named
+      readNamed = pure . graph.named,
+      untested = \_ _ -> pure ()
     }
+
+-- | Tell the reader of the labels of a node's edges that the step can't test.
+-- One that a text which is here decides is not among them.
+reportUntested ::
+  (Applicative m) => GraphReader m -> EdgeSpec -> Node KnownLabel a -> m ()
+reportUntested reader spec n = case spec.matcher of
+  MRegex r ->
+    let lacking =
+          setFromList
+            [ l
+            | c <- toList case spec.direction of
+                Out -> n.outgoing
+                In -> n.incoming,
+              let l = c.transition,
+              not (null (textsNotHere l)),
+              not (any (matcherAccepts spec.matcher) (labelTexts l))
+            ]
+     in unless (null lacking) (reader.untested (waitsForTexts r) lacking)
+  _ -> pure ()
 
 -- | What 'loadPattern' has read of a node: all of it, or the edges in some
 -- directions (with a label)
@@ -347,6 +372,8 @@ loadPattern reader cur p = do
                 (load (edgesFor (lookupLoaded loaded) spec))
                 loaded
                 (toList sources)
+            for_ (toList sources) \s ->
+              for_ (lookup s loaded'.nodes) (reportUntested reader spec)
             let reached =
                   setFromList
                     [ t

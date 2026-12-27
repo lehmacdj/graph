@@ -5,6 +5,9 @@ module Models.Path
     UnionKind (..),
     RepairsLimit (..),
     OverrideSettings (..),
+    MissingTexts (..),
+    markingWaits,
+    waitsThroughout,
     PathPhase (..),
     SourceRange (..),
     Directive (..),
@@ -148,12 +151,19 @@ data UnionKind
 data RepairsLimit = AtMostRepairs Int | UnlimitedRepairs
   deriving (Eq, Ord, Show, Generic, Lift)
 
+-- | What a regex does with a label whose text isn't on this device, so that
+-- it can't be tested
+data MissingTexts = SkipLabels | WaitForTexts
+  deriving (Eq, Ord, Show, Generic, Lift)
+
 -- | Settings an @%override@ changes; 'Nothing' keeps the outer one. Each
 -- decides something about the part of the path it is written around, and
 -- is used up when directives are expanded.
 data OverrideSettings = OverrideSettings
   { -- | the union @+@ is lowered to
-    plus :: Maybe UnionKind
+    plus :: Maybe UnionKind,
+    -- | the regexes take this with them ('markingWaits')
+    labelTexts :: Maybe MissingTexts
   }
   deriving (Eq, Ord, Show, Generic, Lift)
 
@@ -264,6 +274,11 @@ showsDirective = \case
           Relational -> "relational"
       | Just k <- [settings.plus]
       ]
+        <> [ "label-texts = " <> case t of
+               SkipLabels -> "skip"
+               WaitForTexts -> "wait"
+           | Just t <- [settings.labelTexts]
+           ]
 
 instance
   (Path'Constraints Show p) =>
@@ -303,6 +318,37 @@ handleDirectivesWith plus interpretDirective = \case
   Directive ann directive -> go =<< interpretDirective ann directive
   where
     go = handleDirectivesWith plus interpretDirective
+
+-- | Mark the regexes that wait for the texts of labels, as the innermost
+-- @%override@ around each says: also those in the arguments of other
+-- directives, which are parts of the path too.
+markingWaits :: Path' 'WithDirectives -> Path' 'WithDirectives
+markingWaits = go False
+  where
+    go waits = \case
+      RegexMatch r | waits -> RegexMatch (waitingForTexts r)
+      Backwards' p -> Backwards' (go waits p)
+      l ::/ r -> go waits l ::/ go waits r
+      Union k l r -> Union k (go waits l) (go waits r)
+      DefaultUnion () l r -> DefaultUnion () (go waits l) (go waits r)
+      l ::& r -> go waits l ::& go waits r
+      Directive ann d -> Directive ann case d of
+        Override settings p ->
+          Override settings (go (maybe waits (== WaitForTexts) settings.labelTexts) p)
+        Targets p -> Targets (go waits p)
+        AllOf p -> AllOf (go waits p)
+        _ -> d
+      p -> p
+
+-- | Whether an @%override@ around the whole path says that it waits for the
+-- texts of labels
+waitsThroughout :: Path' 'WithDirectives -> Bool
+waitsThroughout = go False
+  where
+    go waits = \case
+      Directive _ (Override settings p) ->
+        go (maybe waits (== WaitForTexts) settings.labelTexts) p
+      _ -> waits
 
 -- | Where a part of a path is: the operand taken at each operator on the
 -- way down to it from the whole path, 0 for the first (or only) operand

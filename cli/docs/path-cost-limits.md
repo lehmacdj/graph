@@ -139,7 +139,7 @@ It is no setting any more. Writing it gets the error that any unknown
 setting gets:
 
 ```
-Unknown setting max-alternatives in %override; the only setting is plus at line 1, columns 15-34. (InvalidOverrideSetting)
+Unknown setting max-alternatives in %override; the settings are plus and label-texts at line 1, columns 15-34. (InvalidOverrideSetting)
 ```
 
 ### Tests
