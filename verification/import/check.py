@@ -202,7 +202,7 @@ def check_reading(want, got, folder, said):
                      and rules.nfc(rules.shown(l)).strip('"') == tag}
             ways = {(s, t) for s, t, b in src.edges
                     if s in named and b == o}
-            if not all(s in (rules.URLS, rules.TAGS)
+            if not all(s in (rules.URLS, rules.TAGS, rules.SEQUENCE)
                        or t in rules.SYSTEM_LABELS for s, t in ways):
                 yield "TAG lost at @%s: %s" % (o, tag)
         # A type that is a tag too tags the files that the import gives it

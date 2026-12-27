@@ -913,6 +913,18 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "If `sequence-ids` is a tag, it gets none either, since `ge` doesn't count it as a tag in node-file graphs. As a favorites or worse list, it does."
+formal = ["import/rules.py#build"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "A member edge that the import itself adds for a tag or a list (see Tags through a named edge) doesn't count as a type here"
+formal = ["import/rules.py#types"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
 text = "how many member edges it added for edges with labels of their own"
 formal = ["import/check.py#check_report"]
 app = "-"

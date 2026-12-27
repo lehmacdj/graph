@@ -421,11 +421,11 @@ class Expected:
             self.edge(*new)
             became.setdefault(new, []).append((s, t, o))
         # What a named edge gives a tag to, or puts into a list, stays so
-        added = {(s, MEMBER, o) for s, t, o in self.kept
-                 if s in self.tags | self.lists and s not in (URLS, TAGS)
-                 and t not in SYSTEM_LABELS} - self.edges
-        self.edges |= added
-        self.added = len(added)
+        self.added = {(s, MEMBER, o) for s, t, o in self.kept
+                      if s in self.tags - {SEQUENCE} | self.lists
+                      and s not in (URLS, TAGS)
+                      and t not in SYSTEM_LABELS} - self.edges
+        self.edges |= self.added
         self.edge_count = len(became)
         self.data.update(src.data)
 
@@ -435,7 +435,8 @@ class Expected:
             called.setdefault(o, []).append(t)
         self.found = Types(self.edges)
         of_types = set(self.found.mimes).union(*self.found.under.values())
-        typed = {o for s, l, o in self.edges
+        # Nobody said the type of a file that an added edge leads to
+        typed = {o for s, l, o in self.edges - self.added
                  if s in of_types and l == MEMBER}
         todo = sorted(set(self.source.data) - typed)
         kinds = {}
@@ -480,7 +481,7 @@ class Expected:
             Case("", (node_part(o),)) for s, t, o in self.kept
             if s == TAGS and t == "" and (s, MEMBER, o) in self.edges]
         self.counts = {
-            "added": self.added,
+            "added": len(self.added),
             "one with another": len(self.kept) - self.edge_count,
             "left-out links": sum(s in (ROOT, SEQUENCE) and o in self.left_out
                                   for s, _, o in self.source.edges),
