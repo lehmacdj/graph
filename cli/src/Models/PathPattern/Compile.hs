@@ -20,6 +20,7 @@
 -- which the product of step 3 would copy a meeting point is refused.
 module Models.PathPattern.Compile
   ( compilePath,
+    queryOf,
     compileAlternatives,
     alternativesApart,
     checkCopies,
@@ -43,7 +44,11 @@ import Models.PathPattern
 import MyPrelude
 
 compilePath :: Path -> PathQuery
-compilePath = PathQuery . setFromList . map snd . alternatives
+compilePath = queryOf . alternatives
+
+-- | The query of a path whose alternatives are these
+queryOf :: [([[Item Int]], PatternPath)] -> PathQuery
+queryOf = PathQuery . setFromList . map snd
 
 -- | The alternatives of a path, each with its routes as lists of steps
 -- and joins numbered by the copy they are ('Item'), for tests that look

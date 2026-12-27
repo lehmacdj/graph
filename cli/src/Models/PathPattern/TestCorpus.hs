@@ -10,6 +10,8 @@ module Models.PathPattern.TestCorpus
     corpusCurrent,
     corpusNode,
     fewAlternatives,
+    alternativesWithin,
+    compiledWithin,
   )
 where
 
@@ -19,8 +21,8 @@ import Models.NID
 import Models.Node (emptyNode)
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
-import Models.PathPattern (PatternPath)
-import Models.PathPattern.Compile (Item, alternativeRoutes)
+import Models.PathPattern (PathQuery, PatternPath)
+import Models.PathPattern.Compile (Item, alternativeRoutes, queryOf)
 import Models.PathPattern.Match (Lookup, lookupIn)
 import MyPrelude
 
@@ -44,10 +46,24 @@ import MyPrelude
 -- them takes 0.6 s, and 49 of the 3,377 that compile quickly are left
 -- out. No clock is read, so a test looks at the same paths every time.
 fewAlternatives :: Int -> P.Path -> Bool
-fewAlternatives n p =
-  estimatedWays p <= fromIntegral (4 * n)
-    && go mempty (0 :: Int) (alternativeRoutes p)
+fewAlternatives n = isJust . alternativesWithin n
+
+-- | 'compilePath' of a path that is small enough ('fewAlternatives'), so
+-- that a test need not compile it again.
+compiledWithin :: Int -> P.Path -> Maybe PathQuery
+compiledWithin n = fmap queryOf . alternativesWithin n
+
+-- | 'alternativeRoutes' of a path that is small enough
+-- ('fewAlternatives').
+alternativesWithin :: Int -> P.Path -> Maybe [([[Item Int]], PatternPath)]
+alternativesWithin n p =
+  listed
+    <$ guard
+      ( estimatedWays p <= fromIntegral (4 * n)
+          && go mempty (0 :: Int) listed
+      )
   where
+    listed = alternativeRoutes p
     go :: Set PatternPath -> Int -> [([[Item Int]], PatternPath)] -> Bool
     go seen listed = \case
       [] -> True

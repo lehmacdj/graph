@@ -698,18 +698,18 @@ spec_compileSharedWalks = describe "a joined side is one walk" do
             )
             (mkQCGen 20261006)
             30
-        withinLimit x =
-          fewAlternatives 300 x
         checked =
-          [ (whole, written)
+          [ (whole, compiled, compiled')
           | (segments, wrap) <- cases,
             let whole = wrap (foldl1Ex' (P.:/) segments)
                 written = wrap (foldl1Ex' (P.:/) (writtenOut segments)),
             writtenOut segments /= segments,
-            withinLimit whole && withinLimit written
+            Just compiled <- [compiledWithin 300 whole],
+            Just compiled' <- [compiledWithin 300 written]
           ]
     length checked `shouldSatisfy` (> 100)
-    forM_ checked (uncurry sameUpToOrder)
+    forM_ checked \(whole, compiled, compiled') ->
+      sameUpToOrder whole compiled compiled'
   where
     segment :: Gen P.Path
     segment =
@@ -923,9 +923,9 @@ spec_compileInterchangeablePrefixes =
               Set PatternPath
       length checked `shouldSatisfy` (> 150)
       forM_ checked \(p, p', c) -> do
-        (p P.:/ c) `sameUpToOrder` (p' P.:/ c)
-        (show (p, p', c), firstRoutes (compilePath (p P.:/ c)))
-          `shouldBe` (show (p, p', c), firstRoutes (compilePath (p' P.:/ c)))
+        let (a, b) = (compilePath (p P.:/ c), compilePath (p' P.:/ c))
+        sameUpToOrder (p P.:/ c) a b
+        (show (p, p', c), firstRoutes a) `shouldBe` (show (p, p', c), firstRoutes b)
     it "a lone @ conjunct is no exception any more" do
       -- before chain-scoped joins the second was a root, the first a test
       compilePath [path| @/(c & @) |] `shouldBe` compilePath [path| c & @ |]
@@ -1029,14 +1029,12 @@ missingUpToOrder (PathQuery a) (PathQuery b)
   where
     onlyA = a `difference` b
 
--- | That two paths compile to the same alternatives up to the order of
--- their routes ('alternativesUpToOrder').
-sameUpToOrder :: P.Path -> P.Path -> Expectation
-sameUpToOrder p q =
-  (show (p, q), missingUpToOrder a b, missingUpToOrder b a)
-    `shouldBe` (show (p, q), mempty, mempty)
-  where
-    (a, b) = (compilePath p, compilePath q)
+-- | That what a path compiles to has the same alternatives as another
+-- query, up to the order of their routes ('alternativesUpToOrder').
+sameUpToOrder :: P.Path -> PathQuery -> PathQuery -> Expectation
+sameUpToOrder p a b =
+  (show p, missingUpToOrder a b, missingUpToOrder b a)
+    `shouldBe` (show p, mempty, mempty)
 
 -- | A pattern with its routes in an order that does not depend on the
 -- order they were in, and its variables and edges renamed for it.
@@ -1232,13 +1230,34 @@ spec_compileOverride = describe "%override in the quasiquoter" do
 -- for both kinds of union, over the corpus.
 spec_compileUnionMonotone :: Spec
 spec_compileUnionMonotone = describe "a union side never removes targets" do
-  forM_ corpusQueries \p -> it (show p) $
-    forM_ graphs \g -> forM_ contexts \c -> forM_ sides \q ->
-      forM_ [P.Relational, P.Shared] \k -> do
-        let before = reached g (c p)
-            after' = reached g (c (P.Union k p q))
-        (show (g, c p, k, q), null (before `difference` after'))
-          `shouldBe` (show (g, c p, k, q), True)
+  forM_ corpusQueries \p -> it (show p) do
+    -- compiled here, once for all graphs
+    let compiled =
+          [ ( c p,
+              compilePath (c p),
+              [ (k, q, compilePath (c (P.Union k p q)))
+              | q <- sides,
+                k <- [P.Relational, P.Shared]
+              ]
+            )
+          | c <- contexts
+          ]
+    forM_ graphs \g -> forM_ compiled \(whole, base, bigger) -> do
+      -- the queries have most of their alternatives in common, and what an
+      -- alternative finds does not depend on the query it is in: so each
+      -- is resolved once
+      let queries = base : [more | (_, _, more) <- bigger]
+          found = targetsOfEach g queries
+          foundOf q = Map.restrictKeys found q.alternatives
+          reached q = fold (foundOf q) :: Set NID
+      -- that it doesn't depend on that, on the graph with every edge
+      when (g == lastEx graphs) $
+        forM_ queries \q -> targetsOfEach g [q] `shouldBe` foundOf q
+      [ (g, whole, k, q)
+        | (k, q, more) <- bigger,
+          not (null (reached base `difference` reached more))
+        ]
+        `shouldBe` []
   where
     graphs = [g | (i, g) <- zip [0 :: Int ..] corpusGraphs, i `mod` 8 == 0]
     sides = [[path| a |], [path| a & b |]]
@@ -1248,10 +1267,12 @@ spec_compileUnionMonotone = describe "a union side never removes targets" do
         \x -> [path| a & b |] P.:/ x P.:/ P.One,
         \x -> (x P.:& [path| a |]) P.:/ [path| b/@ |]
       ]
-    reached g surface =
-      foldMap
-        targets
-        (resolveFrom corpusCurrent g (compilePath surface)).resolutions
+    targetsOfEach :: Graph Text () -> [PathQuery] -> Map PatternPath (Set NID)
+    targetsOfEach g qs =
+      mapFromList
+        [ (r.patternPath, targets r)
+        | r <- (resolveFrom corpusCurrent g (PathQuery (foldMap (.alternatives) qs))).resolutions
+        ]
 
 -- | Adding a side to a union never removes targets, for random paths with
 -- joins in random contexts, on a sample of the corpus graphs.
@@ -1272,15 +1293,16 @@ spec_compileUnionMonotoneRandom =
             (mkQCGen 20261003)
             30
         -- keep resolving cheap
-        withinLimit x =
-          fewAlternatives 100 (x P.:/ P.One)
+        asQuery x = compiledWithin 100 (x P.:/ P.One)
+        withinLimit = isJust . asQuery
         checked =
-          [ (base, bigger)
+          [ ((base, base'), (bigger, bigger'))
           | (p, q, c, d, ctx) <- cases,
+            let base = plug ctx c d p,
+            Just base' <- [asQuery base],
             k <- [P.Relational, P.Shared],
-            let base = plug ctx c d p
-                bigger = plug ctx c d (P.Union k p q),
-            withinLimit base && withinLimit bigger
+            let bigger = plug ctx c d (P.Union k p q),
+            Just bigger' <- [asQuery bigger]
           ]
     length checked `shouldSatisfy` (> 400)
     -- a union of a path with %never is that path
@@ -1318,38 +1340,36 @@ spec_compileUnionMonotoneRandom =
     -- in a side written the other way around.
     forM_ cases \(p, _, c, d, ctx) -> do
       let other = P.Union P.Relational c d
-          sameAs y x =
-            (show (x, ctx), compilePath (plug ctx c d x))
-              `shouldBe` (show (x, ctx), compilePath (plug ctx c d y))
-      when (withinLimit (plug ctx c d ((p P.:|| other) P.:|| p))) do
-        (p P.:|| (other P.:|| p)) `sameAs` ((p P.:|| other) P.:|| p)
-        ((p P.:|| p) P.:|| other) `sameAs` ((p P.:|| other) P.:|| p)
-        ((other P.:|| p) P.:|| p) `sameAs` ((p P.:|| other) P.:|| p)
-        (other P.:|| p) `sameAs` (p P.:|| other)
-        (p P.:|| swapUnions p) `sameAs` (p P.:|| p)
+          compiled = compilePath . plug ctx c d
+          sameAs x (y, y') =
+            (show (x, y, ctx), compiled x) `shouldBe` (show (x, y, ctx), y')
+          both = (p P.:|| other) P.:|| p
+          both' = (both, compiled both)
+      when (withinLimit (plug ctx c d both)) do
+        (p P.:|| (other P.:|| p)) `sameAs` both'
+        ((p P.:|| p) P.:|| other) `sameAs` both'
+        ((other P.:|| p) P.:|| p) `sameAs` both'
+        (other P.:|| p) `sameAs` (p P.:|| other, compiled (p P.:|| other))
+        (p P.:|| swapUnions p) `sameAs` (p P.:|| p, compiled (p P.:|| p))
     -- sequencing associates: the same alternatives however it is grouped
     forM_ cases \(_, p, q, c, _) ->
       when (withinLimit (p P.:/ q P.:/ c)) $
         (show (p, q, c), compilePath (p P.:/ (q P.:/ c)))
           `shouldBe` (show (p, q, c), compilePath (p P.:/ q P.:/ c))
-    forM_ checked \(base, bigger) -> do
+    forM_ checked \((base, base'), (bigger, bigger')) -> do
       -- no alternative is lost (up to the order of its routes)...
       ( show (base, bigger),
         missingUpToOrder (compilePath base) (compilePath bigger)
         )
         `shouldBe` (show (base, bigger), mempty)
       -- ...so no target is
-      forM_ graphs \g ->
-        ( show (base, bigger, g),
-          null (reached g base `difference` reached g bigger)
+      ( show (base, bigger),
+        [g | g <- graphs, not (null (reached g base' `difference` reached g bigger'))]
         )
-          `shouldBe` (show (base, bigger, g), True)
+        `shouldBe` (show (base, bigger), [])
   where
     graphs = [g | (i, g) <- zip [0 :: Int ..] corpusGraphs, i `mod` 29 == 0]
-    reached g surface =
-      foldMap
-        targets
-        (resolveFrom corpusCurrent g (compilePath (surface P.:/ P.One))).resolutions
+    reached g q = foldMap targets (resolveFrom corpusCurrent g q).resolutions
     swapUnions = \case
       P.Union k l r -> P.Union k (swapUnions r) (swapUnions l)
       l P.:/ r -> swapUnions l P.:/ swapUnions r
@@ -1409,9 +1429,10 @@ spec_compileUnionMonotoneRandom =
 spec_compileWildIsUnion :: Spec
 spec_compileWildIsUnion = describe "* is the union of the labels" do
   forM_ laws \(wild, union') ->
-    it (show wild <> " ~ " <> show union') $
+    it (show wild <> " ~ " <> show union') do
+      let (compiled, compiled') = (compilePath wild, compilePath union')
       forM_ graphs \g ->
-        (show g, routesFrom g wild) `shouldBe` (show g, routesFrom g union')
+        (show g, routesFrom g compiled) `shouldBe` (show g, routesFrom g compiled')
   where
     laws =
       [ ([path| */(c & d) |], [path| (a | b | c | d)/(c & d) |]),
@@ -1434,11 +1455,11 @@ spec_compileWildIsUnion = describe "* is the union of the labels" do
         (3, "a", 1)
       ]
     graphs = map (graphOf [1, 2, 3, 4]) (subsequences pool)
-    routesFrom :: Graph Text () -> P.Path -> Set [ConcreteRoute]
-    routesFrom g surface =
+    routesFrom :: Graph Text () -> PathQuery -> Set [ConcreteRoute]
+    routesFrom g q =
       setFromList
         [ concreteRoutes r w
-        | r <- (resolveFrom (smallNID 1) g (compilePath surface)).resolutions,
+        | r <- (resolveFrom (smallNID 1) g q).resolutions,
           w <- witnesses r
         ]
 
@@ -1936,8 +1957,9 @@ spec_compileOracle = describe "compiled patterns agree with the interpreter" do
     let choices = ordNub (map snd (compileAlternatives surface))
     forM_ choices \choice -> do
       let exprs = map (rooted . fst) (referenceExprs WrittenOut choice)
+          compiled = compilePath choice
       forM_ sampled \g ->
-        (show (choice, g), matchedRoutes g choice)
+        (show (choice, g), matchedBy g compiled)
           `shouldBe` ( show (choice, g),
                        setFromList (concatMap (interpretExpr g corpusCurrent) exprs)
                      )
@@ -2208,26 +2230,26 @@ spec_compileProduct = describe "adjacent conjunctions are their product" do
           (mkQCGen 20261008)
           30
       conj = foldl1Ex' (P.:&)
-      withinLimit x = fewAlternatives 300 x
       checked =
-        [ (plain, whole, product')
+        [ (plain, whole, compiled, product')
         | (ls, rs, context) <- cases,
           let whole = context (conj (map snd ls) P.:/ conj (map snd rs))
-              product' =
-                context (conj [l P.:/ r | (_, l) <- ls, (_, r) <- rs])
               plain = all fst ls && all fst rs,
-          withinLimit whole && withinLimit product'
+          Just compiled <- [compiledWithin 300 whole],
+          Just product' <-
+            [ compiledWithin 300 $
+                context (conj [l P.:/ r | (_, l) <- ls, (_, r) <- rs])
+            ]
         ]
   it "random conjunctions with joins, unions and conjuncts without a step" do
     length checked `shouldSatisfy` (> 400)
-    length (filter (\(plain, _, _) -> not plain) checked)
+    length (filter (\(plain, _, _, _) -> not plain) checked)
       `shouldSatisfy` (> 200)
-    forM_ checked \(_, whole, product') -> whole `sameUpToOrder` product'
+    forM_ checked \(_, whole, compiled, product') ->
+      sameUpToOrder whole compiled product'
   it "with the routes in the same order when no conjunct forks or chooses" $
-    forM_ checked \(plain, whole, product') ->
-      when plain $
-        (show whole, compilePath whole)
-          `shouldBe` (show whole, compilePath product')
+    forM_ checked \(plain, whole, compiled, product') ->
+      when plain $ (show whole, compiled) `shouldBe` (show whole, product')
   it "the unions in the copies of a conjunct are different unions" do
     -- each copy of (x/@ | y) chooses on its own, and two that choose x/@
     -- are two walks
@@ -2334,10 +2356,8 @@ spec_compileReversal = describe "the reverse of a path is its converse" do
           30
       withinLimit x = fewAlternatives 100 (x P.:/ P.One)
       checked = [(p, gs) | (p, gs) <- cases, withinLimit p]
-      reached cur g surface =
-        foldMap
-          targets
-          (resolveFrom (smallNID cur) g (compilePath (surface P.:/ P.One))).resolutions
+      reached cur g surface = found cur g (compilePath (surface P.:/ P.One))
+      found cur g q = foldMap targets (resolveFrom (smallNID cur) g q).resolutions
   it "on random paths and graphs" do
     length checked `shouldSatisfy` (> 550)
     -- the paths that commands run; the others are refused in both
@@ -2345,12 +2365,14 @@ spec_compileReversal = describe "the reverse of a path is its converse" do
     length (filter (runs . fst) checked) `shouldSatisfy` (> 300)
     forM_ checked \(p, _) ->
       (show p, runs (P.Backwards p)) `shouldBe` (show p, runs p)
-    forM_ checked \(p, gs) -> forM_ gs \(edges, g) ->
-      forM_ nodes \c -> forM_ nodes \t ->
-        (show (p, edges, c, t), smallNID t `member` reached c g p)
-          `shouldBe` ( show (p, edges, c, t),
-                       smallNID c `member` reached t g (P.Backwards p)
-                     )
+    forM_ checked \(p, gs) -> do
+      let there = compilePath (p P.:/ P.One)
+          back = compilePath (P.Backwards p P.:/ P.One)
+      forM_ gs \(edges, g) -> do
+        -- each pair of nodes with the second reached from the first
+        let pairs = [(c, t) | c <- nodes, let ts = found c g there, t <- nodes, smallNID t `member` ts]
+            converse = [(c, t) | t <- nodes, let cs = found t g back, c <- nodes, smallNID c `member` cs]
+        (show (p, edges), sort pairs) `shouldBe` (show (p, edges), sort converse)
   it "the example that failed before chain-scoped joins" do
     let g =
           graphOf
@@ -2605,10 +2627,14 @@ spec_compileRepeatedConjunct = describe "a conjunct written twice" do
           (mkQCGen 20261011)
           30
       withinLimit x = fewAlternatives 40 (x P.:/ P.One)
-      reached cur g surface =
-        foldMap
-          targets
-          (resolveFrom cur g (compilePath (surface P.:/ P.One))).resolutions
+      reached cur g surface = found cur g (compilePath (surface P.:/ P.One))
+      found cur g q = foldMap targets (resolveFrom cur g q).resolutions
+      -- two paths that reach the same on some graphs
+      sameOn gs (p, p') = do
+        let (q, q') = (compilePath (p P.:/ P.One), compilePath (p' P.:/ P.One))
+        forM_ gs \g ->
+          (show (p', g), found corpusCurrent g q')
+            `shouldBe` (show (p', g), found corpusCurrent g q)
   it "P/(q & q) reaches what P/q reaches" do
     let checked =
           [ (p P.:/ q, p P.:/ (q P.:& q))
@@ -2617,9 +2643,7 @@ spec_compileRepeatedConjunct = describe "a conjunct written twice" do
             withinLimit (p P.:/ (q P.:& q))
           ]
     length checked `shouldSatisfy` (> 120)
-    forM_ checked \(once', twice) -> forM_ graphs \g ->
-      (show (twice, g), reached corpusCurrent g twice)
-        `shouldBe` (show (twice, g), reached corpusCurrent g once')
+    forM_ checked (sameOn graphs)
   it "sealed, q & q finds what q finds, in every context" do
     -- To seal a path is to write @/ before it and /@ after it: then
     -- nothing around it copies into its joins, and its joins hold
@@ -2647,9 +2671,7 @@ spec_compileRepeatedConjunct = describe "a conjunct written twice" do
     length checked `shouldSatisfy` (> 600)
     length [() | (once', twice) <- checked, runs once', runs twice]
       `shouldSatisfy` (> 300)
-    forM_ checked \(once', twice) -> forM_ (take 6 graphs) \g ->
-      (show (twice, g), reached corpusCurrent g twice)
-        `shouldBe` (show (twice, g), reached corpusCurrent g once')
+    forM_ checked (sameOn (take 6 graphs))
   it "but not when q joins the outputs of P" do
     let g = graphOf [0, 1, 2, 9] [(0, "a", 1), (0, "b", 2), (1, "c", 9), (2, "c", 9)]
     reached (smallNID 0) g [path| (a & b)/@/c |] `shouldBe` mempty
@@ -2919,7 +2941,6 @@ spec_compileCopies = describe "the copies of a union choose on their own" do
         l P.:/ r -> unions l + unions r
         l P.:& r -> unions l + unions r
         _ -> 0
-      withinLimit x = fewAlternatives 200 x
       ls edges surface =
         map smallNIDIndex . toList $
           foldMap
@@ -2931,17 +2952,19 @@ spec_compileCopies = describe "the copies of a union choose on their own" do
             ).resolutions
   it "(p & q)/r is p/r & q/r, and r/(p & q) is r/p & r/q" do
     let checked =
-          [ (whole, apart)
+          [ (whole, compiled, compiled')
           | r <- cases,
             unions r >= 1,
             (whole, apart) <-
               [ ([path| p & q |] P.:/ r, ([path| p |] P.:/ r) P.:& ([path| q |] P.:/ r)),
                 (r P.:/ [path| p & q |], (r P.:/ [path| p |]) P.:& (r P.:/ [path| q |]))
               ],
-            withinLimit whole && withinLimit apart
+            Just compiled <- [compiledWithin 200 whole],
+            Just compiled' <- [compiledWithin 200 apart]
           ]
     length checked `shouldSatisfy` (> 100)
-    forM_ checked (uncurry sameUpToOrder)
+    forM_ checked \(whole, compiled, compiled') ->
+      sameUpToOrder whole compiled compiled'
   it "a copy is chosen once only when no other union can tell its routes apart" do
     -- After the join the union (u | v) has one copy for c and d, but a
     -- route that chose m & n is two routes, which choose u or v apart:
@@ -3109,13 +3132,14 @@ spec_compileGridOracle :: Spec
 spec_compileGridOracle = describe "a union finds what its choices written out find" do
   let cases =
         unGen (vectorOf 50 genCase) (mkQCGen 20261014) 30
-      reached g surface =
-        foldMap targets (resolveFrom (smallNID 0) g (compilePath surface)).resolutions
+      reached g q = foldMap targets (resolveFrom (smallNID 0) g q).resolutions
       results =
-        [ (show (whole, edges, joined), reached g (end whole), foldMap (reached g . end) spellings)
+        [ (show (whole, edges, joined), reached g compiled, foldMap (reached g) compiled')
         | (whole, spellings, graphs') <- cases,
-          (edges, g) <- graphs',
-          (joined, end) <- [(False, id), (True, (P.:/ P.One))]
+          (joined, end) <- [(False, id), (True, (P.:/ P.One))],
+          let compiled = compilePath (end whole)
+              compiled' = map (compilePath . end) spellings,
+          (edges, g) <- graphs'
         ]
   it "on random sides with joins, node tests and shared unions" do
     forM_ results \(shown, whole, spelled) ->
@@ -3740,16 +3764,25 @@ spec_compileCopiedMeetingPoints = describe "a product may not copy a meeting poi
             30
         -- explicitly: only paths that are run, and that are within a
         -- limit that keeps the test short
-        run' = [p | p <- cases, runs p, fewAlternatives 200 (marked p)]
-        flagged p = any (not . null . copiedJoins True) (alternativeRoutes (marked p))
-        written' p = any (not . null . copiedJoins False) (alternativeRoutes (marked p))
+        judged ps = [(p, verdict) | p <- ps, Just verdict <- [verdictWithin p]]
+        (scoped, planted) = bimap judged judged (splitAt 1500 cases)
+        run' = [x | x@(p, _) <- scoped <> planted, runs p]
+        verdictWithin p = verdictOf <$> alternativesWithin 200 (marked p)
+        verdictOf listed =
+          force
+            ( any (not . null . copiedJoins True) listed,
+              any (not . null . copiedJoins False) listed
+            )
+        flagged p = fst (verdictOf (alternativeRoutes (marked p)))
+        written' p = snd (verdictOf (alternativeRoutes (marked p)))
     length run' `shouldSatisfy` (> 1500)
     -- the oracle does flag what the rule refuses
-    length (filter flagged [p | p <- drop 1500 cases, not (runs p), fewAlternatives 200 (marked p)])
+    length [() | (p, (True, _)) <- planted, not (runs p)]
       `shouldSatisfy` (> 200)
     flagged [path| (@000000000001/(c & e) & b)/(x/@/w & d) |] `shouldBe` True
     flagged [path| (a & b)/((c & y)/@/e & d) |] `shouldBe` True
-    forM_ run' \p -> (show p, flagged p) `shouldBe` (show p, False)
+    forM_ run' \(p, (flagged', _)) ->
+      (show p, flagged') `shouldBe` (show p, False)
     -- and the check is that definition, with the copies counted as they
     -- are written: on every path within the limit, run or not
     -- (paths in which no node tests contradict each other: where they
@@ -3757,16 +3790,15 @@ spec_compileCopiedMeetingPoints = describe "a product may not copy a meeting poi
     -- check refuses more than is compiled)
     let plain =
           unGen (vectorOf 1500 (choose (2, 9) >>= genScoped False)) (mkQCGen 20261107) 30
-            <> drop 1500 cases
-        within = [p | p <- plain, fewAlternatives 200 (marked p)]
+        within = judged plain <> planted
     length within `shouldSatisfy` (> 2400)
-    length (filter (not . runs) within) `shouldSatisfy` (> 500)
-    forM_ within \p ->
-      (show p, written' p) `shouldBe` (show p, not (runs p))
+    length (filter (not . runs . fst) within) `shouldSatisfy` (> 500)
+    forM_ within \(p, (_, copied)) ->
+      (show p, copied) `shouldBe` (show p, not (runs p))
     -- with contradicting tests: what is compiled as a copied meeting
     -- point is refused
-    forM_ [p | p <- take 1500 cases, fewAlternatives 200 (marked p)] \p ->
-      when (written' p) ((show p, runs p) `shouldBe` (show p, False))
+    forM_ scoped \(p, (_, copied)) ->
+      when copied ((show p, runs p) `shouldBe` (show p, False))
     -- where the two ways to count differ, the copies are one node: the
     -- leading @ of a forking conjunct whose group starts its stretch
     -- (refused all the same)
@@ -4603,15 +4635,19 @@ spec_compileEverySide = describe "every written side of a union is its own side"
         within p = fewAlternatives 200 p
         -- and each with a side of every union written twice
         twinned = [q | p <- take 500 cases, hasUnion p, let q = withTwin p, within q]
-        unions = [p | p <- cases <> map oneLabel cases, hasUnion p, within p] <> twinned
+        unions =
+          [ (p, compiled)
+          | p <- filter hasUnion (cases <> map oneLabel cases) <> twinned,
+            Just compiled <- [compiledWithin 200 p]
+          ]
     length unions `shouldSatisfy` (> 600)
     length twinned `shouldSatisfy` (> 100)
     -- the side written twice is often no side written once
     length [() | q <- twinned, compilePath (dropTwins q) /= compilePath q] `shouldSatisfy` (> 20)
-    forM_ unions \p -> do
-      (show p, compilePath (reorder reverse p)) `shouldBe` (show p, compilePath p)
-      (show p, compilePath (reorder rotate p)) `shouldBe` (show p, compilePath p)
-      (show p, compilePath (regroup p)) `shouldBe` (show p, compilePath p)
+    forM_ unions \(p, compiled) -> do
+      (show p, compilePath (reorder reverse p)) `shouldBe` (show p, compiled)
+      (show p, compilePath (reorder rotate p)) `shouldBe` (show p, compiled)
+      (show p, compilePath (regroup p)) `shouldBe` (show p, compiled)
   where
     hasUnion = \case
       P.Union {} -> True
