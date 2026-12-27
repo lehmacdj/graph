@@ -31,6 +31,8 @@ data Options = Options
     -- for the exit status of one that ends by itself never returns (only for
     -- a test whose editor is stopped at an interrupt)
     testOnlyChildrenReapedBySystem :: Bool,
+    -- | whether a thread collects garbage all the time
+    testOnlyCollectingGarbage :: Bool,
     dryRun :: Bool
   }
   deriving (Show, Generic)
@@ -93,6 +95,11 @@ optionsP =
     <*> switch
       ( long "test-only-children-reaped-by-the-system"
           <> help "ignore SIGCHLD, so that the system reaps the processes that ge starts: stopping one fails, and waiting for one that ends by itself never returns"
+          <> internal
+      )
+    <*> switch
+      ( long "test-only-collecting-garbage"
+          <> help "collect garbage all the time"
           <> internal
       )
     <*> switch

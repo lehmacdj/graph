@@ -2,7 +2,7 @@
 
 module Executable.GraphEditor where
 
-import Control.Concurrent (forkIO, myThreadId, threadDelay, threadWaitRead)
+import Control.Concurrent (forkIO, myThreadId, threadDelay, threadWaitRead, yield)
 import Control.Exception qualified as E
 import Control.Monad.Fix
 import DAL.FileSystemOperations.Metadata
@@ -639,6 +639,9 @@ geWith program options = do
   -- So it is only for an editor that is stopped at an interrupt.
   when options.testOnlyChildrenReapedBySystem . void $
     Signals.installHandler Signals.sigCHLD Signals.Ignore Nothing
+  -- For the tests: nearly every signal that arrives while the other threads
+  -- wait arrives during a garbage collection
+  when options.testOnlyCollectingGarbage . void . forkIO . forever $ performMajorGC >> yield
   let graphDir = options.graphLocation
   graphDirInitialization program graphDir options
   isSQLite <- isSQLiteGraph graphDir
@@ -1760,6 +1763,19 @@ spec_interruptSignal = againIfGeIsKilled do
                      "Note: the command that was interrupted had already changed the"
                        <> " graph; what it did stays.\n"
                    )
+  it "ends at a signal at once also while it collects garbage" do
+    -- while the main thread waits for the editor, for longer than this waits for
+    -- ge, and another thread collects garbage all the time (a test-only option)
+    let script own = "touch '" <> encodeUtf8 (pack (own </> "started")) <> "'\nexec sleep 90"
+    withEditorRunning script \own withEditor ->
+      for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \signal -> do
+        let started _ = doesFileExist (own </> "started")
+            collecting (arguments, environment) =
+              withEditor (arguments <> ["--test-only-collecting-garbage"], environment)
+        Just (exitCode, _, _) <-
+          signalledThus collecting Nothing (Signals.signalProcess signal) False started "vi"
+        exitCode `shouldBe` by signal
+        removePathForcibly (own </> "started")
   it "stays when it gets a signal that it was started to ignore" do
     -- SIGHUP, as under nohup, from the shell that starts ge; SIGTERM ends
     -- it some seconds later
