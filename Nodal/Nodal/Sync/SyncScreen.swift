@@ -199,8 +199,7 @@ private struct CredentialsSection: View {
             }
             Button("Save") {
                 do {
-                    try settings.saveCredentials(
-                        for: remote, accessKeyID: entry.accessKeyID, secret: entry.secret)
+                    try settings.save(entry, for: remote)
                     entry = CredentialsEntry()
                     problem = nil
                 } catch {

@@ -239,9 +239,9 @@ import Testing
         #expect(CredentialsFields.state(bucket, savedID: settings.accessKeyID(for: bucket))
             == "Not set: enter the access key id and secret of your bucket")
         #expect(throws: ServiceError.emptySecret) {
-            try settings.saveCredentials(for: bucket, accessKeyID: "me", secret: "")
+            try settings.save(CredentialsEntry(accessKeyID: "me", secret: ""), for: bucket)
         }
-        try settings.saveCredentials(for: bucket, accessKeyID: "me", secret: "hush")
+        try settings.save(CredentialsEntry(accessKeyID: "me", secret: "hush"), for: bucket)
         #expect(credentials.load(for: BucketID(endpoint: "https://localhost:1", bucket: "b"))?
             .secretAccessKey == "hush")
         #expect(CredentialsFields.state(bucket, savedID: settings.accessKeyID(for: bucket))
@@ -289,8 +289,7 @@ import Testing
     // MARK: Forms
 
     @Test func cleansWhatIsEntered() {
-        let cleaned = BucketForm.cleaned(
-            RemoteOptions(endpoint: " https://e\n", bucket: "b ", prefix: "/a/b/", region: " "))
+        let cleaned = RemoteOptions(endpoint: " https://e\n", bucket: "b ", prefix: "/a/b/", region: " ").cleaned
         #expect(cleaned == RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "a/b", region: "auto"))
     }
 }

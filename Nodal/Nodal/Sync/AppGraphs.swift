@@ -29,19 +29,30 @@ enum AppGraphs {
         URL.applicationSupportDirectory.appending(path: "Graphs", directoryHint: .isDirectory)
     }
 
+    /// Where a new graph goes, unless the user chooses another place on a Mac.
+    static var newGraphs: URL {
+        #if targetEnvironment(macCatalyst)
+        // not in a folder that macOS protects from the sync service
+        URL.homeDirectory.appending(path: "Graphs", directoryHint: .isDirectory)
+        #else
+        directory
+        #endif
+    }
+
     static func url(named name: String, in directory: URL = directory) -> URL {
         directory.appending(path: name, directoryHint: .isDirectory)
     }
 
     /// The graphs' directories, by name.
-    static func list() -> [URL] {
+    static func list(in directory: URL = directory) -> [URL] {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         )) ?? []
         return contents
-            .filter { LogStore.isGraph($0) }
+            // not what an interrupted creation has left
+            .filter { LogStore.isGraph($0) && (try? LogStore.isFree($0)) != true }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
@@ -51,7 +62,7 @@ enum AppGraphs {
         var errorDescription: String? { description }
     }
 
-    private static func validated(_ name: String, in directory: URL = directory) throws -> URL {
+    static func validated(_ name: String, in directory: URL = directory) throws -> URL {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains("/"), !trimmed.hasPrefix(".") else {
             throw InvalidName(name: name)

@@ -237,10 +237,8 @@ final class SyncSettings: Identifiable {
 
     // MARK: Credentials
 
-    /// Stores what was entered. The secret is kept nowhere else.
-    func saveCredentials(for remote: RemoteOptions, accessKeyID: String, secret: String) throws {
-        try context.saveCredentials(
-            for: remote, accessKeyID: remote.asksForAccessKeyID ? accessKeyID : nil, secret: secret)
+    func save(_ entry: CredentialsEntry, for remote: RemoteOptions) throws {
+        try context.save(entry, for: remote)
         load()
     }
 

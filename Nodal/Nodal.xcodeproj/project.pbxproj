@@ -113,6 +113,7 @@
 		03F38392308A00000000A5F1 /* UpdatesRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A5F0 /* UpdatesRecorder.swift */; };
 		03F38392308A00000000A4F1 /* LogGraphRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A4F0 /* LogGraphRepositoryTests.swift */; };
 		03F38392308A00000000B6F1 /* SyncSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B6F0 /* SyncSettingsTests.swift */; };
+		03F38392308A00000000B9F1 /* GraphJoiningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B9F0 /* GraphJoiningTests.swift */; };
 		03F38392308A00000000AAF1 /* GraphSyncStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */; };
 		03F38392308A00000000ACF1 /* EmbeddedServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */; };
 		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
@@ -125,6 +126,8 @@
 		03F38392308A00000000B3F1 /* SyncActionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B3F0 /* SyncActionScreen.swift */; };
 		03F38392308A00000000B4F1 /* KeyCodeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B4F0 /* KeyCodeScreen.swift */; };
 		03F38392308A00000000B5F1 /* SyncServiceSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B5F0 /* SyncServiceSection.swift */; };
+		03F38392308A00000000B8F1 /* JoinScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B8F0 /* JoinScreen.swift */; };
+		03F38392308A00000000B7F1 /* GraphJoining.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B7F0 /* GraphJoining.swift */; };
 		03F38392308A00000000AEF1 /* SyncStatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000AEF0 /* SyncStatusBar.swift */; };
 		03F38392308A00000000ADF1 /* DataDownload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ADF0 /* DataDownload.swift */; };
 		03F38392308A00000000ABF1 /* EmbeddedSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ABF0 /* EmbeddedSync.swift */; };
@@ -273,6 +276,7 @@
 		03F38392308A00000000A5F0 /* UpdatesRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatesRecorder.swift; sourceTree = "<group>"; };
 		03F38392308A00000000A4F0 /* LogGraphRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogGraphRepositoryTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000B6F0 /* SyncSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsTests.swift; sourceTree = "<group>"; };
+		03F38392308A00000000B9F0 /* GraphJoiningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphJoiningTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSyncStatusTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedServiceTests.swift; sourceTree = "<group>"; };
 		03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "io.github.lehmacdj.graph-syncd.plist"; sourceTree = "<group>"; };
@@ -286,6 +290,8 @@
 		03F38392308A00000000B3F0 /* SyncActionScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncActionScreen.swift; sourceTree = "<group>"; };
 		03F38392308A00000000B4F0 /* KeyCodeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyCodeScreen.swift; sourceTree = "<group>"; };
 		03F38392308A00000000B5F0 /* SyncServiceSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncServiceSection.swift; sourceTree = "<group>"; };
+		03F38392308A00000000B8F0 /* JoinScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoinScreen.swift; sourceTree = "<group>"; };
+		03F38392308A00000000B7F0 /* GraphJoining.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphJoining.swift; sourceTree = "<group>"; };
 		03F38392308A00000000AEF0 /* SyncStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusBar.swift; sourceTree = "<group>"; };
 		03F38392308A00000000ADF0 /* DataDownload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataDownload.swift; sourceTree = "<group>"; };
 		03F38392308A00000000ABF0 /* EmbeddedSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedSync.swift; sourceTree = "<group>"; };
@@ -455,6 +461,7 @@
 				03F38392308A00000000A5F0 /* UpdatesRecorder.swift */,
 				03F38392308A00000000A4F0 /* LogGraphRepositoryTests.swift */,
 				03F38392308A00000000B6F0 /* SyncSettingsTests.swift */,
+				03F38392308A00000000B9F0 /* GraphJoiningTests.swift */,
 				03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */,
 				03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */,
 				03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */,
@@ -621,6 +628,8 @@
 				03F38392308A00000000B3F0 /* SyncActionScreen.swift */,
 				03F38392308A00000000B4F0 /* KeyCodeScreen.swift */,
 				03F38392308A00000000B5F0 /* SyncServiceSection.swift */,
+				03F38392308A00000000B8F0 /* JoinScreen.swift */,
+				03F38392308A00000000B7F0 /* GraphJoining.swift */,
 				03F38392308A00000000AEF0 /* SyncStatusBar.swift */,
 				03F38392308A00000000ADF0 /* DataDownload.swift */,
 				03F38392308A00000000ABF0 /* EmbeddedSync.swift */,
@@ -898,6 +907,8 @@
 				03F38392308A00000000B3F1 /* SyncActionScreen.swift in Sources */,
 				03F38392308A00000000B4F1 /* KeyCodeScreen.swift in Sources */,
 				03F38392308A00000000B5F1 /* SyncServiceSection.swift in Sources */,
+				03F38392308A00000000B8F1 /* JoinScreen.swift in Sources */,
+				03F38392308A00000000B7F1 /* GraphJoining.swift in Sources */,
 				03F38392308A00000000AEF1 /* SyncStatusBar.swift in Sources */,
 				03F38392308A00000000ADF1 /* DataDownload.swift in Sources */,
 				03F38392308A00000000ABF1 /* EmbeddedSync.swift in Sources */,
@@ -983,6 +994,7 @@
 				03F38392308A00000000A5F1 /* UpdatesRecorder.swift in Sources */,
 				03F38392308A00000000A4F1 /* LogGraphRepositoryTests.swift in Sources */,
 				03F38392308A00000000B6F1 /* SyncSettingsTests.swift in Sources */,
+				03F38392308A00000000B9F1 /* GraphJoiningTests.swift in Sources */,
 				03F38392308A00000000AAF1 /* GraphSyncStatusTests.swift in Sources */,
 				03F38392308A00000000ACF1 /* EmbeddedServiceTests.swift in Sources */,
 				0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */,

@@ -29,7 +29,8 @@ struct FileSelectorScreen: View {
         } else {
             GraphPickerView(
                 openFolder: openFolder,
-                openAppGraph: open(appGraph:)
+                openAppGraph: open(appGraph:),
+                openJoined: open(joined:)
             )
             .onAppear(perform: restore)
             .fileImporter(
@@ -57,7 +58,7 @@ struct FileSelectorScreen: View {
         // set the location from a bookmark if we have one
         guard let fileUrlBookmark else {
             #if targetEnvironment(macCatalyst)
-            // folders are the only choice on a Mac
+            // mostly the choice on a Mac
             presentingFileImporter = true
             #endif
             return
@@ -66,7 +67,7 @@ struct FileSelectorScreen: View {
         var stale = false
         let fileUrl = try? URL(resolvingBookmarkData: fileUrlBookmark, bookmarkDataIsStale: &stale)
 
-        guard let fileUrl, fileUrl.startAccessingSecurityScopedResource() else {
+        guard let fileUrl, Self.canAccess(fileUrl) else {
             logWarn("unable to start accessing fileUrl resolved from bookmark data")
             return
         }
@@ -99,6 +100,19 @@ struct FileSelectorScreen: View {
         location = .appGraph(url)
     }
 
+    private func open(joined url: URL) {
+        #if targetEnvironment(macCatalyst)
+        setFileURL(.success(url))
+        #else
+        open(appGraph: url)
+        #endif
+    }
+
+    /// Whether the user has chosen the folder, or the app may read it anyway, as on a Mac.
+    private static func canAccess(_ url: URL) -> Bool {
+        url.startAccessingSecurityScopedResource() || FileManager.default.isReadableFile(atPath: url.path)
+    }
+
     private func stopAccessingFolder() {
         if case .folder(let oldUrl) = location {
             oldUrl.stopAccessingSecurityScopedResource()
@@ -115,7 +129,7 @@ struct FileSelectorScreen: View {
     func setFileURL(_ result: Result<URL, Error>) {
         switch result {
         case .success(let url):
-            guard url.startAccessingSecurityScopedResource() else {
+            guard Self.canAccess(url) else {
                 logWarn("wasn't granted access to \(url)")
                 return
             }
@@ -133,13 +147,15 @@ struct FileSelectorScreen: View {
 }
 
 /// Chooses a graph: a folder (node files, or on a Mac a SQLite graph), or on iOS one of the app's
-/// own SQLite graphs, or a new one.
+/// own SQLite graphs, or a new one, or one that other devices sync.
 private struct GraphPickerView: View {
     let openFolder: () -> Void
     let openAppGraph: (URL) -> Void
+    let openJoined: (URL) -> Void
 
     @State private var appGraphs = [URL]()
     @State private var creating = false
+    @State private var joining = false
 
     var body: some View {
         NavigationStack {
@@ -150,6 +166,7 @@ private struct GraphPickerView: View {
                         Button(url.lastPathComponent) { openAppGraph(url) }
                     }
                     Button("New graph…", systemImage: "plus") { creating = true }
+                    joinButton
                 } header: {
                     Text("Graphs on this device")
                 } footer: {
@@ -158,6 +175,9 @@ private struct GraphPickerView: View {
                 #endif
                 Section {
                     Button("Open a graph folder…", systemImage: "folder", action: openFolder)
+                    #if targetEnvironment(macCatalyst)
+                    joinButton
+                    #endif
                 } footer: {
                     #if targetEnvironment(macCatalyst)
                     Text("A folder of node files, or a SQLite graph (a folder containing graph.sqlite3).")
@@ -170,8 +190,13 @@ private struct GraphPickerView: View {
             .sheet(isPresented: $creating) {
                 NewGraphSheet(onCreated: openAppGraph)
             }
+            .sheet(isPresented: $joining) { JoinScreen(onJoined: openJoined) }
         }
         .onAppear { appGraphs = AppGraphs.list() }
+    }
+
+    private var joinButton: some View {
+        Button("Join a synced graph…", systemImage: "arrow.triangle.2.circlepath") { joining = true }
     }
 }
 

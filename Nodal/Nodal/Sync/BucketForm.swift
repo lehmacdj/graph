@@ -18,6 +18,15 @@ struct CredentialsEntry {
     var isEmpty: Bool { accessKeyID.isEmpty && secret.isEmpty }
 }
 
+extension ServiceContext {
+    /// Stores what was entered. The secret is kept nowhere else.
+    func save(_ entry: CredentialsEntry, for remote: RemoteOptions) throws {
+        try saveCredentials(
+            for: remote, accessKeyID: remote.asksForAccessKeyID ? entry.accessKeyID : nil,
+            secret: entry.secret)
+    }
+}
+
 /// The fields for the credentials of a bucket: the one place that asks for them. Storage of Azure takes
 /// only a SAS, which has its id in it.
 struct CredentialsFields: View {
@@ -49,8 +58,77 @@ struct CredentialsFields: View {
 
 extension View {
     /// For a text that isn't one of a language.
-    fileprivate func code() -> some View {
+    func code() -> some View {
         autocorrectionDisabled().textInputAutocapitalization(.never)
+    }
+}
+
+/// The fields for a bucket, and for its credentials if it needs some.
+struct BucketFields<Footer: View>: View {
+    @Binding var remote: RemoteOptions
+    @Binding var entry: CredentialsEntry
+    /// The access key id whose secret is stored for a bucket.
+    let savedID: (RemoteOptions) -> String?
+    @ViewBuilder let footer: Footer
+
+    var body: some View {
+        Section {
+            field("Endpoint", "https://…", $remote.endpoint).keyboardType(.URL)
+            field("Bucket", "Name", $remote.bucket)
+            field("Region", "auto", $remote.region)
+            field("Prefix", "None", $remote.prefix)
+        } header: {
+            Text("Object storage")
+        } footer: {
+            footer
+        }
+        let entered = remote.cleaned
+        if entered.needsCredentials, entered.isComplete {
+            Section("Credentials") {
+                CredentialsFields(remote: entered, savedID: savedID(entered), entry: $entry)
+            }
+        }
+    }
+
+    private func field(_ name: String, _ prompt: String, _ text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            TextField(prompt, text: text).code().accessibilityLabel(name)
+        }
+    }
+}
+
+extension RemoteOptions {
+    static let empty = RemoteOptions(endpoint: "", bucket: "", prefix: "")
+
+    /// Whether it has what a bucket can't be without.
+    var isComplete: Bool { !endpoint.isEmpty && !bucket.isEmpty }
+
+    /// Without the spaces and slashes that come with a copied text.
+    var cleaned: RemoteOptions {
+        func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let region = trimmed(region)
+        return RemoteOptions(
+            endpoint: trimmed(endpoint), bucket: trimmed(bucket),
+            prefix: trimmed(prefix).trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+            region: region.isEmpty ? "auto" : region)
+    }
+}
+
+extension GraphID {
+    struct Invalid: LocalizedError, CustomStringConvertible {
+        var description: String {
+            "That isn't the id of a graph, which has 32 digits from 0 to 9 and a to f (invalid-graph-id)"
+        }
+        var errorDescription: String? { description }
+    }
+
+    /// The id that a user has entered.
+    init(entered text: String) throws {
+        guard let id = GraphID(hex: text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw Invalid()
+        }
+        self = id
     }
 }
 
@@ -97,8 +175,7 @@ struct BucketForm: View {
     init(settings: SyncSettings, purpose: Purpose, remote: RemoteOptions?) {
         self.settings = settings
         self.purpose = purpose
-        _remote = State(
-            initialValue: remote ?? RemoteOptions(endpoint: "", bucket: "", prefix: ""))
+        _remote = State(initialValue: remote ?? .empty)
     }
 
     var body: some View {
@@ -110,23 +187,10 @@ struct BucketForm: View {
                     Text("The id of the graph to merge into. Its sync settings show it.")
                 }
             }
-            Section {
-                field("Endpoint", "https://…", $remote.endpoint).keyboardType(.URL)
-                field("Bucket", "Name", $remote.bucket)
-                field("Region", "auto", $remote.region)
-                field("Prefix", "None", $remote.prefix)
-            } header: {
-                Text("Object storage")
-            } footer: {
+            BucketFields(remote: $remote, entry: $entry, savedID: settings.accessKeyID) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(purpose.explanation)
                     if purpose == .enable, let text = SyncServiceStart.announcement { Text(text) }
-                }
-            }
-            if entered.needsCredentials, !entered.endpoint.isEmpty, !entered.bucket.isEmpty {
-                Section("Credentials") {
-                    CredentialsFields(
-                        remote: entered, savedID: settings.accessKeyID(for: entered), entry: $entry)
                 }
             }
             if let problem {
@@ -138,8 +202,7 @@ struct BucketForm: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Continue", action: submit)
-                    .disabled(entered.endpoint.isEmpty || entered.bucket.isEmpty
-                        || purpose == .merge && graphID.isEmpty)
+                    .disabled(!remote.cleaned.isComplete || purpose == .merge && graphID.isEmpty)
             }
         }
         .onChange(of: settings.action?.phase) { _, phase in
@@ -147,38 +210,17 @@ struct BucketForm: View {
         }
     }
 
-    private func field(_ name: String, _ prompt: String, _ text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(.caption).foregroundStyle(.secondary)
-            TextField(prompt, text: text).code().accessibilityLabel(name)
-        }
-    }
-
-    private var entered: RemoteOptions { Self.cleaned(remote) }
-
-    /// Without the spaces and slashes that come with a copied text.
-    static func cleaned(_ remote: RemoteOptions) -> RemoteOptions {
-        func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let region = trimmed(remote.region)
-        return RemoteOptions(
-            endpoint: trimmed(remote.endpoint), bucket: trimmed(remote.bucket),
-            prefix: trimmed(remote.prefix).trimmingCharacters(in: CharacterSet(charactersIn: "/")),
-            region: region.isEmpty ? "auto" : region)
-    }
-
     private func submit() {
         do {
-            let remote = entered
+            let remote = remote.cleaned
             try remote.checkEndpoint()
-            let graph = GraphID(hex: graphID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-            if purpose == .merge, graph == nil { throw NoGraphID() }
+            let graph = purpose == .merge ? try GraphID(entered: graphID) : nil
             if !entry.isEmpty {
-                try settings.saveCredentials(
-                    for: remote, accessKeyID: entry.accessKeyID, secret: entry.secret)
+                try settings.save(entry, for: remote)
                 entry = CredentialsEntry()
             }
             problem = nil
-            if purpose == .merge, let graph {
+            if let graph {
                 settings.merge(into: graph, at: remote)
             } else {
                 settings.configure(remote)
@@ -186,12 +228,5 @@ struct BucketForm: View {
         } catch {
             problem = describe(error)
         }
-    }
-
-    struct NoGraphID: LocalizedError, CustomStringConvertible {
-        var description: String {
-            "That isn't the id of a graph, which has 32 digits from 0 to 9 and a to f (invalid-graph-id)"
-        }
-        var errorDescription: String? { description }
     }
 }
