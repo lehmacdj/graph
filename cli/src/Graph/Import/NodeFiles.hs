@@ -27,8 +27,8 @@ import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime, posixSecondsToUTCTime)
 import Effect.IOWrapper.FileTypeOracle (askForTypes, examineFile)
 import Error.Catching (exceptionAsUserError)
-import Error.SystemFailure (isFullDisk)
 import Error.UserError
+import GHC.IO.Exception (IOException (ioe_filename))
 import Graph.Fsck
 import Graph.Import.NodeFiles.Plan
 import Graph.Import.NodeFiles.Source
@@ -43,6 +43,7 @@ import Models.Path.Parse (quoteLabel)
 import MyPrelude
 import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, takeFileName)
+import System.IO.Error (modifyIOError)
 import System.Posix.Files (fileAccess)
 import System.Random (getStdRandom, uniform)
 
@@ -110,10 +111,12 @@ importNodeFilesWith clock reached program cutFutureTimes source target' = readab
       <> counted (length withData) "data file"
       <> "; this can take minutes"
   let buildUnchanged new = do
-        types <- orChanged . noticingFullDisk new $ build reached program cutFutureTimes source new plan withData
+        -- (not every failure to write says where)
+        types <- orChanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program cutFutureTimes source new plan withData
         reached GraphBuilt
         checkUnchanged
         pure types
+      naming path e = e {ioe_filename = ioe_filename e <|> Just path}
   void . buildInPlace Import target buildUnchanged $ \types ->
     sayErr (summary plan types attributes)
 
@@ -304,7 +307,8 @@ build reached program cutFutureTimes source new plan withData = do
           (content,) <$> traverse (evidenceOf n) answer
       )
         `catchAny` \e ->
-          if maybe False isFullDisk (fromException e)
+          -- an error about another file is of the new graph, so not of the data
+          if maybe False ((/= Just file) . ioe_filename) (fromException e)
             then throwIO e
             else failWith $ "the data of " <> tshow n <> " can't be imported (data-not-imported): " <> tshow (exceptionAsUserError e)
       where

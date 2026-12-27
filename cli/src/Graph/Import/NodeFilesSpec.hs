@@ -349,6 +349,20 @@ spec_importNodeFiles = do
       failures `shouldSatisfy` (> (3 :: Int))
       contents <- sqliteContents target
       lookup (n 2) contents.nodeData `shouldBe` Just (B.replicate 300000 7)
+  it "says that the new graph failed, not the data, when that can't be written" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        files = [(n i, B.replicate 5000 (fromIntegral i)) | i <- [1 .. 20]]
+        -- as when the target's disk is gone
+        stage = \case
+          DataRead _ ->
+            listDirectory dir >>= traverse_ \name ->
+              when (".new.g.importing" `isPrefixOf` name) $
+                removePathForcibly (dir </> name </> "graph" </> "blobs")
+          _ -> pure ()
+    write source [Edge nilNID (tshow i) i | (i, _) <- files] files
+    importNodeFilesWith getPOSIXTime stage "ge test" False source target
+      `shouldThrow` \e -> says ["import-failed", ".new.g.importing"] e && not (says ["data-not-imported"] e)
+    listDirectory dir `shouldReturn` ["source.g"]
   it "names what a killed import left, and leaves it alone" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         left = [".new.g.importing123", ".new.g.importing", ".new.g.importing1x"]
