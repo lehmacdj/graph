@@ -135,9 +135,8 @@ extension View {
             Button("Cancel", role: .cancel) {}
         } message: { removal in
             Text("""
-                Without this \(removal.what), neither the start of the graph nor a tag leads to \
-                \(removal.node) any more. The node and its data stay in the graph, where the \
-                command "gc" of ge lists it.
+                Nothing else leads to it from the start of the graph or from a tag. The node and its \
+                data stay in the graph. To find it again, use the command "gc" in ge.
                 """)
         }
     }
