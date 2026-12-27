@@ -57,7 +57,13 @@ examine answer names content = Evidence {..}
     (shown, looksLikeMarkdown)
       | L.null content = (Empty, False)
       -- (U+0000 stands for what isn't UTF-8, since text has neither)
-      | otherwise = go True atStart (TL.toChunks (TL.decodeUtf8With (\_ _ -> Just '\0') content))
+      | otherwise = go True atStart (TL.toChunks (TL.decodeUtf8With (\_ _ -> Just '\0') pieces))
+    -- Decoding takes time that grows with the square of a piece's size if much
+    -- of it isn't UTF-8.
+    pieces = L.fromChunks (concatMap split (L.toChunks content))
+    split bytes
+      | null bytes = []
+      | (piece, others) <- B.splitAt 4096 bytes = piece : split others
     go isClean !found = \case
       []
         | isClean && isBookmark lastFound -> (Bookmark, False)
@@ -315,6 +321,18 @@ spec_examine = do
     ("https://a.com\r\r\n" `shows` (OtherText, False))
     ((words' <> "[\233](a) " <> words' <> "**\233**") `shows` (OtherText, True))
     ((words' <> "[a] (a) " <> words' <> "** a**") `shows` (OtherText, False))
+  it "takes work in proportion to the size for what isn't UTF-8" do
+    -- Decoded at once, this takes minutes, which allocations don't show. In
+    -- pieces it takes a second.
+    let content = L.fromStrict (B.replicate 1500000 255)
+    e <- timeout 30000000 (evaluate (examine (MimeType "text" "plain") [] content))
+    fmap (.shown) e `shouldBe` Just OtherText
+  it "reads what isn't text only up to the piece that shows it" do
+    let zip' = MimeType "application" "zip"
+        text = B.replicate 4096 97
+    for_ [0, 1, 200] \before -> do
+      let content = L.fromChunks (replicate before text <> [B.cons 255 text, error "read on"])
+      (examine zip' [] content).shown `shouldBe` Kind zip'
   it "takes only a fence that is closed for code" do
     ("# a\n```\n**b**" `shows` (OtherText, True))
     ("```\n# a\n**b**\n[c](d)\n```" `shows` (OtherText, False))
