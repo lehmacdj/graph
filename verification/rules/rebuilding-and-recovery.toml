@@ -104,19 +104,23 @@ ge = "-"
 [[rule]]
 section = "the-repair"
 text = "**Mark.** In one transaction, it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update."
+formal = [
+  "test_repair.py#test_a_repair_leaves_nothing_out",
+  "lean/Sync.lean#repair_cleans",
+]
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate",
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#singleObjects",
 ]
-formal = ["test_repair.py#test_a_repair_leaves_nothing_out"]
-ge = "-"
 gap = "Invalid changes and atomic marking are unchecked."
 
 [[rule]]
 section = "the-repair"
 text = "It clears the mark of every change that a listed segment holds."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#segmentThatNoStatusAnnounces"]
+formal = ["lean/Sync.lean#repair_cleans"]
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#segmentThatNoStatusAnnounces"]
 
 [[rule]]
 section = "the-repair"
@@ -1041,8 +1045,9 @@ gap = "The single commit is checked for the old move transaction only."
 [[rule]]
 section = "moving-a-graph"
 text = "It - marks every change that the database holds as not sent, since the new bucket may lack it;"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+formal = ["lean/Sync.lean#always_clean"]
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
 
 [[rule]]
 section = "moving-a-graph"

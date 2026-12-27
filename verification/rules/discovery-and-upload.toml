@@ -203,11 +203,15 @@ ge = "-"
 [[rule]]
 section = "what-the-bucket-lacks"
 text = "It lists once more before it reports, so that an upload in progress doesn't count."
+formal = [
+  "lean/Sync.lean#no_false_report",
+  "lean/Sync.lean#one_listing_fails",
+]
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#uploadInProgress",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerSegmentInTheSecondListing",
 ]
-ge = "-"
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -599,11 +603,12 @@ ge = "-"
 [[rule]]
 section = "upload"
 text = "When that write is accepted, clear the `not_sent` marks and record the segments as read, in one transaction."
+formal = ["lean/Sync.lean#always_clean"]
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#stopsAfterEachRequest",
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#crashBeforeTheChangesAreMarked",
 ]
-ge = "-"
 gap = "Atomic recording of read segments with the cleared marks is unchecked."
 
 [[rule]]

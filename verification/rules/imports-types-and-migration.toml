@@ -104,10 +104,7 @@ app = "-"
 [[rule]]
 section = "where-imported-urls-are-stored"
 text = "A URL with a user name or password is refused (`url-with-user-name`)."
-formal = ["import/check.py#check_refusal"]
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores a URL by its domain, and refuses one with a user name",
-]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores a URL by its domain, and refuses one with a user name"]
 app = "-"
 
 [[rule]]
@@ -144,10 +141,9 @@ app = "-"
 [[rule]]
 section = "directory-imports"
 text = "The creation time of a new node is the creation date of its file or folder, rounded down to whole milliseconds, with counter 0."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin",
-]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin"]
 app = "-"
+gap = "Rounding, and the creation time of a folder, aren't checked."
 
 [[rule]]
 section = "directory-imports"
@@ -717,10 +713,9 @@ app = "-"
 section = "importing-node-files"
 text = "It is never used, and the next import to `<dir>` names it"
 formal = ["import/check.py#check_cases"]
-ge = [
-  "cli/src/Graph/Import/NodeFilesSpec.hs#names what a killed import left, and leaves it alone",
-]
+ge = ["cli/src/Graph/Import/NodeFilesSpec.hs#names what a killed import left, and leaves it alone"]
 app = "-"
+gap = "That it isn't used again is only checked by the folders that stay."
 
 [[rule]]
 section = "importing-node-files"

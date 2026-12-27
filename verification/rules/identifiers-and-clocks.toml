@@ -123,8 +123,9 @@ gap = "Only the encoded length is covered."
 [[rule]]
 section = "identifiers"
 text = "It names the graph's prefix in object storage."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#takesOnlyGraphs"]
 ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#takesOnlyGraphs"]
+gap = "Only listing graphs is checked, not the names of what is written."
 
 [[rule]]
 section = "identifiers"

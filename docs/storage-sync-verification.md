@@ -30,7 +30,7 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 
 [verification/rules](../verification/rules) lists the rules of each chapter, in the chapter's words, with the proofs, models, vectors and tests that would fail if the rule were broken. [check_rules.py](../verification/check_rules.py) fails if a chapter no longer has the words, if evidence is gone, or if a section has no rule. So a rule that changes has to be compared with its evidence again. `python3 verification/check_rules.py --gaps` prints what nothing checks, or only in part, and the counts.
 
-Agents made the lists by reading the chapters and the tests. No test was run with the rule broken, unless a section below says so.
+Agents made the lists by reading the chapters and the tests. A second one checked 69 pieces of evidence for 45 rules, taken at random: 46 would fail if the rule were broken, 19 check only a part of it that the list didn't say, and 4 don't check it. Those are corrected, but the rest will have as many. So the lists show well what nothing checks, and less well what is checked whole. No test was run with the rule broken, unless a section below says so.
 
 ## Merge semantics
 
@@ -197,6 +197,14 @@ Before a device leaves its bucket in a merge, it [looks at it once more](storage
 In the earlier design, a tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) Now a change is named by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../verification/test_change_sets.py) states the rules.
 
 The runs check that devices end with the same changes and the right facts, and that no step of a program destroys the last copy of a change. Each count is out of 20,000 runs. Repeat them with `python3 verification/test_change_sets.py 20000`.
+
+**Proved in Lean.** [Sync.lean](../verification/lean/Sync.lean) has any number of databases, buckets and changes. Databases are edited, copied, go back, move and are repaired at any time, and their engines stop anywhere.
+
+- **While no bucket loses anything, no database takes a change for sent that its bucket lacks** (`always_clean`). So it reports no loss that isn't one, if it reports only what a second listing lacks, too (`no_false_report`). With one listing it would (`one_listing_fails`).
+- **After a loss, one repair is enough for each database** (`repair_cleans`, `clean_step`), until something else is lost or an older copy takes its place. The mark must come after everything that was downloaded is stored. A download from before the loss that is stored later takes the lost change for sent (`old_download_undoes_repair`).
+- **Databases that have read one bucket, miss nothing and have nothing to send hold the same changes** (`settled_agree`), and so show [the same graph](#merge-semantics).
+
+Not in the proof: changes that a device lacks but something names, damaged objects that are still listed, when a device finds what is new, blobs, and that anybody ever does these steps.
 
 | With a bucket that keeps everything | Runs that fail |
 |---|---|

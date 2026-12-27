@@ -537,8 +537,9 @@ formal = [
 [[rule]]
 section = "opening-an-envelope"
 text = "the engine reports that an upgrade is needed"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerVersions"]
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerVersions"]
+gap = "Only the result of a discovery is checked, not the notice."
 
 [[rule]]
 section = "opening-an-envelope"

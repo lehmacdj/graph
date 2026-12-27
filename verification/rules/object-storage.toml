@@ -9,7 +9,6 @@ gap = "The model compares surviving edits across devices without inspecting ever
 section = "object-storage"
 text = "Every object is encrypted"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
-formal = ["encryption.json#envelopes"]
 
 [[rule]]
 section = "layout"

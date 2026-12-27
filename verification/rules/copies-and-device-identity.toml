@@ -59,6 +59,7 @@ ge = "-"
 section = "copies-and-device-identity"
 text = "To tell them apart, the user runs `ge sync rejoin <dir>` in one of them, which gives it a new device id"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#copies"]
+gap = "Only copies that were retired first are checked."
 
 [[rule]]
 section = "copies-and-device-identity"

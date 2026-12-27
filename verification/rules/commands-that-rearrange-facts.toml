@@ -446,6 +446,7 @@ ge = [
   "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
 ]
 app = "-"
+gap = "No test checks which versions the deletion replaces."
 
 [[rule]]
 section = "data-in-mg"
@@ -555,10 +556,9 @@ app = "-"
 [[rule]]
 section = "stubs"
 text = "**`rmnf` of a stub's id deletes the stub.** The redirect is gone and the survivor is not changed."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor",
-]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor"]
 app = "-"
+gap = "Only the message and that the survivor stays are checked."
 
 [[rule]]
 section = "stubs"

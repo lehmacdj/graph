@@ -53,6 +53,7 @@ ge = [
   "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#is one operation, or none when it fails or only reads",
 ]
 app = "-"
+gap = "Only checked on a local graph."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -84,6 +85,7 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks about a dualized graph before a URL's transaction, holding up no writer",
 ]
 app = "-"
+gap = "Reading, hashing and storing files before the transaction isn't checked."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -247,7 +249,6 @@ formal = ["import/check.py#check_reading"]
 section = "what-ge-and-the-app-show"
 text = "The app can sort by creation time or by modification time"
 ge = "-"
-app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#sortOrders"]
 gap = "The test sorts by one time, and does not say which."
 
 [[rule]]
@@ -281,6 +282,7 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives the program the name ge sync",
 ]
 app = "-"
+gap = "That it replaces itself, and passes on what it reads, isn't checked."
 
 [[rule]]
 section = "ge-sync"
@@ -321,9 +323,8 @@ app = [
 section = "ge-sync"
 text = "Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`."
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#errorsKeepTheirCodes",
-]
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#errorsKeepTheirCodes"]
+gap = "Only that the code is there is checked."
 
 [[rule]]
 section = "ge-sync"
@@ -999,10 +1000,8 @@ ge = "-"
 section = "settings-in-the-app"
 text = "It is red for what someone has to do something about, and grey for what passes by itself or was chosen"
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
-  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort",
-]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
+gap = "The kinds are checked, but not the colours that the app gives them."
 
 [[rule]]
 section = "settings-in-the-app"

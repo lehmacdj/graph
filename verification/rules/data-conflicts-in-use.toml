@@ -72,10 +72,8 @@ app = "-"
 section = "naming-and-showing-a-version"
 text = "the device's name, the time it was written, and its size"
 ge = ["cli/src/Graph/Versions.hs#lists the contents in columns"]
-app = [
-  "Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAVersionLeavesWhatArrivedSince",
-]
-gap = "No test of the app looks at the size."
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAVersionLeavesWhatArrivedSince"]
+gap = "No test of the app looks at the size. The time isn't checked."
 
 [[rule]]
 section = "naming-and-showing-a-version"

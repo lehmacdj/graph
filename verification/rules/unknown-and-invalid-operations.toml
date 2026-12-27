@@ -152,8 +152,9 @@ gap = "Simulating a waiting row does not test validation before upload."
 [[rule]]
 section = "invalid-operations"
 text = "It keeps back only the one that fails, and sends the others"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
+gap = "Only what the next segment would hold is checked, not that it is sent."
 
 [[rule]]
 section = "invalid-operations"
