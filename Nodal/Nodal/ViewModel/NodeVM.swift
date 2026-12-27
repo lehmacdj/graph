@@ -102,8 +102,9 @@ protocol NodeVM: Observable {
     /// See ``GraphRepository/removeTag(_:from:evenIfLost:)``.
     func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws
 
-    /// Asks for the node's data that is offered, or again after it was unavailable.
-    func retryData() async
+    /// Asks for the node's data that is offered, or again after it was unavailable
+    /// (``GraphRepository/retryData(of:at:)``).
+    func retryData(at url: URL) async
 
     /// A file with the node's data for other programs (``GraphRepository/dataFile(of:)``).
     func dataFile() async throws -> URL

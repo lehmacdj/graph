@@ -99,7 +99,7 @@ private typealias NID = Nodal.NID
         let copy = try await repository.dataFile(of: a)
         #expect(!copy.path.hasPrefix(store.directory.path) && copy.pathExtension != "")
         try FileManager.default.removeItem(at: store.blobs.url(for: hash))
-        await repository.retryData(of: a)
+        await repository.retryData(of: a, at: store.blobs.url(for: hash))
         _ = try await recorder.value("unavailable data") {
             if case .unavailable = $0 { true } else { false }
         }
@@ -454,7 +454,8 @@ private typealias NID = Nodal.NID
     /// The node's edges show, and the data once its file is back and the user retries.
     @MainActor @Test func theNodeShowsWithoutItsData() async throws {
         let data = Data(repeating: 1, count: 2_000)
-        try FileManager.default.removeItem(at: try await setBlob(data))
+        let url = try await setBlob(data)
+        try FileManager.default.removeItem(at: url)
         try await repository.insertEdge(from: a, to: b, via: "child")
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
         let subscription = Task { await vm.subscribe() }
@@ -464,7 +465,7 @@ private typealias NID = Nodal.NID
             return state.links.count == 1
         }
         _ = try store.content(data)
-        await repository.retryData(of: a)
+        await repository.retryData(of: a, at: url)
         try await eventually("the data") { vm.state.loaded?.data.loaded != nil }
     }
 

@@ -87,7 +87,8 @@ protocol GraphRepository: Actor {
     /// Asks again for the node's data after it was unavailable (``DataUpdate/unavailable(url:_:)``),
     /// for example after a download failed, or for data that is ``DataUpdate/offered(url:size:)``. A
     /// download goes on when nobody looks at the node any more.
-    func retryData(of nid: NID) async
+    /// - Parameter url: of the data that this was said of. Other data is only looked at again.
+    func retryData(of nid: NID, at url: URL) async
 
     /// A file with the node's data that other programs may read, and also write if the graph can't be
     /// damaged by that.
@@ -125,7 +126,7 @@ extension AsyncStream<Loading<LocalData>> {
 }
 
 extension GraphRepository {
-    func retryData(of nid: NID) async {}
+    func retryData(of nid: NID, at url: URL) async {}
 
     func dataDescription(of nid: NID) async throws -> DataDescription? { nil }
 

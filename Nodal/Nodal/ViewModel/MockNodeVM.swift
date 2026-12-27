@@ -47,7 +47,7 @@ class MockNodeVM: NodeVM {
     func addTag(_ tag: String) async throws {}
     let canRemoveLinks = true
     func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {}
-    func retryData() async {}
+    func retryData(at url: URL) async {}
     func dataFile() async throws -> URL { URL(filePath: nid.dataPath) }
     func dataDescription() async -> DataDescription? { nil }
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {}

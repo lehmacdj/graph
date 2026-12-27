@@ -38,7 +38,7 @@ struct NodeScreen: View {
                     ProgressView()
                 }
             }
-        case .offered(_, let size):
+        case .offered(let url, let size):
             Section("Data") {
                 if let dataDescription {
                     Text(dataDescription.text)
@@ -46,10 +46,10 @@ struct NodeScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Button("Download \(DataDescription.text(ofSize: size))", systemImage: "icloud.and.arrow.down") {
-                    Task { await vm.retryData() }
+                    Task { await vm.retryData(at: url) }
                 }
             }
-        case .unavailable(_, let problem):
+        case .unavailable(let url, let problem):
             Section("Data") {
                 Text(problem.description)
                     .font(.callout)
@@ -62,7 +62,7 @@ struct NodeScreen: View {
                 }
                 if problem.kind != .notSyncing {
                     Button("Try again") {
-                        Task { await vm.retryData() }
+                        Task { await vm.retryData(at: url) }
                     }
                 }
             }

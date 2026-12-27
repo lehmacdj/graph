@@ -46,8 +46,8 @@ import Foundation
         try await underlying.removeTag(tag, evenIfLost: evenIfLost)
     }
 
-    func retryData() async {
-        await underlying.retryData()
+    func retryData(at url: URL) async {
+        await underlying.retryData(at: url)
     }
 
     func dataFile() async throws -> URL {

@@ -135,12 +135,25 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     /// Checks the blob's file again, and reads it if it is there now, or asks for it again, however
-    /// large it is.
-    func retryData(of nid: NID) async {
+    /// large it is. Asking is what the database keeps, so it is done here and not by the download, which
+    /// ends when the user leaves the node.
+    func retryData(of nid: NID, at url: URL) async {
+        do {
+            // other data that came meanwhile isn't what the user has asked for
+            if case .content(let hash, _, nil) = try await store.data(of: nid.node),
+               store.blobs.url(for: hash) == url, await !isIntact(hash) {
+                try await store.want(hash)
+            }
+        } catch LogStoreError.blobMissing {
+            // only this device has the graph, as the refresh finds out too
+        } catch {
+            logError("asking for the data of \(nid) failed: \(error)")
+            watches[nid]?.data.publish(.unavailable(url: url, DataProblem(describe(error))))
+            return
+        }
         guard let watch = watches[nid] else { return }
         watch.checked = nil
         watch.download = nil
-        watch.isAskedFor = true
         await refresh(nid)
     }
 
@@ -192,8 +205,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     ) async {
         guard case .content(let hash, _, let inline) = version.content else { return tell(.loaded(LocalData(Data()))) }
         if let inline { return tell(.loaded(LocalData(inline))) }
-        let blobs = store.blobs
-        if await !Task.detached(operation: { (try? blobs.isIntact(hash)) ?? false }).value {
+        if await !isIntact(hash) {
             if !downloading { return tell(.idle) }
             download: for await state in downloads.follow(hash) {
                 switch state {
@@ -205,7 +217,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             if Task.isCancelled { return }
         }
         do {
-            tell(.loaded(try LocalData(file: blobs.url(for: hash))))
+            tell(.loaded(try LocalData(file: store.blobs.url(for: hash))))
         } catch {
             tell(.failed(error))
         }
@@ -321,7 +333,6 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             let url = store.blobs.url(for: hash)
             if await isIntact(hash, watch) {
                 watch.download = nil
-                watch.isAskedFor = false
                 if watch.data.isEmpty { return (.availableLocally(url), nil) }
                 if case .content(_, url)? = watch.data.latest {
                     return (.availableLocally(url), watch.data.latest)
@@ -340,7 +351,6 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             if !mayDownload { return (.availableRemotely(url), .offered(url: url, size: size)) }
             let download = watch.download ?? self.download(hash, for: nid)
             watch.download = download
-            watch.isAskedFor = false
             switch download.state {
             case .coming: return (.availableRemotely(url), .pending(url: url))
             case .failed(let problem): return (.availableRemotely(url), .unavailable(url: url, problem))
@@ -362,7 +372,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     /// Large data waits for the user, unless it was asked for before, also in an earlier run of the app.
     private func mayDownload(_ hash: ContentHash, _ size: UInt64, _ watch: NodeWatch) async throws -> Bool {
-        if size <= automaticDownloadLimit || watch.isAskedFor || watch.download != nil { return true }
+        if size <= automaticDownloadLimit || watch.download != nil { return true }
         // of a graph that isn't synced, the download says at once that the file is lost
         if try await store.mode() == .local { return true }
         return try await store.want(for: hash)?.reasons.contains(.client) == true
@@ -392,11 +402,15 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         if let checked = watch.checked, checked.hash == hash, checked.file == file {
             return checked.isIntact
         }
-        let blobs = store.blobs
-        // one that can't be read counts as absent, as a damaged one does
-        let isIntact = await Task.detached { (try? blobs.isIntact(hash)) ?? false }.value
+        let isIntact = await isIntact(hash)
         watch.checked = (hash, file, isIntact)
         return isIntact
+    }
+
+    /// One that can't be read counts as absent, as a damaged one does.
+    private func isIntact(_ hash: ContentHash) async -> Bool {
+        let blobs = store.blobs
+        return await Task.detached { (try? blobs.isIntact(hash)) ?? false }.value
     }
 }
 
@@ -413,8 +427,6 @@ private final class NodeWatch {
 
     /// Of the data's blob, while it is needed and isn't here.
     var download: Download?
-    /// Whether the user has asked for the data, whatever its size, and no download has begun since.
-    var isAskedFor = false
 
     var isUnused: Bool { metadata.isEmpty && availability.isEmpty && data.isEmpty }
 

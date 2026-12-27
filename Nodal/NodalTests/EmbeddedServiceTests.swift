@@ -181,7 +181,8 @@ import Testing
         let missing = await follow(nodes[1])
         try await waitForProblem("blob-not-in-remote", missing)
         try move(from: aside, to: objects)
-        await repository.retryData(of: nodes[1])
+        let wanted = try #require(try one.content(contents[1]).hash)
+        await repository.retryData(of: nodes[1], at: two.blobs.url(for: wanted))
         _ = try await missing.value("the data") { [contents] in $0.loaded?.data.bytes == contents[1] }
 
         await second.stop().value
@@ -228,15 +229,37 @@ import Testing
             let data = await follow(large)
             _ = try await data.value("the offer") { if case .offered(_, 3_001) = $0 { true } else { false } }
             #expect(try await store.want(for: hashes[1]) == nil)
-            await repository.retryData(of: large)
+            // the user saw the offer of other data, which this node had before
+            await repository.retryData(of: large, at: store.blobs.url(for: hashes[0]))
+            #expect(try await store.want(for: hashes[1]) == nil)
+            await repository.retryData(of: large, at: store.blobs.url(for: hashes[1]))
             _ = try await data.value("the large data asked for", where: isAskedFor)
         }
         // the user left, and comes back, also after the app was started again
         #expect(try await store.want(for: hashes[1])?.reasons == .client)
         let again = await LogGraphRepository(store: store, configuration: file, automaticDownloadLimit: 3_000)
-        let first = try await Recorder(again) { try $0.fetch(nid: large, dataNeed: .needDataEvenIfRemote).data }
-            .value("the download") { _ in true }
-        if case .offered = first { Issue.record("offered again") }
+        _ = try await Recorder(again) { try $0.fetch(nid: large, dataNeed: .needDataEvenIfRemote).data }
+            .value("the download") {
+                if case .offered = $0 { Issue.record("offered again") }
+                return isAskedFor($0)
+            }
+    }
+
+    /// The user asks and leaves at once, before anything follows the download.
+    @Test func aDownloadThatWasAskedForStays() async throws {
+        let (_, file, graph) = service("only")
+        let store = try await LogGraphRepository.createGraph(at: graph, options: .app)
+        _ = try await SyncSetup(remote: remote.remote, keys: keys)
+            .add(store, to: try remote.objectStore { throw CancellationError() })
+        let nid = Nodal.NID.random()
+        let content = try store.content(Data(repeating: 1, count: 3_001))
+        try await store.edit { try $0.setData(content, of: NodeID(nid.representation)!) }
+        let url = store.blobs.url(for: try #require(content.hash))
+        try FileManager.default.removeItem(at: url)
+        let repository = await LogGraphRepository(
+            store: store, configuration: file, automaticDownloadLimit: 3_000)
+        await repository.retryData(of: nid, at: url)
+        #expect(try await store.want(for: #require(content.hash))?.reasons == .client)
     }
 
     /// Of a graph that only this device has, no file can come.

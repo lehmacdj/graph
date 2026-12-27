@@ -21,9 +21,9 @@ enum DataUpdate: Equatable, Sendable {
     case content(LocalData, url: URL)
     /// Asked for, not here yet.
     case pending(url: URL)
-    /// Too large to be downloaded before the user asks for it (``GraphRepository/retryData(of:)``).
+    /// Too large to be downloaded before the user asks for it (``GraphRepository/retryData(of:at:)``).
     case offered(url: URL, size: UInt64)
-    /// Can't be shown for now. Asking again (``GraphRepository/retryData(of:)``) retries.
+    /// Can't be shown for now. Asking again (``GraphRepository/retryData(of:at:)``) retries.
     case unavailable(url: URL, DataProblem)
 
     var url: URL {

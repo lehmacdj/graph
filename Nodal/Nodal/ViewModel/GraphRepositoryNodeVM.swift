@@ -139,8 +139,8 @@ final class GraphRepositoryNodeVM: NodeVM {
         // maybe I can let this reload even failed nodes?
     }
 
-    func retryData() async {
-        await graphRepository.retryData(of: nid)
+    func retryData(at url: URL) async {
+        await graphRepository.retryData(of: nid, at: url)
     }
 
     func dataFile() async throws -> URL {
