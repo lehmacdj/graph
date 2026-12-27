@@ -270,9 +270,11 @@ private func eventually(
         }
         #expect(try await mac.run(["set-credentials"] + Self.azure).text.contains("(empty-secret)"))
         for (words, answer, code) in [
-            ([], "secret", "(not-a-sas)"), ([], "sr=c&sig=FAKE", "(sas-without-policy)"),
+            ([], "secret", "(not-a-sas)"), ([], "sv=2024-11-04&sr=c&sig=FAKE", "(sas-without-policy)"),
             ([], "https://other.blob.core.windows.net/graphs?\(Self.sas)", "(sas-for-another-container)"),
             (["--access-key-id", "mac"], Self.sas, "(sas-of-another-policy)"),
+            (["--access-key-id", Self.sas], Self.sas, "(secret-as-access-key-id)"),
+            (["--access-key-id", "FAKE/fake+x="], Self.sas, "(secret-as-access-key-id)"),
         ] {
             let (status, text) = try await mac.run(
                 ["set-credentials"] + Self.azure + words, answers: [answer])
@@ -292,6 +294,9 @@ private func eventually(
             ["--endpoint", url, "--bucket", "graphs"], ["--endpoint=\(url)", "--bucket", "graphs"],
             ["--endpoint", String(url.dropFirst(8)), "--bucket", "graphs"],
             ["--endpoint", "https://account.blob.core.windows.net", "--bucket", "graphs?\(Self.sas)"],
+            // The portal gives it without a "?".
+            ["--endpoint", Self.sas, "--bucket", "graphs"], Self.azure.dropLast() + [Self.sas],
+            ["--endpoint", "FAKE/fake+x=", "--bucket", "graphs"], Self.azure.dropLast() + ["FAKE/fake+x="],
         ] {
             for words in [["add", "g"], ["join", "h", String(repeating: "0", count: 32)]] {
                 let text = try await mac.run(words + options + ["--prefix", "p"], answers: []).text
@@ -302,7 +307,23 @@ private func eventually(
             #expect(text.contains("(endpoint-with-query)"))
             #expect(!text.contains("FAKE"))
         }
+        let text = try await mac.run(["set-credentials"] + Self.azure.dropLast() + ["FAKE/fake+x"]).text
+        #expect(text.contains("(invalid-container-name)"))
+        #expect(!text.contains("FAKE"))
         #expect(try mac.configuration.load().graphs.isEmpty)
+
+        // Or someone wrote it into the file.
+        let entry = GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(
+            remote: RemoteOptions(endpoint: url, bucket: "graphs", prefix: "p")))
+        try FileManager.default.createDirectory(
+            at: mac.root.appending(path: "support"), withIntermediateDirectories: true)
+        try JSONEncoder().encode(ServiceConfiguration(graphs: [entry]))
+            .write(to: mac.root.appending(path: "support/config.json"))
+        for words in [["status"], ["set-credentials"], ["add", "g"]] {
+            let text = try await mac.run(words, answers: ["y"]).text
+            #expect(text.contains("(endpoint-with-query)"))
+            #expect(!text.contains("FAKE"))
+        }
     }
 
     /// The service can't reach the storage account, and says so everywhere without the SAS.

@@ -73,9 +73,7 @@ actor KeyFinder {
 
         let root = RemoteGraph.root(of: state.graph, prefix: prefix)
         // First, since another device may be writing the graph's first objects.
-        let first = try await bucket.list(
-            prefix: root, delimiter: nil, startAfter: nil, continuationToken: nil, maxKeys: 1)
-        if first.objects.isEmpty {
+        if try await RemoteGraph.isEmpty(root, in: bucket) {
             let valid = try GraphKeys.valid(among: items, of: state.graph)
             guard valid.count <= 1 else { throw KeyProblem.ambiguous }
             guard let only = valid.first else { throw KeyProblem.needed }
@@ -104,9 +102,8 @@ actor KeyFinder {
 
     /// The next objects to try in a folder. After the last ones, it begins again.
     private func candidates(in folder: String, at root: String) async throws -> [ObjectName] {
-        let page = try await bucket.list(
-            prefix: root + folder, delimiter: nil, startAfter: lastTried[folder],
-            continuationToken: nil, maxKeys: 100)
+        let page = try await bucket.firstPage(
+            prefix: root + folder, startAfter: lastTried[folder], maxKeys: 100)
         var names: [ObjectName] = []
         for object in page.objects {
             lastTried[folder] = object.key

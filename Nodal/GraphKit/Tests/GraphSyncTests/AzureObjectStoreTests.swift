@@ -152,11 +152,64 @@ import Testing
         page(blob(properties.replacing("<Etag>0x8D</Etag>", with: ""))),
         page(blob(properties.replacing("Wed, 21 Oct 2026", with: "2026-10-21"))),
         page(blob(name: "<Name Encoded=\"true\">%ZZ</Name>", properties)),
-        page("<BlobPrefix></BlobPrefix>"), page("").dropLast(5), Data(),
+        page("<BlobPrefix></BlobPrefix>"), page("", "<NextMarker /><NextMarker />"),
+        page("</Blobs><Blobs>"), Data("<EnumerationResults><NextMarker /></EnumerationResults>".utf8), page("").dropLast(5), Data(),
         Data("<a><EnumerationResults><NextMarker /></EnumerationResults></a>".utf8),
         Data("<html><body/></html>".utf8),
     ]) func answersThatAreNoListing(xml: Data) {
         #expect(EnumerationResultsParser.parse(xml) == nil)
+    }
+
+    /// Names with a prefix of XML are the same names.
+    @Test func namespacesInAListing() throws {
+        let xml = String(decoding: Self.page(Self.blob(Self.properties)), as: UTF8.self)
+            .replacing("<EnumerationResults ", with: "<EnumerationResults xmlns:a=\"urn:a\" ")
+            .replacing("Blobs>", with: "a:Blobs>").replacing("Blob>", with: "a:Blob>")
+        #expect(xml.contains("</a:Blobs>"))
+        #expect(EnumerationResultsParser.parse(Data(xml.utf8))?.0.objects.count == 1)
+    }
+
+    /// What doesn't fit the request is no listing, or it would seem to have fewer objects.
+    @Test func listingsOfAnotherRequest() async throws {
+        let server = try await LocalAzureServer()
+        let store = server.client()
+        func list(_ xml: Data, _ marker: String? = nil) async throws {
+            server.inject(.answer(.init(status: 200, body: xml)))
+            _ = try await store.list(
+                prefix: "k", delimiter: nil, startAfter: nil, continuationToken: marker, maxKeys: nil)
+        }
+        try await list(Self.page(Self.blob(Self.properties)))
+        for (xml, marker) in [
+            (Self.page("<BlobPrefix><Name>k/</Name></BlobPrefix>"), nil),
+            (Self.page(Self.blob(name: "<Name>other</Name>", Self.properties)), nil),
+            (Self.page("", "<NextMarker>m</NextMarker>"), "m"),
+        ] {
+            await #expect(throws: ObjectStoreError.self) { try await list(xml, marker) }
+        }
+    }
+
+    /// A page without entries before the end isn't an empty place.
+    @Test func emptyPagesBeforeTheFirstObject() async throws {
+        let server = try await LocalAzureServer()
+        let store = server.client()
+        for i in 1...2 {
+            server.inject(.answer(.init(
+                status: 200, body: Self.page("", "<NextMarker>\(Data("k\(i)".utf8).base64EncodedString())</NextMarker>"))))
+        }
+        try await server.objects.put("k9", .data(Data()))
+        #expect(try await !RemoteGraph.isEmpty("k", in: store))
+        #expect(server.requests.count == 3)
+        #expect(try await RemoteGraph.isEmpty("l", in: store))
+    }
+
+    /// Only the status of the documentation says that a write took effect.
+    @Test(arguments: [200, 202, 204]) func otherSuccesses(status: Int) async throws {
+        let server = try await LocalAzureServer()
+        server.inject(.answer(.init(status: status, headers: ["ETag": "\"1\""])))
+        do {
+            _ = try await server.client().put("k", .data(Data()), if: .absent)
+            Issue.record("HTTP \(status) was taken for a write")
+        } catch let error as ObjectStoreError { #expect(error.mayHaveWritten) }
     }
 
     // MARK: Hierarchical namespaces
@@ -202,7 +255,14 @@ import Testing
         ("https://account.blob.core.windows.net/graphs/k?\(fake)", .otherContainer("graphs")),
         ("https://another.blob.core.windows.net/graphs?\(fake)", .otherContainer("graphs")),
         ("sv=2024-11-04&sp=rl&se=2027-01-01&sr=c&sig=x", .noPolicy),
-        ("si=a&sr=b&sig=x", .notForAContainer), ("si=a&sig=x", .notForAContainer),
+        ("sv=2024-11-04&si=a&sr=b&sig=x", .notForAContainer),
+        ("sv=2024-11-04&si=a&sig=x", .notForAContainer), ("si=a&sr=c&sig=x", .unreadable),
+        ("sv=2013-08-15&si=a&sr=c&sig=x", .tooOld),
+        // Each of these would change what every request asks for.
+        ("https://account.blob.core.windows.net/graphs?restype=container&comp=list&delimiter=%2F&\(fake)",
+         .otherParameters),
+        ("\(fake)&marker=x", .otherParameters), ("\(fake)&rsce=gzip", .otherParameters),
+        ("\(fake)&api-version=2012-02-12", .otherParameters),
     ] as [(String, AzureSASError)]) func textsThatAreNoSAS(text: String, error: AzureSASError) {
         #expect(throws: error) { try parse(text) }
     }
@@ -252,6 +312,9 @@ import Testing
             server.inject(.answer(LocalAzureServer.error(
                 400, "InvalidQueryParameterValue", "Not good: \(decoded) \(encoded.lowercased())")))
             await fail(body)
+            server.inject(.answer(LocalAzureServer.error(
+                400, "sig=\(decoded)", "?si=x&sig=\(decoded.replacing("=", with: "%3D"))")))
+            await fail(body)
         }
         server.setPolicies([:])
         for body in everything { await fail(body) }
@@ -279,7 +342,7 @@ import Testing
         server.setPolicies([:])
         let revoked = await message { _ = try await store.head("k") }
         #expect(revoked.hasPrefix("Object storage refused HEAD k: the SAS of the policy mac-2026-12 isn't valid."))
-        for part in ["expired", "revoked", "30 seconds", "key of the storage account", "ge sync set-credentials"] {
+        for part in ["expired", "revoked", "30 seconds", "key of the storage account", "new name", "ge sync set-credentials"] {
             #expect(revoked.contains(part))
         }
         #expect(revoked.hasSuffix("(HTTP 403, AuthenticationFailed)"))

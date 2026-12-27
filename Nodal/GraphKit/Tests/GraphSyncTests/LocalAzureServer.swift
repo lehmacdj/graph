@@ -125,6 +125,9 @@ final class LocalAzureServer: LocalObjectServer {
             guard let version = query["api-version"], version >= "2023-05-03" else {
                 return failure(400, "UnsupportedQueryParameter", "An old version has no startFrom")
             }
+            guard request.headers["x-ms-date"].flatMap(HTTPTransport.date) != nil else {
+                return failure(400, "MissingRequiredHeader")
+            }
             let key = parts.count > 1 ? parts[1].removingPercentEncoding! : ""
             let isListing = key.isEmpty && query["restype"] == "container" && query["comp"] == "list"
             let needed: String = switch request.method {
@@ -226,6 +229,8 @@ final class LocalAzureServer: LocalObjectServer {
             }
             // A marker that is no name, so that nothing comes to rely on that.
             if let marker = query["marker"] {
+                // The documentation doesn't say what both mean together.
+                if query["startFrom"] != nil { return failure(400, "InvalidQueryParameterValue") }
                 start = String(decoding: Data(base64Encoded: marker)!, as: UTF8.self)
             }
             func less(_ a: String, _ b: String) -> Bool { a.utf8.lexicographicallyPrecedes(b.utf8) }

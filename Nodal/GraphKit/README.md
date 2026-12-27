@@ -74,7 +74,7 @@ A second device is another configuration file with the same file of keys. These 
 
 ## Azure Blob Storage
 
-A graph can sync through a container of an Azure storage account. Each device signs in with a shared access signature (SAS) of its own, bound to a stored access policy of the container, so that deleting the policy cuts off that device. A container has at most five policies. The storage account must have no hierarchical namespace (Data Lake Storage), and must allow access with its key ("Allow storage account key access"), since a SAS with a policy works only then.
+A graph can sync through a container of an Azure storage account. Each device signs in with a shared access signature (SAS) of its own, bound to a stored access policy of the container, so that deleting the policy cuts off that device. A container has at most five policies. The storage account must have no hierarchical namespace (Data Lake Storage), and must allow access with its key ("Allow storage account key access"), since a SAS with a policy works only then. Microsoft recommends to turn that off where nothing needs it, so use a storage account of its own for this.
 
 In the [portal](https://learn.microsoft.com/en-us/azure/storage/blobs/blob-containers-portal), in the storage account under Containers:
 
@@ -82,12 +82,12 @@ In the [portal](https://learn.microsoft.com/en-us/azure/storage/blobs/blob-conta
 2. In the container's menu (...), under Access policy, add a stored access policy. Its identifier names the device and the date, such as `mac-2026-12`. Give it the permissions read, create, write and list, and an expiry time. Then save. Don't use the name of a deleted policy again: that would make the old SAS valid again, also on a stolen device.
 3. In the same menu, under Generate SAS, choose the signing method Account key and the policy, and leave the permissions and times to the policy. Copy the token or the URL. The portal shows them only once.
 
-Or with [`az`](https://learn.microsoft.com/en-us/cli/azure/storage/container), after `az login`:
+Or with [`az`](https://learn.microsoft.com/en-us/cli/azure/storage/container), after `az login` as someone who may read the key of the storage account:
 
 ```
 az storage container create --account-name <account> --name <container>
 az storage container policy create --account-name <account> --container-name <container> \
-  --name mac-2026-12 --permissions rcwl --expiry 2027-12-31T00:00Z
+  --name mac-2026-12 --permissions rcwl --expiry 2027-12-31T00:00:00Z
 az storage container generate-sas --account-name <account> --name <container> \
   --policy-name mac-2026-12 --https-only --output tsv
 ```
@@ -135,7 +135,7 @@ The tests include the shared cross-language vectors in `docs/storage-sync-vector
 
 `AzureObjectStore` runs through the same tests against `LocalAzureServer`, which answers as Microsoft's documentation says and checks each SAS with code of its own. An endpoint `azure+http://127.0.0.1:<port>` names such a server to `graph-syncd`, for tests only. Beside the points above, these remain to be tested with a real container:
 
-- what the documentation leaves open: whether a create on an existing blob answers 412 or 409, whether `If-Match` on a missing one answers 412 or 404, how listings sort `-` and `.`, and whether `startFrom` works together with a marker;
+- what the documentation leaves open: whether a create on an existing blob answers 412 or 409, whether `If-Match` on a missing one answers 412 or 404, and how listings sort `-` and `.`;
 - the code of the error if the storage account doesn't allow access with its key, and what a SAS answers in the first 30 seconds of its policy;
 - a storage account with a hierarchical namespace, which is noticed only once the container has an object.
 

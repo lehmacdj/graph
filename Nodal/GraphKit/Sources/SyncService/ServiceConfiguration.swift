@@ -36,6 +36,8 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
         pausedSince = try fields.decodeIfPresent(Date.self, forKey: .pausedSince)
         recoveries = try fields.decodeIfPresent([RecoveryMark].self, forKey: .recoveries) ?? []
         unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
+        // Everything shows these.
+        try remote.checkForSecrets()
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -93,14 +95,31 @@ extension RemoteOptions {
         return URL(string: String(endpoint.dropFirst("azure+".count)))
     }
 
+    /// Refuses a SAS where it doesn't belong, also as part of a URL.
+    func checkForSecrets() throws {
+        guard !endpoint.contains("?"), !bucket.contains("?"),
+            ![endpoint, bucket, region, prefix].contains(where: Self.hasSignature)
+        else { throw ServiceError.endpointWithQuery }
+    }
+
+    /// A signature alone ends with "=".
+    private static func hasSignature(_ text: String) -> Bool {
+        text.hasSuffix("=") || text.range(of: "sig=", options: .caseInsensitive) != nil
+    }
+
     func checkEndpoint() throws {
-        // First, since a query can be a secret, which no other message may show.
-        guard !endpoint.contains("?"), !bucket.contains("?") else {
-            throw ServiceError.endpointWithQuery
-        }
+        // First, since other messages show the options.
+        try checkForSecrets()
         if let azure = azureEndpoint {
-            guard azure.path().allSatisfy({ $0 == "/" }), azure.scheme == "https" || azure.port != nil
+            // The SAS is in the URL, so only the server on this machine goes without encryption.
+            guard azure.path().allSatisfy({ $0 == "/" }),
+                azure.scheme == "https" || !AzureObjectStore.isAzure(azure)
             else { throw ServiceError.invalidAzureEndpoint }
+            // https://learn.microsoft.com/en-us/rest/api/storageservices/naming-and-referencing-containers--blobs--and-metadata
+            guard 3...63 ~= bucket.count, bucket.wholeMatch(of: /[a-z0-9]+(-[a-z0-9]+)*/) != nil
+            else {
+                throw ServiceError.invalidContainerName
+            }
             return
         }
         guard let scheme = URL(string: endpoint)?.scheme?.lowercased(),
@@ -137,6 +156,8 @@ extension RemoteOptions {
         guard let azure = azureEndpoint else {
             return S3Credentials(accessKeyID: id!, secretAccessKey: secret)
         }
+        // A SAS, or the signature of one, whose encoding ends with "=".
+        if let id, id.contains(/[&=%?]/) { throw ServiceError.secretAsAccessKeyID }
         let sas = try AzureSAS(secret, endpoint: azure, container: bucket)
         if let id, id != sas.policy { throw AzureSASError.otherPolicy(given: id, found: sas.policy) }
         return S3Credentials(accessKeyID: sas.policy, secretAccessKey: sas.query)

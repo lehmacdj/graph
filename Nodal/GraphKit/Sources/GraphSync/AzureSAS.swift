@@ -10,8 +10,6 @@ public struct AzureSAS: Sendable, Equatable {
     public let policy: String
     /// The parameters as they go into a URL. Whoever has them has access.
     public let query: String
-    /// How the signature can appear in a text.
-    private let signatures: [String]
 
     /// - Parameter text: the SAS, also with a "?" before it, or the URL of the container
     ///   with it.
@@ -26,15 +24,15 @@ public struct AzureSAS: Sendable, Equatable {
                 let value = pair[1].removingPercentEncoding,
                 !parameters.contains(where: { $0.0 == name })
             else { throw .unreadable }
-            // A URL can ask for something too, and the store does that by itself.
-            if !["restype", "comp", "api-version"].contains(name) {
-                parameters.append((name, value))
-            }
+            // The URL of a listing. Whatever else it asks for would be in each request.
+            if ["restype", "comp"].contains(name) { continue }
+            guard Self.parameters.contains(name) else { throw .otherParameters }
+            parameters.append((name, value))
         }
         func value(_ name: String) -> String? {
             parameters.first { $0.0 == name && !$0.1.isEmpty }?.1
         }
-        guard let signature = value("sig") else { throw .unreadable }
+        guard value("sig") != nil, let version = value("sv") else { throw .unreadable }
         if parts.count > 1, !parts[0].isEmpty {
             guard let url = URL(string: String(parts[0])), let host = url.host() else {
                 throw .unreadable
@@ -45,15 +43,18 @@ public struct AzureSAS: Sendable, Equatable {
         }
         guard let policy = value("si") else { throw .noPolicy }
         guard value("sr") == "c" else { throw .notForAContainer }
+        // Since then, `api-version` says how a request with a SAS is carried out:
+        // https://learn.microsoft.com/en-us/rest/api/storageservices/versioning-for-the-azure-storage-services
+        guard version >= "2014-02-14" else { throw .tooOld }
         self.policy = policy
         query = SigV4Signer.canonicalQuery(parameters)
-        signatures = [signature, SigV4Signer.percentEncode(signature, keepSlash: false)]
     }
 
-    /// A text of the service without the signature.
-    func removed(from text: String) -> String {
-        signatures.reduce(text) { $0.replacingOccurrences(of: $1, with: "…", options: .caseInsensitive) }
-    }
+    /// Those that a SAS for a container has. It can also set headers of answers (`rsce` and
+    /// others), which would spoil what is read.
+    private static let parameters: Set = [
+        "sv", "sr", "si", "sig", "st", "se", "sp", "sip", "spr", "ses",
+    ]
 }
 
 extension AzureSAS: CustomStringConvertible, CustomReflectable {
@@ -67,6 +68,8 @@ public enum AzureSASError: Error, Equatable, CustomStringConvertible, LocalizedE
     case otherContainer(String)
     case noPolicy
     case notForAContainer
+    case otherParameters
+    case tooOld
     /// The user named another policy than the SAS has.
     case otherPolicy(given: String, found: String)
 
@@ -86,6 +89,11 @@ public enum AzureSASError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .notForAContainer:
             "That SAS is not for a whole container (sr=c), so syncing can't work with it "
                 + "(sas-not-for-container)"
+        case .otherParameters:
+            "That has parameters that aren't part of a SAS. Copy only the SAS token, or make a SAS "
+                + "without options for the answers' headers (sas-with-other-parameters)"
+        case .tooOld:
+            "That SAS is of a version from before 2014-02-14. Make a new one (sas-too-old)"
         case .otherPolicy(let given, let found):
             "That SAS belongs to the stored access policy \(found), not to \(given). The access key "
                 + "id can be left out on Azure (sas-of-another-policy)"

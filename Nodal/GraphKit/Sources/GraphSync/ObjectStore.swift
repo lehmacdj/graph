@@ -186,6 +186,20 @@ extension ObjectStore {
         } while token != nil
     }
 
+    /// The first page of a listing that has an object, or its last page. A page can be empty
+    /// before the end of the listing.
+    func firstPage(
+        prefix: String, startAfter: String? = nil, maxKeys: Int
+    ) async throws -> ListPage {
+        var page = ListPage(objects: [], commonPrefixes: [], nextContinuationToken: nil)
+        repeat {
+            page = try await list(
+                prefix: prefix, delimiter: nil, startAfter: startAfter,
+                continuationToken: page.nextContinuationToken, maxKeys: maxKeys)
+        } while page.objects.isEmpty && page.nextContinuationToken != nil
+        return page
+    }
+
     /// Every page of a listing, concatenated.
     public func listAll(
         prefix: String, delimiter: String? = nil, startAfter: String? = nil

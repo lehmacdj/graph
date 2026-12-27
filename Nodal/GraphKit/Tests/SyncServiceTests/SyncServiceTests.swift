@@ -289,28 +289,30 @@ func temporaryDirectory() -> URL {
     }
 
     @Test func objectStores() throws {
-        var graph = RemoteOptions(endpoint: "file:///tmp/remote", bucket: "b", prefix: "p")
+        var graph = RemoteOptions(endpoint: "file:///tmp/remote", bucket: "b-1", prefix: "p")
         #expect(!graph.needsCredentials)
         let files = try graph.objectStore { throw ServiceError.accessKeyIDNeeded }
-        #expect((files as? FileSystemObjectStore)?.directory.path == "/tmp/remote/b")
+        #expect((files as? FileSystemObjectStore)?.directory.path == "/tmp/remote/b-1")
         graph.endpoint = "https://acct.r2.cloudflarestorage.com"
         #expect(graph.needsCredentials)
         #expect(throws: ServiceError.accessKeyIDNeeded) {
             _ = try graph.objectStore { throw ServiceError.accessKeyIDNeeded }
         }
         let s3 = try graph.objectStore { S3Credentials(accessKeyID: "a", secretAccessKey: "s") }
-        #expect((s3 as? S3ObjectStore)?.configuration.bucket == "b")
+        #expect((s3 as? S3ObjectStore)?.configuration.bucket == "b-1")
         for endpoint in ["https://a.blob.core.windows.net", "https://A.blob.core.windows.net/"] {
             graph.endpoint = endpoint
             let azure = try graph.objectStore {
-                S3Credentials(accessKeyID: "p", secretAccessKey: "si=p&sr=c&sig=x")
+                S3Credentials(accessKeyID: "p", secretAccessKey: "sv=2024-11-04&si=p&sr=c&sig=x")
             }
-            #expect((azure as? AzureObjectStore)?.container == "b")
+            #expect((azure as? AzureObjectStore)?.container == "b-1")
             #expect(throws: AzureSASError.unreadable) {
                 _ = try graph.objectStore { S3Credentials(accessKeyID: "a", secretAccessKey: "s") }
             }
         }
-        for endpoint in ["http://a.blob.core.windows.net", "https://a.blob.core.windows.net/b"] {
+        for endpoint in [
+            "http://a.blob.core.windows.net", "http://a.blob.core.windows.net:80", "https://a.blob.core.windows.net/b",
+        ] {
             graph.endpoint = endpoint
             #expect(throws: ServiceError.invalidAzureEndpoint) { try graph.checkEndpoint() }
         }

@@ -41,6 +41,9 @@ package struct AzureObjectStore: HTTPObjectStore {
             method: method, endpoint: endpoint, bucket: container, key: key,
             percentEncodedQuery: "\(query)&\(sas.query)")
         request.setValue(Self.version, forHTTPHeaderField: "x-ms-version")
+        request.setValue(
+            HTTPTransport.dateFormatter().string(from: transport.now()),
+            forHTTPHeaderField: "x-ms-date")
         if method == "PUT" {
             // https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob
             request.setValue("BlockBlob", forHTTPHeaderField: "x-ms-blob-type")
@@ -57,6 +60,8 @@ package struct AzureObjectStore: HTTPObjectStore {
 
     // https://learn.microsoft.com/en-us/rest/api/storageservices/blob-service-error-codes
     // https://learn.microsoft.com/en-us/rest/api/storageservices/common-rest-api-error-codes
+
+    package static let writtenStatus = 201
 
     /// Any other 404, such as `ContainerNotFound`, says nothing about the object.
     package func isAbsent(_ answer: HTTPAnswer) -> Bool {
@@ -79,8 +84,8 @@ package struct AzureObjectStore: HTTPObjectStore {
         case "AuthenticationFailed":
             "the SAS of the policy \(sas.policy) isn't valid. It has expired, or was revoked, or its "
                 + "policy is new and doesn't work yet, which takes up to 30 seconds, or the key of "
-                + "the storage account was changed. If this lasts, make a new SAS and store it "
-                + "with ge sync set-credentials"
+                + "the storage account was changed. If this lasts, extend the policy, or make one with a new "
+                + "name and a SAS from it, and store that with ge sync set-credentials"
         case "AuthorizationPermissionMismatch":
             "the policy \(sas.policy) doesn't give the right to \(Self.right(for: answer.request)). "
                 + "It needs the rights to read, create, write and list"
@@ -89,14 +94,16 @@ package struct AzureObjectStore: HTTPObjectStore {
                 + "settings"
         case "ContainerNotFound":
             "there is no container \(container) in this storage account"
-        // The next lines only name the request and the time.
+        // The next lines only name the request and the time. A text that could repeat a part of
+        // the URL isn't shown: a signature ends with "=", whether that is encoded or not.
         default:
             answer.errorDocument?.message?.split(whereSeparator: \.isNewline).first
-                .map { sas.removed(from: String($0)) }
+                .map(String.init).flatMap { $0.contains(/[=%?]/) ? nil : $0 }
         }
         return .http(
-            status: answer.status, code: answer.errorCode, message: reason,
-            request: answer.request)
+            status: answer.status,
+            code: answer.errorCode.flatMap { $0.wholeMatch(of: /[A-Za-z0-9]{1,100}/) == nil ? nil : $0 },
+            message: reason, request: answer.request)
     }
 
     /// What a request needs, by its description.
@@ -140,17 +147,26 @@ package struct AzureObjectStore: HTTPObjectStore {
         }
         var query = [("restype", "container"), ("comp", "list"), ("prefix", prefix)]
         if let delimiter { query.append(("delimiter", delimiter)) }
-        // The start is a name within the prefix.
-        if let startAfter, !isAfterStart(prefix) {
+        // The start is a name within the prefix. The documentation doesn't say what it means
+        // beside a marker, which is enough for the next page.
+        if let continuationToken {
+            query.append(("marker", continuationToken))
+        } else if let startAfter, !isAfterStart(prefix) {
             guard startAfter.utf8.starts(with: prefix.utf8) else {
                 return ListPage(objects: [], commonPrefixes: [], nextContinuationToken: nil)
             }
             query.append(("startFrom", startAfter))
         }
-        if let continuationToken { query.append(("marker", continuationToken)) }
         if let maxKeys { query.append(("maxresults", String(maxKeys))) }
         let body = try await listing(prefix: prefix, query: query)
-        guard let (page, isHierarchical) = EnumerationResultsParser.parse(body) else {
+        guard let (page, isHierarchical) = EnumerationResultsParser.parse(body),
+            // Otherwise it answers another request, and the same marker again would never end.
+            delimiter != nil || page.commonPrefixes.isEmpty,
+            (page.objects.map(\.key) + page.commonPrefixes).allSatisfy({
+                $0.utf8.starts(with: prefix.utf8)
+            }),
+            continuationToken == nil || page.nextContinuationToken != continuationToken
+        else {
             throw ObjectStoreError.invalidResponse("unreadable listing for \(prefix)")
         }
         if isHierarchical { throw Self.hierarchicalNamespace }
@@ -168,11 +184,12 @@ enum EnumerationResultsParser {
     static func parse(_ data: Data) -> (ListPage, isHierarchical: Bool)? {
         let delegate = Delegate()
         let parser = XMLParser(data: data)
+        parser.shouldProcessNamespaces = true
         parser.delegate = delegate
         // An empty NextMarker ends the listing. A page can have few entries, or none, before that.
-        guard parser.parse(), !delegate.unreadable, let marker = delegate.nextMarker else {
-            return nil
-        }
+        guard parser.parse(), !delegate.unreadable, delegate.collections == 1,
+            delegate.markers.count == 1, let marker = delegate.markers.first
+        else { return nil }
         let page = ListPage(
             objects: delegate.objects, commonPrefixes: delegate.prefixes,
             nextContinuationToken: marker.isEmpty ? nil : marker)
@@ -182,8 +199,9 @@ enum EnumerationResultsParser {
     private final class Delegate: NSObject, XMLParserDelegate {
         var objects: [ObjectInfo] = []
         var prefixes: [String] = []
-        /// Nil if the document doesn't have it, as one with another root.
-        var nextMarker: String?
+        /// One of each in a listing, and none in a document with another root.
+        var markers: [String] = []
+        var collections = 0
         var isHierarchical = false
         /// Whether an entry lacks something that every listing gives.
         var unreadable = false
@@ -236,7 +254,8 @@ enum EnumerationResultsParser {
                 }
             case entry + "BlobPrefix":
                 if let name, !name.isEmpty { prefixes.append(name) } else { unreadable = true }
-            case "EnumerationResults/NextMarker": nextMarker = text
+            case "EnumerationResults/Blobs": collections += 1
+            case "EnumerationResults/NextMarker": markers.append(text)
             default: break
             }
             path.removeLast()

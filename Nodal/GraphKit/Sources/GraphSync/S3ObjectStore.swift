@@ -60,6 +60,8 @@ package struct S3ObjectStore: HTTPObjectStore {
         return request
     }
 
+    package static let writtenStatus = 200
+
     /// Without a body, in the answer to a HEAD, a missing bucket looks the same.
     package func isAbsent(_ answer: HTTPAnswer) -> Bool {
         answer.status == 404 && answer.errorCode != "NoSuchBucket"

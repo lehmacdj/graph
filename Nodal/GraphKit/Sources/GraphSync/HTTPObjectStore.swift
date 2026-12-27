@@ -51,6 +51,9 @@ package protocol HTTPObjectStore: ObjectStore {
         body: Data
     ) -> URLRequest
 
+    /// The status of a write that took effect. Any other success says nothing certain.
+    static var writtenStatus: Int { get }
+
     /// Whether an answer says that there is no such object. A bucket that is missing answers
     /// 404 too, and says nothing about its objects.
     func isAbsent(_ answer: HTTPAnswer) -> Bool
@@ -96,7 +99,12 @@ extension HTTPObjectStore {
         let answer = try await transport.send(
             request(method: "PUT", key: key, query: [], headers: headers, body: body),
             content: content, describedAs: "PUT \(key)", onProgress: onProgress)
-        if 200..<300 ~= answer.status { return .written(try answer.etag()) }
+        if answer.status == Self.writtenStatus { return .written(try answer.etag()) }
+        if 200..<300 ~= answer.status {
+            throw ObjectStoreError.invalidResponse(
+                "HTTP \(answer.status) instead of \(Self.writtenStatus) in the answer to "
+                    + answer.request)
+        }
         if condition != .none, isRefusal(answer) { return .refused }
         // S3 answers so to If-Match when the object is gone.
         if case .unchanged = condition, isAbsent(answer) { return .refused }

@@ -13,11 +13,9 @@ extension RemoteGraph {
         case taken(GraphAlreadyExists.Found)
     }
 
-    /// Whether nothing is in the graph's place. One request.
+    /// Whether nothing is in the graph's place.
     static func isEmpty(_ root: String, in bucket: any ObjectStore) async throws -> Bool {
-        let page = try await bucket.list(
-            prefix: root, delimiter: nil, startAfter: nil, continuationToken: nil, maxKeys: 1)
-        return page.objects.isEmpty && page.nextContinuationToken == nil
+        try await bucket.firstPage(prefix: root, maxKeys: 1).objects.isEmpty
     }
 
     /// Creates the directory with this device's id if the place is empty.

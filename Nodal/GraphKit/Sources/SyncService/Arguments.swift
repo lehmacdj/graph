@@ -121,12 +121,13 @@ public struct Invocation: Sendable, Equatable {
 
         Azure Blob Storage: the endpoint is https://<account>.blob.core.windows.net, the
         bucket is a container, and each device needs a SAS from a stored access policy of
-        its own. After az login, for the policy mac-2026-12 (use no name twice, since that
-        would let an old device in again):
+        its own. The storage account must allow access with its key, and have no hierarchical
+        namespace. After az login as someone who may read that key, for the policy
+        mac-2026-12 (use no name twice, since that would let an old device in again):
           az storage container create --account-name <account> --name <container>
           az storage container policy create --account-name <account> \\
             --container-name <container> --name mac-2026-12 --permissions rcwl \\
-            --expiry 2027-12-31T00:00Z
+            --expiry 2027-12-31T00:00:00Z
           az storage container generate-sas --account-name <account> \\
             --name <container> --policy-name mac-2026-12 --https-only --output tsv
         Deleting the policy cuts the device off. A new one takes up to 30 seconds to work.
