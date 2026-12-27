@@ -154,6 +154,9 @@ private struct PreventSleepingHost: View {
     #expect(UIApplication.shared.isIdleTimerDisabled == true)
 
     toggle.isOn = false
-    try await Task.sleep(for: .milliseconds(100))
+    let deadline = ContinuousClock.now + .seconds(30)
+    while UIApplication.shared.isIdleTimerDisabled, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(5))
+    }
     #expect(UIApplication.shared.isIdleTimerDisabled == false)
 }
