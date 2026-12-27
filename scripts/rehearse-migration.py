@@ -64,6 +64,8 @@ SEQUENCE_IDS = 'VEfLhuTgZ88Z'
 FILE_EXTENSIONS = 'zsBuPkn5mh8F'
 MIME_TYPES = '927u9Xyky2pC'
 HTTPS = 'IEF5acK3lPYh'
+# ge takes none of these for a tag
+NO_TAGS = {IMPORT_DATES, FILE_HASHES, IMPORT_URLS, SEQUENCE_IDS}
 # the edges that every graph of node files has between its system nodes
 SYSTEM_EDGES = [
     (SYSTEM_NODES, 'origin', ORIGIN),
@@ -125,8 +127,9 @@ def set_attribute(path, name, value):
 
 
 class Generator:
-    def __init__(self, directory, node_count, data_bytes, seed):
+    def __init__(self, directory, node_count, data_bytes, seed, with_obstacles):
         self.directory = directory
+        self.with_obstacles = with_obstacles
         self.node_count = node_count
         self.data_bytes = data_bytes
         self.rng = random.Random(seed)
@@ -311,7 +314,30 @@ class Generator:
             if self.chance(0.5):
                 self.edges.add((n, self.name(), rng.choice(things)))
             self.add_time(n)
+        if self.with_obstacles:
+            self.add_obstacles(topics)
         self.write_nodes()
+
+    def add_obstacles(self, topics):
+        """Links and files that the import refuses."""
+        rng = self.rng
+        by_depth = {
+            depth: rng.sample(sorted(n for d, n in self.dates.items() if len(d) == depth), 2)
+            for depth in (2, 3)}
+        (month, other_month), (day, other_day) = by_depth[2], by_depth[3]
+        for places, count in (((day, other_day), 13), ((month, other_month), 7)):
+            for i in range(count):
+                self.edges.add((places[i % 2], f'{self.name()} {i}', rng.choice(topics)))
+        for places, count in (
+                ((day, other_day), 4), ((month,), 1), ((IMPORT_DATES,), 3), ((FILE_HASHES,), 2)):
+            for i in range(count):
+                self.edges.add((rng.choice(topics), f'{self.name()} {i}', places[i % len(places)]))
+        orphans = [''.join(rng.choices(BASE62, k=12)) + '.data' for _ in range(8)]
+        for name in orphans + [
+                f'{topics[1]} 2.json', f'.{self.node()}.data.icloud', 'notes.txt', 'a "list".csv',
+                'Thumbs.db']:
+            with open(os.path.join(self.directory, name), 'wb') as f:
+                f.write(self.text(100))
 
     def add_tags_and_lists(self, ids, topics, things):
         rng = self.rng
@@ -410,7 +436,7 @@ def generate(options):
     parent = os.path.dirname(os.path.abspath(options.directory))
     if shutil.disk_usage(parent).free < size + nodes * 10_000 + 10**9:
         sys.exit('there is too little free space')
-    g = Generator(options.directory, nodes, size, options.seed)
+    g = Generator(options.directory, nodes, size, options.seed, options.obstacles)
     g.generate()
     print(f'{len(g.nodes):,} nodes, {len(g.edges):,} edges, {g.written:,} bytes of data')
     return 0
@@ -421,7 +447,7 @@ def generate(options):
 # What may be printed of what the programs say: their codes, which are fixed words
 CODES = set('''
 attributes-not-imported blob-damaged blob-download-failed blob-download-timeout blob-missing
-blob-too-large blobs-directory-missing clock-offset data-conflict data-not-imported
+blob-too-large blobs-directory-missing clock-offset damaged-graph data-conflict data-not-imported
 data-without-node database-damaged device-retired disk-full edges-not-members editor-failed
 file-not-copied files-not-on-device fixed-ids-in-use graph-already-exists graph-exists
 graph-in-maintenance graph-moved graph-not-found graph-not-readable graph-paused
@@ -436,6 +462,18 @@ target-in-icloud target-inside-source target-not-writable times-in-the-future
 type-contradicts-data uncaught-exception unfinished-backup unfinished-import unknown-fields
 unknown-files unreadable-files wrong-graph-key
 '''.split())
+# what stops the import and is for the user to change
+REFUSALS = {
+    'data-not-imported': 'data that can not be read',
+    'data-without-node': 'data files whose name differs in capitals from their node',
+    'fixed-ids-in-use': 'nodes with an id of a system node',
+    'label-with-nul': 'labels with the character U+0000',
+    'nodes-left-out-in-use': 'links and data at dates and system nodes that are left out',
+    'system-node-data': 'system nodes with data',
+    'times-in-the-future': 'nodes with a time in the future',
+    'unknown-fields': 'fields in node files that ge does not know',
+    'unknown-files': 'files that ge does not know',
+}
 # the label of a member edge, which no text can be
 MEMBER = '\0member'
 TOO_LONG = 64 * 1024
@@ -452,6 +490,10 @@ COLOR = re.compile(r'\x1b\[[0-9;]*m')
 
 class Failed(Exception):
     """A step that can't be done, said in fixed words."""
+
+
+class Refused(Exception):
+    """The import has listed what the user has to see to first."""
 
 
 class Stopped(BaseException):
@@ -524,14 +566,14 @@ class Source:
         self.data_bytes = sum(self.files[n + '.data'][1] for n in self.data)
         self.edge_count = sum(map(len, self.outgoing.values()))
         # the tree of dates, whose nodes aren't imported
-        self.dates = set()
-        level = {IMPORT_DATES}
+        self.left_out = {IMPORT_DATES: 'import-dates', FILE_HASHES: 'file-hashes'}
+        level = {IMPORT_DATES: ''}
         for shape in (r'\d{4}', r'\d\d', r'\d\d'):
-            level = {o for n in level for t, o in self.outgoing.get(n, [])
-                     if re.fullmatch(shape, t, re.ASCII)}
-            self.dates |= level
-        self.dates -= {n for s, _, o in SYSTEM_EDGES for n in (s, o)}
-        self.left_out = self.dates | {IMPORT_DATES, FILE_HASHES}
+            level = {o: f'{date}-{t}'.lstrip('-') for n, date in level.items()
+                     for t, o in self.outgoing.get(n, []) if re.fullmatch(shape, t, re.ASCII)}
+            self.left_out = {**level, **self.left_out}
+        for n in {n for s, _, o in SYSTEM_EDGES for n in (s, o)} - {IMPORT_DATES, FILE_HASHES}:
+            self.left_out.pop(n, None)
 
     def node_files(self):
         return {name: h for name, h in self.hashes.items() if name.endswith('.json')}
@@ -975,7 +1017,8 @@ class Rehearsal:
                 self.restore()
         with self.step('look whether the source is unchanged'):
             for device in (one, two):
-                device.stop_service()
+                if device.service:
+                    device.stop_service()
             self.check_source()
 
     def import_node_files(self):
@@ -983,6 +1026,9 @@ class Rehearsal:
             '--import-node-files', self.old, self.one.graph,
             *(['--cut-future-times'] if self.options.cut_future_times else []),
             '-e', 'nid', on_node_files=True)
+        if result.status and b" wasn't imported. See to this" in result.err:
+            self.explain_refusal(result.err.decode(errors='replace'))
+            raise Refused
         self.must(result, 'the import ran')
         text = result.err.decode(errors='replace')
         for words, pattern in (
@@ -1002,6 +1048,22 @@ class Rehearsal:
         self.check('the import left the node files as they were',
                    tree_files(self.old) == self.source.files)
         self.check_data()
+
+    def explain_refusal(self, text):
+        """What the import listed, by kind. The list itself is private."""
+        kinds, code = Counter(), None
+        for line in text.splitlines():
+            if line.lstrip().startswith('- '):
+                kinds[code] += code is not None
+            elif found := [c for c in re.findall(r'\(([a-z-]+)\)', line) if c in CODES]:
+                code = found[0]
+        self.say('  ge has imported nothing yet. It lists what you have to see to first:')
+        for kind, count in sorted(kinds.items()):
+            self.say(f'    {REFUSALS.get(kind, "others")} ({kind}): {count:,}')
+        self.say(f'  The whole list, with names and commands, is at the end of {self.programs.log_path}')
+        self.say(f'  It is about the copy in {self.old}. Your graph is unchanged')
+        self.say('  Change the copy as the list says. Then run this again with the copy as the')
+        self.say('  source, and a new directory')
 
     def check_data(self):
         """Every data file is in the new graph."""
@@ -1044,7 +1106,7 @@ class Rehearsal:
                    f'{len(files):,} files, {wrong:,} wrong')
 
     def compare_listings(self):
-        kept = set(self.source.outgoing) - self.source.left_out
+        kept = set(self.source.outgoing) - self.source.left_out.keys()
         began = time.monotonic()
         old = self.listings(self.one, self.old, kept, on_node_files=True)
         self.say(f'  listed the node files in {time.monotonic() - began:.1f} s')
@@ -1347,11 +1409,9 @@ class Differences:
         out, left_out = self.source.outgoing, self.source.left_out
         kept = [(s, t, o) for s, links in out.items() for t, o in links
                 if s not in left_out and o not in left_out]
-        # ge takes none of these for a tag
-        large = {IMPORT_DATES, FILE_HASHES, IMPORT_URLS, SEQUENCE_IDS}
         self.tag_names = defaultdict(set)
         for s, t, o in kept:
-            if s == TAGS and o not in large:
+            if s == TAGS and o not in NO_TAGS:
                 self.tag_names[o].add(nfc(t))
         lists = {o for s, t, o in kept if s == TAGS or t in ('favorites', 'worse')}
         tops = {o for t, o in out.get(MIME_TYPES, []) if t and o != IMPORT_URLS}
@@ -1368,7 +1428,7 @@ class Differences:
     def read_members(self, kept):
         """Which nodes each tag and list has in the node files, by any link."""
         self.holders = {
-            'tags': {o for s, _, o in kept if s == TAGS},
+            'tags': {o for s, _, o in kept if s == TAGS} - NO_TAGS,
             'lists': {o for _, t, o in kept if t in ('favorites', 'worse')}}
         holders = set().union(*self.holders.values())
         self.members, unnamed, named = set(), set(), set()
@@ -1392,7 +1452,7 @@ class Differences:
         r.say('  member links added beside links with a label: '
               f'{len(self.to_be_added & after):,} of {len(self.to_be_added):,}')
         new_holders = {
-            'tags': {link.to for link in self.new[TAGS]},
+            'tags': {link.to for link in self.new[TAGS]} - NO_TAGS,
             'lists': {link.to for links in self.new.values() for link in links
                       if link.label in ('favorites', 'worse')}}
         for kind, holders in self.holders.items():
@@ -1438,7 +1498,7 @@ class Differences:
     def actual_links(self, expected):
         """Those that are expected, the imported URLs, and the nodes with a type."""
         r = self.rehearsal
-        actual, urls, typed = {}, set(), set(self.typed_before)
+        actual, urls, typed, perhaps_typed = {}, set(), set(self.typed_before), set()
         hosts = {link.to: link.label for link in self.new[HTTPS]}
         # the nodes under mime-types and file-extensions
         tops = {link.to for link in self.new[MIME_TYPES]}
@@ -1463,6 +1523,9 @@ class Differences:
                     self.type_members.add((s, link.to))
                 if key in expected:
                     actual[key] = link
+                    if (s, link.to) in self.type_members & self.to_be_added:
+                        # added for the tag, for the type or for both
+                        perhaps_typed.add(link.to)
                 elif s in hosts:
                     urls.add((hosts[s], label, link.to))
                 elif s == HTTPS or (s == IMPORT_URLS and link.to == HTTPS):
@@ -1479,7 +1542,7 @@ class Differences:
                     self.known['names and kinds of types'] += 1
                 else:
                     self.wrong('a link that only the new graph has', key)
-        return actual, urls, typed
+        return actual, urls, typed | perhaps_typed
 
     def expected_tags(self, expected):
         tags = defaultdict(set)
@@ -1499,6 +1562,8 @@ def rehearse(options):
     except Stopped as stop:
         r.say(f'\nSTOPPED by signal {stop.args[0]} in the step: {r.step_name}')
         status = 130
+    except Refused:
+        r.say('\nNOT IMPORTED YET: see to the list above first. No check has failed because of it')
     except Failed as failure:
         r.failures += 1
         r.say(f'\nCOULD NOT GO ON in the step: {r.step_name}: {failure}')
@@ -1536,6 +1601,8 @@ def main():
     g.add_argument('--seed', type=int, default=1)
     g.add_argument('--nodes', type=int, help='instead of those of the size')
     g.add_argument('--data-bytes', type=int, help='instead of those of the size')
+    g.add_argument('--obstacles', action='store_true',
+                   help='with links and files that stop the import until they are moved or removed')
     r = commands.add_parser('rehearse', help='go through the migration of a graph')
     r.add_argument('source', help='a graph of node files, which is only read')
     r.add_argument('work', nargs='?', help='a missing or empty directory')
