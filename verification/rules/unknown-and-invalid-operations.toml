@@ -169,6 +169,10 @@ gap = "Only what the next segment would hold is checked, not that it is sent."
 section = "invalid-operations"
 text = "An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
+gap = "The wording is unchecked."
 
 [[rule]]
 section = "invalid-operations"
