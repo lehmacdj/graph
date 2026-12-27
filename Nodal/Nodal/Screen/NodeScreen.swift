@@ -82,14 +82,6 @@ struct NodeScreen: View {
                 ConflictSection("Conflicting names", vm: vm, conflict: conflict, problem: $writeProblem)
             }
 
-            if !state.tags.isEmpty {
-                Section("Tags") {
-                    ForEach(state.tags) { tag in
-                        TransitionCell(tag)
-                    }
-                }
-            }
-
             if let favorites = state.favoriteLinks,
                favorites.count > 0
             {
@@ -103,6 +95,14 @@ struct NodeScreen: View {
             Section {
                 ForEach(state.links) { link in
                     TransitionCell(link)
+                }
+            }
+
+            if !state.tags.isEmpty {
+                Section("Tags") {
+                    ForEach(state.tags) { tag in
+                        TransitionCell(tag)
+                    }
                 }
             }
 
