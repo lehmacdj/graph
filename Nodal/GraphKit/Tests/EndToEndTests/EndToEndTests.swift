@@ -1044,7 +1044,8 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         let restored = try first.open()
         let before = try await restored.syncState()
         for name in ["g", "old"] {
-            let add = try await first.ge(["sync", "add", name] + first.remote)
+            // As ge backup prints it.
+            let add = try await first.ge(["sync", "add", name])
             #expect(add.status == 0, "\(add.text)")
             #expect(!add.text.contains("Switched"))
         }

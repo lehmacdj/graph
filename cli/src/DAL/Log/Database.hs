@@ -12,6 +12,7 @@ module DAL.Log.Database
     besidesUnfinishedGraph,
     openLogGraph,
     checkGraph,
+    databaseFileIn,
     closeLogGraph,
     withLogGraph,
     schema,

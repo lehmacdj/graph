@@ -7,7 +7,6 @@ module DAL.Log.SyncWarnings
     SyncState (..),
     warningsOf,
     serviceFile,
-    configuredRegion,
     shellWord,
   )
 where
@@ -181,7 +180,6 @@ syncState g = handle (throwIO . databaseFailure) do
 -- (docs/storage-sync-next/commands-and-configuration.md, Sync configuration)
 data Entry = Entry
   { directory :: FilePath,
-    region :: Maybe Text,
     pausedSince :: Maybe UTCTime,
     recoveries :: Maybe [Mark]
   }
@@ -209,11 +207,6 @@ configured dir = handle (\(_ :: IOException) -> pure Nothing) do
       place <- canonicalizePath dir
       found <- filterM (fmap (== place) . canonicalizePath . (.directory)) entries
       pure (Just (listToMaybe found))
-
--- | The region of the bucket of the graph in this directory, if it is configured.
--- The database doesn't know it.
-configuredRegion :: FilePath -> IO (Maybe Text)
-configuredRegion dir = (join >=> (.region)) <$> configured dir
 
 -- | A file of the sync service, which can be missing
 serviceFile :: FilePath -> IO FilePath

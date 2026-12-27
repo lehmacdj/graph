@@ -12,6 +12,7 @@ import DAL.Log.Store qualified as Store
 import DAL.Log.Wants (asEngine)
 import DAL.SQLite.Database (Connection, SQLData (..), execute, executeScript, openDatabase, openDatabaseReadOnly, query)
 import Data.Bits ((.|.))
+import Data.Text qualified as T
 import Database.SQLite3 qualified as Direct
 import Executable.GraphEditor.GoldenSpec (geEnvironment)
 import Executable.GraphEditor.SQLiteGraphSpec (big, geWith, link)
@@ -254,6 +255,7 @@ spec_backup = do
     local `shouldSatisfy` ("To put the backup back" `isInfixOf`)
     local `shouldSatisfy` ("Keep the old directory" `isInfixOf`)
     setMeta graph "mode" "synced"
+    opened graph \g -> execute g.database "UPDATE change SET not_sent = 0" []
     for_ [1, 2] (removeFile . pathOf graph)
     synced <- run "synced"
     synced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
@@ -269,21 +271,22 @@ spec_backup = do
     saysNothingOf "all-files" kept
     kept `shouldSatisfy` (("haven't arrived yet. `ge sync status " <> pack graph <> "`") `isInfixOf`)
     synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
-    synced `shouldSatisfy` (("`ge sync add " <> pack graph) `isInfixOf`)
+    -- (the directory's name for the old graph has the date)
+    synced `shouldSatisfy` (("`ge sync add " <> pack graph <> "`") `isInfixOf`)
+    synced `shouldSatisfy` (("`ge sync add " <> pack graph <> ".old-") `isInfixOf`)
+    -- a change that wasn't sent names a file that nobody else has
+    opened graph \g -> execute g.database "UPDATE change SET not_sent = 1" []
+    (unsentCode, _, unsentErr) <- backup graph (dir </> "unsent")
+    unsentCode `shouldBe` 1
+    says "blob-missing" unsentErr
+    length (lines unsentErr) `shouldBe` 2
+    opened graph \g -> execute g.database "UPDATE change SET not_sent = 0" []
     let setState key value = opened graph \g ->
           execute g.database "INSERT INTO sync_state (key, value) VALUES (?, ?)" [SQLText key, SQLText value]
+    -- each directory goes on with its own bucket
     setState "remote" "{\"bucket\":\"b\",\"endpoint\":\"https://x.example\",\"prefix\":\"\"}"
     placed <- run "placed"
-    for_ ["", ".old"] \end ->
-      placed
-        `shouldSatisfy` ( ( "`ge sync add "
-                              <> pack graph
-                              <> end
-                              <> " --endpoint https://x.example --bucket b --prefix ''`"
-                          )
-                            `isInfixOf`
-                        )
-    placed `shouldSatisfy` ("Add --region" `isInfixOf`)
+    saysNothingOf "x.example" placed
     setState "merge_remote" "{}"
     merging <- run "merging"
     says "merge-pending" merging
@@ -294,6 +297,57 @@ spec_backup = do
       out <- run (unpack what)
       says ("graph-in-maintenance: " <> what) out
       out `shouldSatisfy` (hint `isInfixOf`)
+  it "prints commands that put a backup back twice" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        -- the commands that move directories, as they are printed
+        moves out = [command | line <- lines out, "`[ ! -e" `isInfixOf` line, command <- take 1 (drop 1 (T.splitOn "`" line))]
+        run command = (== ExitSuccess) <$> runProcess (shell (unpack command))
+        names = length <$> opened' graph
+        opened' at = opened at (named . (.database))
+    graphWith 1 graph
+    (_, first', _) <- backup graph (dir </> "one")
+    traverse run (moves first') `shouldReturn` [True, True]
+    opened graph (`addData` 2)
+    -- the name for the old directory is one that is free, not the one of before
+    (_, second', _) <- backup graph (dir </> "two")
+    opened graph (`addData` 3)
+    traverse run (moves second') `shouldReturn` [True, True]
+    names `shouldReturn` 2
+    old <- sort . filter ("g.old-" `isPrefixOf`) <$> listDirectory dir
+    length old `shouldBe` 2
+    listDirectory dir >>= (`shouldMatchList` ("g" : old))
+    sort <$> traverse (fmap length . opened' . (dir </>)) old `shouldReturn` [1, 3]
+    -- the same commands again move nothing into another graph
+    before <- traverse (listDirectory . (dir </>)) old
+    traverse run (moves second') `shouldReturn` [False, False]
+    traverse (listDirectory . (dir </>)) old `shouldReturn` before
+    -- the backup can have the name that the old directory would get
+    (_, third, _) <- backup graph (dir </> "g.old")
+    traverse run (moves third) `shouldReturn` [True, True]
+    names `shouldReturn` 2
+  it "makes no backup of a graph that was moved or replaced meanwhile" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        built = dir </> ".copy*.backing-up*" </> "graph" </> "graph.sqlite3"
+        untilBuilt = whenM (null <$> glob built) (threadDelay 500 >> untilBuilt)
+    graphWith 40 graph
+    opened graph \g -> executeScript g.database "CREATE TABLE large AS SELECT zeroblob(100000000)"
+    for_ [False, True] \isReplaced -> do
+      let copy = dir </> ("copy" <> show isReplaced)
+      (code, out, err) <- withAsync (backup graph copy) \running -> do
+        timeout 30000000 untilBuilt `shouldReturn` Just ()
+        renameDirectory graph (dir </> "away")
+        when isReplaced (graphWith 2 graph)
+        wait running
+      (code, out) `shouldBe` (1, "")
+      says "graph-moved" err
+      doesPathExist copy `shouldReturn` False
+      when isReplaced (removeDirectoryRecursive graph)
+      renameDirectory (dir </> "away") graph
+    renameDirectory (graph </> "blobs") (dir </> "blobs")
+    (code, _, err) <- backup graph (dir </> "copy")
+    code `shouldBe` 1
+    says "blobs-directory-missing" err
+    doesPathExist (dir </> "copy") `shouldReturn` False
   it "keeps a copy of a damaged database, and says so" $ inScratch \dir -> do
     let (graph, copy) = (dir </> "g", dir </> "copy")
         database = graph </> "graph.sqlite3"

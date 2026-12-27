@@ -8,16 +8,17 @@ module DAL.Log.Backup
   )
 where
 
+import DAL.FileSystemOperations.Metadata (isNameTaken)
 import DAL.Log.Blobs
-import DAL.Log.Database (checkGraph, storedOperation)
+import DAL.Log.Database (checkGraph, databaseFileIn, storedOperation)
 import DAL.Log.NewGraph
 import DAL.Log.Operation
-import DAL.Log.SyncWarnings (configuredRegion, shellWord)
+import DAL.Log.SyncWarnings (shellWord)
 import DAL.SQLite.Database
 import DAL.Serialization (doesNodeExist)
-import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Bits ((.&.), (.|.))
 import Data.ByteString qualified as B
+import Data.Time (getZonedTime)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
@@ -37,8 +38,8 @@ data Copied = Copied
     -- | the files that couldn't be read, and directories of them, with the
     -- reasons
     unreadable :: [(FilePath, Text)],
-    -- | how many files the graph names that aren't on this device, but maybe
-    -- on others
+    -- | how many files the graph names that aren't on this device, but are on
+    -- others or in the bucket
     absent :: Int,
     -- | those of them that only replaced versions have
     absentReplaced :: Int
@@ -48,8 +49,6 @@ data Copied = Copied
 data Facts = Facts
   { mode :: Mode,
     maintenance :: Maybe Text,
-    -- | where it syncs
-    remote :: Maybe Remote,
     -- | whether a merge into another graph has begun
     isMerging :: Bool,
     -- | whether every file is to be kept on this device
@@ -58,13 +57,11 @@ data Facts = Facts
     current :: Set ByteString,
     -- | those that the log names, replaced versions included
     named :: Set ByteString,
+    -- | those that changes name which this device hasn't sent
+    unsent :: Set ByteString,
     -- | how many changes of the log can't be read
     unreadChanges :: Int
   }
-
-data Remote = Remote {endpoint :: Text, bucket :: Text, prefix :: Text}
-  deriving stock (Generic)
-  deriving anyclass (FromJSON)
 
 -- | Copy the graph in the first directory to the second, where nothing may be,
 -- and say what the copy has. Whether it is whole: its database isn't damaged, and
@@ -82,11 +79,25 @@ backUpGraph source' target' = readably Backup do
   target <- absolute target'
   unlessM (isSQLiteGraph source) $ refuseOther source
   checkPlaces Backup source target
+  opened <- databaseFileIn source
+  let -- the database is read from the open file and the blobs by their path, so
+      -- those would be another graph's, or seem to be missing
+      staysThere = do
+        now <- databaseFileIn source
+        unless (now == opened) . throwIO . OtherError $
+          "the graph at "
+            <> pack source
+            <> " was moved away or replaced while it was copied, so there is no backup"
+            <> " (graph-moved). Leave it in its place until ge backup has ended"
   copied <-
     bracket (needingFiles source (openDatabaseReadOnly source)) Direct.close \conn -> do
+      staysThere
       needingFiles source (checkGraph source conn)
-      region <- configuredRegion source
-      buildInPlace Backup target (copyGraph source conn) (describe given target region)
+      buildInPlace
+        Backup
+        target
+        (copyGraph source conn staysThere)
+        (\copied -> nameForOld given >>= \old -> describe given old target copied)
   pure (null copied.unreadable && null copied.damage)
   where
     absolute = fmap dropTrailingPathSeparator . makeAbsolute
@@ -117,8 +128,9 @@ needingFiles source action =
             <> tshow e
       else throwIO e
 
-copyGraph :: FilePath -> Connection -> FilePath -> IO Copied
-copyGraph source conn new = noticingFullDisk new do
+-- | The action, run once all is copied, throws if that was in part of another graph.
+copyGraph :: FilePath -> Connection -> IO () -> FilePath -> IO Copied
+copyGraph source conn staysThere new = noticingFullDisk new do
   createDirectory new
   -- a private graph's backup is private too
   getFileStatus source >>= setFileMode new . (ownerModes .|.) . (accessModes .&.) . fileMode
@@ -152,20 +164,25 @@ copyGraph source conn new = noticingFullDisk new do
       isAbsent digest = digest `notMember` there && not (isUnreadable (blobPath source digest))
       missing = filter isAbsent (maybe [] (toList . (.named)) facts)
       isLocal = maybe False ((== Local) . (.mode)) facts
-      lost =
-        [ ( blobPath source digest,
-            "it is missing, and a graph that isn't synced can't get it from anywhere (blob-missing)"
-          )
-        | isLocal,
-          digest <- missing
-        ]
+      onlyHere digest = isLocal || maybe False ((digest `member`) . (.unsent)) facts
+      (lost, elsewhere) = partition onlyHere missing
+      whyLost
+        | isLocal = "it is missing, and a graph that isn't synced can't get it from anywhere"
+        | otherwise = "it is missing, and this device hasn't sent the change that names it"
+  staysThere
+  hasDirectory <- doesDirectoryExist (blobsDirectory source)
+  unless (hasDirectory || maybe True (null . (.named)) facts) . throwIO . OtherError $
+    "the graph has files, but their directory "
+      <> pack (blobsDirectory source)
+      <> " is gone, so there is no backup (blobs-directory-missing)"
   pure
     Copied
       { files = length copied,
-        unreadable = failed <> lost,
-        absent = if isLocal then 0 else length missing,
+        unreadable =
+          failed <> [(blobPath source digest, whyLost <> " (blob-missing)") | digest <- lost],
+        absent = length elsewhere,
         absentReplaced =
-          length [() | Just known <- [facts], digest <- missing, digest `notMember` known.current],
+          length [() | Just known <- [facts], digest <- elsewhere, digest `notMember` known.current],
         ..
       }
 
@@ -181,24 +198,24 @@ factsOf :: Connection -> IO Facts
 factsOf copy = do
   mode <- graphMode copy
   maintenance <- graphMaintenance copy
-  remote <- state "remote"
   isMerging <- not . null <$> state "merge_remote"
   keepsAll <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM meta WHERE key = 'pin_all'" []
   rows <- query copy "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
-  changes <- query copy "SELECT n, id, state FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
+  changes <- query copy "SELECT n, id, state, not_sent FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
   let current = setFromList [digest | [SQLBlob digest] <- rows]
-      add (!names, !unread) (n, name, state') =
-        tryAny (filesOf copy n names) <&> \case
-          Right (names', verdict) | isIntact name state' verdict -> (names', unread)
+      add (!names, !unsent', !unread) (n, name, state', notSent) =
+        tryAny (filesOf copy n) <&> \case
+          Right (found, verdict)
+            | isIntact name state' verdict ->
+                (names <> found, if notSent == 1 then unsent' <> found else unsent', unread)
           -- the tables know the files of current versions
-          _ -> (names, unread + 1)
-  (named, unreadChanges) <-
-    foldM add (current, 0) [(n, name, s) | [SQLInteger n, name, SQLInteger s] <- changes]
-  pure
-    Facts
-      { remote = listToMaybe [r | [SQLText t] <- remote, Right r <- [eitherDecodeStrict (encodeUtf8 t)]],
-        ..
-      }
+          _ -> (names, unsent', unread + 1)
+  (named, unsent, unreadChanges) <-
+    foldM
+      add
+      (current, mempty, 0)
+      [(n, name, s, notSent) | [SQLInteger n, name, SQLInteger s, SQLInteger notSent] <- changes]
+  pure Facts {..}
   where
     state key = query copy "SELECT value FROM sync_state WHERE key = ?" [SQLText key]
     -- a change in state 2 waits for an update of the program, so what this one
@@ -208,12 +225,12 @@ factsOf copy = do
         Valid _ _ -> True
         _ -> state' == 2
 
--- | These files with those that a change names, and what the change is. It is
--- read now, so that its damage can be caught.
-filesOf :: Connection -> Int64 -> Set ByteString -> IO (Set ByteString, Verdict)
-filesOf copy n names = do
+-- | The files that a change names, and what the change is. It is read now, so
+-- that its damage can be caught.
+filesOf :: Connection -> Int64 -> IO (Set ByteString, Verdict)
+filesOf copy n = do
   bytes <- storedOperation copy n
-  evaluate (maybe (names, NoId "it isn't there") (foldOperation add names) bytes)
+  evaluate (maybe (mempty, NoId "it isn't there") (foldOperation add mempty) bytes)
   where
     add found = \case
       -- (without keeping the bytes of the change)
@@ -234,10 +251,21 @@ copyDatabase from to =
         Direct.BackupDone -> pure ()
         Direct.BackupOK -> go backup
 
--- | Say what the copy has, and how to use it. The region is that of the bucket,
--- if the graph is configured.
-describe :: FilePath -> FilePath -> Maybe Text -> Copied -> IO ()
-describe source target region copied = do
+-- | Where the graph can be moved to when the backup takes its place. Nothing is
+-- there now. The name has the date, since a directory from an earlier time would
+-- get the graph inside it.
+nameForOld :: FilePath -> IO FilePath
+nameForOld source = do
+  today <- formatTime defaultTimeLocale "%F" <$> getZonedTime
+  let name = source <> ".old-" <> today
+      go (candidate : others) = isNameTaken candidate >>= bool (pure candidate) (go others)
+      go [] = pure name
+  go (name : [name <> "-" <> show n | n <- [2 :: Int ..]])
+
+-- | Say what the copy has, and how to use it: the graph's directory, where to
+-- move it, and that of the backup.
+describe :: FilePath -> FilePath -> FilePath -> Copied -> IO ()
+describe source old' target copied = do
   say $ "copied the graph to " <> pack target <> ", with " <> counted copied.files "file"
   unless (null copied.damage) do
     sayErr $
@@ -281,18 +309,19 @@ describe source target region copied = do
     say "A merge of the graph into another one has begun, which `ge sync resume` goes on with (merge-pending)"
   say "To put the backup back:"
   for_ (zip [1 :: Int ..] steps) \(n, step) -> say $ "  " <> tshow n <> ". " <> step
-  when (isSynced && not isMerging && isNothing region) $
-    say "Add --region to `ge sync add` if the bucket needs another region than auto"
   where
     isSynced = maybe False ((== Synced) . (.mode)) copied.facts
     isMerging = maybe False (.isMerging) copied.facts
-    old = pack source <> ".old"
+    old = pack old'
     steps =
       [ "Quit all programs that use the graph",
-        "Move the graph's old directory away as a whole, for example to "
-          <> old
-          <> ". Copy nothing into it: that can damage its database",
-        "Move or copy the backup to " <> pack source
+        "Move the graph's old directory away as a whole: "
+          <> moving (pack source) old
+          <> ". If that does nothing, something is at its new place already: use another name, here"
+          <> " and below. Copy nothing into the old directory: that can damage its database",
+        "Move the backup to its place: "
+          <> moving (pack target) (pack source)
+          <> ", or with cp -R in place of mv to keep the backup"
       ]
         <> if isSynced
           then
@@ -309,14 +338,13 @@ describe source target region copied = do
                 <> " was synced since then, `ge sync add` refuses the backup and names the merge that"
                 <> " brings it in"
             ]
-    syncing directory
-      | isMerging = "`ge sync resume " <> shellWord directory <> "`"
-      | otherwise = "`ge sync add " <> unwords (shellWord directory : options) <> "`"
-    options = case copied.facts >>= (.remote) of
-      Nothing -> []
-      Just r ->
-        ["--endpoint", shellWord r.endpoint, "--bucket", shellWord r.bucket, "--prefix", shellWord r.prefix]
-          <> concat [["--region", shellWord name] | Just name <- [region], name /= "auto"]
+    -- mv would put it into a directory that is there
+    moving from to =
+      "`[ ! -e " <> shellWord to <> " ] && mv " <> unwords (map shellWord [from, to]) <> "`"
+    -- without a bucket: each directory knows its own, also if the graph has moved
+    -- since the backup
+    syncing directory =
+      (if isMerging then "`ge sync resume " else "`ge sync add ") <> shellWord directory <> "`"
 
 counted :: Int -> Text -> Text
 counted 1 what = "1 " <> what
