@@ -140,6 +140,6 @@ import Testing
 
     @Test(arguments: vectors.keyCodes.refused)
     func refusesKeyCode(_ vector: EncryptionVectors.KeyCodes.Code) {
-        #expect(throws: InvalidKeyCode()) { try GraphKey(code: vector.code) }
+        #expect(throws: InvalidKeyCode.self) { try GraphKey(code: vector.code) }
     }
 }

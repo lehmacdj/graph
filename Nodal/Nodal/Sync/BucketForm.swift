@@ -47,10 +47,21 @@ struct CredentialsFields: View {
         if remote.asksForAccessKeyID {
             TextField("Access key id", text: $entry.accessKeyID).code()
         }
-        SecureField(
-            remote.asksForAccessKeyID ? "Secret access key" : "Shared access signature (SAS)",
+        SecretField(
+            title: remote.asksForAccessKeyID ? "Secret access key" : "Shared access signature (SAS)",
             text: $entry.secret)
-            .code()
+    }
+}
+
+/// Asks for a secret, such as a key code, with the system's field for passwords: it shows dots, also to
+/// programs that read the screen through accessibility, and on a Mac no other program gets the keys that
+/// are pressed (docs/storage-sync-next/encryption.md). Nothing else may show or keep the text.
+struct SecretField: View {
+    let title: String
+    @Binding var text: String
+
+    var body: some View {
+        SecureField(title, text: $text).code().privacySensitive()
     }
 }
 
@@ -210,6 +221,7 @@ struct BucketForm: View {
         .onChange(of: settings.action?.phase) { _, phase in
             if phase == .done { dismiss() }
         }
+        .onDisappear { entry = CredentialsEntry() }
     }
 
     private func submit() {

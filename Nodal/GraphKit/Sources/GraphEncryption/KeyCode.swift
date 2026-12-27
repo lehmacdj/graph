@@ -40,7 +40,7 @@ extension GraphKey {
         var characters: [UInt8] = []
         for scalar in code.unicodeScalars where !scalar.properties.isWhitespace {
             // Only ASCII letters have two cases here.
-            guard scalar.isASCII else { throw InvalidKeyCode() }
+            guard scalar.isASCII else { throw .character }
             switch scalar {
             case "-": continue
             case "i", "I", "l", "L": characters.append(UInt8(ascii: "1"))
@@ -49,17 +49,17 @@ extension GraphKey {
             default: characters.append(UInt8(scalar.value))
             }
         }
-        guard characters.starts(with: Self.prefix),
-            characters.count == Self.prefix.count + Self.characterCount
-        else { throw InvalidKeyCode() }
+        let values = characters.map(Self.alphabet.firstIndex)
+        if values.contains(nil) { throw .character }
+        guard characters.starts(with: Self.prefix) else { throw .prefix }
+        guard characters.count == Self.prefix.count + Self.characterCount else {
+            throw .length(characters.count)
+        }
 
         var decoded = Data()
         var bits: UInt32 = 0
         var bitCount = 0
-        for character in characters.dropFirst(Self.prefix.count) {
-            guard let value = Self.alphabet.firstIndex(of: character) else {
-                throw InvalidKeyCode()
-            }
+        for value in values.compactMap(\.self).dropFirst(Self.prefix.count) {
             bits = bits << 5 | UInt32(value)
             bitCount += 5
             if bitCount >= 8 {
@@ -71,17 +71,34 @@ extension GraphKey {
         let key = Data(decoded.prefix(Self.byteCount))
         guard spareBits == 0, decoded.dropFirst(Self.byteCount) == Self.check(key),
             let result = GraphKey(bytes: key)
-        else { throw InvalidKeyCode() }
+        else { throw .check }
         self = result
     }
 }
 
-/// Text that isn't a key code. It doesn't repeat the text, which may be a
-/// key with one wrong character.
-public struct InvalidKeyCode: Error, Equatable, CustomStringConvertible, LocalizedError {
+/// Why a text isn't a key code. It doesn't repeat the text or any part of it, since that may
+/// be a key with one wrong character.
+public enum InvalidKeyCode: Error, Equatable, CustomStringConvertible, LocalizedError {
+    /// It has something that is neither in the alphabet nor ignored.
+    case character
+    case prefix
+    /// How many characters it has with the prefix, without what is ignored.
+    case length(Int)
+    /// The check characters aren't those of the rest.
+    case check
+
     public var description: String {
-        "This isn't a valid key code: a character is missing or mistyped. A code is "
-            + "\"gk1-\" followed by 11 groups of 5 letters and digits (invalid-key-code)"
+        let reason = switch self {
+        case .character:
+            "it has a character that no key code has. A code has only digits, hyphens and the "
+                + "letters of the English alphabet without u"
+        case .prefix: "it doesn't begin with \"gk1-\""
+        case .length(let count):
+            "it has \(count) letters and digits, and a code has 58: \"gk1-\" and then 11 groups "
+                + "of 5"
+        case .check: "it has the right length, but at least one character is mistyped"
+        }
+        return "This isn't a valid key code: \(reason) (invalid-key-code)"
     }
 
     public var errorDescription: String? { description }

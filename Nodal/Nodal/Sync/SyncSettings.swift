@@ -136,6 +136,11 @@ final class SyncSettings: Identifiable {
             keepsAllFiles: try await store.keepsAllFiles())
         details.isKeyNeeded = try await store.notices()
             .contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
+        // the notice stays until the engine has reached the bucket with a key that came since
+        if details.isKeyNeeded, let id = details.state.key,
+            let keys = try? await context.keys.items(of: details.state.graph) {
+            details.isKeyNeeded = keys[id] == nil
+        }
         if let remote = details.remote, remote.needsCredentials {
             do {
                 details.accessKeyID = try context.accessKeyID(for: remote)
@@ -252,6 +257,11 @@ final class SyncSettings: Identifiable {
                 Nothing is lost, and nothing is sent. The graph can't be changed until it is done.
                 """,
             .init(label: "Rebuild this graph") { try await $0.rebuild() })
+    }
+
+    /// Gets the graph's key from its code, for a device that lacks it.
+    func enterKeyCode(_ code: String) {
+        begin("Use the key code", .init(label: "") { try await $0.enterKeyCode(code) })
     }
 
     // MARK: Credentials

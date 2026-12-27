@@ -1,11 +1,20 @@
 import Foundation
 import GraphEncryption
-import GraphLogStore
+@testable import GraphLogStore
 import GraphStore
 @testable import GraphSync
 @testable import SyncService
 import Synchronization
 import Testing
+
+extension LogStore {
+    /// As in a database that hasn't recorded which key its graph has.
+    fileprivate func forgetKey() async throws {
+        try await transaction(by: .engine) {
+            try db.run("DELETE FROM sync_state WHERE key = ?", [SyncStateKey.key])
+        }
+    }
+}
 
 /// What the app does otherwise than `ge sync`, whose tests are in SyncCommandTests.swift.
 @Suite struct GraphActionsTests {
@@ -120,6 +129,92 @@ import Testing
         await #expect(throws: ServiceError.keyNotHere) {
             try await Dialog().actions(store, on: elsewhere).keyCode()
         }
+    }
+
+    /// A device without the key of a synced graph: a copy of one that another device syncs.
+    private func copyWithoutKey(in root: URL? = nil) async throws -> (
+        Mac, LogStore, InMemoryGraphKeyStore, code: String
+    ) {
+        let mac = Mac(), keys = InMemoryGraphKeyStore(), other = Mac(bucketOf: mac, keys: keys)
+        let store = try await mac.create("g")
+        let actions = Dialog().actions(store, on: mac)
+        try await actions.configure(remote(mac))
+        try await mac.whileServing {
+            try await eventually("everything is sent") {
+                try await store.unsentChanges().count == 0
+            }
+        }
+        try FileManager.default.copyItem(atPath: mac.path("g"), toPath: other.path("g"))
+        let copy = try other.store("g")
+        try await Dialog().actions(copy, on: other).add(remote(mac))
+        return (other, copy, keys, try await actions.keyCode())
+    }
+
+    /// Without the bucket, since the database says which key it is.
+    @Test func takesTheKeyCodeOfAGraphThatIsHere() async throws {
+        let (mac, store, keys, code) = try await copyWithoutKey()
+        let graph = try await store.graphID(), dialog = Dialog()
+        var offline = mac.context
+        offline.bucket = { _, _ in throw ServiceError.needsRemote("nobody may ask the bucket") }
+        offline.output = { text in dialog.said.withLock { $0.append(text) } }
+        offline.errorOutput = offline.output
+        let actions = GraphActions(store, offline)
+        for (entered, expected) in [
+            (try GraphKey.random().code, "(wrong-graph-key)"),
+            (String(code.dropLast()), "57 letters and digits"),
+        ] {
+            await #expect { try await actions.enterKeyCode(entered) } throws: {
+                describe($0).contains(expected) && !describe($0).contains(entered)
+            }
+            #expect(await keys.items(of: graph).isEmpty)
+        }
+        try await mac.whileServing {
+            try await eventually("the engine needs the key") {
+                try await store.notices().contains { $0.contains("(key-needed)") }
+            }
+            try await actions.enterKeyCode(
+                " " + code.uppercased().replacing("-", with: "-\n") + "\r\n")
+            let end = ContinuousClock.now + .seconds(20)
+            // The action itself tells the engine, so nothing else may here.
+            while try await !store.notices().isEmpty, ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(try await store.notices().isEmpty)
+        }
+        #expect(await keys.items(of: graph).keys.map(\.self) == [try await store.syncState().key])
+        #expect(dialog.said.withLock { $0 } == ["This device has the key of the graph now"])
+    }
+
+    /// Then only the bucket says which one it is.
+    @Test func takesTheKeyCodeWithoutARecordedKey() async throws {
+        let (mac, store, keys, code) = try await copyWithoutKey()
+        let graph = try await store.graphID()
+        try await store.forgetKey()
+        #expect(try await store.syncState().key == nil)
+        let actions = Dialog().actions(store, on: mac)
+        for (entered, expected) in [
+            (try GraphKey.random().code, "(wrong-graph-key)"), ("x", "(invalid-key-code)"),
+        ] {
+            await #expect { try await actions.enterKeyCode(entered) } throws: {
+                describe($0).contains(expected)
+            }
+            #expect(await keys.items(of: graph).isEmpty)
+        }
+        try await actions.enterKeyCode(code)
+        #expect(await keys.items(of: graph).count == 1)
+    }
+
+    /// For the check of the key code fields by hand (README.md), with `KEYLESS_GRAPH`: a graph
+    /// that lacks its key, and a bucket with a graph whose key this device lacks.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["KEYLESS_GRAPH"] != nil))
+    func leavesAGraphWithoutItsKey() async throws {
+        let place = URL(
+            filePath: ProcessInfo.processInfo.environment["KEYLESS_GRAPH"]!, directoryHint: .isDirectory)
+        let (mac, store, _, _) = try await copyWithoutKey()
+        try await store.addNotice(.keyNeeded, "\(KeyProblem.needed)")
+        try FileManager.default.copyItem(at: mac.bucketURL, to: place.appending(path: "remote"))
+        try FileManager.default.copyItem(at: store.directory, to: place.appending(path: "g"))
+        print("The graph is \(try await store.graphID().hex)")
     }
 
     /// Without signals, a cancellation of the task cuts short what an action waits for.

@@ -56,6 +56,7 @@ struct JoinScreen: View {
         .interactiveDismissDisabled(joining.isWorking)
         // they are stored by then
         .onChange(of: joining.path) { entry = CredentialsEntry() }
+        .onDisappear { entry = CredentialsEntry() }
         .onChange(of: joining.joined) { _, joined in
             if let joined, joined.note == nil { open(joined) }
         }
@@ -185,11 +186,7 @@ private struct NewDeviceForm: View {
             if joining.isWorking { Button("Stop") { joining.stop() } }
             if joining.isKeyMissing {
                 Section {
-                    TextField("Key code", text: $code, axis: .vertical)
-                        .focused($isEntering)
-                        .code()
-                        .monospaced()
-                        .privacySensitive()
+                    SecretField(title: "Key code", text: $code).focused($isEntering)
                 } header: {
                     Text("Key code")
                 } footer: {

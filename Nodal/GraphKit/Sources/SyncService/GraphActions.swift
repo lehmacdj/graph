@@ -300,6 +300,32 @@ public struct GraphActions: Sendable {
         return try GraphKeys(graph: state.graph, storedKey: item, id: id).key.code
     }
 
+    /// Gets the key of a synced graph from its key code. The code is stored nowhere, and no
+    /// message has it. A key that isn't the graph's isn't stored.
+    public func enterKeyCode(_ code: String) async throws {
+        let state = try await store.syncState()
+        guard state.mode == .synced else { throw LogStoreError.notSynced }
+        if let id = state.key {
+            try await context.keys.store(code: code, of: state.graph, needed: id)
+        } else {
+            // The engine hasn't found out yet which key it is, so the bucket has to say.
+            guard let remote = try context.configuration.load().graph(directory: path)?.remote
+            else { throw RecoveryError.notConfigured(store.directory) }
+            // It says at once if it isn't one.
+            _ = try GraphKey(code: code)
+            try requireCredentials(remote)
+            progress("Looking which key the graph has")
+            try await interruptible("Nothing was changed") { [context] in
+                let bucket = try context.openBucket(remote)
+                _ = try await SyncSetup(remote: remote.remote, keys: context.keys)
+                    .find(state.graph, in: bucket, code: code)
+            }
+        }
+        // The engine looks for the key again.
+        DarwinNotification.post(ConfigurationFile.changedNotification)
+        say("This device has the key of the graph now")
+    }
+
     // MARK: Merging and moving
 
     /// Merges the graph into another one, after a question.

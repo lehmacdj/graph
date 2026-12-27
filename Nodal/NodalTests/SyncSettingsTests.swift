@@ -467,6 +467,120 @@ import Testing
         #expect(key.code == nil)
     }
 
+    // MARK: Entering secrets
+
+    /// A graph that is synced here and whose key only another device has, and its key code.
+    private func graphWithoutKey() async throws -> (LogStore, code: String) {
+        let store = try await graph("g")
+        let key = GraphKeys(graph: try await store.graphID(), key: try .random())
+        _ = try await store.switchToSynced(with: remote.remote, key: key.id)
+        try await store.addNotice(.keyNeeded, "this device doesn't have the graph's key yet (key-needed)")
+        return (store, key.key.code)
+    }
+
+    @Test func takesTheKeyCode() async throws {
+        let (store, code) = try await graphWithoutKey()
+        let settings = await settings(store)
+        #expect(settings.details.loaded?.isKeyNeeded == true)
+        var shown = ""
+        for (entered, problem) in [
+            (try GraphKey.random().code, "(wrong-graph-key)"), (code + "0", "it has 59 letters and digits"),
+        ] {
+            settings.enterKeyCode(entered)
+            guard case .failed(let text) = try await end(settings) else {
+                Issue.record("it was taken")
+                continue
+            }
+            #expect(text.contains(problem))
+            dump(settings.action, to: &shown)
+            #expect(!shown.contains(entered))
+            #expect(settings.details.loaded?.isKeyNeeded == true)
+        }
+        settings.enterKeyCode(code)
+        #expect(try await end(settings) == .done)
+        dump(settings.action, to: &shown)
+        dump(settings.details, to: &shown)
+        #expect(!shown.contains(code))
+        // also before the engine has reached the bucket
+        #expect(try await store.notices().count == 1)
+        #expect(settings.details.loaded?.isKeyNeeded == false)
+        #expect(try await settings.keyCode() == code)
+    }
+
+    private func textFields(in view: UIView) -> [UITextField] {
+        (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(textFields)
+    }
+
+    /// Shows a view in a window until `body` ends.
+    private func showing(_ view: some View, _ body: (UIWindow) async throws -> Void) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await body(window)
+    }
+
+    /// A copied code can have line breaks, which a field with one line mustn't take for its end.
+    @Test func aSecretFieldTakesAPastedCode() async throws {
+        let key = try GraphKey.random()
+        var (text, submissions) = ("", 0)
+        let field = SecretField(title: "Key code", text: Binding(get: { text }, set: { text = $0 }))
+            .onSubmit { submissions += 1 }
+        try await showing(field) { window in
+            try await eventually("the field") { !textFields(in: window).isEmpty }
+            let field = try #require(textFields(in: window).first)
+            #expect(field.isSecureTextEntry)
+            #expect(field.becomeFirstResponder())
+            defer { UIPasteboard.general.items = [] }
+            for separator in ["-\n", "-\r\n", " ", "\u{2028}", "\n\n"] {
+                UIPasteboard.general.setItems(
+                    [["public.utf8-plain-text": key.code.replacing("-", with: separator) + "\n"]],
+                    options: [.localOnly: true])
+                field.selectAll(nil)
+                field.paste(nil)
+                try await eventually("the pasted code") { !text.isEmpty }
+                #expect((try? GraphKey(code: text)) == key, "with \(Array(separator.utf8))")
+                #expect(submissions == 0)
+                field.selectAll(nil)
+                field.deleteBackward()
+                try await eventually("an empty field") { text.isEmpty }
+            }
+        }
+    }
+
+    /// Each field that takes a secret is the system's for passwords, and a closed screen leaves none.
+    @Test func secretsAreEnteredInSecureFields() async throws {
+        let (store, _) = try await graphWithoutKey()
+        let settings = await settings(store)
+        let far = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        let screens: [(AnyView, String)] = [
+            (AnyView(SyncScreen(settings: settings)), "Key code"),
+            (AnyView(NavigationStack { BucketForm(settings: settings, purpose: .change, remote: far) }),
+                "Secret access key"),
+            (AnyView(JoinScreen(joining: GraphJoining(context: context) { nil }, remote: far) { _ in }),
+                "Secret access key"),
+        ]
+        for (screen, title) in screens {
+            try await showing(screen.environment(\.dynamicTypeSize, .xSmall)) { window in
+                @MainActor func field() -> UITextField? {
+                    textFields(in: window).first { $0.placeholder == title }
+                }
+                @MainActor func scroll(_ view: UIView) {
+                    if let view = view as? UIScrollView {
+                        view.contentOffset.y = max(0, view.contentSize.height - view.bounds.height)
+                    }
+                    view.subviews.forEach(scroll)
+                }
+                try await eventually("the field “\(title)”") {
+                    if field() == nil { scroll(window) }
+                    return field() != nil
+                }
+                #expect(field()?.isSecureTextEntry == true)
+            }
+        }
+    }
+
     /// The app can leave the foreground while the code is read.
     @Test func showsNoKeyCodeThatWasHidden() async {
         let (hidden, hide) = AsyncStream.makeStream(of: Void.self)

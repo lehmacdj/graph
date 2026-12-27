@@ -22,6 +22,8 @@ extension SyncProblem {
 struct SyncScreen: View {
     @Bindable var settings: SyncSettings
     @State private var showsKeyCode = false
+    /// The key code that is entered for a graph without its key.
+    @State private var enteredCode = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -47,7 +49,9 @@ struct SyncScreen: View {
                     if details.isSynced {
                         DevicesSection(settings: settings, details: details)
                         FilesSection(settings: settings, details: details)
-                        KeysSection(details: details) { showsKeyCode = true }
+                        KeysSection(settings: settings, details: details, code: $enteredCode) {
+                            showsKeyCode = true
+                        }
                     }
                     RecoverySection(settings: settings, details: details)
                 case .failed(let error):
@@ -64,6 +68,8 @@ struct SyncScreen: View {
         .sheet(item: $settings.action) { SyncActionScreen(settings: settings, action: $0) }
         .sheet(isPresented: $showsKeyCode) { KeyCodeScreen(settings: settings) }
         .onChange(of: settings.status.revision, initial: true) { settings.load() }
+        .onChange(of: settings.action?.phase) { if settings.action?.phase == .done { enteredCode = "" } }
+        .onDisappear { enteredCode = "" }
     }
 }
 
@@ -303,7 +309,9 @@ private struct FilesSection: View {
 }
 
 private struct KeysSection: View {
+    let settings: SyncSettings
     let details: SyncSettings.Details
+    @Binding var code: String
     let showCode: () -> Void
 
     var body: some View {
@@ -311,16 +319,26 @@ private struct KeysSection: View {
             ValueRow(name: "Key id", value: details.state.key?.hex ?? "Not known yet", isCode: details.state.key != nil)
             if details.isKeyNeeded {
                 Text("This device needs the key and doesn't have it (key-needed)").foregroundStyle(.red)
+                SecretField(title: "Key code", text: $code)
+                Button("Use the key code") { settings.enterKeyCode(code) }
+                    .disabled(code.allSatisfy(\.isWhitespace))
             } else if details.state.key != nil {
                 Button("Show the key code…", action: showCode)
             }
         } header: {
             Text("Keys")
         } footer: {
-            Text("""
-                The key encrypts what this graph has in the bucket. With its code, you can get in again if \
-                every device has lost the key.
-                """)
+            if details.isKeyNeeded {
+                Text("""
+                    The key arrives through iCloud Keychain from a device that syncs the graph. If it doesn't, \
+                    enter its key code, which the sync settings show on a device that has the key.
+                    """)
+            } else {
+                Text("""
+                    The key encrypts what this graph has in the bucket. With its code, you can get in again if \
+                    every device has lost the key.
+                    """)
+            }
         }
     }
 }

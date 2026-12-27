@@ -85,17 +85,8 @@ public struct SyncSetup: Sendable {
         let stored = try GraphKeys.valid(among: try await keys.items(of: graph), of: graph)
         if let first = stored.first { return first.id }
         let new = GraphKeys(graph: graph, key: try .random())
-        try await add(new)
+        try await keys.store(new)
         return new.id
-    }
-
-    private func add(_ new: GraphKeys) async throws {
-        do {
-            try await keys.add(new)
-        } catch {
-            try rethrowCancellation(error)
-            throw SyncSetupError.keyNotStored(reason: describe(error))
-        }
     }
 
     // MARK: Joining a graph
@@ -181,7 +172,7 @@ public struct SyncSetup: Sendable {
             }
         }
         if let given, try await keys.items(of: graph)[given.id] != given.key.bytes {
-            try await add(given)
+            try await keys.store(given)
         }
         return found
     }
@@ -224,6 +215,25 @@ public struct SyncSetup: Sendable {
                 throw invalid(junk.description)
             }
         }
+    }
+}
+
+extension GraphKeyStore {
+    fileprivate func store(_ new: GraphKeys) async throws {
+        do {
+            try await add(new)
+        } catch {
+            try rethrowCancellation(error)
+            throw SyncSetupError.keyNotStored(reason: describe(error))
+        }
+    }
+
+    /// Stores the key of a graph that is on this device from its code. The bucket isn't
+    /// needed for it, since the graph's database has recorded which key it is.
+    public func store(code: String, of graph: GraphID, needed id: KeyID) async throws {
+        let given = GraphKeys(graph: graph, key: try GraphKey(code: code))
+        guard given.id == id else { throw SyncSetupError.wrongKeyCode(graph, needed: id) }
+        try await store(given)
     }
 }
 

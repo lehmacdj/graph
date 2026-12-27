@@ -269,9 +269,26 @@ import VectorBytes
         ] {
             #expect(try GraphKey(code: spelling) == keys.key)
         }
-        for other in [String(body), "gk2-\(body)", ""] {
-            #expect(throws: InvalidKeyCode()) { try GraphKey(code: other) }
+    }
+
+    /// What is wrong, without a word of the code: the message is the same for another one.
+    @Test func whatIsWrongWithAKeyCode() throws {
+        for key in [keys.key, try .random()] {
+            let code = key.code
+            let body = String(code.dropFirst(4))
+            let mistyped = String(code.dropLast(5)) + String(code.suffix(5).map { $0 == "0" ? "1" : "0" })
+            for (text, problem) in [
+                (body, .prefix), ("gk2-\(body)", .prefix), ("", .prefix), ("gk1-", .length(3)),
+                (String(code.dropLast()), .length(57)), (code + "0", .length(59)),
+                (code + "\n" + code, .length(116)), (mistyped, .check),
+                (code + "u", .character), (code + "!", .character), ("é" + code, .character),
+                (code.replacing("-", with: "_"), .character),
+            ] as [(String, InvalidKeyCode)] {
+                #expect(throws: problem) { try GraphKey(code: text) }
+            }
         }
+        #expect("\(InvalidKeyCode.length(57))" == "This isn't a valid key code: it has 57 letters and "
+            + "digits, and a code has 58: \"gk1-\" and then 11 groups of 5 (invalid-key-code)")
     }
 
     @Test func randomKeysHaveCodes() throws {

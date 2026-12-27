@@ -29,7 +29,7 @@ func temporaryDirectory() -> URL {
         (JunkObject.wrongMagic, "junk, step 1"), (SealingError.contentChanged, "content-changed"),
         (WrongTransferLength(expected: 2, received: 1), "wrong-transfer-length"),
         (InvalidKeyItem(graph: graph, id: id), "invalid-key-item"),
-        (InvalidKeyCode(), "invalid-key-code"), (RandomSourceError(status: -50), "OSStatus -50"),
+        (InvalidKeyCode.check, "invalid-key-code"), (RandomSourceError(status: -50), "OSStatus -50"),
         (BlobDownloadError.notInRemote, "blob-not-in-remote"),
     ] as [(any Error, String)] {
         #expect(describe(error).contains(code))

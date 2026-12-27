@@ -46,7 +46,8 @@ final class SyncAction: Identifiable {
 
     let title: String
     let explanation: String?
-    let choices: [Choice]
+    /// None once it has begun, since they can hold what was entered, such as a secret.
+    private(set) var choices: [Choice]
     /// Whether it ends with the offer to show the key code, as when a graph is first synced
     /// (docs/storage-sync-next/encryption.md).
     let offersKeyCode: Bool
@@ -81,6 +82,7 @@ final class SyncAction: Identifiable {
     func start(_ choice: Choice) {
         guard phase == .explained else { return }
         phase = .running
+        choices = []
         let (events, event) = AsyncStream.makeStream(of: Event.self)
         let adapted = settings.adapted
         var context = settings.context
