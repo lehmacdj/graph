@@ -111,6 +111,8 @@ The tests include the shared cross-language vectors in `docs/storage-sync-vector
 
 With `GRAPHS_TO_KEEP=<directory>`, `ConvergenceTests` and `CompareWithGeTests` leave graphs in that directory, in new directories of their own (delete those of an earlier run first). `ge`'s tests check one such graph if `GRAPH_TO_CHECK` names it.
 
+`EndToEndTests` runs `graph-syncd` as processes, with buckets, keys and configurations in temporary directories, and takes 2 minutes. The target `graph-syncd-for-tests` builds the same program as Xcode's `graph-syncd.app`. The tests don't start the app, since macOS checks each newly built app when it first starts, which has blocked every other program.
+
 `CompareWithGeTests` makes the same random edits with `ge` and with `GraphEditor` and compares the graphs, on databases that both programs write. It runs only if `GE` names a `ge`, and outside the sandbox: `GE=$(cd ../../cli && stack exec which ge) swift test --filter CompareWithGe` (`GE_SEEDS=100` for more than the usual 4 sequences).
 
 `SyncCommandTests` runs every command, and the service, inside the test's process. The test of the built `graph-syncd`, with the service and the commands in processes of their own, is in `Nodal.xcodeproj` (target `graph-syncdTests`). Run it with `xcodebuild -project ../Nodal.xcodeproj -scheme graph-syncd -destination 'platform=macOS' test` (outside the sandbox; add `CODE_SIGNING_ALLOWED=NO` where no provisioning profile is available).

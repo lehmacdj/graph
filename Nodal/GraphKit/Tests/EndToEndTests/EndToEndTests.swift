@@ -6,11 +6,12 @@ import GraphStore
 import SQLite3
 import Testing
 
-/// Locates this test bundle, next to which Xcode builds `graph-syncd`.
+/// Locates this test bundle, next to which the program is built. It isn't the app: macOS checks
+/// each newly built app when it first starts, which has blocked every other program.
 private final class BundleMarker {}
 
 private let executable = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent()
-    .appending(path: "graph-syncd.app/Contents/MacOS/graph-syncd")
+    .appending(path: "graph-syncd-for-tests")
 
 /// The directory of this run's tests, which is removed when the run ends.
 private let directoryOfTheRun: URL = {
@@ -853,7 +854,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         let device = try Device()
         let usage = try await device.run(["frobnicate"])
         #expect(usage.status == 64)
-        #expect(usage.text.hasPrefix("graph-syncd: Unknown command frobnicate"))
+        #expect(usage.text.hasPrefix("graph-syncd-for-tests: Unknown command frobnicate"))
         #expect(try await device.run(["help"]).status == 0)
         #expect(try await device.run(["status"]).text.contains("No graphs are configured"))
         #expect(try await device.run(["repair", "g"]).status == 1)

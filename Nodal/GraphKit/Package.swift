@@ -39,6 +39,11 @@ let package = Package(
             name: "SyncService",
             dependencies: ["GraphSync", "GraphLogStore", "GraphEncryption", "GraphStore"]
         ),
+        // The service as a plain program, for the end-to-end tests. Xcode builds the app.
+        .executableTarget(
+            name: "graph-syncd-for-tests",
+            dependencies: ["SyncService"]
+        ),
         // What several test targets need to read the shared vectors.
         .target(
             name: "VectorBytes",
@@ -74,6 +79,13 @@ let package = Package(
             name: "SyncServiceTests",
             dependencies: [
                 "SyncService", "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption",
+                "GraphStore",
+            ]
+        ),
+        .testTarget(
+            name: "EndToEndTests",
+            dependencies: [
+                "graph-syncd-for-tests", "GraphLogStore", "GraphLog", "GraphEncryption",
                 "GraphStore",
             ]
         ),

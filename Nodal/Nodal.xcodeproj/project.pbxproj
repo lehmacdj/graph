@@ -104,8 +104,6 @@
 		03F38392308A00000000A2F1 /* LogGraphRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A2F0 /* LogGraphRepository.swift */; };
 		03F38392308A00000000A1F1 /* Broadcast.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A1F0 /* Broadcast.swift */; };
 		03F3839030890000000000A4 /* SyncService in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A2 /* SyncService */; };
-		03F3839030890000000000A5 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000A3 /* GraphStore */; };
-		03F3839030890000000000F7 /* GraphLogStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F3839030890000000000F6 /* GraphLogStore */; };
 		03F38390308900000000B1 /* GraphStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B2 /* GraphStore */; };
 		03F38392308A00000000B1 /* GraphLogStore in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38392308A00000000B2 /* GraphLogStore */; };
 		03F38390308900000000B3 /* GraphSync in Frameworks */ = {isa = PBXBuildFile; productRef = 03F38390308900000000B4 /* GraphSync */; };
@@ -135,13 +133,6 @@
 			proxyType = 1;
 			remoteGlobalIDString = 031367DE2713FCF200E69F83;
 			remoteInfo = Nodal;
-		};
-		03F3839030890000000000A6 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 031367D72713FCF200E69F83 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 03F3837130889A4900DBCBA9;
-			remoteInfo = "graph-syncd";
 		};
 		03F38390308900000000C004 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -262,7 +253,6 @@
 		03E36F3A2D46F32600496D7F /* FlowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowLayout.swift; sourceTree = "<group>"; };
 		03EB93032A62158E0014BBF8 /* ZoomableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomableView.swift; sourceTree = "<group>"; };
 		03F3837230889A4900DBCBA9 /* graph-syncd.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "graph-syncd.app"; sourceTree = BUILT_PRODUCTS_DIR; };
-		03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "graph-syncdTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		03F383883088A51D00DBCBA9 /* DependencyTrackingUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyTrackingUpdates.swift; sourceTree = "<group>"; };
 		03F38392308A00000000A2F0 /* LogGraphRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogGraphRepository.swift; sourceTree = "<group>"; };
 		03F38392308A00000000A1F0 /* Broadcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Broadcast.swift; sourceTree = "<group>"; };
@@ -278,7 +268,6 @@
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		03F3837330889A4900DBCBA9 /* graph-syncd */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "graph-syncd"; sourceTree = "<group>"; };
-		03F3837E30889A6B00DBCBA9 /* graph-syncdTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = "graph-syncdTests"; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -315,15 +304,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				03F3839030890000000000A4 /* SyncService in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		03F3837A30889A6B00DBCBA9 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				03F3839030890000000000A5 /* GraphStore in Frameworks */,
-				03F3839030890000000000F7 /* GraphLogStore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -388,7 +368,6 @@
 				031367F52713FCF400E69F83 /* NodalTests */,
 				031368002713FCF400E69F83 /* NodalUITests */,
 				03F3837330889A4900DBCBA9 /* graph-syncd */,
-				03F3837E30889A6B00DBCBA9 /* graph-syncdTests */,
 				031367E02713FCF200E69F83 /* Products */,
 				03A32F922A89684F00C6A30B /* Frameworks */,
 			);
@@ -401,7 +380,6 @@
 				031367F22713FCF400E69F83 /* NodalTests.xctest */,
 				031367FD2713FCF400E69F83 /* NodalUITests.xctest */,
 				03F3837230889A4900DBCBA9 /* graph-syncd.app */,
-				03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -701,31 +679,6 @@
 			productReference = 03F3837230889A4900DBCBA9 /* graph-syncd.app */;
 			productType = "com.apple.product-type.application";
 		};
-		03F3837C30889A6B00DBCBA9 /* graph-syncdTests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 03F3838130889A6B00DBCBA9 /* Build configuration list for PBXNativeTarget "graph-syncdTests" */;
-			buildPhases = (
-				03F3837930889A6B00DBCBA9 /* Sources */,
-				03F3837A30889A6B00DBCBA9 /* Frameworks */,
-				03F3837B30889A6B00DBCBA9 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				03F3839030890000000000A7 /* PBXTargetDependency */,
-			);
-			fileSystemSynchronizedGroups = (
-				03F3837E30889A6B00DBCBA9 /* graph-syncdTests */,
-			);
-			name = "graph-syncdTests";
-			packageProductDependencies = (
-				03F3839030890000000000A3 /* GraphStore */,
-				03F3839030890000000000F6 /* GraphLogStore */,
-			);
-			productName = "graph-syncdTests";
-			productReference = 03F3837D30889A6B00DBCBA9 /* graph-syncdTests.xctest */;
-			productType = "com.apple.product-type.bundle.unit-test";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -751,9 +704,6 @@
 						CreatedOnToolsVersion = 14.3.1;
 					};
 					03F3837130889A4900DBCBA9 = {
-						CreatedOnToolsVersion = 27.0;
-					};
-					03F3837C30889A6B00DBCBA9 = {
 						CreatedOnToolsVersion = 27.0;
 					};
 				};
@@ -784,7 +734,6 @@
 				031367FC2713FCF400E69F83 /* NodalUITests */,
 				037869C22A5655FB00FEE005 /* Periphery */,
 				03F3837130889A4900DBCBA9 /* graph-syncd */,
-				03F3837C30889A6B00DBCBA9 /* graph-syncdTests */,
 			);
 		};
 /* End PBXProject section */
@@ -807,13 +756,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		031367FB2713FCF400E69F83 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		03F3837B30889A6B00DBCBA9 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -981,13 +923,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		03F3837930889A6B00DBCBA9 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1000,11 +935,6 @@
 			isa = PBXTargetDependency;
 			target = 031367DE2713FCF200E69F83 /* Nodal */;
 			targetProxy = 031367FE2713FCF400E69F83 /* PBXContainerItemProxy */;
-		};
-		03F3839030890000000000A7 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 03F3837130889A4900DBCBA9 /* graph-syncd */;
-			targetProxy = 03F3839030890000000000A6 /* PBXContainerItemProxy */;
 		};
 		03F38390308900000000C005 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -1356,55 +1286,6 @@
 			};
 			name = Release;
 		};
-		03F3838230889A6B00DBCBA9 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = YJTZ9H869C;
-				GCC_C_LANGUAGE_STANDARD = gnu17;
-				GENERATE_INFOPLIST_FILE = YES;
-				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncdTests";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Debug;
-		};
-		03F3838330889A6B00DBCBA9 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = YJTZ9H869C;
-				GCC_C_LANGUAGE_STANDARD = gnu17;
-				GENERATE_INFOPLIST_FILE = YES;
-				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "io.github.lehmacdj.graph-syncdTests";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				STRING_CATALOG_GENERATE_SYMBOLS = NO;
-				SUPPORTED_PLATFORMS = macosx;
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_EMIT_LOC_STRINGS = NO;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 6.0;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1458,15 +1339,6 @@
 			buildConfigurations = (
 				03F3837630889A4900DBCBA9 /* Debug */,
 				03F3837730889A4900DBCBA9 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		03F3838130889A6B00DBCBA9 /* Build configuration list for PBXNativeTarget "graph-syncdTests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				03F3838230889A6B00DBCBA9 /* Debug */,
-				03F3838330889A6B00DBCBA9 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -1543,16 +1415,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
 			productName = SyncService;
-		};
-		03F3839030890000000000A3 /* GraphStore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
-			productName = GraphStore;
-		};
-		03F3839030890000000000F6 /* GraphLogStore */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */;
-			productName = GraphLogStore;
 		};
 		03F38390308900000000B2 /* GraphStore */ = {
 			isa = XCSwiftPackageProductDependency;
