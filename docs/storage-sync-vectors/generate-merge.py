@@ -66,6 +66,13 @@ def data(n, content, *replaces):
     return {0: 5, 1: n, 2: sha(raw), 3: len(raw), 4: raw, 5: replaces}
 
 
+def stored(n, content, size):
+    """content travels as a file, and the change gives this size"""
+    action = data(n, content)
+    del action[4]
+    return {**action, 3: size}
+
+
 class History:
     """Changes by name, each made after those that it names"""
 
@@ -307,6 +314,11 @@ def versions():
     vector("equal-contents", "Two versions, but one value.", [
         ("one", [data(N, "a")], {}), ("two", [data(N, "a")], {"device": "B"})],
         [], {N}, {N: ["a"]}, versions=[("one", 0), ("two", 0)])
+    vector("equal-contents-of-other-sizes", "The hash alone tells contents "
+           "apart. A wrong size is a writer's mistake.", [
+               ("one", [stored(N, "a", 1)], {}),
+               ("two", [stored(N, "a", 2)], {"device": "B"})],
+           [], {N}, {N: ["a"]}, versions=[("one", 0), ("two", 0)])
     vector("equal-deletions", "Two deletions are no conflict.", [
         ("first", [data(N, "a")], {}),
         ("one", [data(N, None, ("first", 0))], {}),

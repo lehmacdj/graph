@@ -1240,6 +1240,63 @@
    }
   },
   {
+   "name": "equal-contents-of-other-sizes",
+   "note": "The hash alone tells contents apart. A wrong size is a writer's mistake.",
+   "changes": [
+    {
+     "id": "9e9a57bda477d9d00881944a68090ca0",
+     "outcome": "valid",
+     "cbor": "a80001015041414141414141414141414141414141031b00000199c82cc00004000581a50005016c4e3030303030303030303031025820ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb030105800748547e4aa96c771fee0868676520312e342e320919021c"
+    },
+    {
+     "id": "a8cb397773befdfeed04657002bc83da",
+     "outcome": "valid",
+     "cbor": "a80001015042424242424242424242424242424242031b00000199c82cc3e804000581a50005016c4e3030303030303030303031025820ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb030205800748db8aebf6e1351fc20868676520312e342e320939012b"
+    }
+   ],
+   "edges": [],
+   "nodeTags": [],
+   "versions": [
+    {
+     "tag": [
+      "9e9a57bda477d9d00881944a68090ca0",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "size": 1
+    },
+    {
+     "tag": [
+      "a8cb397773befdfeed04657002bc83da",
+      0
+     ],
+     "node": "N00000000001",
+     "hash": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+     "size": 2
+    }
+   ],
+   "values": {
+    "N00000000001": [
+     "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+    ]
+   },
+   "nodes": [
+    "000000000000",
+    "N00000000001"
+   ],
+   "tombstones": [],
+   "times": {
+    "N00000000001": {
+     "created": null,
+     "modified": [
+      1760000001000,
+      0
+     ]
+    }
+   }
+  },
+  {
    "name": "equal-deletions",
    "note": "Two deletions are no conflict.",
    "changes": [
