@@ -8,7 +8,7 @@ import random
 import string
 
 from rules import (BY_NAME, DATES, EXTENSIONS, FILE_TYPES, HASHES, LISTS,
-                   MIME, ORIGIN, ROOT, SEQUENCE, TAGS, URLS)
+                   MIME, NOT_IN_NODE_FILES, ORIGIN, ROOT, SEQUENCE, TAGS, URLS)
 
 SYSTEM = {n: BY_NAME[n] for n in (
     "origin", "tags", "import-urls", "historical-special-nodes",
@@ -90,8 +90,25 @@ def text(r):
     return r.choice(TEXTS)
 
 
+def long_content(r):
+    """More than ge reads at once, with what matters at the start, at the end
+    or across the border of two pieces"""
+    unit = r.choice([b"x", b"ab c ", b"a\nb\n", b"https://a.com/x\n",
+                     b"\xc3\xa9", b"\xe2\x82\xac", b"\n", b"- a\n\n"])
+    size = r.choice([32768, 65536, 65536, 131072, 200000])
+    end = r.choice([b"", b"\0", b"\xff", b"\xc3", b"\n# T\n- a\n- b\n",
+                    b"\n**b** [a](b)", b"\nhttps://a.com\r\n", b" ",
+                    b"\n```\n# T\n**b**\n```", b"\n\xe2\x82"])
+    start = r.choice([b"", b"", b"y", b"# T\n", b"```\n", b"https://",
+                      b"**"])
+    near = size + r.choice([-3, -2, -1, 0, 1, 2]) - len(start)
+    return start + unit * max(1, near // len(unit)) + end
+
+
 def content(r):
     x = r.random()
+    if x < .06:
+        return long_content(r)
     if x < .1:
         return bytes(r.choices(range(256), k=r.randrange(3000)))
     if x < .35:
@@ -234,7 +251,8 @@ def refused(r, spec, users, levels):
     kind = r.choice([
         "date-edge", "date-edge", "date-data", "to-dates", "bad-day",
         "shape", "hash", "to-hash", "url", "url", "system-data", "nul",
-        "bad-data", "field", "field", "file", "file", "file"])
+        "bad-data", "field", "field", "file", "file", "file", "fixed",
+        "capitals", "system-date"])
     n, days = r.choice(users), sum(levels, [])
     if kind == "date-edge" and days:
         x = r.choice(days)
@@ -271,6 +289,18 @@ def refused(r, spec, users, levels):
         spec.data[n] = b"x"
         spec.odd.append((r.choice(["directory", "dangling", "unreadable"]),
                          n + ".data"))
+    elif kind == "fixed":
+        x = r.choice(sorted(NOT_IN_NODE_FILES))
+        spec.edge(*r.choice([(n, text(r), x), (x, text(r), n)]))
+        if r.random() < .3:
+            spec.data[x] = content(r)
+    elif kind == "capitals":        # also of nodes that have data
+        other = "".join(c.swapcase() if r.random() < .5 else c for c in n)
+        if other != n:
+            spec.files[other + ".data"] = content(r)
+    elif kind == "system-date":
+        x = r.choice([ROOT, SEQUENCE, ORIGIN, TAGS, URLS, HISTORICAL])
+        spec.edge(DATES, r.choice(["2025", "2024", "x"]), x)
     elif kind == "field":
         spec.fields.append((n, r.choice(["title", "note", "N", "a b", "", '"',
                                          "\xe9"]), r.random() < .5))
@@ -336,6 +366,16 @@ def types(r, spec, files):
     for _ in range(r.randrange(4)):
         spec.edge(EXTENSIONS, r.choice(EXTENSIONS_USED), x := spec.node(r))
         every.append(x)
+    if r.random() < .4:             # above types that have no node
+        mime = r.choice([g for _, gs in FILE_TYPES.values() for g in gs
+                         if FILE_TYPES[g][1]]).split("/")
+        spec.edge(MIME, mime[0], kind := spec.node(r))
+        spec.edge(kind, mime[1], t := spec.node(r))
+        every.append(t)
+        below = [e for es, gs in FILE_TYPES.values() for e in es
+                 if "/".join(mime) in gs]
+        for n in r.sample(files, min(len(files), 3)):
+            spec.edge(ORIGIN, "b." + r.choice(below), n)
     every = every or [spec.node(r)]
     if r.random() < .2:
         spec.edge(TAGS, "x", r.choice(every))
@@ -390,6 +430,13 @@ def generate(seed, size=None):
             spec.edge(URLS, r.choice(SCHEMES) + url, n)
     if r.random() < .4:
         types(r, spec, files)
+    if r.random() < .15:            # a year, month or day with two parents
+        above, below = r.choice([([DATES], levels[0]),
+                                 (levels[0], levels[1]),
+                                 (levels[1], levels[2])])
+        if above and below:
+            spec.edge(r.choice(above), r.choice(["2022", "01", "03", "31"]),
+                      r.choice(below))
     if r.random() < .25:
         spec.edge(HISTORICAL, text(r), some())
         for i in range(r.randrange(4)):
@@ -397,8 +444,14 @@ def generate(seed, size=None):
     if r.random() < .15:
         spec.edge(r.choice([ROOT, SEQUENCE, EXTENSIONS, TAGS]), text(r),
                   some())
+    for _ in range(r.choice([0, 0, 0, 0, 1, 2])):
+        spec.edge(ROOT, r.choice([text(r), *SYSTEM]), some())
     if r.random() < .1:
         spec.edge(some(), text(r), r.choice([ROOT, SEQUENCE, TAGS, URLS]))
+    if r.random() < .15:            # a list that is something else as well
+        t = r.choice([*SYSTEM.values(), ROOT, SEQUENCE, *sorted(spec.nodes)])
+        spec.edge(some(), r.choice(LISTS), t)
+        spec.edge(t, "" if r.random() < .4 else text(r), some())
     if r.random() < .15:            # data without a node
         spec.files["".join(r.choices(B62, k=12)) + ".data"] = content(r)
     if r.random() < .1:

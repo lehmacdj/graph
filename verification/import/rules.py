@@ -38,6 +38,12 @@ TEXT_OF = {i: t for t, i in FIXED_LABELS.items()}
 FIXED_DATA = {n["id"] for n in FIXED_NODES} | {
     n["description"]["id"] for n in FIXED_NODES if "description" in n}
 FIXED = FIXED_DATA | set(FIXED_LABELS.values())
+# The nodes of its own that a graph of node files has
+OF_NODE_FILES = {BY_NAME[n] for n in (
+    "system-nodes", "origin", "tags", "import-urls", "import-dates",
+    "file-hashes", "historical-special-nodes", "sequence-ids", "mime-types",
+    "file-extensions")}
+NOT_IN_NODE_FILES = FIXED - OF_NODE_FILES
 SHAPES = [r"[0-9]{4}\Z", r"[0-9]{2}\Z", r"[0-9]{2}\Z",
           r"[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{12}\Z"]
 
@@ -128,6 +134,11 @@ SIGNS = {
 }
 
 
+def lines_of(text):
+    return [line[:-1] if line.endswith("\r") else line
+            for line in text.split("\n")]
+
+
 def signs(lines):
     """The different signs of Markdown outside fenced code"""
     found, fence, open_, text = set(), re.compile(r" {0,3}```"), None, []
@@ -164,7 +175,7 @@ def what_shows(said, content):
     except UnicodeDecodeError:
         text = "\0"
     if "\0" not in text and said != "application/pdf":
-        full = [line for line in text.splitlines() if line.strip()]
+        full = [line for line in lines_of(text) if line.strip()]
         return "bookmark" if full and all(
             re.match(r"[A-Za-z][A-Za-z0-9+.-]*://\S+\Z", line)
             for line in full) else "text"
@@ -185,13 +196,15 @@ class Types:
         kinds, self.at, self.mimes, self.under = {}, {}, {}, {}
         for s, l, o in edges:
             text = l[1] if type(l) is tuple else TEXT_OF.get(l)
+            if text is None:            # a system label names no type
+                continue
             if s == MIME:
                 kinds.setdefault(o, []).append(text)
-            elif s == EXTENSIONS:
+            elif s == EXTENSIONS and text:
                 self.under.setdefault(text, set()).add(o)
         for s, l, o in edges:
             text = l[1] if type(l) is tuple else TEXT_OF.get(l)
-            for k in kinds.get(s, ()):
+            for k in kinds.get(s, ()) if text is not None else ():
                 self.at.setdefault(k + "/" + text, set()).add(o)
                 self.mimes.setdefault(o, set()).add(k + "/" + text)
 
@@ -246,7 +259,7 @@ class Types:
                 self.general(self.node(said))):
             return self.node(said)
         if shows == "text":
-            lines = content.decode("utf-8", "replace").splitlines()
+            lines = lines_of(content.decode("utf-8", "replace"))
             return self.node("text/markdown" if len(signs(lines)) > 1
                              else "text/plain")
         return self.node({"empty": "text/plain", "unknown":
@@ -328,6 +341,10 @@ class Expected:
                 beside.append(edge_case("label-with-nul", e))
             if s == URLS and split_url(t) is None:
                 cases.append(edge_case(in_use, e))
+            elif any(d.count("-") == 2 and not exists(d)
+                     for d in self.days.get(s, ())):
+                # Also if the day has a date that exists as well
+                cases.append(edge_case(in_use, e, tuple(self.days[s])))
             elif not self.left_out & {s, o}:
                 if "\0" in t:
                     cases.append(edge_case("label-with-nul", e))
@@ -335,7 +352,8 @@ class Expected:
                 # What leads to a day that doesn't exist may be named
                 if any(b.startswith(d) for d in self.days[o] for b in bad):
                     beside.append(edge_case(in_use, e))
-            elif s not in (ROOT, SEQUENCE) and e not in self.valid and not (
+            elif (s in self.days or s not in (ROOT, SEQUENCE)) and (
+                    e not in self.valid) and not (
                     s == HASHES and re.match(r"[0-9a-fA-F]{128}\Z", t)):
                 cases.append(edge_case(in_use, e, *(
                     tuple(self.days[n]) for n in (s, o) if n in self.days)))
@@ -350,6 +368,11 @@ class Expected:
                       for n, ms in self.future.items()]
         cases += [Case("system-node-data", (node_part(n),))
                   for n in FIXED_DATA & has_data]
+        cases += [Case("fixed-ids-in-use", (node_part(n),))
+                  for n in src.nodes & NOT_IN_NODE_FILES]
+        cases += [Case("data-without-node", ((o + ".data",), node_part(n)))
+                  for o in src.orphans for n in src.nodes - set(src.data)
+                  - src.bad_data if o.lower() == n.lower()]
         cases += [Case("unknown-files", ((f, quoted(f)[1:-1]),))
                   for f in src.unknown_files]
         cases += [Case("unknown-fields", (node_part(n), (f, quoted(f))))
@@ -376,7 +399,8 @@ class Expected:
         self.lists = {o for _, t, o in self.kept if t in LISTS}
         kinds = {o for s, _, o in self.kept if s == MIME}
         members = self.tags | self.lists | {
-            o for s, _, o in self.kept if s in kinds or s == EXTENSIONS}
+            o for s, t, o in self.kept
+            if s in kinds or s == EXTENSIONS and t}     # "" is no extension
         became = {}
         for s, t, o in self.kept:
             if s == URLS:
@@ -451,9 +475,9 @@ class Expected:
         for e in self.kept:
             s, t, o = e
             if t and s != URLS and (
-                    any((tag, o) not in has for tag in tags[s])
-                    if s in self.tags else
-                    s in self.lists and (s, MEMBER, o) not in self.edges):
+                    s in self.tags
+                    and any((tag, o) not in has for tag in tags[s])
+                    or s in self.lists and (s, MEMBER, o) not in self.edges):
                 self.said.append(edge_case("", e))
         self.counts = {
             "one with another": len(self.kept) - self.edge_count,
