@@ -170,7 +170,7 @@ The CLI never reads or writes keys. No key is ever written in the clear to `grap
 
 The order of these steps matters:
 
-1. **Revoke that device's bucket credential at the provider.** On R2 or S3, delete its token. On Azure, delete its service principal or its stored access policy. This alone stops the device from reading, writing or deleting anything in the bucket, including changes that the other devices would accept.
+1. **Revoke that device's bucket credential at the provider.** On R2 or S3, delete its token. On Azure, delete its stored access policy. This alone stops the device from reading, writing or deleting anything in the bucket, including changes that the other devices would accept.
 2. **Take it out of iCloud Keychain.** Remove it from the Apple account (Find My, or the account's device list), or erase it remotely. Until then iCloud Keychain delivers keys of new graphs to it too.
 3. **Retire its device id** (`ge sync retire <dir> <device>`, or the sync page).
 4. **Replace the graph's key by moving to a new graph** (since version 1 has no in-place rotation). Skipping this step leaves the graph on the compromised key: revoking the lost device's credential stops it from reaching the bucket directly, but every future change uploaded under the old key remains readable to the holder of the lost device if the bucket's contents are ever leaked or obtained from the provider. To replace the key without losing edits or letting devices recreate the old prefix under the compromised key, follow this order:
