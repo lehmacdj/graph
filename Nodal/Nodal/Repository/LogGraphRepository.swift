@@ -35,6 +35,9 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     /// Watched nodes: those with at least one live stream.
     private var watches: [NID: NodeWatch] = [:]
 
+    /// How often a node was read, for the tests.
+    private(set) var readings = 0
+
     /// The files of label texts that this repository has asked for.
     private var askedTexts: Set<ContentHash> = []
 
@@ -249,8 +252,12 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         watches[nid] = watch
         let (stream, continuation) = AsyncThrowingStream<Element, any Error>.makeStream()
         let id = watch[keyPath: broadcast].add(continuation)
-        // also if there is a latest value: data isn't read again while nobody follows it
-        Task { await refresh(nid) }
+        // the latest metadata is as of the last change that was announced, which is all that a watcher
+        // gets later too; data isn't read again while nobody follows it
+        if watch.needsReading || broadcast != \.metadata {
+            watch.needsReading = false
+            Task { await refresh(nid) }
+        }
         continuation.onTermination = { [weak self] _ in
             Task { await self?.unsubscribe(nid, id) }
         }
@@ -280,6 +287,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         // a refresh that started later may finish first; only the latest one publishes
         func isLatest() -> Bool { watches[nid] === watch && watch.generation == generation }
         do {
+            readings += 1
             let view = try await store.view(of: nid.node)
             guard isLatest() else { return }
             watch.metadata.publish(Node(view))
@@ -291,6 +299,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             if let data, !watch.data.isEmpty { watch.data.publish(data) }
         } catch {
             logError("reading \(nid) failed: \(error)")
+            watch.needsReading = true
         }
     }
 
@@ -422,6 +431,8 @@ private final class NodeWatch {
 
     /// Incremented by each refresh, so that only the latest one publishes.
     var generation = 0
+    /// Whether nothing has read the node yet or is about to, or the last reading failed.
+    var needsReading = true
     /// The last check of whether the data's blob is intact.
     var checked: (hash: ContentHash, file: FileIdentity, isIntact: Bool)?
 

@@ -62,6 +62,48 @@ private typealias NID = Nodal.NID
         #expect(outgoingTexts(rest) == ["other": [b]])
     }
 
+    private func execute(_ sql: String) throws {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        let path = store.directory.appending(path: LogStore.databaseFileName).path
+        try #require(sqlite3_open(path, &db) == SQLITE_OK)
+        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+    }
+
+    /// A node that is watched already isn't read for a new watcher, unless reading it failed.
+    @Test func laterWatchersOfANode() async throws {
+        try execute("PRAGMA user_version = 99")
+        let first = await recorder(a)
+        try await Task.sleep(for: .milliseconds(200))
+        try execute("PRAGMA user_version = 4")
+        let second = await recorder(a)
+        for recorder in [first, second] { _ = try await recorder.value("no edges") { $0.outgoing.isEmpty } }
+
+        try await repository.insertEdge(from: a, to: b, via: "link")
+        _ = try await first.value("the edge") { $0.outgoing.count == 1 }
+        let third = await recorder(a)
+        _ = try await third.value("the edge, first") { $0.outgoing.count == 1 }
+        try await repository.deleteEdge(from: a, to: b, via: "link", evenIfLost: false)
+        for recorder in [first, second, third] {
+            _ = try await recorder.value("no edge") { $0.outgoing.isEmpty }
+        }
+    }
+
+    /// Each row on the screen watches the node of all tags, which takes long to read.
+    @Test func aWatchedNodeIsNotReadForEachWatcher() async throws {
+        try await repository.insertEdge(from: a, to: b, via: "link")
+        let first = await recorder(a)
+        _ = try await first.value("the edge") { $0.outgoing.count == 1 }
+        try await Task.sleep(for: .milliseconds(200))
+        let readings = await repository.readings
+        for _ in 0..<5 {
+            let later = await recorder(a)
+            _ = try await later.value("the edge") { $0.outgoing.count == 1 }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await repository.readings == readings)
+    }
+
     /// The app has the commit if it was built in the repository, and its version otherwise.
     @Test func changesNameTheBuild() async throws {
         try await repository.insertEdge(from: a, to: b, via: "link")
@@ -516,12 +558,7 @@ private typealias NID = Nodal.NID
 
     @MainActor @Test func aRefusedDeletionIsReported() async throws {
         let created = try await repository.createNewNode()
-        var db: OpaquePointer?
-        defer { sqlite3_close(db) }
-        let path = store.directory.appending(path: LogStore.databaseFileName).path
-        try #require(sqlite3_open(path, &db) == SQLITE_OK)
-        let sql = "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
-        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        try execute("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
         let vm = GraphRepositoryNodeVM(nid: created, graphRepository: repository)
         await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) { try await vm.forceRemove() }
         #expect(try await store.nodes().contains(node(created)))
