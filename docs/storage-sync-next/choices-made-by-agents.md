@@ -414,6 +414,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Add service principals beside it. Neither the format nor stored data changes.
 - **Details:** [What a provider must offer](object-storage.md#what-a-provider-must-offer)
 
+## join-in-the-app
+
+- **Chosen:** The app offers "Join a synced graph" where it opens and creates graphs, and lists the graphs that it finds under the prefix.
+- **Instead of:** Only a field for the graph's id, 32 digits to type on a phone. Or joining only with `ge`, which leaves an iPhone without a way to get a graph that is only in the bucket.
+- **Why:** An iPhone has no `ge`. Listing the ids needs no key and nothing new in the bucket.
+- **Checked:** Not yet, since it isn't built.
+- **To change it later:** Change the app.
+- **Details:** [Settings in the app](commands-and-configuration.md#settings-in-the-app), [New devices](rebuilding-and-recovery.md#new-devices)
+
 ## small-status-colors
 
 - **Chosen:** The small status in the app is red for what someone has to do something about, and grey for what passes by itself or what the user chose, such as a pause. No engine for more than a few seconds, and syncing that isn't set up, are red. It says a problem in a few words, without codes.
