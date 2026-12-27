@@ -282,13 +282,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change only the app's screens. The actions write the same changes as `ge`.
 - **Details:** [Opus, section 5](../storage-sync-drafts/conflicts-opus.md#5-the-app) and [Fable, section 5](../storage-sync-drafts/conflicts-fable.md#5-the-app)
 
-## merge-configuration-crash
+## place-in-the-entry
 
-- **Chosen:** The merge's local transaction records the target's remote in `sync_state.merge_remote`. The configuration entry, still with the merge's mark, is changed afterwards, and `merge_remote` deleted. An engine doesn't start while `merge_remote` is set. If the program stops in between, `ge sync resume` writes `merge_remote` into the configuration, creating the entry for a source that was a local graph, deletes `merge_remote` once that is saved, and only then removes the marks and clears `paused`. The iOS app does the same before it starts its engine in the foreground or a background task.
-- **Instead of:** (a) Change the configuration first. A crash then leaves an entry that names the target's remote with a database that still has the source's graph id; the target's directory fails the graph-id check, and nothing in the database says that a merge was meant. (b) Let the engine detect the mismatch at start from the directory alone. It can tell that something is wrong, but not which remote is right.
-- **Why:** The database transaction already decides whether the merge happened, so making it carry the one piece of configuration that must follow it gives one commit point and one repair step in a command that recoveries already use.
-- **To change it later:** Only local state and the recovery commands change; no change or object does.
-- **Details:** [operation log, merging graphs, step 2](../storage-sync-drafts/oplog-v2.md#111-merging-graphs-new-subsection-after-restoring-a-remote-replaces---merge-in-sync-configuration)
+- **Chosen:** The configuration entry names the graph, besides the bucket. A move and a merge are one write of the entry, which names the new place and its origin. Whoever starts an engine takes the database there first, in one transaction, and then removes the origin. `ge sync join` writes its entry before it creates the database.
+- **Instead of:** (a) An entry without the graph. A backup from before a merge into a graph in the same bucket, put back at its path, then syncs with the old graph. Nothing notices, and its edits reach no other device. This was confirmed by running it. (b) The graph in the entry, and the target of a merge in the database until the entry is changed. A kill between the two, followed by a restore, has the same fault, and a backup made at that moment can bring an old target back. (c) A request in the database that names the place, before the entry names it. It works too, but the request is then in two files that change one after the other. (d) The entry first, without an origin. A kill then leaves the graph stopped until the user repeats the merge. (e) Leaving the origin in the entry. Every backup from before the merge would then merge without a question. (f) Letting the running engine take the graph there. Its change of the file would make the service stop it.
+- **Why:** One write decides whether the move or the merge happens, and every start of an engine can finish it. No command and no app start has to finish a merge, and no state of its own says that one is unfinished.
+- **Limit:** A copy of a merged graph at a path without an entry still syncs with the old graph unnoticed. While the step runs, other commands wait for the configuration file, for seconds on a large graph.
+- **Checked:** A model of one directory (`verification/test_places.py`) that visits every state, with kills, power failures and a backup that is put back, for a graph that is synced, local, retired or stopped by `graph-already-exists`. With one move or merge, and an edit or a directory that is moved away, it found no fault, in up to 229,500 states. Without the graph in the entry, without flushing the entry, or with `join` writing it last, it finds one. If the origin didn't name the place that it leads to, a bucket that is mistyped into the entry by hand while the origin waits would get the graph. Not modelled: several commands at once, and what the look at the old bucket finds.
+- **To change it later:** Change the programs. Only the configuration file of each device is affected.
+- **Details:** [The place of a graph](rebuilding-and-recovery.md#the-place-of-a-graph), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [Sync configuration](commands-and-configuration.md#sync-configuration)
 
 ## node-times-table
 
@@ -352,10 +354,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## flush-before-relying
 
 - **Chosen:** A program flushes a commit to stable storage before it does anything outside the database that relies on it, and flushes a configuration file before it commits anything that relies on that file. Edits themselves are always flushed, as the owner decided.
-- **Instead of:** Flushing only before uploads. A power failure right after a merge's local step could then bring back the source's database, while the configuration already names the target's remote. `merge_remote`, which would repair that, would be gone too.
-- **Why:** One rule covers every such step. They are rare, so a few milliseconds each don't matter. The gap was found by reading the text, and no model covers it.
+- **Instead of:** Flushing only before uploads. A power failure right after a merge could then bring back the source's database, while the entry's origin, which would repair that, is gone already.
+- **Why:** One rule covers every such step. They are rare, so a few milliseconds each don't matter. The gap was found by reading the text. For moves, merges and joins, `verification/test_places.py` covers power failures.
 - **To change it later:** Change when the programs flush. Nothing stored changes.
-- **Details:** [Durability](local-database.md#durability), [`merge-configuration-crash`](#merge-configuration-crash)
+- **Details:** [Durability](local-database.md#durability), [`place-in-the-entry`](#place-in-the-entry)
 
 ## gc-options
 
@@ -399,10 +401,10 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## look-before-leaving
 
-- **Chosen:** Before a move or a merge leaves a bucket, the engine runs the repair there and downloads every file that it lacks. It names what is missing, and the user can go on. A merge doesn't retire the device in the old bucket. A move is started with `ge sync repair` and the remote options of the new bucket, and always asks first; `--yes` answers the question. It asks for the repair before it changes the configuration entry. While a move waits for an engine, another one is refused.
-- **Instead of:** (a) Nothing. Unsent and unread changes, and files that the device never downloaded, would be left behind without a word. (b) Refusing if something is missing, or only warning. (c) Retiring in the old bucket, which the user can do from another device. (d) Changing the configuration first and repairing afterwards, as the only way to move. The engine then has the new bucket already, so nothing looks at the old one. (e) Changing the entry before asking for the repair, which leaves the entry changed if the request is refused.
+- **Chosen:** Before a move or a merge leaves a bucket, the engine runs the repair there and downloads every file that it lacks. It names what is missing, and the user can go on. A merge doesn't retire the device in the old bucket. A move is started with `ge sync repair` and the remote options of the new bucket, and always asks first; `--yes` answers the question. If no engine can look at the old bucket, the command says so at once, and what may stay behind there.
+- **Instead of:** (a) Nothing. Unsent and unread changes, and files that the device never downloaded, would be left behind without a word. (b) Refusing if something is missing, or only warning. (c) Retiring in the old bucket, which the user can do from another device. (d) Changing the configuration first and repairing afterwards, as the only way to move. The engine then has the new bucket already, so nothing looks at the old one. (e) Waiting for a look that can't come, as for a backup that is put back after a merge.
 - **Why:** The owner wants a warning for uploads to a new bucket, then "at your own risk", and ideally all files downloaded first (2026-12-23). That this covers merges, how the engine does it, and that missing changes are treated like missing files, is the agents' reading.
-- **Checked:** Two agents. Of 566 merges of a synced graph, 206 had unsent changes and 99 hadn't read announced ones. With the look, none did, and 53 attempts had to wait or ask. That was with numbered changes. Files weren't modelled. The order of a move's steps, and leaving without a look after `graph-already-exists`, were checked in two models that visit every state ([moving](../storage-sync-verification.md#moving-a-graph-while-programs-stop), [first sync](../storage-sync-verification.md#two-copies-that-sync-for-the-first-time)). One case moves without the question: a move stops before it changes the entry, no engine runs, and the user then writes the new bucket into the entry by hand. They had agreed to that bucket already.
+- **Checked:** Two agents. Of 566 merges of a synced graph, 206 had unsent changes and 99 hadn't read announced ones. With the look, none did, and 53 attempts had to wait or ask. That was with numbered changes. Files weren't modelled. Leaving without a look after `graph-already-exists` was checked in a [model](../storage-sync-verification.md#two-copies-that-sync-for-the-first-time) that visits every state.
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
 
@@ -451,7 +453,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## ios-configuration-file
 
-- **Chosen:** The iOS app keeps the same configuration file as the service on a Mac, in its own Application Support directory, and runs the service's code inside the app. Entries name graphs relative to that directory. When the app starts, it finishes interrupted recoveries by itself, since no other program could still be running one.
+- **Chosen:** The iOS app keeps the same configuration file as the service on a Mac, in its own Application Support directory, and runs the service's code inside the app. Entries name graphs relative to that directory. When the app starts, it removes the marks of interrupted recoveries by itself, since no other program could still be running one.
 - **Instead of:** Object storage settings in the app's user defaults. Pausing, marks, locks and new tries after an error would then need a second version for iOS.
 - **Why:** One tested version of these rules serves both platforms.
 - **To change it later:** Change the app. Only its own file on this device is affected.
@@ -460,11 +462,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## recovery-marks
 
-- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock looks again: the engine for a pause and an unfinished merge, a recovery for an unfinished merge and the bucket. A recovery that was waiting when the user paused the graph still does its step, and the pause stays.
+- **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock looks again: a start of the engine for a pause and marks, a recovery for the places of the entry and the database. A recovery that was waiting when the user paused the graph still does its step, and the pause stays.
 - **Instead of:** (a) One flag for both. A rebuild that was waiting then took the user's pause for its own and ended it. (b) One flag that says who set it, which needs a rule for two recoveries at once. (c) Refusing when a pause has come meanwhile. That matters only to someone who copies the directory by hand, and `ge backup` does that better.
 - **Why:** A pause lasts until the user ends it. `ge sync resume` stays the one command that starts syncing again, whatever stopped it.
-- **Limit:** If a move or merge happens while another one records its request for the look, the engine can report `remote-changed`, which a repair cures. If a merge and a `resume` are both killed, the graph can stay stopped until the next `resume`, change of the configuration or start of the service.
-- **Checked:** Runs of separate processes showed the fault of one flag. A model with up to three commands, the service and a kill at every step found only the cases under Limit and three harmless ones, once these rules had been corrected by what it found: a `resume` that began before a pause can end it, `pause` can say that the flag stays set just after a `resume` cleared it, and `ge sync add` can change the entry between a recovery's look and its step. Not modelled: power loss, a full disk, iOS, `join` and `retire`.
+
+- **Checked:** Runs of separate processes showed the fault of one flag. A model with up to three commands, the service and a kill at every step found three harmless cases, once these rules had been corrected by what it found: a `resume` that began before a pause can end it, `pause` can say that the flag stays set just after a `resume` cleared it, and `ge sync add` can change the entry between a recovery's look and its step. In this model, a move and a merge still put their request into the database. It hasn't been run with the origin in the entry, which is modelled for one command at a time ([`place-in-the-entry`](#place-in-the-entry)). Not modelled: power loss, a full disk, iOS, `join` and `retire`.
 - **To change it later:** Change the programs. The marks are only in this device's configuration.
 - **Details:** [Running a recovery](rebuilding-and-recovery.md#running-a-recovery)
 
@@ -798,12 +800,12 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## remote-changed
 
-- **Chosen:** A database remembers the bucket that it syncs with. If the configuration names another one, the engine stops and asks for `ge sync repair`, which moves the graph there. `ge sync add` without a bucket takes the one that the database remembers, but never changes an entry that names another one.
-- **Instead of:** (a) Moving as soon as the configuration changes. A mistyped setting would then send the graph to another place, unasked. (b) Not noticing. The database would keep the old bucket's records, take changes for sent that the new bucket lacks, and make other devices report losses. (c) A command of its own for moving, which is one more to learn.
-- **Why:** The configuration file can be edited by hand and in the app, so only the database can tell. The owner wants the repair to run only when asked.
-- **Checked:** One agent, by reading. Then a model of every state of one device with its configuration, with programs that stop at any step (`verification/test_moving_a_graph.py`). It found that the request must name its bucket. That the engine must wait until the repair has marked what the bucket lacks was run too: without it, 2,426 of 20,000 runs reported losses that weren't any, and with it none.
+- **Chosen:** A database remembers the bucket that it syncs with. If the configuration entry names another graph or bucket, the engine stops and names the ways out: `ge sync repair` if only the bucket differs and the graph can move, and otherwise `ge sync join --merge`, with `ge sync add` for another graph. `ge sync add` without a bucket takes the one that the database remembers, but never changes the bucket of an entry that names the same graph.
+- **Instead of:** (a) Moving as soon as the configuration changes. A mistyped setting would then send the graph to another place, unasked. (b) Not noticing. The database would keep the old bucket's records, take changes for sent that the new bucket lacks, and make other devices report losses. (c) A command of its own for moving, which is one more to learn. (d) Naming only one way out if the graphs differ. The program can't know whether the user wants the backup's graph or the one that it was merged into.
+- **Why:** The configuration file can be edited by hand and in the app, and a directory can be replaced by a backup, so only a comparison of the two can tell. The owner wants the repair to run only when asked.
+- **Checked:** The comparison and the ways out, in the model of [`place-in-the-entry`](#place-in-the-entry). That the engine must wait until the repair has marked what the bucket lacks was run too: without it, 2,426 of 20,000 runs reported losses that weren't any, and with it none.
 - **To change it later:** Change the engine. Nothing in the format changes.
-- **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Sync state](local-database.md#sync-state)
+- **Details:** [The place of a graph](rebuilding-and-recovery.md#the-place-of-a-graph), [Sync state](local-database.md#sync-state)
 
 ## merge-writes-no-statuses
 
