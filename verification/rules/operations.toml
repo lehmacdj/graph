@@ -36,14 +36,16 @@ text = "Its bytes never change, whoever stores or sends them"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#unknownChangesArePassedOn",
 ]
-gap = "Storage is compared byte for byte, but forwarding unknown fields is not."
 
 [[rule]]
 section = "operations"
 text = "A device passes on a received change as its bytes"
 ge = "-"
-gap = "The position model rewrites changes during renumbering."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#unknownChangesArePassedOn",
+]
 
 [[rule]]
 section = "mapping-commands-to-changes"
@@ -497,6 +499,9 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
 [[rule]]
 section = "the-operation-map"
 text = "it goes on when the database takes a new device id"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PreviousChangeTests.swift#goesOnUnderANewID",
+]
 
 [[rule]]
 section = "the-operation-map"

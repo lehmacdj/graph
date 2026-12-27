@@ -130,11 +130,16 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsO
 [[rule]]
 section = "writing-a-change"
 text = "It decodes and validates what it encoded, with the same code that validates received changes."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/WrittenChangeTests.swift#writesNoInvalidChange",
+]
 
 [[rule]]
 section = "writing-a-change"
 text = "If anything fails, it rolls the change back and gives a readable error that keeps the code."
-gap = "No failure of the final self-check is injected."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/WrittenChangeTests.swift#writesNoInvalidChange",
+]
 
 [[rule]]
 section = "writing-a-change"
@@ -410,6 +415,9 @@ ge = "-"
 [[rule]]
 section = "the-steps"
 text = "other processes read the state before the change"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#readersSeeTheGraphBefore",
+]
 
 [[rule]]
 section = "after-an-upgrade"
@@ -560,6 +568,9 @@ ge = "-"
 section = "long-transactions"
 text = "Its reads then go on, on the committed state, while the engine applies a large change."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#readersSeeTheGraphBefore",
+]
 
 [[rule]]
 section = "waiting-writers"

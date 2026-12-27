@@ -109,6 +109,9 @@ formal = [
   "lean/Sync.lean#old_download_undoes_repair",
 ]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LateDownloadTests.swift#isMarkedByTheRepair",
+]
 
 [[rule]]
 section = "the-repair"
@@ -178,6 +181,9 @@ gap = "The advice to rerun repair is unchecked."
 section = "the-repair"
 text = "**Changes.** It uploads the marked changes as it uploads any others: into its own log, with the same bytes, so they keep their ids and their authors"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#unknownChangesArePassedOn",
+]
 
 [[rule]]
 section = "the-repair"
@@ -246,6 +252,9 @@ ge = "-"
 section = "the-repair"
 text = "If that change was a removal, what it removed stays, or comes back, on every device: the repair puts back the change that created it, and nothing removes it any more."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostRemovalTests.swift#whatItRemovedIsBack",
+]
 
 [[rule]]
 section = "the-repair"
@@ -800,6 +809,9 @@ ge = "-"
 section = "merging-graphs"
 text = "Different data for one node is an ordinary conflict."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergedFactsTests.swift#ofAGraphAndItsCopy",
+]
 
 [[rule]]
 section = "merging-graphs"
@@ -920,6 +932,10 @@ gap = "Clocks, import flags and resulting times are unchecked."
 section = "merging-graphs"
 text = "Plain labels with the same text become twins, which can be folded with `mg`."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergedFactsTests.swift#ofAGraphAndItsCopy",
+]
+gap = "That mg folds them is checked elsewhere."
 
 [[rule]]
 section = "merging-graphs"
@@ -931,6 +947,9 @@ ge = "-"
 section = "merging-graphs"
 text = "What both hold is one set of changes."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergedFactsTests.swift#ofAGraphAndItsCopy",
+]
 
 [[rule]]
 section = "merging-graphs"

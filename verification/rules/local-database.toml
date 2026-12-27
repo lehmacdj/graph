@@ -95,7 +95,9 @@ gap = "No test changes the device id or the previous change by another program r
 [[rule]]
 section = "connections-and-transactions"
 text = "The local number of a change never changes and is never used again."
-gap = "Tests use tags after a rebuild, but none looks at the numbers."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ChangeNumberTests.swift#numbersStay",
+]
 
 [[rule]]
 section = "connections-and-transactions"
@@ -278,6 +280,9 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
 [[rule]]
 section = "schema"
 text = "No program deletes a row of `change` or gives its number to another change."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ChangeNumberTests.swift#numbersStay",
+]
 
 [[rule]]
 section = "schema"

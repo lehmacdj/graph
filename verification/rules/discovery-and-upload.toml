@@ -258,6 +258,10 @@ gap = "Only arrivals with and without dismissal are checked."
 section = "what-the-bucket-lacks"
 text = "A device never deletes anything of its own because the bucket lacks it"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#singleObjects",
+]
+gap = "Only changes are looked at, not files."
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -657,6 +661,9 @@ ge = "-"
 section = "upload"
 text = "The changes keep their bytes and ids."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#unknownChangesArePassedOn",
+]
 
 [[rule]]
 section = "upload"

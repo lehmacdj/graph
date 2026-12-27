@@ -123,13 +123,17 @@ gap = "The count alone does not check the notice kind."
 section = "invalid-operations"
 text = "decodes and validates every change that names its current device id before uploading it"
 ge = "-"
-gap = "The store test supplies an already classified change."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
 
 [[rule]]
 section = "invalid-operations"
 text = "one which a copy of this database wrote and which a repair or a move sends again"
 ge = "-"
-gap = "The set model sends invalid edits without checking the current writer id."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
 
 [[rule]]
 section = "invalid-operations"
@@ -142,12 +146,17 @@ gap = "Only the numbers selected for the segment are checked."
 section = "invalid-operations"
 text = "one that this device wrote under an earlier device id"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
 
 [[rule]]
 section = "invalid-operations"
 text = "an own change that waits for an update"
 ge = "-"
-gap = "Simulating a waiting row does not test validation before upload."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
 
 [[rule]]
 section = "invalid-operations"
@@ -272,7 +281,9 @@ gap = "No upgrade actually introduces a previously unknown action."
 section = "changing-the-format-later"
 text = "version-1 programs pass on changes byte for byte"
 ge = "-"
-gap = "The older position model does not preserve encoded operations."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#unknownChangesArePassedOn",
+]
 
 [[rule]]
 section = "changing-the-format-later"
