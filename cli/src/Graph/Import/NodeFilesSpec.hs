@@ -166,7 +166,7 @@ spec_importNodeFiles = do
       `shouldThrow` says
         [ "unknown-files",
           "notes.txt",
-          "\"folder\"",
+          "\"folder\" is a directory",
           "may be the data of " <> show (n 2),
           "unknown-fields",
           show (n 3) <> " has the field \"title\"",
@@ -174,13 +174,17 @@ spec_importNodeFiles = do
           show nilNID,
           show tagsNID,
           "nodes-left-out-in-use",
-          "-\"caf\233\"-> " <> show (n 1),
-          "file-hashes has the edge",
+          "import-urls, " <> show importUrlsNID,
+          "- \"caf\233\" to " <> show (n 1) <> ", which is no http or https URL",
+          "file-hashes, " <> show fileHashesNID,
+          "rm " <> show fileHashesNID <> "/\"x\"\n",
           "label-with-nul",
           show nilNID <> " -\"a\\0\"-> " <> show (n 2),
           show (n 2) <> " -\"b\\0\"-> " <> show (n 3),
           "data-not-imported",
-          show (n 1) <> ": there is no permission"
+          show (n 1) <> ": there is no permission",
+          "The rest can be settled in ge",
+          "Nothing was written"
         ]
     writeFile (metadataFile source (n 3)) "not a node"
     importing' `shouldThrow` says ["1 problem", "damaged-graph", "3 files in it that ge doesn't know"]
@@ -203,7 +207,7 @@ spec_importNodeFiles = do
     let source = dir </> "source.g"
         Just label = lookup "tags" hierarchyLabels
     write source [Edge nilNID "a" (n 1)] [(label, "strangers")]
-    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label]
+    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label, "/(* | ~*) ", digits label <> ".json"]
   it "refuses data whose name differs from its node's only in capitals" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         importing' = importNodeFiles "ge test" False source (dir </> "new.g")

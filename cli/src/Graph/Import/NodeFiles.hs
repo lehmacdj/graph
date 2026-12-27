@@ -11,13 +11,14 @@ module Graph.Import.NodeFiles
 where
 
 import Control.Exception (fromException)
-import DAL.DirectoryFormat (legacyNodeDataFile)
+import DAL.DirectoryFormat (legacyNodeDataFile, nodeDataFile)
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes, plainLabelFor)
 import DAL.Log.NewGraph
 import DAL.Log.Operation (Content)
 import DAL.Log.Store qualified as Store
+import DAL.Log.SyncWarnings (shellWord)
 import DAL.RawGraph (runRawGraphWithPath)
 import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query)
 import Data.ByteString.Lazy qualified as L
@@ -155,11 +156,13 @@ timesInTheFuture now tooLate = do
 -- | Say what stops the import, in paragraphs
 refuse :: FilePath -> [Text] -> IO a
 refuse source problems =
-  failWith . intercalate "\n" $
-    "the graph at "
-      <> pack source
-      <> " wasn't imported. See to this, and import it again:"
-      : problems
+  failWith . intercalate "\n\n" $
+    ["the graph at " <> pack source <> " wasn't imported. This has to be settled first:"]
+      <> problems
+      <> [ "Nothing was written, and nothing in "
+             <> pack source
+             <> " was changed. Once all of this is settled, import it again with the same command."
+         ]
 
 -- | What to import, and the nodes with data. All that stops the import and can
 -- be known without the contents of data files is said at once, but for damage,
@@ -169,9 +172,12 @@ readSource clock reached cutFutureTimes source noted = do
   let unknown = unknownFiles noted
       ofUnknown =
         listing
-          "the import doesn't know these files, and nothing of them would be in the new graph \
-          \(unknown-files). Move what doesn't belong to the graph elsewhere"
-          (map describeUnknown (keys unknown))
+          ( "ge knows only the node files (<id>.json) and data files (<id>.data) of a graph, so \
+            \nothing of these in "
+              <> pack source
+              <> " would be in the new graph (unknown-files). Move them elsewhere, or delete them"
+          )
+          [describeUnknown name f.kind | (name, f) <- mapToList unknown]
   -- reading a pipe would wait for good
   when (any (\(name, f) -> isNodeFile name && f.kind == Waiting) (mapToList unknown)) $ refuse source ofUnknown
   scan <-
@@ -202,7 +208,11 @@ readSource clock reached cutFutureTimes source noted = do
       -- where the file system ignores capitals, the old ge reads these files
       -- as the data of such nodes
       otherCapitals =
-        [ quoteLabel (pack (dataFile o)) <> " and " <> tshow n
+        [ quoteLabel (pack (dataFile o))
+            <> " and "
+            <> tshow n
+            <> ": mv "
+            <> unwords (map (shellWord . pack . legacyNodeDataFile source) [o, n])
         | o <- toList orphans,
           n <- findWithDefault [] (ignoringCapitals o) withoutData
         ]
@@ -218,36 +228,29 @@ readSource clock reached cutFutureTimes source noted = do
         ofUnknown
           <> listing
             "fields that ge doesn't know, or that are there twice, of which ge reads only one, \
-            \so they would be lost (unknown-fields)"
+            \so they would be lost (unknown-fields). Remove them from the node files with a text \
+            \editor, once you have what you need of them"
             (concatMap (uncurry unknownFields) (mapToList scan.contents))
           <> listing
-            "data on system nodes, which can't be changed in a SQLite graph \
-            \(system-node-data). Move it to other nodes"
-            (map tshow (toList (withData `Set.intersection` nodesWithFixedData)))
-          <> listing
-            "these nodes have ids that a SQLite graph gives to nodes of its own \
-            \(fixed-ids-in-use). Move what they hold to nodes with other ids"
-            (map tshow (toList ((fixedNodes `difference` systemNodeNIDs) `Set.intersection` Map.keysSet nodes)))
-          <> listing
             "these data files belong to no node, but their names differ only in capitals from \
-            \those of nodes without data (data-without-node). Rename a file to the id of its \
-            \node, or move it away"
+            \those of nodes without data (data-without-node). If a file is the data of its node, \
+            \rename it with the command, in a shell. Otherwise move it away"
             otherCapitals
-          <> listing
-            "a SQLite graph has no tree of dates and no index of file hashes, and it stores \
-            \imported URLs by their domains, so these have no place in it \
-            \(nodes-left-out-in-use). Move or remove them"
-            (map describeInUse (toList obstacles.inUse))
-          <> listing
-            "labels can't have the character U+0000 (label-with-nul). Rename these"
-            (map shownEdge (toList obstacles.withNul))
           <> tooLate
           <> listing
             "data that can't be read (data-not-imported)"
-            ( [tshow n <> ": there is no permission to read " <> pack (dataFile n) | n <- unreadable]
+            ( [ tshow n
+                  <> ": there is no permission to read "
+                  <> pack (dataFile n)
+                  <> ", which this gives in a shell: chmod u+r "
+                  <> shellWord (pack (legacyNodeDataFile source n))
+              | n <- unreadable
+              ]
                 <> [ tshow n
                        <> ": it is larger than 4 GiB, the most that a node can hold \
-                          \(blob-too-large)"
+                          \(blob-too-large). Move "
+                       <> pack (dataFile n)
+                       <> " elsewhere"
                    | n <- toList withData,
                      tooLarge n
                    ]
@@ -255,6 +258,55 @@ readSource clock reached cutFutureTimes source noted = do
           <> [ "the program `file`, which finds the types of data, isn't there (no-file-type)"
              | not (null withData || hasFileProgram)
              ]
+          <> ( if null forGe
+                 then []
+                 else
+                   ( "The rest can be settled in ge. This opens the graph, and then the commands below \
+                     \can be typed as they are: ge "
+                       <> shellWord (pack source)
+                   )
+                     : forGe
+             )
+      forGe =
+        listing
+          "data on system nodes, which can't be changed in a SQLite graph (system-node-data). \
+          \These commands move it to new nodes"
+          [ withCommands (tshow n) (("mk " <> new) : movingData n new)
+          | n <- toList (withData `Set.intersection` nodesWithFixedData),
+            let new = newNode ("data of " <> nidRepresentation n)
+          ]
+          <> listing
+            "these nodes have ids that a SQLite graph gives to nodes of its own \
+            \(fixed-ids-in-use). These commands move all that they hold to new nodes, and then remove their files, which \
+            \ge itself doesn't do for such nodes"
+            [ withCommands (tshow n) $
+                [ "mk " <> new,
+                  "mv " <> tshow n <> "/(* | ~*) " <> new
+                ]
+                  <> ["at " <> new <> " sd " <> tshow n | n `member` withData]
+                  <> ["and then, in a shell: rm " <> unwords (map (shellWord . pack) (filesOf n))]
+            | n <- toList ((fixedNodes `difference` systemNodeNIDs) `Set.intersection` Map.keysSet nodes),
+              let new = newNode ("instead of " <> nidRepresentation n)
+            ]
+          <> listing
+            "labels can't have the character U+0000 (label-with-nul). These commands take it out"
+            [ withCommands (shownEdge e) ["rn " <> path e.transition <> "/" <> tshow e.sink <> " " <> path (filter (/= '\0') e.transition)]
+            | e <- toList obstacles.withNul,
+              let path label = tshow e.source <> "/" <> quoteLabel label
+            ]
+          <> ( if null obstacles.inUse
+                 then []
+                 else
+                   "a SQLite graph has no nodes for days, months and years, only the times that they \
+                   \give to other nodes. It has no index of file hashes, and stores imported URLs by \
+                   \their domains. So these edges and data would be lost (nodes-left-out-in-use). For \
+                   \each node, move them to a new node, or to one of yours, named by its id in place \
+                   \of the new one, or remove them:"
+                     : describeInUse obstacles.inUse
+             )
+      filesOf n =
+        nodeDataFile source n ".json" : [legacyNodeDataFile source n | n `member` withData]
+      withCommands what commands = intercalate "\n  " (what : commands)
   case planned of
     Right plan | null problems -> do
       unless (null orphans) . sayErr $

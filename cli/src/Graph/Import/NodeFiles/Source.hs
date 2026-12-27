@@ -56,8 +56,9 @@ data Kind
   = File
   | -- | a pipe or a device, which reading would wait for
     Waiting
-  | -- | a directory or a link that leads to nothing
-    NoFile
+  | Directory
+  | -- | a link that leads to nothing
+    BrokenLink
   deriving stock (Eq, Show, Generic)
 
 type SourceFiles = Map FilePath SourceFile
@@ -84,7 +85,8 @@ fileOf s =
     { kind =
         if
           | isRegularFile s -> File
-          | isDirectory s || isSymbolicLink s -> NoFile
+          | isDirectory s -> Directory
+          | isSymbolicLink s -> BrokenLink
           | otherwise -> Waiting,
       size = fromIntegral (fileSize s),
       modified = modificationTimeHiRes s,
@@ -115,10 +117,10 @@ isDataFile name =
 unknownFiles :: SourceFiles -> SourceFiles
 unknownFiles = filterWithKey \name f -> not (f.kind == File && (isNodeFile name || isDataFile name))
 
-describeUnknown :: FilePath -> Text
-describeUnknown name
-  | isNodeFile name || isDataFile name =
-      shown <> " is no file (but a directory, a pipe or a link that leads to no file)"
+describeUnknown :: FilePath -> Kind -> Text
+describeUnknown name kind
+  | isNodeFile name || isDataFile name = shown <> " is no file but " <> what
+  | kind == Directory = shown <> " is a directory, and what is in it isn't listed"
   | Just n <- nodeInName =
       shown
         <> " may be the "
@@ -132,6 +134,11 @@ describeUnknown name
   | otherwise = shown
   where
     shown = quoteLabel (pack name)
+    what = case kind of
+      File -> "a file"
+      Waiting -> "a pipe or a device"
+      Directory -> "a directory"
+      BrokenLink -> "a link that leads to no file"
     nodeInName =
       headMay
         [ n
@@ -164,10 +171,13 @@ spec_unknownFiles = do
           [id' <> ".DATA", id' <> ".png", id' <> ".data.tmp", id' <> " 2.data", id' <> " .json"]
             <> [id' <> ".json.unparsable", "." <> id' <> ".data.icloud", id', "notes.txt"]
     keys (unknownFiles (mapFromList (map (,file) (known <> others)))) `shouldMatchList` others
-    keys (unknownFiles (mapFromList (map (,file {kind = NoFile}) known))) `shouldMatchList` known
+    keys (unknownFiles (mapFromList (map (,file {kind = Directory}) known))) `shouldMatchList` known
   it "says whose data a file may be, and shows characters that can't be seen" do
-    describeUnknown ("." <> id' <> ".data.icloud")
+    describeUnknown ("." <> id' <> ".data.icloud") File
       `shouldBe` "\".zzzzzzzzzzzz.data.icloud\" may be the data of @zzzzzzzzzzzz, which iCloud hasn't downloaded: download it first"
-    describeUnknown (id' <> " 2.json") `shouldSatisfy` isInfixOf "may be the node file of @zzzzzzzzzzzz: compare"
-    describeUnknown "caf\233" `shouldBe` "\"caf\233\""
-    describeUnknown "Icon\r" `shouldBe` "\"Icon\\r\""
+    describeUnknown (id' <> " 2.json") File `shouldSatisfy` isInfixOf "may be the node file of @zzzzzzzzzzzz: compare"
+    describeUnknown "caf\233" File `shouldBe` "\"caf\233\""
+    describeUnknown "Icon\r" File `shouldBe` "\"Icon\\r\""
+    describeUnknown "old" Directory `shouldBe` "\"old\" is a directory, and what is in it isn't listed"
+    describeUnknown (id' <> ".data") BrokenLink
+      `shouldBe` "\"zzzzzzzzzzzz.data\" is no file but a link that leads to no file"

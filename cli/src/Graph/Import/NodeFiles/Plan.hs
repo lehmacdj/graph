@@ -10,6 +10,9 @@ module Graph.Import.NodeFiles.Plan
     InUse (..),
     Use (..),
     describeInUse,
+    newNode,
+    movingData,
+    removingData,
     laterThan,
     shownEdge,
     unknownFields,
@@ -94,8 +97,8 @@ data Obstacles = Obstacles
 data InUse = InUse
   { -- | what is left out, or @import-urls@
     node :: NID,
-    -- | the dates that it stands for, or both ends of the edge
-    dates :: [Text],
+    -- | the date that it stands for
+    date :: Maybe Text,
     use :: Use
   }
   deriving stock (Eq, Ord, Show, Generic)
@@ -106,21 +109,62 @@ data Use
   | NotAnImportableURL (Edge Text)
   deriving stock (Eq, Ord, Show, Generic)
 
-describeInUse :: InUse -> Text
-describeInUse u = case u.use of
-  HasData -> name <> " has data" <> dates
-  UsedByEdge e -> name <> " has the edge " <> shownEdge e <> dates
-  NotAnImportableURL e ->
-    "the label of " <> shownEdge e <> " is not an http or https URL, or has a user name"
+-- | For each node, its uses and the commands that move or remove them
+describeInUse :: Set InUse -> [Text]
+describeInUse found =
+  [ unlinesOf $
+      (name <> ":")
+        : ["- " <> quoteLabel e.transition <> " to " <> tshow e.sink <> note | (e, note) <- out]
+          <> ["- " <> quoteLabel e.transition <> " from " <> tshow e.source | e <- into]
+          <> ["- it has data" | hasData]
+          <> ["to move " <> these <> " to a new node:"]
+          <> map
+            ("  " <>)
+            ( ("mk " <> new)
+                : ["mv " <> edges <> " " <> new | hasEdges]
+                  <> (if hasData then movingData n new else [])
+            )
+          <> ["to remove " <> these <> ":"]
+          <> map ("  " <>) (["rm " <> edges | hasEdges] <> [removingData n | hasData])
+  | (n, uses) <- mapToList (Map.fromListWith (flip (<>)) [(u.node, [u]) | u <- toList found]),
+    let days = ordNub (mapMaybe (.date) uses)
+        name = case days of
+          [] | n == importDatesNID -> "import-dates, " <> tshow n
+          [] | n == fileHashesNID -> "file-hashes, " <> tshow n
+          [] -> "import-urls, " <> tshow n
+          [d] | length d == 4 -> "the year " <> d <> ", " <> tshow n
+          [d] | length d == 7 -> "the month " <> d <> ", " <> tshow n
+          [d] -> "the day " <> d <> ", " <> tshow n
+          _ -> "the dates " <> intercalate " and " days <> ", " <> tshow n
+        out =
+          [(e, "") | UsedByEdge e <- map (.use) uses, e.source == n]
+            <> [(e, ", which is no http or https URL, or has a user name") | NotAnImportableURL e <- map (.use) uses]
+        into = [e | UsedByEdge e <- map (.use) uses, e.source /= n]
+        hasData = HasData `elem` map (.use) uses
+        hasEdges = not (null out && null into)
+        these = if length uses == 1 then "it" else "them"
+        -- The label tells an edge that is listed from the others out of the
+        -- node, but not from those into it.
+        edges =
+          tshow n <> "/" <> case ordNub (map (quoteLabel . (.transition) . fst) out)
+            <> ["~" <> quoteLabel e.transition <> "/" <> tshow e.source | e <- into] of
+            [step] -> step
+            steps -> "(" <> intercalate " | " steps <> ")"
+        new = newNode (fromMaybe ("from " <> takeWhile (/= ',') name) (headMay days))
+  ]
   where
-    name
-      | u.node == importDatesNID = "import-dates"
-      | u.node == fileHashesNID = "file-hashes"
-      | otherwise = tshow u.node
-    dates = case u.dates of
-      [] -> ""
-      [d] -> " (the date " <> d <> ")"
-      ds -> " (the dates " <> intercalate " and " ds <> ")"
+    unlinesOf = intercalate "\n"
+
+-- | The path of a node to be made for what has to be moved
+newNode :: Text -> Text
+newNode label = tshow nilNID <> "/" <> quoteLabel label
+
+-- | The commands that move the data of a node to the one at this path
+movingData :: NID -> Text -> [Text]
+movingData n new = ["at " <> new <> " sd " <> tshow n, removingData n]
+
+removingData :: NID -> Text
+removingData n = "at " <> tshow n <> " sd ^deleted"
 
 -- | An edge with its label as the user wrote it, but for characters that can't
 -- be seen
@@ -232,7 +276,6 @@ planImport graph withData latest
           <> [(e.sink, d) | (e, d, _) <- months]
           <> [(e.sink, d) | (e, d, _) <- days]
     leftOut = setFromList [importDatesNID, fileHashesNID] <> Map.keysSet dates :: Set NID
-    datesOf = mapMaybe (`lookup` dates)
     isLeftOut e = any (`member` leftOut) [e.source, e.sink]
     -- of these, the ones that the new graph doesn't have: it has the system
     -- nodes, also one that is used as a date
@@ -240,9 +283,9 @@ planImport graph withData latest
 
     inUse :: Set InUse
     inUse =
-      setFromList [InUse n (datesOf [n]) HasData | n <- toList (leftOut `Set.intersection` withData)]
+      setFromList [InUse n (lookup n dates) HasData | n <- toList (leftOut `Set.intersection` withData)]
         <> setFromList
-          [ InUse n (datesOf [e.source, e.sink]) (UsedByEdge e)
+          [ InUse n (lookup n dates) (UsedByEdge e)
           | e <- allEdges,
             isLeftOut e,
             e `notMember` (ofDates :: Set (Edge Text)),
@@ -253,12 +296,12 @@ planImport graph withData latest
           ]
         -- also if the day is that of a date that exists too
         <> setFromList
-          [ InUse e.sink [date] (UsedByEdge (Edge e.sink l n))
+          [ InUse e.sink (Just date) (UsedByEdge (Edge e.sink l n))
           | (e, date, Nothing) <- days,
             (l, n) <- outOf e.sink
           ]
         <> setFromList
-          [ InUse importUrlsNID [] (NotAnImportableURL e)
+          [ InUse importUrlsNID Nothing (NotAnImportableURL e)
           | (e, Nothing) <- urlEdges
           ]
     withNul = setFromList (filter (T.any (== '\0') . (.transition)) kept)
@@ -391,8 +434,57 @@ spec_planImport = do
       Left obstacles -> do
         let uses = toList obstacles.inUse
         setFromList [e | InUse _ _ (UsedByEdge e) <- uses] `shouldBe` asSet (setFromList wrong)
-        [(u.node, u.dates) | u <- uses, u.use == HasData] `shouldBe` [(n 2, ["2025-03"])]
-        ordNub [u.dates | u <- uses, u.node == n 3] `shouldBe` [["2025-03-02"]]
+        [(u.node, u.date) | u <- uses, u.use == HasData] `shouldBe` [(n 2, Just "2025-03")]
+        ordNub [u.date | u <- uses, u.node == n 3] `shouldBe` [Just "2025-03-02"]
+  it "says for each node how to move or remove its uses" do
+    let used date = InUse (n 3) (Just date)
+        described = describeInUse . setFromList
+    described
+      [ used "2025-03-02" (UsedByEdge (Edge (n 3) "a \"b\"" (n 7))),
+        used "2025-03-02" (UsedByEdge (Edge (n 3) "caf\233" (n 8))),
+        used "2025-03-02" (UsedByEdge (Edge (n 7) "caf\233" (n 3))),
+        used "2025-03-02" HasData
+      ]
+      `shouldBe` [ intercalate
+                     "\n"
+                     [ "the day 2025-03-02, @000000000003:",
+                       "- \"a \\\"b\\\"\" to @000000000007",
+                       "- \"caf\233\" to @000000000008",
+                       "- \"caf\233\" from @000000000007",
+                       "- it has data",
+                       "to move them to a new node:",
+                       "  mk @000000000000/\"2025-03-02\"",
+                       "  mv @000000000003/(\"a \\\"b\\\"\" | \"caf\233\" | ~\"caf\233\"/@000000000007) @000000000000/\"2025-03-02\"",
+                       "  at @000000000000/\"2025-03-02\" sd @000000000003",
+                       "  at @000000000003 sd ^deleted",
+                       "to remove them:",
+                       "  rm @000000000003/(\"a \\\"b\\\"\" | \"caf\233\" | ~\"caf\233\"/@000000000007)",
+                       "  at @000000000003 sd ^deleted"
+                     ]
+                 ]
+    described [InUse fileHashesNID Nothing (UsedByEdge (Edge (n 7) "x" fileHashesNID)), used "2025" HasData]
+      `shouldBe` [ intercalate
+                     "\n"
+                     [ "the year 2025, @000000000003:",
+                       "- it has data",
+                       "to move it to a new node:",
+                       "  mk @000000000000/\"2025\"",
+                       "  at @000000000000/\"2025\" sd @000000000003",
+                       "  at @000000000003 sd ^deleted",
+                       "to remove it:",
+                       "  at @000000000003 sd ^deleted"
+                     ],
+                   intercalate
+                     "\n"
+                     [ "file-hashes, @AhQufiPzgyRf:",
+                       "- \"x\" from @000000000007",
+                       "to move it to a new node:",
+                       "  mk @000000000000/\"from file-hashes\"",
+                       "  mv @AhQufiPzgyRf/~\"x\"/@000000000007 @000000000000/\"from file-hashes\"",
+                       "to remove it:",
+                       "  rm @AhQufiPzgyRf/~\"x\"/@000000000007"
+                     ]
+                 ]
   it "leaves out a date that doesn't exist only if it leads to no node" do
     let impossible =
           [ Edge importDatesNID "2023" (n 1),
@@ -404,15 +496,15 @@ spec_planImport = do
     p <- planned impossible
     p.emptyDates `shouldBe` setFromList [n 1, n 2, n 3, n 4]
     first (.inUse) (planImport (graphOf (used : impossible)) mempty Nothing)
-      `shouldBe` Left (singletonSet (InUse (n 3) ["2023-02-30"] (UsedByEdge used)))
+      `shouldBe` Left (singletonSet (InUse (n 3) (Just "2023-02-30") (UsedByEdge used)))
     -- also if the same day has a date that exists
     let shared = [Edge (n 2) "28" (n 3), used]
     first (.inUse) (planImport (graphOf (shared <> impossible)) mempty Nothing)
-      `shouldBe` Left (singletonSet (InUse (n 3) ["2023-02-30"] (UsedByEdge used)))
+      `shouldBe` Left (singletonSet (InUse (n 3) (Just "2023-02-30") (UsedByEdge used)))
   it "names what a system node that is used as a date leads to" do
     let note = Edge systemNodeNID "note" (n 9)
     first (.inUse) (planImport (graphOf [Edge importDatesNID "2025" systemNodeNID, note]) mempty Nothing)
-      `shouldBe` Left (singletonSet (InUse systemNodeNID ["2025"] (UsedByEdge note)))
+      `shouldBe` Left (singletonSet (InUse systemNodeNID (Just "2025") (UsedByEdge note)))
   it "splits URLs, and refuses labels that aren't URLs" do
     let url t = Edge importUrlsNID t (n 1)
     p <- planned [url "http://A.com:80/B?c", url "https://a.com:80/B?c", url "https://a.com"]
