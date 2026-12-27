@@ -3,7 +3,7 @@
 
 rehearse-migration.py generate <new directory> [--size small|full] [--seed N]
 rehearse-migration.py rehearse <source> [<new directory>] --ge <ge> \\
-    --graph-syncd <graph-syncd>
+    (--graph-syncd <graph-syncd> | --local)
 
 generate makes a graph of node files that is like a personal one: about 50,000
 nodes and 3 GB of data (small: 2,000 and 30 MB). The same seed makes the same
@@ -591,7 +591,9 @@ class Programs:
     """Runs ge and graph-syncd, logs what they say, and ends those that still run."""
 
     def __init__(self, options, work):
-        self.ge_path, self.syncd_path = options.ge, options.graph_syncd
+        self.ge_path = options.ge
+        # so that ge can't find an installed one
+        self.syncd_path = options.graph_syncd or '/usr/bin/false'
         self.work = work
         self.log_path = os.path.join(work, 'private-log.txt')
         self.log_file = open(self.log_path, 'a', encoding='utf-8')
@@ -798,10 +800,9 @@ class Database:
 
 
 class Rehearsal:
-    STEPS = 11
-
     def __init__(self, options):
         self.options = options
+        self.steps = 7 if options.local else 11
         self.source_path = os.path.realpath(options.source)
         self.failures = 0
         self.checks = 0
@@ -840,7 +841,7 @@ class Rehearsal:
     def step(self, name):
         self.step_number += 1
         self.step_name = name
-        self.say(f'\n{self.step_number}/{self.STEPS} {name}')
+        self.say(f'\n{self.step_number}/{self.steps} {name}')
         self.programs.log(f'STEP {self.step_number}: {name}')
         began = time.monotonic()
         yield
@@ -850,9 +851,9 @@ class Rehearsal:
 
     def prepare(self):
         options, source = self.options, self.source_path
-        for path in (options.ge, options.graph_syncd):
-            if not (os.path.isfile(path) and os.access(path, os.X_OK)):
-                sys.exit('--ge and --graph-syncd have to name programs')
+        for path in [options.ge] + [options.graph_syncd] * (not options.local):
+            if not (path and os.path.isfile(path) and os.access(path, os.X_OK)):
+                sys.exit('--ge, and --graph-syncd without --local, have to name programs')
         if not os.path.isfile(os.path.join(source, ORIGIN + '.json')) or os.path.exists(
                 os.path.join(source, 'graph.sqlite3')):
             sys.exit('the source is no graph of node files')
@@ -875,7 +876,7 @@ class Rehearsal:
         files = tree_files(source).items()
         node_bytes = sum(size for name, (_, size, _) in files if name.endswith('.json'))
         data_bytes = sum(size for name, (_, size, _) in files if not name.endswith('.json'))
-        needed = 7 * data_bytes + 30 * node_bytes + 10**9
+        needed = (3 if options.local else 7) * data_bytes + 30 * node_bytes + 10**9
         free = shutil.disk_usage(work).free
         self.say(f'free space: {free / 1e9:.1f} GB, needed: up to {needed / 1e9:.1f} GB')
         if free < needed:
@@ -963,14 +964,15 @@ class Rehearsal:
             self.compare_listings()
         with self.step('back up the local graph'):
             self.back_up(one.graph, 'backup-1')
-        with self.step('sync it with a bucket (ge sync add)'):
-            self.begin_to_sync()
-        with self.step('join from a second device (ge sync join)'):
-            self.join()
-        with self.step('edit on both devices'):
-            self.edit_on_both()
-        with self.step('back up the synced graph and put that back'):
-            self.restore()
+        if not self.options.local:
+            with self.step('sync it with a bucket (ge sync add)'):
+                self.begin_to_sync()
+            with self.step('join from a second device (ge sync join)'):
+                self.join()
+            with self.step('edit on both devices'):
+                self.edit_on_both()
+            with self.step('back up the synced graph and put that back'):
+                self.restore()
         with self.step('look whether the source is unchanged'):
             for device in (one, two):
                 device.stop_service()
@@ -1512,7 +1514,7 @@ def rehearse(options):
                 r.say(f'ended the {ended} programs that still ran')
     if status == 130:
         r.say('The source was only read. This run did not look again whether it is unchanged')
-    elif status and hasattr(r, 'source') and r.step_number < r.STEPS:
+    elif status and hasattr(r, 'source') and r.step_number < r.steps:
         r.check_source()
     r.say('')
     for name, seconds in r.times:
@@ -1538,8 +1540,10 @@ def main():
     r.add_argument('source', help='a graph of node files, which is only read')
     r.add_argument('work', nargs='?', help='a missing or empty directory')
     r.add_argument('--ge', required=True, type=os.path.abspath, help='the program ge')
-    r.add_argument('--graph-syncd', required=True, type=os.path.abspath,
+    r.add_argument('--graph-syncd', type=os.path.abspath,
                    help='graph-syncd.app/Contents/MacOS/graph-syncd')
+    r.add_argument('--local', action='store_true',
+                   help='only the import, its checks and a backup, without syncing')
     r.add_argument('--cut-future-times', action='store_true',
                    help='give this option to the import too')
     r.add_argument('--jobs', type=int, default=4, help='runs of ge at once for listings')
