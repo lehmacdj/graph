@@ -146,6 +146,22 @@ ge = "-"
 gap = "This comparison covers Azure and the in-memory store."
 
 [[rule]]
+section = "discovery"
+text = "isn't used if its last page arrives more than an hour after its first request began"
+formal = ["lean/Join.lean#joined_holds", "lean/Join.lean#waiting_must_be_longer"]
+ge = "-"
+
+[[rule]]
+section = "discovery"
+text = "It begins again at once, and if that happens a second time in a row, the discovery ends with an error."
+ge = "-"
+
+[[rule]]
+section = "discovery"
+text = "The clock for this goes on while the device sleeps."
+ge = "-"
+
+[[rule]]
 section = "the-complete-listing"
 text = "Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced"]

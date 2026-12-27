@@ -61,7 +61,7 @@ section = "what-the-format-keeps-open"
 text = "list again when a listed segment is gone"
 formal = [
   "lean/Join.lean#joined_holds",
-  "lean/Join.lean#replaced_is_not_enough",
+  "lean/Join.lean#waiting_must_be_longer",
 ]
 ge = "-"
 app = [
