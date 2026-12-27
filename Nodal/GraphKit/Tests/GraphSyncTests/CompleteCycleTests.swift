@@ -316,6 +316,11 @@ import Testing
         try await device.addNode()
         bucket.onCycle.change { $0 = { _ in try? await store.markAsNotSent([1]) } }
         #expect(try await device.engine.completeCycle().errors == ["\(NotAllSent())"])
+        #expect(try await store.syncState().lastErrorKinds == ["upload"])
+        // Another engine says it until it has sent the change, for which this is too early.
+        let next = try await TestDevice(front, files.clock, at: device.copy())
+        #expect(await next.engine.cycle().errors == ["\(NotAllSent())"])
+        #expect(await next.engine.cycle(.now).errors == [])
         bucket.onCycle.change { $0 = { _ in } }
         #expect(try await device.engine.completeCycle().error == nil)
         #expect(try await files.unsent(device) == 0)

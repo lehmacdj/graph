@@ -74,9 +74,14 @@ import Testing
         try await store.setLastErrors(["a (x)", "b\nc (y)"])
         #expect(try await store.syncText("last_error") == "a (x)\nb c (y)")
         #expect(try await store.syncState().lastErrors == ["a (x)", "b c (y)"])
+        #expect(try await store.syncText("last_error_kinds") == nil)
+        try await store.setLastErrors(["a (x)", "b\nc (y)"], kinds: ["upload", "files"])
+        #expect(try await store.syncState().lastErrorKinds == ["upload", "files"])
+        #expect(try await store.syncState().lastErrors == ["a (x)", "b c (y)"])
         #expect(try await GraphSyncState(of: store, nil).lastError == "a (x); b c (y)")
         try await store.setLastErrors([])
         #expect(try await store.syncText("last_error") == nil)
+        #expect(try await store.syncText("last_error_kinds") == nil)
     }
 
     /// The first error says since when, however it changes, until there is none.

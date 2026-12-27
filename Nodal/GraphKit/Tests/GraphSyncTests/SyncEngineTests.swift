@@ -553,7 +553,7 @@ extension LogStore {
         try await replace()
         front.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
         let offline = await device.engine.cycle(.now)
-        #expect(offline.errors.count == 2 && offline.error?.contains(file) == true)
+        #expect(offline.errors.count > 1 && offline.errors.last?.contains(file) == true)
         front.before(nil)
         try await replace()
         // It only sends what it can, and looks for nothing.
@@ -561,6 +561,91 @@ extension LogStore {
         #expect(try await since() == start)
         #expect(try await device.engine.completeCycle().error == nil)
         #expect(try await since() == nil)
+    }
+
+    /// What an engine records of each kind of work goes when a later one succeeds with that kind.
+    @Test func recordedErrorsEndWithTheirWork() async throws {
+        var device = try await TestDevice(front, clock)
+        func replace() async throws {
+            clock.advance(by: .seconds(100))
+            device = try await TestDevice(front, clock, at: device.copy())
+        }
+        func since() async throws -> Int64? { try await device.store.syncState().failingSince }
+        #expect(try await device.engine.completeCycle().error == nil)
+
+        // Nothing is to be sent, and a flush looks for nothing.
+        try await device.store.setLastErrors(["looking (x)"], kinds: ["discovery"])
+        let first = try #require(try await since())
+        for _ in 0..<2 {
+            try await replace()
+            #expect(await device.engine.cycle(.flush).errors == ["looking (x)"])
+            #expect(try await since() == first)
+        }
+        #expect(await device.engine.cycle(.now).errors.isEmpty)
+        #expect(try await since() == nil)
+
+        let content = try device.store.content(Data(repeating: 1, count: 3_000))
+        try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        try await device.addNode()
+        let file = "the file \(try #require(content.hash).hex) (x)"
+        let kinds = [
+            "database", "updating", "applying", "discovery", "upload", "files", "repair", "rejoining",
+        ]
+        try await device.store.setLastErrors(kinds.map { $0 == "files" ? file : "\($0) (x)" }, kinds: kinds)
+        let start = try #require(try await since())
+        // The changes wait for their quiet time, so neither they nor the file are tried.
+        for _ in 0..<2 {
+            try await replace()
+            #expect(await device.engine.cycle().errors == ["upload (x)", file])
+            #expect(try await device.store.syncState().lastErrorKinds == ["upload", "files"])
+            #expect(try await since() == start)
+        }
+        // An upload that fails is the news of its kind, and says nothing of the file.
+        try await replace()
+        front.before { request, _ in
+            if request == .put { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        let failed = await device.engine.cycle(.now).errors
+        #expect(failed.count == 2 && failed.last == file && failed.first?.contains("(x)") == false)
+        front.before(nil)
+        try await replace()
+        #expect(await device.engine.cycle(.now).errors == [file])
+        #expect(try await since() == start)
+        #expect(try await device.engine.completeCycle().errors.isEmpty)
+        #expect(try await since() == nil)
+        #expect(try await device.store.syncText("last_error_kinds") == nil)
+    }
+
+    /// Those of an older version have no kinds, and one more line than kinds fits none.
+    @Test func recordedErrorsWithoutKinds() async throws {
+        let device = try await TestDevice(front, clock)
+        #expect(try await device.engine.completeCycle().error == nil)
+        try await device.addNode()
+        for kinds in [[], ["upload"], ["upload", "polishing"]] {
+            try await device.store.setLastErrors(["a (x)", "b (y)"], kinds: kinds)
+            let flushed = try await TestDevice(front, clock, at: device.copy())
+            front.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
+            // They count as those of a discovery, which now fails in another way.
+            let failed = await flushed.engine.cycle().errors
+            #expect(failed.count == (kinds.count == 2 ? 2 : 1) && !failed.contains("b (y)"))
+            front.before(nil)
+            let next = try await TestDevice(front, clock, at: device.copy())
+            #expect(await next.engine.cycle().errors == (kinds.count == 2 ? ["a (x)"] : []))
+        }
+    }
+
+    /// An engine says what is wrong now, and not also what was wrong before with the same work.
+    @Test func newErrorsReplaceOldOnes() async throws {
+        let device = try await TestDevice(front, clock)
+        #expect(try await device.engine.completeCycle().error == nil)
+        try await device.store.setLastErrors(["offline (x)"], kinds: ["discovery"])
+        let start = try await device.store.syncState().failingSince
+        clock.advance(by: .seconds(90_000))
+        let lacking = try await TestDevice(
+            front, clock, at: device.copy(), keys: InMemoryGraphKeyStore())
+        let errors = await lacking.engine.cycle(.now).errors
+        #expect(errors.count == 1 && errors[0].contains("(key-needed)"), "\(errors)")
+        #expect(try await lacking.store.syncState().failingSince == start)
     }
 
     @Test(arguments: [false, true]) func lostStatus(isJunk: Bool) async throws {

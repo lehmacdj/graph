@@ -198,13 +198,12 @@ actor FileUploads {
             .map(\.failure)
     }
 
-    /// Whether a text names a file, as failures do, that waits here and hasn't been tried.
-    func hasUntried(namedIn text: String) -> Bool {
-        text.matches(of: /[0-9a-f]{64}/).contains {
-            guard let file = ContentHash(hex: String($0.output)).flatMap({ files[$0] })
-            else { return false }
-            return file.outcome == nil && file.failure == nil
-        }
+    /// Whether the file that a recorded failure names hasn't been tried here. Nil if none of the
+    /// files here is meant.
+    func isUntried(namedIn text: String) -> Bool? {
+        text.matches(of: /[0-9a-f]{64}/).lazy
+            .compactMap { [files] in ContentHash(hex: String($0.output)).flatMap { files[$0] } }
+            .first.map { $0.outcome == nil && $0.failure == nil }
     }
 
     /// When the next file that failed is to be tried again. One that is due

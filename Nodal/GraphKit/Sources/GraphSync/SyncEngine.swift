@@ -91,12 +91,11 @@ public actor SyncEngine {
     private var isPlaceTaken = false
 
     /// Work that fails apart from the others. What went wrong is said until the
-    /// same work succeeds.
-    private enum Work: CaseIterable {
+    /// same work succeeds, also by later engines, so the database has these names.
+    private enum Work: String, CaseIterable {
         case database, updating, applying, discovery, upload, files, repair, rejoining
-        /// What engines before this one have left undone, until this one has tried it all.
-        case earlier
     }
+    /// It begins with what the last engine recorded.
     private var problems: [Work: [any Error]] = [:]
 
     // MARK: Times
@@ -177,19 +176,12 @@ public actor SyncEngine {
             problems[.database] = [error]
             cycle.next = cycle.next ?? options.now() + Self.shortestInterval
         }
-        if let refusal = problems[.earlier]?.first(where: {
-            describe($0).contains(GraphAlreadyExists.code)
-        }) {
-            // The first sync was stopped. No other failure matters until that has an answer.
-            cycle.errors = [describe(refusal)]
-        } else {
-            for error in Work.allCases.flatMap({ problems[$0]?.prefix(3) ?? [] }) {
-                let text = describe(error).asOneLine
-                if !cycle.errors.contains(text) { cycle.errors.append(text) }
-            }
+        let errors = Work.allCases.flatMap { work in
+            (problems[work] ?? []).prefix(3).map { (work, describe($0)) }
         }
+        cycle.errors = errors.map(\.1)
         do {
-            try await store.setLastErrors(cycle.errors)
+            try await store.setLastErrors(cycle.errors, kinds: errors.map(\.0.rawValue))
             if let offset = await bucket.clockOffset() {
                 try await store.recordClockOffset(offset)
             }
@@ -199,27 +191,34 @@ public actor SyncEngine {
         return cycle
     }
 
-    /// Drops what earlier engines said once this one has tried the same work, so that an error
-    /// lasts as long as its cause, however often engines are replaced. The database doesn't say
-    /// which work failed, so all of it has to be tried, but of the files only those that are named.
-    private func forgetEarlierProblems(_ state: SyncState, _ parts: Parts) async {
-        guard let earlier = problems[.earlier], nextDiscovery != nil, !discoveryFailed,
-            wrongKey == nil, state.mayUpload, pending == nil || problems[.upload]?.isEmpty == false
-        else { return }
-        if state.repair == .sending, await !parts.repair.knowsFiles { return }
-        var left: [any Error] = []
-        for error in earlier where await parts.files.hasUntried(namedIn: "\(error)") {
-            left.append(error)
+    /// What the last engine recorded. An answer to a request to rejoin isn't work that goes on.
+    private func problems(recordedIn state: SyncState) -> [Work: [any Error]] {
+        // An older version, or a refused request, records no kinds. Each graph has discoveries.
+        let isFitting = state.lastErrorKinds.count == state.lastErrors.count
+        var problems: [Work: [any Error]] = [:]
+        for (i, text) in state.lastErrors.enumerated() {
+            let work = isFitting ? Work(rawValue: state.lastErrorKinds[i]) : nil
+            problems[work ?? .discovery, default: []].append(RecordedProblem(description: text))
         }
-        problems[.earlier] = left.isEmpty ? nil : left
+        problems[.rejoining] = nil
+        return problems
+    }
+
+    /// The recorded failures of files that this engine hasn't tried yet.
+    private func filesToTry(_ state: SyncState, _ parts: Parts) async -> [any Error] {
+        var isAllKnown = nextDiscovery != nil && !discoveryFailed && pending == nil
+        if state.repair == .sending, await !parts.repair.knowsFiles { isAllKnown = false }
+        var left: [any Error] = []
+        for error in problems[.files] ?? [] where error is RecordedProblem {
+            if await parts.files.isUntried(namedIn: "\(error)") ?? !isAllKnown { left.append(error) }
+        }
+        return left
     }
 
     private func cycleOnce(_ occasion: Occasion, _ cycle: inout Cycle) async throws {
         var state = try await store.syncState()
         if !hasCleanedUp {
-            if !state.lastErrors.isEmpty {
-                problems[.earlier] = state.lastErrors.map(EarlierProblem.init)
-            }
+            problems = problems(recordedIn: state)
             try await cleanUp()
         }
         if state.maintenance == .rebuilding {
@@ -251,7 +250,7 @@ public actor SyncEngine {
         {
             try await store.moveToRequestedRemote(remote)
             // They are about the bucket that the graph has left.
-            problems[.earlier] = nil
+            for work in [Work.discovery, .upload, .files, .repair] { problems[work] = nil }
             state = try await store.syncState()
         }
         if state.mayConnect, state.remote != remote {
@@ -296,8 +295,7 @@ public actor SyncEngine {
                 try await store.removeMissingFiles(await parts.files.takeArrived())
                 try await sync(parts, occasion, &cycle)
                 state = try await store.syncState()
-                problems[.files] = await parts.files.errors
-                await forgetEarlierProblems(state, parts)
+                problems[.files] = await filesToTry(state, parts) + parts.files.errors
             }
         }
         // What runs beside this ends too.
@@ -424,13 +422,16 @@ public actor SyncEngine {
                     remote: remote, store: store, cache: options.cache, now: options.now),
                 repair: BucketRepair(
                     remote: remote, store: store, files: files, mostFiles: options.filesOfRepair))
+            // The discovery that is due now says whether the bucket can be read.
             (nextDiscovery, interval) = (nil, Self.shortestInterval)
-            problems[.discovery] = nil
         } catch {
             try rethrowCancellation(error)
-            problems[.discovery] = [error]
             isPlaceTaken = error is GraphAlreadyExists || error is NewerRemoteFormat
-            if isPlaceTaken { problems[.earlier] = nil }
+            // That the first sync was refused stands until the bucket gives another answer.
+            let isRefused = problems[.discovery]?.contains {
+                describe($0).contains(GraphAlreadyExists.code)
+            } == true
+            if isPlaceTaken || !isRefused { problems[.discovery] = [error] }
             if isEarly {
                 nextDiscovery = nextLook
             } else {
@@ -461,10 +462,7 @@ public actor SyncEngine {
         let state = try await store.syncState()
         guard state.isFirstSyncPending else { return }
         switch try await place.claim(for: state.device) {
-        case .own:
-            try await store.endFirstSync()
-            // Nothing else was tried before.
-            problems[.earlier] = nil
+        case .own: try await store.endFirstSync()
         case .taken(let found):
             throw GraphAlreadyExists(
                 graph: state.graph, remote: remote, directory: store.directory, found: found)
@@ -749,7 +747,8 @@ public actor SyncEngine {
             guard try await maySync(), let parts, wrongKey == nil else {
                 // Such as no key, or no connection to find it with, also before the first sync.
                 // Who waits is to know at once.
-                if let problem = wrongKey ?? problems[.discovery]?.first {
+                // Not what the last engine recorded, which can be over.
+                if let problem = wrongKey ?? (nextDiscovery == nil ? nil : problems[.discovery]?.first) {
                     try await store.refuseWants("\(problem)", ofClients: true)
                 }
                 return nil
@@ -845,8 +844,10 @@ public actor SyncEngine {
         if cycle.state == .syncing, cycle.error == nil, occasion == .now || isCutOff,
             try await leavesSomething(through: newest ?? .max)
         {
+            // It goes when the next upload succeeds, like an error of one.
+            problems[.upload] = [NotAllSent()]
             cycle.errors = ["\(NotAllSent())"]
-            try await store.setLastErrors(cycle.errors)
+            try await store.setLastErrors(cycle.errors, kinds: [Work.upload.rawValue])
         }
         return cycle
     }
@@ -1015,8 +1016,8 @@ struct RemoteHasChanged: Error, CustomStringConvertible {
     }
 }
 
-/// What an engine before this one recorded.
-private struct EarlierProblem: Error, CustomStringConvertible {
+/// What the engine before this one recorded.
+private struct RecordedProblem: Error, CustomStringConvertible {
     var description: String
 }
 

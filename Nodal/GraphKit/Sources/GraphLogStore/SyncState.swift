@@ -33,6 +33,8 @@ public struct SyncState: Sendable {
     /// What the user is to know of the engine's last pass.
     public var lastErrors: [String]
     public var lastError: String? { lastErrors.asOneText }
+    /// The kind of work that each of them came from, in the engine's words. Empty if nobody said.
+    public var lastErrorKinds: [String]
     /// Since when there has always been one, in milliseconds. That this device is retired is none.
     public var failingSince: Int64?
     /// When the last complete listing ended, in milliseconds.
@@ -109,6 +111,8 @@ extension LogStore {
                     .flatMap(DeviceID.init(hex:)),
                 lastErrors: try tables.syncState(SyncStateKey.lastError)?.text?
                     .split(separator: "\n").map(String.init) ?? [],
+                lastErrorKinds: try tables.syncState(SyncStateKey.lastErrorKinds)?.text?
+                    .split(separator: "\n").map(String.init) ?? [],
                 failingSince: try tables.syncState(SyncStateKey.failingSince)?.int64,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 now: options.now(),
@@ -132,19 +136,22 @@ extension LogStore {
     /// function, it writes only if something changes, since the engine wakes
     /// when the database does.
     /// Each error is one line, so that its code can be told from the others'.
-    public func setLastErrors(_ errors: [String]) async throws {
+    /// - Parameter kinds: one word for each error, by which a later engine knows what ends it.
+    public func setLastErrors(_ errors: [String], kinds: [String] = []) async throws {
         let text = errors.isEmpty ? nil : errors.map(\.asOneLine).joined(separator: "\n")
+        let kinds = errors.isEmpty || kinds.isEmpty ? nil : kinds.joined(separator: "\n")
         let now = options.now()
         let isSame = try read {
             // An earlier version recorded an error without its time.
             try tables.syncState(SyncStateKey.lastError)?.text == text
+                && tables.syncState(SyncStateKey.lastErrorKinds)?.text == kinds
                 && tables.syncState(SyncStateKey.failingSince)?.int64
                     == text.flatMap { try tables.failingSince(with: $0, at: now) }
         }
         if isSame { return }
         try await transaction(by: .engine) {
             if let text {
-                try tables.setLastError(text, at: now)
+                try tables.setLastError(text, kinds: kinds, at: now)
             } else {
                 try tables.dropLastError()
             }
@@ -194,14 +201,12 @@ extension LogTables {
     }
 
     /// - Parameter now: since when it goes wrong, unless something else did before it.
-    func setLastError(_ text: String, at now: Int64) throws {
+    func setLastError(_ text: String, kinds: String? = nil, at now: Int64) throws {
         let since = try failingSince(with: text, at: now)
+        try dropLastError()
         try setSyncState(SyncStateKey.lastError, text)
-        if let since {
-            try setSyncState(SyncStateKey.failingSince, since)
-        } else {
-            try dropSyncState(SyncStateKey.failingSince)
-        }
+        if let kinds { try setSyncState(SyncStateKey.lastErrorKinds, kinds) }
+        if let since { try setSyncState(SyncStateKey.failingSince, since) }
     }
 
     /// Since when syncing has failed if this is what goes wrong now. Nil if it only says that this
@@ -213,8 +218,9 @@ extension LogTables {
     }
 
     func dropLastError() throws {
-        try dropSyncState(SyncStateKey.lastError)
-        try dropSyncState(SyncStateKey.failingSince)
+        for key in [SyncStateKey.lastError, SyncStateKey.lastErrorKinds, SyncStateKey.failingSince] {
+            try dropSyncState(key)
+        }
     }
 
     func dropSyncState(_ key: String) throws {
@@ -261,7 +267,7 @@ extension NoticeKind {
 }
 
 extension String {
-    package var asOneLine: String {
+    fileprivate var asOneLine: String {
         split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 }
