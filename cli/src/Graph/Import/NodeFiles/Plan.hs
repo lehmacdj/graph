@@ -26,6 +26,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Time.Calendar (fromGregorianValid)
+import Graph.Paths (excludedLargeSystemNodeNIDs)
 import Graph.SystemNodes
 import Graph.SystemNodes.Shared (descriptionLabelNID, systemNodeNamed)
 import Models.Connect
@@ -54,7 +55,8 @@ data Plan = Plan
     -- | the edges out of tag nodes and lists of favorites and worse nodes that
     -- have a label of their own: node files count them as membership too
     ownLabels :: Set (Edge Text),
-    -- | the tags that each tag node stands for
+    -- | the tags that each tag node stands for, but for nodes that ge doesn't
+    -- count as tags
     tags :: Map NID (Set Text),
     -- | how many edges are the same as another in a SQLite graph
     linksInOne :: Int,
@@ -236,7 +238,7 @@ planImport graph withData latest
           emptyDates = Map.keysSet dates `difference` (usedDays <> usedMonths <> usedYears),
           typed = setFromList [e.sink | e <- others, e.transition == "", any (e.source `member`) [types, extensions]],
           ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
-          tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID],
+          tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID, e.sink `notMember` excludedLargeSystemNodeNIDs],
           linksInOne = length kept - length edges - length urls,
           linksLeftOut =
             length [() | e <- allEdges, e.source `elem` [systemNodeNID, sequenceIDsNID], e.sink `member` leftOut]
@@ -456,6 +458,17 @@ spec_planImport = do
                    "@000000000001 -\"x\"-> @000000000002 has the field \"note\" in the file of @000000000001"
                  ]
     unknownFields (n 1) "{\"id\":\"000000000001\",\"incoming\":[],\"outgoing\":[]}" `shouldBe` []
+  it "doesn't count sequence-ids as a tag, as ge doesn't" do
+    let note = Edge (n 1) "note" (n 2)
+    p <-
+      planned
+        [ Edge tagsNID "red" (n 1),
+          note,
+          Edge tagsNID "red" sequenceIDsNID,
+          Edge sequenceIDsNID "" (n 2),
+          Edge sequenceIDsNID "7" (n 3)
+        ]
+    notMembers p [] `shouldBe` [note]
   it "gives edges the labels that they have in a SQLite graph" do
     p <-
       planned
