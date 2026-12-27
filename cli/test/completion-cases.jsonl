@@ -1,0 +1,54 @@
+{"before":"ls b","after":"","becomes":"ls bb","offers":["bb"]}
+{"before":"ls x/","after":"","becomes":"ls x/","offers":["ab","cat","up"]}
+{"before":"ls x/c","after":"","becomes":"ls x/cat","offers":["cat"]}
+{"before":"ls x& b","after":"","becomes":"ls x& bb","offers":["bb"]}
+{"before":"ls (x/ab | b","after":"","becomes":"ls (x/ab | bb","offers":["bb"]}
+{"before":"ls (x & bb)","after":"","becomes":"ls (x & bb)/","offers":["/"]}
+{"before":"mv x b","after":"","becomes":"mv x bb","offers":["bb"]}
+{"before":"mv x/ab x/c","after":"","becomes":"mv x/ab x/cat","offers":["cat"]}
+{"before":"rm --dry-run b","after":"","becomes":"rm --dry-run bb","offers":["bb"]}
+{"before":"resolve --mode raw x/c","after":"","becomes":"resolve --mode raw x/cat","offers":["cat"]}
+{"before":"at x c","after":"","becomes":"at x c","offers":["cd","check-types","cat","cp","clone","cl"]}
+{"before":"ls x/(~up)/","after":"","becomes":"ls x/(~up)/","offers":["ab","cat","up"]}
+{"before":"ls %la","after":"","becomes":"ls %last","offers":["%last"]}
+{"before":"nid; fs","after":"","becomes":"nid; fsck ","offers":["fsck"]}
+{"before":"ls \"b","after":"","becomes":"ls \"bb\"","offers":["\"bb\""]}
+{"before":"ls x","after":"/ab","becomes":"ls x/ab","offers":["x"]}
+{"before":"ls (x)","after":"","becomes":"ls (x)/","offers":["/"],"fails":"group of one label"}
+{"before":"ls (\"x\")","after":"","becomes":"ls (\"x\")/","offers":["/"],"fails":"group of one label"}
+{"before":"ls bb/(x)","after":"","becomes":"ls bb/(x)/","offers":["/"],"fails":"group of one label"}
+{"before":"ls x&b","after":"","becomes":"ls x&bb","offers":["bb"],"fails":"operator without a space"}
+{"before":"ls x|b","after":"","becomes":"ls x|bb","offers":["bb"],"fails":"operator without a space"}
+{"before":"ls x+x/c","after":"","becomes":"ls x+x/cat","offers":["cat"],"fails":"operator without a space"}
+{"before":"ls x&%n","after":"","becomes":"ls x&%never","offers":["%never"],"fails":"operator without a space"}
+{"before":"ls \"@","after":"","becomes":"ls \"@","offers":[],"fails":"@ that starts no id"}
+{"before":"ls regex:\"@","after":"","becomes":"ls regex:\"@","offers":[],"fails":"@ that starts no id"}
+{"before":"ls http://a/@","after":"","becomes":"ls http://a/@","offers":[],"fails":"@ that starts no id"}
+{"before":"desc @","after":"","becomes":"desc @","offers":[],"fails":"@ that starts no id"}
+{"before":"d b","after":"","becomes":"d b","offers":[],"fails":"no path here"}
+{"before":"nid ","after":"","becomes":"nid ","offers":[],"fails":"no path here"}
+{"before":"back b","after":"","becomes":"back b","offers":[],"fails":"no path here"}
+{"before":"desc b","after":"","becomes":"desc b","offers":[],"fails":"no path here"}
+{"before":"vi b","after":"","becomes":"vi b","offers":[],"fails":"no path here"}
+{"before":"cat b","after":"","becomes":"cat b","offers":[],"fails":"no path here"}
+{"before":"fsck b","after":"","becomes":"fsck b","offers":[],"fails":"no path here"}
+{"before":"gc b","after":"","becomes":"gc b","offers":[],"fails":"no path here"}
+{"before":"fix b","after":"","becomes":"fix b","offers":[],"fails":"no path here"}
+{"before":"cd x b","after":"","becomes":"cd x b","offers":[],"fails":"no path here"}
+{"before":"mv x x b","after":"","becomes":"mv x x b","offers":[],"fails":"no path here"}
+{"before":"text x b","after":"","becomes":"text x b","offers":[],"fails":"no path here"}
+{"before":"resolve --mode b","after":"","becomes":"resolve --mode b","offers":[],"fails":"no path here"}
+{"before":"mk --max-repairs b","after":"","becomes":"mk --max-repairs b","offers":[],"fails":"no path here"}
+{"before":"rm --d","after":"","becomes":"rm \"--dry-run\"","offers":["\"--dry-run\""],"fails":"label that reads as an option"}
+{"before":"nid;ls b","after":"","becomes":"nid;ls bb","offers":["bb"],"fails":"only the first command"}
+{"before":"{ls b","after":"","becomes":"{ls bb","offers":["bb"],"fails":"only the first command"}
+{"before":"nid\nls b","after":"","becomes":"nid\nls bb","offers":["bb"],"fails":"only the first command"}
+{"before":"ls x; ls x/c","after":"","becomes":"ls x; ls x/cat","offers":["cat"],"fails":"only the first command"}
+{"before":"at x ls c","after":"","becomes":"at x ls cat","offers":["cat"],"fails":"only the first command"}
+{"before":"ls %la","after":"st","becomes":"ls %last","offers":["%last"],"fails":"text after the cursor"}
+{"before":"ls \"b","after":"\"","becomes":"ls \"bb\"","offers":["\"bb\""],"fails":"text after the cursor"}
+{"before":"fs","after":"ck","becomes":"fsck","offers":["fsck"],"fails":"text after the cursor"}
+{"before":"ls bb/\"\\","after":"","becomes":"ls bb/\"\\","offers":["\"\\t\"","\"\\n\""],"fails":"half an escape"}
+{"before":"ls x/~up/","after":"","becomes":"ls x/~up/","offers":["ab","cat","up"],"fails":"reversed step"}
+{"before":"{:q","after":"","becomes":"{:q","offers":[],"fails":"quit only alone"}
+{"before":":i x\nni","after":"","becomes":":i x\nnid ","offers":["nid"],"fails":"line break after :i"}

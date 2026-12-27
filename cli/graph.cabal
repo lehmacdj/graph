@@ -86,6 +86,7 @@ library
       Executable.GraphEditor
       Executable.GraphEditor.BackupSpec
       Executable.GraphEditor.Completion
+      Executable.GraphEditor.CompletionSpec
       Executable.GraphEditor.GoldenSpec
       Executable.GraphEditor.Options
       Executable.GraphEditor.SQLiteGraphSpec
