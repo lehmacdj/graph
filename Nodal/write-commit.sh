@@ -3,7 +3,7 @@
 # 8 digits, with a `+` after them if the files that go into the app differ from it. A private
 # commit above `main` can get a new hash at any time, and then nobody finds it. Without a
 # `main` it is the commit that is checked out. Fails, and leaves no file, if no repository
-# has the project. A build phase of the app runs this, with the paths that it
+# has the project. A build phase of the app and of its sync service runs this, with the paths that it
 # reads as the phase's inputs, since Xcode's sandbox hides the others.
 set -euo pipefail
 
@@ -17,7 +17,7 @@ git=(git --no-optional-locks)
 "${git[@]}" ls-files --error-unmatch Nodal.xcodeproj/project.pbxproj > /dev/null
 commit=$("${git[@]}" merge-base HEAD refs/heads/main 2> /dev/null \
     || "${git[@]}" rev-parse HEAD)
-sources=(Nodal GraphKit/Package.swift GraphKit/Sources ../shared)
+sources=(Nodal graph-syncd GraphKit/Package.swift GraphKit/Sources ../shared)
 # (git warns of the directories beside these, which the sandbox hides.)
 changed=$("${git[@]}" diff --name-only "$commit" -- "${sources[@]}" 2> /dev/null)
 changed+=$("${git[@]}" ls-files --others --exclude-standard -- "${sources[@]}" 2> /dev/null)

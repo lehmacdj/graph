@@ -678,6 +678,7 @@
 			buildPhases = (
 				03F3836E30889A4900DBCBA9 /* Sources */,
 				03F3836F30889A4900DBCBA9 /* Frameworks */,
+				03F38392308A00000000C102 /* Write commit */,
 			);
 			buildRules = (
 			);
@@ -810,6 +811,7 @@
 				"$(SRCROOT)/write-commit.sh",
 				"$(SRCROOT)/Nodal.xcodeproj/project.pbxproj",
 				"$(SRCROOT)/Nodal",
+				"$(SRCROOT)/graph-syncd",
 				"$(SRCROOT)/GraphKit/Package.swift",
 				"$(SRCROOT)/GraphKit/Sources",
 			);
@@ -822,6 +824,32 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "/bin/bash \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\" || echo \"warning: The app won't know the commit that it was built from.\"\n";
+		};
+		03F38392308A00000000C102 /* Write commit */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/write-commit.sh",
+				"$(SRCROOT)/Nodal.xcodeproj/project.pbxproj",
+				"$(SRCROOT)/Nodal",
+				"$(SRCROOT)/graph-syncd",
+				"$(SRCROOT)/GraphKit/Package.swift",
+				"$(SRCROOT)/GraphKit/Sources",
+			);
+			name = "Write commit";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Commit.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/bash \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\" || echo \"warning: The sync service won't know the commit that it was built from.\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
