@@ -68,11 +68,13 @@ data Stage
 -- says that such nodes are to show the moment of the import. The first is what
 -- the change says of the program.
 importNodeFiles :: Text -> Bool -> FilePath -> FilePath -> IO ()
-importNodeFiles = importNodeFilesWith getPOSIXTime \_ -> pure ()
+importNodeFiles program cutFutureTimes source =
+  void . importNodeFilesWith getPOSIXTime (\_ -> pure ()) program cutFutureTimes source
 
--- | Given the clock that the source is checked with
+-- | Given the clock that the source is checked with. Returns the edges of which
+-- it says that they don't give a tag or a place in a list any more.
 importNodeFilesWith ::
-  IO POSIXTime -> (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> IO ()
+  IO POSIXTime -> (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> IO [Edge Text]
 importNodeFilesWith clock reached program cutFutureTimes source target' = readably Import do
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
   unlessM (doesDirectoryExist source) . failWith $
@@ -114,12 +116,13 @@ importNodeFilesWith clock reached program cutFutureTimes source target' = readab
       <> "; this can take minutes"
   let buildUnchanged new = do
         -- (not every failure to write says where)
-        orChanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program cutFutureTimes source new plan withData
+        typesGiven <- orChanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program cutFutureTimes source new plan withData
         reached GraphBuilt
         checkUnchanged
+        pure (lostEdges plan typesGiven)
       naming path e = e {ioe_filename = ioe_filename e <|> Just path}
-  buildInPlace Import target buildUnchanged $ \() ->
-    sayErr (summary plan attributes)
+  buildInPlace Import target buildUnchanged $ \lost ->
+    sayErr (summary plan lost attributes)
 
 failWith :: Text -> IO a
 failWith = throwIO . OtherError
@@ -318,8 +321,8 @@ readSource clock reached cutFutureTimes source noted = do
     dataFile = takeFileName . legacyNodeDataFile source
     mayRead n = fileAccess (legacyNodeDataFile source n) True False False
 
--- | Make the graph in this directory
-build :: (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> Plan -> Set NID -> IO ()
+-- | Make the graph in this directory. Returns the types that it gave files.
+build :: (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> Plan -> Set NID -> IO (Map NID NID)
 build reached program cutFutureTimes source new plan withData = do
   createLogGraph new
   types <-
@@ -370,7 +373,8 @@ build reached program cutFutureTimes source new plan withData = do
         examineFile answer (toList (findWithDefault mempty n plan.names)) (legacyNodeDataFile source n)
       Nothing -> failWith "its type can't be found, since file(1) gave no answer (no-file-type)"
 
-writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO ()
+-- | Returns the types that it gave files
+writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO (Map NID NID)
 writePlan tx plan contents = do
   for_ plan.nodes \n -> case toList (findWithDefault mempty n plan.times) of
     [] -> Store.addNode tx n Nothing
@@ -408,9 +412,9 @@ writePlan tx plan contents = do
           Named t -> label (PlainText t)
           KindOf -> pure kindOfNID
         Store.insertEdge tx (e $> l)
-  for_ (mapToList contents) $ \(n, (content, found)) -> do
+  Map.mapMaybe id <$> flip Map.traverseWithKey contents \n (content, found) -> do
     Store.setData tx n content
-    for_ found \evidence -> do
+    for found \evidence -> do
       tree <- readIORef types
       let (type', note) = findType tree evidence
       for_ note \text -> sayErr ("warning: " <> text)
@@ -421,6 +425,7 @@ writePlan tx plan contents = do
           writeIORef types tree' $> t
       -- the plan may have it already, for an edge with a label of its own
       Store.ensureEdge tx (Edge t memberLabelNID n)
+      pure t
   where
     freshNode = do
       n <- getStdRandom uniform
@@ -428,8 +433,8 @@ writePlan tx plan contents = do
       if taken then freshNode else pure n
 
 -- | What was imported, and what looks different in the new graph
-summary :: Plan -> [(NID, [Text])] -> Text
-summary plan attributes =
+summary :: Plan -> [Edge Text] -> [(NID, [Text])] -> Text
+summary plan lost attributes =
   intercalate "\n" $
     ( "imported "
         <> counted (length plan.nodes) "node"
@@ -456,6 +461,10 @@ summary plan attributes =
                   \with labels of their own, which don't give a tag or a place in a list in the new graph"
            | plan.membersAdded > 0
            ]
+        <> listing
+          "these edges gave a node a tag or a place in a list of favorites or worse nodes, which it \
+          \doesn't have in the new graph, since only member edges give these there (edges-not-members)"
+          (map shownEdge lost)
         <> listing
           ( counted (length (filter (not . null . snd) attributes)) "data file"
               <> " with Finder tags or other extended attributes that a user sets, which aren't \

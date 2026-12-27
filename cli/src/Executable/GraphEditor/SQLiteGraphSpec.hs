@@ -275,7 +275,7 @@ spec_sqliteGraph = againIfGeIsKilled do
     -- with a source whose path file(1) would take for an option
     let (source, dir) = (scratch </> "-s.g", scratch </> "g")
         left = scratch </> ".g.importing1"
-    _ <- geNew ["--new", source, "-e", "mk #book/first/x"]
+    _ <- geNew ["--new", source, "-e", "mk #book/first/x; mk #book/description"]
     createDirectory left
     environment <- getEnvironment
     (code, out, err) <-
@@ -288,7 +288,7 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, null out) `shouldBe` (ExitSuccess, False)
     doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
-      all (`isInfixOf` said) [", 10 edges and", "added 1 member edge where a tag", ".g.importing1 is left", "(unfinished-import)" :: Text]
+      all (`isInfixOf` said) [", 11 edges and", "added 1 member edge where a tag", "(edges-not-members)", "-\"description\"-> ", ".g.importing1 is left", "(unfinished-import)" :: Text]
     listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", ".g.importing1"])
   it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
     let source = scratch </> "s.g"

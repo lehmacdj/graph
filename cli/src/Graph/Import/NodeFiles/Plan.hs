@@ -12,6 +12,7 @@ module Graph.Import.NodeFiles.Plan
     InUse (..),
     Use (..),
     describeInUse,
+    lostEdges,
     newNode,
     movingData,
     removingData,
@@ -54,6 +55,10 @@ data Plan = Plan
     edges :: Set (Edge PlannedLabel),
     -- | how many member edges that adds
     membersAdded :: Int,
+    -- | the edges that give a node a tag or a place in a list in node files,
+    -- which no planned edge gives it. With each, for every such tag and list,
+    -- the nodes that stand for it.
+    notMembers :: [(Edge Text, [Set NID])],
     -- | the domains and the rest of the imported URLs, and what they lead to
     urls :: Set (Text, Text, NID),
     -- | the labels of the edges into a node, in NFC, in which a file's name may
@@ -197,6 +202,16 @@ movingData n new = ["at " <> new <> " sd " <> tshow n, removingData n]
 
 removingData :: NID -> Text
 removingData n = "at " <> tshow n <> " sd ^deleted"
+
+-- | The edges that gave a node a tag or a place in a list, which it doesn't have
+-- in the new graph. Given are the types that the import gave files, since such a
+-- node can also stand for a tag or be a list.
+lostEdges :: Plan -> Map NID NID -> [Edge Text]
+lostEdges plan typesGiven =
+  [ e
+  | (e, lacking) <- plan.notMembers,
+    any (\nodes -> maybe True (`notMember` nodes) (lookup e.sink typesGiven)) lacking
+  ]
 
 -- | An edge with its label as the user wrote it, but for characters that can't
 -- be seen
@@ -357,14 +372,23 @@ planImport graph withData latest
           source `member` membersByAnyLabel
         ]
         `difference` carriedOver
+    edges = carriedOver <> membersAdded
     urls = setFromList [(toNFC domain, toNFC rest, e.sink) | (e, Just (domain, rest)) <- urlEdges]
 
     plan =
       Plan
         { nodes = Map.keysSet graph `difference` gone,
           times,
-          edges = carriedOver <> membersAdded,
+          edges,
           membersAdded = length membersAdded,
+          notMembers =
+            [ (e, lacking)
+            | e <- allEdges,
+              e.sink `notMember` gone,
+              let hasMember m = Edge m (SystemLabel memberLabelNID) e.sink `member` edges
+                  lacking = filter (not . any hasMember) (findWithDefault [] e.source groupsOf),
+              not (null lacking)
+            ],
           urls,
           names = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept],
           emptyDates = (Map.keysSet dates `Set.intersection` gone) `difference` (usedDays <> usedMonths <> usedYears),
@@ -395,9 +419,20 @@ planImport graph withData latest
     tags = setFromList [e.sink | e <- kept, e.source == tagsNID] :: Set NID
     -- of favorites and of worse nodes
     lists = setFromList [e.sink | e <- kept, e.transition `elem` ["favorites", "worse"]] :: Set NID
-    -- not tags itself, whose edges have the names of the tags, and no node that
-    -- ge doesn't count as a tag
-    membersByAnyLabel = Set.delete tagsNID ((tags `difference` excludedLargeSystemNodeNIDs) <> lists)
+    -- for each tag that ge shows, and each list of a node, the nodes that stand
+    -- for it
+    groups :: [Set NID]
+    groups =
+      toList . Map.fromListWith (<>) $
+        [ (Left (toNFC e.transition), singletonSet e.sink)
+        | e <- kept,
+          e.source == tagsNID,
+          e.sink `notMember` excludedLargeSystemNodeNIDs
+        ]
+          <> [(Right (e.source, e.transition), singletonSet e.sink) | e <- kept, e.transition `elem` ["favorites", "worse"]]
+    groupsOf = Map.fromListWith (<>) [(m, [ms]) | ms <- groups, m <- toList ms]
+    -- not tags itself, whose edges have the names of the tags
+    membersByAnyLabel = Set.delete tagsNID (Map.keysSet groupsOf)
     types = treeOf [Edge e.source (Named t) e.sink | e <- others, PlainText t <- [named e]]
 
 -- | The nodes with times later than this one, with those
@@ -650,14 +685,35 @@ spec_planImport = do
             : [Edge (n 1) l (n i) | (l, i) <- [("description", 5), ("favorites", 6), ("worse", 7), ("description", 8), ("x", 8)]]
         )
     membersOf p `shouldBe` [(n 1, n 8)]
-  it "adds no member edge out of import-urls" do
-    p <-
-      planned
-        [ Edge tagsNID "url" importUrlsNID,
-          Edge (n 1) "favorites" importUrlsNID,
-          Edge importUrlsNID "https://a.com/x" (n 2)
-        ]
-    p.membersAdded `shouldBe` 0
+    lostEdges p mempty
+      `shouldBe` [Edge (n 1) l (n i) | (l, i) <- [("description", 5), ("favorites", 6), ("worse", 7)]]
+    -- the node of the type is the tag
+    lostEdges p (singletonMap (n 5) (n 1))
+      `shouldBe` [Edge (n 1) l (n i) | (l, i) <- [("favorites", 6), ("worse", 7)]]
+  it "names no edge if another gives the same tag or place in a list" do
+    let note i m = Edge (n i) "description" (n m)
+        given =
+          [ Edge tagsNID "red" (n 1),
+            Edge tagsNID "red" (n 2),
+            note 1 5,
+            Edge (n 2) "" (n 5),
+            Edge (n 3) "favorites" (n 7),
+            Edge (n 3) "favorites" (n 8),
+            note 7 5,
+            Edge (n 8) "x" (n 5)
+          ]
+    p <- planned given
+    lostEdges p mempty `shouldBe` []
+    -- another tag, and another list of the same node
+    another <- planned (Edge tagsNID "blue" (n 1) : Edge (n 3) "worse" (n 7) : given)
+    lostEdges another mempty `shouldBe` [note 1 5, note 7 5]
+  it "adds no member edge out of import-urls, and names those that gave a place in a list" do
+    let tag = [Edge tagsNID "url" importUrlsNID, Edge importUrlsNID "https://a.com/x" (n 2)]
+    -- ge doesn't count import-urls as a tag
+    p <- planned tag
+    (p.membersAdded, lostEdges p mempty) `shouldBe` (0, [])
+    p' <- planned (Edge (n 1) "favorites" importUrlsNID : tag)
+    (p'.membersAdded, lostEdges p' mempty) `shouldBe` (0, [Edge importUrlsNID "https://a.com/x" (n 2)])
   it "adds no member edge out of tags, also if that is a tag or a list" do
     p <-
       planned
@@ -667,10 +723,12 @@ spec_planImport = do
           Edge (n 2) "first" (n 3)
         ]
     membersOf p `shouldBe` [(n 2, n 3)]
+    lostEdges p mempty `shouldBe` [Edge tagsNID "book" (n 2), Edge tagsNID "tag" tagsNID]
   it "doesn't count sequence-ids as a tag, as ge doesn't, but as a list" do
     let tag = [Edge tagsNID "red" sequenceIDsNID, Edge sequenceIDsNID "" (n 2), Edge sequenceIDsNID "7" (n 3)]
     p <- planned tag
     membersOf p `shouldBe` [(sequenceIDsNID, n 2)]
+    lostEdges p mempty `shouldBe` []
     p' <- planned (Edge (n 1) "favorites" sequenceIDsNID : tag)
     membersOf p' `shouldBe` [(sequenceIDsNID, n 2), (sequenceIDsNID, n 3)]
   it "finds times later than the latest that a node may have" do

@@ -297,7 +297,7 @@ spec_importNodeFiles = do
       []
     importing' False source target `shouldThrow` says ["times-in-the-future", show (n 2)]
     listDirectory dir `shouldReturn` ["source.g"]
-    importing' True source target
+    void (importing' True source target)
   it "refuses data that is no file, and takes links to files" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         dataFile = legacyNodeDataFile source (n 1)
@@ -540,7 +540,7 @@ genGraph = do
     nodes = map smallNID [1 .. 6]
     -- so few that they often are several of these at once
     special = elements (map smallNID [1 .. 3])
-    systemNode = elements [tagsNID, tagsNID, tagsNID, tagsNID, importUrlsNID, sequenceIDsNID, mimeTypesNID, fileExtensionsNID, systemNodeNID, nilNID]
+    systemNode = elements [tagsNID, tagsNID, tagsNID, tagsNID, importUrlsNID, importUrlsNID, sequenceIDsNID, sequenceIDsNID, mimeTypesNID, fileExtensionsNID, systemNodeNID, nilNID]
     node = elements nodes
     label = frequency [(3, pure ""), (6, elements ["x", "y", "e\x301", "\xe9"]), (3, elements ["description", "favorites", "worse"])]
     tag = frequency [(8, elements ["red", "blue", "green"]), (1, pure ""), (1, label)]
@@ -548,13 +548,13 @@ genGraph = do
     genEdge =
       frequency
         [ (5, Edge tagsNID <$> tag <*> special),
-          (1, Edge tagsNID <$> tag <*> systemNode),
+          (2, Edge tagsNID <$> tag <*> systemNode),
           (3, Edge <$> node <*> list <*> special),
           (2, Edge <$> node <*> list <*> systemNode),
           (10, Edge <$> special <*> label <*> node),
           (3, Edge <$> node <*> label <*> node),
-          (1, Edge importUrlsNID <$> elements ["https://a.com/x", "http://b.com/y"] <*> node),
-          (1, Edge sequenceIDsNID <$> elements ["7", ""] <*> node),
+          (2, Edge importUrlsNID <$> elements ["https://a.com/x", "http://b.com/y"] <*> node),
+          (2, Edge sequenceIDsNID <$> elements ["7", ""] <*> node),
           (1, Edge mimeTypesNID <$> elements ["text", ""] <*> special),
           (2, Edge <$> special <*> pure "plain" <*> special),
           (2, Edge fileExtensionsNID <$> elements ["txt", "md", ""] <*> special)
@@ -562,38 +562,60 @@ genGraph = do
 
 test_importedTags :: TestTree
 test_importedTags =
-  testProperty "an import keeps every tag and every place in a list" . withMaxSuccess 50 $
-    forAllShrink genGraph (liftShrink2 (shrinkList (const [])) (shrinkList (const []))) \(own, datas) ->
-      let edges = systemEdges <> own
-          withLabel ls = [e.sink | e <- edges, e.source == tagsNID, e.transition `elem` (ls :: [Text])]
-          tagNodes = [e.sink | e <- edges, e.source == tagsNID]
-          out m = [e | e <- edges, e.source == m]
-          isNamed e = e.transition `notElem` ["", "description", "favorites", "worse"]
-          fromTags p = any (\m -> any p (out m)) tagNodes
-          often what = cover 5 what
-       in often (tagsNID `elem` tagNodes) "tags is a tag"
-            . often (any (`elem` tagNodes) [e.sink | m <- tagNodes, m /= tagsNID, e <- out m]) "a tag has a tag"
-            . often (length (ordNub (withLabel ["red", "blue"])) < length (withLabel ["red", "blue"])) "a tag has two names"
-            . often (tagsNID `elem` [e.sink | e <- own, e.transition `elem` ["favorites", "worse"]]) "tags is a list"
-            . often (fromTags \e -> isNamed e && any (\e' -> e'.sink == e.sink && e'.transition == "") (out e.source)) "a named edge beside a member edge"
-            . often (fromTags \e -> isNamed e && any (\e' -> e'.sink == e.sink && isNamed e' && e' /= e) (out e.source)) "two named edges"
-            . often (fromTags ((== "description") . (.transition))) "a tag has a description"
-            . often (any ((== importUrlsNID) . (.source)) own) "imported URLs"
-            . often (any ((== fileExtensionsNID) . (.source)) own) "extensions"
-            . often (fromTags \e -> isNamed e && e.sink `elem` datas) "a tag has a file by a named edge"
-            $ ioProperty (keepsShown edges datas)
+  testGroup
+    "tags and lists in an import"
+    [ testProperty "keep all but what the import names" . withMaxSuccess 50 $
+        forAllShrink genGraph (liftShrink2 (shrinkList (const [])) (shrinkList (const []))) \(edges, datas) ->
+          ioProperty (keepsShown (systemEdges <> edges) datas),
+      testProperty "keep what the type that the import gives a file keeps" . once . ioProperty $
+        let n = smallNID
+            edges = [Edge mimeTypesNID "text" (n 2), Edge (n 2) "plain" (n 1), Edge (n 1) "favorites" (n 1)]
+         in keepsShown (systemEdges <> edges) [n 1],
+      -- without importing them, so many graphs are quick to look at
+      testProperty "are tested in all of these cases" . checkCoverage $
+        forAll genGraph \graph ->
+          foldr (\(name, isCase) -> cover 5 isCase name) (property True) (casesIn graph)
+    ]
+
+-- | What makes the tags and lists of a graph hard to import, and whether the
+-- graph has it
+casesIn :: ([Edge Text], [NID]) -> [(String, Bool)]
+casesIn (edges, datas) =
+  [ ("tags is a tag", tagsNID `elem` tagNodes),
+    ("tags is a list", tagsNID `elem` listNodes),
+    ("a tag has a tag", any (\e -> e.source `elem` tagNodes && e.source /= tagsNID && e.sink `elem` tagNodes) edges),
+    ("a tag has two names", length (ordNub redOrBlue) < length redOrBlue),
+    ("a named edge beside a member edge", any (\(e, e') -> isNamed e && e'.transition == "") twoToOne),
+    ("two named edges", any (\(e, e') -> isNamed e && isNamed e' && e /= e') twoToOne),
+    ("only a tag's description", any (\e -> e.transition == "description" && e `notElem` map fst twoToOne) fromTags),
+    ("a tag has a file by a named edge", any (\e -> isNamed e && e.sink `elem` datas) fromTags),
+    ("imported URLs", any ((== importUrlsNID) . (.source)) edges),
+    ("imported URLs in a list", importUrlsNID `elem` listNodes && any ((== importUrlsNID) . (.source)) edges),
+    ("sequence-ids in a list", sequenceIDsNID `elem` listNodes && any ((== sequenceIDsNID) . (.source)) edges),
+    ("sequence-ids is a tag", sequenceIDsNID `elem` tagNodes && any ((== sequenceIDsNID) . (.source)) edges),
+    ("extensions", any ((== fileExtensionsNID) . (.source)) edges)
+  ]
+  where
+    tagEdges = [e | e <- edges, e.source == tagsNID]
+    tagNodes = map (.sink) tagEdges
+    listNodes = [e.sink | e <- edges, e.transition `elem` ["favorites", "worse"]]
+    redOrBlue = ordNub [e.sink | e <- tagEdges, e.transition == "red"] <> ordNub [e.sink | e <- tagEdges, e.transition == "blue"]
+    fromTags = [e | e <- edges, e.source `elem` tagNodes]
+    twoToOne = [(e, e') | e <- fromTags, e' <- edges, e' /= e, e'.source == e.source, e'.sink == e.sink]
+    isNamed e = e.transition `notElem` ["", "description", "favorites", "worse"]
 
 -- | Import a graph of node files with these edges and nodes with data. Every node
 -- has the tags and lists that it had, but for the exceptions of
 -- docs/storage-sync-next/imports-types-and-migration.md, "Tags through a named
 -- edge", and those of the type that the import gives to a file that has none.
+-- The import names exactly the edges that gave what is lost.
 keepsShown :: [Edge Text] -> [NID] -> IO Property
 keepsShown edges datas = inDirectory \dir -> do
   let (source, target) = (dir </> "source.g", dir </> "target.g")
       nodes = filter (`notElem` [importDatesNID, fileHashesNID]) (ordNub (concat [[e.source, e.sink] | e <- edges] <> datas))
   write source edges [(m, "words") | m <- datas]
   old <- runOnDisk source . textLabels $ readShown [("favorites", [path|favorites/*|]), ("worse", [path|worse/*|])] nodes
-  importNodeFiles "ge test" False source target
+  named <- importNodeFilesWith getPOSIXTime (\_ -> pure ()) "ge test" False source target
   new <-
     withLogGraph "ge test" (pure ()) target \g ->
       runWithAccess g Reading (readShown [("favorites", [path|favorites/.|]), ("worse", [path|worse/.|])] nodes)
@@ -616,15 +638,26 @@ keepsShown edges datas = inDirectory \dir -> do
       nameInNew name
         | name == "" && (tagsNID `member` allTypes tree || tagsNID `elem` [e.sink | e <- edges, e.source == tagsNID || e.transition `elem` ["favorites", "worse"]]) = "."
         | otherwise = name
-  pure . counterexample (show (old, new)) $
-    conjoin
-      [ counterexample ("the tag " <> show name) $
-          having (nameInNew name) new === expected (filter (`notMember` excludedLargeSystemNodeNIDs) ms) (having name old)
-      | (name, ms) <- mapToList tagNodes
-      ]
-      .&&. counterexample "names of tags" (filter (`notElem` map nameInNew (keys tagNodes)) (concatMap (map toNFC . toList) (toList new.tags)) === [])
-      .&&. new.lists
-      === mapFromList
-        [ (key, expected [e.sink | e <- edges, e.source == m, e.transition == l] before)
-        | (key@(m, l), before) <- mapToList old.lists
+      -- for each tag and list: its nodes, and what it had and has
+      groups =
+        [ ("the tag " <> show name, filter (`notMember` excludedLargeSystemNodeNIDs) ms, having name old, having (nameInNew name) new)
+        | (name, ms) <- mapToList tagNodes
         ]
+          <> [ (show key, [e.sink | e <- edges, e.source == m, e.transition == l], before, findWithDefault mempty key new.lists)
+             | (key@(m, l), before) <- mapToList old.lists
+             ]
+      lost =
+        [ e
+        | (_, ms, had, kept) <- groups,
+          e <- edges,
+          e.source `elem` ms,
+          e.sink `elem` nodes,
+          e.sink `member` (had `difference` kept)
+        ]
+  pure . counterexample (show (old, new)) $
+    conjoin [counterexample what (kept === expected ms had) | (what, ms, had, kept) <- groups]
+      .&&. counterexample "names of tags" (filter (`notElem` map nameInNew (keys tagNodes)) (concatMap (map toNFC . toList) (toList new.tags)) === [])
+      .&&. keys new.lists
+      === keys old.lists
+      .&&. counterexample "named by the import" (sort named === sort (ordNub lost))
+      .&&. counterexample "no exception" (filter (not . isException) named === [])
