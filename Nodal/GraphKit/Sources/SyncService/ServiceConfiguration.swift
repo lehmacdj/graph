@@ -22,22 +22,41 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     public var recoveries: [RecoveryMark]
     fileprivate var unknown = UnknownFields()
 
-    private enum CodingKeys: CodingKey, CaseIterable {
+    fileprivate enum CodingKeys: CodingKey, CaseIterable {
         case directory, endpoint, bucket, region, prefix, pausedSince, recoveries
     }
 
+    /// Throws `UnreadableEntry.Reason`.
     public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        directory = try fields.decode(String.self, forKey: .directory)
-        endpoint = try fields.decode(String.self, forKey: .endpoint)
-        bucket = try fields.decode(String.self, forKey: .bucket)
-        region = try fields.decode(String.self, forKey: .region)
-        prefix = try fields.decode(String.self, forKey: .prefix)
-        pausedSince = try fields.decodeIfPresent(Date.self, forKey: .pausedSince)
-        recoveries = try fields.decodeIfPresent([RecoveryMark].self, forKey: .recoveries) ?? []
+        guard let fields = try? decoder.container(keyedBy: CodingKeys.self) else {
+            throw UnreadableEntry.Reason(text: "it is no JSON object")
+        }
+        func optional<T: Decodable>(_ key: CodingKeys, _ type: T.Type) throws -> T? {
+            do {
+                return try fields.decodeIfPresent(type, forKey: key)
+            } catch {
+                throw UnreadableEntry.Reason(text: "its \(key.stringValue) can't be read")
+            }
+        }
+        func text(_ key: CodingKeys) throws -> String {
+            guard let text = try optional(key, String.self) else {
+                throw UnreadableEntry.Reason(text: "it has no \(key.stringValue)")
+            }
+            return text
+        }
+        directory = try text(.directory)
+        endpoint = try text(.endpoint)
+        bucket = try text(.bucket)
+        region = try text(.region)
+        prefix = try text(.prefix)
+        pausedSince = try optional(.pausedSince, Date.self)
+        recoveries = try optional(.recoveries, [RecoveryMark].self) ?? []
         unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
         // Everything shows these.
-        try remote.checkForSecrets()
+        guard (try? remote.checkForSecrets()) != nil else {
+            throw UnreadableEntry.Reason(
+                text: "it has a query or a signature, which only credentials may have")
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -77,6 +96,31 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     public static func == (one: GraphConfiguration, other: GraphConfiguration) -> Bool {
         one.directory.utf8.elementsEqual(other.directory.utf8) && one.graph == other.graph
             && one.unknown == other.unknown
+    }
+}
+
+/// An entry that can't be read, such as one without a bucket. Programs that write the file leave
+/// it as it is, until the graph is added or joined again. `ge` reads the entries by the same rules
+/// (DAL/Log/ServiceConfiguration.hs), and shared/service-configuration.json checks both.
+public struct UnreadableEntry: Sendable, Equatable {
+    struct Reason: Error {
+        /// Such as "it has no bucket". It shows no value, which can be a secret.
+        var text: String
+    }
+
+    /// Nil if the entry doesn't say it.
+    public fileprivate(set) var directory: String?
+    public let reason: String
+    fileprivate let value: JSONValue
+    fileprivate var unknown = UnknownFields()
+
+    fileprivate init(from decoder: any Decoder, because error: any Error) throws {
+        reason = (error as? Reason)?.text ?? describe(error)
+        value = try JSONValue(from: decoder)
+        guard let fields = try? decoder.container(keyedBy: GraphConfiguration.CodingKeys.self)
+        else { return }
+        directory = try? fields.decode(String.self, forKey: .directory)
+        unknown = try UnknownFields(of: decoder, besides: GraphConfiguration.CodingKeys.allCases)
     }
 }
 
@@ -174,6 +218,8 @@ extension RemoteOptions {
 /// The service's configuration: the graphs that it syncs.
 public struct ServiceConfiguration: Codable, Sendable, Equatable {
     public var graphs: [GraphConfiguration]
+    /// The other entries, which come after those in the file. No graph syncs by them.
+    public fileprivate(set) var unreadable: [UnreadableEntry] = []
 
     private var unknown = UnknownFields()
 
@@ -184,14 +230,25 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
     }
 
     public init(from decoder: any Decoder) throws {
-        graphs = try decoder.container(keyedBy: CodingKeys.self).decode(
-            [GraphConfiguration].self, forKey: .graphs)
+        graphs = []
+        var entries = try decoder.container(keyedBy: CodingKeys.self)
+            .nestedUnkeyedContainer(forKey: .graphs)
+        while !entries.isAtEnd {
+            let entry = try entries.superDecoder()
+            do {
+                graphs.append(try GraphConfiguration(from: entry))
+            } catch {
+                unreadable.append(try UnreadableEntry(from: entry, because: error))
+            }
+        }
         unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(graphs, forKey: .graphs)
+        var entries = fields.nestedUnkeyedContainer(forKey: .graphs)
+        for graph in graphs { try entries.encode(graph) }
+        for entry in unreadable { try entries.encode(entry.value) }
         try unknown.encode(to: encoder)
     }
 
@@ -214,28 +271,44 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
     /// The entry of the graph in `directory`, however the entry spells it. Of several, the
     /// first one counts, as for the service.
     public func graph(directory: String) -> GraphConfiguration? {
-        index(of: directory).map { graphs[$0] }
+        let isSame = Self.isSame(directory)
+        return graphs.first { isSame($0.directory) }
     }
 
-    private func index(of directory: String) -> Int? {
-        let place = FileID(directory)
-        return graphs.firstIndex {
-            $0.directory == directory || place != nil && FileID($0.directory) == place
+    /// The entry of the graph in `directory`, if it has only one that can't be read.
+    public func unreadable(directory: String) -> UnreadableEntry? {
+        if graph(directory: directory) != nil { return nil }
+        let isSame = Self.isSame(directory)
+        return unreadable.first { $0.directory.map(isSame) == true }
+    }
+
+    /// What to say to someone who needs the entry of the graph in `directory`, and there is none
+    /// that can be read.
+    func lacksEntry(_ directory: URL) -> any Error {
+        guard let entry = unreadable(directory: directory.path) else {
+            return RecoveryError.notConfigured(directory)
         }
+        return ServiceError.unreadableEntry(directory.path, reason: entry.reason)
+    }
+
+    /// Whether another path leads to this directory.
+    private static func isSame(_ directory: String) -> (String) -> Bool {
+        let place = FileID(directory)
+        return { $0 == directory || place != nil && FileID($0) == place }
     }
 
     /// Adds an entry, or replaces whatever there is for the same directory, but for the
     /// fields there that this version doesn't know.
     public mutating func set(_ graph: GraphConfiguration) {
         var graph = graph
-        let place = FileID(graph.directory)
-        func isOther(_ entry: GraphConfiguration) -> Bool {
-            entry.directory != graph.directory
-                && (place == nil || FileID(entry.directory) != place)
+        let isSame = Self.isSame(graph.directory)
+        for old in graphs where isSame(old.directory) { graph.unknown.add(old.unknown) }
+        for old in unreadable where old.directory.map(isSame) == true {
+            graph.unknown.add(old.unknown)
         }
-        for old in graphs where !isOther(old) { graph.unknown.add(old.unknown) }
-        let i = index(of: graph.directory) ?? graphs.endIndex
-        graphs = graphs[..<i].filter(isOther) + [graph] + graphs[i...].filter(isOther)
+        let i = graphs.firstIndex { isSame($0.directory) } ?? graphs.endIndex
+        graphs = graphs[..<i] + [graph] + graphs[i...].filter { !isSame($0.directory) }
+        unreadable.removeAll { $0.directory.map(isSame) == true }
     }
 }
 
@@ -277,6 +350,9 @@ public struct ConfigurationFile: Sendable {
         var configuration = configuration
         for i in configuration.graphs.indices {
             configuration.graphs[i].directory = path(configuration.graphs[i].directory)
+        }
+        for i in configuration.unreadable.indices {
+            configuration.unreadable[i].directory = configuration.unreadable[i].directory.map(path)
         }
         return configuration
     }

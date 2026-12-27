@@ -2255,9 +2255,10 @@ spec_labelsInCommands = do
             pure (decodeUtf8 err :: Text)
           configure :: Text -> IO ()
           configure text = writeFile (service </> "config.json") (encodeUtf8 text)
-          entry at more =
-            "{\"graphs\": [{\"directory\": \"/none\"}, {\"directory\": \"" <> pack at <> "\"" <> more <> "}]}"
-          paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\", \"bucket\": \"b\""
+          entryWith fields at more =
+            "{\"graphs\": [{\"directory\": \"/none\"}, 1, {\"directory\": \"" <> pack at <> "\"" <> fields <> more <> "}]}"
+          entry = entryWith ", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"region\": \"auto\", \"prefix\": \"p\""
+          paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\""
           ordinary = ("(sync-service-not-running)" `isInfixOf`)
       for_ [link, other] (createDirectoryLink dir)
       createDirectoryIfMissing True service
@@ -2272,6 +2273,14 @@ spec_labelsInCommands = do
                          \ device; 1 change waits to be sent. `ge sync add '"
                            <> pack link
                            <> "'` configures it (not-configured)\n"
+                       )
+      -- an entry that can't be read, beside others
+      configure (entryWith ", \"endpoint\": \"https://e\"" dir paused)
+      opening dir
+        `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
+                         \ since it has no bucket; 1 change waits to be sent. `ge sync add "
+                           <> pack dir
+                           <> "` replaces it (unreadable-entry)\n"
                        )
       -- through symbolic links on either side
       for_ [(dir, link), (other, dir), (other, link)] \(at, opened) -> do

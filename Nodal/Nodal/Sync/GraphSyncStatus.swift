@@ -45,8 +45,7 @@ final class GraphSyncStatus {
             Task { for await _ in engineStarts { new.yield() } },
             Task { [weak self] in
                 func read() async throws -> GraphSyncState {
-                    let entry = try configuration.load().graph(directory: store.directory.path)
-                    return try await GraphSyncState(of: store, entry?.graph)
+                    try await GraphSyncState(of: store, configuration.load())
                 }
                 // an engine that stops writes nothing
                 var engine: Task<Void, Never>?

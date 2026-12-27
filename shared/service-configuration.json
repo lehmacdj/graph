@@ -1,0 +1,243 @@
+{
+  "cases": [
+    {
+      "name": "an entry",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": null
+    },
+    {
+      "name": "fields of a newer version",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "future": {
+          "bucket": 1
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "paused",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00Z"
+      },
+      "reason": null
+    },
+    {
+      "name": "a recovery of an unknown kind",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "recoveries": [
+          {
+            "id": "x",
+            "kind": "polish",
+            "since": "2026-12-20T10:05:00Z",
+            "future": 1
+          }
+        ]
+      },
+      "reason": null
+    },
+    {
+      "name": "nulls where nothing is needed",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": null,
+        "recoveries": null
+      },
+      "reason": null
+    },
+    {
+      "name": "no directory",
+      "entry": {
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "it has no directory"
+    },
+    {
+      "name": "no endpoint",
+      "entry": {
+        "directory": "/graphs/notes",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "it has no endpoint"
+    },
+    {
+      "name": "no bucket",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "it has no bucket"
+    },
+    {
+      "name": "no region",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "prefix": "p"
+      },
+      "reason": "it has no region"
+    },
+    {
+      "name": "no prefix",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto"
+      },
+      "reason": "it has no prefix"
+    },
+    {
+      "name": "the first of several",
+      "entry": {
+        "directory": "/graphs/notes",
+        "region": 1
+      },
+      "reason": "it has no endpoint"
+    },
+    {
+      "name": "null for the bucket",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": null,
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "it has no bucket"
+    },
+    {
+      "name": "a number for the bucket",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": 7,
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its bucket can't be read"
+    },
+    {
+      "name": "a pause without a time",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "yesterday"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a recovery without an id",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "recoveries": [
+          {
+            "kind": "move",
+            "since": "2026-12-20T10:05:00Z"
+          }
+        ]
+      },
+      "reason": "its recoveries can't be read"
+    },
+    {
+      "name": "recoveries that are no list",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "recoveries": "none"
+      },
+      "reason": "its recoveries can't be read"
+    },
+    {
+      "name": "a query in the endpoint",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e/b?x=1",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "it has a query or a signature, which only credentials may have"
+    },
+    {
+      "name": "a query in the bucket",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b?x",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "it has a query or a signature, which only credentials may have"
+    },
+    {
+      "name": "a signature in the prefix",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "SIG=x"
+      },
+      "reason": "it has a query or a signature, which only credentials may have"
+    },
+    {
+      "name": "a signature alone",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "x=",
+        "prefix": "p"
+      },
+      "reason": "it has a query or a signature, which only credentials may have"
+    },
+    {
+      "name": "no object",
+      "entry": "a graph",
+      "reason": "it is no JSON object"
+    }
+  ]
+}

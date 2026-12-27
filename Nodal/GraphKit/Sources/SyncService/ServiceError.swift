@@ -34,6 +34,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case noGraphDirectory(String)
     /// A graph that is not configured, without remote options.
     case needsRemote(String)
+    /// The configuration has an entry for the graph that nobody can go by.
+    case unreadableEntry(String, reason: String)
     /// The graph is to move to the bucket that it hasn't left.
     case configuredElsewhere(String, database: RemoteOptions, entry: RemoteOptions)
     /// There is no terminal to ask on.
@@ -107,6 +109,9 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .needsRemote(let directory):
             return "\(directory) isn't configured yet, so this needs --endpoint, --bucket and "
                 + "--prefix (needs-remote)"
+        case .unreadableEntry(let directory, let reason):
+            return "The sync configuration has an entry for \(directory) that can't be read, since "
+                + "\(reason). ge sync add \(shellQuoted(directory)) replaces it (unreadable-entry)"
         case .configuredElsewhere(let directory, let database, let entry):
             return "\(directory) syncs with \(database.remote) already, but its configuration names "
                 + "\(entry.remote). ge sync add \(shellQuoted(directory)) \(database.arguments) "

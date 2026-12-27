@@ -279,9 +279,8 @@ extension LogStore {
         let mac = Mac()
         let store = try await mac.create("g")
         func lines(_ advice: SyncAdvice) async throws -> [String] {
-            let path = mac.path("g")
-            return try await GraphStatus.lines(
-                of: path, mac.configuration.load().graph(directory: path), advice: advice)
+            try await GraphStatus.lines(
+                of: mac.path("g"), mac.configuration.load(), advice: advice)
         }
         #expect(try await lines(.ge).contains("not sent: 1 change"))
         let local = try await lines(.app)

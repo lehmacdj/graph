@@ -6,12 +6,12 @@ module DAL.Log.SyncWarnings
   ( syncWarnings,
     SyncState (..),
     warningsOf,
-    serviceFile,
     shellWord,
   )
 where
 
 import DAL.Log.Database
+import DAL.Log.ServiceConfiguration
 import DAL.Log.Wants (engineRuns)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (maxDrift)
@@ -19,7 +19,6 @@ import Data.Text qualified as T
 import Data.Time (LocalTime, ZonedTime, getCurrentTime, nominalDay, utcToLocalZonedTime, zonedTimeToLocalTime, zonedTimeToUTC)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import MyPrelude
-import System.Directory (canonicalizePath, getHomeDirectory)
 
 syncWarnings :: LogGraph -> IO [Text]
 syncWarnings g = warningsOf (pack g.directory) <$> getCurrentTime <*> syncState g
@@ -33,6 +32,8 @@ data SyncState = SyncState
     isMerging :: Bool,
     -- | also if the configuration can't be read
     isConfigured :: Bool,
+    -- | why the graph's entry in the configuration can't be read
+    unreadableEntry :: Maybe Text,
     pausedSince :: Maybe LocalTime,
     -- | the kinds of the recoveries that wait, and since when they do
     recoveries :: [(Text, LocalTime)],
@@ -53,7 +54,7 @@ data SyncState = SyncState
 -- checks both.
 warningsOf :: Text -> UTCTime -> SyncState -> [Text]
 warningsOf dir now s
-  | not s.isSynced = [merging | s.isMerging]
+  | not s.isSynced = [merging | s.isMerging] <> map (unreadable ". ") (toList s.unreadableEntry)
   | otherwise = concat [notRunning, clock, failed, map notice s.notices]
   where
     notRunning
@@ -78,7 +79,17 @@ warningsOf dir now s
               <> " says more (sync-service-not-running)"
           ]
     -- each of them alone keeps the graph from syncing
-    reasons = [merging | s.isMerging] <> map paused (toList s.pausedSince) <> map unfinished s.recoveries
+    reasons =
+      [merging | s.isMerging]
+        <> map paused (toList s.pausedSince)
+        <> map unfinished s.recoveries
+        <> map (unreadable waiting) (toList s.unreadableEntry)
+    unreadable end reason =
+      "the sync configuration has an entry for this graph that can't be read, since "
+        <> reason
+        <> end
+        <> command "add"
+        <> " replaces it (unreadable-entry)"
     paused since =
       "syncing this graph is paused since "
         <> day since
@@ -155,7 +166,8 @@ syncState :: LogGraph -> IO SyncState
 syncState g = handle (throwIO . databaseFailure) do
   isSynced <- (== Synced) <$> graphMode g.database
   runs <- if isSynced then engineRuns g.directory else pure False
-  entry <- if isSynced && not runs then configured g.directory else pure Nothing
+  -- a local graph can have an entry that can't be read too
+  configuration <- if runs then pure Unknown else configured g.directory
   retired <-
     rows
       "SELECT 1 FROM device WHERE retired_ms IS NOT NULL \
@@ -177,14 +189,19 @@ syncState g = handle (throwIO . databaseFailure) do
     if any isInvalid notices
       then number <$> rows "SELECT count(*) FROM change WHERE state = 4"
       else pure Nothing
-  pausedSince <- traverse local (join entry >>= (.pausedSince))
-  recoveries <-
-    for (concat (join entry >>= (.recoveries))) \mark -> (mark.kind,) <$> local mark.since
+  let entry = case configuration of
+        Configured found -> Just found
+        _ -> Nothing
+  pausedSince <- traverse local (entry >>= (.pausedSince))
+  recoveries <- for (maybe [] (.recoveries) entry) \mark -> (mark.kind,) <$> local mark.since
   pure
     SyncState
       { isRetired = not (null retired),
         isMerging = not (null merging),
-        isConfigured = maybe True isJust entry,
+        isConfigured = configuration /= NotConfigured,
+        unreadableEntry = case configuration of
+          Unreadable reason -> Just reason
+          _ -> Nothing,
         unsent = fromMaybe 0 unsent,
         clockOffset = number offset,
         lastErrors = concatMap lines (text failure),
@@ -198,43 +215,6 @@ syncState g = handle (throwIO . databaseFailure) do
     text found = [t | [SQLText t] <- found]
     local = fmap zonedTimeToLocalTime . utcToLocalZonedTime
     fromMilliseconds ms = posixSecondsToUTCTime (fromIntegral ms / 1000)
-
--- | What the sync service's configuration has of a graph
--- (docs/storage-sync-next/commands-and-configuration.md, Sync configuration)
-data Entry = Entry
-  { directory :: FilePath,
-    pausedSince :: Maybe UTCTime,
-    recoveries :: Maybe [Mark]
-  }
-  deriving stock (Generic)
-  deriving anyclass (FromJSON)
-
--- | A recovery that waits, runs, or was interrupted. Nothing syncs the graph
--- until it ends.
-data Mark = Mark {kind :: Text, since :: UTCTime}
-  deriving stock (Generic)
-  deriving anyclass (FromJSON)
-
-newtype Configuration = Configuration {graphs :: [Entry]}
-  deriving stock (Generic)
-  deriving anyclass (FromJSON)
-
--- | The entry of the graph in this directory, if there is one. Nothing if the
--- configuration can't be read.
-configured :: FilePath -> IO (Maybe (Maybe Entry))
-configured dir = handle (\(_ :: IOException) -> pure Nothing) do
-  content <- readFile =<< serviceFile "config.json"
-  case eitherDecodeStrict content of
-    Left _ -> pure Nothing
-    Right (Configuration entries) -> do
-      place <- canonicalizePath dir
-      found <- filterM (fmap (== place) . canonicalizePath . (.directory)) entries
-      pure (Just (listToMaybe found))
-
--- | A file of the sync service, which can be missing
-serviceFile :: FilePath -> IO FilePath
-serviceFile name =
-  (</> "Library/Application Support/graph-syncd" </> name) <$> getHomeDirectory
 
 -- | A word as a shell takes it, in quotes if it needs any
 shellWord :: Text -> Text

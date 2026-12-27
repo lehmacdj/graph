@@ -258,18 +258,80 @@ func temporaryDirectory() -> URL {
 
     @Test func brokenFile() throws {
         let url = temporaryDirectory().appending(path: "config.json")
-        try Data("{\"graphs\": [{\"directory\": 1}]}".utf8).write(to: url)
+        try Data("{\"graphs\": 1}".utf8).write(to: url)
         #expect {
             _ = try ConfigurationFile(url: url).load()
         } throws: { error in
             let text = (error as? ServiceError)?.description ?? ""
             return text.hasPrefix("Can't use the file \(url.path): ")
-                && text.contains("invalid JSON: graphs.0.directory is a value of another kind")
+                && text.contains("invalid JSON: graphs is a value of another kind")
                 && text.hasSuffix("(NSCocoaErrorDomain 4864) (unusable-file)")
         }
         // It is the user's to mend, and nothing writes over it.
         #expect(throws: ServiceError.self) { try ConfigurationFile(url: url).change { _ in } }
         #expect(try String(contentsOf: url, encoding: .utf8).contains(": 1}"))
+    }
+
+    /// `ge` reads the same cases (DAL/Log/ServiceConfigurationSpec.hs).
+    @Test func sharedEntries() throws {
+        typealias Object = [String: Any]
+        let shared = URL(filePath: #filePath)
+            .appending(path: "../../../../../shared/service-configuration.json").standardized
+        let all = try JSONSerialization.jsonObject(with: Data(contentsOf: shared)) as? Object
+        let cases = try #require(all?["cases"] as? [Object])
+        #expect(cases.count > 10)
+        for test in cases {
+            let name = test["name"] as? String ?? "", entry = try #require(test["entry"])
+            try write(["graphs": [entry]])
+            let read = try file.load()
+            #expect(read.unreadable.map(\.reason) == [test["reason"] as? String].compactMap(\.self),
+                "\(name)")
+            #expect(read.graphs.count == 1 - read.unreadable.count, "\(name)")
+            #expect(read.unreadable.first.map { $0.directory == (entry as? Object)?["directory"] as? String }
+                != false, "\(name)")
+        }
+    }
+
+    private func write(_ json: [String: Any]) throws {
+        try FileManager.default.createDirectory(
+            at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: json).write(to: file.url)
+    }
+
+    /// One that can't be read doesn't affect the others, and stays as it is.
+    @Test func unreadableEntries() throws {
+        typealias Object = [String: Any]
+        let good: Object = [
+            "directory": "/g", "endpoint": "https://e", "bucket": "b", "region": "auto", "prefix": "p",
+        ]
+        let bad: Object = [
+            "directory": "/bad", "bucket": ["x", 1.5, NSNull()], "pausedSince": "?", "future": [1],
+        ]
+        let nameless: Object = ["endpoint": 3]
+        try write(["graphs": [bad, good, nameless, "text"]])
+        func entries() throws -> [NSObject] {
+            let json = try JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? Object
+            return try #require(json?["graphs"] as? [NSObject])
+        }
+        let read = try file.load()
+        #expect(read.graphs.map(\.directory) == ["/g"])
+        #expect(read.unreadable.map(\.directory) == ["/bad", nil, nil])
+        #expect(read.unreadable(directory: "/bad")?.reason == "it has no endpoint")
+        #expect(read.unreadable(directory: "/g") == nil && read.graph(directory: "/bad") == nil)
+
+        let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "new")
+        try file.change { $0.set(GraphConfiguration(directory: "/h", ConfiguredGraph(remote: remote))) }
+        #expect(try entries().filter { [bad as NSObject, nameless as NSObject, "text" as NSObject].contains($0) }
+            .count == 3)
+        #expect(try file.load().graphs.map(\.directory) == ["/g", "/h"])
+
+        // Its successor has what a newer version wrote there.
+        try file.change { $0.set(GraphConfiguration(directory: "/bad", ConfiguredGraph(remote: remote))) }
+        #expect(try file.load().unreadable.map(\.directory) == [nil, nil])
+        let new = try #require(try entries().compactMap { $0 as? Object }
+            .first { $0["directory"] as? String == "/bad" })
+        #expect(new["future"] as? [Int] == [1] && new["prefix"] as? String == "new")
+        #expect(new["pausedSince"] == nil)
     }
 
     @Test func paths() {

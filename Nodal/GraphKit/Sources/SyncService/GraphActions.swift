@@ -571,6 +571,10 @@ public struct GraphActions: Sendable {
     // MARK: Pausing
 
     public func pause() async throws {
+        let configuration = try context.configuration.load()
+        if configuration.graph(directory: path) == nil {
+            throw configuration.lacksEntry(store.directory)
+        }
         let recovery = recovery
         if let date = try await recovery.pause() {
             say("Syncing \(path) is paused already, since \(date.shown)")
@@ -582,9 +586,10 @@ public struct GraphActions: Sendable {
 
     public func resume() async throws {
         let recovery = recovery
-        let before = try context.configuration.load().graph(directory: path)
+        let configuration = try context.configuration.load()
+        let before = configuration.graph(directory: path)
         if before == nil, try await store.pendingMerge() == nil {
-            throw RecoveryError.notConfigured(store.directory)
+            throw configuration.lacksEntry(store.directory)
         }
         let hasFinished = try await interruptible(
             "What stopped the graph stays until ge sync resume is run again"
@@ -651,8 +656,9 @@ public struct GraphActions: Sendable {
         if state.isRetired { throw LogStoreError.retiredDevice }
         if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
         if let maintenance = state.maintenance { throw GraphStoreError.inMaintenance(maintenance) }
-        guard let entry = try context.configuration.load().graph(directory: path) else {
-            throw RecoveryError.notConfigured(store.directory)
+        let configuration = try context.configuration.load()
+        guard let entry = configuration.graph(directory: path) else {
+            throw configuration.lacksEntry(store.directory)
         }
         try entry.graph.checkNotStopped(store.directory)
         if let given, given.remote != entry.remote.remote {
@@ -674,7 +680,7 @@ public struct GraphActions: Sendable {
         // entry, this can't write over the request of one.
         try await changeConfiguration { configuration in
             guard let now = configuration.graph(directory: path)?.graph else {
-                throw RecoveryError.notConfigured(store.directory)
+                throw configuration.lacksEntry(store.directory)
             }
             try now.checkNotStopped(store.directory)
             guard now.remote.remote == new else {

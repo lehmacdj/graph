@@ -198,6 +198,51 @@
       ]
     },
     {
+      "name": "an entry that can't be read",
+      "state": {
+        "runs": false,
+        "isConfigured": false,
+        "unreadableEntry": "it has no bucket",
+        "unsent": 2
+      },
+      "warnings": [
+        {
+          "code": "unreadable-entry",
+          "kind": "repair",
+          "ge": "the sync configuration has an entry for this graph that can't be read, since it has no bucket; 2 changes wait to be sent. `ge sync add '/graphs/my notes'` replaces it (unreadable-entry)",
+          "app": "the sync configuration has an entry for this graph that can't be read, since it has no bucket; 2 changes wait to be sent. “Enable sync” in the sync settings replaces it (unreadable-entry)"
+        }
+      ]
+    },
+    {
+      "name": "an entry that can't be read, of a local graph",
+      "state": {
+        "isSynced": false,
+        "runs": false,
+        "isConfigured": false,
+        "unreadableEntry": "it has no bucket",
+        "unsent": 2
+      },
+      "warnings": [
+        {
+          "code": "unreadable-entry",
+          "kind": "repair",
+          "ge": "the sync configuration has an entry for this graph that can't be read, since it has no bucket. `ge sync add '/graphs/my notes'` replaces it (unreadable-entry)",
+          "app": "the sync configuration has an entry for this graph that can't be read, since it has no bucket. “Enable sync” in the sync settings replaces it (unreadable-entry)"
+        }
+      ]
+    },
+    {
+      "name": "an entry that was read before it was damaged",
+      "state": {
+        "runs": true,
+        "isConfigured": false,
+        "unreadableEntry": "it has no bucket",
+        "unsent": 2
+      },
+      "warnings": []
+    },
+    {
       "name": "no engine",
       "state": {
         "runs": false,

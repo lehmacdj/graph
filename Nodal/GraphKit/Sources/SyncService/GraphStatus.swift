@@ -3,36 +3,43 @@ import GraphLogStore
 import GraphStore
 import GraphSync
 
+extension GraphSyncState {
+    /// With what the configuration says of the graph.
+    public init(of store: LogStore, _ configuration: ServiceConfiguration) async throws {
+        let path = store.directory.path
+        try await self.init(
+            of: store, configuration.graph(directory: path)?.graph,
+            unreadableEntry: configuration.unreadable(directory: path)?.reason)
+    }
+}
+
 /// What `ge sync status` and the app show of one graph
 /// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`).
 public enum GraphStatus {
-    /// What a status starts with, if the graph's directory isn't where the configuration says.
-    static func problems(_ path: String, _ entry: GraphConfiguration) -> [String] {
-        GraphSyncState(entry.graph).problems(
-            of: URL(filePath: path, directoryHint: .isDirectory), advice: .ge
-        ).map(\.text)
-    }
-
     /// - Parameter advice: for whom the lines say what to do. The app shows the problems, the place,
     ///   the ids, the devices and `GraphSyncState.summary` by themselves, so its lines are without
     ///   what those say.
     public static func lines(
-        of path: String, _ entry: GraphConfiguration?, advice: SyncAdvice
+        of path: String, _ configuration: ServiceConfiguration, advice: SyncAdvice
     ) async throws -> [String] {
+        let entry = configuration.graph(directory: path)
+        let unreadable = configuration.unreadable(directory: path)
+        let directory = URL(filePath: path, directoryHint: .isDirectory)
         var lines: [String] = []
         func say(_ line: String) { lines.append(line) }
         let isWhole = advice == .ge
         if isWhole, let entry { say("remote: \(entry.remote.remote)") }
-        if let entry, entry.graph.isStopped, !FileManager.default.fileExists(atPath: path) {
-            return lines + problems(path, entry).map { "problem: \($0)" }
+        if entry?.graph.isStopped == true || unreadable != nil,
+            !FileManager.default.fileExists(atPath: path)
+        {
+            return lines + GraphSyncState(entry?.graph, unreadableEntry: unreadable?.reason)
+                .problems(of: directory, advice: advice).map { "problem: \($0.text)" }
                 + ["the directory is gone, so there is nothing to sync"]
         }
         try checkGraph(at: path)
-        let store = try LogStore(
-            at: URL(filePath: path, directoryHint: .isDirectory), options: .service,
-            readOnly: true)
+        let store = try LogStore(at: directory, options: .service, readOnly: true)
         let state = try await store.syncState()
-        let short = try await GraphSyncState(of: store, entry?.graph)
+        let short = try await GraphSyncState(of: store, configuration)
         let status = try await store.syncStatus()
         if isWhole {
             for problem in short.problems(of: store.directory, advice: advice) {

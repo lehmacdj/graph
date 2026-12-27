@@ -2,7 +2,7 @@
 -- (docs/storage-sync-next/commands-and-configuration.md)
 module Executable.GraphEditor.Sync (runSync) where
 
-import DAL.Log.SyncWarnings (serviceFile)
+import DAL.Log.ServiceConfiguration (serviceFile)
 import Error.SystemFailure (systemFailure)
 import Foreign (Ptr, withArray0, withMany)
 import Foreign.C (CInt (..), CString, eNOENT, eNOTDIR, errnoToIOError, getErrno, withCString)

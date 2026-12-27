@@ -31,6 +31,7 @@ syncState = withObject "state" \o -> do
   isRetired <- flag "isRetired"
   isMerging <- flag "isMerging"
   isConfigured <- flag "isConfigured"
+  unreadableEntry <- o .:? "unreadableEntry"
   pausedSince <- fmap day <$> o .:? "pausedSince"
   marks <- o .:? "recoveries" .!= []
   recoveries <- for marks (withObject "mark" \m -> (,) <$> m .: "kind" <*> (day <$> m .: "since"))

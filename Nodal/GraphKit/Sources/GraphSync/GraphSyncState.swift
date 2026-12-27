@@ -23,6 +23,9 @@ public struct GraphSyncState: Sendable, Equatable {
     /// doesn't count.
     public var isRepairing = false
     public var isConfigured = false
+    /// Why the graph's configuration entry can't be read, such as "it has no bucket". Then
+    /// the graph doesn't count as configured.
+    public var unreadableEntry: String?
     /// Since when the user has paused the graph.
     public var pausedSince: Date?
     /// Of recoveries that keep the graph from syncing.
@@ -43,14 +46,18 @@ public struct GraphSyncState: Sendable, Equatable {
 
     /// What the configuration alone says.
     /// - Parameter entry: how the graph is configured, or nil if it isn't.
-    public init(_ entry: ConfiguredGraph?) {
+    /// - Parameter unreadableEntry: why the entry can't be read, if that is why there is none.
+    public init(_ entry: ConfiguredGraph?, unreadableEntry: String? = nil) {
         isConfigured = entry != nil
+        self.unreadableEntry = unreadableEntry
         pausedSince = entry?.pausedSince
         recoveries = entry?.recoveries ?? []
     }
 
-    public init(of store: LogStore, _ entry: ConfiguredGraph?) async throws {
-        self.init(entry)
+    public init(
+        of store: LogStore, _ entry: ConfiguredGraph?, unreadableEntry: String? = nil
+    ) async throws {
+        self.init(entry, unreadableEntry: unreadableEntry)
         let state = try await store.syncState()
         isSynced = state.mode == .synced
         isMerging = state.isMergePending

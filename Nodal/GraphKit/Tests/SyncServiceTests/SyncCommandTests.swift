@@ -453,11 +453,52 @@ func eventually(
             at: mac.root.appending(path: "support"), withIntermediateDirectories: true)
         try JSONEncoder().encode(ServiceConfiguration(graphs: [entry]))
             .write(to: mac.root.appending(path: "support/config.json"))
-        for words in [["status"], ["set-credentials"], ["add", "g"]] {
+        for words in [["status"], ["pause", "g"], ["resume", "g"], ["set-credentials"], ["add", "g"]] {
             let text = try await mac.run(words, answers: ["y"]).text
-            #expect(text.contains("(endpoint-with-query)"))
             #expect(!text.contains("FAKE"))
+            #expect(text.contains("(unreadable-entry)") == ["status", "pause", "resume"].contains(words[0]))
         }
+    }
+
+    /// The other graphs go on, and `add` replaces it.
+    @Test func entryThatCantBeRead() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        _ = try await mac.create("bad")
+        for name in ["g", "bad"] {
+            #expect(try await mac.run(["add", name] + mac.remote.dropLast() + [name]).status == 0)
+        }
+        typealias Object = [String: Any]
+        func file() throws -> Object {
+            let data = try Data(contentsOf: mac.configuration.url)
+            return try JSONSerialization.jsonObject(with: data) as? Object ?? [:]
+        }
+        var written = try file()
+        written["graphs"] = try #require(written["graphs"] as? [Object]).map {
+            var entry = $0
+            if (entry["directory"] as? String)?.hasSuffix("/bad") == true { entry["bucket"] = nil }
+            return entry
+        } + [["bucket": "x"]]
+        try JSONSerialization.data(withJSONObject: written).write(to: mac.configuration.url)
+
+        let problem = "problem: the sync configuration has an entry for this graph that can't be "
+            + "read, since it has no bucket; "
+        let status = try await mac.run(["status"]).text
+        #expect(status.contains(problem))
+        #expect(status.contains("`ge sync add \(shellQuoted(mac.path("bad")))` replaces it (unreadable-entry)"))
+        #expect(status.contains("has an entry that can't be read, since it has no directory"))
+        #expect(!status.contains("(not-configured)"))
+        #expect(status.contains(mac.path("g")))
+        #expect(try await mac.run(["status", "g"]).text.contains("(unreadable-entry)"))
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("(unreadable-entry)") }
+            try await eventually { try await GraphSyncState(of: store, nil).lastSynced != nil }
+        }
+        #expect(mac.log.contains("Can't read the configuration's entry for \(mac.path("bad")), since it has no bucket"))
+
+        #expect(try await mac.run(["add", "bad"] + mac.remote.dropLast() + ["bad"]).status == 0)
+        #expect(!(try await mac.run(["status"]).text.contains(problem)))
+        #expect(try file()["graphs"].map { ($0 as? [Object])?.count } == 3)
     }
 
     /// The service can't reach the storage account, and says so everywhere without the SAS.

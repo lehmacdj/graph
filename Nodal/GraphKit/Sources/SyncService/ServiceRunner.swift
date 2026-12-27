@@ -117,6 +117,8 @@ private actor Service {
     private var credentials: [BucketID: S3Credentials] = [:]
     /// As it was read last.
     private var configuration: ServiceConfiguration?
+    /// Its entries that the log has said this of.
+    private var unreadable: [UnreadableEntry] = []
     /// Whether to look again even if the file is the same.
     private var mustLook = true
     private var isStopping = false
@@ -146,6 +148,13 @@ private actor Service {
         (mustLook, self.configuration) = (false, configuration)
         // Of a directory with several entries, the first one counts.
         var places: Set<FileID> = []
+        if configuration.unreadable != unreadable {
+            unreadable = configuration.unreadable
+            for entry in unreadable {
+                log("Can't read the configuration's entry for \(entry.directory ?? "a graph"), since "
+                    + "\(entry.reason), so no graph syncs by it (unreadable-entry)")
+            }
+        }
         let entries = configuration.graphs.filter {
             FileID($0.directory).map { places.insert($0).inserted } ?? true
         }
@@ -178,7 +187,7 @@ private actor Service {
             runners[directory] = runner
             await runner.start(after: latest.updateValue(runner, forKey: directory))
         }
-        if configuration.graphs.isEmpty {
+        if configuration.graphs.isEmpty, unreadable.isEmpty {
             log("No graphs are configured in \(context.configuration.url.path)")
         }
     }

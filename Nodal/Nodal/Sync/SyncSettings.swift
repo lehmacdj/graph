@@ -129,10 +129,11 @@ final class SyncSettings: Identifiable {
         _ store: LogStore, _ context: ServiceContext
     ) async throws -> Details {
         let path = store.directory.path
-        let entry = try context.configuration.load().graph(directory: path)
+        let configuration = try context.configuration.load()
+        let entry = configuration.graph(directory: path)
         var details = Details(
             state: try await store.syncState(), status: try await store.syncStatus(), entry: entry,
-            lines: try await GraphStatus.lines(of: path, entry, advice: .app),
+            lines: try await GraphStatus.lines(of: path, configuration, advice: .app),
             keepsAllFiles: try await store.keepsAllFiles())
         details.isKeyNeeded = try await store.notices()
             .contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }

@@ -33,11 +33,12 @@ private struct FieldName: CodingKey {
     init?(intValue: Int) { nil }
 }
 
-private enum JSONValue: Codable, Sendable, Equatable {
+/// Any value of a JSON file, to be written again as it is.
+package enum JSONValue: Codable, Sendable, Equatable {
     case null, bool(Bool), integer(Int64), natural(UInt64), number(Double), string(String)
     case array([JSONValue]), object([String: JSONValue])
 
-    init(from decoder: any Decoder) throws {
+    package init(from decoder: any Decoder) throws {
         let value = try decoder.singleValueContainer()
         if value.decodeNil() {
             self = .null
@@ -58,7 +59,7 @@ private enum JSONValue: Codable, Sendable, Equatable {
         }
     }
 
-    func encode(to encoder: any Encoder) throws {
+    package func encode(to encoder: any Encoder) throws {
         var value = encoder.singleValueContainer()
         switch self {
         case .null: try value.encodeNil()

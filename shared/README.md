@@ -25,6 +25,12 @@ Cases of what is wrong with syncing a graph, and how the programs say it ([Comma
   - `kind`: `repair` for what someone has to do something about, which the app shows in red; `waits` for what can end by itself; `notSyncing` for what the user chose, a pause or a recovery.
   - `ge` and `app`: the text on a Mac, which names commands, and on iOS.
 
+## `service-configuration.json`
+
+Entries of the sync service's configuration file, and why each can't be read ([Commands and configuration](../docs/storage-sync-next/commands-and-configuration.md#sync-configuration)). `graph-syncd`, the app and `ge` read the file, and the tests of both implementations check them against these cases. The programs don't read this file.
+
+- `cases`: each with an `entry` and the `reason` that the programs give, or null if the entry can be read. A reason never shows a value, which can be a secret.
+
 ## `graph-places.json`
 
 What the programs say of a place where a graph can't be ([Local database](../docs/storage-sync-next/local-database.md)). The tests of both implementations check their texts against it. The programs don't read this file.

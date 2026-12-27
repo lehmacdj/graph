@@ -25,6 +25,7 @@ import Testing
         var unsent: Int
         var clockOffset: Int64?
         var lastErrors: [String]?
+        var unreadableEntry: String?
         var failingSince: Date?
         var notices: [String]?
         var invalidChanges: Int?
@@ -52,6 +53,7 @@ import Testing
             }
             (state.unsent, state.clockOffset) = (given.unsent, given.clockOffset)
             (state.lastErrors, state.notices) = (given.lastErrors ?? [], given.notices ?? [])
+            state.unreadableEntry = given.unreadableEntry
             (state.failingSince, state.invalidChanges) = (given.failingSince, given.invalidChanges ?? 0)
             for advice in [SyncAdvice.ge, .app] {
                 let problems = state.problems(

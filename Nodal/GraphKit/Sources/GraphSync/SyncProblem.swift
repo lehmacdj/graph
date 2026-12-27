@@ -92,11 +92,19 @@ extension GraphSyncState {
                 "a merge of this graph into another one was begun and isn't finished; "
                 + todo("resume", "goes on with it"))
         }
+        let waiting = !isSynced ? ""
+            : unsent.map { "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" } ?? ""
+        let unreadable = {
+            guard let unreadableEntry else { return }
+            add("unreadable-entry", .repair, "The sync configuration can't be read",
+                "the sync configuration has an entry for this graph that can't be read, since "
+                + "\(unreadableEntry)\(waiting). " + todo("add", "replaces it"))
+        }
         guard isSynced else {
             if isMerging { merging() }
+            unreadable()
             return problems
         }
-        let waiting = unsent.map { "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" } ?? ""
         // The engine of a retired device runs only to wait for a rejoin.
         if isRetired {
             add("device-retired", .repair, "This device is retired",
@@ -118,6 +126,7 @@ extension GraphSyncState {
                     + "\(mark.since.shown(in: timeZone))\(waiting). If the \(kind) was interrupted, "
                     + todo("resume", "starts syncing again"))
             }
+            unreadable()
             if !problems.isEmpty {
             } else if !isConfigured {
                 add("not-configured", .repair, "Syncing isn't set up on this device",

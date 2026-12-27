@@ -58,6 +58,8 @@ library
       DAL.Log.PlacesSpec
       DAL.Log.ReplaySpec
       DAL.Log.Segment
+      DAL.Log.ServiceConfiguration
+      DAL.Log.ServiceConfigurationSpec
       DAL.Log.Store
       DAL.Log.StoreSpec
       DAL.Log.SyncWarnings

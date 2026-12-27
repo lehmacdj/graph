@@ -142,18 +142,25 @@ struct SyncCommands {
                 + credentials(of: bucket))
         }
         say("Configuration: \(context.configuration.url.path)")
-        var graphs = configuration.graphs.map { (path: $0.directory, entry: Optional($0)) }
+        // An entry that can't be read is shown with its graph, unless it doesn't say which that is.
+        for entry in configuration.unreadable where entry.directory == nil {
+            say("problem: the sync configuration has an entry that can't be read, since \(entry.reason). "
+                + "No graph syncs by it. Correct it in the file, or delete it there "
+                + "(unreadable-entry)")
+        }
+        var graphs = configuration.graphs.map(\.directory)
+        graphs += configuration.unreadable.compactMap(\.directory)
+            .filter { configuration.unreadable(directory: $0) != nil }
         if let directory {
-            let path = path(directory)
-            graphs = [(path, configuration.graph(directory: path))]
+            graphs = [path(directory)]
         } else if graphs.isEmpty {
             say("No graphs are configured. ge sync add <dir> syncs one")
         }
         var hasFailed = false
-        for (path, entry) in graphs {
+        for path in graphs {
             say("\n\(path)")
             do {
-                for line in try await GraphStatus.lines(of: path, entry, advice: .ge) { say("  \(line)") }
+                for line in try await GraphStatus.lines(of: path, configuration, advice: .ge) { say("  \(line)") }
             } catch {
                 hasFailed = true
                 say("  error: \(describe(error))")
