@@ -28,6 +28,13 @@ public struct ServiceContext: Sendable {
     /// Asks for a secret, without echo on a terminal; all of standard input
     /// otherwise.
     public var readSecret: @Sendable (_ prompt: String) -> String = { _ in "" }
+    /// Asks a question that takes a yes to go on. nil: `readLine` asks it.
+    public var confirm: (@Sendable (_ text: String) async -> Bool)?
+    /// Gets how far an action is, in place of what it got before. nil: it goes to the output.
+    public var showProgress: (@Sendable (String) -> Void)?
+    /// Whether SIGINT and the like cut short what an action waits for. Otherwise only a
+    /// cancellation of its task does.
+    public var handlesSignals = true
     /// The bucket that a remote names.
     public var bucket: @Sendable (RemoteOptions, () throws -> S3Credentials) throws
         -> any ObjectStore = { remote, credentials in
