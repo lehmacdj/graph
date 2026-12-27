@@ -9,7 +9,11 @@ hashes).
   the name is a number of its own. A removal names changes.
 - A device keeps the set of changes that it has applied, and every change's
   bytes. Nothing is ever renumbered.
-- A new device may edit before it has read everything.
+- A new device writes nothing, neither edits nor a status, before it has read
+  everything that a complete listing shows.
+- A change is applied when it arrives, whatever its time. A time that is far
+  ahead of the device's clock doesn't move its clock state, and nor does an
+  invalid change.
 - A segment's name says which positions of its log it fills, and a hash of
   its content. The status says how many positions are announced. Positions
   only serve to find segments. Two segments can fill the same one.
@@ -64,6 +68,7 @@ Options
             first. Off: from 0
   known     that count is at least the last one that the device has known
             for its own log
+  waits     a new device doesn't edit before it has read everything
   opened    only the segments that the device has read count for the last
             position. Off: every name does
 
@@ -92,8 +97,8 @@ import unittest
 from collections import Counter, namedtuple
 from multiprocessing import Pool
 
-Change = namedtuple("Change", "id adds removes previous version ahead blob "
-                              "invalid clock")
+Change = namedtuple("Change", "id adds removes previous version blob invalid "
+                              "clock")
 Segment = namedtuple("Segment", "log first last ids holds junk",
                      defaults=(frozenset(), False))
 Status = namedtuple("Status", "version last_ids retired count")
@@ -102,7 +107,7 @@ OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
                previous=True, quiet=True, flush=True, formats=True,
                merge=False, holds=False, delete=True, contents=True,
                snapshots=False, tombstones=True, sent=True, restore=True,
-               onward=True, known=True, opened=True)
+               onward=True, known=True, opened=True, waits=True)
 TRUSTED = "copy", "disk", "power", "junk", "union"
 LOSSES = "segment", "status", "bucket", "wipe", "gone"
 
@@ -110,11 +115,13 @@ LOSSES = "segment", "status", "bucket", "wipe", "gone"
 NEWER = 2       # As the junk of a segment: it has a newer format
 PLANTED = 3     # Or: it doesn't open with the graph's key
 HIGHEST = 2 ** 63 - 1
+DRIFT = 5       # A time that is further ahead of a clock is far ahead
+YEAR = 10 ** 6  # How far a clock can be wrong
 
 
 class Device:
     def __init__(self, id, version=2):
-        self.id, self.version, self.behind = id, version, False
+        self.id, self.version, self.wrong = id, version, 0
         self.log = {}           # Every change whose bytes it holds
         self.applied, self.facts, self.dead = set(), set(), set()
         self.unsent, self.blobs = set(), set()
@@ -146,18 +153,29 @@ class Device:
             segment.junk != NEWER or self.version == 2)
 
     def waits(self, change):
-        return change.version > self.version or change.ahead and self.behind
+        return change.version > self.version
 
-    def receive(self, change, previous=True):
+    def tick(self, now, received=None):
+        """The next state of the clock, at a local event or for a time that
+        is received"""
+        states = [(now, 0)]
+        if self.clock[0] <= now + DRIFT:
+            states.append((self.clock[0], self.clock[1] + 1))
+        if received and received[0] <= now + DRIFT:
+            states.append((received[0], received[1] + 1))
+        self.clock = max(states)
+
+    def receive(self, change, now, previous=True, own=False):
         self.log[change.id] = change
         self.missing.discard(change.id)
         if previous:
             self.refer([change.previous])
         if change.id in self.applied or self.waits(change):
             return
-        self.clock = max(self.clock, change.clock)
         self.applied.add(change.id)
         if not change.invalid:
+            if not own:
+                self.tick(now, change.clock)
             # A tombstone is kept only for what isn't applied yet.
             self.dead |= set(change.removes) - self.applied
             self.facts -= set(change.removes)
@@ -165,9 +183,9 @@ class Device:
                 self.facts.add(change.id)
         self.dead.discard(change.id)
 
-    def retry(self):
+    def retry(self, now):
         for i in sorted(set(self.log) - self.applied):
-            self.receive(self.log[i], False)
+            self.receive(self.log[i], now, False)
 
 
 class Run:
@@ -226,8 +244,13 @@ class Run:
 
     # What a device does
 
+    def now(self, d):
+        return self.time + d.wrong
+
     def edit(self, d):
         rng = self.rng
+        if d.joining and self.options["waits"]:
+            return
         if self.options["flush"] or d not in self.before or \
                 rng.random() < 0.3:
             self.before[d] = d.copy()
@@ -236,22 +259,20 @@ class Run:
             if rng.random() < 0.5 else ()
         self.make(d, not removes or rng.random() < 0.4, removes,
                   2 if d.version == 2 and rng.random() < 0.3 else 1,
-                  not d.behind and rng.random() < 0.1, rng.random() < 0.3,
-                  rng.random() < 0.05)
+                  rng.random() < 0.3, rng.random() < 0.05)
 
-    def make(self, d, adds, removes=(), version=1, ahead=False, blob=False,
+    def make(self, d, adds, removes=(), version=1, blob=False,
              invalid=False):
-        now, counter = d.clock
-        d.clock = (now, counter + 1) if self.time <= now else (self.time, 0)
-        edit = d.id, d.previous, d.clock, adds, removes, version, ahead, \
-            blob, invalid
+        d.tick(self.now(d))
+        edit = d.id, d.previous, d.clock, adds, removes, version, blob, \
+            invalid
         i = len(self.changes) + 1
         if not self.options["random"]:
             i = self.names.setdefault(edit, i)
         self.changes[i] = change = Change(
-            i, adds, removes, d.previous, version, ahead,
+            i, adds, removes, d.previous, version,
             i if blob else None, invalid, d.clock)
-        d.receive(change, False)
+        d.receive(change, self.now(d), False, True)
         d.unsent.add(i)
         d.previous = i
         if blob:
@@ -279,7 +300,7 @@ class Run:
             if s not in self.segments or self.fails():
                 return None
             for i in sorted(s.ids):
-                d.receive(self.changes[i])
+                d.receive(self.changes[i], self.now(d))
             d.read |= {self.name(s)} | s.holds
         self.seen["own logs read again"] += bool(names)
         return max([s.last for s in names if self.name(s) in d.read or
@@ -288,7 +309,8 @@ class Run:
 
     def restore(self, d):
         """Writes the own status again if it is missing."""
-        if not self.options["restore"] or d.id in self.statuses:
+        if not self.options["restore"] or d.id in self.statuses or (
+                d.joining and self.options["waits"]):
             return
         d.status, log = None, d.id
         yield
@@ -370,6 +392,7 @@ class Run:
 
     def discover(self, d, everything=False):
         """Returns whether it could read all that it listed."""
+        everything |= d.joining and self.options["waits"]
         statuses, whole, unread = dict(self.statuses), True, set()
         yield
         logs = set(statuses)
@@ -409,7 +432,7 @@ class Run:
                     continue
                 if self.name(s) not in d.read:
                     for i in sorted(s.ids):
-                        d.receive(self.changes[i])
+                        d.receive(self.changes[i], self.now(d))
                     d.read |= {self.name(s)} | s.holds
                     self.seen["segments fetched"] += 1
             reached = start
@@ -531,10 +554,9 @@ class Run:
         d = self.rng.choice(self.devices)
         if kind == "upgrade":
             d.version = 2
-            d.retry()
+            d.retry(self.now(d))
         elif kind == "clock":
-            d.behind = not d.behind
-            d.retry()
+            d.wrong = 0 if d.wrong else self.rng.choice((-YEAR, YEAR))
         elif kind == "retire" and self.statuses:
             log = self.rng.choice(sorted(self.statuses))
             self.versions += 1
@@ -667,8 +689,8 @@ class Run:
             self.late.pop()()
         self.jobs, self.calm = [], True
         for d in self.devices:
-            d.version, d.behind = 2, False
-            d.retry()
+            d.version = 2
+            d.retry(self.now(d))
 
     def go(self):
         """With a bucket that keeps everything"""
@@ -806,6 +828,7 @@ CASES = [
     ("no faults", (), {}),
     ("bucket keeps everything", TRUSTED, {}),
     ("CONTROL no daily listing", TRUSTED, dict(daily=False)),
+    ("edits while joining", TRUSTED, dict(waits=False)),
     # A device that merges would repeat its repair for ever here.
     ("CONTROL a segment is read whole or not at all",
      ("copy", "disk", "power", "junk"), dict(alone=False)),
@@ -876,8 +899,12 @@ class ChangeSets(unittest.TestCase):
         self.assertEqual((failed, first), (0, []), kinds)
         self.assertEqual(survey(400, TRUSTED, flush=False)[0], 0)
         for reached in "late writes", "refused statuses", \
-                "edits undone that a copy holds", "edits while joining":
+                "edits undone that a copy holds":
             self.assertGreater(seen[reached], 0, reached)
+        # Editing while joining would lose nothing either.
+        failed, kinds, first, seen = survey(400, TRUSTED, waits=False)
+        self.assertEqual((failed, first), (0, []), kinds)
+        self.assertGreater(seen["edits while joining"], 0)
 
     def test_one_round_of_repairs(self):
         failed, kinds, first, seen = survey(400, TRUSTED + LOSSES, **REPAIR)
@@ -895,7 +922,7 @@ class ChangeSets(unittest.TestCase):
             run = Run(0, random=bytes)
             run.calm = True
             a, b = run.devices[:2]
-            a.clock = 100, 0
+            a.clock = DRIFT, 0
             old = a.copy()
             run.make(a, True)
             run.finish(run.upload(a))
@@ -903,7 +930,7 @@ class ChangeSets(unittest.TestCase):
             run.make(b, False, tuple(b.facts))
             run.finish(run.upload(b))
             a.become(old)
-            run.time = 20
+            run.time = DRIFT
             run.make(a, True)
             for d in a, b, a:
                 run.finish(run.upload(d))
