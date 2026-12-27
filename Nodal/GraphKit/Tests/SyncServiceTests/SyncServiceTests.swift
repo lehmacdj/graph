@@ -359,12 +359,6 @@ func temporaryDirectory() -> URL {
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]
         #expect(mode as? Int == 0o600)
     }
-
-    @Test func sharedItem() {
-        let store = KeychainCredentialStore.shared
-        #expect(store.accessGroup == "YJTZ9H869C.io.github.lehmacdj.graph")
-        #expect(store.service == "io.github.lehmacdj.graph-syncd")
-    }
 }
 
 /// Answers `launchctl print` as loaded or not.

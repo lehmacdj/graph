@@ -2,7 +2,6 @@ import Foundation
 import GraphEncryption
 import GraphStore
 import GraphSync
-import Security
 import Synchronization
 
 /// A bucket, as a configuration entry names it. Graphs in one bucket share its credentials.
@@ -34,103 +33,6 @@ public protocol CredentialStore: Sendable {
     func save(_ credentials: S3Credentials, for bucket: BucketID) throws
     /// Removes stored credentials; not an error if there are none.
     func delete(for bucket: BucketID) throws
-}
-
-/// The credentials of a bucket as one generic password in the data protection keychain
-/// (docs/storage-sync-next/commands-and-configuration.md, Credentials): the service
-/// `io.github.lehmacdj.graph-syncd`, the bucket as the account, the access key id
-/// as the generic attribute and the secret as the data, accessible after the first
-/// unlock on this device only, in the access group that Nodal (iOS and Mac Catalyst) and
-/// `graph-syncd.app` share through their `keychain-access-groups`
-/// entitlement. A program without the group in its entitlements gets
-/// `errSecMissingEntitlement`.
-public struct KeychainCredentialStore: CredentialStore {
-    public static let defaultService = "io.github.lehmacdj.graph-syncd"
-    /// `$(AppIdentifierPrefix)io.github.lehmacdj.graph`.
-    public static let sharedAccessGroup = "YJTZ9H869C.io.github.lehmacdj.graph"
-
-    /// The item every program uses.
-    public static let shared = KeychainCredentialStore()
-
-    public var service: String
-    public var accessGroup: String
-
-    public init(service: String = defaultService, accessGroup: String = sharedAccessGroup) {
-        self.service = service
-        self.accessGroup = accessGroup
-    }
-
-    private func baseQuery(_ bucket: BucketID) -> [CFString: Any] {
-        [
-            kSecClass: kSecClassGenericPassword,
-            kSecAttrService: service,
-            kSecAttrAccount: bucket.account,
-            kSecAttrAccessGroup: accessGroup,
-            // Ignored on iOS and Mac Catalyst; graph-syncd.app on macOS
-            // needs it to leave the file-based login keychain alone.
-            kSecUseDataProtectionKeychain: true,
-        ]
-    }
-
-    private func copyItem(_ bucket: BucketID, withData: Bool) throws -> [CFString: Any]? {
-        var query = baseQuery(bucket)
-        query[kSecReturnAttributes] = true
-        query[kSecReturnData] = withData
-        query[kSecMatchLimit] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else {
-            throw ServiceError.keychain(operation: "read the credentials", status: status)
-        }
-        guard let item = result as? [CFString: Any] else {
-            throw ServiceError.keychain(
-                operation: "read the credentials", status: errSecInvalidItemRef)
-        }
-        return item
-    }
-
-    public func load(for bucket: BucketID) throws -> S3Credentials? {
-        guard let item = try copyItem(bucket, withData: true) else { return nil }
-        guard let id = Self.accessKeyID(item),
-            let data = item[kSecValueData] as? Data,
-            let secret = String(data: data, encoding: .utf8)
-        else {
-            throw ServiceError.keychain(
-                operation: "read the credentials", status: errSecInvalidItemRef)
-        }
-        return S3Credentials(accessKeyID: id, secretAccessKey: secret)
-    }
-
-    public func accessKeyID(for bucket: BucketID) throws -> String? {
-        try copyItem(bucket, withData: false).flatMap(Self.accessKeyID)
-    }
-
-    private static func accessKeyID(_ item: [CFString: Any]) -> String? {
-        (item[kSecAttrGeneric] as? Data).flatMap { String(data: $0, encoding: .utf8) }
-    }
-
-    public func save(_ credentials: S3Credentials, for bucket: BucketID) throws {
-        try delete(for: bucket)
-        var item = baseQuery(bucket)
-        item[kSecAttrGeneric] = Data(credentials.accessKeyID.utf8)
-        item[kSecValueData] = Data(credentials.secretAccessKey.utf8)
-        item[kSecAttrLabel] = "graph-syncd object storage"
-        // Readable by the launch agent and by background refresh after the
-        // first unlock; never carried to another device.
-        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(item as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            throw ServiceError.keychain(operation: "store the credentials", status: status)
-        }
-    }
-
-    public func delete(for bucket: BucketID) throws {
-        let status = SecItemDelete(baseQuery(bucket) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw ServiceError.keychain(operation: "remove the credentials", status: status)
-        }
-    }
 }
 
 /// Credentials in a JSON file that only its owner can read, for tests and for builds that

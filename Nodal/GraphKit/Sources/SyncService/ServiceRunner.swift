@@ -19,10 +19,6 @@ struct ServiceRunner {
 
     /// - Parameter stops: a test ends it with an element of this.
     func run(until stops: AsyncStream<Void>? = nil) async throws {
-        guard let keys = context.keys else {
-            // No failure, since launchd would start it again and again.
-            return log("\(ServiceError.keychainNotBuilt)")
-        }
         // A reader of its output that is gone doesn't end it.
         signal(SIGPIPE, SIG_IGN)
         // Registered before the first look, so that no change is missed.
@@ -32,7 +28,7 @@ struct ServiceRunner {
         let signals = SignalHandlers([SIGTERM, SIGINT]) { _ in end.yield() }
         defer { withExtendedLifetime(signals) {} }
         let forwarding = Task { for await _ in stops ?? AsyncStream(Void.self, { _ in }) { end.yield() } }
-        let service = Service(context: context, keys: keys, log: log)
+        let service = Service(context: context, keys: context.keys, log: log)
         await service.reload()
         // What comes during a reload is one.
         let (news, new) = AsyncStream.makeStream(
@@ -126,7 +122,7 @@ private actor Service {
         credentials = [:]
         for bucket in ServiceConfiguration(graphs: Array(wanted.values)).bucketsWithCredentials {
             do {
-                credentials[bucket] = try context.credentials?.load(for: bucket)
+                credentials[bucket] = try context.credentials.load(for: bucket)
             } catch {
                 log("Can't read the credentials for bucket \(bucket.bucket): \(describe(error))")
                 credentials[bucket] = before[bucket]

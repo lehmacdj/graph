@@ -165,7 +165,6 @@ struct SyncCommands {
     // MARK: Credentials
 
     private func setCredentials(for given: BucketID?, accessKeyID: String?) throws {
-        _ = try context.requireCredentials()
         if let given {
             try RemoteOptions(endpoint: given.endpoint, bucket: given.bucket, prefix: "")
                 .checkEndpoint()
@@ -180,7 +179,7 @@ struct SyncCommands {
     /// - Returns: false if it still has none, since there is no terminal.
     private func askForCredentials(_ remote: RemoteOptions) throws -> Bool {
         guard remote.needsCredentials,
-            try context.requireCredentials().accessKeyID(for: remote.bucketID) == nil
+            try context.credentials.accessKeyID(for: remote.bucketID) == nil
         else { return true }
         guard context.isInteractive else { return false }
         say("No credentials for bucket \(remote.bucket) are stored on this Mac yet.")
@@ -196,7 +195,6 @@ struct SyncCommands {
     }
 
     private func storeCredentials(for bucket: BucketID, accessKeyID given: String?) throws {
-        let store = try context.requireCredentials()
         if given == nil, !context.isInteractive { throw ServiceError.accessKeyIDNeeded }
         let id = (given ?? context.readLine("Access key id: "))
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -204,7 +202,7 @@ struct SyncCommands {
         let secret = context.readSecret("Secret access key: ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !secret.isEmpty else { throw ServiceError.emptySecret }
-        try store.save(S3Credentials(accessKeyID: id, secretAccessKey: secret), for: bucket)
+        try context.credentials.save(S3Credentials(accessKeyID: id, secretAccessKey: secret), for: bucket)
         DarwinNotification.post(ConfigurationFile.changedNotification)
         say("Stored the credentials \(id) for bucket \(bucket.bucket) in \(context.credentialsPlace)")
     }
@@ -218,7 +216,6 @@ struct SyncCommands {
             let entry = configuration.graph(directory: path)
             guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
             try remote.checkEndpoint()
-            if remote.needsCredentials { _ = try context.requireCredentials() }
             let state = try await store.syncState()
             if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
             if state.mode == .local { try await switchToSynced(store, path, remote) }
@@ -257,7 +254,7 @@ struct SyncCommands {
     private func switchToSynced(
         _ store: LogStore, _ path: String, _ remote: RemoteOptions
     ) async throws {
-        let setup = SyncSetup(remote: remote.remote, keys: try context.requireKeys())
+        let setup = SyncSetup(remote: remote.remote, keys: context.keys)
         var bucket: (any ObjectStore)?
         var problem: String?
         do {
@@ -294,7 +291,7 @@ struct SyncCommands {
         let entry = try context.configuration.load().graph(directory: path)
         guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
         try remote.checkEndpoint()
-        let setup = SyncSetup(remote: remote.remote, keys: try context.requireKeys())
+        let setup = SyncSetup(remote: remote.remote, keys: context.keys)
         try requireCredentials(remote)
         let bucket = try context.openBucket(remote)
         // As in `add`, others see the graph and its entry, or neither.
@@ -328,7 +325,7 @@ struct SyncCommands {
         let configured = try context.configuration.load().graph(directory: path)
         guard let remote = given ?? configured?.remote else { throw ServiceError.needsRemote(path) }
         try remote.checkEndpoint()
-        let keys = try context.requireKeys()
+        let keys = context.keys
         // Before it asks for anything.
         try configured?.graph.checkNotStopped(store.directory)
         try requireCredentials(remote)
@@ -744,11 +741,8 @@ struct SyncCommands {
     }
 
     private func credentials(of bucket: BucketID) -> String {
-        guard let credentials = context.credentials else {
-            return "this version can't use the Keychain yet (keychain-not-built)"
-        }
         do {
-            return try credentials.accessKeyID(for: bucket).map { "stored for \($0)" }
+            return try context.credentials.accessKeyID(for: bucket).map { "stored for \($0)" }
                 ?? "none (ge sync set-credentials stores them)"
         } catch {
             return "can't be read: \(describe(error))"

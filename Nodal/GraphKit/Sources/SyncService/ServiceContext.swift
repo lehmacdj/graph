@@ -10,11 +10,10 @@ public struct ServiceContext: Sendable {
     public var configuration: ConfigurationFile
     /// The arguments before `run` that give the service this context.
     public var agentArguments: [String] = []
-    /// Nil if there is no place for them.
-    public var credentials: (any CredentialStore)?
+    public var credentials: any CredentialStore
     /// What messages call that place.
     public var credentialsPlace = "the Keychain"
-    public var keys: (any GraphKeyStore)?
+    public var keys: any GraphKeyStore
     /// nil: don't ask launchctl whether the service is loaded.
     public var launchctl: (any Launchctl)?
     /// Relative graph directories are resolved against this.
@@ -48,15 +47,17 @@ public struct ServiceContext: Sendable {
     /// tries again 30 seconds after a failure, and then after a minute.
     public var patience = Duration.seconds(100)
 
-    public init(configuration: ConfigurationFile, workingDirectory: URL) {
+    public init(
+        configuration: ConfigurationFile, workingDirectory: URL, keys: any GraphKeyStore,
+        credentials: any CredentialStore
+    ) {
         self.configuration = configuration
         self.workingDirectory = workingDirectory
+        self.keys = keys
+        self.credentials = credentials
     }
 
     /// The real one, with what the command line redirects.
-    ///
-    /// The Keychain isn't built yet, neither for keys nor for credentials. Without a file
-    /// for them, there is no place.
     public init(for invocation: Invocation) {
         let current = URL(
             filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory)
@@ -70,12 +71,14 @@ public struct ServiceContext: Sendable {
         self.init(
             configuration: ConfigurationFile(
                 url: file("--config", invocation.configPath) ?? ConfigurationFile.defaultURL),
-            workingDirectory: current)
+            workingDirectory: current,
+            keys: file("--keys-file", invocation.keysPath).map(FileGraphKeyStore.init)
+                ?? KeychainGraphKeyStore(),
+            credentials: KeychainCredentialStore())
         if let url = file("--credentials-file", invocation.credentialsPath) {
             credentials = FileCredentialStore(url: url)
             credentialsPlace = url.path
         }
-        keys = file("--keys-file", invocation.keysPath).map(FileGraphKeyStore.init)
         if invocation.skipLaunchctl { arguments.append("--no-launchctl") }
         agentArguments = arguments
         programName = invocation.programName
@@ -96,20 +99,10 @@ public struct ServiceContext: Sendable {
         readSecret = readSecretFromStandardInput
     }
 
-    func requireCredentials() throws -> any CredentialStore {
-        guard let credentials else { throw ServiceError.keychainNotBuilt }
-        return credentials
-    }
-
-    func requireKeys() throws -> any GraphKeyStore {
-        guard let keys else { throw ServiceError.keychainNotBuilt }
-        return keys
-    }
-
     /// The bucket, with the credentials that are stored now.
     func openBucket(_ remote: RemoteOptions) throws -> any ObjectStore {
         try bucket(remote) {
-            guard let stored = try requireCredentials().load(for: remote.bucketID) else {
+            guard let stored = try credentials.load(for: remote.bucketID) else {
                 throw ServiceError.noCredentials(remote.bucketID)
             }
             return stored

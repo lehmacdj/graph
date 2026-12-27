@@ -1239,15 +1239,4 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         let keys = try JSONSerialization.jsonObject(with: Data(contentsOf: first.keys))
         #expect((keys as? [String: Any])?.keys.sorted() == [old, new].sorted())
     }
-
-    /// As launchd would start it now. It must not start again and again.
-    @Test func runWithoutAPlaceForKeys() throws {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = ["run", "--config", try newDirectory().appending(path: "c.json").path]
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        #expect(process.terminationStatus == 0)
-    }
 }

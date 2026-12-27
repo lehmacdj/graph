@@ -8,8 +8,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case invalidEndpoint(String)
     /// The configuration, or a file of keys or credentials.
     case file(path: String, reason: String)
-    /// There is no `--credentials-file` or `--keys-file`.
-    case keychainNotBuilt
     case noCredentials(BucketID)
     /// `set-credentials` without a bucket, when the graphs that need credentials don't use
     /// one and the same. These are theirs.
@@ -49,9 +47,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "a file: URL of a directory (invalid-endpoint)"
         case .file(let path, let reason):
             return "Can't use the file \(path): \(reason) (unusable-file)"
-        case .keychainNotBuilt:
-            return "This version can't store keys and credentials in the Keychain yet, so nothing "
-                + "was changed (keychain-not-built)"
         case .noCredentials(let bucket):
             return "No credentials for bucket \(bucket.bucket) are stored on this Mac. ge sync "
                 + "set-credentials \(bucket.arguments) stores them (no-credentials)"

@@ -3,6 +3,7 @@ import GraphEncryption
 import GraphLogStore
 import GraphStore
 import GraphSync
+import Security
 @testable import SyncService
 import Synchronization
 import Testing
@@ -42,9 +43,9 @@ private final class Mac: Sendable {
     }
 
     var context: ServiceContext {
-        var context = ServiceContext(configuration: configuration, workingDirectory: root)
+        var context = ServiceContext(
+            configuration: configuration, workingDirectory: root, keys: keys, credentials: credentials)
         context.programName = "ge sync"
-        (context.keys, context.credentials) = (keys, credentials)
         context.output = { [self] line in printed.withLock { $0 += line + "\n" } }
         context.errorOutput = context.output
         context.readLine = { [self] _ in answers.withLock { $0.isEmpty ? "" : $0.removeFirst() } }
@@ -170,30 +171,29 @@ private func eventually(
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
     }
 
-    /// The Keychain isn't built, and without a file for the keys nothing changes.
-    @Test func nowhereToStoreKeys() async throws {
-        let mac = Mac { ($0.keys, $0.credentials) = (nil, nil) }
-        let store = try await mac.create("g")
-        let id = GraphID.random().hex
-        for words in [["add", "g"], ["join", "new", id]] {
-            let (status, text) = try await mac.run(words + mac.remote)
-            #expect(status == 1)
-            #expect(text.contains("(keychain-not-built)"))
+    /// A Keychain that refuses this program, as one without the entitlement: nothing changes.
+    @Test func keychainRefuses() async throws {
+        let keychain = FakeKeychain(failure: errSecMissingEntitlement)
+        let mac = Mac {
+            $0.keys = KeychainGraphKeyStore(keychain: keychain)
+            $0.credentials = KeychainCredentialStore(keychain: keychain)
         }
-        let set = try await mac.run(["set-credentials", "--access-key-id", "AK"], answers: ["secret"])
-        #expect(set.status == 1)
-        #expect(set.text.contains("(keychain-not-built)"))
+        let store = try await mac.create("g")
+        for words in [["add", "g"] + mac.remote, ["set-credentials", "--access-key-id", "AK",
+            "--endpoint", "https://e", "--bucket", "b"]] {
+            let (status, text) = try await mac.run(words, answers: ["secret"])
+            #expect(status == 1)
+            #expect(text.contains("(keychain-group-missing, OSStatus -34018)"))
+            #expect(!text.contains("secret"))
+        }
         #expect(try await store.mode() == .local)
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
-        #expect(!FileManager.default.fileExists(atPath: mac.path("new")))
-        // Launchd would start it again after a failure.
-        #expect(try await mac.run(["run"]).status == 0)
         try mac.configuration.change {
             $0.set(GraphConfiguration(
                 directory: mac.path("g"),
                 ConfiguredGraph(remote: RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p"))))
         }
-        #expect(try await mac.run(["status"]).text.contains("(keychain-not-built)"))
+        #expect(try await mac.run(["status"]).text.contains("(keychain-group-missing"))
     }
 
     /// Another copy of the graph was added first.
