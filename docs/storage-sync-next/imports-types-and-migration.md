@@ -226,7 +226,7 @@ The import converts the date tree before it creates plain labels, so its time te
 **What the import says at the end.** Beside the counts, it names what looks different in the new graph, with the ids: [AGENT CHOICE: import-report]
 
 - the data files that have Finder tags or other extended attributes that a user sets, with their number: these aren't imported, and stay with the old files;
-- how many member edges it added for edges with labels of their own (next paragraph).
+- how many member edges it added for edges with labels of their own (see Tags through a named edge below); the count of imported edges leaves these out;
 - how many links became one with another, and how many links from `system-nodes` and `sequence-ids` to nodes of the date tree, to `import-dates` and to `file-hashes` were left out;
 - how many times of nodes that aren't imported themselves were left out, such as the time at which the old `ge` created the node of a day.
 
