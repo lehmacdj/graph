@@ -44,8 +44,6 @@ extra-deps:
 - ./haskeline
 - inline-c-objc-0.1.0.0
 - ixset-typed-0.5.1.1
-# Submodule of github.com/lehmacdj/prettyprinter, branch master
-- ./prettyprinter/prettyprinter-ansi-terminal
 # allow dependencies to be filled with newer things
 allow-newer: true
 

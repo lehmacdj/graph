@@ -60,7 +60,7 @@ programOf dir =
         _ -> Nothing
     sources =
       ["app", "src", "../shared", "package.yaml", "graph.cabal", "stack.yaml", "stack.yaml.lock"]
-        <> ["effectful-readline", "haskeline", "prettyprinter"]
+        <> ["effectful-readline", "haskeline"]
 
 spec_programOf :: Spec
 spec_programOf =

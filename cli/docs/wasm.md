@@ -164,9 +164,8 @@ copied.
   `stack.yaml` uses. After changing the resolver, run `build.sh --freeze`:
   it downloads the snapshot's `cabal.config`, adds `stack.yaml`'s Hackage
   extra-deps (`ixset-typed`), and freezes through `freeze.project`.
-  `stack.yaml`'s git forks (haskeline, prettyprinter-ansi-terminal) are
-  not used by the wasm build. Like `stack.yaml`, `cabal.project` has
-  `allow-newer: all`.
+  `stack.yaml`'s fork of haskeline is not used by the wasm build. Like
+  `stack.yaml`, `cabal.project` has `allow-newer: all`.
 
 ### PCRE
 
