@@ -215,7 +215,7 @@ import Testing
             <Error><Code>SignatureDoesNotMatch</Code><Message>The request signature \
             we calculated does not match</Message></Error>
             """
-        let document = S3ErrorDocument.parse(Data(xml.utf8))
+        let document = ErrorDocument.parse(Data(xml.utf8))
         #expect(document?.code == "SignatureDoesNotMatch")
         let error = ObjectStoreError.http(
             status: 403, code: document?.code, message: document?.message, request: "PUT k")
