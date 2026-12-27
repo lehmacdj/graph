@@ -15,3 +15,6 @@ Historical:
 
 ## Nodal
 This will be an implementation of an iOS graph that interops with the same graph format and displays it and has limited support for editing it. It is still under development.
+
+## infra
+Creates the object storage that graphs sync through, on Cloudflare R2, Amazon S3 or Azure Blob Storage, and a credential for each device. See [`infra/README.md`](infra/README.md).

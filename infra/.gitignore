@@ -1,0 +1,9 @@
+# The state, which is encrypted, but belongs in no repository
+*.tfstate
+*.tfstate.*
+# Plugins
+.terraform/
+# Settings of your own
+.env.tpl
+*.tfvars
+*.tfvars.json

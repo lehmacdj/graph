@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Tests the configurations and the script, without any cloud or 1Password.
+# It needs OpenTofu, and the network once to download the providers.
+set -euo pipefail
+cd "$(dirname "$0")"
+here=$PWD
+work=$(mktemp -d)
+echo "Working in $work"
+export TF_VAR_state_passphrase=not-a-real-passphrase
+# No cloud could be reached with these.
+export AWS_EC2_METADATA_DISABLED=true AWS_ACCESS_KEY_ID=none
+export AWS_SECRET_ACCESS_KEY=none CLOUDFLARE_API_TOKEN=none
+
+fail() {
+  echo "FAILED: $1" >&2
+  exit 1
+}
+
+expect() {
+  grep -qF -- "$2" "$1" || { cat "$1"; fail "$3"; }
+}
+
+expect_not() {
+  if grep -qF -- "$2" "$1"; then fail "$3"; fi
+}
+
+for provider in r2 s3 azure; do
+  echo "== $provider"
+  tofu fmt -check -recursive "$provider"
+  mkdir "$work/$provider"
+  cp -R "$provider/main.tf" "$provider/.terraform.lock.hcl" "$provider/tests" \
+    "$work/$provider"
+  cd "$work/$provider"
+  tofu init -lockfile=readonly >/dev/null
+  tofu validate
+
+  tofu test -no-color -filter=tests/protection.tftest.hcl >protection 2>&1 ||
+    true
+  expect protection '"it_exists"... pass' "the bucket can't be made"
+  expect protection "graphs has prevent_destroy set" "the bucket can be destroyed"
+  echo "The bucket is protected from tofu destroy."
+
+  # The test can't clean up what is protected.
+  sed 's/prevent_destroy = true/prevent_destroy = false/' main.tf >unprotected
+  mv unprotected main.tf
+  tofu test -filter=tests/buckets.tftest.hcl
+  cd "$here"
+done
+
+echo "== the script, with programs that only pretend to be op, tofu and az"
+mkdir -p "$work/script/bin" "$work/script/items"
+cp buckets "$work/script"
+cd "$work/script"
+for provider in r2 s3 azure; do
+  mkdir -p "$provider/.terraform"
+  touch "$provider/.env.tpl"
+done
+export FAKE=$work/script
+
+cat >bin/op <<'END'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "op $*" >>"$FAKE/arguments"
+case "$1 $2" in
+  "run "*) while [[ $1 != -- ]]; do shift; done; shift; exec "$@" ;;
+  "item list") find "$FAKE/items" -type f -exec cat {} + | jq -s . ;;
+  "item create")
+    id=item$(find "$FAKE/items" "$FAKE/archive" -type f 2>/dev/null | grep -c . || true)
+    jq --arg id "$id" '. + {id: $id}' >"$FAKE/items/$id"
+    cat "$FAKE/items/$id"
+    ;;
+  "item delete") mkdir -p "$FAKE/archive"; mv "$FAKE/items/$3" "$FAKE/archive" ;;
+esac
+END
+
+cat >bin/tofu <<'END'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "tofu $*" >>"$FAKE/arguments"
+case "$*" in
+  apply*) [[ ! -e $FAKE/declined ]] ;;
+  "output -json credentials")
+    jq '[(.devices // [])[], if .test_bucket then "test" else empty end]
+      | map({key: ., value: {endpoint: "https://e", region: "us-east-1",
+          bucket: "b", id: ("id-" + .), secret: ("SECRET-" + .)}})
+      | from_entries' devices.auto.tfvars.json
+    ;;
+  "output -json containers")
+    echo '{"graphs": {"subscription": "0000", "account": "a", "bucket": "graphs"},
+      "test": {"subscription": "0000", "account": "atest", "bucket": "test"}}'
+    ;;
+esac
+END
+
+cat >bin/az <<'END'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "az $*" >>"$FAKE/arguments"
+option() {
+  while [[ $1 != "$name" ]]; do shift; done
+  echo "$2"
+}
+name=--account-name
+file=$FAKE/policies-$(option "$@")
+[[ -f $file ]] || echo '{}' >"$file"
+case "$3 $4" in
+  "policy list") cat "$file" ;;
+  "policy create" | "policy delete")
+    name=--name
+    policy=$(option "$@")
+    if [[ $4 == create ]]; then
+      name=--permissions
+      new=$(jq --arg n "$policy" --arg p "$(option "$@")" '.[$n] = $p' "$file")
+    else
+      new=$(jq --arg n "$policy" 'del(.[$n])' "$file")
+    fi
+    echo "$new" >"$file"
+    ;;
+  "generate-sas "*)
+    name=--policy-name
+    echo "si=$(option "$@")&sr=c&sig=SECRET"
+    ;;
+esac
+END
+chmod +x bin/op bin/tofu bin/az
+PATH=$work/script/bin:$PATH
+
+titles() {
+  find items -type f -exec cat {} + | jq -r .title | sort | tr '\n' ' '
+}
+
+for provider in r2 s3; do
+  ./buckets "$provider" add mac >out
+  expect out "--access-key-id id-mac" "no command for ge sync"
+  ./buckets "$provider" add phone >out
+  if ./buckets "$provider" add mac >out 2>&1; then fail "mac is added twice"; fi
+  ./buckets "$provider" replace mac >out
+  expect arguments 'device["mac"]' "nothing is replaced"
+  ./buckets "$provider" revoke phone >out
+  [[ $(./buckets "$provider" devices) == mac ]] || fail "wrong devices"
+  touch declined
+  if ./buckets "$provider" revoke mac >out 2>&1; then
+    fail "it says that mac is cut off, and it isn't"
+  fi
+  expect out "NOT cut off" "nothing says that mac isn't cut off"
+  mv declined was-declined
+  if ./buckets "$provider" add 'x"y' >out 2>&1; then fail "a bad name"; fi
+done
+[[ $(titles) == "graph-sync-r2-mac graph-sync-s3-mac " ]] || fail "items: $(titles)"
+
+for device in mac mac-2 phone pad old; do ./buckets azure add "$device" >out; done
+expect out "set-credentials --endpoint https://a.blob.core.windows.net --bucket graphs" \
+  "no command for ge sync"
+expect_not out "--access-key-id" "ge sync takes the id from the SAS"
+if ./buckets azure add sixth >out 2>&1; then fail "a sixth policy"; fi
+expect out "at most five" "it fails for another reason"
+before=$(./buckets azure devices)
+./buckets azure replace mac >out
+after=$(./buckets azure devices)
+[[ $(comm -12 <(echo "$before") <(echo "$after") | grep -c .) == 4 ]] ||
+  fail "replacing one policy changed others"
+[[ $(grep -c '^mac-2026\|^mac-2[0-9]' <<<"$after") == 1 ]] || fail "not one policy of mac"
+./buckets azure revoke mac >out
+./buckets azure add mac >out
+last=$(./buckets azure devices | grep '^mac-2[0-9]')
+if grep -qxF "$last" <<<"$before"$'\n'"$after"; then fail "a policy name is used again"; fi
+[[ $(jq -r '.[]' policies-a | sort -u) == rcwl ]] || fail "a device may delete"
+./buckets azure add test >out
+[[ $(jq -r '.[]' policies-atest) == rcwdl ]] || fail "the test can't clean up"
+./buckets azure revoke test >out
+[[ $(titles) != *test* ]] || fail "the item of the test is still there"
+
+expect_not arguments SECRET "a secret is in an argument"
+echo "The script does what it should."
