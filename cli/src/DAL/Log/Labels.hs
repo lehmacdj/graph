@@ -96,10 +96,7 @@ redirectsTo conn n =
 -- | The node itself, or the survivor of a stub
 survivingAs :: Connection -> NID -> IO NID
 survivingAs conn n =
-  survivorOf (redirectsOf conn) n >>= \case
-    NotMerged -> pure n
-    MergedInto survivor -> pure survivor
-    NameOne candidates -> throwIO (severalSurvivors n candidates)
+  survivorOf (redirectsOf conn) n >>= either throwIO pure . meantBy n
 
 -- | Whether the node is a plain label: whether its membership edge is there
 isPlainLabel :: Connection -> NID -> IO Bool

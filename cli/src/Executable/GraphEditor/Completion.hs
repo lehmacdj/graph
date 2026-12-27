@@ -27,8 +27,11 @@ import Error.UserError
 import Error.Warn
 import Graph.AppInterpreters
 import Graph.GraphEditing
+import Graph.Labels (getRedirects)
 import Graph.NodeLocated
 import Graph.PathPattern.Execution (completionTransitions)
+import Graph.Stubs (meantBy, resolvingStubsWith, survivorOf)
+import Graph.SystemNodes.Shared (mergedIntoNID)
 import Models.Command.Parse (commandNames)
 import Models.Completion (Candidate (..), CompletionLookups (..), Completions (..))
 import Models.Completion qualified as Core
@@ -156,7 +159,12 @@ graphLookups handling env =
             -- here bounds how long a large prefix takes to compile
             -- (docs/path-cost-limits.md): 'completionFunction' gives up
             -- on one that isn't done in time ('completingWithin').
-            provideListWith_ @GraphEditing Reading (completionTransitions nid p),
+            provideListWith_ @GraphEditing Reading do
+              -- an id means what it means in a command, which also says so
+              -- when the node was merged into another
+              let survivor n =
+                    survivorOf getRedirects n >>= either throwError pure . meantBy n
+              completionTransitions nid =<< resolvingStubsWith absurd survivor p,
       labelTextAsStored = case env.store of
         NodeFiles -> id
         SQLiteStore _ -> toNFC,
@@ -318,6 +326,38 @@ spec_graphLookups = do
       env <- initEnv dir NodeFiles (mkStdGen 0) defaultSettings
       length <$> offeredBy env "ls \"e\769" `shouldReturn` 1
       offeredBy env "ls \"\233" `shouldReturn` []
+  it "completes after the id of a merged node as after its survivor" $
+    withSQLiteGraph
+      ( \tx -> do
+          addEdge tx (smallNID 1) "new" (smallNID 5)
+          addEdge tx (smallNID 2) "old" (smallNID 5)
+          addEdge tx (smallNID 5) "next" (smallNID 6)
+          Store.insertEdge tx (Edge (smallNID 2) mergedIntoNID (smallNID 1))
+          Store.insertEdge tx (Edge (smallNID 3) mergedIntoNID (smallNID 2))
+          -- merged into two nodes: a command asks for one of them
+          Store.insertEdge tx (Edge (smallNID 4) mergedIntoNID (smallNID 1))
+          Store.insertEdge tx (Edge (smallNID 4) mergedIntoNID (smallNID 5))
+      )
+      \env -> do
+        said <- newIORef []
+        let note :: (IOE :> r) => UserError -> Eff r ()
+            note e = liftIO (modifyIORef said (show e :))
+            noting :: ErrorHandlingBehavior [TypedLabel]
+            noting =
+              interpret (\_ (Warn e) -> note e)
+                >>> (`handleError` const (pure []))
+            offered i rest =
+              map replacement . snd
+                <$> completeWith
+                  (graphLookups noting env)
+                  (reverse ("ls " <> show (smallNID i) <> rest), "")
+        offered 1 "/" `shouldReturn` ["new"]
+        offered 2 "/" `shouldReturn` ["new"]
+        offered 3 "/" `shouldReturn` ["new"]
+        offered 2 "/new/" `shouldReturn` ["next"]
+        offered 4 "/" `shouldReturn` []
+        -- which a command says, but not the line being edited
+        readIORef said `shouldReturn` []
   where
     offeredBy env line =
       map replacement . snd

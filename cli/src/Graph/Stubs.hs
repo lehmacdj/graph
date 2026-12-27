@@ -7,7 +7,9 @@ module Graph.Stubs
     survivorOf,
     everySurvivor,
     severalSurvivors,
+    meantBy,
     resolvingStubs,
+    resolvingStubsWith,
     bareIds,
     spec_stubs,
   )
@@ -66,25 +68,19 @@ severalSurvivors n candidates =
       <> intercalate " and " (map tshow (toList candidates))
       <> "; name one, or finish the merge with mg (merged-into-several)"
 
+-- | The node that an id means, given where the redirects from it lead
+meantBy :: NID -> Survivor -> Either UserError NID
+meantBy n = \case
+  NotMerged -> Right n
+  MergedInto survivor -> Right survivor
+  NameOne candidates -> Left (severalSurvivors n candidates)
+
 -- | The path with the survivors of the stubs that are named in it, given how to
 -- find one. Labels stay as they are: a stub as a label means itself.
 resolvingStubs :: (Applicative m) => (NID -> m NID) -> ParsedPath -> m ParsedPath
 resolvingStubs resolve = go
   where
-    go = \case
-      Absolute n -> Absolute <$> resolve n
-      ExcludingNIDs ns -> ExcludingNIDs <$> traverseSetInOrder resolve ns
-      Backwards p -> Backwards <$> go p
-      l :/ r -> (:/) <$> go l <*> go r
-      Union k l r -> Union k <$> go l <*> go r
-      DefaultUnion () l r -> DefaultUnion () <$> go l <*> go r
-      l :& r -> (:&) <$> go l <*> go r
-      Directive at d -> Directive at <$> directive d
-      p@One -> pure p
-      p@Zero -> pure p
-      p@Wild -> pure p
-      p@(Literal _) -> pure p
-      p@(RegexMatch _) -> pure p
+    go = resolvingStubsWith directive resolve
     directive = \case
       Targets p -> Targets <$> go p
       AllOf p -> AllOf <$> go p
@@ -92,6 +88,32 @@ resolvingStubs resolve = go
       d@(LocationFromHistory _) -> pure d
       d@(Splice _) -> pure d
       d@(HttpResource _) -> pure d
+
+-- | 'resolvingStubs' for a path of any phase, given what to do with its
+-- directives
+resolvingStubsWith ::
+  (Applicative m, Ord (NIDVal p)) =>
+  (DirectiveVal p -> m (DirectiveVal p)) ->
+  (NIDVal p -> m (NIDVal p)) ->
+  Path' p ->
+  m (Path' p)
+resolvingStubsWith directive resolve = go
+  where
+    go = \case
+      Absolute n -> Absolute <$> resolve n
+      ExcludingNIDs ns -> ExcludingNIDs <$> traverseSetInOrder resolve ns
+      Backwards' p -> Backwards' <$> go p
+      l ::/ r -> (::/) <$> go l <*> go r
+      Union k l r -> Union k <$> go l <*> go r
+      DefaultUnion u l r -> DefaultUnion u <$> go l <*> go r
+      l ::& r -> (::&) <$> go l <*> go r
+      Directive range d -> Directive range <$> directive d
+      p@One -> pure p
+      p@Zero -> pure p
+      p@Wild -> pure p
+      p@(Literal _) -> pure p
+      p@(RegexMatch _) -> pure p
+      p@(Hole _) -> pure p
 
 -- | The ids of a path that is nothing but ids: @\@a@, or @\@a + \@b@
 bareIds :: ParsedPath -> Maybe (Set NID)
