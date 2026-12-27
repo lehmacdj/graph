@@ -163,18 +163,30 @@ final class SyncSettings: Identifiable {
         return action
     }
 
-    /// Enables sync, or changes the bucket.
-    func configure(_ remote: RemoteOptions) {
+    /// Enables sync, or changes the bucket. Nothing changes if the bucket doesn't accept what was
+    /// entered as its credentials.
+    func configure(_ remote: RemoteOptions, _ entry: CredentialsEntry = .init()) {
         let begins = details.loaded?.entry == nil
         begin(
             begins ? "Enable sync" : "Change the storage",
             offersKeyCode: details.loaded?.isSynced == false,
             .init(
-                label: "", work: { try await $0.configure(remote) }, next: begins ? startService : nil))
+                label: "",
+                work: {
+                    try await $0.save(entry, for: remote)
+                    try await $0.configure(remote)
+                },
+                next: begins ? startService : nil))
     }
 
-    func merge(into graph: GraphID, at remote: RemoteOptions) {
-        begin("Merge into another graph", .init(label: "") { try await $0.merge(into: graph, remote: remote) })
+    /// The credentials are as for `configure`.
+    func merge(into graph: GraphID, at remote: RemoteOptions, _ entry: CredentialsEntry = .init()) {
+        begin(
+            "Merge into another graph",
+            .init(label: "") {
+                try await $0.save(entry, for: remote)
+                try await $0.merge(into: graph, remote: remote)
+            })
     }
 
     func dismissNotices() {
@@ -244,8 +256,10 @@ final class SyncSettings: Identifiable {
 
     // MARK: Credentials
 
+    /// Stores what was entered as it is, also without a connection.
     func save(_ entry: CredentialsEntry, for remote: RemoteOptions) throws {
-        try context.save(entry, for: remote)
+        try context.saveCredentials(
+            for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
         load()
     }
 
@@ -255,4 +269,13 @@ final class SyncSettings: Identifiable {
     }
 
     func keyCode() async throws -> String { try await GraphActions(store, context).keyCode() }
+}
+
+private extension GraphActions {
+    /// Stores what was entered before an action, if anything was, once the bucket has accepted it.
+    func save(_ entry: CredentialsEntry, for remote: RemoteOptions) async throws {
+        if entry.isEmpty(for: remote) { return }
+        try await saveAcceptedCredentials(
+            for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
+    }
 }

@@ -372,6 +372,42 @@ import Testing
         #expect(!shown.contains("hush"))
     }
 
+    /// The forms before an action. The one that only stores them doesn't go to the bucket.
+    @Test func beginsOnlyWithAcceptedCredentials() async throws {
+        let remote = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        let account = BucketID(endpoint: remote.endpoint, bucket: remote.bucket)
+        let old = S3Credentials(accessKeyID: "old", secretAccessKey: "good")
+        credentials.save(old, for: account)
+        let bucket = InMemoryObjectStore()
+        var context = context
+        context.bucket = { _, credentials in
+            guard try credentials().secretAccessKey == "good" else {
+                throw ObjectStoreError.http(
+                    status: 403, code: "SignatureDoesNotMatch", message: nil, request: "GET b")
+            }
+            return bucket
+        }
+        let settings = SyncSettings(store: try await graph("g"), context: context, onNewGraph: { _ in }) { nil }
+        await settings.load().value
+        let wrong = CredentialsEntry(accessKeyID: "new", secret: "hush")
+        for begin in [
+            { settings.configure(remote, wrong) }, { settings.merge(into: .random(), at: remote, wrong) },
+        ] {
+            begin()
+            guard case .failed(let text) = try await end(settings) else {
+                Issue.record("it went on")
+                continue
+            }
+            #expect(text.contains("403") && !text.contains("hush"))
+            #expect(credentials.load(for: account) == old)
+            #expect(settings.details.loaded?.isSynced == false)
+        }
+        settings.configure(remote, CredentialsEntry(accessKeyID: "new", secret: "good"))
+        #expect(try await end(settings) == .done)
+        #expect(credentials.load(for: account)?.accessKeyID == "new")
+        #expect(settings.details.loaded?.isSynced == true)
+    }
+
     @Test func asksAzureOnlyForASAS() {
         let azure = RemoteOptions(
             endpoint: "https://account.blob.core.windows.net", bucket: "c", prefix: "")

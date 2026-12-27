@@ -57,13 +57,12 @@ final class GraphJoining {
     /// The access key id that is stored for a bucket.
     func accessKeyID(for remote: RemoteOptions) throws -> String? { try context.accessKeyID(for: remote) }
 
-    /// Looks for the graphs in the storage, with the credentials if some were entered.
+    /// Looks for the graphs in the storage. Credentials that were entered are stored if it accepts them.
     func look(in remote: RemoteOptions, _ entry: CredentialsEntry) {
         self.remote = remote
         run { [self] in
             try remote.checkEndpoint()
-            if !entry.isEmpty(for: remote) { try context.save(entry, for: remote) }
-            let graphs = try await Self.graphs(in: remote, context)
+            let graphs = try await Self.graphs(in: remote, entry, context)
             try Task.checkCancellation()
             found = graphs
             path = [.graphs]
@@ -85,9 +84,13 @@ final class GraphJoining {
     func stop() { task?.cancel() }
 
     @concurrent private nonisolated static func graphs(
-        in remote: RemoteOptions, _ context: ServiceContext
+        in remote: RemoteOptions, _ entry: CredentialsEntry, _ context: ServiceContext
     ) async throws -> [GraphID] {
-        try await GraphJoin(from: remote, context).graphs()
+        if !entry.isEmpty(for: remote) {
+            try await context.saveAcceptedCredentials(
+                for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
+        }
+        return try await GraphJoin(from: remote, context).graphs()
     }
 
     @concurrent private nonisolated static func join(

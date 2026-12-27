@@ -77,6 +77,60 @@ import Testing
         }
     }
 
+    /// A mistyped secret, and a cancellation while the bucket is asked and when it has just answered.
+    @Test func keepsStoredCredentialsUntilTheBucketAcceptsOthers() async throws {
+        let bucket = InMemoryObjectStore(), isHeld = Mutex(true), wasHeld = Mutex(false)
+        func mac(isLate: Bool) -> Mac {
+            Mac {
+                $0.bucket = { _, credentials in
+                    // Until then nothing else has them.
+                    let given = try credentials()
+                    #expect(given.accessKeyID == "new")
+                    return AwkwardStore(
+                        bucket: bucket,
+                        holds: { _ in
+                            wasHeld.withLock { $0 = true }
+                            return isHeld.withLock { $0 }
+                        },
+                        isLate: isLate)
+                }
+            }
+        }
+        let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
+        let old = S3Credentials(accessKeyID: "old", secretAccessKey: "good")
+        for isLate in [false, true] {
+            let mac = mac(isLate: isLate)
+            mac.credentials.save(old, for: remote.bucketID)
+            wasHeld.withLock { $0 = false }
+            let task = Task { [context = mac.context] in
+                try await context.saveAcceptedCredentials(
+                    for: remote, accessKeyID: "new", secret: "hush")
+            }
+            try await eventually("the request") { wasHeld.withLock { $0 } }
+            #expect(mac.credentials.load(for: remote.bucketID) == old)
+            task.cancel()
+            await #expect(throws: CancellationError.self) { try await task.value }
+            #expect(mac.credentials.load(for: remote.bucketID) == old)
+        }
+
+        isHeld.withLock { $0 = false }
+        let refusal = ObjectStoreError.http(
+            status: 403, code: "SignatureDoesNotMatch", message: nil, request: "GET b")
+        let refusing = InMemoryObjectStore()
+        await refusing.inject(.init(.list, error: refusal))
+        let other = Mac { $0.bucket = { _, _ in refusing } }
+        other.credentials.save(old, for: remote.bucketID)
+        await #expect(throws: refusal) {
+            try await other.context.saveAcceptedCredentials(
+                for: remote, accessKeyID: "new", secret: "hush")
+        }
+        #expect(other.credentials.load(for: remote.bucketID) == old)
+        // The id and the secret change together.
+        try await other.context.saveAcceptedCredentials(for: remote, accessKeyID: "new", secret: "hush")
+        #expect(other.credentials.load(for: remote.bucketID)
+            == S3Credentials(accessKeyID: "new", secretAccessKey: "hush"))
+    }
+
     // MARK: Joining
 
     @Test func joinsWithTheKeyThatIsHere() async throws {

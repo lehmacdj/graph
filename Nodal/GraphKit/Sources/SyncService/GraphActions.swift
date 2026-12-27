@@ -160,6 +160,17 @@ public struct GraphActions: Sendable {
         }
     }
 
+    /// Stores credentials that were entered for an action, once the bucket has accepted them.
+    public func saveAcceptedCredentials(
+        for remote: RemoteOptions, accessKeyID: String?, secret: String
+    ) async throws {
+        progress("Trying the credentials")
+        try await interruptible("Nothing was changed") { [context] in
+            try await context.saveAcceptedCredentials(
+                for: remote, accessKeyID: accessKeyID, secret: secret)
+        }
+    }
+
     // MARK: Beginning to sync
 
     /// Syncs the graph. One that is synced already only gets its configuration.

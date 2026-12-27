@@ -20,15 +20,9 @@ struct CredentialsEntry {
     func isEmpty(for remote: RemoteOptions) -> Bool {
         !remote.needsCredentials || secret.isEmpty && (!remote.asksForAccessKeyID || accessKeyID.isEmpty)
     }
-}
 
-extension ServiceContext {
-    /// Stores what was entered. The secret is kept nowhere else.
-    func save(_ entry: CredentialsEntry, for remote: RemoteOptions) throws {
-        try saveCredentials(
-            for: remote, accessKeyID: remote.asksForAccessKeyID ? entry.accessKeyID : nil,
-            secret: entry.secret)
-    }
+    /// The access key id, if the bucket asks for one.
+    func accessKeyID(for remote: RemoteOptions) -> String? { remote.asksForAccessKeyID ? accessKeyID : nil }
 }
 
 /// The fields for the credentials of a bucket: the one place that asks for them. Storage of Azure takes
@@ -223,15 +217,12 @@ struct BucketForm: View {
             let remote = remote.cleaned
             try remote.checkEndpoint()
             let graph = purpose == .merge ? try GraphID(entered: graphID) : nil
-            if !entry.isEmpty(for: remote) {
-                try settings.save(entry, for: remote)
-                entry = CredentialsEntry()
-            }
             problem = nil
+            // they stay in the form, so that a mistyped one can be corrected
             if let graph {
-                settings.merge(into: graph, at: remote)
+                settings.merge(into: graph, at: remote, entry)
             } else {
-                settings.configure(remote)
+                settings.configure(remote, entry)
             }
         } catch {
             problem = describe(error)

@@ -99,6 +99,33 @@ import Testing
         try await whileSyncing(context) { try await store.historyProgress() == nil }
     }
 
+    @Test func storesOnlyAcceptedCredentials() async throws {
+        let remote = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        let account = BucketID(endpoint: remote.endpoint, bucket: remote.bucket)
+        let store = InMemoryCredentialStore(), bucket = InMemoryObjectStore()
+        let old = S3Credentials(accessKeyID: "old", secretAccessKey: "good")
+        store.save(old, for: account)
+        var context = context("here")
+        context.credentials = store
+        context.bucket = { _, credentials in
+            guard try credentials().secretAccessKey == "good" else {
+                throw ObjectStoreError.http(
+                    status: 403, code: "SignatureDoesNotMatch", message: nil, request: "GET b")
+            }
+            return bucket
+        }
+        let joining = GraphJoining(context: context) { nil }
+        joining.look(in: remote, CredentialsEntry(accessKeyID: "new", secret: "hush"))
+        await joining.task?.value
+        #expect(joining.problem?.contains("403") == true && joining.problem?.contains("hush") == false)
+        #expect(joining.path == [])
+        #expect(store.load(for: account) == old)
+        joining.look(in: remote, CredentialsEntry(accessKeyID: "new", secret: "good"))
+        await joining.task?.value
+        #expect(joining.path == [.graphs])
+        #expect(store.load(for: account)?.accessKeyID == "new")
+    }
+
     @Test func looksAtThePlace() async throws {
         let (store, code) = try await syncedGraph("one")
         let graph = try await store.graphID()
