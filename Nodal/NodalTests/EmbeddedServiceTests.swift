@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GraphLog
 import GraphLogStore
 import GraphStore
 import GraphSync
@@ -95,6 +96,10 @@ import Testing
             }
             nodes.append(Nodal.NID(representation: node.text)!)
         }
+        let longText = String(repeating: "long ", count: 500)
+        try await one.edit { [from = NodeID(nodes[0].representation)!, to = NodeID(nodes[1].representation)!] in
+            try $0.insertEdge(from: from, .text(longText), to: to)
+        }
         first.start()
         try await eventually("the first device has sent all") { try await one.unsentChanges().count == 0 }
         await first.stop().value
@@ -125,6 +130,10 @@ import Testing
                 if case .unavailable(_, let problem) = $0 { problem.description.contains("(\(code))") } else { false }
             }
         }
+        let label = await Recorder(repository) { [node = nodes[0]] in
+            try $0.fetch(nid: node, dataNeed: .dataNotNeeded).outgoing.keys.first
+        }
+        _ = try await label.value("a label without its text") { $0?.missingText != nil }
         let data = await follow(nodes[0])
         try await waitForProblem("not-configured", data)
         try configure(pausedSince: .now)
@@ -133,13 +142,15 @@ import Testing
         try await waitForProblem("sync-service-not-running", data)
         second.start()
         _ = try await data.value("the data, without asking again") { [contents] in $0.loaded?.data == contents[0] }
+        _ = try await label.value("its text") { $0?.text == longText }
 
         // One that the bucket lacks comes when it is there and the user tries again.
         let objects = directory.appending(path: "buckets/b"), aside = directory.appending(path: "aside")
         try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
         let files = try FileManager.default.contentsOfDirectory(atPath: objects.path)
             .filter { $0.contains("%2Fblobs%2F") }
-        #expect(files.count == 3)
+        // the data of three nodes, and the label's text
+        #expect(files.count == 4)
         func move(from: URL, to: URL) throws {
             for file in files {
                 try FileManager.default.moveItem(at: from.appending(path: file), to: to.appending(path: file))

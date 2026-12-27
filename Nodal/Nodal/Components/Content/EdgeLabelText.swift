@@ -7,8 +7,8 @@
 
 import SwiftUI
 
-/// A label's text, or the id of its node if its text isn't known, with a badge if its name is in
-/// conflict.
+/// A label's text, or the id of its node if its text isn't known, with a cloud if the text is only
+/// elsewhere, and a badge if its name is in conflict.
 struct EdgeLabelText: View {
     let label: EdgeLabel
 
@@ -30,9 +30,15 @@ struct EdgeLabelText: View {
         if label.isTextKnown {
             Text(label.text)
         } else {
-            Text(label.text)
-                .monospaced()
-                .foregroundStyle(.secondary)
+            HStack(spacing: 4) {
+                Text(label.text)
+                    .monospaced()
+                if label.missingText != nil {
+                    Image(systemName: "icloud.and.arrow.down")
+                        .accessibilityLabel("text not on this device")
+                }
+            }
+            .foregroundStyle(.secondary)
         }
     }
 }

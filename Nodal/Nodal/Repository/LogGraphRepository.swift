@@ -32,6 +32,9 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     /// Watched nodes: those with at least one live stream.
     private var watches: [NID: NodeWatch] = [:]
 
+    /// The files of label texts that this repository has asked for.
+    private var askedTexts: Set<ContentHash> = []
+
     init(store: LogStore, configuration: ConfigurationFile = .app) async {
         self.store = store
         downloads = DataDownloads(store: store, configuration: configuration)
@@ -214,6 +217,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             let view = try await store.view(of: nid.node)
             guard isLatest() else { return }
             watch.metadata.publish(Node(view))
+            askForTexts(of: view)
             if watch.availability.isEmpty && watch.data.isEmpty { return }
             let (availability, data) = try await self.data(of: nid, view, watch)
             guard isLatest() else { return }
@@ -221,6 +225,25 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             if let data, !watch.data.isEmpty { watch.data.publish(data) }
         } catch {
             logError("reading \(nid) failed: \(error)")
+        }
+    }
+
+    /// Has the texts downloaded that the node's labels lack. Nothing waits for them: the label shows its
+    /// id until its text comes (docs/storage-sync-next/labels-and-system-nodes.md).
+    private func askForTexts(of view: NodeView) {
+        let missing = Set(view.outgoing.union(view.incoming).compactMap(\.label.missingText))
+            .subtracting(askedTexts)
+        if missing.isEmpty { return }
+        askedTexts.formUnion(missing)
+        Task {
+            do {
+                try await store.want(missing)
+            } catch LogStoreError.blobMissing {
+                // only this device has the graph
+            } catch {
+                logWarn("can't ask for the texts of labels: \(describe(error))")
+                askedTexts.subtract(missing)
+            }
         }
     }
 

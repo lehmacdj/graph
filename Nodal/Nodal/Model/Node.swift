@@ -22,6 +22,8 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
     /// The id of the label's node if its text isn't known.
     let text: String
     let isTextKnown: Bool
+    /// The text's file, if the text isn't known because that isn't on this device.
+    let missingText: ContentHash?
     let identity: GraphLabel.Identity?
     /// Whether the data that gives the label its name is in conflict.
     let isInConflict: Bool
@@ -29,6 +31,7 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
     init(_ text: String) {
         self.text = text
         isTextKnown = true
+        missingText = nil
         identity = nil
         isInConflict = false
     }
@@ -40,6 +43,7 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
     init(_ label: GraphLabel) {
         text = label.shownText ?? label.id.text
         isTextKnown = label.shownText != nil
+        missingText = label.missingText
         identity = label.identity
         isInConflict = label.isNameInConflict
     }
