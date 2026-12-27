@@ -20,7 +20,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [open questions](storage-sync-next/open-questions.md) govern the release. These findings affect the most code:
 
 1. **Name changes by their hash.** A reader needs a [complete listing](#changes-named-by-their-hashes) once a day, skips only the change that has no id, and never goes by positions. Compare the ids and the removals of both stores with the [vectors](storage-sync-vectors/README.md#change-ids).
-2. **Send nothing before the repair has marked what the bucket lacks,** and record [which bucket a repair is for](#moving-a-graph-while-programs-stop).
+2. **Send nothing before the repair has marked what the bucket lacks,** and record [which place a move or a merge leads to](#moving-a-graph-while-programs-stop).
 3. **Create the directory with a condition,** and draw a new device id when a graph [is first added](#two-copies-that-sync-for-the-first-time).
 4. **Retry a conditional write only after reading again.** An old proposal with a fresh ETag [can undo a retirement](#retrying-a-conditional-write).
 
@@ -293,8 +293,6 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 - **A request during the first step** must start it again. Otherwise a segment that was lost just before that request stays lost, and the repair reports that nothing was lacking.
 - **Two listings** aren't needed for this. It also holds if a segment that is gone since the last listing doesn't hold up the step.
 
-A second model follows [which engine takes a request](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) while the user changes the entry and asks again. A request always reaches the bucket that the entry names, on two conditions. The engine also looks at the entry when the first step starts again. And an engine for another bucket than the entry's doesn't stop for good, but looks again, since the entry can change back before another engine takes its place.
-
 **Limits.** A listed segment is read at once, files aren't modelled, and each world has at most three requests, two losses and one crash.
 
 ## Retiring and rejoining
@@ -334,29 +332,30 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 
 ## Moving a graph while programs stop
 
-[test_moving_a_graph.py](../verification/test_moving_a_graph.py) follows the rules for [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) and [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) on one device. The configuration entry and the database can't change in one step. The user edits the entry by hand, also to a wrong bucket, asks for a repair, moves the graph, also to a wrong bucket, and merges. A move asks for the repair before it changes the entry. Programs stop at any step, and an engine can go on with an old entry. It visits all 366,314 states.
+[test_places.py](../verification/test_places.py) follows the rules for [the place of a graph](storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph), [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph), [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) and [joining](storage-sync-next/rebuilding-and-recovery.md#new-devices) in one directory, at `2e4889fb`. The graph is synced, local, retired, or stopped by `graph-already-exists`. Programs are killed at any step. After a power failure, the configuration file and the database are each as last flushed or newer. A backup is made at any moment and put back at any later one, and then the directory that was there before can come back too. An engine can go on with an old entry, and the start of one can fail to write the file. It visits every state, up to 529,689 for each start. From each, the user resumes the graph and does what the messages say.
 
-- Nothing is sent to a bucket that the user didn't ask for, no status names a change that its bucket lacks, and from every state some steps lead to all changes in the new bucket, also without another change of the entry by hand.
-- **The request must name its bucket.** The model records what the entry named when the user asked for the repair. Without that, a request made before the entry was mistyped sends the graph to the wrong bucket.
-- **Marking all changes as not sent, and waiting for the repair,** each prevent a false status alone. Without both, a status names changes that the bucket lacks.
-- **`merge_remote`** isn't needed for these checks. Without it, the engine finds another bucket in the entry than in the database, and stops.
-- **Refusing a second move** before an engine has begun the first, and an engine that takes a request for another bucket as its own if the entry names its bucket, aren't needed for these checks either.
+- **No graph syncs unnoticed with a place that its directory has left,** no change counts as sent that the bucket lacks, and in the end the graph syncs and its bucket has every change that it holds. A move, a merge or a join that was interrupted needs only `ge sync resume` or the next start, or for a join the same command again.
+- **Each of these rules is needed:** the entry names the graph; the origin names where it leads; the start holds the file's lock from reading the entry until the origin is removed, and flushes the entry before the transaction; `join` writes and flushes its entry before it creates the graph; `add` looks again after its question; a graph that is local, retired or stopped is sent to `join --merge`, also if only the bucket differs; and if the graphs differ, the message names both ways out. Without one of the last two, a message names a command that refuses, or only the way back to a graph that was left.
+- **Marking all changes as not sent, and waiting for the repair,** each prevent a false status alone. Without both, changes count as sent that the bucket lacks.
+- **If the origin stays,** because the file can't be written, nothing goes wrong either. A backup that is put back then goes to the new place without a question.
+- **`ge sync add` for another graph than the entry names** can ask or always refuse. Both pass.
 
-**Limits.** At most two changes of the entry by hand and one merge. The other devices don't act, and the bucket loses nothing.
+**Limits.** One move or merge, and at most one of these: an edit and a directory that is moved away, a pause, or an entry that is mistyped by hand. Other devices don't act, what the look at the old bucket finds isn't modelled, and neither is a second path for the same graph.
 
 ## Pausing and recoveries
 
-[test_recovery_marks.py](../verification/test_recovery_marks.py) follows the rules for [running a recovery](storage-sync-next/rebuilding-and-recovery.md#running-a-recovery) and for [pausing](storage-sync-next/retiring-pausing-and-rejoining.md#pausing) at `74fb319e`. Up to three commands (`pause`, `resume`, a rebuild, merges and moves) run beside the service, each step by step. Any of them can be killed at any step or give up waiting, and the service starts again at any time. It visits every state.
+[test_recovery_marks.py](../verification/test_recovery_marks.py) follows the rules for [running a recovery](storage-sync-next/rebuilding-and-recovery.md#running-a-recovery), [the place of a graph](storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph) and [pausing](storage-sync-next/retiring-pausing-and-rejoining.md#pausing) at `2e4889fb`. Two commands (`pause`, `resume`, `add`, a rebuild, merges and moves) run beside the service, each step by step. Any of them can be killed at any step or give up waiting, and the service is killed once and starts again. It visits every state.
 
 - **Only `resume` ends the user's pause,** and no engine begins to sync after `pause` has said that the graph is paused.
 - **The service must look again after an engine that it stopped has ended,** and after one that let go because of a pause. Otherwise a single rebuild that gives up while the engine still flushes leaves the graph stopped, and nothing says so.
-- **An engine that finds an unfinished merge must stop counting as the graph's engine before it lets go of the lock.** Otherwise the service can hear of the `resume` that finishes the merge while that engine is still ending. It then starts none, and the graph stays stopped.
-- **A request for a repair must name the bucket that was checked or shown.** If it names what the entry holds at that moment, a merge beside `ge sync add` can move the graph to a bucket that nobody agreed to.
+- **A start must hold the file's lock** from reading the entry until it has removed the origin. Otherwise it writes over a pause or another command's change.
+- **A move and a merge must hold it** from their check until the entry is written, and `add` on a local graph must refuse while one waits. Otherwise `add` can change the graph in between, and the entry and the database end at different places.
+- **`add` must look again after its question.** Otherwise a yes takes back a merge that has come since.
 - **One flag for the pause and the recoveries isn't enough.** A rebuild that waits then takes the user's pause for its own and ends it. The [separate processes](#the-sync-service-as-separate-processes) did this too.
 
-Three cases remain, and are accepted. If a merge and a `resume` are both killed, the graph can stay stopped until the next `resume`, change of the configuration or start of the service. A request that a merge or move records late can lead to `remote-changed`, which a repair cures. A `resume` that began just before a pause can end it.
+The entry and the database differ in the end only if `add` named another bucket, or a backup was put back and nobody has followed the message. A `resume` that began just before a pause can end it, which is accepted.
 
-**Limits.** Power loss, a full disk, edits of the configuration by hand, iOS, `join` and `retire` aren't modelled. The [real programs](#the-sync-service-as-separate-processes) and the [engine's random runs](#the-swift-engine-with-random-faults) follow the same rules.
+**Limits.** Power loss, edits of the configuration by hand, iOS, `join` and `retire` aren't modelled. The [real programs](#the-sync-service-as-separate-processes) and the [engine's random runs](#the-swift-engine-with-random-faults) don't follow the rules for the origin yet, since they aren't built.
 
 ## The sync service as separate processes
 
@@ -707,7 +706,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [moving a graph](../verification/test_moving_a_graph.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 

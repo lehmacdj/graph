@@ -1,38 +1,28 @@
 #!/usr/bin/env python3
-"""The first step of a repair, and which engine takes a request for one.
+"""The first step of a repair.
 
 The rules are those of docs/storage-sync-next/rebuilding-and-recovery.md (The
-repair, Moving a graph). This visits every state of two small worlds.
+repair). This visits every state of small worlds.
 
-Repairs. Devices share a bucket, and a segment holds one change. A listing
-goes from segment to segment, and what it shows is read at once. Meanwhile
-others upload, segments are lost, engines crash, and users ask again. Several
-devices can repair at once, also two copies that share a device id. An upload
-puts the segment, then replaces the status it started from, or starts again.
+Devices share a bucket, and a segment holds one change. A listing goes from
+segment to segment, and what it shows is read at once. Meanwhile others upload,
+segments are lost, engines crash, and users ask again. Several devices can
+repair at once, also two copies that share a device id. An upload puts the
+segment, then replaces the status it started from, or starts again.
 It fails if a repair ends while the bucket lacks a change that the device held
 at the last request. What is lost once the last listing has shown it, or once
 the device has uploaded it, doesn't count: only a new request can help then.
-
-Requests. A user changes the entry in the configuration and asks for a repair
-of the bucket that it names. Later, an engine for the new entry takes the place
-of the one before. It fails if an engine ends a request for another bucket that
-the entry still names, or if from some state no steps lead to its end.
 
 Options, on in the design
   again    a request during the first step starts it again
   added    added segments don't hold up the first step. Off: two listings in
            a row must be the same
   lost     a segment that is gone since the last listing does
-  entry    an engine reads the entry when a request names another bucket
-  recheck  it also does when the first step starts again
-  waits    an engine that isn't of the entry's bucket reads the entry again in
-           each cycle. Off: it stops for good
 """
 import unittest
 from collections import deque, namedtuple
 
-OPTIONS = dict(again=True, added=True, lost=True, entry=True, recheck=True,
-               waits=True)
+OPTIONS = dict(again=True, added=True, lost=True)
 
 # stage: None, 1 (read) or 2 (send). key: the report that step 1 begins with.
 # at: the last segment that the listing has passed. put: a change whose segment
@@ -194,60 +184,6 @@ WORLDS = {
 }
 
 
-# Which engine takes a request. bucket: that of the engine that runs. step:
-# None, "own" (repairs), "stopped". asked: the bucket that the request names.
-# want: whether the entry has named that bucket ever since.
-Setting = namedtuple(
-    "Setting", "entry read remote asked fresh bucket step want edits asks")
-
-
-def setting_steps(s, o):
-    for new in "AB":
-        if s.edits and new != s.entry:
-            yield f"the entry names {new}", s._replace(
-                entry=new, edits=s.edits - 1,
-                want=s.want and new == s.asked), None
-    if s.asks and s.read is None:
-        yield "the command reads the entry", s._replace(
-            read=s.entry, asks=s.asks - 1), None
-    if s.read:
-        yield f"the command asks for {s.read}", s._replace(
-            asked=s.read, read=None, fresh=True, want=s.read == s.entry), None
-    if s.bucket != s.entry:
-        yield f"an engine for {s.entry} takes over", s._replace(
-            bucket=s.entry, step=None), None
-    if s.step is None and s.asked:
-        if s.asked == s.bucket:
-            yield f"{s.bucket}'s engine begins", s._replace(
-                step="own", remote=s.bucket, fresh=False), None
-        elif s.remote == s.bucket:
-            if o["entry"] and s.entry != s.bucket:
-                if not o["waits"]:
-                    yield f"{s.bucket}'s engine stops", s._replace(
-                        step="stopped"), None
-            else:
-                yield f"{s.bucket}'s engine takes {s.asked}'s request", (
-                    s._replace(step="own", fresh=False)), None
-    elif s.step == "own" and s.fresh:
-        yield f"{s.bucket}'s engine starts again", s._replace(
-            step=None if o["recheck"] else "own",
-            fresh=o["recheck"]), None
-    elif s.step == "own":
-        yield f"{s.bucket}'s engine is done", s._replace(
-            step=None, asked=None, want=False), (
-            f"{s.bucket}'s engine ended the request for {s.asked}"
-            if s.asked != s.bucket and s.want else None)
-
-
-def is_served(s):
-    # A request for a bucket that the entry doesn't name any more waits for the
-    # user, unless the graph is still in the entry's bucket.
-    return s.asked is None or s.entry not in (s.asked, s.remote)
-
-
-SETTING = Setting("A", None, "A", None, False, "A", None, False, 3, 3)
-
-
 class Repair(unittest.TestCase):
     def test_a_repair_leaves_nothing_out(self):
         for name, first in WORLDS.items():
@@ -259,17 +195,6 @@ class Repair(unittest.TestCase):
     def test_controls(self):
         self.assertIsNotNone(explore(
             WORLDS["another device sends"], steps, is_quiet, again=False)[1])
-
-    def test_each_request_is_served_by_its_bucket(self):
-        _, found, stuck = explore(SETTING, setting_steps, is_served)
-        self.assertIsNone(found)
-        self.assertIsNone(stuck)
-        self.assertIsNotNone(explore(
-            SETTING, setting_steps, is_served, waits=False)[2])
-        for option in "entry", "recheck":
-            with self.subTest(option):
-                self.assertIsNotNone(explore(
-                    SETTING, setting_steps, is_served, **{option: False})[1])
 
 
 if __name__ == "__main__":
