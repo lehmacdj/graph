@@ -158,19 +158,30 @@ checkPlaces making source target = do
 
 -- | Have the action make the graph in the directory that it is given, which
 -- isn't there yet, and move that to the target once it is complete. The action
--- flushes what it writes. If it fails or is interrupted, nothing is left. The
+-- flushes what it writes. If it fails or is interrupted, nothing is left, or
+-- what can't be removed is named, such as when the parent became read-only. The
 -- last action says that the graph is there, which neither an interrupt nor a
 -- failure to flush the move hides.
 buildInPlace :: Making -> FilePath -> (FilePath -> IO a) -> (a -> IO ()) -> IO a
-buildInPlace making target build announce =
-  withTempDirectory parent (buildPrefix making target) \temporary -> do
-    let new = temporary </> "graph"
-    result <- build new
-    checkNothingAt making target
-    mask_ do
-      renameDirectory new target
-        `catch` \(e :: IOException) -> checkNothingAt making target >> throwIO e
-      announce result `finally` uninterruptibleMask_ (syncDirectory parent)
-    pure result
+buildInPlace making target build announce = do
+  made <- newIORef Nothing
+  let building = withTempDirectory parent (buildPrefix making target) \temporary -> do
+        writeIORef made (Just temporary)
+        let new = temporary </> "graph"
+        result <- build new
+        checkNothingAt making target
+        mask_ do
+          renameDirectory new target
+            `catch` \(e :: IOException) -> checkNothingAt making target >> throwIO e
+          announce result `finally` uninterruptibleMask_ (syncDirectory parent)
+        pure result
+  building `finally` (readIORef made >>= traverse_ nameIfLeft)
   where
+    nameIfLeft temporary =
+      whenM (doesDirectoryExist temporary) . sayErr $
+        "warning: "
+          <> pack temporary
+          <> " couldn't be removed (unfinished-"
+          <> name' making
+          <> "). Nothing uses it, so you can delete it"
     parent = takeDirectory target

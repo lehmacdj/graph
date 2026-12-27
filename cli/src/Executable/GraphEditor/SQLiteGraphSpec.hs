@@ -353,6 +353,24 @@ spec_sqliteGraph = againIfGeIsKilled do
         removeFile reached
         listDirectory scratch >>= (`shouldMatchList` ["s.g", "bin"])
     listDirectory source >>= (`shouldMatchList` before)
+  it "names what a failed import can't remove" $ inScratch \scratch -> do
+    let (source, bin, parent) = (scratch </> "s.g", scratch </> "bin", scratch </> "parent")
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    (_, ids, _) <- geNew [source, "-e", "at a nid"]
+    let nodes = [unpack (drop 1 w) | w <- words (decodeUtf8 ids), "@" `isPrefixOf` w]
+    for_ nodes \n -> writeFile (source </> (n <> ".data")) "text"
+    traverse_ createDirectory [bin, parent]
+    -- a file(1) that makes the parent of the new graph read-only
+    writeFile (bin </> "file") ("#!/bin/sh\nchmod 555 " <> encodeUtf8 (pack (show parent)) <> "\necho text/plain\n")
+    setFileMode (bin </> "file") 0o755
+    path <- fromMaybe "" . List.lookup "PATH" <$> getEnvironment
+    (code, _, err) <-
+      geNewWith [("PATH", bin <> ":" <> path)] ["--import-node-files", source, parent </> "g", "-e", "nid"]
+    setFileMode parent 0o755
+    [left] <- listDirectory parent
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` \said ->
+      all (`isInfixOf` said) [pack (parent </> left) <> " couldn't be removed", "(unfinished-import)", "(import-failed)"]
   it "says that an import is complete if a signal ends it then" $ inScratch \scratch -> do
     let (source, dir) = (scratch </> "s.g", scratch </> "g")
     _ <- geNew ["--new", source, "-e", "mk a"]
