@@ -54,7 +54,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- hlc_wall, hlc_counter (integers),
 -- previous (integer: change.n of the last change that this database
 --   wrote, under whatever device id; absent when it wrote none),
--- maintenance ('joining' | 'rebuilding' | 'migrating'; the row is absent
+-- maintenance ('joining' | 'rebuilding' | 'migrating' | 'removing'; the row is absent
 --   when there is none: programs delete it, and never write NULL),
 -- pin_all (INTEGER 0/1: keep every blob downloaded for offline use; a
 --   setting of this device, which clients write)

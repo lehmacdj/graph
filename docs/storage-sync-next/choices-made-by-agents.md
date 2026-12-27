@@ -416,8 +416,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## removing-a-graph
 
-- **Chosen:** Before the app deletes a graph from the device, it looks again for new changes under the engine lock, and moves the directory away with one rename. An interrupted deletion is finished at the next start. Files that don't belong to the graph stay. So do the graph's key and the credentials. It refuses during a merge or a recovery.
-- **Instead of:** Deleting the directory in place, which can leave half a graph that looks damaged. Or deleting the key too, which iCloud would then take from every other device.
+- **Chosen:** The action is in the sync settings of the open graph, and only for SQLite graphs. Before the app deletes one, it looks again for new changes and marks the database as being removed, in one transaction. Then it moves the directory away with one rename. An interrupted deletion is finished at the next start. Files that don't belong to the graph stay. So do the graph's key and the credentials. It refuses during a merge or a recovery.
+- **Instead of:** Deleting the directory in place, which can leave half a graph that looks damaged. Or only looking again, after which `ge` with the database still open could store an edit that is then deleted. Or deleting the key too, which iCloud would then take from every other device.
 - **Why:** The owner decided that the action exists and what it asks. These rules keep an edit that arrives during the question, and the other devices' access.
 - **Checked:** Not yet, since it isn't built.
 - **To change it later:** Change the app.
