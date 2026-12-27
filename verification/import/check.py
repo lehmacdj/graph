@@ -155,9 +155,12 @@ def check_reading(want, got, folder, said):
     """What ge lists at every node, in both graphs. A node has the tags that
     it had, and maybe more, and stays in the lists that it was in."""
     src = want.source
-    ge(folder + "/s.g", "-e", "nid")    # adds the system nodes it lacks
-    full = source.Source(folder + "/s.g")
-    old = list(listings(folder + "/s.g", sorted(full.nodes)))
+    # Opening the graph adds the system nodes that it lacks, and with them
+    # edges that an import has to carry over
+    copy = shutil.copytree(folder + "/s.g", folder + "/full.g")
+    ge(copy, "-e", "nid")
+    full = source.Source(copy)
+    old = list(listings(copy, sorted(full.nodes)))
     new = list(listings(folder + "/out", sorted(
         got.id_of.get(n, n) for n in want.nodes)))
 
@@ -175,8 +178,9 @@ def check_reading(want, got, folder, said):
     listed = {(s, o) for s, l, o in want.edges if l == rules.MEMBER}
     lists = {o for _, t, o in src.edges if t in rules.LISTS}
     for s, t, o in src.edges:
-        if s in lists - {rules.URLS, rules.TAGS} and o in want.nodes and (
-                t not in rules.SYSTEM_LABELS and (s, o) not in listed):
+        if s in lists - {rules.URLS, rules.TAGS} - want.left_out and (
+                o in want.nodes and t not in rules.SYSTEM_LABELS
+                and (s, o) not in listed):
             yield "LIST @%s lost @%s" % (s, o)
     yield from compare("new", ((
         got.id_of.get(s, s), label.get(l) or rules.shown(
@@ -201,7 +205,7 @@ def check_reading(want, got, folder, said):
             named = {s for tags, l, s in src.edges if tags == rules.TAGS
                      and rules.nfc(rules.shown(l)).strip('"') == tag}
             ways = {(s, t) for s, t, b in src.edges
-                    if s in named and b == o}
+                    if s in named - want.left_out and b == o}
             if not all(s in (rules.URLS, rules.TAGS, rules.SEQUENCE)
                        or t in rules.SYSTEM_LABELS for s, t in ways):
                 yield "TAG lost at @%s: %s" % (o, tag)
