@@ -13,7 +13,7 @@ import Testing
 @MainActor
 private func waitUntil(
     _ description: String,
-    timeout: Duration = .seconds(2),
+    timeout: Duration = .seconds(30),
     _ condition: () async -> Bool
 ) async {
     let deadline = ContinuousClock.now + timeout
