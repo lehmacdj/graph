@@ -519,8 +519,6 @@ extension LogStore {
         #expect(try await lastError() == nil)
     }
 
-    /// This device's status is gone or damaged, and is there again after the
-    /// next discovery, without a new change.
     /// A new engine begins at least once a day on iOS. What went wrong before it goes once it has
     /// tried the same work, so the time since when syncing fails goes on.
     @Test func errorsOutliveTheEngine() async throws {
@@ -648,6 +646,8 @@ extension LogStore {
         #expect(try await lacking.store.syncState().failingSince == start)
     }
 
+    /// This device's status is gone or damaged, and is there again after the
+    /// next discovery, without a new change.
     @Test(arguments: [false, true]) func lostStatus(isJunk: Bool) async throws {
         let device = try await TestDevice(front, clock)
         try await device.addNode()
