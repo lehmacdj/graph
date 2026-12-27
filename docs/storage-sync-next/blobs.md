@@ -9,10 +9,11 @@ A blob file is written in this order, so that a file that a committed change nam
 1. Write to a temporary file in `blobs/`.
 2. Flush it to stable storage (`F_FULLFSYNC` on Apple platforms).
 3. Rename it to `blobs/<aa>/<hash>`.
-4. Flush `blobs/<aa>/`, and also `blobs/` if `<aa>` was just created, so that the rename is durable.
+4. Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable. `blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet.
 5. Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open.
 6. Only then commit that transaction.
 
+- A program that stores several files does each step for a whole group before it goes on to the next, so that one full flush serves them all. No file gets its name before its content is on stable storage. A kill can leave the temporary files of one group.
 - The check in step 5 is for a program that keeps a graph open, such as the app or the REPL of `ge`, while the user moves the directory away and puts another graph in its place. The database that is open moves with the directory, but the file would go to the other graph, and the edit would lack its data. If the check fails, the program refuses the edit with a readable error (`graph-moved`), and the graph has to be opened again. A move after the check takes the file along. [AGENT CHOICE: moved-directory-check] The engine checks in the same way before it records a downloaded file or change as received.
 - Blob files are immutable. To edit data, for example with `vi`, a program edits a copy and stores the result as a new blob.
 - The hash alone decides whether a file is right. If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it.
