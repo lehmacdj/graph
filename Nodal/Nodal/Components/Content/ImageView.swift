@@ -8,25 +8,30 @@
 import SwiftUI
 
 struct ImageView: View {
+    /// Perhaps with fewer pixels than the original.
     let uiImage: UIImage
+    /// Of the original.
+    let size: CGSize
     let extraContentVisible: Bool
 
     var body: some View {
         ZoomableView {
             Image(uiImage: uiImage)
+                .resizable()
+                .frame(width: size.width, height: size.height)
         }
-        .overlay(extraContentVisible ? ImageStats(uiImage: uiImage) : nil, alignment: .bottomTrailing)
+        .overlay(extraContentVisible ? ImageStats(size: size) : nil, alignment: .bottomTrailing)
         .ignoresSafeArea(.all)
         .preventSleeping(!extraContentVisible)
     }
 }
 
 private struct ImageStats: View {
-    let uiImage: UIImage
+    let size: CGSize
 
     @ViewBuilder
     var body: some View {
-        Text("\(Int(uiImage.size.width)) x \(Int(uiImage.size.height))")
+        Text("\(Int(size.width)) x \(Int(size.height))")
             .padding()
             .background(.background, in: Capsule())
             .opacity(0.7)

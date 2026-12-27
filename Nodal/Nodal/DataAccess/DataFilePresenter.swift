@@ -141,10 +141,10 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
         queue_publish(dataAvailability: newDataAvailability)
     }
 
-    private var queue_mostRecentData: Data?
-    private var queue_dataStreamContinuations = [UUID: AsyncThrowingStream<Data, any Error>.Continuation]()
+    private var queue_mostRecentData: LocalData?
+    private var queue_dataStreamContinuations = [UUID: AsyncThrowingStream<LocalData, any Error>.Continuation]()
 
-    private func queue_publish(data newData: Data) {
+    private func queue_publish(data newData: LocalData) {
         guard newData != queue_mostRecentData else {
             // this is common: presentedItemDidChange is called too often
             logVerbose("publishing without change \(queue_url)")
@@ -158,10 +158,10 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
         }
     }
 
-    func getDataUpdates() async -> sending any AsyncSequence<Data, FileError> {
+    func getDataUpdates() async -> sending any AsyncSequence<LocalData, FileError> {
         await withCheckedContinuation { continuation in
             addOperation {
-                let (stream, streamContinuation) = AsyncThrowingStream<Data, any Error>.makeStream()
+                let (stream, streamContinuation) = AsyncThrowingStream<LocalData, any Error>.makeStream()
                 let uuid = UUID()
                 queue_dataStreamContinuations[uuid] = streamContinuation
                 streamContinuation.onTermination = { [uuid, weak self] _ in
@@ -183,11 +183,12 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
 
     private func queue_updateData() {
         let coordinator = NSFileCoordinator(filePresenter: self)
-        var result: Result<Data, Error>?
+        var result: Result<LocalData, Error>?
         var error: NSError? = nil
         coordinator.coordinate(readingItemAt: queue_url, error: &error) { url in
             result = Result {
-                try Data(contentsOf: url)
+                // the file is here now, and what is shown of it is read later
+                try LocalData(file: url)
             }
         }
         if let error {
@@ -200,7 +201,7 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
             queue_terminatePublishing(with: .failedToGetResultWhileReading)
             return
         }
-        let newData: Data
+        let newData: LocalData
         do {
             newData = try result.get()
         } catch {

@@ -1,0 +1,146 @@
+//
+//  LocalData.swift
+//  Nodal
+//
+//  Created by Devin Lehmacher on 12/27/26.
+//
+
+import ImageIO
+import UIKit
+import UniformTypeIdentifiers
+
+/// Data that is on this device. A file, which can have any size, stays where it is: showing it reads
+/// no more than that needs.
+struct LocalData: Equatable, Sendable {
+    private enum Source: Equatable, Sendable {
+        case memory(Data)
+        case file(URL, FileIdentity)
+    }
+
+    private let source: Source
+
+    init(_ data: Data) { source = .memory(data) }
+
+    /// Throws if the file can't be read.
+    init(file: URL) throws {
+        try FileHandle(forReadingFrom: file).close()
+        guard let identity = FileIdentity(file) else { throw CocoaError(.fileReadNoSuchFile) }
+        source = .file(file, identity)
+    }
+
+    var size: UInt64 {
+        switch source {
+        case .memory(let data): UInt64(data.count)
+        case .file(_, let identity): UInt64(identity.size)
+        }
+    }
+
+    /// The first bytes, at most `limit`.
+    func prefix(_ limit: Int) throws -> Data {
+        switch source {
+        case .memory(let data): return data.prefix(limit)
+        case .file(let url, _):
+            let file = try FileHandle(forReadingFrom: url)
+            defer { try? file.close() }
+            return try file.read(upToCount: limit) ?? Data()
+        }
+    }
+
+    fileprivate var imageSource: CGImageSource? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        return switch source {
+        case .memory(let data): CGImageSourceCreateWithData(data as CFData, options)
+        case .file(let url, _): CGImageSourceCreateWithURL(url as CFURL, options)
+        }
+    }
+}
+
+/// What the app shows of data.
+enum ShownData: Equatable, Sendable {
+    /// Perhaps with fewer pixels than the data has, whose number `size` is.
+    case image(UIImage, size: CGSize)
+    /// `wholeSize` is the size of the data in bytes if the text is only its first part.
+    case text(String, wholeSize: UInt64?)
+    case unknown
+
+    /// How much of data is shown, and so how much memory that takes.
+    struct Detail: Sendable {
+        /// On the longer side of an image.
+        let pixels: Int
+        /// Of a text.
+        let bytes: Int
+
+        /// As many pixels as the longer side of a screen has, with some left for zooming in.
+        static let full = Detail(pixels: 4_096, bytes: 500_000)
+        /// For a row with an image 120 points high.
+        static let preview = Detail(pixels: 800, bytes: 2_000)
+    }
+}
+
+/// Reads data away from the main actor, one at a time, so that large images don't add up in memory.
+actor DataReader {
+    static let shared = DataReader()
+
+    func read(_ data: LocalData, _ detail: ShownData.Detail) throws -> ShownData {
+        if let image = image(data, pixels: detail.pixels) { return image }
+        let start = try data.prefix(detail.bytes)
+        let isWhole = UInt64(start.count) >= data.size
+        guard let text = isWhole ? start.text : start.textBeforeCut else { return .unknown }
+        return .text(text, wholeSize: isWhole ? nil : data.size)
+    }
+
+    /// Nil if the data isn't an image.
+    func image(_ data: LocalData, pixels: Int) -> ShownData? {
+        guard let source = data.imageSource,
+              // ImageIO also reads PDF documents
+              let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true
+        else { return nil }
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels,
+        ] as CFDictionary
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options) else { return nil }
+        let shown = CGSize(width: image.width, height: image.height)
+        return .image(UIImage(cgImage: image), size: Self.size(of: source, index) ?? shown)
+    }
+
+    /// As the image is shown, that is, after its orientation is applied.
+    private static func size(of source: CGImageSource, _ index: Int) -> CGSize? {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat
+        else { return nil }
+        let orientation = (properties[kCGImagePropertyOrientation] as? UInt32)
+            .flatMap(CGImagePropertyOrientation.init)
+        return switch orientation {
+        case .left, .leftMirrored, .right, .rightMirrored: CGSize(width: height, height: width)
+        default: CGSize(width: width, height: height)
+        }
+    }
+}
+
+extension Data {
+    /// The text that this is, if it is one. With the character U+0000 it isn't, as in `ge`.
+    var text: String? {
+        guard let text = String(data: self, encoding: .utf8), !text.unicodeScalars.contains("\0") else {
+            return nil
+        }
+        return text
+    }
+
+    /// The text that this is the beginning of, without its last character, which the cut may have gone
+    /// through.
+    var textBeforeCut: String? {
+        // the first byte of a code point has as many leading ones as the code point has bytes, or none if
+        // that is its only one, and each other byte has one
+        guard let last = suffix(4).lastIndex(where: { (~$0).leadingZeroBitCount != 1 }) else { return nil }
+        let isWhole = distance(from: last, to: endIndex) >= (~self[last]).leadingZeroBitCount
+        guard var text = (isWhole ? self : self[..<last]).text else { return nil }
+        // what follows the cut may belong to the same character as the last code point
+        if text.count > 1 { text.removeLast() }
+        return text
+    }
+}

@@ -106,7 +106,7 @@ protocol GraphRepository: Actor {
 
     /// The version's data, or where getting it stands each time that changes, until it is here.
     /// Without `downloading`, data that isn't on this device is `idle`, and nothing asks for it.
-    func dataUpdates(of version: DataConflict.Version, downloading: Bool) async -> AsyncStream<Loading<Data>>
+    func dataUpdates(of version: DataConflict.Version, downloading: Bool) async -> AsyncStream<Loading<LocalData>>
 }
 
 /// Only graphs whose labels are nodes keep versions, so nothing asks other graphs for them.
@@ -115,7 +115,7 @@ struct NoVersions: LocalizedError, CustomStringConvertible {
     var errorDescription: String? { description }
 }
 
-extension AsyncStream<Loading<Data>> {
+extension AsyncStream<Loading<LocalData>> {
     static var noVersions: Self {
         Self {
             $0.yield(.failed(NoVersions()))
@@ -137,7 +137,7 @@ extension GraphRepository {
 
     func dataUpdates(
         of version: DataConflict.Version, downloading: Bool
-    ) async -> AsyncStream<Loading<Data>> { .noVersions }
+    ) async -> AsyncStream<Loading<LocalData>> { .noVersions }
 }
 
 /// A list that sets some of a node's children apart. The node links to a list node with the

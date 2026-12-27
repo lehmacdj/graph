@@ -68,7 +68,7 @@ import Foundation
 
     func dataUpdates(
         of version: DataConflict.Version, downloading: Bool
-    ) async -> AsyncStream<Loading<Data>> {
+    ) async -> AsyncStream<Loading<LocalData>> {
         await underlying.dataUpdates(of: version, downloading: downloading)
     }
 

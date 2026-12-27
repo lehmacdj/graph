@@ -166,7 +166,7 @@ final class GraphRepositoryNodeVM: NodeVM {
 
     func dataUpdates(
         of version: DataConflict.Version, downloading: Bool
-    ) async -> AsyncStream<Loading<Data>> {
+    ) async -> AsyncStream<Loading<LocalData>> {
         await graphRepository.dataUpdates(of: version, downloading: downloading)
     }
 

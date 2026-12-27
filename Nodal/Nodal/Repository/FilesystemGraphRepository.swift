@@ -148,7 +148,7 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     private static func content(
-        _ data: some AsyncSequence<Data, DataFilePresenter.FileError>,
+        _ data: some AsyncSequence<LocalData, DataFilePresenter.FileError>,
         url: URL
     ) -> any AsyncSequence<DataUpdate, any Error> {
         eraseFailure(data.map { DataUpdate.content($0, url: url) })

@@ -118,7 +118,7 @@ protocol NodeVM: Observable {
     func keepAll(in conflict: DataConflict) async throws
 
     /// See ``GraphRepository/dataUpdates(of:downloading:)``.
-    func dataUpdates(of version: DataConflict.Version, downloading: Bool) async -> AsyncStream<Loading<Data>>
+    func dataUpdates(of version: DataConflict.Version, downloading: Bool) async -> AsyncStream<Loading<LocalData>>
 
     /// Throws if the graph refused the deletion or it failed.
     func forceRemove() async throws

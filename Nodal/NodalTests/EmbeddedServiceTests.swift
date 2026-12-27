@@ -154,13 +154,13 @@ import Testing
         try configure(pausedSince: nil)
         try await waitForProblem("sync-service-not-running", data)
         second.start()
-        _ = try await data.value("the data, without asking again") { [contents] in $0.loaded?.data == contents[0] }
+        _ = try await data.value("the data, without asking again") { [contents] in $0.loaded?.data.bytes == contents[0] }
         _ = try await label.value("its text") { $0?.text == longText }
         // it ends with the data, after the problems
         var kinds: [DataProblem.Kind] = [], versionData: Data?
         for await update in versionUpdates {
             if case .failed(let error) = update { kinds.append(try #require(error as? DataProblem).kind) }
-            versionData = update.loaded
+            versionData = update.loaded?.bytes
         }
         #expect(versionData == contents[2])
         #expect(kinds == [.notSyncing, .notSyncing, .waits])
@@ -182,7 +182,7 @@ import Testing
         try await waitForProblem("blob-not-in-remote", missing)
         try move(from: aside, to: objects)
         await repository.retryData(of: nodes[1])
-        _ = try await missing.value("the data") { [contents] in $0.loaded?.data == contents[1] }
+        _ = try await missing.value("the data") { [contents] in $0.loaded?.data.bytes == contents[1] }
 
         await second.stop().value
     }

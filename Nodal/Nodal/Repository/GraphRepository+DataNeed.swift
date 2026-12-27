@@ -10,7 +10,7 @@ import Foundation
 typealias DataAvailability = FileAvailability
 
 struct DataWithURL: Equatable, Sendable {
-    let data: Data
+    let data: LocalData
     let url: URL
 }
 
@@ -18,7 +18,7 @@ struct DataWithURL: Equatable, Sendable {
 /// data at `url` stands. The URL pairs it with the data it belongs to, so that nothing read for
 /// earlier data is shown for the node's current data.
 enum DataUpdate: Equatable, Sendable {
-    case content(Data, url: URL)
+    case content(LocalData, url: URL)
     /// Asked for, not here yet.
     case pending(url: URL)
     /// Too large to be downloaded before the user asks for it (``GraphRepository/retryData(of:)``).

@@ -12,6 +12,11 @@ struct TimedOut: Error, CustomStringConvertible {
     let description: String
 }
 
+extension LocalData {
+    /// All of it.
+    var bytes: Data? { try? prefix(.max) }
+}
+
 /// Records the values of an `updates(computeValue:)` sequence so a test can wait for one.
 final class Recorder<T: Sendable>: Sendable {
     private let stream: AsyncThrowingStream<T, any Error>

@@ -29,7 +29,7 @@ class MockNodeVM: NodeVM {
             nid: nid,
             state: .loaded(
                 NodeState(
-                    data: data.map { .loaded(DataWithURL(data: $0, url: URL(filePath: nid.dataPath))) } ?? .noData,
+                    data: data.map { .loaded(DataWithURL(data: LocalData($0), url: URL(filePath: nid.dataPath))) } ?? .noData,
                     favoriteLinks: favoriteLinks.map { $0.map(\.asFavorites) },
                     links: links.map(\.asOther),
                     worseLinks: worseLinks.map { $0.map(\.asWorse) },
@@ -54,7 +54,7 @@ class MockNodeVM: NodeVM {
     func keepAll(in conflict: DataConflict) async throws {}
     func dataUpdates(
         of version: DataConflict.Version, downloading: Bool
-    ) async -> AsyncStream<Loading<Data>> { .noVersions }
+    ) async -> AsyncStream<Loading<LocalData>> { .noVersions }
     func forceRemove() async throws {}
 }
 

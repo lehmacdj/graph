@@ -9,17 +9,51 @@ import GraphLogStore
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension Data {
-    /// The text that this is, if it is one. With the character U+0000 it isn't, as in `ge`.
-    var text: String? {
-        guard let text = String(data: self, encoding: .utf8), !text.unicodeScalars.contains("\0") else {
-            return nil
-        }
-        return text
+/// Reads what is to be shown of data, and shows it with `content`.
+struct ShownDataView<Content: View>: View {
+    let data: LocalData
+    let detail: ShownData.Detail
+    @ViewBuilder let content: (ShownData) -> Content
+    @State private var shown: Loading<ShownData> = .loading
+
+    var body: some View {
+        Suspense(shown) { content($0) }
+            .task(id: data) {
+                let result: Loading<ShownData>
+                do {
+                    result = .loaded(try await DataReader.shared.read(data, detail))
+                } catch {
+                    result = .failed(error)
+                }
+                // else there is newer data, which another task reads
+                if !Task.isCancelled { shown = result }
+            }
     }
 }
 
-/// A whole text, to read and select. `Text` would lay out all of a long one at once.
+/// A text to read, and above it a note if it is only the first part of the data.
+struct TextScreen: View {
+    let text: String
+    let wholeSize: UInt64?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let wholeSize {
+                Text("""
+                    This is only the first part: \(DataDescription.text(ofSize: UInt64(text.utf8.count))) \
+                    of \(DataDescription.text(ofSize: wholeSize)).
+                    """)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+                Divider()
+            }
+            TextDataView(text: text)
+        }
+    }
+}
+
+/// A text to read and select. `Text` would lay out all of a long one at once.
 struct TextDataView: UIViewRepresentable {
     let text: String
 

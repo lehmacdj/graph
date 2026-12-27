@@ -92,7 +92,7 @@ private typealias NID = Nodal.NID
             let data = Data(repeating: 7, count: size)
             let (content, node) = (try store.content(data), node(a))
             try await store.edit { try $0.setData(content, of: node) }
-            _ = try await recorder.value("\(size) bytes") { $0.loaded?.data == data }
+            _ = try await recorder.value("\(size) bytes") { $0.loaded?.data.bytes == data }
             #expect(try Data(contentsOf: await repository.dataFile(of: a)) == data)
         }
         let hash = try #require(try await store.dataVersions(of: node(a)).first?.content.hash)
@@ -175,7 +175,7 @@ private typealias NID = Nodal.NID
         let shown = try await conflict(recorder, 2)
         #expect(shown.versions.map(\.device) == ["this device", "this device"])
         var updates = await repository.dataUpdates(of: shown.versions[1], downloading: false).makeAsyncIterator()
-        #expect(await updates.next()?.loaded == Data("two".utf8))
+        #expect(await updates.next()?.loaded == LocalData(Data("two".utf8)))
         try await write("three", a)
         try await repository.keep(shown.versions[1], in: shown)
         let left = try await store.dataVersions(of: node(a)).map(\.content)
@@ -440,7 +440,7 @@ private typealias NID = Nodal.NID
         let recorder = await Recorder(repository) { [a] in
             try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
         }
-        _ = try await recorder.value("the old data") { $0.loaded?.data == old }
+        _ = try await recorder.value("the old data") { $0.loaded?.data.bytes == old }
         let new = try store.content(Data(repeating: 2, count: 2_000))
         // A file that isn't here can only be chosen if another node has it.
         try await store.edit { [node = node(b)] in try $0.setData(new, of: node) }

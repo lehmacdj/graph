@@ -118,6 +118,11 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         }
     }
 
+    /// The data that the thumbnail was made of, so that an update without new data doesn't read it again.
+    private var thumbnailData: LocalData?
+    /// Nil if the data isn't an image.
+    private var thumbnailImage: ShownData?
+
     private func updateThumbnailLoop() async {
         defer {
             updateThumbnailTask = nil
@@ -144,13 +149,17 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                 case .dataNotChecked, .availabilityOnly(_):
                     fatalError("we always request at least .wantDataIfLocal")
                 case .data(.loaded(let dataWithURL)), .dataIfLocal(.localData(let dataWithURL)):
-                    // computing this UIImage might be too heavy to do on the main thread
-                    if let image = UIImage(data: dataWithURL.data) {
+                    hasData = true
+                    if thumbnailData != dataWithURL.data {
+                        thumbnailData = dataWithURL.data
+                        thumbnailImage = await DataReader.shared.image(
+                            dataWithURL.data, pixels: ShownData.Detail.preview.pixels)
+                    }
+                    if case .image(let image, _) = thumbnailImage {
                         thumbnail = .loaded(.thumbnail(.loaded(image)))
                     } else {
                         thumbnail = .loaded(.noThumbnail)
                     }
-                    hasData = true
                 case .data(.noData), .dataIfLocal(.noData):
                     thumbnail = .loaded(.noThumbnail)
                     hasData = false

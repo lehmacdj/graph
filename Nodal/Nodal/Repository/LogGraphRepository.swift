@@ -177,7 +177,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     func dataUpdates(
         of version: DataConflict.Version, downloading: Bool
-    ) async -> AsyncStream<Loading<Data>> {
+    ) async -> AsyncStream<Loading<LocalData>> {
         AsyncStream { continuation in
             let task = Task {
                 await followData(of: version, downloading: downloading) { continuation.yield($0) }
@@ -188,10 +188,10 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     private func followData(
-        of version: DataConflict.Version, downloading: Bool, _ tell: (Loading<Data>) -> Void
+        of version: DataConflict.Version, downloading: Bool, _ tell: (Loading<LocalData>) -> Void
     ) async {
-        guard case .content(let hash, _, let inline) = version.content else { return tell(.loaded(Data())) }
-        if let inline { return tell(.loaded(inline)) }
+        guard case .content(let hash, _, let inline) = version.content else { return tell(.loaded(LocalData(Data()))) }
+        if let inline { return tell(.loaded(LocalData(inline))) }
         let blobs = store.blobs
         if await !Task.detached(operation: { (try? blobs.isIntact(hash)) ?? false }).value {
             if !downloading { return tell(.idle) }
@@ -204,9 +204,10 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             }
             if Task.isCancelled { return }
         }
-        switch await Task.detached(operation: { Result { try blobs.read(hash) } }).value {
-        case .success(let data): tell(.loaded(data))
-        case .failure(let error): tell(.failed(error))
+        do {
+            tell(.loaded(try LocalData(file: blobs.url(for: hash))))
+        } catch {
+            tell(.failed(error))
         }
     }
 
@@ -315,7 +316,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         case .content(let hash, _, let inline?):
             // where a file would be: it only tells this data from other data
             let url = store.blobs.url(for: hash)
-            return (.availableLocally(url), .content(inline, url: url))
+            return (.availableLocally(url), .content(LocalData(inline), url: url))
         case .content(let hash, let size, nil):
             let url = store.blobs.url(for: hash)
             if await isIntact(hash, watch) {
@@ -325,11 +326,9 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
                 if case .content(_, url)? = watch.data.latest {
                     return (.availableLocally(url), watch.data.latest)
                 }
-                let blobs = store.blobs
-                let content = await Task.detached { Result { try blobs.read(hash) } }.value
-                switch content {
-                case .success(let data): return (.availableLocally(url), .content(data, url: url))
-                case .failure(let error):
+                do {
+                    return (.availableLocally(url), .content(try LocalData(file: url), url: url))
+                } catch {
                     // it changed, or can't be read, since it was checked
                     watch.checked = nil
                     return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))

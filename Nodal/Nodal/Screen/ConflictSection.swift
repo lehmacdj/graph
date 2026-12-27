@@ -51,7 +51,7 @@ private struct VersionRow: View {
     let time: String
     let keep: () -> Void
 
-    @State private var data: Loading<Data> = .loading
+    @State private var data: Loading<LocalData> = .loading
     @State private var showingAll = false
     /// How often the user has asked for data that isn't on this device.
     @State private var attempt = 0
@@ -97,16 +97,13 @@ private struct VersionRow: View {
         }
         .sheet(isPresented: $showingAll) {
             NavigationStack {
-                ScrollView {
-                    VersionContent(data: data, isPreview: false)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                }
-                .navigationTitle("\(version.device), \(time)")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    Button("Done") { showingAll = false }
-                }
+                VersionContent(data: data, isPreview: false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("\(version.device), \(time)")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        Button("Done") { showingAll = false }
+                    }
             }
         }
     }
@@ -114,7 +111,7 @@ private struct VersionRow: View {
 
 /// An image, a text, or the first lines or a thumbnail of one.
 private struct VersionContent: View {
-    let data: Loading<Data>
+    let data: Loading<LocalData>
     let isPreview: Bool
 
     private func isBroken(_ error: any Error) -> Bool {
@@ -134,21 +131,23 @@ private struct VersionContent: View {
                 .font(.callout)
                 .foregroundStyle(isBroken(error) ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
         case .loaded(let data):
-            if let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxHeight: isPreview ? 120 : nil)
-            } else if let text = data.text {
-                if isPreview {
-                    // a long text takes a while to lay out, also when most of it isn't shown
-                    Text(text.prefix(500)).lineLimit(3)
-                } else {
-                    Text(text).textSelection(.enabled)
+            ShownDataView(data: data, detail: isPreview ? .preview : .full) { shown in
+                switch shown {
+                case .image(let image, _):
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(maxHeight: isPreview ? 120 : nil)
+                case .text(let text, let wholeSize):
+                    if isPreview {
+                        Text(text).lineLimit(3)
+                    } else {
+                        TextScreen(text: text, wholeSize: wholeSize)
+                    }
+                case .unknown:
+                    Text("Data of an unknown kind")
+                        .foregroundStyle(.secondary)
                 }
-            } else {
-                Text("Data of an unknown kind")
-                    .foregroundStyle(.secondary)
             }
         }
     }

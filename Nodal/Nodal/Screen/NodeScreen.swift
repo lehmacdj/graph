@@ -143,25 +143,29 @@ struct NodeScreen: View {
     @ViewBuilder
     func loadedContent(_ state: NodeState) -> some View {
         if let data = state.data.loaded?.data, !showingLinks {
-            if let uiImage = UIImage(data: data) {
-                ImageView(uiImage: uiImage, extraContentVisible: navigationVisible)
-                    .onTapGesture { navigationVisible = !navigationVisible }
-                    .navigationBarHidden(!navigationVisible)
-                    .statusBar(hidden: !navigationVisible)
-            } else if let text = data.text {
-                if let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-                   url.scheme?.starts(with: "http") ?? false {
-                    SafariView(url: url)
-                } else {
-                    TextDataView(text: text)
+            ShownDataView(data: data, detail: .full) { shown in
+                switch shown {
+                case .image(let uiImage, let size):
+                    ImageView(uiImage: uiImage, size: size, extraContentVisible: navigationVisible)
+                        .onTapGesture { navigationVisible = !navigationVisible }
+                        .navigationBarHidden(!navigationVisible)
+                        .statusBar(hidden: !navigationVisible)
+                case .text(let text, let wholeSize):
+                    if wholeSize == nil,
+                       let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+                       url.scheme?.starts(with: "http") ?? false {
+                        SafariView(url: url)
+                    } else {
+                        TextScreen(text: text, wholeSize: wholeSize)
+                    }
+                case .unknown:
+                    // TODO: add support for more data types
+                    ContentUnavailableView(
+                        "This data can't be shown here",
+                        systemImage: "doc",
+                        description: Text((dataDescription ?? DataDescription(type: nil, size: data.size)).text)
+                    )
                 }
-            } else {
-                // TODO: add support for more data types
-                ContentUnavailableView(
-                    "This data can't be shown here",
-                    systemImage: "doc",
-                    description: Text((dataDescription ?? DataDescription(type: nil, size: UInt64(data.count))).text)
-                )
             }
         } else {
             links(state)

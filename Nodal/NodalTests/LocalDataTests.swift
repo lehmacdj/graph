@@ -1,0 +1,104 @@
+//
+//  LocalDataTests.swift
+//  NodalTests
+//
+//  Created by Devin Lehmacher on 12/27/26.
+//
+
+import Foundation
+import ImageIO
+@testable import Nodal
+import Testing
+import UIKit
+
+@Suite struct LocalDataTests {
+    private let detail = ShownData.Detail(pixels: 300, bytes: 1_000)
+
+    private func file(_ data: Data) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "LocalDataTests-\(UUID().uuidString)")
+        try data.write(to: url)
+        return url
+    }
+
+    /// The file is larger than the memory, so reading all of it would fail.
+    @Test func aLargeTextShowsItsFirstPart() async throws {
+        let url = try file(Data(String(repeating: "a", count: 5_000).utf8))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: 1 << 38)
+        try handle.close()
+        let data = try LocalData(file: url)
+        #expect(data.size == 1 << 38)
+        #expect(try data.prefix(1_000).count == 1_000)
+        let shown = try await DataReader.shared.read(data, detail)
+        #expect(shown == .text(String(repeating: "a", count: 999), wholeSize: 1 << 38))
+    }
+
+    @Test(arguments: [1_000, 1_001]) func aTextIsWholeUpToTheLimit(count: Int) async throws {
+        let text = String(repeating: "a", count: count)
+        let shown = try await DataReader.shared.read(LocalData(Data(text.utf8)), detail)
+        #expect(shown == (count == 1_000 ? .text(text, wholeSize: nil) : .text(String(text.prefix(999)), wholeSize: 1_001)))
+    }
+
+    /// Whatever byte the cut is at, what is left are whole characters, and at most one is missing that was
+    /// whole.
+    @Test func aCutLeavesNoPartOfACharacter() throws {
+        let text = "aé漢e\u{301}👩‍👩‍👧\r\n🇩🇪b"
+        let bytes = Data(text.utf8)
+        for count in "aé漢".utf8.count..<bytes.count {
+            let part = try #require(bytes.prefix(count).textBeforeCut)
+            #expect(Array(text).starts(with: Array(part)), "cut after \(count) bytes")
+            let whole = text.indices.count { text[...$0].utf8.count <= count }
+            #expect(part.count >= whole - 1, "cut after \(count) bytes")
+        }
+        #expect(Data([0xFF, 0xFE, 0x41, 0x41]).textBeforeCut == nil)
+        #expect(Data("a\0bc".utf8).textBeforeCut == nil)
+    }
+
+    @Test func aLargeImageHasFewerPixels() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let original = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600), format: format).image {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+        }
+        let jpeg = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil))
+        // turned by a quarter when it is shown
+        let turned = [kCGImagePropertyOrientation: CGImagePropertyOrientation.right.rawValue] as CFDictionary
+        CGImageDestinationAddImage(destination, try #require(original.cgImage), turned)
+        #expect(CGImageDestinationFinalize(destination))
+        let url = try file(jpeg as Data)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        for (pixels, shownSize) in [(300, CGSize(width: 200, height: 300)), (5_000, CGSize(width: 600, height: 900))] {
+            let shown = await DataReader.shared.image(try LocalData(file: url), pixels: pixels)
+            guard case .image(let image, let size) = shown else {
+                Issue.record("not an image")
+                return
+            }
+            #expect(image.size == shownSize)
+            #expect(size == CGSize(width: 600, height: 900))
+        }
+    }
+
+    /// ImageIO would show its first page.
+    @Test func aDocumentIsNoImage() async throws {
+        let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData {
+            $0.beginPage()
+        }
+        #expect(try await DataReader.shared.read(LocalData(pdf), .full) == .unknown)
+    }
+
+    /// A file that was written again is other data, also at the same place.
+    @Test func aChangedFileIsOtherData() throws {
+        let url = try file(Data("a".utf8))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let data = try LocalData(file: url)
+        #expect(try LocalData(file: url) == data)
+        try Data("bc".utf8).write(to: url)
+        #expect(try LocalData(file: url) != data)
+        try FileManager.default.removeItem(at: url)
+        #expect(throws: (any Error).self) { try LocalData(file: url) }
+    }
+}

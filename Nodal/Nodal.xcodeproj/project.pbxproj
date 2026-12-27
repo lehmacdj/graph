@@ -68,6 +68,7 @@
 		03A32F942A89684F00C6A30B /* AsyncButton in Frameworks */ = {isa = PBXBuildFile; productRef = 03A32F932A89684F00C6A30B /* AsyncButton */; };
 		03A32F962AAD929000C6A30B /* WeakDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A32F952AAD929000C6A30B /* WeakDictionary.swift */; };
 		03A3AA9D2D49EB3100961792 /* NodeMetadataPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A3AA9C2D49EB0400961792 /* NodeMetadataPresenter.swift */; };
+		03F38392308A00000000E6F1 /* LocalData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000E6F0 /* LocalData.swift */; };
 		03A3AA9F2D49EB3B00961792 /* DataFilePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A3AA9E2D49EB3600961792 /* DataFilePresenter.swift */; };
 		03A3AAA32D4DC02900961792 /* FilePresenterManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A3AAA22D4DC02600961792 /* FilePresenterManager.swift */; };
 		03A3AAA62D4DC39100961792 /* Task+sleepForever.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A3AAA52D4DC38900961792 /* Task+sleepForever.swift */; };
@@ -116,6 +117,7 @@
 		03F38392308A00000000B6F1 /* SyncSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B6F0 /* SyncSettingsTests.swift */; };
 		03F38392308A00000000B9F1 /* GraphJoiningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B9F0 /* GraphJoiningTests.swift */; };
 		03F38392308A00000000AAF1 /* GraphSyncStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */; };
+		03F38392308A00000000E7F1 /* LocalDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000E7F0 /* LocalDataTests.swift */; };
 		03F38392308A00000000ACF1 /* EmbeddedServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */; };
 		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
 		03F38392308A00000000A7F1 /* WriteNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A7F0 /* WriteNotices.swift */; };
@@ -240,6 +242,7 @@
 		0395BCFF2D2073CE000C5D44 /* MaxAccumulator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaxAccumulator.swift; sourceTree = "<group>"; };
 		03A32F952AAD929000C6A30B /* WeakDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeakDictionary.swift; sourceTree = "<group>"; };
 		03A3AA9C2D49EB0400961792 /* NodeMetadataPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeMetadataPresenter.swift; sourceTree = "<group>"; };
+		03F38392308A00000000E6F0 /* LocalData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalData.swift; sourceTree = "<group>"; };
 		03A3AA9E2D49EB3600961792 /* DataFilePresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataFilePresenter.swift; sourceTree = "<group>"; };
 		03A3AAA22D4DC02600961792 /* FilePresenterManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePresenterManager.swift; sourceTree = "<group>"; };
 		03A3AAA52D4DC38900961792 /* Task+sleepForever.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Task+sleepForever.swift"; sourceTree = "<group>"; };
@@ -280,6 +283,7 @@
 		03F38392308A00000000B6F0 /* SyncSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000B9F0 /* GraphJoiningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphJoiningTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSyncStatusTests.swift; sourceTree = "<group>"; };
+		03F38392308A00000000E7F0 /* LocalDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalDataTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedServiceTests.swift; sourceTree = "<group>"; };
 		03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "io.github.lehmacdj.graph-syncd.plist"; sourceTree = "<group>"; };
 		03F383953088A6F600DBCBA9 /* GraphSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSessions.swift; sourceTree = "<group>"; };
@@ -467,6 +471,7 @@
 				03F38392308A00000000B9F0 /* GraphJoiningTests.swift */,
 				03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */,
 				03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */,
+				03F38392308A00000000E7F0 /* LocalDataTests.swift */,
 				03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */,
 			);
 			path = NodalTests;
@@ -485,6 +490,7 @@
 			isa = PBXGroup;
 			children = (
 				03A3AAA22D4DC02600961792 /* FilePresenterManager.swift */,
+				03F38392308A00000000E6F0 /* LocalData.swift */,
 				03A3AA9E2D49EB3600961792 /* DataFilePresenter.swift */,
 				03A3AA9C2D49EB0400961792 /* NodeMetadataPresenter.swift */,
 				03CCF6122D46C30D00A2D576 /* SwiftConcurrencyUIDocument.swift */,
@@ -936,6 +942,7 @@
 				03DFE0B02A642F2900370692 /* Geometry.swift in Sources */,
 				0339C23E29010DA000345CB1 /* TransitionCell.swift in Sources */,
 				03F38392308A00000000A6F1 /* ConflictSection.swift in Sources */,
+				03F38392308A00000000E6F1 /* LocalData.swift in Sources */,
 				03A3AA9F2D49EB3B00961792 /* DataFilePresenter.swift in Sources */,
 				0310B0A82D473DBC003D9F28 /* SortOrderIcon.swift in Sources */,
 				031CE3F429DA8643001470BD /* Suspense.swift in Sources */,
@@ -1001,6 +1008,7 @@
 				03F38392308A00000000B9F1 /* GraphJoiningTests.swift in Sources */,
 				03F38392308A00000000AAF1 /* GraphSyncStatusTests.swift in Sources */,
 				03F38392308A00000000ACF1 /* EmbeddedServiceTests.swift in Sources */,
+				03F38392308A00000000E7F1 /* LocalDataTests.swift in Sources */,
 				0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */,
 				0341B1A12EB8500000B22C42 /* MockGraphRepository.swift in Sources */,
 				031367F72713FCF400E69F83 /* LegacyTests.swift in Sources */,
