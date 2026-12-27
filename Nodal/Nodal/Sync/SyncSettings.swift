@@ -1,0 +1,248 @@
+//
+//  SyncSettings.swift
+//  Nodal
+//
+//  Created by Devin Lehmacher on 12/27/26.
+//
+
+import Foundation
+import GraphLogStore
+import GraphStore
+import GraphSync
+import SyncService
+
+/// The sync settings of an open graph (docs/storage-sync-next/commands-and-configuration.md, Settings
+/// in the app). They hold what is stored, and every change is a ``SyncAction``.
+@MainActor
+@Observable
+final class SyncSettings: Identifiable {
+    /// What the screen shows, as it was read last.
+    struct Details: Sendable {
+        var state: SyncState
+        var status: SyncStatus
+        /// Of the sync configuration.
+        var entry: GraphConfiguration?
+        /// What `ge sync status` says and no other section shows.
+        var lines: [String]
+        var keepsAllFiles: Bool
+        /// Whose credentials are stored for the bucket, without the secret.
+        var accessKeyID: String?
+        /// Why that can't be read.
+        var credentialsProblem: String?
+
+        var isSynced: Bool { state.mode == .synced }
+        /// The bucket that the configuration names, or the one that the graph remembers.
+        var remote: RemoteOptions? {
+            entry?.remote ?? state.remote.map {
+                RemoteOptions(endpoint: $0.endpoint, bucket: $0.bucket, prefix: $0.prefix)
+            }
+        }
+        /// Whether "Resume" has something to do.
+        var isStopped: Bool { entry?.graph.isStopped == true || state.isMergePending }
+        var isKeyNeeded = false
+    }
+
+    private(set) var store: LogStore
+    let context: ServiceContext
+    private(set) var status: GraphSyncStatus
+    private(set) var details: Loading<Details> = .loading
+    /// The one that is shown.
+    var action: SyncAction?
+
+    /// Called when the graph has become another one, so that it has to be opened again.
+    @ObservationIgnored private let onNewGraph: @MainActor (URL) -> Void
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var mustLoadAgain = false
+
+    init(
+        store: LogStore, context: ServiceContext = .app,
+        onNewGraph: @escaping @MainActor (URL) -> Void = { GraphSessions.shared.reopen($0) }
+    ) {
+        self.store = store
+        self.context = context
+        self.onNewGraph = onNewGraph
+        status = GraphSyncStatus(store: store, configuration: context.configuration)
+    }
+
+    /// Goes on with the graph as it was opened again.
+    func use(_ store: LogStore) {
+        if store === self.store { return }
+        self.store = store
+        let isInBackground = status.isInBackground
+        status = GraphSyncStatus(store: store, configuration: context.configuration)
+        status.isInBackground = isInBackground
+        load()
+    }
+
+    var name: String { store.directory.lastPathComponent }
+
+    /// Makes a text that names commands of `ge` one for this screen.
+    var adapted: @Sendable (String) -> String {
+        { [directory = store.directory] in SyncAdvice.app.adapted($0, of: directory) }
+    }
+
+    var problems: [SyncProblem] {
+        status.state?.problems(of: store.directory, advice: .app) ?? []
+    }
+
+    // MARK: Reading
+
+    /// Reads everything again. What comes while it reads makes it read once more.
+    @discardableResult
+    func load() -> Task<Void, Never> {
+        if let loading {
+            mustLoadAgain = true
+            return loading
+        }
+        let task = Task {
+            repeat {
+                mustLoadAgain = false
+                do {
+                    details = .loaded(try await Self.read(store, context))
+                } catch {
+                    details = .failed(error)
+                }
+            } while mustLoadAgain
+            loading = nil
+        }
+        loading = task
+        return task
+    }
+
+    @concurrent private nonisolated static func read(
+        _ store: LogStore, _ context: ServiceContext
+    ) async throws -> Details {
+        let path = store.directory.path
+        let entry = try context.configuration.load().graph(directory: path)
+        var details = Details(
+            state: try await store.syncState(), status: try await store.syncStatus(), entry: entry,
+            lines: try await GraphStatus.lines(of: path, entry, advice: .app),
+            keepsAllFiles: try await store.keepsAllFiles())
+        details.isKeyNeeded = try await store.notices()
+            .contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
+        if let remote = details.remote, remote.needsCredentials {
+            do {
+                details.accessKeyID = try context.accessKeyID(for: remote)
+            } catch {
+                details.credentialsProblem = describe(error)
+            }
+        }
+        return details
+    }
+
+    // MARK: Actions
+
+    /// Shows an action, and begins with it unless something is explained first.
+    @discardableResult
+    func begin(
+        _ title: String, explanation: String? = nil, offersKeyCode: Bool = false,
+        _ choices: SyncAction.Choice...
+    ) -> SyncAction {
+        let action = SyncAction(
+            title, in: self, explanation: explanation, offersKeyCode: offersKeyCode, choices: choices)
+        self.action = action
+        if explanation == nil { action.start(choices[0]) }
+        return action
+    }
+
+    func actionEnded() async {
+        let before = details.loaded?.state.graph
+        await load().value
+        if let before, let now = details.loaded?.state.graph, now != before {
+            onNewGraph(store.directory)
+        }
+    }
+
+    /// Enables sync, or changes the bucket.
+    func configure(_ remote: RemoteOptions) {
+        let isNew = details.loaded?.isSynced == false
+        begin(
+            isNew ? "Enable sync" : "Change the storage", offersKeyCode: isNew,
+            .init(label: "") { try await $0.configure(remote) })
+    }
+
+    func merge(into graph: GraphID, at remote: RemoteOptions) {
+        begin("Merge into another graph", .init(label: "") { try await $0.merge(into: graph, remote: remote) })
+    }
+
+    func dismissNotices() {
+        begin("Dismiss notices", .init(label: "") { try await $0.dismissNotices() })
+    }
+
+    func pause() { begin("Pause", .init(label: "") { try await $0.pause() }) }
+    func resume() { begin("Resume", .init(label: "") { try await $0.resume() }) }
+
+    func keepAllFiles(_ isOn: Bool) {
+        begin("Keep all files", .init(label: "") { try await $0.keepAllFiles(isOn) })
+    }
+
+    /// It asks by itself.
+    func retire(_ device: SyncStatus.Device) {
+        let id = device.record.device.hex
+        begin("Retire a device", .init(label: "") { try await $0.retire(id) })
+    }
+
+    func retireThisDevice() {
+        begin(
+            "Retire this device",
+            explanation: """
+                This device stops syncing \(name) once everything is sent, and the other devices no \
+                longer wait for it. The graph stays here, and what you change in it afterwards reaches \
+                no other device. It can rejoin as a new device.
+
+                Without sending, what isn't sent stays only here.
+                """,
+            .init(label: "Retire this device", isDestructive: true) { try await $0.retireThis(isForced: false) },
+            .init(label: "Retire without sending", isDestructive: true) {
+                try await $0.retireThis(isForced: true)
+            })
+    }
+
+    func rejoin() {
+        begin(
+            "Rejoin as a new device",
+            explanation: """
+                This device syncs \(name) again under a new id. What was changed here and not sent yet \
+                is sent then.
+                """,
+            .init(label: "Rejoin as a new device") { try await $0.rejoin() })
+    }
+
+    func repair() {
+        begin(
+            "Repair the bucket",
+            explanation: """
+                This device reads everything that the bucket holds of \(name), and sends again what the \
+                bucket lacks and this device has. Nothing is deleted. It can take long and download much, \
+                and it goes on if you stop waiting for it. Do the same on the other devices: each can only put back \
+                what it holds.
+                """,
+            .init(label: "Repair the bucket") { try await $0.repair() })
+    }
+
+    func rebuild() {
+        begin(
+            "Rebuild this graph",
+            explanation: """
+                Computes everything that \(name) shows on this device again from its log of changes. \
+                Nothing is lost, and nothing is sent. The graph can't be changed until it is done.
+                """,
+            .init(label: "Rebuild this graph") { try await $0.rebuild() })
+    }
+
+    // MARK: Credentials
+
+    /// Stores what was entered. The secret is kept nowhere else.
+    func saveCredentials(for remote: RemoteOptions, accessKeyID: String, secret: String) throws {
+        try context.saveCredentials(
+            for: remote, accessKeyID: remote.asksForAccessKeyID ? accessKeyID : nil, secret: secret)
+        load()
+    }
+
+    /// The access key id that is stored for a bucket, which can be another one than the graph's.
+    func accessKeyID(for remote: RemoteOptions) -> String? {
+        try? context.accessKeyID(for: remote)
+    }
+
+    func keyCode() async throws -> String { try await GraphActions(store, context).keyCode() }
+}

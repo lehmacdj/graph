@@ -11,7 +11,7 @@ import SwiftUI
 struct NodalApp: App {
     init() {
         #if targetEnvironment(macCatalyst)
-        Task { await SyncServiceAgent.unregisterOnLaunch() }
+        Task { await SyncServiceAgent.updateLinkOnLaunch() }
         #endif
     }
 

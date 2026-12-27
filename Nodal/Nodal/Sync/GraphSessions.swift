@@ -10,10 +10,13 @@ import GraphLogStore
 
 /// The open SQLite graphs, shared by every window.
 @MainActor
+@Observable
 final class GraphSessions {
     static let shared = GraphSessions()
 
-    private var repositories: [URL: Task<LogGraphRepository, any Error>] = [:]
+    @ObservationIgnored private var repositories: [URL: Task<LogGraphRepository, any Error>] = [:]
+    /// How often the graph in a directory has become another one.
+    private var openings: [URL: Int] = [:]
 
     /// The repository of the graph in `directory`, opening it the first time.
     func repository(for directory: URL) async throws -> LogGraphRepository {
@@ -32,6 +35,17 @@ final class GraphSessions {
             throw error
         }
     }
+
+    /// Has every window open the graph in `directory` again, since it has become another one, as after
+    /// a merge.
+    func reopen(_ directory: URL) {
+        let key = directory.standardizedFileURL
+        repositories[key] = nil
+        openings[key, default: 0] += 1
+    }
+
+    /// Changes when the graph in `directory` has to be opened again.
+    func opening(of directory: URL) -> Int { openings[directory.standardizedFileURL, default: 0] }
 }
 
 extension LogStore.Options {

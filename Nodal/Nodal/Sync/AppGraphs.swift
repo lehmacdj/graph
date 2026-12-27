@@ -14,6 +14,12 @@ enum GraphLocation: Hashable {
     case folder(URL)
     /// A SQLite graph in the app's own Application Support (iOS).
     case appGraph(URL)
+
+    var url: URL {
+        switch self {
+        case .folder(let url), .appGraph(let url): url
+        }
+    }
 }
 
 /// The SQLite graphs in the app's Application Support. On iOS a graph's database must be on the

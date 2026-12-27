@@ -1,0 +1,85 @@
+//
+//  SyncActionScreen.swift
+//  Nodal
+//
+//  Created by Devin Lehmacher on 12/27/26.
+//
+
+import SwiftUI
+
+/// Shows an action of the sync settings: what it does, how far it is, what it asks and how it ended.
+struct SyncActionScreen: View {
+    let settings: SyncSettings
+    let action: SyncAction
+    @State private var showsKeyCode = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if action.phase == .explained {
+                    Section { Text(action.explanation ?? "") }
+                    Section {
+                        ForEach(action.choices) { choice in
+                            Button(choice.label, role: choice.isDestructive ? .destructive : nil) {
+                                action.start(choice)
+                            }
+                        }
+                    }
+                } else {
+                    if !action.lines.isEmpty {
+                        Section {
+                            ForEach(Array(action.lines.enumerated()), id: \.offset) { _, line in
+                                Text(line).textSelection(.enabled)
+                            }
+                        }
+                    }
+                    Section { state }
+                }
+                if action.offersKeyCode, action.phase == .done {
+                    Section {
+                        Button("Show the key code…") { showsKeyCode = true }
+                    } footer: {
+                        Text("\(KeyCodeScreen.advice) You can also do this later, in the sync settings.")
+                    }
+                }
+            }
+            .navigationTitle(action.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if action.phase == .explained {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: close) }
+                } else if action.phase.isEnd {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", action: close) }
+                }
+            }
+        }
+        .interactiveDismissDisabled(action.phase != .explained && !action.phase.isEnd)
+        .onChange(of: action.phase) { if action.phase == .declined { close() } }
+        .sheet(isPresented: $showsKeyCode) { KeyCodeScreen(settings: settings) }
+    }
+
+    private func close() { settings.action = nil }
+
+    @ViewBuilder private var state: some View {
+        switch action.phase {
+        case .explained, .declined:
+            EmptyView()
+        case .running:
+            HStack(spacing: 12) {
+                ProgressView()
+                Text(action.isStopping ? "Stopping…" : action.progress ?? "Working…")
+            }
+            Button("Stop") { action.stop() }.disabled(action.isStopping)
+        case .asking(let question):
+            Text(question).textSelection(.enabled)
+            Button("Go on") { action.reply(true) }
+            Button("Cancel", role: .cancel) { action.reply(false) }
+        case .done:
+            Label("Done", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .interrupted(let text):
+            Text(text).textSelection(.enabled)
+        case .failed(let text):
+            Text(text).foregroundStyle(.red).textSelection(.enabled)
+        }
+    }
+}

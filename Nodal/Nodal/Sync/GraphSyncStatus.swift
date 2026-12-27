@@ -20,6 +20,9 @@ final class GraphSyncStatus {
     private(set) var state: GraphSyncState?
     /// Why the latest state couldn't be read. Then `state` is the one before.
     private(set) var problem: String?
+    /// Goes up whenever it was read, also if the state is the same, since more than that can have
+    /// changed.
+    private(set) var revision = 0
 
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let news: AsyncStream<Void>.Continuation
@@ -87,6 +90,7 @@ final class GraphSyncStatus {
     }
 
     private func show(_ result: Result<GraphSyncState, any Error>) {
+        revision += 1
         switch result {
         case .success(let new):
             if state != new { state = new }

@@ -1,0 +1,143 @@
+//
+//  SyncAction.swift
+//  Nodal
+//
+//  Created by Devin Lehmacher on 12/27/26.
+//
+
+import Foundation
+import GraphSync
+import SyncService
+
+/// One action of the sync settings, from its explanation to its end: what it asks and says, and how
+/// far it is. The action itself is in ``SyncService/GraphActions``, which `ge sync` calls too.
+@MainActor
+@Observable
+final class SyncAction: Identifiable {
+    /// What a button of the explanation does.
+    struct Choice: Identifiable {
+        let label: String
+        var isDestructive = false
+        let work: @Sendable (GraphActions) async throws -> Void
+        var id: String { label }
+    }
+
+    enum Phase: Equatable {
+        /// It waits for the user to choose what is explained.
+        case explained
+        case running
+        case asking(String)
+        case done
+        /// The user ended the wait, and this says what goes on.
+        case interrupted(String)
+        case failed(String)
+        /// The user answered no, so nothing was done.
+        case declined
+
+        var isEnd: Bool {
+            switch self {
+            case .explained, .running, .asking: false
+            case .done, .interrupted, .failed, .declined: true
+            }
+        }
+    }
+
+    let title: String
+    let explanation: String?
+    let choices: [Choice]
+    /// Whether it ends with the offer to show the key code, as when a graph is first synced
+    /// (docs/storage-sync-next/encryption.md).
+    let offersKeyCode: Bool
+
+    private(set) var phase = Phase.explained
+    /// How far it is.
+    private(set) var progress: String?
+    /// What it has said.
+    private(set) var lines: [String] = []
+    private(set) var isStopping = false
+
+    @ObservationIgnored private let settings: SyncSettings
+    @ObservationIgnored private var answer: CheckedContinuation<Bool, Never>?
+    @ObservationIgnored private(set) var task: Task<Void, Never>?
+
+    private enum Event {
+        case said(String)
+        case progress(String)
+    }
+
+    init(
+        _ title: String, in settings: SyncSettings, explanation: String? = nil,
+        offersKeyCode: Bool = false, choices: [Choice]
+    ) {
+        self.title = title
+        self.settings = settings
+        self.explanation = explanation
+        self.offersKeyCode = offersKeyCode
+        self.choices = choices
+    }
+
+    func start(_ choice: Choice) {
+        guard phase == .explained else { return }
+        phase = .running
+        let (events, event) = AsyncStream.makeStream(of: Event.self)
+        let adapted = settings.adapted
+        var context = settings.context
+        context.output = { event.yield(.said(adapted($0))) }
+        context.errorOutput = context.output
+        context.showProgress = { event.yield(.progress(adapted($0))) }
+        context.confirm = { [weak self] text in await self?.ask(adapted(text)) ?? false }
+        context.handlesSignals = false
+        let actions = GraphActions(settings.store, context)
+        task = Task {
+            let listening = Task {
+                for await event in events {
+                    switch event {
+                    case .said(let text): lines.append(text)
+                    case .progress(let text): progress = text
+                    }
+                }
+            }
+            let end: Phase
+            do {
+                try await choice.work(actions)
+                end = .done
+            } catch ServiceError.declined {
+                end = .declined
+            } catch let error as ServiceError {
+                if case .interrupted = error {
+                    end = .interrupted(adapted(error.description))
+                } else {
+                    end = .failed(adapted(error.description))
+                }
+            } catch {
+                end = .failed(adapted(describe(error)))
+            }
+            event.finish()
+            await listening.value
+            progress = nil
+            await settings.actionEnded()
+            phase = end
+        }
+    }
+
+    private func ask(_ text: String) async -> Bool {
+        if Task.isCancelled || isStopping { return false }
+        phase = .asking(text)
+        return await withCheckedContinuation { answer = $0 }
+    }
+
+    /// Answers the question of the phase `asking`.
+    func reply(_ isYes: Bool) {
+        guard let answer else { return }
+        self.answer = nil
+        phase = .running
+        answer.resume(returning: isYes)
+    }
+
+    /// Ends the wait. The action says what goes on without it, or that it is too late.
+    func stop() {
+        guard phase == .running else { return reply(false) }
+        isStopping = true
+        task?.cancel()
+    }
+}

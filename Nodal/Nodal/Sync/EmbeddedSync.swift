@@ -6,6 +6,7 @@
 //
 
 import BackgroundTasks
+import GraphStore
 import SyncService
 import UIKit
 
@@ -21,7 +22,46 @@ extension ConfigurationFile {
     }
 }
 
+extension ServiceContext {
+    /// With the places where this app and the sync service keep keys and credentials.
+    static var app: ServiceContext {
+        var context = ServiceContext(
+            configuration: .app, workingDirectory: .applicationSupportDirectory,
+            keys: KeychainGraphKeyStore(), credentials: KeychainCredentialStore())
+        #if DEBUG && targetEnvironment(simulator)
+        // An unsigned build can't use the Keychain. This is only for trying the app.
+        if let path = ProcessInfo.processInfo.environment["SYNC_SECRETS_DIRECTORY"] {
+            let directory = URL(filePath: path, directoryHint: .isDirectory)
+            context.keys = FileGraphKeyStore(url: directory.appending(path: "keys.json"))
+            context.credentials = FileCredentialStore(url: directory.appending(path: "credentials.json"))
+        }
+        #endif
+        return context
+    }
+}
+
 #if !targetEnvironment(macCatalyst)
+/// What other devices call this one, in every graph.
+enum DeviceName {
+    private static let key = "syncDeviceName"
+
+    /// What iOS says: the model, unless Apple allows the app to know more.
+    @MainActor static var system: String { UIDevice.current.name }
+
+    /// What the user has chosen instead.
+    static var chosen: String? {
+        get { UserDefaults.standard.string(forKey: key) }
+        set {
+            let name = newValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let chosen = name.isEmpty ? nil : name
+            if chosen == self.chosen { return }
+            UserDefaults.standard.set(chosen, forKey: key)
+            // the engine writes it with the next status of the device
+            DarwinNotification.post(ConfigurationFile.changedNotification)
+        }
+    }
+}
+
 /// Syncs the app's graphs on iOS, while any scene is in the foreground
 /// (docs/storage-sync-next/processes-on-one-device.md, The iOS app). A Mac has the sync service for it.
 @MainActor
@@ -38,9 +78,10 @@ final class EmbeddedSync {
     private init() {
         let device = UIDevice.current
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let context = ServiceContext.app
         service = EmbeddedService(
-            configuration: .app, keys: KeychainGraphKeyStore(), credentials: KeychainCredentialStore(),
-            options: .app, deviceName: { [name = device.name] in name },
+            configuration: context.configuration, keys: context.keys, credentials: context.credentials,
+            options: .app, deviceName: { [name = DeviceName.system] in DeviceName.chosen ?? name },
             program: "Nodal\(version.map { " \($0)" } ?? ""), \(device.systemName) \(device.systemVersion)")
         service.finishInterrupted(in: AppGraphs.list())
     }

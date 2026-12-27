@@ -1,0 +1,274 @@
+//
+//  SyncSettingsTests.swift
+//  NodalTests
+//
+//  Created by Devin Lehmacher on 12/27/26.
+//
+
+import Foundation
+import GraphEncryption
+import GraphLogStore
+import GraphStore
+import GraphSync
+import LocalAuthentication
+@testable import Nodal
+import SyncService
+import Testing
+
+/// Never with the real Keychain.
+@MainActor
+@Suite struct SyncSettingsTests {
+    let root = FileManager.default.temporaryDirectory
+        .appending(path: "SyncSettingsTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let keys = InMemoryGraphKeyStore()
+    let credentials = InMemoryCredentialStore()
+
+    private var context: ServiceContext {
+        ServiceContext(
+            configuration: ConfigurationFile(url: root.appending(path: "service/config.json")),
+            workingDirectory: root, keys: keys, credentials: credentials)
+    }
+    private var remote: RemoteOptions {
+        RemoteOptions(endpoint: root.appending(path: "remote").absoluteString, bucket: "b", prefix: "p")
+    }
+
+    private func graph(_ name: String) async throws -> LogStore {
+        try await LogGraphRepository.createGraph(
+            at: root.appending(path: name, directoryHint: .isDirectory), options: .app)
+    }
+
+    private func settings(
+        _ store: LogStore, onNewGraph: @escaping @MainActor (URL) -> Void = { _ in }
+    ) async -> SyncSettings {
+        let settings = SyncSettings(store: store, context: context, onNewGraph: onNewGraph)
+        await settings.load().value
+        return settings
+    }
+
+    private func eventually(_ comment: Comment, _ holds: () async throws -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(20)
+        while ContinuousClock.now < end {
+            if try await holds() { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(try await holds(), comment)
+    }
+
+    /// Waits for its end.
+    private func end(_ settings: SyncSettings) async throws -> SyncAction.Phase {
+        let action = try #require(settings.action)
+        await action.task?.value
+        return action.phase
+    }
+
+    private func whileSyncing(_ body: () async throws -> Void) async throws {
+        let service = EmbeddedService(
+            configuration: context.configuration, keys: keys, credentials: credentials,
+            options: .app, deviceName: { "test" }, program: "test")
+        service.start()
+        do {
+            try await body()
+        } catch {
+            await service.stop().value
+            throw error
+        }
+        await service.stop().value
+    }
+
+    // MARK: Actions
+
+    @Test func enablesSync() async throws {
+        let settings = await settings(try await graph("g"))
+        #expect(settings.details.loaded?.isSynced == false)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        #expect(settings.action?.offersKeyCode == true)
+        #expect(settings.action?.lines.contains("Switched “g” from local to synced") == true)
+        let details = try #require(settings.details.loaded)
+        #expect(details.isSynced)
+        #expect(details.remote == remote)
+
+        let key = try GraphKey(code: try await settings.keyCode())
+        #expect(GraphKeys(graph: details.state.graph, key: key).id == details.state.key)
+
+        // it is offered only once
+        settings.configure(remote)
+        #expect(settings.action?.offersKeyCode == false)
+        #expect(try await end(settings) == .done)
+    }
+
+    @Test func asksBeforeItGoesOn() async throws {
+        let settings = await settings(try await graph("g"))
+        settings.configure(remote)
+        _ = try await end(settings)
+
+        settings.keepAllFiles(true)
+        let refused = try #require(settings.action)
+        try await eventually("the question") {
+            refused.phase == .asking("This device has every file of “g”")
+        }
+        refused.reply(false)
+        #expect(try await end(settings) == .declined)
+        #expect(settings.details.loaded?.keepsAllFiles == false)
+
+        settings.keepAllFiles(true)
+        let agreed = try #require(settings.action)
+        try await eventually("the question") { agreed.phase != .running }
+        agreed.reply(true)
+        #expect(try await end(settings) == .done)
+        #expect(settings.details.loaded?.keepsAllFiles == true)
+    }
+
+    @Test func explainsFirst() async throws {
+        let settings = await settings(try await graph("g"))
+        settings.repair()
+        let action = try #require(settings.action)
+        #expect(action.phase == .explained)
+        #expect(action.explanation?.isEmpty == false)
+        action.start(action.choices[0])
+        guard case .failed(let text) = try await end(settings) else {
+            Issue.record("\(action.phase)")
+            return
+        }
+        #expect(text == "The graph isn't synced with a bucket. “Enable sync” in the sync settings syncs it "
+            + "(not-synced)")
+    }
+
+    @Test func pausesAndResumes() async throws {
+        let settings = await settings(try await graph("g"))
+        settings.configure(remote)
+        _ = try await end(settings)
+        settings.pause()
+        #expect(try await end(settings) == .done)
+        #expect(settings.details.loaded?.isStopped == true)
+        settings.resume()
+        #expect(try await end(settings) == .done)
+        #expect(settings.details.loaded?.isStopped == false)
+    }
+
+    @Test func canStopWaiting() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        _ = try await end(settings)
+        // an engine that doesn't end
+        let engine = try await EngineLock.acquire(graph: store.directory)
+        defer { withExtendedLifetime(engine) {} }
+        settings.pause()
+        let action = try #require(settings.action)
+        try await eventually("the pause") {
+            try context.configuration.load().graph(directory: store.directory.path)?.isPaused == true
+        }
+        #expect(action.phase == .running)
+        action.stop()
+        guard case .interrupted(let text) = try await end(settings) else {
+            Issue.record("\(action.phase)")
+            return
+        }
+        #expect(text == "Interrupted. The graph stays paused (interrupted)")
+    }
+
+    @Test func mergesAndOpensAgain() async throws {
+        let target = try await graph("target"), source = try await graph("source")
+        let first = await settings(target)
+        first.configure(remote)
+        #expect(try await end(first) == .done)
+        try await whileSyncing {
+            try await eventually("the first sync") { try await !target.syncState().isFirstSyncPending }
+            var opened: [URL] = []
+            let settings = await settings(source) { opened.append($0) }
+            let id = try await target.graphID()
+            settings.merge(into: id, at: remote)
+            let action = try #require(settings.action)
+            try await eventually("the question") { action.phase != .running }
+            guard case .asking(let question) = action.phase else {
+                Issue.record("\(action.phase)")
+                return
+            }
+            #expect(question.contains("This can't be undone"))
+            #expect(opened == [])
+            action.reply(true)
+            #expect(try await end(settings) == .done, "\(action.lines)")
+            #expect(opened == [source.directory])
+            #expect(settings.details.loaded?.state.graph == id)
+            // the action stays on the screen
+            settings.use(try LogStore(at: source.directory, options: .app))
+            #expect(settings.action === action)
+        }
+    }
+
+    @Test func opensAGraphAgain() async throws {
+        let store = try await graph("g")
+        let sessions = GraphSessions()
+        let first = try await sessions.repository(for: store.directory)
+        #expect(try await sessions.repository(for: store.directory) === first)
+        let opening = sessions.opening(of: store.directory)
+        sessions.reopen(store.directory)
+        #expect(sessions.opening(of: store.directory) != opening)
+        #expect(try await sessions.repository(for: store.directory) !== first)
+    }
+
+    // MARK: Secrets
+
+    @Test func keepsNoSecret() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        let bucket = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        #expect(CredentialsFields.state(bucket, savedID: settings.accessKeyID(for: bucket))
+            == "Not set: enter the access key id and secret of your bucket")
+        #expect(throws: ServiceError.emptySecret) {
+            try settings.saveCredentials(for: bucket, accessKeyID: "me", secret: "")
+        }
+        try settings.saveCredentials(for: bucket, accessKeyID: "me", secret: "hush")
+        #expect(credentials.load(for: BucketID(endpoint: "https://localhost:1", bucket: "b"))?
+            .secretAccessKey == "hush")
+        #expect(CredentialsFields.state(bucket, savedID: settings.accessKeyID(for: bucket))
+            == "Saved on this device for me; leave empty to keep them")
+        settings.configure(bucket)
+        #expect(try await end(settings) == .done)
+        #expect(settings.details.loaded?.accessKeyID == "me")
+        var shown = ""
+        dump(settings.details, to: &shown)
+        dump(settings.action?.lines, to: &shown)
+        #expect(!shown.contains("hush"))
+    }
+
+    @Test func asksAzureOnlyForASAS() {
+        let azure = RemoteOptions(
+            endpoint: "https://account.blob.core.windows.net", bucket: "c", prefix: "")
+        #expect(CredentialsFields.state(azure, savedID: nil).contains("(SAS)"))
+    }
+
+    @Test func showsTheKeyCodeOnlyToTheOwner() async {
+        struct Refused: Error {}
+        var reads = 0
+        func read() -> String {
+            reads += 1
+            return "the code"
+        }
+        let refused = KeyCode(read: read) { throw Refused() }
+        await refused.show()
+        #expect(refused.code == nil)
+        #expect(refused.problem != nil)
+
+        let cancelled = KeyCode(read: read) { throw LAError(.userCancel) }
+        await cancelled.show()
+        #expect(cancelled.code == nil)
+        #expect(cancelled.problem == nil)
+        #expect(reads == 0)
+
+        let key = KeyCode(read: read) {}
+        await key.show()
+        #expect(key.code == "the code")
+        key.hide()
+        #expect(key.code == nil)
+    }
+
+    // MARK: Forms
+
+    @Test func cleansWhatIsEntered() {
+        let cleaned = BucketForm.cleaned(
+            RemoteOptions(endpoint: " https://e\n", bucket: "b ", prefix: "/a/b/", region: " "))
+        #expect(cleaned == RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "a/b", region: "auto"))
+    }
+}
