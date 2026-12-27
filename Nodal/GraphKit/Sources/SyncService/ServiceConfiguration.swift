@@ -182,28 +182,63 @@ public struct ConfigurationFile: Sendable {
     public let url: URL
     /// Called when a change has waited a second for another program's.
     var onWait: @Sendable () -> Void = {}
+    /// The file names graphs inside of this directory relative to it, for one whose path can
+    /// change. Everybody else sees whole paths.
+    private let base: String?
     private var file: LockedFile<ServiceConfiguration> {
         LockedFile(url: url, empty: ServiceConfiguration(), onWait: onWait)
     }
 
-    public init(url: URL = defaultURL) {
+    public init(url: URL = defaultURL, base: URL? = nil) {
         self.url = url
+        self.base = base.map { realPath($0.path) }
+    }
+
+    /// The entry's directory as the file has it.
+    func stored(_ directory: String) -> String {
+        guard let base, directory.hasPrefix(base + "/") else { return directory }
+        return String(directory.dropFirst(base.count + 1))
+    }
+
+    private func mapped(
+        _ configuration: ServiceConfiguration, _ path: (String) -> String
+    ) -> ServiceConfiguration {
+        var configuration = configuration
+        for i in configuration.graphs.indices {
+            configuration.graphs[i].directory = path(configuration.graphs[i].directory)
+        }
+        return configuration
+    }
+
+    private func whole(_ stored: ServiceConfiguration) -> ServiceConfiguration {
+        guard let base else { return stored }
+        return mapped(stored) { $0.hasPrefix("/") ? $0 : "\(base)/\($0)" }
     }
 
     /// Empty if there is no file.
-    public func load() throws -> ServiceConfiguration { try file.load() }
+    public func load() throws -> ServiceConfiguration { whole(try file.load()) }
 
     /// Changes what the file holds now, and tells the service.
     @discardableResult
     public func change<T>(_ body: (inout ServiceConfiguration) throws -> T) throws -> T {
-        let result = try file.change(body)
+        let result = try file.change { stored in
+            var configuration = whole(stored)
+            let result = try body(&configuration)
+            stored = mapped(configuration, self.stored)
+            return result
+        }
         DarwinNotification.post(Self.changedNotification)
         return result
     }
 
     /// The same for what takes a while (`LockedFile.change`).
     func change<T>(_ body: (inout ServiceConfiguration) async throws -> T) async throws -> T {
-        let result = try await file.change(body)
+        let result = try await file.change { stored in
+            var configuration = whole(stored)
+            let result = try await body(&configuration)
+            stored = mapped(configuration, self.stored)
+            return result
+        }
         DarwinNotification.post(Self.changedNotification)
         return result
     }

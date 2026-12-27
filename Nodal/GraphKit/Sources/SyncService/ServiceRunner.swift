@@ -21,20 +21,26 @@ struct ServiceRunner {
     func run(until stops: AsyncStream<Void>? = nil) async throws {
         // A reader of its output that is gone doesn't end it.
         signal(SIGPIPE, SIG_IGN)
-        // Registered before the first look, so that no change is missed.
-        let notifications = context.notifications()
-        let fileChanges = fileChanges()
         let (ends, end) = AsyncStream.makeStream(of: Void.self)
         let signals = SignalHandlers([SIGTERM, SIGINT]) { _ in end.yield() }
         defer { withExtendedLifetime(signals) {} }
         let forwarding = Task { for await _ in stops ?? AsyncStream(Void.self, { _ in }) { end.yield() } }
+        defer { forwarding.cancel() }
+        await serve(until: ends)
+    }
+
+    /// The same without signals, inside of a program that does more. If the task is
+    /// cancelled, the engines don't send what is left, and end as soon as they can.
+    func serve(until ends: AsyncStream<Void>) async {
+        // Registered before the first look, so that no change is missed.
+        let notifications = context.notifications()
+        let fileChanges = fileChanges()
         let service = Service(context: context, keys: context.keys, log: log)
         await service.reload()
         // What comes during a reload is one.
         let (news, new) = AsyncStream.makeStream(
             of: Void.self, bufferingPolicy: .bufferingNewest(1))
         let tasks = [
-            forwarding,
             Task {
                 for await _ in notifications {
                     await service.askToLook()
@@ -50,7 +56,11 @@ struct ServiceRunner {
         for await _ in ends { break }
         log("Stopping")
         for task in tasks { task.cancel() }
-        await service.stop()
+        await withTaskCancellationHandler {
+            await service.stop()
+        } onCancel: {
+            Task { await service.cancel() }
+        }
         log("Stopped")
     }
 
@@ -153,6 +163,11 @@ private actor Service {
         for runner in latest.values { await runner.stop() }
         for runner in latest.values { await runner.waitForEnd() }
     }
+
+    func cancel() async {
+        isStopping = true
+        for runner in latest.values { await runner.cancel() }
+    }
 }
 
 /// Runs the engine of one entry. It waits for the lock of the graph, and tries again if the
@@ -215,6 +230,13 @@ private actor EntryRunner {
         }
     }
 
+    /// Ends without that.
+    func cancel() {
+        isStopping = true
+        task?.cancel()
+        pause?.cancel()
+    }
+
     private func run() async {
         var (failures, last) = (0, "")
         while !isStopping {
@@ -262,7 +284,7 @@ private actor EntryRunner {
         try checkGraph(at: entry.directory)
         let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
         // Before the lock, which would make its file where there is no graph.
-        let store = try LogStore(at: url, options: .service)
+        let store = try LogStore(at: url, options: context.storeOptions)
         let remote = entry.remote
         let bucket = try context.openBucket(remote)
         if try EngineLock.isHeld(graph: url) {
@@ -277,7 +299,7 @@ private actor EntryRunner {
         // Whoever merged the graph held the lock, so this is what it left.
         if try await store.pendingMerge() != nil { throw LogStoreError.mergePending(url) }
         var options = EngineOptions(
-            cache: try cache(), deviceName: Self.hostName, program: Self.program)
+            cache: try cache(), deviceName: context.deviceName, program: context.program)
         options.configuredRemote = { [configuration = context.configuration, entry] in
             try? configuration.load().graph(directory: entry.directory)?.remote.remote
         }
@@ -300,7 +322,7 @@ private actor EntryRunner {
     /// A directory of this graph's own. The engine puts parts of the graph there that aren't
     /// encrypted, and deletes them.
     private func cache() throws -> URL {
-        let name = SHA256.hash(data: Data(entry.directory.utf8)).prefix(16)
+        let name = SHA256.hash(data: Data(context.configuration.stored(entry.directory).utf8)).prefix(16)
             .map { String(format: "%02x", $0) }.joined()
         let url = context.configuration.url.deletingLastPathComponent()
             .appending(path: "cache/\(name)", directoryHint: .isDirectory)
@@ -310,18 +332,6 @@ private actor EntryRunner {
         return url
     }
 
-    @Sendable private static func hostName() -> String {
-        var buffer = [CChar](repeating: 0, count: 256)
-        guard gethostname(&buffer, buffer.count - 1) == 0 else { return "" }
-        return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
-    }
-
-    private static let program: String = {
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        let system = ProcessInfo.processInfo.operatingSystemVersion
-        return "graph-syncd\(version.map { " \($0)" } ?? ""), macOS \(system.majorVersion)."
-            + "\(system.minorVersion)"
-    }()
 }
 
 extension LogStore.Options {

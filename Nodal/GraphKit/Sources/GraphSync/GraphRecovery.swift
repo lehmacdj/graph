@@ -248,9 +248,10 @@ public struct GraphRecovery: Sendable {
 
     /// Lets the graph sync again, whatever stopped it. If a merge was interrupted, the
     /// configuration first gets the target's bucket.
+    /// - Parameter keepsPause: ends only what recoveries have left, not the user's pause.
     /// - Returns: whether a merge was.
     @discardableResult
-    public func resume() async throws -> Bool {
+    public func resume(keepsPause: Bool = false) async throws -> Bool {
         var lock: EngineLock?
         defer { withExtendedLifetime(lock) {} }
         var hasFinished = false
@@ -261,7 +262,7 @@ public struct GraphRecovery: Sendable {
                 hasFinished = try await finishMerge()
             }
             try await entry.change {
-                $0?.pausedSince = nil
+                if !keepsPause { $0?.pausedSince = nil }
                 $0?.recoveries = []
             }
             // A merge that was running can have done its step meanwhile and have stopped

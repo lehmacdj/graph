@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import GraphLogStore
 import GraphStore
 import GraphSync
 
@@ -39,6 +40,11 @@ public struct ServiceContext: Sendable {
     }
     /// The changes of the configuration file, whoever makes them.
     var fileChanges: @Sendable (URL) throws -> AsyncStream<Void> = { try FileWatch.changes(of: $0) }
+    /// What the service calls this device in the bucket, and itself.
+    var deviceName: @Sendable () -> String = hostName
+    var program = ServiceContext.serviceProgram
+    /// How the service opens graphs.
+    var storeOptions = LogStore.Options.service
     /// The service's pause before it tries again what failed.
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// How long the service, or another recovery, has to let go of a graph.
@@ -127,4 +133,19 @@ func shellQuoted(_ word: String) -> String {
         charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=@%+,")
     if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) { return word }
     return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+}
+
+extension ServiceContext {
+    fileprivate static let serviceProgram: String = {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        return "graph-syncd\(version.map { " \($0)" } ?? ""), macOS \(system.majorVersion)."
+            + "\(system.minorVersion)"
+    }()
+}
+
+@Sendable private func hostName() -> String {
+    var buffer = [CChar](repeating: 0, count: 256)
+    guard gethostname(&buffer, buffer.count - 1) == 0 else { return "" }
+    return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
 }
