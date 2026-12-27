@@ -10,6 +10,7 @@ import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
+import SyncService
 
 /// A ``GraphRepository`` on a SQLite graph: a `LogStore` over a directory
 /// containing `graph.sqlite3` and `blobs/` (docs/storage-sync-next/local-database.md).
@@ -20,18 +21,20 @@ import GraphStore
 ///
 /// Data whose blob is in `blobs/`, intact (its content matches its name), is
 /// ``FileAvailability/availableLocally(_:)``, and other data is
-/// ``FileAvailability/availableRemotely(_:)``. Asking for that says that it is unavailable, since
-/// nothing can download it yet.
+/// ``FileAvailability/availableRemotely(_:)``. Asking for that has the sync engine download it
+/// (``DataDownloads``).
 actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     nonisolated let store: LogStore
+    private let downloads: DataDownloads
 
     private var changesTask: Task<Void, Never>?
 
     /// Watched nodes: those with at least one live stream.
     private var watches: [NID: NodeWatch] = [:]
 
-    init(store: LogStore) async {
+    init(store: LogStore, configuration: ConfigurationFile = .app) async {
         self.store = store
+        downloads = DataDownloads(store: store, configuration: configuration)
         // subscribed before anything is read, so that no change is missed
         let changes = await store.changes()
         changesTask = Task { [weak self] in
@@ -113,10 +116,11 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.edit { try $0.addTag(tag, to: nid.node) }
     }
 
-    /// Checks the blob's file again, and reads it if it is there now.
+    /// Checks the blob's file again, and reads it if it is there now, or asks for it again.
     func retryData(of nid: NID) async {
         guard let watch = watches[nid] else { return }
         watch.checked = nil
+        watch.download = nil
         await refresh(nid)
     }
 
@@ -136,6 +140,16 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         case .content(_, _, let inline?): return inline
         case .content(let hash, _, nil):
             let blobs = store.blobs
+            if await !Task.detached(operation: { (try? blobs.isIntact(hash)) ?? false }).value {
+                download: for await state in downloads.follow(hash) {
+                    switch state {
+                    case .coming: continue
+                    case .failed(let problem): throw problem
+                    case .arrived: break download
+                    }
+                }
+                try Task.checkCancellation()
+            }
             return try await Task.detached { try blobs.read(hash) }.value
         }
     }
@@ -177,6 +191,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     private func unsubscribe(_ nid: NID, _ id: UUID) {
         guard let watch = watches[nid] else { return }
         watch.remove(id)
+        if watch.data.isEmpty { watch.download = nil }
         if watch.isUnused {
             watches[nid] = nil
         }
@@ -216,6 +231,8 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     private func data(
         of nid: NID, _ view: NodeView, _ watch: NodeWatch
     ) async throws -> (DataAvailability, DataUpdate?) {
+        if watch.download?.hash != view.data.missingFile { watch.download = nil }
+        let generation = watch.generation
         switch view.data {
         case .none:
             return (.noData, nil)
@@ -225,6 +242,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         case .content(let hash, _, nil):
             let url = store.blobs.url(for: hash)
             if await isIntact(hash, watch) {
+                watch.download = nil
                 if watch.data.isEmpty { return (.availableLocally(url), nil) }
                 if case .content(_, url)? = watch.data.latest {
                     return (.availableLocally(url), watch.data.latest)
@@ -239,11 +257,19 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
                     return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
                 }
             }
-            let problem = DataProblem(
-                "The data's file is missing from this device or damaged, and this version can't download it "
-                    + "(\(LogStoreError.blobMissing(hash)))"
-            )
-            return (.availableRemotely(url), .unavailable(url: url, problem))
+            // a refresh that isn't the latest may have read earlier data
+            if watch.data.isEmpty || watch.generation != generation { return (.availableRemotely(url), nil) }
+            let download = watch.download ?? self.download(hash, for: nid)
+            watch.download = download
+            switch download.state {
+            case .coming: return (.availableRemotely(url), .pending(url: url))
+            case .failed(let problem): return (.availableRemotely(url), .unavailable(url: url, problem))
+            case .arrived:
+                let problem = DataProblem(
+                    "The data was downloaded, but its file is missing or damaged again "
+                        + "(\(LogStoreError.blobMissing(hash)))")
+                return (.availableRemotely(url), .unavailable(url: url, problem))
+            }
         case .conflict(let versions):
             let url = store.blobs.url(for: versions.compactMap(\.content.hash).min()!)
             let problem = DataProblem(
@@ -252,6 +278,23 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             )
             return (.availableRemotely(url), .unavailable(url: url, problem))
         }
+    }
+
+    /// Asks for the blob, and refreshes the node whenever something is new about that.
+    private func download(_ hash: ContentHash, for nid: NID) -> Download {
+        let download = Download(hash)
+        download.task = Task { [weak self, id = download.id, downloads] in
+            for await state in downloads.follow(hash) {
+                await self?.note(state, of: id, for: nid)
+            }
+        }
+        return download
+    }
+
+    private func note(_ state: DataDownload, of id: UUID, for nid: NID) async {
+        guard let download = watches[nid]?.download, download.id == id else { return }
+        download.state = state
+        await refresh(nid)
     }
 
     /// Whether the blob is on this device with the content that its name says. The file is hashed once
@@ -292,6 +335,9 @@ private final class NodeWatch {
     /// The last check of whether the data's blob is intact.
     var checked: (hash: ContentHash, file: FileIdentity, isIntact: Bool)?
 
+    /// Of the data's blob, while it is needed and isn't here.
+    var download: Download?
+
     var isUnused: Bool { metadata.isEmpty && availability.isEmpty && data.isEmpty }
 
     /// Removes the stream with this id, whichever broadcast it follows.
@@ -299,6 +345,24 @@ private final class NodeWatch {
         metadata.remove(id)
         availability.remove(id)
         data.remove(id)
+    }
+}
+
+/// Goes on until nobody has it any more. Only used on the repository's actor.
+private final class Download {
+    let id = UUID()
+    let hash: ContentHash
+    var state = DataDownload.coming
+    var task: Task<Void, Never>?
+
+    init(_ hash: ContentHash) { self.hash = hash }
+    deinit { task?.cancel() }
+}
+
+private extension NodeData {
+    /// The blob that the data is in, if it is in one.
+    var missingFile: ContentHash? {
+        if case .content(let hash, _, nil) = self { hash } else { nil }
     }
 }
 

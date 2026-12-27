@@ -32,8 +32,9 @@ enum DataUpdate: Equatable, Sendable {
 }
 
 /// Why a node's data can't be shown: a readable description that keeps the raw error.
-struct DataProblem: Error, Equatable, Sendable, CustomStringConvertible {
+struct DataProblem: LocalizedError, Equatable, Sendable, CustomStringConvertible {
     let description: String
+    var errorDescription: String? { description }
 
     init(_ description: String) {
         self.description = description

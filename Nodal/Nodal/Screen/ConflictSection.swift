@@ -53,6 +53,7 @@ private struct VersionRow: View {
 
     @State private var data: Loading<Data> = .loading
     @State private var showingAll = false
+    @State private var attempt = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -71,6 +72,10 @@ private struct VersionRow: View {
                 .buttonStyle(.plain)
             }
             // without a style of its own a button takes over the entire row
+            if case .failed = data {
+                Button("Try again") { attempt += 1 }
+                    .buttonStyle(.borderless)
+            }
             if version.isDeletion {
                 Button("Delete the data", role: .destructive, action: keep)
                     .buttonStyle(.borderless)
@@ -79,8 +84,9 @@ private struct VersionRow: View {
                     .buttonStyle(.borderless)
             }
         }
-        .task(id: version) {
+        .task(id: [AnyHashable(version), AnyHashable(attempt)]) {
             if version.isDeletion { return }
+            data = .loading
             do {
                 data = .loaded(try await vm.data(of: version))
             } catch {
