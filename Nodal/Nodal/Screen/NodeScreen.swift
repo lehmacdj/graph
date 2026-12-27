@@ -38,10 +38,12 @@ struct NodeScreen: View {
             Section("Data") {
                 Text(problem.description)
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(problem.kind == .broken ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     .textSelection(.enabled)
-                Button("Try again") {
-                    Task { await vm.retryData() }
+                if problem.kind != .notSyncing {
+                    Button("Try again") {
+                        Task { await vm.retryData() }
+                    }
                 }
             }
         case .noData, .loaded:

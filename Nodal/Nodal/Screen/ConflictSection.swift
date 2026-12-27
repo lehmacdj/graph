@@ -72,7 +72,7 @@ private struct VersionRow: View {
                 .buttonStyle(.plain)
             }
             // without a style of its own a button takes over the entire row
-            if case .failed = data {
+            if case .failed(let error) = data, (error as? DataProblem)?.kind != .notSyncing {
                 Button("Try again") { attempt += 1 }
                     .buttonStyle(.borderless)
             }
@@ -87,11 +87,7 @@ private struct VersionRow: View {
         .task(id: [AnyHashable(version), AnyHashable(attempt)]) {
             if version.isDeletion { return }
             data = .loading
-            do {
-                data = .loaded(try await vm.data(of: version))
-            } catch {
-                data = .failed(error)
-            }
+            for await update in await vm.dataUpdates(of: version) { data = update }
         }
         .sheet(isPresented: $showingAll) {
             NavigationStack {
@@ -115,6 +111,10 @@ private struct VersionContent: View {
     let data: Loading<Data>
     let isPreview: Bool
 
+    private func isBroken(_ error: any Error) -> Bool {
+        (error as? DataProblem).map { $0.kind == .broken } ?? true
+    }
+
     var body: some View {
         switch data {
         case .idle, .loading:
@@ -122,7 +122,7 @@ private struct VersionContent: View {
         case .failed(let error):
             Text(describe(error))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isBroken(error) ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
         case .loaded(let data):
             if let image = UIImage(data: data) {
                 Image(uiImage: image)

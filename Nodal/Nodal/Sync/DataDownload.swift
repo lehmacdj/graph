@@ -125,23 +125,26 @@ struct DataDownloads: Sendable {
         if error.contains("(blob-not-in-remote)") {
             return DataProblem(
                 "This data isn't in the bucket: no device has uploaded it yet, or it was lost there. "
-                    + "It can be shown here once a device that has it has uploaded it (blob-not-in-remote)")
+                    + "It can be shown here once a device that has it has uploaded it (blob-not-in-remote)",
+                .waits)
         }
-        return DataProblem("The data can't be downloaded now. \(error)")
+        return DataProblem(
+            "The data can't be downloaded now. \(error)",
+            error.contains("(NSURLErrorDomain ") ? .waits : .broken)
     }
     private static let paused = DataProblem(
         "This data isn't on this device, and syncing this graph is paused. "
-            + "It is downloaded once syncing goes on (graph-paused)")
+            + "It is downloaded once syncing resumes (graph-paused)", .notSyncing)
     private static let inRecovery = DataProblem(
         "This data isn't on this device, and syncing this graph waits for the end of a recovery. "
-            + "It is downloaded after that (recovery-unfinished)")
+            + "It is downloaded after that (recovery-unfinished)", .notSyncing)
     private static let notConfigured = DataProblem(
         "This data isn't on this device, and syncing this graph isn't set up here, "
-            + "so it can't be downloaded (not-configured)")
+            + "so it can't be downloaded (not-configured)", .notSyncing)
     private static let noEngine = DataProblem(
         "This data isn't on this device, and nothing syncs this graph now. "
-            + "It is downloaded once syncing runs again (sync-service-not-running)")
+            + "It is downloaded once syncing runs again (sync-service-not-running)", .waits)
     private static let takesLong = DataProblem(
         "The data hasn't arrived yet. The download goes on, and the data is shown when it is here "
-            + "(blob-download-timeout)")
+            + "(blob-download-timeout)", .waits)
 }

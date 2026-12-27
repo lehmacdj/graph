@@ -87,14 +87,23 @@ protocol GraphRepository: Actor {
     /// Gives each version that isn't a deletion a node of its own, as the CLI's `split` does.
     func keepAll(in conflict: DataConflict) async throws
 
-    /// The version's data. Throws if it isn't on this device.
-    func data(of version: DataConflict.Version) async throws -> Data
+    /// The version's data, or where getting it stands each time that changes, until it is here.
+    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>>
 }
 
 /// Only graphs whose labels are nodes keep versions, so nothing asks other graphs for them.
 struct NoVersions: LocalizedError, CustomStringConvertible {
     var description: String { "This graph keeps no versions of a node's data (no-versions)" }
     var errorDescription: String? { description }
+}
+
+extension AsyncStream<Loading<Data>> {
+    static var noVersions: Self {
+        Self {
+            $0.yield(.failed(NoVersions()))
+            $0.finish()
+        }
+    }
 }
 
 extension GraphRepository {
@@ -106,7 +115,7 @@ extension GraphRepository {
 
     func keepAll(in conflict: DataConflict) async throws { throw NoVersions() }
 
-    func data(of version: DataConflict.Version) async throws -> Data { throw NoVersions() }
+    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>> { .noVersions }
 }
 
 /// A list that sets some of a node's children apart. The node links to a list node with the

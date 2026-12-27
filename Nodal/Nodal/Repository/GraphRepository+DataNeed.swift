@@ -33,11 +33,22 @@ enum DataUpdate: Equatable, Sendable {
 
 /// Why a node's data can't be shown: a readable description that keeps the raw error.
 struct DataProblem: LocalizedError, Equatable, Sendable, CustomStringConvertible {
+    enum Kind: Equatable, Sendable {
+        /// Something has to be repaired.
+        case broken
+        /// It can come by itself, and trying again may bring it sooner.
+        case waits
+        /// It comes once the user lets the graph sync. Trying again before is of no use.
+        case notSyncing
+    }
+
     let description: String
+    let kind: Kind
     var errorDescription: String? { description }
 
-    init(_ description: String) {
+    init(_ description: String, _ kind: Kind = .broken) {
         self.description = description
+        self.kind = kind
     }
 }
 

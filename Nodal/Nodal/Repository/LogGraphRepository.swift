@@ -137,23 +137,33 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.edit { try $0.split(conflict.node.node, replacing: conflict.seen) }
     }
 
-    func data(of version: DataConflict.Version) async throws -> Data {
-        switch version.content {
-        case .deleted: return Data()
-        case .content(_, _, let inline?): return inline
-        case .content(let hash, _, nil):
-            let blobs = store.blobs
-            if await !Task.detached(operation: { (try? blobs.isIntact(hash)) ?? false }).value {
-                download: for await state in downloads.follow(hash) {
-                    switch state {
-                    case .coming: continue
-                    case .failed(let problem): throw problem
-                    case .arrived: break download
-                    }
-                }
-                try Task.checkCancellation()
+    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>> {
+        AsyncStream { continuation in
+            let task = Task {
+                await followData(of: version) { continuation.yield($0) }
+                continuation.finish()
             }
-            return try await Task.detached { try blobs.read(hash) }.value
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func followData(of version: DataConflict.Version, _ tell: (Loading<Data>) -> Void) async {
+        guard case .content(let hash, _, let inline) = version.content else { return tell(.loaded(Data())) }
+        if let inline { return tell(.loaded(inline)) }
+        let blobs = store.blobs
+        if await !Task.detached(operation: { (try? blobs.isIntact(hash)) ?? false }).value {
+            download: for await state in downloads.follow(hash) {
+                switch state {
+                case .coming: tell(.loading)
+                case .failed(let problem): tell(.failed(problem))
+                case .arrived: break download
+                }
+            }
+            if Task.isCancelled { return }
+        }
+        switch await Task.detached(operation: { Result { try blobs.read(hash) } }).value {
+        case .success(let data): tell(.loaded(data))
+        case .failure(let error): tell(.failed(error))
         }
     }
 

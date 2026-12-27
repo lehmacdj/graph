@@ -135,6 +135,11 @@ import Testing
         }
         _ = try await label.value("a label without its text") { $0?.missingText != nil }
         let data = await follow(nodes[0])
+        // a version of data in a conflict
+        let hash = try #require(try one.content(contents[2]).hash)
+        let version = DataConflict.Version(
+            content: .content(hash: hash, size: 3_000, inline: nil), device: "first", written: .now)
+        let versionUpdates = await repository.dataUpdates(of: version)
         try await waitForProblem("not-configured", data)
         try configure(pausedSince: .now)
         try await waitForProblem("graph-paused", data)
@@ -143,6 +148,14 @@ import Testing
         second.start()
         _ = try await data.value("the data, without asking again") { [contents] in $0.loaded?.data == contents[0] }
         _ = try await label.value("its text") { $0?.text == longText }
+        // it ends with the data, after the problems
+        var kinds: [DataProblem.Kind] = [], versionData: Data?
+        for await update in versionUpdates {
+            if case .failed(let error) = update { kinds.append(try #require(error as? DataProblem).kind) }
+            versionData = update.loaded
+        }
+        #expect(versionData == contents[2])
+        #expect(kinds == [.notSyncing, .notSyncing, .waits])
 
         // One that the bucket lacks comes when it is there and the user tries again.
         let objects = directory.appending(path: "buckets/b"), aside = directory.appending(path: "aside")
@@ -163,11 +176,6 @@ import Testing
         await repository.retryData(of: nodes[1])
         _ = try await missing.value("the data") { [contents] in $0.loaded?.data == contents[1] }
 
-        // A version in a conflict is read once.
-        let hash = try #require(try one.content(contents[2]).hash)
-        let version = DataConflict.Version(
-            content: .content(hash: hash, size: 3_000, inline: nil), device: "first", written: .now)
-        #expect(try await repository.data(of: version) == contents[2])
         await second.stop().value
     }
 
