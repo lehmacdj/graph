@@ -1,0 +1,180 @@
+import GraphEncryption
+
+/// The files that `FileUploads` knows. Whenever one ends, the engine asks which is next and
+/// what is wrong, and there can be very many. So the answers are kept as the files change,
+/// and don't need a look at each of them.
+struct FilesToUpload {
+    struct File {
+        var size: Int64
+        /// Those that name it, by their numbers.
+        var changes: Set<Int64> = []
+        /// The first of them. Files are uploaded in this order.
+        var first: Int64
+        /// Whether the repair waits for it, also if no unsent change names it.
+        var isOfRepair = false
+        var outcome: Outcome?
+        var upload: Task<Void, Never>?
+        var failure: Failure?
+        var failures = 0
+        /// After a failure, it isn't tried before this.
+        var retry: ContinuousClock.Instant?
+
+        var isWaiting: Bool { outcome == nil && upload == nil }
+        var isLarge: Bool { size > FileUploads.largeSize }
+
+        enum Outcome {
+            case inBucket
+            /// Neither the bucket nor this device has it.
+            case missing
+        }
+
+        /// Why a file couldn't be uploaded.
+        struct Failure: Error, CustomStringConvertible {
+            var description: String
+            /// It isn't about this file: the bucket couldn't be reached, or refused more than the file.
+            var isTemporary: Bool
+        }
+    }
+
+    private(set) var all: [ContentHash: File] = [:]
+    private(set) var inFlight: Set<ContentHash> = []
+    /// Why files failed, each with the first change that names it. A failure stays until the
+    /// file is settled, also while it is tried again.
+    private(set) var failures: [ContentHash: (first: Int64, failure: File.Failure)] = [:]
+    private(set) var ofRepair: Set<ContentHash> = []
+    /// Those that are settled and that no change waits for.
+    private(set) var unneeded: Set<ContentHash> = []
+    /// Those that may begin, and those that wait for their time after a failure. Entries that
+    /// are no longer right are dropped when they come first.
+    private var small = Heap(isBefore: Entry.isBefore), large = Heap(isBefore: Entry.isBefore)
+    private var later = Heap { $0.retry! < $1.retry! }
+    /// How many entries were looked at (counted work, for tests).
+    private(set) var looks = 0
+
+    subscript(_ hash: ContentHash) -> File? {
+        get { all[hash] }
+        set {
+            let old = all[hash]
+            all[hash] = newValue
+            func keep(_ set: WritableKeyPath<Self, Set<ContentHash>>, _ isIn: (File) -> Bool) {
+                switch (old.map(isIn) ?? false, newValue.map(isIn) ?? false) {
+                case (false, true): self[keyPath: set].insert(hash)
+                case (true, false): self[keyPath: set].remove(hash)
+                default: break
+                }
+            }
+            keep(\.inFlight) { $0.upload != nil }
+            keep(\.ofRepair, \.isOfRepair)
+            keep(\.unneeded) { $0.outcome != nil && $0.changes.isEmpty }
+            if let newValue, let failure = newValue.failure {
+                failures[hash] = (newValue.first, failure)
+            } else if old?.failure != nil {
+                failures[hash] = nil
+            }
+            if let entry = newValue.flatMap({ Entry(hash, $0) }),
+                old.flatMap({ Entry(hash, $0) }) != entry
+            {
+                insert(entry)
+            }
+        }
+    }
+
+    private mutating func insert(_ entry: Entry, isDue: Bool = false) {
+        if entry.retry != nil, !isDue {
+            later.insert(entry)
+        } else if entry.isLarge {
+            large.insert(entry)
+        } else {
+            small.insert(entry)
+        }
+    }
+
+    /// The first file that may begin at this time, which is never before that of an earlier
+    /// call. While a large one is in flight, the others pass those that are large.
+    mutating func next(at now: ContinuousClock.Instant) -> ContentHash? {
+        takeDue(at: now)
+        let candidates = [
+            first(of: \.small), inFlight.contains { all[$0]!.isLarge } ? nil : first(of: \.large),
+        ]
+        return candidates.compactMap(\.self).min(by: Entry.isBefore)?.hash
+    }
+
+    /// When the next of those that wait for their time is due, if that is after this one.
+    mutating func nextRetry(after now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+        takeDue(at: now)
+        return later.first?.retry
+    }
+
+    /// Afterwards, the first of `later` is right, and not yet due.
+    private mutating func takeDue(at now: ContinuousClock.Instant) {
+        while let entry = first(of: \.later), entry.retry! <= now {
+            later.removeFirst()
+            insert(entry, isDue: true)
+        }
+    }
+
+    private mutating func first(of heap: WritableKeyPath<Self, Heap>) -> Entry? {
+        while let entry = self[keyPath: heap].first {
+            looks += 1
+            if all[entry.hash].flatMap({ Entry(entry.hash, $0) }) == entry { return entry }
+            self[keyPath: heap].removeFirst()
+        }
+        return nil
+    }
+
+    /// A file that waits, and what decides when it begins.
+    private struct Entry: Equatable {
+        var hash: ContentHash
+        var first: Int64
+        var isLarge: Bool
+        var retry: ContinuousClock.Instant?
+
+        /// Nil if the file isn't to begin.
+        init?(_ hash: ContentHash, _ file: File) {
+            guard file.isWaiting else { return nil }
+            (self.hash, first, isLarge, retry) = (hash, file.first, file.isLarge, file.retry)
+        }
+
+        /// The order in which files begin.
+        static func isBefore(_ one: Entry, _ other: Entry) -> Bool {
+            one.first == other.first ? one.hash < other.hash : one.first < other.first
+        }
+    }
+
+    /// A binary heap.
+    private struct Heap {
+        let isBefore: (Entry, Entry) -> Bool
+        private var entries: [Entry] = []
+
+        init(isBefore: @escaping (Entry, Entry) -> Bool) { self.isBefore = isBefore }
+
+        var first: Entry? { entries.first }
+
+        mutating func insert(_ entry: Entry) {
+            entries.append(entry)
+            var child = entries.count - 1
+            while child > 0, case let parent = (child - 1) / 2,
+                isBefore(entries[child], entries[parent])
+            {
+                entries.swapAt(child, parent)
+                child = parent
+            }
+        }
+
+        mutating func removeFirst() {
+            entries.swapAt(0, entries.count - 1)
+            entries.removeLast()
+            var parent = 0
+            while true {
+                var least = parent
+                for child in [2 * parent + 1, 2 * parent + 2]
+                where child < entries.count && isBefore(entries[child], entries[least]) {
+                    least = child
+                }
+                if least == parent { return }
+                entries.swapAt(parent, least)
+                parent = least
+            }
+        }
+    }
+}

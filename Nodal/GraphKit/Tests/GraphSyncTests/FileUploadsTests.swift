@@ -355,6 +355,74 @@ import Testing
         #expect(await bucket.object(blobKey(hash)) != nil)
     }
 
+    /// A file that the bucket refuses holds up its change or the repair. That the bucket can't
+    /// be reached is an error, and the first are those of the first changes.
+    @Test(.timeLimit(.minutes(1))) func kindsOfFailures() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let hashes = try (1...10).map {
+            try #require(try device.store.content(Data(repeating: $0, count: 2_000)).hash)
+        }
+        let refused = Set(hashes[8...].map(blobKey))
+        front.before { request, key in
+            guard request == .put else { return }
+            throw refused.contains(key)
+                ? UploaderTests.tooLarge : InMemoryObjectStore.Fault(.put).error
+        }
+        for (number, hash) in hashes.enumerated() {
+            try await uploads.add(Int64(20 - number), waitingFor: [hash])
+        }
+        await uploads.addForRepair(hashes[0], of: 20)
+        await uploads.addForRepair(hashes[9], of: 11)
+        await uploads.serve()
+        #expect(await uploads.blocked == Set(hashes[8...]))
+        #expect(await uploads.blockedOfRepair == [hashes[9]: 11])
+        let paths = hashes[..<8].reversed().map { device.store.blobs.url(for: $0).path }
+        let errors = await uploads.errors.map { "\($0)" }
+        #expect(errors.count == paths.count)
+        #expect(zip(errors, paths).allSatisfy { $0.contains($1) })
+    }
+
+    /// A file that arrived is forgotten, unless a change waits for it.
+    @Test(.timeLimit(.minutes(1))) func forgetsWhatArrived() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let hashes = try (1...2).map {
+            try #require(try device.store.content(Data(repeating: $0, count: 2_000)).hash)
+        }
+        await uploads.lookAgain(for: [hashes[0]])
+        try await uploads.add(1, waitingFor: [hashes[1]])
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == Set(hashes))
+        #expect(await uploads.takeArrived() == Set(hashes))
+        #expect(await uploads.snapshot().settled == [hashes[1]])
+        #expect(await uploads.takeArrived() == [])
+    }
+
+    /// Also of a file that was settled since, and that has to be uploaded once more.
+    @Test(.timeLimit(.minutes(1))) func forgetsWaits() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let data = Data(repeating: 1, count: 2_000)
+        let hash = try #require(try device.store.content(data).hash)
+        try await uploads.add(1, waitingFor: [hash])
+        front.before { request, _ in
+            if request == .put { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        await uploads.serve()
+        #expect(await uploads.nextRetry == clock.now + .seconds(30))
+
+        clock.advance(by: .seconds(30))
+        try FileManager.default.removeItem(at: device.store.blobs.url(for: hash))
+        await uploads.serve()
+        #expect(await uploads.snapshot().missing == [hash])
+        _ = try device.store.content(data)
+        #expect(await uploads.returned(among: [hash]) == [hash])
+        await uploads.retryNow()
+        await uploads.serve()
+        #expect(await uploads.nextRetry == clock.now + .seconds(30))
+    }
+
     // MARK: The engine by itself
 
     /// While a large file is uploaded, edits are sent, others' changes and a

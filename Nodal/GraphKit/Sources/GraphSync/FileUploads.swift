@@ -19,38 +19,11 @@ actor FileUploads {
     /// Called whenever a file has been settled or has failed.
     private let onProgress: @Sendable () -> Void
 
-    private struct File {
-        var size: Int64
-        /// Those that name it, by their numbers.
-        var changes: Set<Int64> = []
-        /// The first of them. Files are uploaded in this order.
-        var first: Int64
-        /// Whether the repair waits for it, also if no unsent change names it.
-        var isOfRepair = false
-        var outcome: Outcome?
-        var upload: Task<Void, Never>?
-        var failure: Failure?
-        var failures = 0
-        /// After a failure, it isn't tried before this.
-        var retry: ContinuousClock.Instant?
+    private typealias File = FilesToUpload.File
+    private typealias Outcome = File.Outcome
+    private typealias Failure = File.Failure
 
-        var isWaiting: Bool { outcome == nil && upload == nil }
-    }
-
-    private enum Outcome {
-        case inBucket
-        /// Neither the bucket nor this device has it.
-        case missing
-    }
-
-    /// Why a file couldn't be uploaded.
-    private struct Failure: Error, CustomStringConvertible {
-        var description: String
-        /// It isn't about this file: the bucket couldn't be reached, or refused more than the file.
-        var isTemporary: Bool
-    }
-
-    private var files: [ContentHash: File] = [:]
+    private var files = FilesToUpload()
     /// Grows whenever a file is settled, or fails for a new reason that the user
     /// is to be told.
     private(set) var progress = 0
@@ -85,7 +58,7 @@ actor FileUploads {
 
     func snapshot() -> Snapshot {
         var snapshot = Snapshot()
-        for (hash, file) in files {
+        for (hash, file) in files.all {
             if let outcome = file.outcome {
                 snapshot.settled.insert(hash)
                 if outcome == .missing { snapshot.missing.insert(hash) }
@@ -146,7 +119,7 @@ actor FileUploads {
     /// Forgets which files the bucket has, since it may have lost them.
     func beginAgain() async {
         await cancelAll()
-        for (hash, file) in files {
+        for (hash, file) in files.all {
             var file = file
             file.outcome = nil
             file.isOfRepair = false
@@ -175,18 +148,18 @@ actor FileUploads {
     }
 
     /// How many files the repair waits for.
-    var countOfRepair: Int { files.values.count(where: \.isOfRepair) }
+    var countOfRepair: Int { files.ofRepair.count }
 
     /// Files of the repair that can't be uploaded, each with a change that names
     /// it.
     var blockedOfRepair: [ContentHash: Int64] {
-        files.filter { $0.value.isOfRepair && $0.value.failure?.isTemporary == false }
+        files.failures.filter { files.ofRepair.contains($0.key) && !$0.value.failure.isTemporary }
             .mapValues(\.first)
     }
 
     /// Files that this device has and can't upload.
     var blocked: Set<ContentHash> {
-        Set(files.filter { $0.value.failure?.isTemporary == false }.keys)
+        Set(files.failures.filter { !$0.value.failure.isTemporary }.keys)
     }
 
     /// The repair no longer waits for these. The changes that name them do.
@@ -211,26 +184,27 @@ actor FileUploads {
     /// The files that the bucket has got since the last call.
     func takeArrived() -> Set<ContentHash> {
         defer { arrived = [] }
-        files = files.filter { !$0.value.changes.isEmpty || $0.value.outcome == nil }
+        for hash in files.unneeded { files[hash] = nil }
         return arrived
     }
 
     /// Failures that aren't about one file, until the file is settled.
     var errors: [any Error] {
-        files.values.filter { $0.failure?.isTemporary == true }.sorted { $0.first < $1.first }
-            .compactMap(\.failure)
+        files.failures.values.filter(\.failure.isTemporary).sorted { $0.first < $1.first }
+            .map(\.failure)
     }
 
     /// When the next file that failed is to be tried again. One that is due
     /// already only waits for others to end.
-    var nextRetry: ContinuousClock.Instant? {
-        let now = options.now()
-        return files.values.filter(\.isWaiting).compactMap(\.retry).filter { $0 > now }.min()
-    }
+    var nextRetry: ContinuousClock.Instant? { files.nextRetry(after: options.now()) }
 
     /// Forgets the waits after failures.
     func retryNow() {
-        for hash in files.keys { (files[hash]!.failures, files[hash]!.retry) = (0, nil) }
+        for (hash, file) in files.all where file.failures > 0 {
+            var file = file
+            (file.failures, file.retry) = (0, nil)
+            files[hash] = file
+        }
     }
 
     /// Each upload is sealed into a file of its own first. Of files that are
@@ -242,32 +216,18 @@ actor FileUploads {
     /// - Returns: false if none are in flight, so that there is nothing to do.
     @discardableResult
     func startDue() -> Bool {
-        var inFlight = files.values.filter { $0.upload != nil }
-        guard !isStopped, inFlight.count < options.filesInFlight else { return !inFlight.isEmpty }
+        guard !isStopped else { return !files.inFlight.isEmpty }
         let now = options.now()
-        while inFlight.count < options.filesInFlight {
-            let hasLarge = inFlight.contains { $0.size > Self.largeSize }
-            // There can be very many, so they aren't sorted for the few that begin.
-            let next = files.lazy.filter { _, file in
-                file.isWaiting && file.retry.map { $0 <= now } ?? true
-                    && !(hasLarge && file.size > Self.largeSize)
-            }.min(by: Self.isBefore)
-            guard let next else { break }
-            start(next.key)
-            inFlight.append(next.value)
+        while files.inFlight.count < options.filesInFlight, let next = files.next(at: now) {
+            start(next)
         }
-        return !inFlight.isEmpty
-    }
-
-    private static func isBefore(
-        _ one: (key: ContentHash, value: File), _ other: (key: ContentHash, value: File)
-    ) -> Bool {
-        one.value.first == other.value.first
-            ? one.key < other.key : one.value.first < other.value.first
+        return !files.inFlight.isEmpty
     }
 
     /// Waits for all in flight.
-    func finishStarted() async { await Self.wait(for: files.values.compactMap(\.upload)) }
+    func finishStarted() async {
+        await Self.wait(for: files.inFlight.compactMap { files[$0]?.upload })
+    }
 
     static let smallSize: Int64 = 1_024 * 1_024
     static let smallFilesInFlush: (count: Int, size: Int64) = (200, 8 * 1_024 * 1_024)
@@ -276,8 +236,9 @@ actor FileUploads {
     /// flush sends also a longer note. It doesn't wait for large files.
     func finishSmall() async {
         var size: Int64 = 0
-        let small = files.filter { $0.value.outcome == nil && $0.value.size <= Self.smallSize }
-            .sorted { Self.isBefore($0, $1) }.prefix(Self.smallFilesInFlush.count)
+        let small = files.all.filter { $0.value.outcome == nil && $0.value.size <= Self.smallSize }
+            .sorted { ($0.value.first, $0.key) < ($1.value.first, $1.key) }
+            .prefix(Self.smallFilesInFlush.count)
             .prefix { size += $0.value.size; return size <= Self.smallFilesInFlush.size }
             .map(\.key)
         for from in stride(from: 0, to: small.count, by: options.filesInFlight) {
@@ -290,7 +251,7 @@ actor FileUploads {
 
     /// Cuts short what is in flight. Those files wait again.
     func cancelAll() async {
-        let uploads = files.values.compactMap(\.upload)
+        let uploads = files.inFlight.compactMap { files[$0]?.upload }
         for upload in uploads { upload.cancel() }
         await Self.wait(for: uploads)
     }
