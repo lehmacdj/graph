@@ -111,6 +111,7 @@ A graph that is synced already isn't refused, for example a backup, or the same 
 **If the entry names the same graph in another bucket,** `add` without remote options leaves the entry as it is, and names both buckets and the way out: a backup from before a move was probably put here (see Rebuilding and recovery: The place of a graph). With remote options, it writes the bucket that they name. If that is another one than the graph synced with, nothing is sent until the user runs `ge sync repair`. [AGENT CHOICE: remote-changed] To move a graph, `ge sync repair` with the new remote options is better, since it looks at the old bucket first, and `add` says so. If another entry's database has the same graph id and another bucket, `add` says this too, since the two won't exchange edits. [AGENT CHOICE: remote-changed]
 
 **If the directory holds another graph than its entry names,** a backup from before a merge was probably put here. `add` names both graphs and the merge, and asks whether to sync this one as a graph of its own. The default is no, which changes nothing, and `--yes` answers yes, for scripts.
+
 ```
 $ ge sync add ~/graph
 ~/graph holds graph 5e0c…, but its configuration names graph 91d2…
