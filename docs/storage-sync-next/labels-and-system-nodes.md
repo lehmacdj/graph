@@ -118,7 +118,7 @@ An import of a node-file graph refuses before it writes anything if one of these
 | `merged-into` | `4EaGEVNlNrqz` | `mg` | from a stub to its survivor |
 | `kind-of` | `SsuIal8QeBGq` | programs that create type nodes, and the user | from a type to a more general one |
 
-- A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` uses the canonical name, and the app uses a localized one. If the label has keys in the index and the canonical name is no longer one of them, the user has renamed it. It is then shown by its first key in code point order. [AGENT CHOICE: hierarchy-texts]
+- A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` and the app use the canonical name. If the label has keys in the index and the canonical name is no longer one of them, the user has renamed it. It is then shown by its first key in code point order. [AGENT CHOICE: hierarchy-texts]
 - The member label is named `.`, and it has a description in every graph: `Membership: the node this edge leads to is in the node it comes from.` The description is an ordinary one, on a node with a fixed id (`kRexjxFKjOSg`), and programs create it with the system nodes. That node counts as a system node. An edge that a user labels `member` has an ordinary label.
 - Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything, unless the user has indexed the system label under a text by hand.
 - Every program ensures index entries for `name`, `description`, `favorites`, `worse` and `kind-of`, each keyed by the hierarchy's plain label for its name. A user who removes such an entry therefore finds it again later. The member label and `merged-into` get none, so typing `"."` or `merged-into` on a new edge makes an ordinary label. An entry that a user adds for them by hand works like any other.
@@ -181,7 +181,7 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 - Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last. The app uses the same order, after any time it sorts by first. [AGENT CHOICE: label-listing-details]
 - If a label's name is in conflict, `ge` writes the label with its id and adds one note that gives the versions and how to keep one on the name node. [AGENT CHOICE: label-listing-details]
 
-When `mk` or `tag` creates a plain label, it prints `created 1 plain label` instead of the lines for the membership edge and index entry. `--verbose` shows those lines. `ls @S` shows a label's keys as its incoming edges from `labels`.
+When `mk` or `tag` creates a plain label, it prints `created 1 plain label` instead of the lines for the membership edge and index entry. `ls @S` shows a label's keys as its incoming edges from `labels`.
 
 ## Label texts on a device
 

@@ -62,7 +62,8 @@ These transactions may hold the write lock for longer than about a second, becau
 - a command or an app action that makes a large change;
 - applying another device's large change;
 - replaying a large change from the local log during a rebuild;
-- applying a large change that waited for an upgrade.
+- applying a large change that waited for an upgrade;
+- marking what has to be sent again or looked at, when a repair begins or a graph gets another bucket.
 
 A **large** change is one that is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches of about a second, which are limited by the number of changes as well as by their size, so that thousands of tiny ones, or entries without an id, don't make one long transaction. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
 

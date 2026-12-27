@@ -416,7 +416,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## join-in-the-app
 
-- **Chosen:** The app offers "Join a synced graph" where it opens and creates graphs, and lists the graphs that it finds under the prefix.
+- **Chosen:** The app offers "Join a synced graph" where it opens and creates graphs, and lists the graphs that it finds under the prefix. It takes the key code there, and in the sync settings of a graph whose key is missing.
 - **Instead of:** Only a field for the graph's id, 32 digits to type on a phone. Or joining only with `ge`, which leaves an iPhone without a way to get a graph that is only in the bucket.
 - **Why:** An iPhone has no `ge`. Listing the ids needs no key and nothing new in the bucket.
 - **Checked:** Not yet, since it isn't built.

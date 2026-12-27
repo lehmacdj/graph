@@ -102,7 +102,7 @@ ge sync: the bucket already holds graph 5e0c…, so another copy of it was added
   ge sync join --merge ~/Graphs/main 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```
 
-`add` looks with one listing of `<prefix>/<graph id hex>/`. If it can't look, because the bucket can't be reached, there are no credentials yet, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
+`add` looks with one listing of `<prefix>/<graph id hex>/`. If there are no credentials for the bucket yet, it asks for them first on a terminal. If it can't look, because the bucket can't be reached, there are still no credentials, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
 
 The database doesn't record the region. `ge sync add` without remote options takes the one of another entry with the same endpoint and bucket, and otherwise `auto`. Where a message suggests remote options and the region isn't known, it says to add `--region` if the bucket needs another one than `auto`.
 
@@ -117,11 +117,11 @@ It warns about a folder that macOS protects from background programs. On a Mac, 
 
 ```
 $ ge sync add ~/Graphs/main --endpoint https://0123abcd.r2.cloudflarestorage.com --bucket graphs --prefix main
-Switched /Users/devin/Graphs/main from local to synced
 No credentials for bucket graphs are stored on this Mac yet.
 Access key id: 3c1f…
 Secret access key:
 Stored the credentials 3c1f… for bucket graphs in the Keychain
+Switched /Users/devin/Graphs/main from local to synced
 Syncing /Users/devin/Graphs/main (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with https://0123abcd.r2.cloudflarestorage.com bucket graphs prefix main
 On another device: ge sync join <dir> 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```

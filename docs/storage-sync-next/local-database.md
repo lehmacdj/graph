@@ -10,7 +10,7 @@ Each device keeps one copy of each graph, as a directory. It can be moved as one
   blobs/<aa>/<hash>    content-addressed blobs; <hash> is 64 lowercase hex digits, <aa> its first two
 ```
 
-A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. The database must not live in iCloud Drive or on a network file system, because WAL needs shared memory on a local disk. So nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`.
+A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. The database must not live in iCloud Drive or on a network file system, because WAL needs shared memory on a local disk. So nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`, and a network drive with `target-on-network-drive`.
 
 ## Connections and transactions
 
@@ -45,7 +45,7 @@ A transaction holds the write lock for at most about a second, except for the lo
 
 ## Schema
 
-This is schema version 4 (`PRAGMA user_version = 4`). Programs for it refuse databases of versions 1 to 3, which held only test data, all with the code `prototype-database`. [AGENT CHOICE: schema-version-four] A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph. Its directory is still that of a SQLite graph, so no program takes it for node files. The app lists it, and says on opening that it holds no graph yet. Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`. A program that fails to create a graph deletes only files that it made itself. Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
+This is schema version 4 (`PRAGMA user_version = 4`). Programs for it refuse databases of versions 1 to 3, which held only test data, all with the code `prototype-database`. [AGENT CHOICE: schema-version-four] A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph. Its directory is still that of a SQLite graph, so no program takes it for node files. The app doesn't list it. Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`. A program that fails to create a graph deletes only files that it made itself. Local tables are not permanent, but both implementations use the same ones, because several programs open one database.
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;

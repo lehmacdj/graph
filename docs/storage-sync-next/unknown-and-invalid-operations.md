@@ -22,7 +22,7 @@ Whatever the outcome, only this change is affected. No other change waits for it
 
 A reader applies an invalid change as if it had no actions **(permanent)**. The change counts as applied, and it is stored, sent and merged like any other. Its timestamp does not move the clock, and it gives no node any time. The engine adds an `invalid change` notice. So one bad writer can't stop anything.
 
-**Checks before uploading.** The engine decodes and validates every change that names its current device id before uploading it, whichever program wrote it. That includes one which a copy of this database wrote and which a repair or a move sends again. Invalid changes of other devices are sent as they are. So is one that this device wrote under an earlier device id, before `ge sync add`, a merge or a rejoin, since nothing tells it from another device's. Its bytes are kept, but every reader applies it as if it had no actions. It keeps back only the one that fails, and sends the others, which can make other devices report it as missing or not sent yet. [AGENT CHOICE: held-back-changes] An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update. If the check was wrong, the updated program uploads the change as it is. Version 1 has no repair for one that really is invalid. Writing and applying changes says that writers also check each change when they write it.
+**Checks before uploading.** The engine decodes and validates every change that names its current device id before uploading it, whichever program wrote it. That includes one which a copy of this database wrote and which a repair or a move sends again. Invalid changes of other devices are sent as they are. So is one that this device wrote under an earlier device id, before `ge sync add`, a merge or a rejoin, since nothing tells it from another device's. So is an own change that waits for an update, which this program can't read. Its bytes are kept, but every reader applies it as if it had no actions. It keeps back only the one that fails, and sends the others, which can make other devices report it as missing or not sent yet. [AGENT CHOICE: held-back-changes] An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update. If the check was wrong, the updated program uploads the change as it is. Version 1 has no repair for one that really is invalid. Writing and applying changes says that writers also check each change when they write it.
 
 ## Unknown operations wait
 
@@ -34,7 +34,7 @@ Two consequences are accepted. A later edit can show before the one that waits. 
 
 **What the user sees:**
 
-- While changes wait, `ge sync status` and the app show "N changes wait for an update", as one count, since the program can't read which device wrote them, and the engine records an `upgrade needed` notice.
+- While changes wait, `ge sync status` and the app show "N changes wait for an update", as one count, since the program can't read which device wrote them, and the engine records an `upgrade needed` notice. Local database says when it goes (see Sync state).
 - After the upgrade, the engine adds an `applied after update` notice, which says which devices' changes then applied. It stays until the user dismisses it. There is no list of affected nodes.
 
 **What later readers may change.** Waiting is the conservative rule, and a later program may relax it without a format change:

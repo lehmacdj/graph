@@ -102,7 +102,7 @@ merging @a into @b copies 48,210 edges (about 6 MB to sync)
 proceed (y/n): 
 ```
 
-`y`, `Y` and `yes` proceed. `n`, `N`, `no` and the end of input cancel with `cancelled!`. After any other answer it asks again with `please enter (y/n): `. The prompt about a dualized graph also takes the end of input as no. `mg --yes` skips the question, for scripts. The app shows the same text in an alert.
+`y`, `Y` and `yes` proceed. `n`, `N`, `no` and the end of input cancel with `cancelled!`. After any other answer it asks again with `please enter (y/n): `. The prompt about a dualized graph also takes the end of input as no. `mg --yes` skips the question, for scripts. Once the app can merge nodes, it shows the same text in an alert.
 
 ## Stubs
 
@@ -183,7 +183,7 @@ $ ge -e 'cd notes; split'
 - Each writes the hash, the size and any inline content, so neither needs a download. A blob that is on the device is read only for the warning about types below. The set-data replaces every version that the writer saw. The argument of `sd` may later accept other sources, such as a file.
 - Setting the value that a node already has writes nothing, unless its data is in conflict. Then every write resolves the conflict. `sd` can't know which versions the user saw in an earlier list, so on a conflict it prints each content that it replaces, with its device and time. A version that arrived in between then shows. Each has one line, such as `replaced ^7692c3 (this device, Dec 23 2026 19:00:00)`. [AGENT CHOICE: sd-output]
 
-After `sd`, `swd`, `vi` or a resolved conflict, `ge` corrects the node's types if the content leaves no doubt, such as a PNG that became an MP3 (see Imports, types and migration: When a file changes). [AGENT CHOICE: types-and-extensions-together] `ge check-types` lists the types that no longer fit (see Imports, types and migration: Types that no longer fit).
+After `sd`, `swd` or `vi`, `ge` corrects the node's types if the content leaves no doubt, such as a PNG that became an MP3 (see Imports, types and migration: When a file changes). [AGENT CHOICE: types-and-extensions-together] `ge check-types` lists the types that no longer fit (see Imports, types and migration: Types that no longer fit).
 
 ## `rmnf`
 
