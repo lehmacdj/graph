@@ -4,6 +4,8 @@
 module Graph.Versions
   ( DataContent (..),
     SeenVersions (..),
+    ContentHere (..),
+    bytesHere,
     versionName,
     contentNamed,
     listContents,
@@ -42,6 +44,20 @@ data DataContent = DataContent
 -- database, which never changes, and its place in the change
 newtype SeenVersions = SeenVersions [(Int64, Int64)]
   deriving stock (Eq, Show, Generic)
+
+-- | What this device has of a content
+data ContentHere
+  = Here ByteString
+  | NotHere
+  | -- | its file doesn't hold it, which counts as absent, or can't be read, with
+    -- what to tell the user
+    Damaged UserError
+  | NotReadable UserError
+
+bytesHere :: ContentHere -> Maybe ByteString
+bytesHere = \case
+  Here bytes -> Just bytes
+  _ -> Nothing
 
 hex :: DataContent -> Maybe Text
 hex c = decodeUtf8 . toStrict . toLazyByteString . byteStringHex <$> c.hash

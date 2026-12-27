@@ -311,7 +311,8 @@ contentBytes tx = \case
 withLengthOfFile :: Transaction -> Content -> IO Content
 withLengthOfFile tx = \case
   Content digest size Nothing -> do
-    actual <- blobLength (graphDirectory tx) digest
+    -- (reading the file says why it can't be read)
+    actual <- blobLength (graphDirectory tx) digest `catch` \(_ :: UserError) -> pure Nothing
     pure (Content digest (fromMaybe size actual) Nothing)
   content -> pure content
 

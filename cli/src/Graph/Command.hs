@@ -1545,7 +1545,7 @@ filesToType c = do
               readingGraph (expandDirectives p >>= Paths.queryTargets nid) >>= atNodes . toList
     atNodes ns = do
       contents <- readingGraph (traverse contentsHere ns)
-      let one (n, found) = (n,) <$> single (toList found)
+      let one (n, found) = (n,) <$> single (map bytesHere (toList found))
           -- a node without data counts as an empty file
           single = \case
             [] -> Just ""
@@ -2351,12 +2351,13 @@ contentsToCompare nid =
 data TypeCheck = Misfit | DataAbsent | InConflict
   deriving stock (Eq)
 
--- | Contents by their hashes, none for one that isn't on this device
-type Contents = Map ByteString (Maybe ByteString)
+-- | Contents by their hashes
+type Contents = Map ByteString ContentHere
 
 -- | The contents of the one node that the path of @sd@ or @swd@ reaches, read
 -- before its transaction, which may not read blobs. Nothing is known of them if
--- the path has a URL that is yet to be imported, unless it is that URL.
+-- the path has a URL that is yet to be imported, unless it is that URL. Fails if
+-- one can't be read.
 contentsAtPath ::
   ( CommandEffects effs,
     Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs
@@ -2372,7 +2373,7 @@ contentsAtPath p0 =
       case p0 of
         Directive _ (HttpResource uri)
           | Just new <- lookup uri fetched ->
-              pure (singletonMap new.digest (Just new.content))
+              pure (singletonMap new.digest (Here new.content))
         _
           | any (`member` fetched) (urlsIn p0) -> pure mempty
           | otherwise -> do
@@ -2381,8 +2382,14 @@ contentsAtPath p0 =
                 p <- expandDirectives p0
                 -- (the command refuses any other number)
                 toList <$> Paths.queryTargets nid p >>= \case
-                  [n] -> contentsHere n
+                  [n] -> readableContents n
                   _ -> pure mempty
+
+readableContents :: (Members [Labels, Error UserError] effs) => NID -> Eff effs Contents
+readableContents n = do
+  contents <- contentsHere n
+  headMay [e | NotReadable e <- toList contents] & traverse_ throwError
+  pure contents
 
 -- | The hash of the version of the node's data that the user named, or none if
 -- that is the deletion
@@ -2815,14 +2822,16 @@ runCommand' open = \case
         if standing.contents > 0 then pure Nothing else Just . toList <$> contentsHere n
       case read' of
         Right Nothing -> pure (Just InConflict)
-        Right (Just [Nothing]) -> pure (Just DataAbsent)
-        Right (Just [Just content]) -> do
+        Right (Just [NotHere]) -> pure (Just DataAbsent)
+        Right (Just [Here content]) -> do
           misfit <- (>>= misfitTypes tree n types) <$> examineContent [] content
           traverse_ (traverse_ (echo . unpack) . describeMisfit tree) misfit
           pure (misfit $> Misfit)
-        Right _ -> pure Nothing
-        -- a damaged file doesn't stop the check of the others
+        -- these don't stop the check of the others
+        Right (Just [Damaged e]) -> warn e $> Nothing
+        Right (Just [NotReadable e]) -> warn e $> Nothing
         Left (_, e) -> warn e $> Nothing
+        Right _ -> pure Nothing
     let count result singular plural =
           let k = length (filter (== Just result) checked)
            in echo . unpack $ tshow k <> " " <> if k == 1 then singular else plural
@@ -2892,7 +2901,7 @@ runCommand' open = \case
     -- before the contents are read
     checkingWritable
     old <- contentsToCompare nid
-    let knowing new = maybe (pure mempty) (examined . mapMaybe snd . mapToList . (<> new)) old
+    let knowing new = maybe (pure mempty) (examined . mapMaybe bytesHere . toList . (<> new)) old
     case source of
       VersionOfData version -> do
         known <- knowing mempty
@@ -2925,9 +2934,9 @@ runCommand' open = \case
   SwapData p0 -> do
     nid <- currentLocation
     checkingWritable
-    own <- readingGraph (contentsHere nid)
+    own <- readingGraph (readableContents nid)
     others <- contentsAtPath p0
-    known <- examined (mapMaybe snd (mapToList (own <> others)))
+    known <- examined (mapMaybe bytesHere (toList (own <> others)))
     inOneOperation (urlsIn p0) do
       p <- expandDirectives p0
       editing do

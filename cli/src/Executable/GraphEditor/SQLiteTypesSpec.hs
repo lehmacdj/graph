@@ -1,6 +1,7 @@
 -- | The types of data on SQLite graphs, run through @ge@
 module Executable.GraphEditor.SQLiteTypesSpec where
 
+import DAL.Log.Blobs (blobPath, storeBlob)
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
@@ -12,10 +13,12 @@ import Data.Text qualified as T
 import Executable.GraphEditor.SQLiteGraphSpec (geWith, link, servingHttp)
 import Graph.SystemNodes (fileExtensionsNID, memberLabelNID, mimeTypesNID)
 import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID)
+import Graph.Versions (bytesHere)
 import Models.Edge
 import Models.NID
 import MyPrelude hiding (link)
 import System.Directory
+import System.Posix.Files (setFileMode)
 import Utils.Testing
 
 spec_typesOfData :: Spec
@@ -70,7 +73,7 @@ spec_typesOfData = do
       contentsIn :: FilePath -> IO [(NID, ByteString)]
       contentsIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
         ids <- toList <$> Store.allNodes (connection tx)
-        concat <$> for ids \n -> map (n,) . catMaybes . toList <$> contentsHere tx n
+        concat <$> for ids \n -> map (n,) . mapMaybe bytesHere . toList <$> contentsHere tx n
   it "gives data its type when a node gets its first data" $ inGraph \_ dir -> do
     done "text a hello" dir
     done "text b **b** and [l](t)" dir
@@ -322,6 +325,35 @@ spec_typesOfData = do
       (_, dry, _) <- geWith [] dir ["--dry-run", "-e", line]
       decodeUtf8 dry `shouldSatisfy` (decodeUtf8 (changed a "text/uri-list" "text/plain") `isInfixOf`)
       ge dir line `shouldReturn` (0, changed a "text/uri-list" "text/plain", "")
+  it "warns of files that are damaged or can't be read" $ inGraph \_ dir -> do
+    let old = png <> replicate 2000 97
+        fileOf content = blobPath dir (contentHash content)
+        setLarge content k = do
+          withLogGraph "ge test" (pure ()) dir \g -> storeBlob g.directory (fromStrict content)
+          changing dir \tx -> Store.setData tx (smallNID k) (Content (contentHash content) (fromIntegral (length content)) Nothing)
+          void (ge dir ("tag " <> show mimeTypesNID <> "/image/png " <> show (smallNID k)))
+        says code text = decodeUtf8 text `shouldSatisfy` ((code :: Text) `isInfixOf`)
+    done "text a hello" dir
+    changing dir \tx -> Store.setData tx (smallNID 12) (inlineContent "hello")
+    setLarge old 10
+    setLarge (old <> "b") 11
+    writeFile (fileOf (old <> "b")) "damaged"
+    setFileMode (fileOf old) 0
+    (code, out, err) <- ge dir "check-types"
+    code `shouldBe` 0
+    says "0 files couldn't be checked: their data isn't on this device" out
+    for_ ["(blob-not-readable)", "(blob-damaged "] (`says` err)
+    -- new data that can't be read is refused, and changes nothing
+    (refused, _, why) <- ge dir ("at a {sd " <> show (smallNID 10) <> "}")
+    refused `shouldBe` 1
+    says "(blob-not-readable)" why
+    ge dir "at a cat" `shouldReturn` (0, "hello", "")
+    -- old data that can't be read can be replaced
+    for_ [10, 11] \k -> do
+      (replaced, _, warning) <- ge dir ("at " <> show (smallNID k) <> " {sd " <> show (smallNID 12) <> "}")
+      replaced `shouldBe` 0
+      says "(type-changed)" warning
+      ge dir ("at " <> show (smallNID k) <> " cat") `shouldReturn` (0, "hello", "")
   it "lists the files whose types don't fit, with commands that correct them" $ inGraph \scratch dir -> do
     let node = smallNID
         setData k content = changing dir \tx -> Store.setData tx (node k) content

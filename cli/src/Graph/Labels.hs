@@ -8,7 +8,7 @@
 module Graph.Labels where
 
 import Graph.GraphMetadataEditing
-import Graph.Versions (DataContent, SeenVersions)
+import Graph.Versions (ContentHere, DataContent, SeenVersions)
 import Models.Augmentation.Fetcher
 import Models.Augmentation.Standing
 import Models.Connect
@@ -61,9 +61,9 @@ data Labels :: Effect where
   -- deletion)
   ReadContent :: NID -> Maybe ByteString -> Labels m (Maybe ByteString)
   -- | The bytes of each of the contents of the node's data that isn't a
-  -- deletion, by its hash, none for one that isn't on this device: this asks
-  -- for no download. Nothing in other graphs.
-  ContentsHere :: NID -> Labels m (Map ByteString (Maybe ByteString))
+  -- deletion, by its hash, if they are on this device: this asks for no
+  -- download. Nothing in other graphs.
+  ContentsHere :: NID -> Labels m (Map ByteString ContentHere)
   -- | Make one of the contents of the first node the data of the second, which
   -- settles a conflict there
   CopyContent :: NID -> Maybe ByteString -> NID -> Labels m ()

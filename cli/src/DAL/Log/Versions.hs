@@ -12,7 +12,7 @@ module DAL.Log.Versions
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), hashHex)
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobLength, hashHex)
 import DAL.Log.Database
 import DAL.Log.Labels (toNFC)
 import DAL.Log.Operation (Content (..))
@@ -22,6 +22,7 @@ import Data.Char (isPrint)
 import Data.Text qualified as T
 import Data.Time (getTimeZone, getZonedTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Error.UserError
 import Graph.Versions
 import Models.NID
 import MyPrelude
@@ -77,7 +78,7 @@ dataContents tx n = do
     zone <- getTimeZone written
     -- one version of a content may have it inline and another not
     content <- versionContent tx n (contentDigest v.content)
-    bytes <- contentBytes tx content
+    here <- contentHere tx n content
     label <- deviceLabel conn v.device
     pure
       DataContent
@@ -85,20 +86,33 @@ dataContents tx n = do
           size = case content of
             Content _ size _ -> fromIntegral size
             Deleted -> 0,
-          start = bytes >>= startOf,
+          start = bytesHere here >>= startOf,
           device = label,
           writtenAt = utcToLocalTime zone written
         }
   where
     conn = connection tx
 
--- | The bytes of each content that isn't a deletion, by its hash, none for one
--- that isn't on this device
-contentsHere :: Transaction -> NID -> IO (Map ByteString (Maybe ByteString))
+-- | The bytes of each content that isn't a deletion, by its hash, if they are on
+-- this device
+contentsHere :: Transaction -> NID -> IO (Map ByteString ContentHere)
 contentsHere tx n = do
   versions <- dataVersions (connection tx) n
   mapFromList <$> for (ordNub (mapMaybe (contentDigest . (.content)) versions)) \digest ->
-    (digest,) <$> (versionContent tx n (Just digest) >>= contentBytes tx)
+    (digest,) <$> (versionContent tx n (Just digest) >>= contentHere tx n)
+
+contentHere :: Transaction -> NID -> Content -> IO ContentHere
+contentHere tx n content =
+  try (contentBytes tx content) >>= \case
+    Left (e :: UserError) -> pure (NotReadable (OtherError ("the data of " <> tshow n <> ": " <> tshow e)))
+    Right (Just bytes) -> pure (Here bytes)
+    Right Nothing -> case content of
+      Content digest _ Nothing -> do
+        isThere <- isJust <$> blobLength dir digest
+        pure (if isThere then Damaged (blobDamaged dir (BlobNotDownloaded n digest)) else NotHere)
+      _ -> pure NotHere
+  where
+    dir = graphDirectory tx
 
 -- | How many different contents the node's data is in conflict between, 0 if it
 -- is not in conflict

@@ -49,7 +49,8 @@ import System.Directory
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile, openBinaryTempFile)
-import System.Posix.Files (getFileStatus, isDirectory, isRegularFile, setFdMode)
+import System.IO.Error (ioeGetErrorString)
+import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly),
@@ -130,9 +131,11 @@ storeBlob graphDir bytes = do
 -- that doesn't counts as absent.
 blobIsIntact :: FilePath -> ByteString -> IO Bool
 blobIsIntact graphDir digest =
-  ifPresent False (blobPath graphDir digest) \h -> do
+  fmap (fromMaybe False) . ifPresent path $ withBinaryFile path ReadMode \h -> do
     bytes <- L.hGetContents h
-    evaluate (ByteArray.convert (hashlazy bytes :: Hash.Digest SHA256) == digest)
+    Just <$> evaluate (ByteArray.convert (hashlazy bytes :: Hash.Digest SHA256) == digest)
+  where
+    path = blobPath graphDir digest
 
 -- | The hashes of the blobs that the graph in this directory has files for, and
 -- the directories that can't be read, each with the reason. Other files, such as
@@ -206,22 +209,29 @@ copyBlob graphDir newDir digest =
           let context' = hashUpdate context chunk
           context' `seq` copyChunks source target context'
 
--- | The content of the blob with this hash, unless it is absent
+-- | The content of the blob with this hash, unless it is absent or damaged
 readBlob :: FilePath -> ByteString -> IO (Maybe ByteString)
 readBlob graphDir digest =
-  ifPresent Nothing (blobPath graphDir digest) \h -> do
+  ifPresent path $ withBinaryFile path ReadMode \h -> do
     bytes <- hGetContents h
     pure (justIfTrue (contentHash bytes == digest) bytes)
+  where
+    path = blobPath graphDir digest
 
--- | The length of the blob's file, if there is one
+-- | The length of the blob's file, if there is one. The file may be one that
+-- can't be opened.
 blobLength :: FilePath -> ByteString -> IO (Maybe Int64)
 blobLength graphDir digest =
-  ifPresent Nothing (blobPath graphDir digest) (fmap (Just . fromIntegral) . hFileSize)
+  ifPresent path (Just . fromIntegral . fileSize <$> getFileStatus path)
+  where
+    path = blobPath graphDir digest
 
-ifPresent :: a -> FilePath -> (Handle -> IO a) -> IO a
-ifPresent absent path action =
-  withBinaryFile path ReadMode action `catch` \e ->
-    if isDoesNotExistError e then pure absent else throwIO e
+ifPresent :: FilePath -> IO (Maybe a) -> IO (Maybe a)
+ifPresent path action =
+  action `catch` \e ->
+    if isDoesNotExistError e
+      then pure Nothing
+      else throwIO . OtherError $ "can't read " <> pack path <> " (blob-not-readable): " <> pack (ioeGetErrorString e)
 
 -- | The data of the node is a blob that is not on this device
 data BlobNotDownloaded = BlobNotDownloaded NID ByteString
