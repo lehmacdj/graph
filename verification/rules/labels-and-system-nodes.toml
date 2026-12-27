@@ -1,0 +1,860 @@
+[[skip]]
+section = "labels-and-system-nodes"
+why = "It says what the chapter covers and how it writes ids."
+
+[[rule]]
+section = "kinds-of-labels"
+text = "The kind and texts of a label are worked out from the current state at every read. Nothing records them on an edge"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#namesInConflict",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removalWhileATextArrives",
+]
+
+[[rule]]
+section = "kinds-of-labels"
+text = "Plain labels with the same text count as one label."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#takes the edges of every twin of a label away, and of one that has an id",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel",
+]
+
+[[rule]]
+section = "kinds-of-labels"
+text = "being used as a label without being a plain label or a system label"
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#finds a label by its keys, and not by its names",
+  "cli/src/DAL/Log/LabelsSpec.hs#uses the first of the plain labels with one text",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "An edge `plain-labels -P-> R` with `R ≠ P` makes nothing a plain label."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#uses the first of the plain labels with one text",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "listings of a label's uses leave that edge out"
+
+[[rule]]
+section = "plain-labels"
+text = "Writes under `@plain-labels` by path are refused"
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#refuses to change which nodes are plain labels by path",
+]
+app = "-"
+
+[[rule]]
+section = "plain-labels"
+text = "Twins have the same data hash, and they are matched by it, without needing their content."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#doesn't read a text over 64 KiB, and finds its label",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
+]
+gap = "No test has twins whose text is not on the device."
+
+[[rule]]
+section = "plain-labels"
+text = "A command that takes away an edge takes away every edge with the same source and sink whose label is a twin."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#takes the edges of every twin of a label away, and of one that has an id",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "A path that names one twin by its id acts only on that one."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#takes the edges of every twin of a label away, and of one that has an id",
+]
+app = "-"
+
+[[rule]]
+section = "plain-labels"
+text = "A writer uses the one with the smallest node id, in code point order."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#uses the first of the plain labels with one text",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#labels an edge with the first of several twins, not the hierarchy's own",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "They are never merged automatically."
+
+[[rule]]
+section = "plain-labels"
+text = "It converts the text to NFC (see Merge semantics). A text that contains U+0000 is refused"
+formal = ["label-texts.json#normalization"]
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "In the same change it writes the membership edge and a set-data with the text."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "The membership edge and the text are written only for a new node"
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "a refused or ambiguous construction creates nothing"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#refusedEditsLeaveNothing",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "never change a plain label's text"
+
+[[rule]]
+section = "plain-labels"
+text = "It does not change its twins, which from then on are labels with another text"
+
+[[rule]]
+section = "plain-labels"
+text = "Every index entry keyed by the node follows its new text."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#goes by the text that the user gives a system label",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#repairsSystemNodesButNotTheirTexts",
+]
+
+[[rule]]
+section = "plain-labels"
+text = "until it is resolved the label is found by either text"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#namesInConflict",
+]
+gap = "No test looks for a plain label in conflict by a typed text."
+
+[[rule]]
+section = "plain-labels"
+text = "removing an edge there removes only edges whose labels have the same set of texts"
+ge = "-"
+
+[[rule]]
+section = "semantic-labels"
+text = "A name is never a plain label node."
+
+[[rule]]
+section = "semantic-labels"
+text = "The one shown is the first known name in code point order."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes a label that a text doesn't find with its id, and takes it back",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#namesInConflict",
+]
+gap = "No test has two names in an order that would tell."
+
+[[rule]]
+section = "semantic-labels"
+text = "A name never makes a text find its node."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#finds a label by its keys, and not by its names",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels",
+]
+
+[[rule]]
+section = "the-label-index"
+text = "A reader counts an entry only when its key is a plain label whose data it knows (the hash is enough) and its sink is not a plain label."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#finds a label by its keys, and not by its names",
+]
+gap = "No test has an entry whose sink is a plain label."
+
+[[rule]]
+section = "the-label-index"
+text = "Keys that are twins count as one key."
+
+[[rule]]
+section = "the-label-index"
+text = "Listings of a label's uses leave it out."
+
+[[rule]]
+section = "the-label-index"
+text = "If the sink is a stub, readers resolve it to its survivor with the rules for stub ids. They refuse at cycles and forks."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#finds a merged label by the index entries of its stub",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#stubsAsLabels",
+]
+gap = "No test has a stub in a cycle or at a fork there."
+
+[[rule]]
+section = "the-label-index"
+text = "`rm @labels/author/@S` removes the entry, from every twin of the key"
+
+[[rule]]
+section = "the-label-index"
+text = "A construction step out of `labels` resolves a bare text only to the plain label for that text, never to an indexed label."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes a label that a text doesn't find with its id, and takes it back",
+]
+app = "-"
+gap = "No test indexes a second label under a text that is indexed already."
+
+[[rule]]
+section = "the-label-index"
+text = "an entry whose key is not a plain label (`index-key-not-plain`), or whose sink is a plain label (`index-plain-sink`)"
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#refuses index entries that readers would not count",
+]
+app = "-"
+
+[[rule]]
+section = "the-label-index"
+text = "a construction with that text is refused as ambiguous until the user removes an entry or merges the labels"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels",
+]
+gap = "The indexes of two devices are not merged in the test."
+
+[[rule]]
+section = "the-label-index"
+text = "An entry whose key was deleted concurrently has no effect."
+
+[[rule]]
+section = "system-nodes"
+text = "Every program takes its table from this file, so that all use the same ids and texts."
+formal = [
+  "system-nodes.json#nodes",
+  "system-nodes.json#edges",
+  "system-nodes.json#texts",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "A SQLite graph has no `import-dates` node and no `file-hashes` node."
+formal = ["system-nodes.json#nodes"]
+
+[[rule]]
+section = "system-nodes"
+text = "when it creates or opens a graph that it may write"
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "they write nothing that is already there"
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "During maintenance, and when a program only looks at a graph without offering edits, such as a comparison or a dry run, opening writes nothing."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says what a dry run would change, and changes nothing",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete",
+]
+gap = "No test of the app opens a graph without edits."
+
+[[rule]]
+section = "system-nodes"
+text = "A system node that was deleted is therefore repaired the next time a program opens the graph to write it."
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#repairsSystemNodesButNotTheirTexts",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "`ge` never deletes a system node with `rmnf`, and never merges one away."
+ge = [
+  "cli/test/golden/ge/damaged/rmnf-system-node.golden",
+  "cli/src/DAL/Log/MergeSpec.hs#makes a system node the survivor, and refuses two",
+]
+app = "-"
+
+[[rule]]
+section = "system-nodes"
+text = "No program finds a system node or a system label by its name or by a label's text"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#describes nodes whatever the user calls the label for that",
+  "cli/src/DAL/Log/LabelsSpec.hs#goes by the text that the user gives a system label",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "`ge` and the app refuse to change the data of the nodes in the table above, the origin included, and of the member label's description."
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#refuses to change the data of system nodes, the origin included",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#refusesChangesOfSystemNodes",
+]
+gap = "The member label's description is not tried in ge."
+
+[[rule]]
+section = "system-nodes"
+text = "so their texts can be edited"
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#refuses to change the data of system nodes, the origin included",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "If the user gives `description` the text `name`, a construction with `name` is refused as ambiguous until one of them is changed."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "it sets the text only if the node has no current version"
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#leaves the text of a system node that has another one",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#repairsSystemNodesButNotTheirTexts",
+]
+
+[[rule]]
+section = "system-nodes"
+text = "The text that a program has for a fixed id never changes between its versions"
+formal = ["system-nodes.json#texts"]
+gap = "The vectors would have to be changed too, but nothing compares them with an earlier version."
+
+[[rule]]
+section = "system-nodes"
+text = "An import of a node-file graph refuses before it writes anything if one of these nodes has data, the origin included"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+
+[[rule]]
+section = "system-labels"
+text = "If the label has keys in the index and the canonical name is no longer one of them, the user has renamed it. It is then shown by its first key in code point order."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#goes by the text that the user gives a system label",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
+]
+
+[[rule]]
+section = "system-labels"
+text = "programs create it with the system nodes. That node counts as a system node."
+formal = ["system-nodes.json#edges", "system-nodes.json#nodes"]
+
+[[rule]]
+section = "system-labels"
+text = "an edge that a user writes with the text `merged-into` never redirects anything"
+formal = ["system-nodes.json#edges"]
+gap = "The vectors show only that the label has no index entry."
+
+[[rule]]
+section = "system-labels"
+text = "Every program ensures index entries for `name`, `description`, `favorites`, `worse` and `kind-of`"
+formal = ["system-nodes.json#edges"]
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#finds the system labels that are indexed"]
+
+[[rule]]
+section = "system-labels"
+text = "An entry that a user adds for them by hand works like any other."
+
+[[rule]]
+section = "system-labels"
+text = "A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain."
+
+[[rule]]
+section = "system-labels"
+text = "`mk` never creates an edge for it"
+app = "-"
+
+[[rule]]
+section = "system-labels"
+text = "a bare text in a label position finds a system label only through its index entry"
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#finds the system labels that are indexed"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
+]
+
+[[rule]]
+section = "the-hierarchy"
+text = "`system-nodes` links directly to each other system node, with an edge labelled by its name. There are five exceptions"
+formal = ["system-nodes.json#edges"]
+ge = [
+  "cli/src/Graph/SystemNodes/Shared.hs#has a parent for every node but the root",
+  "cli/src/Graph/SystemNodes/Shared.hs#has the system labels, and only them, in system-edges",
+]
+
+[[rule]]
+section = "the-hierarchy"
+text = "Each has its membership edge and its text."
+formal = ["system-nodes.json#edges", "system-nodes.json#texts"]
+ge = [
+  "cli/src/Graph/SystemNodes/Shared.hs#has a plain label for every name in the hierarchy",
+]
+
+[[rule]]
+section = "the-hierarchy"
+text = "The hierarchy is the first thing written in every graph, an imported one included. So an edge with one of its texts uses the hierarchy's plain label"
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#uses the plain labels of the hierarchy like any others",
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#gives edges the labels that they have in a SQLite graph",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
+]
+
+[[rule]]
+section = "the-hierarchy"
+text = "the usual rules for twins apply, and the hierarchy's label has no precedence"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#labels an edge with the first of several twins, not the hierarchy's own",
+]
+
+[[rule]]
+section = "the-hierarchy"
+text = "do not go through `plain-labels`, `labels` or the other large system nodes"
+
+[[rule]]
+section = "naming-system-nodes-in-ge"
+text = "Each means the same as the node's id written with `@`, in every path and in both kinds of graphs."
+ge = ["cli/test/golden/ge/directives/system-nodes.golden"]
+app = "-"
+
+[[rule]]
+section = "naming-system-nodes-in-ge"
+text = "Where `ge` takes only an id and not a path, as in `!{@…}`, a directive is a parse error."
+app = "-"
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "Every writer writes it, and readers of SQLite graphs count only the member label as membership"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes membership as .",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a node with every name of the tags that it is a member of",
+]
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#tagsAndLists",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#tags",
+]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#tags with the first of several nodes that are one tag",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#tags"]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "`tag #t x` creates what is missing, then adds the member edge to `T`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes membership as .",
+]
+app = "-"
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "The app trims white space from the start and end of tag names, and normalizes them to NFC."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#tags"]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "keeps white space that the user typed inside quotes"
+app = "-"
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "The app removes a tag by deleting the member edges from the tag nodes of that name."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingTags",
+]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "The backlinks leave out exactly the member edges that have a row under Tags."
+ge = "-"
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "If nothing else leads to the node from the origin or a tag, as plain `gc` in `ge` counts it, the app asks first"
+ge = "-"
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#removingLinksAndTags",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingTheLastLinkIsRefused",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreachedNodes",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/CompareWithGeTests.swift#sameEditsMakeTheSameGraph",
+]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "Removing the last link from a parent also takes the node out of that parent's favorites and worse lists."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingOneOfTwoLinks",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingATagAlsoRemovesItFromTheLists",
+]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = 'The member label is shown as a symbol and the word "member", not as `.`.'
+ge = "-"
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "`desc` links the current node to a new node that holds the text, with the system label `description`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#describes nodes whatever the user calls the label for that",
+]
+app = "-"
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "It adds the member edge from the list node to the child as an explicit add."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#lists"]
+gap = "That the add is explicit is not looked at."
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "If there are several list nodes, it uses the first by node id in code point order. If there is none, it creates one with a random id."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#lists",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#aListNodeIsUsedAgain",
+]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
+text = "Taking a child out removes its member edges from every list node of that list."
+ge = "-"
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#aListIsTheUnionOfItsListNodes",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#lists",
+]
+
+[[rule]]
+section = "typing-labels"
+text = "A typed text is converted to NFC and hashed."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
+]
+
+[[rule]]
+section = "typing-labels"
+text = "a label is found, used and not duplicated even when its text is long and is not on this device"
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#doesn't read a text over 64 KiB, and finds its label",
+  "cli/src/DAL/Log/LabelsSpec.hs#goes by the hash of a file, also if its version gives another size",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
+]
+gap = "The tests of ge have the text on the device."
+
+[[rule]]
+section = "typing-labels"
+text = "A name alone never matches, and neither does other data with the same hash."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#finds a label by its keys, and not by its names",
+  "cli/src/DAL/Log/LabelsSpec.hs#uses the first of the plain labels with one text",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels",
+]
+
+[[rule]]
+section = "typing-labels"
+text = "A plain label or a name whose data is in conflict has the text of each of its current versions."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#namesInConflict",
+]
+
+[[rule]]
+section = "typing-labels"
+text = "is refused unless the text is one of the texts of `N`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a text with the id of a label that doesn't have it",
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#finds a label by its id, and refuses another text with it",
+]
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = "a bare text matches every label found by it, of any kind"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#finds what the index has under a text, beside the plain label",
+]
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = "The member label's text is `.`, so `regex:\"m\"` doesn't find it"
+ge = [
+  "cli/src/Graph/TextLabels.hs#has a text for . and the other system labels",
+]
+app = "-"
+gap = "The regex steps themselves are not tried."
+
+[[rule]]
+section = "typing-labels"
+text = "A query step `.` matches only the member label."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes membership as .",
+]
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = "One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels",
+]
+gap = "No test of ge types a text with several indexed labels."
+
+[[rule]]
+section = "typing-labels"
+text = "It leaves out labels whose texts are not on the device."
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = 'A plain label with the text `.` is written `"."`, and any other text that would not be read back is quoted.'
+ge = [
+  "cli/src/Models/Label.hs#is written in a listing as typing it back needs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes membership as .",
+]
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = "Otherwise it is written `text@L`."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes a label that a text doesn't find with its id, and takes it back",
+  "cli/src/Models/Label.hs#is written in a listing as typing it back needs",
+]
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = "Then the plain label is written `text@P`, since the bare text would mean the indexed label in a construction."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
+  "cli/src/Models/Label.hs#is written in a listing as typing it back needs",
+]
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = "Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last."
+ge = [
+  "cli/src/Models/Label.hs#is sorted by the text it is shown by, and last without one",
+  "cli/src/Graph/TextLabels.hs#orders labels as their texts",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#listingOrder",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#textSortsByCodePoints",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#labelsWithoutTextComeLast",
+]
+
+[[rule]]
+section = "typing-labels"
+text = "If a label's name is in conflict, `ge` writes the label with its id and adds one note"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how to settle a conflict between names of a label"]
+app = "-"
+
+[[rule]]
+section = "typing-labels"
+text = "it prints `created 1 plain label` instead of the lines for the membership edge and index entry"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many plain labels a command created",
+]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "A text may have any length, and none is refused for its length."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#doesn't read a text over 64 KiB, and finds its label",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
+]
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Writers include a text of at most 1 KiB inline in its set-data. A longer text is a blob"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
+]
+gap = "The limit itself is not tried with a label."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "wants the blob as a client does, shows the label by its id, and goes on"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many labels have a text that isn't on this device",
+]
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#aTagWhoseTextIsNotHere",
+  "Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt",
+]
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "During maintenance, the program only notes that the text is missing."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Regex steps skip labels whose texts are missing and say how many they skipped."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "the command fails with the error of the wanted file, before it writes anything"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+]
+app = "-"
+gap = "Only queries are tried, which write nothing anyway."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "adds one note after the command's output on stderr"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many labels have a text that isn't on this device",
+]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "The app shows the label's full node id"
+ge = "-"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#aTagWhoseTextIsNotHere"]
+gap = "The color, the font and the cloud symbol are not looked at."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Without a known hash, the label matches no typed text."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#tells a text that is missing from data that is no text",
+]
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Constructions are never refused for it. `mk` goes ahead with a note"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "A merge of a plain label with a label whose kind is not known yet is refused until its operations arrive."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#merges a plain label only into one with the same text",
+]
+app = "-"
+gap = "The test has a node that is no plain label, and none whose creation is still to come."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Data that is not valid UTF-8, or not in NFC, counts as no text."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#tells a text that is missing from data that is no text",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsThatAreNone",
+]
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "A text over 64 KiB is shown in the same way"
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#doesn't read a text over 64 KiB, and finds its label",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsThatAreNotRead",
+]
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "`vi` drops the final newline that an editor such as vim adds, but only for data of the type `text/noeol`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what vi's editor saved, but for the newline after a label's text",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#drops the newline that an editor adds to text/noeol",
+]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "For characters that both know, they must agree"
+formal = ["label-texts.json#normalization"]
+
+[[rule]]
+section = "deleting-a-label-node"
+text = "`rmnf` of a label node also removes every edge it labels."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#deletes a node with every edge that it is part of",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANode",
+]
+
+[[rule]]
+section = "deleting-a-label-node"
+text = "`rmnf` lists them: `un-indexed @S from author`. They are not moved to a twin."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says which entries of the index went with a label",
+]
+app = "-"
+gap = "No test has a twin of the deleted label."
+
+[[rule]]
+section = "deleting-a-label-node"
+text = "The edge survives, and so does the label node, but without its membership edge and its text."
+formal = ["merge.json#deleted-label"]
+gap = "The vector has the edge and no membership or text."

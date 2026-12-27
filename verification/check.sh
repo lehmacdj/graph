@@ -9,6 +9,7 @@ fi
 # Each proof is standalone and needs only Lean.
 here=$(dirname "$0")
 python3 "$here/../docs/check-docs.py"
+python3 "$here/check_rules.py"
 for file in "$here"/lean/*.lean; do
   echo "Checking $file"
   timeout --kill-after=3s 30s lean +v4.32.2 -M 640 -j 1 \

@@ -1,0 +1,1963 @@
+[[rule]]
+section = "rebuilding-and-recovery"
+text = "Nothing re-adds facts from the tables."
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "**`ge sync repair <dir>`**, or \"Repair the bucket\" on the app's sync page, puts back into the bucket every change and every file that this device holds and the bucket lacks."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#wholeBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whichFiles",
+]
+formal = ["test_repair.py#test_a_repair_leaves_nothing_out"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "It is the only repair, and it runs only when the user asks."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#singleObjects"]
+ge = "-"
+gap = "Losses persist through ordinary cycles but unsolicited repairs outside these cycles are unchecked."
+
+[[rule]]
+section = "the-repair"
+text = "It can run again at any time without harm."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestDuringTheRepair"]
+formal = ["test_repair.py#test_a_repair_leaves_nothing_out"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "A client sets `sync_state.repair` and deletes `sync_state.repair_report` in one transaction, which is flushed."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#request",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#writesAfterARequest",
+]
+ge = "-"
+gap = "The tests check the flush and report removal separately."
+
+[[rule]]
+section = "the-repair"
+text = "Then it posts the change notification."
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "Such a request never sends the graph to another bucket."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#partsOfARemote"]
+formal = ["test_places.py#test_nothing_goes_wrong"]
+ge = "-"
+gap = "Older Swift tests also use a database request naming a destination."
+
+[[rule]]
+section = "the-repair"
+text = "If the graph has gone to one meanwhile, the engine repairs that one, which is harmless."
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "**Read everything.** It makes a complete listing and reads every segment that it hasn't read"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#listsAgainAfterALoss"]
+ge = "-"
+gap = "The test measures listings, not every segment read."
+
+[[rule]]
+section = "the-repair"
+text = "It lists again until a listing still holds every segment of the one before."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#listsAgainAfterALoss"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "So segments that other devices add meanwhile don't hold it up, and it reads those at its next discovery."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#endsWhileAnotherDeviceSends"]
+ge = "-"
+gap = "The next discovery is unchecked."
+
+[[rule]]
+section = "the-repair"
+text = "A segment that can't be fetched does"
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "junk and newer formats don't"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#newerFormat",
+]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "Before its first listing, the engine writes an empty `sync_state.repair_report`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#reportBeforeTheListing"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "Nothing else in steps 1 and 2 creates that key again."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#writesAfterARequest"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "**Mark.** In one transaction, it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#singleObjects",
+]
+formal = ["test_repair.py#test_a_repair_leaves_nothing_out"]
+ge = "-"
+gap = "Invalid changes and atomic marking are unchecked."
+
+[[rule]]
+section = "the-repair"
+text = "It clears the mark of every change that a listed segment holds."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#segmentThatNoStatusAnnounces"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "It also sets `sync_state.repair` to 2."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestIsNoticedAtOnce"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "Until then the engine uploads nothing, writes no status of its own"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#sendsNothingBeforeItKnows"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "adds no notice about missing changes"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#nothingIsReportedDuringARepair"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "If `sync_state.repair_report` is gone, a client has asked again meanwhile, and the engine starts again from step 1"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#requestDuringTheFirstStage"]
+formal = ["test_repair.py#test_controls"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "**Files.** It lists `blobs/v1/` once, and uploads every blob that a change names, that this device holds and that the bucket lacks."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#nothingIsMissing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whichFiles",
+  "verification/engine/swift/main.swift#checkRepair",
+]
+ge = "-"
+gap = "The pagination test checks an upper bound on listing requests."
+
+[[rule]]
+section = "the-repair"
+text = "If it holds such changes, it sets `repair_unread` and says \"3 changes wait for an update; run the repair again after it\"."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate"]
+ge = "-"
+gap = "The advice to rerun repair is unchecked."
+
+[[rule]]
+section = "the-repair"
+text = "**Changes.** It uploads the marked changes as it uploads any others: into its own log, with the same bytes, so they keep their ids and their authors"
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "A request for a repair ends every wait after an earlier failure."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#endsSoonAfterFailuresOfAFile"]
+ge = "-"
+gap = "The test bounds completion time for file failures only."
+
+[[rule]]
+section = "the-repair"
+text = "The step ends when each marked change is sent or can't be sent for a reason of its own, such as a file that can't be read."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#unreadableFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#damagedChange",
+]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "After a lost connection, it is tried again, and the repair goes on."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#largeChangeAndALostConnection"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "So a large change whose connection drops every time keeps the repair from ending, but everything else is sent."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#largeChangeWithoutAConnection"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "**Status.** It writes its status, even if nothing was missing, so that other devices can notice a later loss."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#nothingIsMissing"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "**Report.** In one transaction, it clears `sync_state.repair` and finishes `sync_state.repair_report`, from which every program can show the report"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportAfterStops"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "The last sentence always comes, also when nothing was missing"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#nothingIsMissing"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "One repair on each device and each backup puts back every object that is gone and whose content any of them holds, since version 1 deletes nothing in the bucket."
+formal = ["test_change_sets.py#test_one_round_of_repairs"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#wholeBucket",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupRepairsTheBucket",
+]
+ge = "-"
+gap = "The checks cover changes and named files, not all bookkeeping objects."
+
+[[rule]]
+section = "the-repair"
+text = "Several can run at once: they may upload the same changes twice, which is harmless."
+formal = ["test_repair.py#test_a_repair_leaves_nothing_out"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "If that change was a removal, what it removed stays, or comes back, on every device: the repair puts back the change that created it, and nothing removes it any more."
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "The repair goes by the names in the listing"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "So it doesn't replace a segment or a file that is still there but can't be opened."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "A device that fetches such an object names it in a notice, or in the error of the file."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportAfterStops",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#unreadableFile",
+]
+ge = "-"
+gap = "The tests check resumed state and results, not the exact first request."
+
+[[rule]]
+section = "the-repair"
+text = "If a client sets it to 1 again during the later steps, the engine starts again from step 1 at once."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestDuringTheRepair"]
+ge = "-"
+gap = "The repaired result is checked, not restart latency."
+
+[[rule]]
+section = "the-repair"
+text = "While a segment of a newer format is listed"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#newerFormat",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#newerFormatAfterARestart",
+]
+ge = "-"
+gap = "The tests use an ops/v2 directory, not a version inside a segment."
+
+[[rule]]
+section = "the-repair"
+text = "If a blob file can't be read, only the changes that need it wait"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#unreadableFile"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "If the bucket already has such a change and lacks only the file, the engine marks the change as not sent, so that the notice and the retries go on after the repair."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#unreadableFile"]
+ge = "-"
+gap = "The retry is observed but the mark itself is unchecked."
+
+[[rule]]
+section = "the-repair"
+text = "The change is then sent a second time, which is harmless."
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "The same mark keeps the notice about a change whose stored bytes are damaged."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#damagedChange"]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "The repair refuses on a paused graph, and names `ge sync resume`."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pauseAndRebuild"]
+ge = "-"
+gap = "The resume instruction is unchecked."
+
+[[rule]]
+section = "the-repair"
+text = "While a move or a merge waits, it refuses with `move-pending`"
+ge = "-"
+gap = "Older tests distinguish pending merges from pending moves."
+
+[[rule]]
+section = "the-repair"
+text = "On a retired device it refuses, and names `ge sync rejoin`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#refusals"]
+ge = "-"
+gap = "The rejoin instruction is unchecked."
+
+[[rule]]
+section = "the-repair"
+text = "If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`)."
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "`ge sync join <dir> <graph id>`, or the app, creates a new device in a directory that is missing or empty."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#directories",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#twoMacsSync",
+]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "If the directory already holds a graph, the command needs `--merge`, since a merge can't be undone (`merge-needed`)."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#directories"]
+ge = "-"
+gap = "JoiningTests also accepts an already completed join of the same graph."
+
+[[rule]]
+section = "new-devices"
+text = "The exception is an unfinished join of the same graph from the same bucket, which the command goes on with, also if another program began it at the same moment."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#joinedTwiceAtOnce",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#goesOnAfterACrash",
+]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "A directory with other files is refused (`directory-not-empty`)."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#directories",
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#joinWhereFilesAppear",
+]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "Before it changes anything, the command checks the bucket and the key"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "Those checks include `graph-not-found`, `invalid-directory` and the case where the key hasn't arrived yet."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "**The entry comes first.** The command writes the configuration entry and flushes it, and only then creates the database."
+formal = ["test_places.py#test_each_rule_is_needed"]
+ge = "-"
+gap = "The model covers both ordering and durability, without a program-level crash assertion."
+
+[[rule]]
+section = "new-devices"
+text = "An entry that is left from a graph that was there before is replaced, with its pause, marks and origin"
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "`ge sync status` and the app then say to run the join again, and name the entry's graph and bucket."
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "The new database is an empty synced graph with the graph's id, a new device id and `maintenance = 'joining'`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+ge = "-"
+gap = "The initial table contents and freshness of the device id are unchecked."
+
+[[rule]]
+section = "new-devices"
+text = "Its first complete listing reads the whole log, several segments at once."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#fetchesConcurrently",
+]
+ge = "-"
+gap = "Concurrency is checked on discovery separately from joining."
+
+[[rule]]
+section = "new-devices"
+text = "Then it clears `maintenance` and writes its directory entry and its status"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "An interrupted join goes on with the segments that it hasn't read."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "If the entry names another place meanwhile, the join stops with `remote-changed`."
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "A repair and a merge both refuse, since the graph isn't complete, so the message names neither."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#expectNoWrites"]
+ge = "-"
+gap = "The repair refusal is checked without checking merge or the instructions."
+
+[[rule]]
+section = "new-devices"
+text = "**Until then the graph is incomplete, and every program says so.** `ge` and the app show \"Reading the history: 12,400 of 72,926 segments."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+gap = "The progress formatter is checked separately from either user interface."
+
+[[rule]]
+section = "new-devices"
+text = "The total is in `sync_state.joining_total`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+ge = "-"
+gap = "The test checks persisted progress and final cleanup, not the stored total directly."
+
+[[rule]]
+section = "new-devices"
+text = "Reading works, and shows what has arrived"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+
+[[rule]]
+section = "new-devices"
+text = "Writing is refused, since the user would edit without seeing what is there."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#expectNoWrites"]
+gap = "The change-set model deliberately permits edits while joining."
+
+[[rule]]
+section = "new-devices"
+text = "If something is missing afterwards, the device says so, as far as something names it"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#lostSegment"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The configuration entry names the place that its directory syncs with"
+formal = ["test_places.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The database records its own, in `meta.graph_id` and `sync_state.remote`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+gap = "The recorded remote is checked, not the graph id column."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Two places are the same only if the graph id, the endpoint, the bucket and the prefix are equal byte by byte"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#partsOfARemote",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#remotesDifferByTheirBytes",
+]
+formal = ["test_places.py#test_each_rule_is_needed"]
+gap = "Only prefix spelling is compared with distinct Unicode encodings."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "A database that records no bucket, as that of a local graph, is at another place than every entry."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "While the two differ, the engine makes no request"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#partsOfARemote"]
+formal = ["test_places.py#test_nothing_goes_wrong"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "It records `remote-changed` in `last_error`, also for a local graph"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#mistypedBucket"]
+ge = "-"
+gap = "The local case is unchecked."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If no engine runs, `ge` compares the two itself."
+app = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Edits wait in the database meanwhile."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#mistypedBucket"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The message names both places and the ways out"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
+formal = ["test_places.py#test_each_rule_is_needed"]
+gap = "The model checks choices, not the printed place details."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "It is named only if the graph is the same and the database is synced, and neither retired nor stopped by `graph-already-exists`."
+formal = ["test_places.py#test_each_rule_is_needed"]
+gap = "The model abstracts away the displayed wording."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Beside it, the message names `ge sync add` with the bucket that the database records, which lets the graph stay there: the entry can be the one that is out of date."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Otherwise `ge sync join --merge` with the entry's graph and bucket, for a graph that was merged there."
+formal = ["test_places.py#test_each_rule_is_needed"]
+gap = "The precise command arguments are unchecked."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If the database holds another graph than the entry names, the message also names `ge sync add`, for one that is to sync as a graph of its own."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "For an unfinished join neither, since both refuse"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "A move or a merge writes the new place and its **origin** into the entry, in one write"
+ge = "-"
+gap = "The Swift tests expect the database to hold the request first."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Before that write, nothing has happened."
+ge = "-"
+gap = "Older tests expect database changes even if writing the new entry fails."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "the place that the graph comes from: the graph id, and the bucket if the database records one"
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "the place that it leads to, which must be the entry's."
+formal = ["test_places.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If somebody then changes the entry by hand, the origin no longer fits and is removed, so a mistyped bucket never gets the graph;"
+formal = ["test_places.py#test_each_rule_is_needed"]
+ge = "-"
+gap = "The model detects a wrong destination but does not require removal of a stale origin."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "the device id of the database;"
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "whether it is a move or a merge, and for a merge the key id of the target."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Whoever starts one takes the engine lock and reads the entry."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedWhileTheServiceWaits"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "A pause or a recovery's mark ends the start there, so the step waits for `ge sync resume`."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedWhileTheServiceWaits",
+]
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If the entry has an origin, the step comes before the engine"
+ge = "-"
+gap = "Swift tests of interrupted merges expect resume to finish the database request."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Take the file's lock and read the entry again."
+formal = ["test_places.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Go on only if it still names that place and that origin, and is neither paused nor marked."
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+ge = "-"
+gap = "The model tests the pause but not every origin field."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Flush the configuration file."
+formal = ["test_places.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If that fails, the step isn't done and no engine starts: the error is reported, and the next start tries again."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If the origin leads to the entry's place, and the database is at the origin and has its device id"
+formal = ["test_places.py#test_each_rule_is_needed"]
+ge = "-"
+gap = "The destination is varied independently, not the source device id."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "take it to the new place in one transaction, which is flushed"
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Remove the origin from the entry, also if it doesn't match the database."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Then let go of the file's lock, and start the engine."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The next start sees this and only removes the origin."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "**If the origin can't be removed,** for example on a full disk, the engine starts all the same and the graph syncs."
+ge = "-"
+gap = "The model permits startup but does not require progress."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The error is reported, and the next start tries again."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The engine itself never writes the configuration file"
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "On iOS, a background refresh runs an engine once and tries nothing again."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "**The order of the locks** is always the engine lock, the file's lock, the database transaction."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The transaction marks every change as not sent"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+formal = ["test_places.py#test_a_repair_marks_or_a_new_place_does"]
+ge = "-"
+gap = "The model needs both safeguards removed before it detects a false sent state."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Every `ge sync` command that changes the configuration waits for that, also for another graph, and says so after a second."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#saysThatItWaitsForAnotherCommand"]
+ge = "-"
+gap = "Only pause is tested and the one-second delay is unchecked."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "A backup that is put back while the origin is still there goes to the new place by itself, with everything that it holds."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If the origin of another entry fits the database, that is, if the database is at the place that the origin comes from and has its device id, `ge sync add` refuses with `move-pending` and names that path."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If a backup has taken the old path, the origin goes with the next start there."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "After that, nothing tells the directory that was moved aside from an ordinary copy, and `add` syncs it with the old place, with all its newest edits."
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "`ge` and `ge sync status` say that the move or the merge waits for the sync service"
+gap = "Both older test suites expect a separate merge-pending message."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "They read this from the entry."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Another move or merge, and requests to retire a device or to rejoin, are refused with the same code."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#moveThatNoEngineHasBegun",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#whileAMoveIsPending",
+]
+ge = "-"
+gap = "Only the older database-backed move is exercised."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The source may be local, or synced with another place, in the same bucket or elsewhere."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The source database becomes a device of the target."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "Then it runs the repair there: the target's bucket lacks the source's changes, so they are sent, as they are."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "Change ids and files are checked, not the exact repair sequence."
+
+[[rule]]
+section = "merging-graphs"
+text = "Nothing is re-added, and no facts are compared."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "Different data for one node is an ordinary conflict."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "**Check.** Any refusal comes before anything changes."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#sources",
+]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The target and its key pass the same checks as for a new device."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "No maintenance may be in progress."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#sources"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "A source that already syncs the target is refused, unless the first-sync check has stopped it with `graph-already-exists`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#sources",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
+]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The merge is then refused with `first-sync-pending`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#unfinishedFirstSync"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "In the other cases the code is `already-that-graph`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#sources"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "One that was retired there is refused with `device-retired`, which names `ge sync rejoin`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#retiredFromTheTarget"]
+ge = "-"
+gap = "The rejoin advice is unchecked."
+
+[[rule]]
+section = "merging-graphs"
+text = "Then, while the source still syncs, its engine looks at the old bucket once more"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#sources",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#bringsEverything",
+]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "**The request.** The program writes the target's place, the region included, and the origin into the configuration entry"
+ge = "-"
+gap = "The tested merge changes the database before updating the entry."
+
+[[rule]]
+section = "merging-graphs"
+text = "It creates the entry if a local source has none."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "**The step to the target** follows when the engine next starts"
+ge = "-"
+gap = "Tests expect the graph id to change even without a running service."
+
+[[rule]]
+section = "merging-graphs"
+text = "Its transaction records the target's graph id, the key id"
+ge = "-"
+gap = "The old database-first transaction cannot check the new start sequence."
+
+[[rule]]
+section = "merging-graphs"
+text = "It also gives the database a new device id."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "**Repair.** The engine reads the target's log and sends what it lacks, as above."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The user can go on editing meanwhile."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#editsDuringTheRepair"]
+ge = "-"
+gap = "The concurrent writes are tested during ordinary repair only."
+
+[[rule]]
+section = "merging-graphs"
+text = "The merged graph has the facts and the history of both graphs."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "The test checks inclusion of both histories, not exact equality."
+
+[[rule]]
+section = "merging-graphs"
+text = "Changes keep their ids, clocks and import flags, so node times are kept too."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "Clocks, import flags and resulting times are unchecked."
+
+[[rule]]
+section = "merging-graphs"
+text = "Plain labels with the same text become twins, which can be folded with `mg`."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "A graph and a copy of it merge in the same way."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#twoCopies"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "What both hold is one set of changes."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The original and a copy of a local graph come together like this: whichever is added second is refused by `ge sync add`, and the user runs the merge."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#twoCopies",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#copiesAddedAtOnce",
+]
+ge = "-"
+gap = "The simultaneous adds both return success before the engine reports the conflict."
+
+[[rule]]
+section = "merging-graphs"
+text = "It shows as a new device."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The source's other devices aren't devices of the target."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "Where only their changes name them, the target's devices label them by their short ids."
+
+[[rule]]
+section = "merging-graphs"
+text = "The source's old status stays live in its old bucket."
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "`ge sync add` changes the database itself."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
+text = "The bucket is empty, and the repair sends everything"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "On one device, the owner runs `ge sync repair <dir>` with the remote options of the new bucket, or changes the object storage settings in the app."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack"]
+ge = "-"
+gap = "The app settings action is unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "The engine looks at the old bucket once more, as below."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#refusedMoves",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#bringsEverything",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "The program shows what the look found and both buckets, and asks whether to go on."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack"]
+ge = "-"
+gap = "The question is checked without verifying the full report and both names."
+
+[[rule]]
+section = "moving-a-graph"
+text = "Then it writes the new bucket and the origin into the configuration entry"
+ge = "-"
+gap = "The older move tests persist a destination in the database before writing the entry."
+
+[[rule]]
+section = "moving-a-graph"
+text = "The graph id, the key and the device id stay the same."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#moves",
+]
+ge = "-"
+gap = "The graph id itself is unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "If the entry was changed by hand or with `ge sync add`, the old bucket isn't looked at any more."
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "`ge sync repair <dir>` then names both buckets."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "If the new place holds other graphs but not this one, it says so before anything else, and that a graph which was merged into one of them needs `ge sync join --merge` with that graph's id"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairNamesOtherGraphsInTheNewBucket"]
+ge = "-"
+gap = "The ordering and merge command are checked, not the entire warning."
+
+[[rule]]
+section = "moving-a-graph"
+text = "It also says that what this device hasn't read or sent in the old one doesn't come along, and asks before it writes the origin."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
+ge = "-"
+gap = "The refusal is checked, not the warning about unread and unsent changes."
+
+[[rule]]
+section = "moving-a-graph"
+text = "The text also says how to look there after all: configure the old bucket again with `ge sync add`, and then move with `ge sync repair` and the new remote options."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#moves"]
+ge = "-"
+gap = "The test checks the edits carried over, not continued syncing before the move."
+
+[[rule]]
+section = "moving-a-graph"
+text = "**Forgetting the old bucket** is part of the transaction that takes a graph to a new place, in a move and in a merge, and of a switch to synced."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+ge = "-"
+gap = "The single commit is checked for the old move transaction only."
+
+[[rule]]
+section = "moving-a-graph"
+text = "It - marks every change that the database holds as not sent, since the new bucket may lack it;"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "deletes the rows of `segment`, `segment_change` and `device`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "Of the row of the device's own id it keeps the retirement, if that id stays;"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgettingKeepsTheRetirement"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "deletes `listed_ms`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+ge = "-"
+gap = "The unusable_objects key is unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "`missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "drops requests to retire or rejoin, which were made for the old bucket;"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#waitsThroughAMove",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#openWhenTheGraphIsMerged",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "deletes `last_error`, and in a merge also the `retired` notice, since the device id is new;"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "Removal of the retired notice is unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "records the new bucket in `remote`, sets `repair = 1`, and deletes `repair_report`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "Until then their short ids are shown."
+
+[[rule]]
+section = "moving-a-graph"
+text = "**Before a graph leaves a bucket,** in a move or a merge, the engine runs the repair there, and downloads every blob that a change names and this device doesn't hold."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#bringsEverything",
+  "verification/engine/swift/main.swift#checkLook",
+]
+formal = ["test_files_of_changes.py#test_controls"]
+ge = "-"
+gap = "The file model assumes eviction and only one current file."
+
+[[rule]]
+section = "moving-a-graph"
+text = "If something can't be sent, read or found, or the bucket can't be reached, it names what may be lost"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#losses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#outOfReach",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "the user can go on at their own risk"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#mergesWithoutALook"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "The look ends without being complete if no engine runs"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#runs"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "if nothing has got on for 100 seconds, whether or not a problem is recorded"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#largeDownload"]
+ge = "-"
+gap = "A shortened timeout is tested only with a recorded error."
+
+[[rule]]
+section = "moving-a-graph"
+text = "Every change in the database and every piece of a file that arrives counts as getting on."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#largeDownload"]
+ge = "-"
+gap = "A temporary file timestamp stands for download progress."
+
+[[rule]]
+section = "moving-a-graph"
+text = "A file counts as lost at once only if the bucket lacks it or holds it damaged, and is tried again after any other error."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#failedDownload",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#losses",
+]
+ge = "-"
+gap = "Immediate classification of damage versus loss is unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "The program then says that it isn't complete."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#outOfReach"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "The report counts everything that can't be read or used, also if the user has dismissed the notice about it."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#dismissedNotice"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "A local graph needs no look, and neither does one that the first-sync check has stopped with `graph-already-exists`, since it has sent nothing."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "If the check hasn't ended, the look first waits for it, since the bucket may be this device's own and hold edits of others."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#unfinishedFirstSync"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "If the check can't end, for example because the bucket was mistyped, the look isn't complete, and the user can go on as above."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#firstSyncThatCannotEnd"]
+ge = "-"
+gap = "Continuing after the failed check is unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "The message also names the graph's other devices, and says that what they write to the old bucket later doesn't come along"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#bringsEverything"]
+ge = "-"
+gap = "Only the other device's label is asserted."
+
+[[rule]]
+section = "moving-a-graph"
+text = "the command says so at once instead of waiting"
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "That is so if the device is retired there, or if the directory's entry is missing or names another place, as for a backup that is put back after a merge."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#outOfReach",
+]
+ge = "-"
+gap = "The missing-entry case is unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "The command also says what may stay behind: what other devices have sent to the old graph since."
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "what other devices have sent to the old graph since. The user can go on."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#mergesWithoutALook"]
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "It is a database with its whole log, and holds every file that the device had."
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph while another program goes on writing it",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#takes no lock, changes nothing, and leaves other files out",
+]
+app = "-"
+gap = "The tests check the copied data and files, not exact log equality."
+
+[[rule]]
+section = "backups"
+text = "**`ge backup <graph> <new directory>`** copies a graph while other programs use it, syncing included, so nothing has to be paused or closed."
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph while another program goes on writing it",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#takes no lock, changes nothing, and leaves other files out",
+]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "It works on local and synced graphs, and doesn't need the sync service"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "It copies the database with SQLite's online backup in one step, which gives the state at one moment."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph while another program goes on writing it"]
+app = "-"
+gap = "The observable consistent copy is checked, not the number of SQLite steps."
+
+[[rule]]
+section = "backups"
+text = "After that, it copies every file in `blobs/` that has a hash as its name."
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#takes no lock, changes nothing, and leaves other files out",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph while another program goes on writing it",
+]
+app = "-"
+gap = "The tests check files and exclusions without observing the copy order."
+
+[[rule]]
+section = "backups"
+text = "If the graph's directory was moved or replaced while it was copied, or if its `blobs/` directory is gone, the command fails and leaves nothing at the target."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#makes no backup of a graph that was moved or replaced meanwhile"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "the graph is built in a hidden directory beside the target and moved there once it is complete and flushed"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#leaves nothing when it is interrupted, and names what a killed one left"]
+app = "-"
+gap = "The hidden staging directory is checked, not the durability barrier."
+
+[[rule]]
+section = "backups"
+text = "an interrupted backup leaves nothing at the target"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#leaves nothing when it is interrupted, and names what a killed one left"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "an existing target is refused"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#refuses what is no SQLite graph, and places that can't be used"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "how many files the log names that this device doesn't have, so that they aren't in the backup either, and how many of them belong only to replaced versions"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "It names `ge sync all-files <dir> on`, which keeps all of them on this device."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "If that is on already, it says instead that they haven't arrived yet, and that `ge sync status` shows whether the bucket lacks them;"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "each file that couldn't be read."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#leaves out damaged and unreadable files, and copies the rest"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "It is left out, the rest is copied, and the exit status is 1."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#leaves out damaged and unreadable files, and copies the rest"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "That includes each file that isn't here and can't come from anywhere else: in a local graph every one that the log names, those of replaced versions too, and in a synced graph those of the changes that this device hasn't sent;"
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#leaves out damaged and unreadable files, and copies the rest",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
+]
+app = "-"
+gap = "A missing superseded local file is unchecked."
+
+[[rule]]
+section = "backups"
+text = "The command checks the finished copy with `PRAGMA integrity_check`."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#keeps a copy of a damaged database, and says so"]
+app = "-"
+gap = "The check detects corruption but does not assert the pragma used."
+
+[[rule]]
+section = "backups"
+text = "On damage it keeps the copy, since a damaged one is better than none, names the damage, says that older backups must be kept, that the graph itself is probably damaged too, and exits with 1;"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#keeps a copy of a damaged database, and says so"]
+app = "-"
+gap = "The advice about older backups and likely source damage is unchecked."
+
+[[rule]]
+section = "backups"
+text = "if the graph is being joined or rebuilt, that the copy is incomplete until it goes on syncing, or until `ge sync rebuild` has run on it;"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "that the graph's key isn't in the backup, if the graph is synced."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "**On a full or read-only disk,** SQLite can't make the files that it needs beside the database, so the backup is refused unless another program has the graph open."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what it needs if SQLite can't make its files"]
+app = "-"
+gap = "Only a read-only graph without a second connection is checked."
+
+[[rule]]
+section = "backups"
+text = "The error says that the graph's directory has to be writable and needs some free space."
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "A backup that is opened in another place syncs like the original, and both can go on at once"
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupIsPutBack"]
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "For a graph that is synced already, as a backup of a synced graph is, that only writes the configuration entry, and isn't refused."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupIsPutBack"]
+ge = "-"
+gap = "The test checks the retained id, not all database fields."
+
+[[rule]]
+section = "backups"
+text = "At a path without an entry, `ge sync add` syncs it with that graph, without a warning, and its edits reach no device that has merged."
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "The user closes the programs that use the graph, moves the old directory away as a whole, moves or copies the backup there, and runs `ge sync add`"
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#prints commands that put a backup back twice",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
+]
+app = "-"
+gap = "The tests check printed commands, not the instruction to close every program."
+
+[[rule]]
+section = "backups"
+text = "**Nothing may be copied into the old directory:** its WAL would stay, and SQLite would apply it to the other database and damage it."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#prints commands that put a backup back twice"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "Nor may the old directory be moved to a path where something is already, such as the old directory of an earlier restore."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#prints commands that put a backup back twice"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "They sync only after `ge sync add` has been run on the old directory too, in its new place, and it can go once `ge sync status` shows that nothing in it waits."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupIsPutBack"]
+ge = "-"
+gap = "The status before removing the old directory is unchecked."
+
+[[rule]]
+section = "backups"
+text = "`ge backup` says all of this at the end, with the commands as the user can run them."
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#prints commands that put a backup back twice",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
+]
+app = "-"
+gap = "The tests check executable moves and add commands but not all the advice."
+
+[[rule]]
+section = "backups"
+text = "For the old directory it names a path that doesn't exist yet and isn't the backup's, and each command that moves a directory refuses if something is at its target by then"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#prints commands that put a backup back twice"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "Its `ge sync add` commands name no bucket, so that the old directory goes on with its own, also if the graph has moved or was merged since the backup was made."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "The backup doesn't sync until the user has followed the message"
+formal = ["test_places.py#test_nothing_goes_wrong"]
+ge = "-"
+gap = "The model checks unwanted syncing after replacement, not the restore instructions."
+
+[[rule]]
+section = "backups"
+text = "For a backup of a graph that wasn't synced then, it also says that if the graph has been synced since, `ge sync add` refuses the backup and names the merge that brings it in."
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "`ge sync join --merge` brings its edits to the graph that it was merged into."
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "The old directory, moved away as above, knows the new bucket and is added without a bucket too, so that its unsent edits reach the devices there."
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "**Repairing the bucket with one.** `ge sync repair` on the backup uploads what the bucket lacks and the backup holds, files included."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupRepairsTheBucket"]
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "It also works if no device is left, as long as the graph's key is."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupRepairsTheBucket"]
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "A backup only reads and adds, so running it can't undo a newer edit."
+ge = "-"
+
+[[rule]]
+section = "backups"
+text = "Version 1 has no log exports."
+
+[[rule]]
+section = "rebuilding"
+text = "A rebuild computes the tables again from the device's own log, after a bug has damaged them."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuild",
+  "verification/stores/compare.py#receive_run",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "It needs no network and no key, and works on local graphs too."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildsALocalGraph"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "The user starts it with `ge sync rebuild <dir>` or from the Recovery section of the app."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildsALocalGraph"]
+ge = "-"
+gap = "The app action is unchecked."
+
+[[rule]]
+section = "rebuilding"
+text = "**Check before anything is emptied.** Read every change that was applied or is to be applied."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Refuse with `upgrade-needed` if this program can't read one, for example after a newer program applied it and the user went back to an older one."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Refuse with `damaged-change` if the bytes of one don't give its id"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "with `not-enough-space` if the disk has too little space for the largest one"
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "The graph then stays usable as it is."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog"]
+ge = "-"
+gap = "The space failure is unchecked."
+
+[[rule]]
+section = "rebuilding"
+text = "Changes that wait for an update anyway don't count."
+app = ["verification/stores/compare.py#receive_run"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "In one transaction, check in the same way what was written since"
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "set `maintenance = 'rebuilding'`"
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "empty `edge`, `node`, `node_time`, `tombstone` and `data`"
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "set the state of every change in state 3 to 1"
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Invalid changes keep state 4, and those that wait for an update keep state 2."
+app = ["verification/stores/compare.py#receive_run"]
+ge = "-"
+gap = "Only the final states are compared."
+
+[[rule]]
+section = "rebuilding"
+text = "Apply the changes in state 1 by the ordinary rules, in the order of their local numbers."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuild",
+  "verification/stores/compare.py#receive_run",
+]
+ge = "-"
+gap = "The order of application is unchecked."
+
+[[rule]]
+section = "rebuilding"
+text = "A large change gets a transaction of its own."
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Others share transactions of about a second."
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "After an interruption, this goes on where it stopped."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuild"]
+ge = "-"
+gap = "The test checks the final state but does not count replayed changes."
+
+[[rule]]
+section = "rebuilding"
+text = "Whichever program goes on makes the check of step 1 first."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "If it can't read a change, it stops with `upgrade-needed` and leaves `maintenance` set."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "The graph can then be read, though incomplete, but not written until the newer program finishes the rebuild."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuild"]
+gap = "The tests exercise general rebuilding, not a downgrade while reading."
+
+[[rule]]
+section = "rebuilding"
+text = "Clear `maintenance` when no change is left that can apply now."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuild"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "clients refuse to write"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesNewerSchemaAndMaintenance"]
+
+[[rule]]
+section = "rebuilding"
+text = "can't want blobs"
+
+[[rule]]
+section = "rebuilding"
+text = "Readers go on and say that the graph is incomplete."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete"]
+
+[[rule]]
+section = "rebuilding"
+text = "`ge` doesn't create missing system nodes."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete"]
+app = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#waitsForOthers"]
+ge = "-"
+gap = "The wait is checked but waking on notification is unchecked."
+
+[[rule]]
+section = "rebuilding"
+text = "If the old one can still be read, a repair run on it brings what it hadn't sent."
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "On a local graph, `graph-syncd` runs the rebuild without leaving an engine behind, and an interrupted one is finished by running the command again."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildsALocalGraph",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuild",
+]
+ge = "-"
+gap = "A second local command after interruption is unchecked."
+
+[[rule]]
+section = "rebuilding"
+text = "This needs the app's service to be installed, as every `ge sync` command does."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says where it looked"]
+app = "-"
+gap = "Only the general sync launcher is checked."
+
+[[rule]]
+section = "running-a-recovery"
+text = "The program that runs a recovery holds the graph's engine lock during its **local step**."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#order",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildGivesUp",
+]
+ge = "-"
+gap = "The test observes the lock during entry writes, not throughout rebuilding."
+
+[[rule]]
+section = "running-a-recovery"
+text = "That of a move or a merge is the one write of the configuration entry that requests it"
+ge = "-"
+gap = "Older Swift tests expect the request in SQLite."
+
+[[rule]]
+section = "running-a-recovery"
+text = "The step compares the database with what the report counted, at the moment when it counted."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#changeNamedDuringTheLook",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#changesAfterTheLook",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "If anything has come up since then that would be left behind and that the report doesn't say, the step refuses, and the program looks again."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#unusableAfterTheLook",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#looksAgain",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "An edit made meanwhile comes along."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "A repair without a move doesn't take the lock: it is a request to the engine."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#request"]
+ge = "-"
+gap = "The request succeeds from another connection but lock acquisition is unchecked."
+
+[[rule]]
+section = "running-a-recovery"
+text = "**Check.** No other maintenance may be in progress (`graph-in-maintenance`)."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#sources",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#refusedMoves",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "the entry may have no origin"
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "the target must be listable with the credentials stored for it"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#targetThatCannotBeListed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "Both refuse on a paused graph, or one that has a mark"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#sources",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#refusedMoves",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#refusals",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "A rebuild runs on a paused graph too, since it needs no bucket, and leaves it paused"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pauseAndRebuild",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#pausedDuringARebuild",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "**Let go of the graph.** The program adds a mark of its own to `recoveries` in the graph's configuration entry, saves it, and posts the configuration notification."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#interrupted",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#recoveriesThatStop",
+]
+ge = "-"
+gap = "The saved mark is checked, not notification ordering."
+
+[[rule]]
+section = "running-a-recovery"
+text = "It never changes `paused`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#pausedDuringARebuild"]
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "A graph without an entry gets no mark"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#withoutAnEntry"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "The service, which on iOS runs inside the app, then flushes and stops that graph's engine, while other graphs go on syncing"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks"]
+ge = "-"
+gap = "The test checks lock release and another graph starting, not flushing."
+
+[[rule]]
+section = "running-a-recovery"
+text = "**Take the engine lock** exclusively, waiting up to 60 seconds and showing \"Waiting until no other program syncs or changes <dir>…\"."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildGivesUp"]
+ge = "-"
+gap = "The test substitutes a shorter deadline."
+
+[[rule]]
+section = "running-a-recovery"
+text = "After a timeout, it resumes the graph as in step 5 and fails with `sync-service-busy`."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildGivesUp"]
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "**Look again, under the lock.** For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written,"
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "No other maintenance is in progress"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#unfinishedMeanwhile"]
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "For a merge or a move, the entry has no origin, and the entry and the database each still name the place that they named at the check."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#movedMeanwhile"]
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+ge = "-"
+gap = "The Swift test changes the destination, not an origin."
+
+[[rule]]
+section = "running-a-recovery"
+text = "Otherwise it changes nothing, removes its mark and says why"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#movedMeanwhile"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "If the step has to look at the old bucket again, it removes its mark too, so that the engine can look, and begins again at step 1."
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#looksAgain"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "A pause that the user has made meanwhile doesn't stop it."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#pausedMeanwhile"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "The pause stays, and the engine does the rest after `ge sync resume`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#pausedMeanwhile"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "**Resume.** Remove the program's own mark, save, post the notification, and only then release the lock."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#marksOfOthers",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#order",
+]
+ge = "-"
+gap = "Notification ordering is unchecked."
+
+[[rule]]
+section = "running-a-recovery"
+text = "If the graph isn't paused and no other mark is left, the service starts its engine, which is already waiting for the lock."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks"]
+formal = ["test_recovery_marks.py#test_only_the_accepted_cases_occur"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "If it stays stopped, the program says which of the two is the reason."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRecovery",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pauseAndRebuild",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "A merge changes the graph id when that engine starts, and the iOS app then reopens the graph's session."
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "If the mark can't be removed, the program says whether the step was done, that the graph still doesn't sync, and that `ge sync resume` starts it again (`still-paused`)."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRebuild",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#resumeFails",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "**Wait for the outcome,** with progress, by watching the database as a client waits for a blob."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#stoppedDuringARepair"]
+ge = "-"
+gap = "The progress text is checked, not notification registration."
+
+[[rule]]
+section = "running-a-recovery"
+text = "If no engine holds the lock after the hand-over time, the program says that the work finishes when the sync service runs (`sync-service-not-running`), or, if the graph is paused, after `ge sync resume`."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#stoppedDuringARepair",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#mergesALocalGraph",
+]
+ge = "-"
+gap = "The hand-over interval is unchecked."
+
+[[rule]]
+section = "running-a-recovery"
+text = "If another recovery has a mark, it says: once that has ended, or after `ge sync resume` if it was interrupted."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#stoppedDuringARepair"]
+ge = "-"
+gap = "The test checks the reason, not the exact resume directions."
+
+[[rule]]
+section = "running-a-recovery"
+text = "It then stops waiting, with exit status 0."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#stoppedDuringARepair"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "Interrupting the program stops only its wait."
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "Before the local step, an interruption gives up as a timeout does, and says that nothing was changed."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRebuild",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#recoveriesThatStop",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "If a recovery stops before it resumes the graph, its mark stays, and the graph doesn't sync."
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#recoveriesThatStop",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
+]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "`ge sync status` then says which recovery began when, and that `ge sync resume <dir>` starts syncing again if that one was interrupted."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRecovery"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "That command removes all marks and clears `paused`."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRecovery"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "The next start of the engine finishes the work if the local step was done."
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "`resume` always posts the notification, also if the file stays the same."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#resumeAlwaysTells"]
+ge = "-"
+
+[[rule]]
+section = "running-a-recovery"
+text = "If a recovery is still running, it loses only its mark"
+ge = "-"

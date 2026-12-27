@@ -1,0 +1,101 @@
+[[rule]]
+section = "scope"
+text = "a device downloads a blob when it is needed, or on request for offline use"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#twoDevicesSync",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
+]
+
+[[rule]]
+section = "scope"
+text = "Everything in object storage is encrypted and authenticated"
+formal = ["encryption.json"]
+ge = "-"
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
+
+[[rule]]
+section = "the-graph-and-its-log"
+text = "An edge is a plain set member, with no count and no attributes"
+formal = ["merge.json#two-tags-of-one-edge"]
+
+[[rule]]
+section = "the-graph-and-its-log"
+text = "every graph keeps its log, local graphs included"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+]
+
+[[rule]]
+section = "the-graph-and-its-log"
+text = "The tables are a function of those operations and can be rebuilt from them"
+formal = ["lean/Graph.lean#convergence"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#uses a graph that has changes in every state"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#everyKindOfChange",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#randomHistories",
+]
+
+[[rule]]
+section = "the-graph-and-its-log"
+text = "The complete history is kept."
+gap = "No test looks whether a program ever deletes a change."
+
+[[rule]]
+section = "the-graph-and-its-log"
+text = "Each edge is stored once, by its source, with a row for each live tag. Queries see it as one triple, however many tags it has."
+formal = ["merge.json#two-tags-of-one-edge"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#explicitAddsSurviveRemovals",
+]
+
+[[rule]]
+section = "the-graph-and-its-log"
+text = "Such a violation is reported, and never used to refuse a write that came from another device."
+
+[[rule]]
+section = "labels-are-nodes"
+text = "Every label is a node, and any node may label an edge."
+formal = ["merge.json#edge"]
+
+[[rule]]
+section = "labels-are-nodes"
+text = "Every label's text is stored on every device when it travels inline; a longer text is a blob, fetched when it is used."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
+]
+gap = "No test has a second device fetch the text of a label."
+
+[[rule]]
+section = "comparing-ids-and-text"
+text = "Node ids, and texts whose content is present, are compared exactly, as sequences of code points"
+ge = ["cli/src/Graph/TextLabels.hs#orders labels as their texts"]
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#textSortsByCodePoints",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#listingOrder",
+]
+gap = "Only the order of labels is checked, and not every place that compares texts."
+
+[[rule]]
+section = "comparing-ids-and-text"
+text = "Text must be bound to SQLite with its explicit byte length."
+gap = "Labels with U+0000 are tested, but their texts are data and no text values of SQLite."
+
+[[rule]]
+section = "comparing-ids-and-text"
+text = "Label text is normalized when it is written, and a typed label text is matched by its hash"
+formal = ["label-texts.json#normalization"]
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
+]

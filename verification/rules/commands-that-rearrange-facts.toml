@@ -1,0 +1,823 @@
+[[rule]]
+section = "commands-that-rearrange-facts"
+text = "None of these commands needs an action kind of its own."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
+]
+app = "-"
+gap = "The actions of `split`, `sd` and `swd` are not looked at."
+
+[[rule]]
+section = "rules-for-every-command"
+text = "Each command is one transaction and one change"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#runs tag, mg and a command with a URL in two paths, each as one operation",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+]
+gap = "Not every command is tried."
+
+[[rule]]
+section = "rules-for-every-command"
+text = "a remove-edge action that lists every live tag of that edge"
+gap = "Only the random runs of verification/stores have edges with several tags that a program removes."
+
+[[rule]]
+section = "rules-for-every-command"
+text = "This includes each edge that reads as the same edge because its label is a twin"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#takes the edges of every twin of a label away, and of one that has an id",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel",
+]
+
+[[rule]]
+section = "rules-for-every-command"
+text = "set-data actions that replace exactly the versions that the writer saw"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says before the editor starts which versions saving will replace",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsReplaceWhatWasSeen",
+]
+
+[[rule]]
+section = "rules-for-every-command"
+text = "A rearranging command never removes and adds again a fact that stays"
+formal = []
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+]
+app = "-"
+
+[[rule]]
+section = "rules-for-every-command"
+text = "never sets data to the value a node already has when its data is not in conflict"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
+]
+gap = "In ge it is checked for `mg` of nodes without data, and not for `sd` or `swd`."
+
+[[rule]]
+section = "rules-for-every-command"
+text = "Creating a plain label, system nodes and the endpoints of an edge are ensure writes."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
+  "cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
+]
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "removes the selected edge and adds the destination edge, or one for each parent with `--all-parents`"
+ge = [
+  "cli/test/golden/ge/path/rename-all-parents.golden",
+  "cli/test/golden/ge/path/rename-single-parent.golden",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
+]
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "A destination that equals the original is left as it is."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
+]
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "`cl` writes only the adds."
+ge = ["cli/test/golden/ge/path/clone-to-prefix.golden"]
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "removes the last edge of every match, and adds it again with `q`'s one node as its source, or as its sink for a reversed step"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
+  "cli/test/golden/ge/path/move-incoming.golden",
+]
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "`cp` writes only the adds."
+ge = [
+  "cli/test/golden/ge/directives/cp-targets.golden",
+  "cli/test/golden/ge/path/copy-incoming.golden",
+]
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "If an edge at the destination was itself selected, it isn't removed. It is still added again if another selected edge moves onto it"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
+]
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "in node id order"
+formal = []
+app = "-"
+gap = "No test says which target gets which number."
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "With fewer targets, it writes nothing."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what dedup changes: nothing for a label with one target",
+]
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "The destination edges that `rn`, `cl`, `mv`, `cp` and `dd` add are explicit adds."
+formal = [
+  "test_commands.py#test_destination_edges",
+  "test_commands.py#test_opposite_renames",
+  "test_commands.py#test_dedup_and_removal",
+]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
+]
+app = "-"
+gap = "In ge it is checked for `rn` and `mv` only."
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "Its plain label node, if it must be created, is created in the same change."
+app = "-"
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "The results follow from add-wins edges"
+formal = [
+  "test_commands.py#test_rename_table",
+  "test_commands.py#test_moves_under_each_other",
+]
+gap = "It is checked in the model only, and not with two copies of a graph that ge changes."
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "Two devices that run the same `rn` leave one edge with two tags."
+formal = ["test_commands.py#test_rename_table"]
+
+[[rule]]
+section = "rn-cl-mv-cp-and-dd"
+text = "Two concurrent runs of `dd` that saw the same targets give the same numbering."
+gap = "The model numbers the targets in one order, but no test runs `dd` on two devices."
+
+[[rule]]
+section = "mg"
+text = "It moves what its writer saw, and nothing that arrives for `a` later."
+formal = ["test_commands.py#test_merge_table"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks a stub that has something new, until the merge is finished",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "Each argument must reach at least one node, and together they must reach at least two."
+ge = [
+  "cli/test/golden/ge/mg/not-single-node.golden",
+  "cli/test/golden/ge/mg/one-node.golden",
+  "cli/test/golden/ge/mg/duplicate-arguments.golden",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "A system node is never merged away. If one of the nodes is a system node, it survives. Two system nodes are refused."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#makes a system node the survivor, and refuses two",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "Otherwise the node with the smallest id survives, in code point order (digits, capitals, lowercase)."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+  "cli/src/DAL/Log/MergeSpec.hs#moves every edge to the first node by id, wherever the other one stood",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "`--keep` doesn't change this."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "merges can't form a cycle"
+formal = [
+  "test_commands.py#test_merges_form_no_cycle",
+  "test_commands.py#test_stubs_bring_their_survivor",
+]
+
+[[rule]]
+section = "mg"
+text = "Afterwards the current location is the survivor."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "It removes every edge that has `a` as source, sink or label, listing all its live tags. For each, it adds the edge with `b` in place of `a`, wherever `a` stood."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#moves every edge to the first node by id, wherever the other one stood",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+]
+app = "-"
+gap = "No edge in the tests has two tags."
+
+[[rule]]
+section = "mg"
+text = "The adds are explicit, even when `b` already has the edge."
+formal = ["test_commands.py#test_merge_table"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "the `merged-into` edges out of any merged node. Those out of `a`, except to `b`, and those out of `b` are removed."
+formal = ["test_commands.py#test_stubs_refuse"]
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#refuses a stub without what it was merged into, and settles a fork",
+  "cli/src/DAL/Log/MergeSpec.hs#ends a circle at the node that survives",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "the membership edge of a merged plain label, which is only removed"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#merges a plain label only into one with the same text",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "Nothing reads the uses of a stub as uses of its survivor."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a merged label for a new edge, and removes the edges that it has",
+]
+app = "-"
+gap = "No test lists the uses of the survivor."
+
+[[rule]]
+section = "mg"
+text = "Index entries that a merged plain label keys move in the same way"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#merges a plain label only into one with the same text",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "It removes all of `a`'s node tags."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+]
+app = "-"
+
+[[rule]]
+section = "mg"
+text = "as an explicit add, even if the edge exists already"
+formal = ["test_commands.py#test_opposite_settlements"]
+app = "-"
+gap = "No test of ge finishes a merge and looks at the redirect in the log."
+
+[[rule]]
+section = "mg"
+text = "writes one add-node of `b` that carries `a`'s creation time"
+formal = ["merge.json#created-given"]
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#is as old as the oldest node",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+]
+app = "-"
+gap = "No test merges several nodes away that have different times, or none."
+
+[[rule]]
+section = "mg"
+text = "A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-into-> b` becomes `a -merged-into-> c`."
+app = "-"
+
+[[rule]]
+section = "a-node-that-was-already-merged"
+text = "If none of the nodes that `a` leads to is part of the merge, `mg` refuses and lists them."
+formal = [
+  "test_commands.py#test_stubs_refuse",
+  "test_commands.py#test_merging_a_stub",
+]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a node that was merged into one that isn't part of the merge",
+  "cli/src/DAL/Log/MergeSpec.hs#refuses a stub without what it was merged into, and settles a fork",
+]
+app = "-"
+
+[[rule]]
+section = "a-node-that-was-already-merged"
+text = "It follows redirects transitively"
+formal = ["test_commands.py#test_stubs_refuse"]
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#refuses a stub without what it was merged into, and settles a fork",
+]
+app = "-"
+
+[[rule]]
+section = "a-node-that-was-already-merged"
+text = "`mg` says which redirects it dropped"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#refuses a stub without what it was merged into, and settles a fork",
+]
+app = "-"
+gap = "The test looks at the plan and not at what is printed."
+
+[[rule]]
+section = "data-in-mg"
+text = "`mg` writes a set-data with that content that replaces the survivor's current versions, even if the survivor already has the content"
+formal = [
+  "test_commands.py#test_keeping_different_data",
+  "test_commands.py#test_data_that_a_merge_keeps",
+]
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+]
+app = "-"
+gap = "No test of ge keeps the data that the survivor has already, and so none sees whether it is written again."
+
+[[rule]]
+section = "data-in-mg"
+text = "The data of the other nodes is discarded, with a warning that names them."
+ge = [
+  "cli/test/golden/ge/mg/keep-middle.golden",
+  "cli/test/golden/ge/mg/keep-first.golden",
+]
+app = "-"
+gap = "The goldens run on node files."
+
+[[rule]]
+section = "data-in-mg"
+text = "`--keep` on a node without data is refused, and so is `--keep` on a node whose only current version is a deletion."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+]
+app = "-"
+gap = "No test keeps a deletion."
+
+[[rule]]
+section = "data-in-mg"
+text = "A node whose data is empty can be kept"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+]
+app = "-"
+
+[[rule]]
+section = "data-in-mg"
+text = "If the survivor is a system node, so is `--keep` on another node."
+ge = ["cli/test/golden/ge/mg/origin-keep-error.golden"]
+app = "-"
+gap = "The golden runs on node files."
+
+[[rule]]
+section = "data-in-mg"
+text = "at most one of the nodes may have data. An empty file is data like any other here"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#counts data as data whatever its size",
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+]
+app = "-"
+
+[[rule]]
+section = "data-in-mg"
+text = "`mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#merges nodes whose data isn't on this device, moving it by its hash",
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+]
+app = "-"
+
+[[rule]]
+section = "data-in-mg"
+text = "If the survivor is a system node, which can't have its data written, `mg` refuses with `system-node-data`"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#makes a system node the survivor, and refuses two",
+]
+app = "-"
+
+[[rule]]
+section = "data-in-mg"
+text = "`mg` refuses `--keep`. Nothing is written to the survivor's data."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#merges a plain label only into one with the same text",
+]
+app = "-"
+
+[[rule]]
+section = "data-in-mg"
+text = "For each merged-away node with data, it writes a deletion that replaces its current versions."
+formal = ["test_commands.py#test_merge_and_edit"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#merges nodes whose data isn't on this device, moving it by its hash",
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+]
+app = "-"
+
+[[rule]]
+section = "data-in-mg"
+text = "`mg` fails with `data-conflict`, with or without `--keep`"
+ge = ["cli/src/DAL/Log/MergeSpec.hs#refuses data that is in conflict"]
+app = "-"
+gap = "No test has `--keep` with data in conflict."
+
+[[rule]]
+section = "data-in-mg"
+text = "the warning also names the types of the discarded data that stay on the survivor"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#says which types of discarded data mg --keep leaves",
+]
+app = "-"
+
+[[rule]]
+section = "mg-on-labels"
+text = "A plain label may be merged only into a twin."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#merges a plain label only into one with the same text",
+]
+app = "-"
+
+[[rule]]
+section = "mg-on-labels"
+text = "finishing a merge, where a stub that has reappeared is merged into the survivor its `merged-into` edge names, although the stub lost its text and membership in the first merge"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#merges a plain label only into one with the same text",
+]
+app = "-"
+
+[[rule]]
+section = "mg-on-labels"
+text = "Two semantic labels can be merged. The survivor then has the names, the description, the index entries and the uses of both."
+app = "-"
+gap = "A test merges two labels without names and looks only at a later use of the stub."
+
+[[rule]]
+section = "large-merges"
+text = "Above 10,000 edges, `mg` states the size and asks before it starts, outside any transaction."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks before it merges a node with very many edges, unless told not to",
+]
+app = "-"
+
+[[rule]]
+section = "large-merges"
+text = "`n`, `N`, `no` and the end of input cancel with `cancelled!`. After any other answer it asks again"
+ge = [
+  "cli/src/Graph/Command.hs#cancels on no",
+  "cli/src/Graph/Command.hs#asks again after another answer",
+  "cli/src/Graph/Command.hs#cancels at the end of the input",
+]
+app = "-"
+
+[[rule]]
+section = "large-merges"
+text = "`mg --yes` skips the question"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks before it merges a node with very many edges, unless told not to",
+]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "the id of a stub resolves to its survivor, at read time only. Nothing is written."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#stubsAsLabels",
+]
+gap = "The app resolves only the sinks of index entries, and no test looks whether a read writes something."
+
+[[rule]]
+section = "stubs"
+text = "Each reader follows `merged-into` edges transitively. It prints a note of one line"
+ge = [
+  "cli/src/Graph/Stubs.hs#follows a chain to its end",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor",
+]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "If it meets a cycle or a fork, it refuses and lists the candidates"
+ge = ["cli/src/Graph/Stubs.hs#lists the candidates at a fork and in a circle"]
+app = "-"
+gap = "No test types the id of such a stub in a command."
+
+[[rule]]
+section = "stubs"
+text = "Creating an edge whose label is a stub is refused with `label-is-merged`, and the message names the survivor."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a merged label for a new edge, and removes the edges that it has",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#stubsAsLabels",
+]
+
+[[rule]]
+section = "stubs"
+text = "This includes `mv` and `cp` of an edge that a stub labels, and `split` of a node with such an edge"
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "**`rmnf` of a stub's id deletes the stub.** The redirect is gone and the survivor is not changed."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor",
+]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "Deleting the survivor instead removes the redirects into it, like all its edges."
+formal = ["test_commands.py#test_merge_table"]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out stubs"]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "There a stub's id names the stub itself when another argument is its survivor, or one of the candidates at a cycle or a fork."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks a stub that has something new, until the merge is finished",
+]
+app = "-"
+gap = "No test types the id of a stub at a fork or in a cycle."
+
+[[rule]]
+section = "stubs"
+text = "If `mg` refuses because a stub's data is in conflict, its message gives this path."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how to reach a stub whose data is in conflict",
+]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "A stub has **reappeared** when it has anything besides one `merged-into` edge."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks a stub that has something new, until the merge is finished",
+  "cli/src/DAL/Log/MergeSpec.hs#merges a plain label only into one with the same text",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#stubsAsLabels",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#aReappearedStubIsMarkedOnItsOwnScreen",
+]
+gap = "New data, two redirects and a cycle are not tried."
+
+[[rule]]
+section = "stubs"
+text = "A node tag alone doesn't count, for example from a creation that arrives after the merge, and neither does a deletion of its data."
+
+[[rule]]
+section = "stubs"
+text = "marks a reappeared stub with `(merged, has new changes)`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks a stub that has something new, until the merge is finished",
+]
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#aReappearedStubIsMarkedOnItsOwnScreen",
+]
+
+[[rule]]
+section = "stubs"
+text = "It moves everything except the stub's own `merged-into` edges, by the rules above, and removes the survivor's own `merged-into` edges."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks a stub that has something new, until the merge is finished",
+  "cli/src/DAL/Log/MergeSpec.hs#ends a circle at the node that survives",
+]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "`merged-into` edges are not hidden."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks a stub that has something new, until the merge is finished",
+]
+
+[[rule]]
+section = "stubs"
+text = "Apart from the first two rows, the results are visible and can be finished by hand"
+formal = [
+  "test_commands.py#test_merge_table",
+  "test_commands.py#test_merge_and_edit",
+  "test_commands.py#test_keeping_different_data",
+]
+
+[[rule]]
+section = "stubs"
+text = "Then the stub regains its membership edge and text, and has reappeared."
+
+[[rule]]
+section = "split"
+text = "Its set-data replaces every current version."
+formal = ["test_commands.py#test_splitting_a_conflict"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives each content its own node with split",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split"]
+
+[[rule]]
+section = "split"
+text = "The current node keeps the content `v`, or the oldest content if none is given."
+formal = ["test_commands.py#test_splitting_a_conflict"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives each content its own node with split",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split"]
+gap = "No test splits with a version."
+
+[[rule]]
+section = "split"
+text = "Each other content becomes the data of a new node with a random id: an add-node, and a set-data that replaces nothing."
+formal = ["test_commands.py#test_splitting_a_conflict"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives each content its own node with split",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAllVersions",
+]
+
+[[rule]]
+section = "split"
+text = "A loop becomes a loop on the new node."
+formal = ["test_commands.py#test_splitting_a_conflict"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split"]
+
+[[rule]]
+section = "split"
+text = "Edges that the node labels are not copied."
+
+[[rule]]
+section = "split"
+text = "Inline content is copied from the source, so no blob is read."
+
+[[rule]]
+section = "split"
+text = "`split ^deleted` is refused with `deleted-version`. If only one content is not a deletion, `split` changes nothing and fails with `nothing-to-split`."
+formal = ["test_commands.py#test_splitting_a_conflict"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#splits no deletion off, nor a plain label",
+]
+
+[[rule]]
+section = "split"
+text = "`split` creates one new node with a random id, the same data if there is any, and copies of every edge into and out of the node"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#splits no deletion off, nor a plain label",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#copies the types to the nodes that split makes",
+]
+app = "-"
+
+[[rule]]
+section = "split"
+text = "A version argument is allowed only if it names the node's value."
+app = "-"
+
+[[rule]]
+section = "split"
+text = "`merged-into` edges in either direction, and index entries"
+formal = ["test_commands.py#test_split_and_redirects"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives a copy no entry of the index, also in a dualized graph",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split"]
+
+[[rule]]
+section = "split"
+text = "`split` refuses a plain label with `split-plain-label`, with or without a conflict."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#splits no deletion off, nor a plain label",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#splitRefusesPlainLabels",
+]
+
+[[rule]]
+section = "split"
+text = "An edge it removes stays on the new node, whose copy has its own tag."
+
+[[rule]]
+section = "split"
+text = "Two devices that split the same conflict each make their own new nodes. The duplicates are accepted, nothing is lost"
+formal = ["test_commands.py#test_splitting_a_conflict"]
+
+[[rule]]
+section = "sd-and-swd"
+text = "sets the data to that version of the current node, and **`sd ^deleted`** removes the data"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and keeps a version",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#removes the data in conflict",
+  "cli/test/golden/ge/data/set-data-deleted.golden",
+]
+app = "-"
+
+[[rule]]
+section = "sd-and-swd"
+text = "It is refused if that node has no data"
+ge = ["cli/test/golden/ge/data/set-data-source-without-data.golden"]
+app = "-"
+
+[[rule]]
+section = "sd-and-swd"
+text = "Either node may have none, and then the other one is left with a deletion."
+ge = [
+  "cli/test/golden/ge/data/swap-data-one-side.golden",
+  "cli/test/golden/ge/data/swap-data.golden",
+]
+app = "-"
+gap = "That the data is a deletion then is not looked at."
+
+[[rule]]
+section = "sd-and-swd"
+text = "Each writes the hash, the size and any inline content, so neither needs a download."
+app = "-"
+gap = "Only `mg` is tried with a file that is missing."
+
+[[rule]]
+section = "sd-and-swd"
+text = "Then every write resolves the conflict."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and keeps a version",
+]
+app = "-"
+
+[[rule]]
+section = "sd-and-swd"
+text = "on a conflict it prints each content that it replaces, with its device and time"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and keeps a version",
+]
+app = "-"
+
+[[rule]]
+section = "sd-and-swd"
+text = "`ge` corrects the node's types if the content leaves no doubt"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects a type that fitted the old data and contradicts the new, in one change",
+]
+app = "-"
+
+[[rule]]
+section = "rmnf"
+text = "removes every edge of each target node, its node tags, and every edge it labels, and deletes its data"
+formal = []
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#deletes a node with every edge that it is part of",
+  "cli/src/DAL/Log/StoreSpec.hs#deletes a node's data with it, if it has any",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANode",
+]
+
+[[rule]]
+section = "rmnf"
+text = "If any target is a system node, `rmnf` deletes nothing."
+ge = [
+  "cli/test/golden/ge/damaged/rmnf-system-node.golden",
+  "cli/test/golden/ge/directives/system-nodes.golden",
+]
+app = "-"
+
+[[rule]]
+section = "rmnf"
+text = "With `--dry-run`, it lists what it would delete, including the edges a node labels."
+app = "-"
+gap = "The tests of a dry run have no `rmnf`."
+
+[[rule]]
+section = "rmnf"
+text = "`rmnf` of a node whose data is in conflict goes ahead, and its deletion replaces every current version that it saw."

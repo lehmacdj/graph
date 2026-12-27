@@ -1,0 +1,296 @@
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "it has no id | it is skipped, with a notice"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID"]
+formal = ["operations.json#operations-without-an-id"]
+
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "a format version it doesn't know | it waits for an upgrade"
+formal = [
+  "operations.json#version-0",
+  "operations.json#version-2-invalid-zone",
+  "operations.json#version-largest",
+]
+
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "an action kind or map key it doesn't know"
+formal = [
+  "operations.json#kind-unknown",
+  "operations.json#key-in-operation",
+  "operations.json#key-in-action",
+]
+
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "version 1, and anything else is wrong | it is invalid, and applies as nothing"
+formal = [
+  "operations.json#invalid-after-valid",
+  "merge.json#invalid-change",
+]
+
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "version 1, and nothing is wrong | it is valid"
+formal = [
+  "operations.json#add-edge",
+  "operations.json#no-actions",
+]
+
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "both an unknown kind or key and a known field that breaks a rule waits"
+formal = [
+  "operations.json#unknown-key-with-invalid-field",
+  "operations.json#unknown-kind-with-invalid-action",
+]
+
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "the broken field is the kind of an action that has an unknown key"
+formal = [
+  "operations.json#unknown-key-with-text-kind",
+  "operations.json#unknown-key-with-kind-2^63",
+]
+
+[[rule]]
+section = "how-a-reader-classifies-a-change"
+text = "No other change waits for it, those of the same device included."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder",
+]
+ge = "-"
+gap = "The older position model blocks later changes of the same device."
+
+[[rule]]
+section = "invalid-operations"
+text = "**Validity depends only on the change's own bytes,** never on the graph's state"
+formal = [
+  "operations.json#replaces-version-of-another-node",
+  "merge.json#tag-that-never-arrives",
+]
+gap = "Only selected states and arrival orders are compared."
+
+[[rule]]
+section = "invalid-operations"
+text = "A reader applies an invalid change as if it had no actions"
+formal = [
+  "lean/Graph.lean#Holds.finish",
+  "merge.json#invalid-change",
+]
+
+[[rule]]
+section = "invalid-operations"
+text = "The change counts as applied, and it is stored"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
+formal = ["merge.json#invalid"]
+
+[[rule]]
+section = "invalid-operations"
+text = "sent and merged like any other"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
+ge = "-"
+gap = "Selection for upload does not check byte preservation after a merge."
+
+[[rule]]
+section = "invalid-operations"
+text = "Its timestamp does not move the clock"
+formal = [
+  "merge.json#invalid",
+  "merge.json#invalid-zone",
+]
+ge = "-"
+gap = "The change-set model updates the clock before testing validity."
+
+[[rule]]
+section = "invalid-operations"
+text = "it gives no node any time"
+formal = [
+  "lean/Graph.lean#Holds.finish",
+  "merge.json#invalid-change",
+]
+
+[[rule]]
+section = "invalid-operations"
+text = "The engine adds an `invalid change` notice."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
+ge = "-"
+gap = "The count alone does not check the notice kind."
+
+[[rule]]
+section = "invalid-operations"
+text = "decodes and validates every change that names its current device id before uploading it"
+ge = "-"
+gap = "The store test supplies an already classified change."
+
+[[rule]]
+section = "invalid-operations"
+text = "one which a copy of this database wrote and which a repair or a move sends again"
+ge = "-"
+gap = "The set model sends invalid edits without checking the current writer id."
+
+[[rule]]
+section = "invalid-operations"
+text = "Invalid changes of other devices are sent as they are."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
+ge = "-"
+gap = "Only the numbers selected for the segment are checked."
+
+[[rule]]
+section = "invalid-operations"
+text = "one that this device wrote under an earlier device id"
+ge = "-"
+
+[[rule]]
+section = "invalid-operations"
+text = "an own change that waits for an update"
+ge = "-"
+gap = "Simulating a waiting row does not test validation before upload."
+
+[[rule]]
+section = "invalid-operations"
+text = "It keeps back only the one that fails, and sends the others"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
+ge = "-"
+
+[[rule]]
+section = "invalid-operations"
+text = "An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update."
+ge = "-"
+
+[[rule]]
+section = "invalid-operations"
+text = "the updated program uploads the change as it is"
+ge = "-"
+
+[[rule]]
+section = "invalid-operations"
+text = "Version 1 has no repair for one that really is invalid."
+ge = "-"
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "kept as its bytes and applied whole after an upgrade"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#afterAnUpgrade",
+]
+ge = "-"
+gap = "Storage and replay are checked separately with a simulated upgrade."
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "doesn't judge its validity or apply any of it, not even the actions that it knows"
+formal = [
+  "merge.json#change-of-a-newer-program",
+  "operations.json#unknown-key-with-invalid-action",
+]
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "This includes kind 0."
+formal = ["operations.json#kind-0"]
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "or as nothing if the newer program finds it invalid"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#afterAnUpgrade"]
+ge = "-"
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "The device never needs the full history to catch up."
+ge = "-"
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "`ge sync status` and the app show \"N changes wait for an update\", as one count"
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changesThatWait"]
+gap = "Only command output is checked."
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "the engine records an `upgrade needed` notice"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade"]
+ge = "-"
+gap = "Only the number of notices is checked for operations."
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "the engine adds an `applied after update` notice, which says which devices' changes then applied"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#afterAnUpgrade",
+]
+ge = "-"
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "It stays until the user dismisses it."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance"]
+ge = "-"
+gap = "One additional cycle checks persistence without dismissal."
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "There is no list of affected nodes."
+
+[[rule]]
+section = "unknown-operations-wait"
+text = "An upgraded device that then finds a change it partly applied invalid must record a notice and rebuild."
+ge = "-"
+gap = "This concerns a possible later reader."
+
+[[rule]]
+section = "changing-the-format-later"
+text = "Anything permanent can change only with a new format version"
+
+[[rule]]
+section = "changing-the-format-later"
+text = "The three permanent keys and the computation of the id stay the same in every version."
+formal = [
+  "operations.json#version-2-permanent-keys",
+  "operations.json#random-missing-other-version",
+  "change-ids.json#unknown-version-with-actions-of-other-types",
+]
+
+[[rule]]
+section = "changing-the-format-later"
+text = "anything new in a change, a further detail included, comes with a new format version"
+
+[[rule]]
+section = "changing-the-format-later"
+text = "Readers keep an unknown action kind or key in a version-1 change until an upgrade"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade"]
+formal = ["merge.json#change-of-a-newer-program"]
+gap = "No upgrade actually introduces a previously unknown action."
+
+[[rule]]
+section = "changing-the-format-later"
+text = "version-1 programs pass on changes byte for byte"
+ge = "-"
+gap = "The older position model does not preserve encoded operations."
+
+[[rule]]
+section = "changing-the-format-later"
+text = "Readers ignore no field."
+formal = [
+  "operations.json#add-node-key-4",
+  "operations.json#key-8-in-action",
+  "operations.json#key-in-operation",
+]
+
+[[rule]]
+section = "changing-the-format-later"
+text = "**Purging** (dropping history on purpose) is not in version 1, which has no redacted form"
+
+[[rule]]
+section = "changing-the-format-later"
+text = "It needs its own object or format version"
+
+[[rule]]
+section = "changing-the-format-later"
+text = "The purge command will refuse until every device that isn't retired reports in its status a program that supports purging."
+gap = "This is a future command."

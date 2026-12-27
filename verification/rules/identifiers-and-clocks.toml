@@ -1,0 +1,566 @@
+[[rule]]
+section = "identifiers"
+text = "12 base62 characters"
+formal = [
+  "operations.json#node-too-short",
+  "operations.json#node-too-long",
+  "operations.json#node-not-base62",
+  "operations.json#node-not-ascii",
+]
+
+[[rule]]
+section = "identifiers"
+text = "12 base62 characters (`0`–`9`, `A`–`Z`, `a`–`z`), compared exactly"
+
+[[rule]]
+section = "identifiers"
+text = "The origin is `000000000000`."
+formal = [
+  "system-nodes.json#nodes",
+  "merge.json#edge-removed",
+]
+
+[[rule]]
+section = "identifiers"
+text = "Every node field of a change (node, source, label, sink) must be a NID"
+formal = [
+  "operations.json#node-line-feed",
+  "operations.json#edge-label-text",
+  "operations.json#edge-source-bytes",
+  "operations.json#add-edge-sink-false",
+]
+
+[[rule]]
+section = "identifiers"
+text = "**System nodes** have fixed ids"
+formal = [
+  "system-nodes.json#nodes",
+  "system-nodes.json#edges",
+  "system-nodes.json#texts",
+]
+
+[[rule]]
+section = "identifiers"
+text = "all programs use it"
+formal = ["system-nodes.json#nodes"]
+gap = "The resulting ids are checked independently of which table was used."
+
+[[rule]]
+section = "identifiers"
+text = "Every other new node gets a random id, plain label nodes included."
+
+[[rule]]
+section = "identifiers"
+text = "No command creates a node with an id that the user chose or that was derived from text."
+
+[[rule]]
+section = "identifiers"
+text = "16 bytes, computed from the change's bytes"
+formal = ["change-ids.json#changeIds"]
+
+[[rule]]
+section = "identifiers"
+text = "A device keeps the ids of the changes that it has applied, and skips a change that is among them."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#segments",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder",
+]
+formal = ["merge.json#one-two-one"]
+ge = "-"
+
+[[rule]]
+section = "identifiers"
+text = "the position of an action in its change's action array, counted from 0"
+formal = [
+  "merge.json#two-tags-of-one-edge",
+  "merge.json#order-by-index",
+]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone"]
+
+[[rule]]
+section = "identifiers"
+text = "a removal can only name facts that its writer saw"
+formal = [
+  "writer-tags.json#change-not-here",
+  "writer-tags.json#edge-for-another-edge",
+  "writer-tags.json#own-facts",
+]
+gap = "Already dead tags are permitted and do not prove observation."
+
+[[rule]]
+section = "identifiers"
+text = "Locally, a small integer stands for the change id"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+
+[[rule]]
+section = "identifiers"
+text = "16 random bytes, generated for each new database and stored in it"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#createsAndOpens"]
+formal = ["operations.json#device-short"]
+gap = "Persistence and length do not establish fresh randomness."
+
+[[rule]]
+section = "identifiers"
+text = "All programs on one device that open the same database share its device id"
+app = ["verification/stores/compare.py#edit"]
+ge = ["verification/stores/compare.py#edit"]
+gap = "The Swift store and ge edit the same database without the app UI."
+
+[[rule]]
+section = "identifiers"
+text = "nothing depends on only one database using it"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#gives the changes of two copies different ids"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalEditsAreTwoChanges"]
+gap = "Only the distinct edits are checked here."
+
+[[rule]]
+section = "identifiers"
+text = "16 random bytes, generated when the graph is created"
+formal = ["operations.json#graph-short"]
+gap = "Only the encoded length is covered."
+
+[[rule]]
+section = "identifiers"
+text = "It names the graph's prefix in object storage."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#takesOnlyGraphs"]
+ge = "-"
+
+[[rule]]
+section = "identifiers"
+text = "it guards against syncing a database with another graph's bucket"
+formal = [
+  "operations.json#another-graph",
+  "encryption.json#status-of-another-graph",
+  "encryption.json#directory-of-another-graph",
+]
+ge = "-"
+gap = "These are object checks, not the entire setup flow."
+
+[[rule]]
+section = "identifiers"
+text = "No field of a change or an action holds a graph id"
+formal = [
+  "operations.json#add-edge",
+  "operations.json#set-data-inline",
+]
+gap = "Sample encodings exclude graph fields."
+
+[[rule]]
+section = "identifiers"
+text = "Segments and statuses do name their graph"
+formal = [
+  "operations.json#another-graph",
+  "encryption.json#status-of-another-graph",
+]
+
+[[rule]]
+section = "identifiers"
+text = "an upload writes them for the bucket it uploads to"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "identifiers"
+text = "A graph keeps its id for good"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#createsAndOpens"]
+gap = "Reopening does not cover every command."
+
+[[rule]]
+section = "identifiers"
+text = "when it merges into another graph, it takes that graph's id"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+
+[[rule]]
+section = "integers"
+text = "Every unsigned integer of format version 1 is below 2^63"
+formal = [
+  "operations.json#size-2^63",
+  "operations.json#kind-2^63",
+  "operations.json#tag-index-2^63",
+  "operations.json#largest-integers",
+]
+
+[[rule]]
+section = "integers"
+text = "A change whose format version is larger has no id"
+formal = ["operations.json#version-2^63"]
+
+[[rule]]
+section = "integers"
+text = "A change with a larger value in another known field"
+formal = [
+  "operations.json#size-2^63",
+  "operations.json#kind-2^63",
+  "operations.json#tag-index-2^63",
+]
+
+[[rule]]
+section = "integers"
+text = "a segment with one in its framing, is invalid"
+gap = "The maximum valid position does not test rejection above the limit."
+
+[[rule]]
+section = "integers"
+text = "any value but 1 is an unknown version"
+formal = [
+  "operations.json#version-2^63",
+  "encryption.json#version-largest",
+  "encryption.json#version-0",
+]
+
+[[rule]]
+section = "integers"
+text = "A value under a key that the reader doesn't know may be any CBOR"
+formal = ["operations.json#values-of-other-types"]
+
+[[rule]]
+section = "integers"
+text = "**Wall times are signed,** wherever they occur"
+formal = [
+  "operations.json#wall-smallest",
+  "operations.json#add-node-time-smallest",
+  "encryption.json#retired-at-smallest-time",
+  "merge.json#order-before-1970",
+]
+
+[[rule]]
+section = "integers"
+text = "milliseconds since the Unix epoch"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+
+[[rule]]
+section = "integers"
+text = "A change with a wall time outside this range is invalid."
+formal = [
+  "operations.json#wall-2^63",
+  "operations.json#wall-below-smallest",
+  "operations.json#time-too-large",
+]
+
+[[rule]]
+section = "integers"
+text = "Arithmetic on wall times, such as adding `maxDrift`, must not overflow."
+formal = [
+  "cbor-and-clocks.json#local-largest-at-the-limit",
+  "cbor-and-clocks.json#receive-largest-state-smallest-remote",
+]
+
+[[rule]]
+section = "integers"
+text = "The clock's counter is below 2^32"
+formal = [
+  "operations.json#counter-2^32",
+  "operations.json#time-counter-2^32",
+]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "Every change carries a timestamp `(wall, counter)`"
+formal = [
+  "operations.json#wall-missing",
+  "operations.json#counter-missing",
+]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#orders versions by time, then by id, then by index"]
+formal = [
+  "merge.json#order-by-time",
+  "merge.json#order-by-counter",
+  "merge.json#order-by-id",
+]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "Two data versions of one change are ordered by their index."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#orders versions by time, then by id, then by index"]
+formal = ["merge.json#order-by-index"]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "No order uses a change's local number"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#orders versions by time, then by id, then by index"]
+formal = ["merge.json#order-by-id"]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "The clock state `(wall, counter)` is stored in the database."
+app = ["verification/stores/compare.py#edit"]
+ge = ["verification/stores/compare.py#edit"]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "It begins at `(0, 0)`"
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "advances in the same transaction that writes the change"
+formal = ["writer-tags.json#after-a-right-action"]
+gap = "Failed writes check rollback of state, not crash timing."
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "The device's time is read once the transaction holds the write lock"
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#reads the time only once no other program can write",
+  "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timeIsReadUnderTheWriteLock"]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "if the state is far ahead, or `now > wall`, the new state is `(now, 0)`"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#leaves a time that is far ahead, even the last one"]
+formal = [
+  "cbor-and-clocks.json#local-1-ms-too-far",
+  "cbor-and-clocks.json#local-clock-ahead",
+  "lean/Clock.lean#local_event",
+]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "Otherwise it is `(wall, counter + 1)`."
+formal = [
+  "cbor-and-clocks.json#local-clock-behind",
+  "cbor-and-clocks.json#local-equal",
+  "cbor-and-clocks.json#local-at-the-limit",
+]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "If the counter would overflow, it is `(wall + 1, 0)` instead."
+formal = [
+  "cbor-and-clocks.json#local-counter-full",
+  "cbor-and-clocks.json#local-at-the-limit-counter-full",
+]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "the edit is refused (`clock-at-its-end`)"
+formal = ["cbor-and-clocks.json#local-end-clock-at-the-end"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockAtItsEnd"]
+gap = "The printed error code is not compared."
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "The clock advances once for each change, and the change carries the new state."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+  "verification/stores/compare.py#edit",
+]
+ge = ["verification/stores/compare.py#edit"]
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`"
+formal = [
+  "cbor-and-clocks.json#receive-now-largest",
+  "cbor-and-clocks.json#receive-state-largest",
+  "cbor-and-clocks.json#receive-remote-largest",
+  "cbor-and-clocks.json#receive-remote-full",
+  "lean/Clock.lean#receiving",
+]
+ge = "-"
+gap = "The change-set model takes a maximum without the receive increment."
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "The second is left out if the state is far ahead"
+formal = ["cbor-and-clocks.json#receive-only-the-state-too-far"]
+ge = "-"
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "and the third if the remote timestamp is"
+formal = ["cbor-and-clocks.json#receive-only-the-remote-too-far"]
+ge = "-"
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "One that would leave the range of wall times is left out too."
+formal = [
+  "cbor-and-clocks.json#receive-end-remote",
+  "cbor-and-clocks.json#receive-end-state",
+  "cbor-and-clocks.json#receive-end-both",
+]
+ge = "-"
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "The limit applies to the times that go in, not to the result."
+formal = ["cbor-and-clocks.json#receive-remote-at-the-limit-full"]
+ge = "-"
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "A reader applies this rule once for each change."
+formal = [
+  "merge.json#two-in-a-row",
+  "merge.json#no-actions",
+  "merge.json#import",
+]
+ge = "-"
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "A change is applied when it arrives, whatever its timestamp."
+formal = ["merge.json#far-ahead"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeFromFarAhead"]
+ge = "-"
+gap = "Older set and position models defer future changes."
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "An invalid change doesn't advance the clock"
+formal = [
+  "merge.json#invalid",
+  "merge.json#invalid-zone",
+]
+ge = "-"
+gap = "The change-set model also advances its clock on invalid input."
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "Nor does a change that waits for an update, until it is applied"
+formal = ["merge.json#waits"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockAfterAnUpgrade"]
+ge = "-"
+
+[[rule]]
+section = "the-hybrid-logical-clock"
+text = "or one that the database already holds"
+formal = ["merge.json#twice"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeThatIsHeld"]
+ge = "-"
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "A change that could have seen another has a larger timestamp"
+app = ["verification/engine/swift/main.swift#checkOrder"]
+formal = [
+  "lean/Clock.lean#causes_before",
+  "lean/Clock.lean#half_is_enough",
+]
+gap = "Lean assumes fewer than 2^32 steps and unbounded wall arithmetic."
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "Which edges, nodes and data exist after a set of changes doesn't depend on the clock."
+formal = [
+  "merge.json#conflict",
+  "merge.json#concurrent-add-survives",
+]
+gap = "The same histories are not replayed with every timestamp reassigned."
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "`split` leaves the oldest content on the node"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives each content its own node with split"]
+app = "-"
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "A cut at a time `T` holds those of the changes that the device has applied whose timestamp is at or before `T`."
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "It never holds part of a change."
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "it never holds an effect without its cause, unless the cause hasn't arrived"
+formal = ["lean/Clock.lean#cut_closed"]
+gap = "Lean assumes fewer than 2^32 steps and models timestamp inclusion only."
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "The times that add-node actions carry are information about nodes and don't affect cuts."
+
+[[rule]]
+section = "what-the-clock-is-for"
+text = "Version 1 has no command that shows a cut."
+
+[[rule]]
+section = "drift"
+text = "**`maxDrift`** is 60 seconds"
+formal = [
+  "cbor-and-clocks.json#maxDrift",
+  "cbor-and-clocks.json#local-at-the-limit",
+  "cbor-and-clocks.json#local-1-ms-too-far",
+]
+
+[[rule]]
+section = "drift"
+text = "It is not part of any stored format"
+formal = ["operations.json#add-edge"]
+gap = "Only sample change encodings pin the fields."
+
+[[rule]]
+section = "drift"
+text = "a state that is far ahead doesn't count"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#leaves a time that is far ahead, even the last one"]
+app = [
+  "verification/engine/swift/main.swift#checkTime",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#ownClockFarAhead",
+]
+formal = ["cbor-and-clocks.json#local-ten-years-ahead"]
+
+[[rule]]
+section = "drift"
+text = "Other devices don't take the wrong year over."
+formal = ["cbor-and-clocks.json#receive-remote-ten-years-ahead"]
+ge = "-"
+
+[[rule]]
+section = "drift"
+text = "the nodes that the edit touched show the wrong year as their modification time"
+
+[[rule]]
+section = "drift"
+text = "New nodes have it as their creation time too."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeFromFarAhead"]
+
+[[rule]]
+section = "drift"
+text = "the creation time of the nodes that the edit added is too early"
+gap = "The minimum creation time alone does not exercise clock skew."
+
+[[rule]]
+section = "drift"
+text = "The modification time is right again after the next edit."
+
+[[rule]]
+section = "drift"
+text = "The engine records the offset between its clock and the `Date` header"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#clockSkew",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockOffsets",
+]
+ge = "-"
+gap = "Measurement and storage are tested separately."
+
+[[rule]]
+section = "drift"
+text = "warn when the offset exceeds half of `maxDrift`"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort"]
+
+[[rule]]
+section = "drift"
+text = "The warning is computed from that number and goes by itself"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockOffsets"]
+gap = "Returning to the threshold updates storage without checking the displayed warning disappears."
+
+[[rule]]
+section = "drift"
+text = "edits will show a time that is wrong by about that much"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort"]
+
+[[rule]]
+section = "drift"
+text = "It is never used to stamp changes."

@@ -1,0 +1,1087 @@
+[[rule]]
+section = "object-storage"
+text = "The bucket holds every change that a device has sent"
+formal = ["test_change_sets.py#test_a_bucket_that_keeps_everything"]
+ge = "-"
+gap = "The model compares surviving edits across devices without inspecting every remote byte."
+
+[[rule]]
+section = "object-storage"
+text = "Every object is encrypted"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+formal = ["encryption.json#envelopes"]
+
+[[rule]]
+section = "layout"
+text = "Everything for a graph lives under `<prefix>/<graph id hex>/`."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#otherGraphs",
+]
+ge = "-"
+
+[[rule]]
+section = "layout"
+text = "has no leading or trailing `/`"
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#commands"]
+
+[[rule]]
+section = "layout"
+text = "may be empty (then keys start with the graph id)"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#takesOnlyGraphs"]
+ge = "-"
+
+[[rule]]
+section = "layout"
+text = "All hex is lowercase."
+formal = [
+  "encryption.json#device-uppercase",
+  "encryption.json#tag-uppercase",
+  "encryption.json#segment-one-operation",
+]
+
+[[rule]]
+section = "layout"
+text = "`ops/v1/<device hex>/<last>-<first>-<tag prefix>.seg` | 1"
+formal = [
+  "encryption.json#segment-one-operation",
+  "encryption.json#range",
+]
+
+[[rule]]
+section = "layout"
+text = "`blobs/v1/<blob tag hex>` | 2"
+formal = [
+  "encryption.json#blob-empty",
+  "encryption.json#blob-one-byte",
+]
+
+[[rule]]
+section = "layout"
+text = "`devices/v1/<device hex>` | 5"
+formal = ["encryption.json#status"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses"]
+
+[[rule]]
+section = "layout"
+text = "`devices/v1/directory` | 6"
+formal = ["encryption.json#directory-one-device"]
+
+[[rule]]
+section = "layout"
+text = "Every segment takes the next free **positions** of its log, counted from 1"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#uploadsChangesAndTheirBlobs",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#ownStatusThatCannotBeUsed",
+]
+ge = "-"
+
+[[rule]]
+section = "layout"
+text = "zero-padded to 20 digits"
+formal = [
+  "encryption.json#positions-not-padded",
+  "encryption.json#last-19-digits",
+  "encryption.json#first-21-digits",
+]
+
+[[rule]]
+section = "layout"
+text = "Positions only serve to find segments."
+formal = [
+  "operations.json#more-operations-than-positions",
+  "operations.json#operations-of-two-devices",
+]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentWithTheChangesOfOthers"]
+
+[[rule]]
+section = "layout"
+text = "the first 16 bytes (32 hex digits) of the object's content tag"
+formal = [
+  "encryption.json#segment-two-operations",
+  "encryption.json#segment-with-another-tag",
+]
+
+[[rule]]
+section = "layout"
+text = "the blob's full tag, 64 hex digits"
+formal = [
+  "encryption.json#blobTags",
+  "encryption.json#blob-several-chunks",
+]
+
+[[rule]]
+section = "layout"
+text = "A new envelope version or a new plaintext format uses a new component"
+ge = "-"
+
+[[rule]]
+section = "layout"
+text = "readers of version 1 never read it"
+ge = "-"
+
+[[rule]]
+section = "content-named-objects-and-bookkeeping-objects"
+text = "The name of a content-named object never holds two different plaintexts"
+formal = [
+  "encryption.json#blob-under-another-name",
+  "encryption.json#segment-with-another-tag",
+]
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#doesNotSealUnderAnotherName"]
+gap = "Wrong names are refused for sample plaintexts."
+
+[[rule]]
+section = "content-named-objects-and-bookkeeping-objects"
+text = "each write draws a new salt"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#everyWriteDrawsANewSalt"]
+ge = "-"
+gap = "Only repeated blob sealing is compared."
+
+[[rule]]
+section = "content-named-objects-and-bookkeeping-objects"
+text = "They are overwritten in place"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryAdditions",
+]
+ge = "-"
+
+[[rule]]
+section = "content-named-objects-and-bookkeeping-objects"
+text = "Every write of one is conditional"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryThatKeepsChanging",
+]
+formal = ["tla/StatusRetry.tla#KeptAll"]
+ge = "-"
+gap = "The model assumes a readable initial object and two writers."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The default provider is Cloudflare R2"
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "`PUT`, `GET` and `HEAD`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#signsWhatItSends",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "A read or a listing that starts after a write has completed sees that write."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads"]
+ge = "-"
+gap = "The external providers are simulated."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Listings in ascending order of key, paginated by continuation token"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#listsPageByPage",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#listBucketResult",
+]
+ge = "-"
+gap = "The public providers' page limits are not tested."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "with a start position and a delimiter"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#requestsAndResponses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#listsPageByPage",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "return each key's ETag, size and `LastModified`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#listBucketResult",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#parsesListings",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "only if it has the expected root element and says whether more pages follow"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#answersThatAreNoListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#listingsThatLackSomething",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#answersThatAreNoListing",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "whatever prefixes its XML uses for namespaces"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#listingWithANamespacePrefix",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#namespacesInAListing",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Anything else is a failed request and never an empty listing"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#listingsOfAnotherRequest",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#answersThatAreNoListing",
+]
+ge = "-"
+gap = "The S3 parser rejects malformed pages without checking the caller's error path."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "`If-Match` with an ETag and `If-None-Match: *`, checked atomically"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalRequests",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalWrites",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#racingWriters",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Each successful write returns the new ETag."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#etagsAreEqualEverywhere",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "a `GET` with `If-None-Match` and an ETag, which answers 304"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalRequests",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Readers also use the object's `LastModified` from responses."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads"]
+ge = "-"
+gap = "Only the returned metadata is checked."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Ranged reads that carry `If-Match`."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalRequests",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "A `Date` header on responses"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#clockSkew"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Nothing in the protocol depends on whether a listing's start position is inclusive."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#listsLikeTheOtherStores",
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#listsPageByPage",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Every engine's credential must allow reading, listing and writing objects."
+app = ["infra/test"]
+ge = "-"
+gap = "Provisioned policy contents are checked against mocked services."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Version 1 deletes nothing in the bucket"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+ge = "-"
+gap = "Only selected objects during repair are checked."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "can keep what a device overwrites as an older version"
+app = [
+  "infra/s3/tests/buckets.tftest.hcl",
+  "infra/azure/tests/buckets.tftest.hcl",
+]
+ge = "-"
+gap = "Configuration enables versioning without exercising retrieval."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "`infra/buckets azure unlock`"
+app = ["infra/test"]
+ge = "-"
+gap = "The script breaks a simulated lease."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "creates buckets and credentials that meet these requirements"
+app = [
+  "infra/test",
+  "infra/r2/tests/buckets.tftest.hcl",
+  "infra/s3/tests/buckets.tftest.hcl",
+  "infra/azure/tests/buckets.tftest.hcl",
+]
+ge = "-"
+gap = "The provider calls are simulated."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The endpoint is `https://<account>.blob.core.windows.net`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#knowsAzureByTheHost",
+  "infra/test",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "the bucket is the container"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#textsThatAreNoSAS"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The objects and their names are the same as on S3"
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "fails with 412 and the code `ConditionNotMet` or `TargetConditionNotMet`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "A 412 with another code, such as that of a lease, is an error"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#otherReasons"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "409 with the code `BlobAlreadyExists` means the same as that 412"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Any other 409 establishes nothing"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#otherReasons"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Get Blob and Get Blob Properties take `If-None-Match` and answer 304."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads"]
+ge = "-"
+gap = "Only conditional GET is checked."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "One Put Blob request may be up to 5,000 MiB"
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "List Blobs lists in alphabetical order"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#listsLikeTheOtherStores"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "with each blob's `Etag` and `Last-Modified`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#parsesListings"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "an opaque `NextMarker`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#parsesListings",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#emptyPagesBeforeTheFirstObject",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "the backend skips an exact match"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#listsLikeTheOtherStores"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The account must not have a hierarchical namespace"
+app = ["infra/azure/tests/buckets.tftest.hcl"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "the next listing refuses with `hierarchical-namespace`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#refusesAHierarchicalNamespace"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "An ETag changes at every write, whatever the bytes."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#refusals"]
+ge = "-"
+gap = "The simulated service changes its ETag on an identical write."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Nothing may rely on equal bytes keeping an ETag."
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Each device has its own credential"
+app = ["infra/test"]
+ge = "-"
+gap = "The script exercises separate credentials without checking real devices."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "bound to a stored access policy of its own for each device"
+app = [
+  "infra/test",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#formsOfASAS",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "rights to read, create, write and list, and none to delete"
+app = ["infra/test"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Deleting the policy revokes it at once."
+app = ["infra/test"]
+ge = "-"
+gap = "Revocation removes the policy without measuring when the SAS stops working."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The name of a deleted policy must never be used again"
+app = ["infra/test"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "at most five devices can sync through one container"
+app = ["infra/test"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "the programs refuse it and say why"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#textsThatAreNoSAS"]
+ge = "-"
+gap = "The parser checks the missing policy error, not the explanation."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The policy has an expiry date"
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "the message for a refused SAS names all three"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#saysWhatIsWrongWithTheSAS"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "the engine tries again with backoff"
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "What waits is sent once the SAS works."
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The storage account must allow access with its shared key"
+app = ["infra/azure/tests/buckets.tftest.hcl"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The backend always names the version itself"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#signsWhatItSends",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LocalAzureServer.swift",
+]
+ge = "-"
+gap = "The server fixture requires an explicit version for the tested requests."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "An endpoint may be a `file:` URL of a local directory that holds buckets"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#endpoints",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#listingSemanticsMatchTheInMemoryStore",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "checks and performs each conditional write under a lock"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#racingWriters",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#objects",
+]
+ge = "-"
+gap = "Atomic results and a lock file do not establish the lock scope."
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Objects are encrypted there too, with a fixed test key."
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "Every write of a status or of the directory is conditional."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#simultaneousDirectoryAdditions",
+]
+formal = ["tla/StatusRetry.tla#KeptAll"]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "`If-Match` with the ETag of the version that the writer last read or wrote"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalRequests",
+]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "`If-None-Match: *` when it knows of none"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalRequests",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+]
+formal = ["test_first_sync.py#test_controls"]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "After a successful write the writer records the new ETag."
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "**412** means that the condition failed"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalRequests",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#refusals",
+]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "The writer reads the object again and decides by what it finds."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#retiredMeanwhile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#simultaneousDirectoryAdditions",
+]
+formal = ["tla/StatusRetry.tla#Retired"]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "**409, 429 and server errors** alone establish neither success nor a competing write."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#failedWrites",
+  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#otherReasons",
+]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "A lost response can also hide a successful write."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#lostConnections",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#unclearWrites",
+]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "After such a failure, back off and read the object again."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#failedCreate",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#lostAnswer",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#unclearWrites",
+]
+ge = "-"
+gap = "The delay before each ambiguous status or directory retry is not pinned."
+
+[[rule]]
+section = "conditional-writes"
+text = "If the ETag changed, handle the new version as after a 412"
+formal = ["tla/StatusRetry.tla#Retired"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#unclearWrites"]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "if that write is still allowed"
+formal = ["tla/StatusRetry.tla#RetryOrRead"]
+ge = "-"
+gap = "The model covers retirement but no local permission changes."
+
+[[rule]]
+section = "conditional-writes"
+text = "If a conditional create now finds an object, process that version as after a 412."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#lostAnswer"]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "it creates one with `If-None-Match: *` at once"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#lostStatus",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+]
+ge = "-"
+gap = "Recreation and the create condition are tested separately."
+
+[[rule]]
+section = "conditional-writes"
+text = "unless its `device` row says that the id is retired"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#retiredMeanwhile"]
+ge = "-"
+gap = "The test checks that a retired writer makes no more requests with its status still present."
+
+[[rule]]
+section = "conditional-writes"
+text = "add the id to the directory as read again"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#simultaneousDirectoryAdditions"]
+formal = ["tla/StatusRetry.tla#KeptAll"]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "If the id is there already, that addition is done."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryAdditions"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "deterministically encoded CBOR array of exactly six elements"
+formal = [
+  "operations.json#one-operation",
+  "operations.json#five-elements",
+  "operations.json#seven-elements",
+  "operations.json#long-form-version",
+]
+
+[[rule]]
+section = "segments"
+text = "the device id whose log it is in, and its first and last position"
+formal = [
+  "operations.json#another-device",
+  "operations.json#another-first-position",
+  "operations.json#another-last-position",
+]
+
+[[rule]]
+section = "segments"
+text = "An uploaded segment takes as many positions as it holds changes."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#uploadsChangesAndTheirBlobs"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "a segment that a later program merges can hold more or fewer"
+formal = [
+  "operations.json#more-operations-than-positions",
+  "operations.json#fewer-operations-than-positions",
+]
+
+[[rule]]
+section = "segments"
+text = "**No segment says that it holds another.**"
+formal = ["operations.json#seven-elements-with-a-list"]
+
+[[rule]]
+section = "segments"
+text = "A reader reads every segment that is listed, whatever others hold"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentWithTheChangesOfOthers"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "each change as a CBOR byte string** of its original encoding"
+formal = [
+  "operations.json#operation-not-bytes",
+  "operations.json#operations-that-dont-apply",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSegments"]
+
+[[rule]]
+section = "segments"
+text = "Their order has no meaning for a reader."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+formal = ["merge.json#edge-removed"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "An empty list is valid and holds nothing"
+formal = ["operations.json#no-operations"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#segments"]
+
+[[rule]]
+section = "segments"
+text = "no writer writes one"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSegments"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "at most 4 GiB (4,294,967,296 bytes)"
+app = ["Nodal/GraphKit/Tests/GraphLogTests/SegmentSizeTests.swift#atMostFourGiB"]
+ge = ["cli/src/DAL/Log/VectorsSpec.hs#takes a segment of 4 GiB, and none that is larger"]
+
+[[rule]]
+section = "segments"
+text = "within 4 MiB (4,194,304 bytes), framing included"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#framingCounts"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "A writer puts a change larger than that alone in its segment."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#uploadsChangesAndTheirBlobs"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "sealed chunk by chunk"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise"]
+ge = "-"
+gap = "Chunked sealing is checked outside the upload path."
+
+[[rule]]
+section = "segments"
+text = "uploaded in one request"
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "an interrupted upload is sent again whole"
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "one `GET`, or with ranged `GET`s so that an interrupted fetch resumes"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching"]
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "opens a segment larger than 4 MiB into a temporary file in the engine's cache"
+ge = "-"
+
+[[rule]]
+section = "segments"
+text = "Nothing of a segment reaches the database until it has opened whole and passed the checks below."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching",
+]
+ge = "-"
+gap = "Envelope rejection and database exclusion are exercised separately."
+
+[[rule]]
+section = "segments"
+text = "An abandoned fetch leaves only a cache file."
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "first position is 0 or greater than its last, or whose last is 2^63 or more"
+formal = [
+  "encryption.json#first-0",
+  "encryption.json#first-above-last",
+  "encryption.json#last-2^63",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "any other shape than Layout gives"
+formal = [
+  "encryption.json#device-uppercase",
+  "encryption.json#tag-not-hex",
+  "encryption.json#another-ending",
+  "encryption.json#last-19-digits",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "skips it, never fetches it, and reports it once"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#completesTheDirectory"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "at most five such names for each listing"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#manyStrangeNames"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix"
+formal = ["encryption.json#segment-with-another-tag"]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "its graph id is the bucket's"
+formal = [
+  "operations.json#another-graph",
+  "operations.json#graph-short",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "its device and positions match the name"
+formal = [
+  "encryption.json#segment-of-another-device",
+  "encryption.json#segment-of-another-range",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "exactly six elements of the types above"
+formal = [
+  "operations.json#position-true",
+  "operations.json#operations-not-array",
+  "operations.json#device-text",
+  "operations.json#seven-elements",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "every integer of its framing after the format version is below 2^63"
+gap = "No excessive value is isolated from a name mismatch."
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "its first position is above 0 and not above its last"
+formal = [
+  "operations.json#first-position-0",
+  "operations.json#first-position-above-last",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "with nothing after the array"
+formal = [
+  "operations.json#trailing-byte",
+  "operations.json#cut",
+  "operations.json#depth-17",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "Any uint other than `1` is an unknown version"
+formal = [
+  "operations.json#version-0",
+  "operations.json#version-2^63",
+  "operations.json#version-largest",
+  "encryption.json#version-0",
+  "encryption.json#version-2^63",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "reports that an upgrade is needed"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerVersions",
+]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "checks nothing else, trailing bytes included"
+formal = [
+  "operations.json#version-2-trailing-byte",
+  "operations.json#version-2-cut",
+  "encryption.json#version-2-depth-17",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "never overwrites the object"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryOfANewerVersionIsLeftAlone",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#ownStatusThatCannotBeUsed",
+]
+ge = "-"
+gap = "No segment overwrite is attempted."
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "in shortest form and with a definite length"
+formal = [
+  "operations.json#version-2-in-two-bytes",
+  "operations.json#version-2-indefinite-array",
+  "encryption.json#version-2-long-form-header",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "element 0 isn't a uint, a segment is invalid, and a status or the directory is junk"
+formal = [
+  "operations.json#version-negative",
+  "operations.json#version-float",
+  "encryption.json#version-text",
+  "encryption.json#no-elements",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "A reader takes nothing from a segment that fails a check"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID"]
+formal = ["operations.json#trailing-byte"]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "the engine adds an `invalid segment` notice"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "It counts as a listed segment that holds nothing, so its changes count as missing"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#lostSegment",
+]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "The notice names the object"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "delete it in the bucket, and then run `ge sync repair` on every device"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
+ge = "-"
+gap = "Only the repair instruction is asserted."
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "If only this device reports it, the downloads were probably damaged, and nothing should be deleted."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain"]
+ge = "-"
+gap = "Only the beginning of the advice is asserted."
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "is skipped alone, and the segment's other changes apply"
+formal = [
+  "operations.json#operations-without-an-id",
+  "test_change_sets.py#test_a_bucket_that_keeps_everything",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID"]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "an `invalid change` notice that names the object"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "A program that merges segments leaves such a segment alone."
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "**An unknown or invalid change** with an id is kept"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "whose format version is unknown, a reader takes nothing"
+formal = [
+  "operations.json#version-2-alone",
+  "operations.json#version-2-cut",
+]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "An unknown envelope version is junk instead."
+formal = ["encryption.json#envelope-version-2"]
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "only once and not at every discovery"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "fetched once more in the same run"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "invalid only if the second fetch gives junk too"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit",
+]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "retried with the download backoff"
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "An invalid segment is fetched again at each complete listing."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "The notice goes when it opens"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain"]
+ge = "-"
+
+[[rule]]
+section = "how-readers-check-a-segment"
+text = "when a complete listing no longer holds it"
+ge = "-"

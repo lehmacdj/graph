@@ -1,0 +1,691 @@
+[[rule]]
+section = "devices-and-the-directory"
+text = "Both are encrypted"
+formal = [
+  "encryption.json#status",
+  "encryption.json#directory-one-device",
+]
+
+[[rule]]
+section = "devices-and-the-directory"
+text = "a complete listing finds every segment"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "A status is an envelope of kind 5 at `devices/v1/<device hex>` **(permanent)**."
+formal = ["encryption.json#status"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses"]
+
+[[rule]]
+section = "the-status-object"
+text = "Its plaintext is a deterministically encoded CBOR array."
+formal = [
+  "encryption.json#live",
+  "encryption.json#retired",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "status format version, `1`"
+formal = ["encryption.json#live"]
+
+[[rule]]
+section = "the-status-object"
+text = "count: the position up to which this device's log is announced"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#copies"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "program: the program and system that wrote it, for display only"
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "retired: `null`, or `[wall ms (int), by (bytes16)]`"
+formal = [
+  "encryption.json#live",
+  "encryption.json#retired",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "A reader ignores the elements after those it knows"
+formal = ["encryption.json#later-elements"]
+
+[[rule]]
+section = "the-status-object"
+text = "If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read."
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "If element 0 is a uint other than `1`, the engine reports that an upgrade is needed and doesn't write that object"
+formal = ["encryption.json#version-2-cut"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerVersions",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#ownStatusThatCannotBeUsed",
+]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "If it isn't a uint, the status is junk."
+formal = [
+  "encryption.json#version-text",
+  "encryption.json#version-negative",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "A program that retires another device changes only element 7, and keeps the trailing elements it doesn't know"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother"]
+formal = ["encryption.json#later-elements-retired"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "A device writes its own status whole, with only the elements its program knows."
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "A later version may use one only for what may disappear."
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "Every segment of the log that ends at or below the count is in the bucket"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
+ge = "-"
+gap = "The test checks one segment before announcement, not the whole prefix."
+
+[[rule]]
+section = "the-status-object"
+text = "Readers then read the log again"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#countThatFalls"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "So they are the ids of the changes that the device holds, that aren't marked `not_sent`, and that no other such change names as its previous one."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#lastIDs",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus",
+]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "The changes that this very write announces count as sent."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#lastIDs"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "A change that the device holds and hasn't sent is never among them, since others would report a loss that isn't one."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "The writer keeps every id that it doesn't hold from the status that this write replaces, which is the one that the write is conditional on."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#copies",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#lastIDs",
+]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lastIDsWithAnInvalidChange"]
+ge = "-"
+gap = "A change waiting for an upgrade is unchecked."
+
+[[rule]]
+section = "the-status-object"
+text = "A writer names at most 50,000 ids, so that the status stays below 1 MiB."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#mostLastIDs"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "It prefers those that the device doesn't hold."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#mostLastIDs"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "The list is sorted all the same."
+formal = [
+  "encryption.json#live",
+  "encryption.json#last-ids-unsorted",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing"
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "Other devices then report it as missing or not sent yet."
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "It is the status object's `LastModified`."
+
+[[rule]]
+section = "the-status-object"
+text = "Later elements have to pass only the checks that every CBOR object must pass, such as the depth limit of 16, and a later version must stay within those."
+formal = [
+  "encryption.json#later-element-depth-16",
+  "encryption.json#later-element-depth-17",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "A program that adds an element to a status or to the directory keeps it small, at most 64 KiB, and puts anything larger elsewhere in the bucket."
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "the envelope opens as kind 5"
+formal = ["encryption.json#wrong-kind-for-a-status"]
+
+[[rule]]
+section = "the-status-object"
+text = "the plaintext is in the encoding of Operations (Encoding and Decoding), with nothing after the array"
+formal = [
+  "encryption.json#trailing-byte",
+  "encryption.json#long-form-version",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "has at least the eight elements above, each of its type"
+formal = [
+  "encryption.json#seven-elements",
+  "encryption.json#statuses",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "a retirement has exactly its two elements"
+formal = [
+  "encryption.json#retired-without-device",
+  "encryption.json#retired-three-elements",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "element 1 is the bucket's graph id"
+formal = ["encryption.json#another-graph"]
+
+[[rule]]
+section = "the-status-object"
+text = "element 2 is the device its name gives"
+formal = ["encryption.json#another-device"]
+
+[[rule]]
+section = "the-status-object"
+text = "every other integer is below 2^63, and the wall time of a retirement, which is signed, is at least -2^63;"
+formal = [
+  "encryption.json#count-2^63",
+  "encryption.json#retired-time-2^63",
+  "encryption.json#retired-time-below-smallest",
+  "encryption.json#retired-at-smallest-time",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "the last ids are sorted, have no duplicates and are 16 bytes each, however many there are;"
+formal = [
+  "encryption.json#last-ids-unsorted",
+  "encryption.json#last-ids-duplicate",
+  "encryption.json#last-id-short",
+  "encryption.json#50001-ids",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "the texts contain no U+0000."
+formal = [
+  "encryption.json#name-with-nul",
+  "encryption.json#program-with-nul",
+]
+
+[[rule]]
+section = "the-status-object"
+text = "A status that fails is read once more, since the download may have been damaged."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#damageFromTransit"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "If it fails again, it is junk."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#junkStatuses"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "The engine adds an `invalid device status` notice and treats the device as having no status."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#junkStatuses"]
+ge = "-"
+gap = "The notice is checked, not all uses of the absent status."
+
+[[rule]]
+section = "the-status-object"
+text = "The last ids that it named before go on counting, since they only show losses."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#knownLoss"]
+ge = "-"
+gap = "Only the device's own lost status is checked."
+
+[[rule]]
+section = "the-status-object"
+text = "The notice goes when the status opens again."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#noticesGoWithTheirCause"]
+ge = "-"
+
+[[rule]]
+section = "the-status-object"
+text = "The complete listing still finds its log."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced"]
+ge = "-"
+
+[[rule]]
+section = "who-writes-a-status"
+text = "always with a conditional write"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#whileTheTargetUploads",
+]
+ge = "-"
+
+[[rule]]
+section = "who-writes-a-status"
+text = "**A device that retires another** writes that device's status once more, with element 7 set"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother"]
+ge = "-"
+
+[[rule]]
+section = "who-writes-a-status"
+text = "Once a device has read its own status as retired, it never writes a live status under that id again."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#isFinal"]
+formal = ["test_retiring.py#test_controls"]
+ge = "-"
+
+[[rule]]
+section = "who-writes-a-status"
+text = "**Readers believe the bucket about other devices.** They keep no record that overrides a status they can read."
+ge = "-"
+
+[[rule]]
+section = "who-writes-a-status"
+text = "It then adds a `retirement lost` notice, which says that the user can retire it again."
+ge = "-"
+
+[[rule]]
+section = "who-writes-a-status"
+text = "If a device's own retired status disappears [before it has read it](../storage-sync-verification.md#recreating-a-missing-status), the device goes on as a live one."
+ge = "-"
+
+[[rule]]
+section = "who-writes-a-status"
+text = "A device that still syncs writes its own again: a discovery that finds it missing or junk makes a status write due at once."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#lostStatus"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "The **directory** is an envelope of kind 6 at `devices/v1/directory` **(permanent)**."
+formal = ["encryption.json#directory-one-device"]
+
+[[rule]]
+section = "the-directory"
+text = "It lists device ids, and discovery reads it to find devices without listing."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#recordsStatuses"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "Its plaintext is a deterministically encoded CBOR array"
+formal = [
+  "encryption.json#two-devices",
+  "encryption.json#long-form-version",
+]
+
+[[rule]]
+section = "the-directory"
+text = "An empty list is valid"
+formal = ["encryption.json#no-devices"]
+
+[[rule]]
+section = "the-directory"
+text = "An empty list is valid, though no program writes one."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryAdditions"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "A reader ignores the elements after those it knows"
+formal = ["encryption.json#later-element"]
+
+[[rule]]
+section = "the-directory"
+text = "every program that rewrites the directory keeps them"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryKeepsLaterElements"]
+formal = ["encryption.json#later-element-joined"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "A rebuilt directory loses them, so a later version may put there only what is safe to lose."
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "A changed meaning goes to `devices/v2/`."
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "If the first element is a uint other than `1`, the engine reports that an upgrade is needed, never writes the object"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerVersions",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryOfANewerVersionIsLeftAlone",
+]
+formal = ["encryption.json#version-0"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "goes on with the devices it already knows"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerVersions"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "A device that hasn't added its own id to the directory before then writes no status and uploads nothing until it is upgraded"
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "joining and rejoining refuse with the same report"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#newerDirectory",
+]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "**Checks.** The envelope opens as kind 6."
+formal = [
+  "encryption.json#status-of-another-key-as-the-directory",
+  "encryption.json#directory-one-device",
+]
+
+[[rule]]
+section = "the-directory"
+text = "The plaintext is in the encoding of Operations (Encoding and Decoding), with nothing after the array, and has at least the three elements above, each of its type."
+formal = [
+  "encryption.json#two-elements",
+  "encryption.json#trailing-byte",
+  "encryption.json#directories",
+]
+
+[[rule]]
+section = "the-directory"
+text = "It names the bucket's graph id."
+formal = ["encryption.json#another-graph"]
+
+[[rule]]
+section = "the-directory"
+text = "The device ids are 16 bytes each, sorted and without duplicates."
+formal = [
+  "encryption.json#device-short",
+  "encryption.json#unsorted",
+  "encryption.json#duplicate",
+]
+
+[[rule]]
+section = "the-directory"
+text = "Later elements have to pass only the checks that every CBOR object must pass."
+formal = [
+  "encryption.json#later-element-depth-16",
+  "encryption.json#later-element-depth-17",
+]
+
+[[rule]]
+section = "the-directory"
+text = "A directory that fails one of these checks is read once more, as a status is, and is junk if it fails again"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#damageFromTransit",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#missingAndDamagedDirectories",
+]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "**Another key.** If the header names another key than the graph's, the engine doesn't replace the directory."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryOfAnotherKeyIsLeftAlone"]
+formal = ["encryption.json#directory-of-another-key"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "It stops with `wrong-graph-key`, and names both key ids."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#directoryOfAnotherKey"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed."
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "**Retirements** are not recorded in it"
+formal = ["encryption.json#two-devices"]
+
+[[rule]]
+section = "the-directory"
+text = "It must list every device id that has a status, retired or not, and no program removes one"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#simultaneousDirectoryAdditions",
+]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "A device writes its id into the directory when it joins, before its first status."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#beginsAnew",
+]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "It adds its own id, if it is missing, before any other status write."
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "The complete listing lists `devices/v1/` and adds every id it finds that is missing."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#completesTheDirectory"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it makes the first-sync check instead, see Encryption)."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#missingAndDamagedDirectories"]
+ge = "-"
+gap = "The first-sync exception is unchecked here."
+
+[[rule]]
+section = "the-directory"
+text = "The directory's own name in the listing is not a device id."
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "Any other name that isn't 32 lowercase hex digits is skipped, never fetched, and reported once."
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "A device without the graph's key writes neither the directory nor a status."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
+ge = "-"
+
+[[rule]]
+section = "the-directory"
+text = "Every directory write is conditional, so when two devices add ids at once, the loser reads the directory again and adds its id to the new version"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#simultaneousDirectoryAdditions",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryThatKeepsChanging",
+]
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "A device's name is element 5 of its status."
+formal = ["encryption.json#live"]
+
+[[rule]]
+section = "device-names"
+text = "It is not stored in changes, so a renamed device shows its new name on every version it ever wrote."
+
+[[rule]]
+section = "device-names"
+text = "**macOS:** the hostname, not the computer name."
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "The engine checks it when it starts and at each discovery, so a rename is announced soon."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus"]
+ge = "-"
+gap = "The uploader sees the new name but the discovery schedule is unchecked."
+
+[[rule]]
+section = "device-names"
+text = "If two databases share a device id, the name is that of the last one to write the status."
+
+[[rule]]
+section = "device-names"
+text = "**iOS and iPadOS:** the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`."
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: \"iPhone\" or \"iPad\")."
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "It is kept in the app's defaults, one per device and not per graph."
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "If the entitlement is granted, the field stays as an override."
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "it removes every U+0000"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#names",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#inTheStatus",
+]
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "cuts the name to at most 255 bytes of UTF-8, after a whole character as a reader sees it"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#names"]
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "the first six hex digits of its device id"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#rejoinsAlive"]
+
+[[rule]]
+section = "device-names"
+text = "Names are shown trimmed"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices"]
+
+[[rule]]
+section = "device-names"
+text = "an empty name shows as the short id"
+
+[[rule]]
+section = "device-names"
+text = "A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices"]
+gap = "Retired names are unchecked."
+
+[[rule]]
+section = "device-names"
+text = "Names are compared trimmed and in NFC, so two that look the same count as the same."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices"]
+
+[[rule]]
+section = "device-names"
+text = "Otherwise it is labelled `<name> (<short id>)`."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices"]
+
+[[rule]]
+section = "device-names"
+text = "A device with no `device` row, because no status has been read, is labelled by its short id alone."
+
+[[rule]]
+section = "device-names"
+text = "A row stays when the status is gone, so the name stays known there."
+
+[[rule]]
+section = "device-names"
+text = "`ge` labels its own device with its name followed by `(this device)`."
+
+[[rule]]
+section = "device-names"
+text = "A data version is labelled with its device's label and the time it was written"
+
+[[rule]]
+section = "device-names"
+text = "**The `device` table.** The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#recordsStatuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus",
+]
+ge = "-"
+
+[[rule]]
+section = "device-names"
+text = "Clients read names, counts and retirements there."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+gap = "The Haskell assertion checks only names."
+
+[[rule]]
+section = "device-names"
+text = "They write only the column that asks for a retirement."
+
+[[rule]]
+section = "device-names"
+text = "`ge` never works out other devices' names itself."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+app = "-"

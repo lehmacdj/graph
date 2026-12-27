@@ -1,0 +1,1102 @@
+[[rule]]
+section = "operations"
+text = "Every change is one entry of the log."
+ge = [
+  "verification/import/result.py#read",
+  "cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+
+[[rule]]
+section = "operations"
+text = "Every device applies a change whole, in one transaction, or not at all."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails"]
+gap = "Rollback is exercised on local failure and upgrade, without concurrent observers."
+
+[[rule]]
+section = "operations"
+text = "No device sees part of a change or bases an edit on part of one."
+
+[[rule]]
+section = "operations"
+text = "A change's actions apply in array order"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone"]
+formal = ["merge.json#own-tag-removed"]
+gap = "The final facts alone do not establish the order of every action."
+
+[[rule]]
+section = "operations"
+text = "It is named by a hash of its bytes"
+formal = ["change-ids.json#two-actions"]
+
+[[rule]]
+section = "operations"
+text = "Its bytes never change, whoever stores or sends them"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+]
+gap = "Storage is compared byte for byte, but forwarding unknown fields is not."
+
+[[rule]]
+section = "operations"
+text = "A device passes on a received change as its bytes"
+ge = "-"
+gap = "The position model rewrites changes during renumbering."
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "One command is one change"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#runs tag, mg and a command with a URL in two paths, each as one operation"]
+app = "-"
+gap = "Only selected commands are counted."
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "one user action in the app"
+ge = "-"
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "Each command of a `;` sequence is its own change."
+app = "-"
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "as a change of its own for each target"
+app = "-"
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "A URL import belongs to the change of the command that names the URL."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL in the operation of the command that has it"]
+app = "-"
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "Inside `at`, each target's import belongs to that target's change."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports the URL of sd and swd in their one operation"]
+app = "-"
+gap = "Only one target at a time is checked."
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "A URL in the path of `at` itself is imported in a change of its own, before the targets are run."
+app = "-"
+
+[[rule]]
+section = "mapping-commands-to-changes"
+text = "a failed command leaves nothing in the log"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL in the operation of the command that has it"]
+app = "-"
+
+[[rule]]
+section = "encoding"
+text = "a known field of another type makes its change invalid"
+formal = [
+  "operations.json#device-false",
+  "operations.json#counter-false",
+  "operations.json#set-data-content-false",
+]
+
+[[rule]]
+section = "encoding"
+text = "shortest form, definite lengths, and unique map keys in ascending bytewise order of their encodings"
+formal = [
+  "cbor-and-clocks.json#mixed-keys",
+  "cbor-and-clocks.json#uint64-max",
+  "operations.json#large-import",
+]
+
+[[rule]]
+section = "encoding"
+text = "Both implementations therefore produce identical bytes for the same change"
+formal = ["operations.json#operations"]
+
+[[rule]]
+section = "decoding"
+text = "definite lengths"
+formal = [
+  "cbor-and-clocks.json#indefinite-array",
+  "cbor-and-clocks.json#indefinite-bytes",
+  "operations.json#indefinite-map",
+]
+
+[[rule]]
+section = "decoding"
+text = "arguments in shortest form"
+formal = [
+  "cbor-and-clocks.json#non-shortest-negative",
+  "cbor-and-clocks.json#non-shortest-tag",
+  "cbor-and-clocks.json#non-shortest-length",
+  "operations.json#long-form-action-count",
+]
+
+[[rule]]
+section = "decoding"
+text = "map keys sorted bytewise and unique"
+formal = [
+  "cbor-and-clocks.json#mixed-keys-length-first",
+  "cbor-and-clocks.json#duplicate-keys",
+  "operations.json#unsorted-keys",
+]
+
+[[rule]]
+section = "decoding"
+text = "valid UTF-8"
+formal = [
+  "operations.json#surrogate-under-unknown-key",
+  "cbor-and-clocks.json#utf8-overlong-nul",
+  "cbor-and-clocks.json#utf8-above-largest",
+]
+
+[[rule]]
+section = "decoding"
+text = "no trailing bytes"
+formal = [
+  "operations.json#trailing-byte",
+  "cbor-and-clocks.json#truncated",
+]
+
+[[rule]]
+section = "decoding"
+text = "Two map keys are the same only if their encodings are"
+formal = [
+  "cbor-and-clocks.json#keys-both-zeros",
+  "cbor-and-clocks.json#keys-1-true-1.0",
+]
+
+[[rule]]
+section = "decoding"
+text = "The reader reads the permanent keys first"
+formal = [
+  "operations.json#random-missing-other-version",
+  "operations.json#version-2-invalid-actions",
+]
+
+[[rule]]
+section = "decoding"
+text = "a tag with any well-formed content is well formed"
+formal = [
+  "operations.json#tag-2-small",
+  "operations.json#tag-3-leading-zeros",
+  "operations.json#tag-2-no-bytes",
+]
+
+[[rule]]
+section = "decoding"
+text = "Depth counts arrays, maps and tags."
+formal = [
+  "operations.json#depth-16",
+  "operations.json#depth-17",
+  "cbor-and-clocks.json#depth-17-tags",
+]
+
+[[rule]]
+section = "decoding"
+text = "from a window of the next bytes, as many as the item cap"
+ge = ["cli/src/DAL/Log/Operation.hs#gives the same result wherever a window ends"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#windowsGiveTheSameResult",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rowsOfAnySize",
+]
+gap = "The read bound does not measure peak allocation."
+
+[[rule]]
+section = "decoding"
+text = "An item that doesn't end within the window is over the cap."
+app = ["Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#windowsGiveTheSameResult"]
+formal = ["operations.json#action-over-item-cap"]
+
+[[rule]]
+section = "decoding"
+text = "No program reads an item as a stream"
+
+[[rule]]
+section = "decoding"
+text = "no declared count can reserve more elements than the window has bytes"
+formal = ["operations.json#count-in-item-too-large"]
+gap = "Rejection does not measure the allocation."
+
+[[rule]]
+section = "decoding"
+text = "an action array may count more actions than the window has bytes"
+formal = [
+  "operations.json#more-actions-than-window-bytes",
+  "operations.json#action-count-too-large",
+]
+
+[[rule]]
+section = "decoding"
+text = "A large change is checked in one pass, which also computes its id, and applied in a second."
+
+[[rule]]
+section = "decoding"
+text = "without converting a NaN"
+formal = [
+  "cbor-and-clocks.json#nan-signalling-float64-high-drop",
+  "cbor-and-clocks.json#nan-signalling-float32",
+]
+gap = "The resulting bits are checked, not the conversion path."
+
+[[rule]]
+section = "decoding"
+text = "the mantissa bits that the shorter width drops are all zero"
+formal = [
+  "cbor-and-clocks.json#non-shortest-nan-signalling-float64",
+  "cbor-and-clocks.json#non-shortest-nan-quiet-float32",
+  "cbor-and-clocks.json#nan-quiet-float64",
+]
+
+[[rule]]
+section = "decoding"
+text = "The shorter form keeps its sign and the remaining payload bits."
+formal = ["cbor-and-clocks.json#nan-signalling-float16"]
+gap = "Round trips check preservation but not shortening on output."
+
+[[rule]]
+section = "decoding"
+text = "Any other float has a shorter form when it converts to the shorter width and back to the same value."
+formal = [
+  "cbor-and-clocks.json#non-shortest-float32",
+  "cbor-and-clocks.json#non-shortest-float64",
+  "cbor-and-clocks.json#float32",
+]
+
+[[rule]]
+section = "decoding"
+text = "every field that is not optional must be present"
+formal = [
+  "operations.json#device-missing",
+  "operations.json#zone-missing",
+  "operations.json#remove-edge-removed-missing",
+  "operations.json#set-data-replaces-missing",
+]
+
+[[rule]]
+section = "decoding"
+text = "An action kind must be a uint below 2^63"
+formal = [
+  "operations.json#kind-negative",
+  "operations.json#kind-2^63",
+  "operations.json#kind-largest",
+]
+
+[[rule]]
+section = "decoding"
+text = "A value under an unknown key may have any type."
+formal = ["operations.json#values-of-other-types"]
+
+[[rule]]
+section = "decoding"
+text = "A map key that is not an unsigned integer"
+formal = ["operations.json#keys-of-other-types"]
+
+[[rule]]
+section = "decoding"
+text = "Which keys of an action are known depends on its kind"
+formal = [
+  "operations.json#add-node-key-4",
+  "operations.json#remove-node-key-5",
+  "operations.json#add-edge-key-6",
+]
+
+[[rule]]
+section = "decoding"
+text = "If the kind is missing or malformed, only the keys that no version-1 action uses are unknown."
+formal = [
+  "operations.json#kind-missing-other-keys",
+  "operations.json#unknown-key-with-text-kind",
+  "operations.json#unknown-key-without-kind",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "format version: `1`"
+formal = [
+  "operations.json#add-edge",
+  "operations.json#version-0",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "device: the device id of the database that wrote it"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+formal = [
+  "operations.json#device-short",
+  "operations.json#device-long",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "previous: the id of the change that the same database wrote before this one; absent in the first"
+ge = [
+  "verification/import/result.py#read",
+  "cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+
+[[rule]]
+section = "the-operation-map"
+text = "clock: wall | int"
+formal = [
+  "operations.json#wall-before-1970",
+  "operations.json#wall-float",
+  "operations.json#wall-missing",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "clock: counter, below 2^32"
+formal = [
+  "operations.json#counter-2^32",
+  "operations.json#counter-negative",
+  "operations.json#counter-missing",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "random bytes, drawn anew for each change"
+formal = ["test_change_sets.py#test_the_same_edit_again_after_a_restored_disk"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#gives the changes of two copies different ids"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalEditsAreTwoChanges"]
+gap = "Different ids do not prove random generation."
+
+[[rule]]
+section = "the-operation-map"
+text = "key 0 is the format version, a uint below 2^63"
+formal = [
+  "operations.json#version-2^63",
+  "operations.json#version-largest",
+  "operations.json#version-missing",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "key 5 is the array of actions, of any types"
+formal = [
+  "operations.json#version-2-other-types",
+  "operations.json#actions-missing",
+  "operations.json#actions-tagged",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "key 7 holds exactly 8 random bytes"
+formal = [
+  "operations.json#random-long",
+  "operations.json#random-short",
+  "operations.json#random-missing-other-version",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "It orders nothing and names nothing, and two databases may write under one device id."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#gives the changes of two copies different ids"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalEditsAreTwoChanges"]
+gap = "Copies are checked, but ordering by device is not isolated."
+
+[[rule]]
+section = "the-operation-map"
+text = "the first 8 digits of the newest commit that the build has in common with `main`"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#writeCommit"]
+
+[[rule]]
+section = "the-operation-map"
+text = "with a `+` after it if the program's source files differed"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#writeCommit"]
+
+[[rule]]
+section = "the-operation-map"
+text = "A build that doesn't know its commit writes its version number"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#textOfABundle"]
+
+[[rule]]
+section = "the-operation-map"
+text = "one without either writes only the program's name"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#text"]
+
+[[rule]]
+section = "the-operation-map"
+text = "The apps on iOS and the Mac are called `nodal`"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#changesNameTheBuild"]
+
+[[rule]]
+section = "the-operation-map"
+text = "the service `graph-syncd`, if it ever writes a change"
+ge = "-"
+
+[[rule]]
+section = "the-operation-map"
+text = "Readers accept any text and base nothing on it"
+formal = [
+  "operations.json#program-line-end-and-nul",
+  "operations.json#program-empty",
+  "merge.json#only-the-programs-differ",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "programs choose a text of at most 64 bytes"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#text"]
+
+[[rule]]
+section = "the-operation-map"
+text = "An encoder doesn't enforce that."
+formal = [
+  "operations.json#program-65-bytes",
+  "operations.json#program-300-bytes",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "local time was ahead of UTC at the moment when it wrote the change, in whole minutes"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#zoneOfAChange"]
+
+[[rule]]
+section = "the-operation-map"
+text = "Any seconds are dropped"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#zoneOfAChange"]
+
+[[rule]]
+section = "the-operation-map"
+text = "above −1,440 and below 1,440"
+formal = [
+  "operations.json#zone-1440",
+  "operations.json#zone-minus-1440",
+  "operations.json#zone-largest",
+  "operations.json#zone-smallest",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "It never adjusts the clock or the times of nodes."
+formal = [
+  "merge.json#times-with-zones",
+  "merge.json#given-times-with-zones",
+]
+gap = "Node times are compared directly, but the clock is not compared across zones."
+
+[[rule]]
+section = "the-operation-map"
+text = "Every change has both, those of an import included."
+formal = [
+  "operations.json#import-without-program",
+  "operations.json#import-without-zone",
+]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#names the program in every change, imports included"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#zoneOfAChange"]
+
+[[rule]]
+section = "the-operation-map"
+text = "It never orders or blocks anything."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+
+[[rule]]
+section = "the-operation-map"
+text = "it goes on when the database takes a new device id"
+
+[[rule]]
+section = "the-operation-map"
+text = "a copy goes on from the same change as the original"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#gives the changes of two copies different ids"]
+
+[[rule]]
+section = "the-operation-map"
+text = "A malformed one makes the change invalid."
+formal = [
+  "operations.json#previous-short",
+  "operations.json#previous-null",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "The import flag is `true` on a change of an import and absent otherwise."
+formal = [
+  "operations.json#import",
+  "operations.json#add-edge",
+]
+app = ["verification/stores/compare.py#receive_run"]
+gap = "The generated writes check the supplied flag, not which commands request it."
+
+[[rule]]
+section = "the-operation-map"
+text = "Any other value, `false` included, makes the change invalid"
+formal = [
+  "operations.json#import-false",
+  "operations.json#import-1",
+  "operations.json#import-null",
+]
+
+[[rule]]
+section = "the-operation-map"
+text = "A change with no actions is valid."
+formal = ["operations.json#no-actions"]
+
+[[rule]]
+section = "the-operation-map"
+text = "Writers don't write one."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing"]
+
+[[rule]]
+section = "the-operation-map"
+text = "No field names a graph"
+formal = [
+  "operations.json#add-edge",
+  "operations.json#set-data-inline",
+]
+gap = "Canonical field sets are pinned for sample changes."
+
+[[rule]]
+section = "the-operation-map"
+text = "No field holds a device's name"
+
+[[rule]]
+section = "the-operation-map"
+text = "a renamed device shows its new name on every version it ever wrote"
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "the SHA-256 hash of the encoded actions, one after another, without the header of their array"
+formal = [
+  "change-ids.json#no-actions",
+  "change-ids.json#two-actions",
+  "change-ids.json#two-actions-in-the-other-order",
+]
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "those bytes are first replaced by their SHA-256 hash"
+formal = [
+  "change-ids.json#inline-content",
+  "change-ids.json#content-that-is-a-hash",
+  "change-ids.json#empty-inline-content",
+]
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "A float 5.0 or a tagged 5 there replaces nothing."
+formal = [
+  "operations.json#v2-float-kind",
+  "operations.json#v2-tagged-kind",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#kindsThatAreNearlySetData"]
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "The rule is the same for a change of any version, and for an action that is invalid."
+formal = [
+  "operations.json#v2-uint-kind",
+  "change-ids.json#invalid-content-that-differs-from-its-hash",
+]
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "the first 16 bytes of the SHA-256 hash of the change's map"
+formal = [
+  "change-ids.json#300-actions",
+  "change-ids.json#another-zone",
+  "change-ids.json#unknown-key-in-the-map",
+]
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "A writer therefore hashes each action as it makes it, and the small rest at the end"
+app = ["Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift#operation"]
+gap = "The incremental result is checked outside the actual store write."
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "Bytes that aren't well formed, that aren't a map, or that lack one of the three permanent keys in its type have no id."
+formal = [
+  "change-ids.json#noId",
+  "operations.json#random-text",
+]
+
+[[rule]]
+section = "the-id-of-a-change"
+text = "A reader skips such an entry alone"
+formal = ["operations.json#operations-without-an-id"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID"]
+
+[[rule]]
+section = "the-import-flag"
+text = "the change's clock counts for no node's times"
+formal = [
+  "merge.json#import-without-times",
+  "merge.json#import-with-times",
+]
+
+[[rule]]
+section = "the-import-flag"
+text = "Only the import of node files sets it."
+ge = [
+  "verification/import/result.py#read",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
+app = "-"
+gap = "Node times expose missing import treatment, but other commands could set the flag."
+
+[[rule]]
+section = "the-import-flag"
+text = "`mg` does not."
+app = "-"
+
+[[rule]]
+section = "the-import-flag"
+text = "The import of an ordinary folder doesn't either."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin"]
+app = "-"
+gap = "The modification time indirectly checks that the folder import uses the change clock."
+
+[[rule]]
+section = "the-import-flag"
+text = "The change's timestamp still orders it and places it in cuts of the history."
+formal = ["merge.json#conflict-with-an-import"]
+gap = "Cuts are not exercised."
+
+[[rule]]
+section = "actions"
+text = "An action is a map whose key 0 is its kind"
+formal = [
+  "operations.json#action-not-map",
+  "operations.json#kind-missing",
+]
+
+[[rule]]
+section = "actions"
+text = "1 | add edge"
+formal = [
+  "operations.json#add-edge",
+  "operations.json#add-edge-source-missing",
+  "operations.json#add-edge-label-false",
+  "operations.json#add-edge-sink-missing",
+]
+
+[[rule]]
+section = "actions"
+text = "2 | remove edge"
+formal = [
+  "operations.json#remove-edge",
+  "operations.json#remove-edge-source-false",
+  "operations.json#remove-edge-label-missing",
+  "operations.json#remove-edge-sink-false",
+  "operations.json#remove-edge-removed-missing",
+]
+
+[[rule]]
+section = "actions"
+text = "3 | add node"
+formal = [
+  "operations.json#add-node",
+  "operations.json#add-node-node-missing",
+]
+
+[[rule]]
+section = "actions"
+text = "4 | remove node"
+formal = [
+  "operations.json#delete-node",
+  "operations.json#remove-node-node-false",
+  "operations.json#remove-node-removed-missing",
+]
+
+[[rule]]
+section = "actions"
+text = "5 | set data"
+formal = [
+  "operations.json#set-data-inline",
+  "operations.json#set-data-node-missing",
+  "operations.json#set-data-hash-missing",
+]
+
+[[rule]]
+section = "actions"
+text = "NIDs are text strings."
+formal = [
+  "operations.json#edge-source-bytes",
+  "operations.json#node-not-ascii",
+]
+
+[[rule]]
+section = "actions"
+text = "No version-1 program writes an action of kind 0"
+
+[[rule]]
+section = "actions"
+text = "A version-1 reader treats it as a kind that it doesn't know."
+formal = ["operations.json#kind-0"]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "the action's index in it, counted from 0"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone"]
+formal = ["merge.json#two-tags-of-one-edge"]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "encoded as `[change id (bytes(16)), index (uint)]`"
+formal = [
+  "operations.json#tag-short-id",
+  "operations.json#tag-index-2^63",
+  "operations.json#tag-three-elements",
+  "operations.json#remove-edge",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "A tag of the same change is encoded as the index alone"
+formal = [
+  "operations.json#tag-own-in-array",
+  "operations.json#removes-its-own-add",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "That index must be below the index of the action"
+formal = [
+  "lean/Graph.lean#Change.checks_iff",
+  "operations.json#own-tag-of-the-action-itself",
+  "operations.json#own-tag-of-a-later-action",
+  "operations.json#replaces-the-version-it-writes",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "Whether the named action creates anything isn't checked."
+formal = [
+  "operations.json#own-tag-of-a-removal",
+  "merge.json#index-that-does-not-exist",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "ascending bytewise order of the encoded tags"
+formal = [
+  "operations.json#removed-unsorted-id",
+  "operations.json#removed-unsorted-index",
+  "operations.json#removed-own-after-other",
+  "operations.json#replaces-unsorted",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "with no duplicates"
+app = ["Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#listsAreWrittenInOrder"]
+ge = ["cli/src/DAL/Log/Operation.hs#writes lists of tags in order, each tag once"]
+formal = [
+  "operations.json#removed-duplicate",
+  "operations.json#removed-own-duplicate",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "The list may be empty."
+formal = ["operations.json#remove-edge-no-tags"]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "may name tags and data versions that have not arrived yet, or that never appear"
+formal = [
+  "merge.json#tag-that-never-arrives",
+  "merge.json#data-replaced",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "A replaces list may also name data versions of other nodes"
+formal = [
+  "operations.json#replaces-version-of-another-node",
+  "merge.json#replaces-another-node",
+]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "A replaces list may also name data versions of other nodes **(permanent)**. This is tolerated, but no writer does it"
+formal = ["writer-tags.json#data-of-another-node"]
+gap = "Only live versions are checked."
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "Such a list can kill any tag"
+formal = ["merge.json#replaces-an-edge"]
+
+[[rule]]
+section = "tags-and-lists-of-tags"
+text = "it does not touch the other nodes for node times or for the checks after a deletion"
+formal = ["merge.json#replaces-another-node"]
+gap = "Deletion checks are not compared."
+
+[[rule]]
+section = "add-node"
+text = "key 5, and its value is `[wall (int), counter (uint, below 2^32)]`"
+formal = [
+  "operations.json#add-node-time",
+  "operations.json#time-three-elements",
+  "operations.json#time-counter-2^32",
+  "operations.json#time-null",
+  "operations.json#time-below-smallest",
+]
+
+[[rule]]
+section = "add-node"
+text = "An add-node without this field gives the time of its change, and in a change with the import flag it gives none"
+formal = [
+  "merge.json#created-first",
+  "merge.json#import-without-times",
+]
+
+[[rule]]
+section = "add-node"
+text = "A time later than its change's timestamp is valid."
+formal = ["operations.json#add-node-time-later"]
+
+[[rule]]
+section = "add-node"
+text = "Readers clamp it to that timestamp."
+formal = [
+  "merge.json#created-clamped",
+  "merge.json#created-clamped-by-its-counter",
+]
+
+[[rule]]
+section = "add-node"
+text = "The writers of this field are the two imports"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin"]
+app = "-"
+gap = "Only folder import is checked, on systems with a creation date."
+
+[[rule]]
+section = "add-node"
+text = "The writers of this field are the two imports (see Imports, types and migration) and `mg`"
+app = "-"
+gap = "No test checks the creation date written by mg."
+
+[[rule]]
+section = "add-node"
+text = "Key 6 is the modification date that an imported file or folder had"
+formal = ["operations.json#add-node-file-modified"]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin"]
+gap = "Only the presence of a folder date is checked."
+
+[[rule]]
+section = "add-node"
+text = "Only the import of a folder writes it."
+app = "-"
+
+[[rule]]
+section = "add-node"
+text = "It counts for no node's times"
+formal = ["merge.json#folder-date"]
+
+[[rule]]
+section = "add-node"
+text = "no version-1 program shows it"
+
+[[rule]]
+section = "add-node"
+text = "A value of another type or outside the range of wall times makes the change invalid."
+formal = [
+  "operations.json#file-modified-null",
+  "operations.json#file-modified-too-large",
+  "operations.json#file-modified-below-smallest",
+]
+
+[[rule]]
+section = "set-data"
+text = "A `null` hash is a deletion, which is a version like any other."
+formal = [
+  "merge.json#deletion",
+  "operations.json#set-data-deletion",
+]
+
+[[rule]]
+section = "set-data"
+text = "The hash is the SHA-256 hash of the content."
+formal = [
+  "operations.json#set-data-inline",
+  "operations.json#inline-other-hash",
+]
+ge = ["verification/import/result.py#blobs"]
+gap = "Non-inline bytes are compared for node-file imports only."
+
+[[rule]]
+section = "set-data"
+text = "a raw 32-byte hash with no prefix"
+formal = [
+  "operations.json#hash-short",
+  "operations.json#set-data-by-hash",
+]
+
+[[rule]]
+section = "set-data"
+text = "Key 3 is present exactly when key 2 is a hash"
+formal = [
+  "operations.json#size-missing",
+  "operations.json#deletion-with-size",
+  "operations.json#size-negative",
+  "operations.json#size-2^63",
+]
+
+[[rule]]
+section = "set-data"
+text = "A version carries no media type or file extension"
+formal = ["operations.json#set-data-by-hash"]
+gap = "Only the encoding is checked."
+
+[[rule]]
+section = "set-data"
+text = "its SHA-256 hash must be key 2"
+formal = ["operations.json#inline-other-hash"]
+
+[[rule]]
+section = "set-data"
+text = "its length must be key 3"
+formal = ["operations.json#inline-other-size"]
+
+[[rule]]
+section = "set-data"
+text = "With a `null` hash it is therefore invalid."
+formal = ["operations.json#deletion-with-inline"]
+
+[[rule]]
+section = "set-data"
+text = "It is always present, and empty when there are none"
+formal = [
+  "operations.json#set-data-replaces-missing",
+  "operations.json#set-data-empty",
+]
+
+[[rule]]
+section = "set-data"
+text = "A set-data with key 4 needs no blob."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSegments"]
+
+[[rule]]
+section = "set-data"
+text = "uploads the blob first, whatever its size"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn"]
+ge = "-"
+gap = "The upload order is exercised with a large value only."
+
+[[rule]]
+section = "set-data"
+text = "Writers include key 4 for content of at most 1 KiB"
+ge = [
+  "verification/import/result.py#read",
+  "cli/src/DAL/Log/Blobs.hs#keeps content over 1 KiB as a blob, named by SHA-256",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
+
+[[rule]]
+section = "set-data"
+text = "copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column"
+app = "-"
+
+[[rule]]
+section = "set-data"
+text = "A writer refers to a hash only when it holds the blob, or when the hash is current."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#has the blobs stored before the change that refers to them"]
+gap = "New content is checked, but copies by hash and the current-hash exception are not."
+
+[[rule]]
+section = "limits"
+text = "4 MiB minus 64 KiB (4,128,768 bytes)"
+formal = [
+  "operations.json#itemCap",
+  "operations.json#action-at-item-cap",
+  "operations.json#action-over-item-cap",
+]
+
+[[rule]]
+section = "limits"
+text = "Each key of the change's map"
+formal = [
+  "operations.json#key-at-item-cap",
+  "operations.json#key-over-item-cap",
+]
+
+[[rule]]
+section = "limits"
+text = "each value that isn't an array"
+formal = [
+  "operations.json#value-at-item-cap",
+  "operations.json#map-over-item-cap",
+  "operations.json#tagged-array-over-item-cap",
+]
+
+[[rule]]
+section = "limits"
+text = "each element of a value that is an array"
+formal = [
+  "operations.json#array-over-item-cap",
+  "operations.json#element-over-item-cap",
+]
+
+[[rule]]
+section = "limits"
+text = "If the top-level item of a change isn't a map, it counts as one item."
+gap = "A non-map would lack an id even without the cap."
+
+[[rule]]
+section = "limits"
+text = "Bytes with an item over the cap are not well formed"
+formal = ["operations.json#item-over-cap-other-version"]
+
+[[rule]]
+section = "limits"
+text = "A change is at most 4 GiB minus 60 bytes"
+app = ["Nodal/GraphKit/Tests/GraphLogTests/SegmentSizeTests.swift#changesFitAtEveryPosition"]
+ge = ["cli/src/DAL/Log/Operation.hs#names no operation that is larger than 4 GiB minus 60 bytes"]
+
+[[rule]]
+section = "limits"
+text = "Writers refuse a change that is larger than 512 MiB"
+
+[[rule]]
+section = "limits"
+text = "They refuse it with a readable error that keeps the code `change-too-large`."
+
+[[rule]]
+section = "limits"
+text = "They warn above 64 MiB"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#says that a change is over 64 MiB once its transaction has ended"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#warnsOfTheWholeSize"]
+gap = "The tests use configured thresholds."
+
+[[rule]]
+section = "limits"
+text = "A segment targets 4 MiB."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#framingCounts"]
+ge = "-"
+
+[[rule]]
+section = "limits"
+text = "several removals of the same fact in the same change, each listing a disjoint run of the tags"
+app = ["Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#longRemovalsAreDivided"]
+ge = ["cli/src/DAL/Log/Operation.hs#divides a removal whose list is too long"]
+gap = "The split is checked outside a transaction."
+
+[[rule]]
+section = "limits"
+text = "The one action that can't be divided is a set-data"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#tooLargeActions"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#keeps a large change in rows, which hold the operation's bytes"]
+gap = "The oversized value case does not exercise a long replaces list."
+
+[[rule]]
+section = "limits"
+text = "Writers refuse an action that can't fit, with a readable error that keeps the code `action-too-large`."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#keeps a large change in rows, which hold the operation's bytes"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anActionThatIsTooLargeLeavesNothing"]
+gap = "Only ge checks the code and neither checks the explanation."
+
+[[rule]]
+section = "limits"
+text = "No other change is refused for its size."
+formal = ["operations.json#large-import"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges"]
+gap = "Only sample sizes are exercised."

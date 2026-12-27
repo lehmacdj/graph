@@ -1,0 +1,89 @@
+[[rule]]
+section = "compaction-and-snapshots"
+text = "Version 1 merges no segments."
+ge = "-"
+
+[[rule]]
+section = "compaction-and-snapshots"
+text = "Version 1 has no snapshots."
+ge = "-"
+
+[[rule]]
+section = "compaction-and-snapshots"
+text = "A joining device reads every segment."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+ge = "-"
+
+[[rule]]
+section = "compaction-and-snapshots"
+text = "Version 1 deletes nothing in the bucket."
+ge = "-"
+
+[[rule]]
+section = "compaction-and-snapshots"
+text = "one repair on each device and backup is enough"
+formal = ["test_change_sets.py#go_and_repair"]
+ge = "-"
+gap = "The model bounds histories and assumes repairs can finish."
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "hold the changes of many small ones, which stay where they are."
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "Version 1 ignores the directory and reads every segment under `ops/v1/` itself."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
+ge = "-"
+gap = "The test checks the upgrade notice, not a join with a competing merged copy."
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "It would live under `snapshots/v1/`, which version-1 programs ignore, with envelope kind 7."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
+ge = "-"
+gap = "The later writer's path and envelope kind are unchecked."
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "The device that starts from one must still fetch the whole log afterwards, since every device keeps the full history."
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "Version-1 readers read it like any other, skip the changes that they have"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentWithTheChangesOfOthers"]
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "list again when a listed segment is gone"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatAreGone"]
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "comparing the ids of the changes in the new segment with those of the old ones before anything is deleted"
+formal = [
+  "test_set_merging.py#test_controls_lose_a_change",
+  "test_set_merging.py#test_nothing_is_lost",
+]
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "never merging a segment that can't be read whole or holds a change without an id"
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "listing again just before each delete"
+formal = ["test_set_merging.py#test_controls_lose_a_change"]
+ge = "-"
+gap = "The model combines the listing and deletion in one step."
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "a fixed order that decides which of two equal segments stays"
+ge = "-"

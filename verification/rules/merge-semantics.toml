@@ -1,0 +1,325 @@
+[[rule]]
+section = "state-is-a-function-of-the-operations"
+text = "The state of a graph is a function of its set of changes, whatever order they were applied in."
+formal = [
+  "lean/Graph.lean#convergence",
+  "lean/Graph.lean#receiveAll_holds",
+  "test_lean_graph.py",
+]
+ge = ["cli/src/DAL/Log/ReplaySpec.hs"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#randomHistories",
+]
+
+[[rule]]
+section = "state-is-a-function-of-the-operations"
+text = "Every device applies a change once"
+formal = ["lean/Graph.lean#receiveAll_holds"]
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+
+[[rule]]
+section = "state-is-a-function-of-the-operations"
+text = "The union of two logs is a log, and its state is what the two histories give as concurrent edits"
+formal = ["lean/Graph.lean#live_union"]
+ge = "-"
+
+[[rule]]
+section = "state-is-a-function-of-the-operations"
+text = "A node's creation time is the earliest that either side recorded."
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#created-first",
+]
+
+[[rule]]
+section = "adds-removals-and-tombstones"
+text = "An add-edge, add-node or set-data action creates a fact under the action's own tag."
+formal = [
+  "merge.json#edge",
+  "merge.json#node",
+  "merge.json#data",
+  "merge.json#two-tags-of-one-edge",
+]
+
+[[rule]]
+section = "adds-removals-and-tombstones"
+text = "It is killed wherever it is, whether it belongs to an edge, a node or a data version, and whatever node or edge the listing action names."
+formal = [
+  "merge.json#tag-of-another-edge",
+  "merge.json#tag-of-a-node",
+  "merge.json#replaces-another-node",
+  "merge.json#replaces-an-edge",
+  "merge.json#removal-kills-a-version",
+]
+
+[[rule]]
+section = "adds-removals-and-tombstones"
+text = "A fact is **live** while its action has been applied and its tag has not been killed."
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#own-tag-removed",
+]
+
+[[rule]]
+section = "adds-removals-and-tombstones"
+text = "A tag that is killed before its change is applied is recorded as a **tombstone**, and a fact whose tag has a tombstone is not made live when it arrives."
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#tag-that-never-arrives",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#removalBeforeAnAddThatWaits",
+]
+
+[[rule]]
+section = "edges"
+text = "An edge `(source, label, sink)` exists while at least one of its tags is live."
+formal = [
+  "merge.json#concurrent-add-survives",
+  "merge.json#both-tags-removed",
+]
+
+[[rule]]
+section = "edges"
+text = "A remove-edge lists the tags of the edge that its writer saw, and kills exactly those."
+formal = ["merge.json#concurrent-add-survives"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#removingWhatTheChangeAdded"]
+gap = "That a program lists every tag that it saw, when the edge has several, is only in the random runs of verification/stores."
+
+[[rule]]
+section = "edges"
+text = "Concurrent renames of one edge, or concurrent moves, therefore leave both new edges."
+gap = "It follows from the proof, but no history has it."
+
+[[rule]]
+section = "explicit-adds-and-ensure-writes"
+text = "writes a fresh tag even when the fact already exists"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#explicitAddsSurviveRemovals"]
+
+[[rule]]
+section = "explicit-adds-and-ensure-writes"
+text = "A write that only makes sure a fact exists writes nothing when it already exists."
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
+]
+
+[[rule]]
+section = "explicit-adds-and-ensure-writes"
+text = "never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in the two cases that `mg` needs"
+formal = ["test_commands.py"]
+
+[[rule]]
+section = "node-existence"
+text = "it is the origin;"
+formal = ["merge.json#edge-removed"]
+
+[[rule]]
+section = "node-existence"
+text = "it has a live node tag;"
+formal = [
+  "merge.json#node",
+  "merge.json#node-removed",
+  "merge.json#concurrent-node-tag",
+]
+
+[[rule]]
+section = "node-existence"
+text = "it is the source or sink of a live edge;"
+formal = [
+  "merge.json#edge",
+  "merge.json#deleted-node-with-a-new-edge",
+]
+
+[[rule]]
+section = "node-existence"
+text = "it is the label of a live edge;"
+formal = [
+  "merge.json#edge",
+  "merge.json#deleted-label",
+]
+
+[[rule]]
+section = "node-existence"
+text = "it has a current data version with a hash."
+formal = [
+  "merge.json#data",
+  "merge.json#deletion",
+]
+
+[[rule]]
+section = "node-existence"
+text = "Inserting an edge also writes an add-node for each endpoint that doesn't exist yet"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+
+[[rule]]
+section = "deleting-a-node"
+text = "a remove-edge for every live incident edge, in both directions;"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#deletes a node with every edge that it is part of"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANode"]
+
+[[rule]]
+section = "deleting-a-node"
+text = "a remove-edge for every live edge that the node labels;"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#deletes a node with every edge that it is part of"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANode"]
+
+[[rule]]
+section = "deleting-a-node"
+text = "A node without data, or with only deletions, gets none."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#deletes a node's data with it, if it has any"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANode"]
+
+[[rule]]
+section = "deleting-a-node"
+text = "If it had data before, both the edit and the deletion are current versions, and the node is in conflict."
+formal = ["merge.json#conflict-with-a-deletion"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDataIsAConflict"]
+
+[[rule]]
+section = "deleting-a-node"
+text = "it comes back when the missing change arrives, with what that change added"
+gap = "No history has it by itself. The random runs reach it."
+
+[[rule]]
+section = "node-data"
+text = "Each set-data lists the versions it replaces, so the current versions are a function of the operations applied."
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#data-replaced",
+  "merge.json#conflict",
+]
+
+[[rule]]
+section = "node-data"
+text = "A deletion is a version."
+formal = [
+  "merge.json#deletion",
+  "merge.json#equal-deletions",
+]
+
+[[rule]]
+section = "node-data"
+text = "So two devices that concurrently write the same content, or that both delete, make no conflict."
+formal = [
+  "lean/Graph.lean#Holds.contents",
+  "merge.json#equal-contents",
+  "merge.json#equal-deletions",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalContentsAreOneValue"]
+
+[[rule]]
+section = "node-data"
+text = "A set-data replaces exactly the versions of its node that its writer saw."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#has versions that saw nothing of each other in conflict"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsReplaceWhatWasSeen"]
+
+[[rule]]
+section = "node-data"
+text = "A write that would not change the value writes nothing, provided the node is not in conflict."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDataIsAConflict",
+]
+
+[[rule]]
+section = "node-data"
+text = "Resolving a conflict writes one new version with the chosen content, or a deletion, that replaces all the versions the writer saw."
+formal = [
+  "merge.json#conflict-resolved",
+  "merge.json#resolved-twice",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDataIsAConflict"]
+
+[[rule]]
+section = "node-data"
+text = "A node whose only current versions are deletions keeps them in the local tables."
+formal = ["merge.json#deletion"]
+
+[[rule]]
+section = "node-times"
+text = "An add-node gives its own time field, clamped to its operation's timestamp, when it has one."
+formal = [
+  "merge.json#created-given",
+  "merge.json#created-clamped",
+  "merge.json#created-clamped-by-its-counter",
+  "merge.json#import-clamped",
+]
+
+[[rule]]
+section = "node-times"
+text = "Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none."
+formal = [
+  "merge.json#created-first",
+  "merge.json#import-without-times",
+]
+
+[[rule]]
+section = "node-times"
+text = "The first is the timestamp of every operation without the import flag that has an action which touches the node."
+formal = [
+  "merge.json#edit-after-an-import",
+  "merge.json#import-with-times",
+]
+
+[[rule]]
+section = "node-times"
+text = "The date of an imported file (key 6) doesn't count."
+formal = [
+  "merge.json#folder-date",
+  "merge.json#import-date-after-creation",
+]
+
+[[rule]]
+section = "node-times"
+text = "An add-edge or remove-edge touches the edge's source and sink, but not its label."
+formal = ["merge.json#label-not-touched"]
+
+[[rule]]
+section = "node-times"
+text = "An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node."
+formal = [
+  "merge.json#killed-add-counts",
+  "merge.json#replaces-another-node",
+]
+
+[[rule]]
+section = "node-times"
+text = "The creation time is also unknown while no applied add-node names the node"
+formal = ["merge.json#times-of-a-missing-node"]
+
+[[rule]]
+section = "node-times"
+text = "Times are kept for every node that any applied operation touched, whether or not the node exists now."
+formal = ["merge.json#node-removed"]
+
+[[rule]]
+section = "label-text-and-twins"
+text = "Every writer converts label text to Unicode NFC before writing it."
+formal = ["label-texts.json"]
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC"]
+
+[[rule]]
+section = "label-text-and-twins"
+text = "A typed text is converted to NFC and matched by its SHA-256 hash"
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#doesn't read a text over 64 KiB, and finds its label"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts"]
+
+[[rule]]
+section = "label-text-and-twins"
+text = "Readers compare plain labels by hash, count twins as one label and read them together."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel"]
+gap = "Nothing formal defines what a reader shows for twins."
+
+[[rule]]
+section = "label-text-and-twins"
+text = "the one whose id comes first in code point order"
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#uses the first of the plain labels with one text"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel"]
+

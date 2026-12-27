@@ -1,19 +1,19 @@
 # Storage and sync verification
 
-The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions. [Prototype tests](#checking-the-prototypes) exercised the subset that the prototype's Haskell and Swift stores implement. The prototype is being replaced, so those results are historical. Its files and tests are named here as they are at `809106c0`.
+The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions.
 
-**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assume a device id and a position (seq) in its log instead, with version vectors, renumbering and restores. What concerned only that design was removed, with its models. It is in the parent of the commit "Remove the checks of the old naming". Of the sections that remain, those from "Merge semantics" to "Leaving a bucket, exports and lost changes" still use the old terms, and some of the rules they name are no longer in the specification.
+**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assume a device id and a position (seq) in its log instead, with version vectors, renumbering and restores. What concerned only that design was removed, with its models. It is in the parent of the commit "Remove the checks of the old naming". Of the sections that remain, those from "Who created the directory?" to "Leaving a bucket, exports and lost changes" still use the old terms, and some of the rules they name are no longer in the specification.
 
 Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
 
-[Before building](#what-to-decide-before-building) · [Run the checks](#reproduce) · [Work queue](#work-queue) · [How to add evidence](#how-to-add-evidence)
+[Rules and what checks them](#rules-and-what-checks-them) · [Before building](#what-to-decide-before-building) · [Run the checks](#reproduce) · [Work queue](#work-queue) · [How to add evidence](#how-to-add-evidence)
 
 | Area | Evidence |
 |---|---|
 | Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [pausing and recoveries](#pausing-and-recoveries), [the service as separate processes](#the-sync-service-as-separate-processes), [backups](#backups-with-a-command) |
 | Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
 | Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
-| Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [Tags and node times](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [importing node files](#importing-node-files), [prototype tests](#checking-the-prototypes) |
+| Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [the merged state](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [importing node files](#importing-node-files) |
 
 ## What to decide before building
 
@@ -26,13 +26,26 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 
 **Acceptance test.** Run the [Swift engine with random faults](#the-swift-engine-with-random-faults) after each change of the engine. Clones and databases that go back must not fail, and they don't. No loss may go unreported, as one did in seed 140204 with the old engine. Loss of the only copy of a change must be reported whenever something in the bucket names it.
 
+## Rules and what checks them
+
+[verification/rules](../verification/rules) lists the rules of each chapter, in the chapter's words, with the proofs, models, vectors and tests that would fail if the rule were broken. [check_rules.py](../verification/check_rules.py) fails if a chapter no longer has the words, if evidence is gone, or if a section has no rule. So a rule that changes has to be compared with its evidence again. `python3 verification/check_rules.py --gaps` prints what nothing checks, or only in part, and the counts.
+
+Agents made the lists by reading the chapters and the tests. No test was run with the rule broken, unless a section below says so.
+
 ## Merge semantics
 
-**Proved in Lean** for [tag membership](../verification/lean/Tags.lean). Incremental replay of any finite list yields exactly the created tags minus all killed tags, with every kill recorded. Permuting changes preserves this result, including kills before adds and self-kills. Each input supplies its sets of created and killed tags. This assumes stable tag identities and leaves payloads and decoding outside the proof.
+**Proved in Lean.** [Graph.lean](../verification/lean/Graph.lean) defines what a set of changes amounts to: the live edges, node tags and data versions, the nodes that exist, the value of their data, and their times. Separately, it defines what a device does with each change that arrives, with its tables and tombstones, by [the steps](storage-sync-next/writing-and-applying-changes.md#the-steps).
 
-`snapshot_correct` proves that a prefix with covered tombstones removed followed by incremental replay agrees with interpreting the entire log, comparing live tags and tombstones outside the covered set. The suffix must never create a covered tag. It may kill one. Whether identity changes preserve that premise remains unchecked.
+- **The device computes what the set amounts to** (`receiveAll_holds`), whatever arrives, in whatever order and however often. That includes removals before their adds, changes that remove what they added themselves, invalid changes, and changes that first wait for a newer program. A tombstone stays exactly as long as the change of its tag isn't applied.
+- **Devices that hold the same changes show the same graph** (`convergence`).
+- **A device can go on from any tables that are right** (`receive_holds`), such as those after a rebuild.
+- **In a union of two histories,** a fact stays unless a change of either lists its tag (`live_union`).
 
-**Proved in Lean** for [node time accumulation](../verification/lean/Times.lean). For one node, folding optional contributions gives the earliest known creation and latest known modification in any order. An empty or entirely unknown input gives unknown. Extending a cached prefix agrees with replay. The proof assumes a consistent time ordering and takes clamping, import flags and which actions touch the node as inputs. It works for any choice of those rules that gives each operation fixed contributions.
+The proofs assume that equal ids mean equal bytes, that programs judge the same change alike unless one waits, and that no action lists its own tag or a later one of its change, which the format rules out.
+
+**The definitions are run, too.** A proof can't show that a rule was written down wrongly. So [test_lean_graph.py](../verification/test_lean_graph.py) runs the device of Graph.lean on the [merge vectors](storage-sync-vectors/README.md) and 300 random histories, each forwards, backwards, and shuffled with everything arriving twice. The stores of both programs pass the same vectors. Six mistakes in the definitions, such as counting a label as touched or not clamping a time, leave the proofs intact, and each fails this test.
+
+Not in the proof: the device's clock, the order in which versions are listed, twins, and what programs write.
 
 ## Clock order and drift
 
@@ -668,19 +681,6 @@ Of 13 mistakes planted in the rules at `776e91ee`, 11 were noticed. The other tw
 
 **Limits.** Files that iCloud Drive hasn't downloaded, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for correcting types aren't in the repository.
 
-## Checking the prototypes
-
-These checks ran on the SQLite prototype, which the implementation of this design replaces. They are historical evidence, and the files are at `809106c0`. The [checks of both stores](#checking-both-stores) replace the tag checks.
-
-**Protocol boundary.** The Swift object store (`ObjectStore.swift`) exposes unconditional writes and listings with names and sizes. The prototype engine (`SyncEngine.swift`) calls `markUploaded` after each segment PUT and discovers devices from prefixes. The Haskell CLI (`Sync.hs`) delegates remote work to the engine. The [status retry checks](#retrying-a-conditional-write) therefore test the design. When the store supports conditions, replay both races against an in-memory store that can fail before or after commit, and test that two processes using the same ETag cannot both change the same file-backed status.
-
-**Tag membership.** Compare the stored tags against the set definition in [Tags.lean](../verification/lean/Tags.lean). Agreement among replicas alone would miss a bug that loses the same tag everywhere. The two tests implement the predicate independently. Neither runs Lean or uses the materialized tables to decide which tags to expect.
-
-- Swift (`TagReplayTests.swift`) checks live node and edge rows, including their facts, tombstones and the version vector against the contiguous delivered prefix per writer. The script includes a kill before an add, an add and kill together, a concurrent add, duplicates, gaps and two rebuilds from the delivered bytes. Random histories (`ConvergenceTests.swift`) also check tag rows against the union of the writers' logs after delivery.
-- Haskell (`SyncSpec.hs`) checks the node, edge and tombstone tags against the decoded log of a synced graph after local writes and a simulated copy. A single removal names tags on both sides of the upload boundary. This checks internal consistency after renumbering. It cannot establish that it was safe to renumber in the first place.
-
-Both checks assume known operations, stable meanings within each comparison and a log covering all the expected tags. Neither exercises data versions, pruning or the proposed full-log rebuild. The prototype has untagged last-writer-wins data. The Haskell CLI leaves remote application to the Swift engine.
-
 ## Work queue
 
 | Order | Property to check | Next experiment |
@@ -695,18 +695,18 @@ Both checks assume known operations, stable meanings within each comparison and 
 1. Name the property and the spec revision it tests. Separate owner decisions, proposed rules and assumptions about the environment.
 2. Write a short failure history and a positive control. Check the history in TLC when event order matters. In Lean, isolate the claim that should hold at every size and spell out its hypotheses.
 3. Link the trace and its limits from the affected rule or open question. Have a second reader check the decisive premise against its source, including any case the model excludes. Follow [the docs process](CLAUDE.md) for decisions.
-4. After a decision, keep the failing configuration as a regression example and identify which configuration represents the adopted rule. Translate the same history into an implementation test with an independent expected result, as in the [tag checks](#checking-the-prototypes).
+4. After a decision, keep the failing configuration as a regression example and identify which configuration represents the adopted rule. Translate the same history into an implementation test with an independent expected result.
 
 ## Reproduce
 
-From the repository root, use Python 3.9 or newer with SQLite 3.37 or newer, GNU `timeout`, Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
+From the repository root, use Python 3.11 or newer with SQLite 3.37 or newer, GNU `timeout`, Lean 4.32.2 and Java 17 with the [TLA+ 1.7.4 release](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) jar (TLC 2.19, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`).
 
 ```sh
 export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs, runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
@@ -728,12 +728,4 @@ python3 verification/stores/compare.py verdicts 500000
 python3 verification/stores/compare.py receive 5000
 python3 verification/stores/compare.py together 700
 python3 verification/stores/compare.py large 12
-```
-
-To repeat the prototype checks, check out `809106c0` in a workspace of its own, on a Mac with the repository's Swift and Stack toolchains. The Haskell test is under `takeNewIdentity`. The Swift checks include 24 seeds in `ConvergenceTests`. Expect two known issues in `TagReplayTests` at `ca6e007c`, in `fixedRemovalBeforeRenumberedAdd` and the `true` case of `originalAddAfterRenumbering`. Each accepts only the specific discrepancy that this design no longer has: a removal that arrives before an edit gets its second id. In `GraphSyncTests` expect one known issue in the `true` case of listingAcrossACompaction.
-
-```sh
-(cd cli && stack test --ta '-p SyncSpec')
-(cd Nodal/GraphKit && swift test --filter GraphStoreTests)
-(cd Nodal/GraphKit && swift test --filter GraphSyncTests)
 ```

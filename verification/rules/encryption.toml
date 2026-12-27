@@ -1,0 +1,1788 @@
+[[rule]]
+section = "encryption"
+text = "Everything in object storage is encrypted and authenticated on the device"
+formal = ["encryption.json#envelopes"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+gap = "The tests open sample objects and check the key ids used on first sync."
+
+[[rule]]
+section = "encryption"
+text = "with a key the provider never sees"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret"]
+ge = "-"
+gap = "The check covers stored values but not request headers or diagnostics."
+
+[[rule]]
+section = "encryption"
+text = "There is no unencrypted mode"
+ge = "-"
+
+[[rule]]
+section = "encryption"
+text = "tests use a fixed test key"
+ge = "-"
+gap = "Some tests deliberately generate fresh keys to exercise first sync."
+
+[[rule]]
+section = "encryption"
+text = "The local database with its log, the blob files and backups of them are not encrypted by the protocol."
+gap = "The tests read SQLite directly but do not distinguish protocol encryption from platform protection."
+
+[[rule]]
+section = "primitives"
+text = "ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag)"
+formal = ["encryption.json#envelopes"]
+
+[[rule]]
+section = "primitives"
+text = "HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256"
+formal = [
+  "encryption.json#otherGraphs",
+  "encryption.json#contentTags",
+  "encryption.json#blobTags",
+]
+
+[[rule]]
+section = "primitives"
+text = "the only cryptographic functions of the encryption layer"
+
+[[rule]]
+section = "primitives"
+text = "In Swift they all come from CryptoKit"
+ge = "-"
+
+[[rule]]
+section = "primitives"
+text = "random bytes come from `SecRandomCopyBytes`"
+ge = "-"
+
+[[rule]]
+section = "primitives"
+text = "SHA-256 is also the content hash that names data and blobs"
+formal = [
+  "operations.json#inline-other-hash",
+  "encryption.json#blobTags",
+]
+
+[[rule]]
+section = "primitives"
+text = "uses `crypton` (`Crypto.Cipher.ChaChaPoly1305`, `Crypto.KDF.HKDF`, `Crypto.MAC.HMAC`) only for the shared test vectors"
+app = "-"
+
+[[rule]]
+section = "primitives"
+text = "the CLI never talks to object storage"
+app = "-"
+
+[[rule]]
+section = "primitives"
+text = "The encryption layer adds no Swift dependency."
+ge = "-"
+
+[[rule]]
+section = "primitives"
+text = "Every `info` string is ASCII"
+formal = [
+  "encryption.json#keyId",
+  "encryption.json#encryptionKey",
+  "encryption.json#nameKey",
+]
+gap = "Known outputs check the bytes for the specified derivations only."
+
+[[rule]]
+section = "graph-keys"
+text = "32 bytes from the system's cryptographic random source"
+ge = "-"
+gap = "Length rejection does not check generation from system entropy."
+
+[[rule]]
+section = "graph-keys"
+text = "one fixed graph key for its life"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#twoCopies",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting",
+]
+ge = "-"
+gap = "The tests cover initial use and retaining the key id through a remote change."
+
+[[rule]]
+section = "graph-keys"
+text = "never shared with another graph"
+ge = "-"
+
+[[rule]]
+section = "graph-keys"
+text = "There is no passphrase"
+ge = "-"
+
+[[rule]]
+section = "graph-keys"
+text = "no in-place key rotation"
+ge = "-"
+
+[[rule]]
+section = "graph-keys"
+text = "stores no key records or supersession records in object storage"
+ge = "-"
+
+[[rule]]
+section = "graph-keys"
+text = "move to a new synced graph `G_new` and merge the existing log into it"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "The merge is exercised without simulating full key loss."
+
+[[rule]]
+section = "graph-keys"
+text = "`hkdf(K, G, \"io.github.lehmacdj.graph v1 key id\", 16)`"
+formal = [
+  "encryption.json#keyId",
+  "encryption.json#otherGraphs",
+]
+
+[[rule]]
+section = "graph-keys"
+text = "`E = hkdf(K, G, \"io.github.lehmacdj.graph v1 object encryption\", 32)`"
+formal = [
+  "encryption.json#encryptionKey",
+  "encryption.json#otherGraphs",
+]
+
+[[rule]]
+section = "graph-keys"
+text = "`N = hkdf(K, G, \"io.github.lehmacdj.graph v1 object names\", 32)`"
+formal = [
+  "encryption.json#nameKey",
+  "encryption.json#otherGraphs",
+]
+
+[[rule]]
+section = "names"
+text = "`hmac(N, k ‖ C)`, with `k` as one byte"
+formal = ["encryption.json#contentTags"]
+
+[[rule]]
+section = "names"
+text = "Segments carry its first 16 bytes in their names."
+formal = [
+  "encryption.json#segment-one-operation",
+  "encryption.json#segment-two-operations",
+]
+
+[[rule]]
+section = "names"
+text = "`hmac(N, 2 ‖ H)`"
+formal = [
+  "encryption.json#blobTags",
+  "encryption.json#blob-empty",
+]
+
+[[rule]]
+section = "names"
+text = "The domain byte 9 is reserved"
+ge = "-"
+
+[[rule]]
+section = "names"
+text = "A reader looks for a blob under `blobs/v1/<blob tag hex>`."
+formal = ["encryption.json#blob-several-chunks"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+
+[[rule]]
+section = "names"
+text = "`ge blob gc`, when it is built, deletes the blob at that same name."
+app = "-"
+gap = "The old collection model has no keyed object names."
+
+[[rule]]
+section = "object-kinds"
+text = "1 segment, 2 blob"
+formal = [
+  "encryption.json#segment-one-operation",
+  "encryption.json#blob-empty",
+]
+
+[[rule]]
+section = "object-kinds"
+text = "5 device status, 6 device directory"
+formal = [
+  "encryption.json#status",
+  "encryption.json#directory-one-device",
+]
+
+[[rule]]
+section = "object-kinds"
+text = "3 reserved (unused in version 1), 4 reserved (unused in version 1)"
+ge = "-"
+
+[[rule]]
+section = "object-kinds"
+text = "7 reserved for snapshots, 8 reserved (unused in version 1)"
+ge = "-"
+
+[[rule]]
+section = "object-kinds"
+text = "Objects defined later take numbers from 10 on"
+ge = "-"
+
+[[rule]]
+section = "object-kinds"
+text = "Every envelope has a 32-byte **salt**"
+formal = ["encryption.json#envelopes"]
+
+[[rule]]
+section = "object-kinds"
+text = "taken from the random source and chosen anew for each write, whatever its kind"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#everyWriteDrawsANewSalt"]
+ge = "-"
+gap = "Two blob writes check freshness without establishing the source for every kind."
+
+[[rule]]
+section = "envelope"
+text = "a 53-byte header followed by the sealed body"
+formal = ["encryption.json#blob-empty"]
+
+[[rule]]
+section = "envelope"
+text = "magic: the ASCII bytes `gso`"
+formal = [
+  "encryption.json#status",
+  "encryption.json#wrong-magic",
+]
+
+[[rule]]
+section = "envelope"
+text = "envelope version, `1`"
+formal = [
+  "encryption.json#segment-two-operations",
+  "encryption.json#envelope-version-2",
+]
+
+[[rule]]
+section = "envelope"
+text = "4 | 1 | kind"
+formal = [
+  "encryption.json#directory-one-device",
+  "encryption.json#wrong-kind",
+]
+
+[[rule]]
+section = "envelope"
+text = "5 | 16 | key id of the graph key used"
+formal = ["encryption.json#segment-one-operation"]
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#headerNamesTheKey"]
+
+[[rule]]
+section = "envelope"
+text = "21 | 32 | salt"
+formal = ["encryption.json#blob-one-byte"]
+
+[[rule]]
+section = "envelope"
+text = "`hmac(E, kind ‖ salt)`"
+formal = ["encryption.json#envelopes"]
+
+[[rule]]
+section = "envelope"
+text = "content length `L` as an 8-byte big-endian unsigned integer"
+formal = [
+  "encryption.json#blob-several-chunks",
+  "encryption.json#blob-one-byte",
+]
+
+[[rule]]
+section = "envelope"
+text = "then the content (`L` bytes), then zero bytes up to the padded length `P = padmé(L + 8)`"
+formal = [
+  "encryption.json#blob-one-byte",
+  "encryption.json#blob-one-chunk-and-a-byte",
+]
+
+[[rule]]
+section = "envelope"
+text = "cut into chunks of 65,536 bytes"
+formal = ["encryption.json#blob-several-chunks"]
+
+[[rule]]
+section = "envelope"
+text = "The last chunk holds the remaining 1 to 65,536 bytes."
+formal = [
+  "encryption.json#blob-one-chunk",
+  "encryption.json#blob-one-chunk-and-a-byte",
+]
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#roundTrips"]
+
+[[rule]]
+section = "envelope"
+text = "Chunk `i` (from 0) is sealed with ChaCha20-Poly1305 under the object key."
+formal = ["encryption.json#blob-many-chunks"]
+
+[[rule]]
+section = "envelope"
+text = "The nonce is `i` as an 11-byte big-endian integer"
+formal = ["encryption.json#blob-many-chunks"]
+
+[[rule]]
+section = "envelope"
+text = "the byte `1` for the last chunk and `0` for every other"
+formal = [
+  "encryption.json#early-last-flag",
+  "encryption.json#blob-one-chunk",
+]
+
+[[rule]]
+section = "envelope"
+text = "The associated data is the 53 header bytes."
+formal = ["encryption.json#envelopes"]
+
+[[rule]]
+section = "envelope"
+text = "sealed chunks in order, each its ciphertext followed by its tag"
+formal = [
+  "encryption.json#blob-several-chunks",
+  "encryption.json#swapped-chunks",
+]
+
+[[rule]]
+section = "envelope"
+text = "`53 + P + 16·⌈P / 65536⌉` bytes"
+formal = [
+  "encryption.json#blob-many-chunks",
+  "encryption.json#blob-one-chunk",
+  "encryption.json#blob-empty",
+]
+
+[[rule]]
+section = "envelope"
+text = "`padmé(n)` rounds `n` up to a multiple of `2^(e − s)`"
+formal = ["encryption.json#padme"]
+gap = "The pairs begin at eight, the smallest framed length."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "checks in this order"
+formal = [
+  "encryption.json#directory-of-another-key-version-2",
+  "encryption.json#status-of-another-key-as-the-directory",
+  "encryption.json#refused",
+]
+gap = "Step numbers do not test every pair of simultaneous failures."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "The magic is right"
+formal = ["encryption.json#wrong-magic"]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "length is at least `53 + 8 + 16`"
+formal = [
+  "encryption.json#empty-object",
+  "encryption.json#too-short",
+  "encryption.json#blob-empty",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "A status or the directory is at most 1 MiB"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#statuses",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#theLimitIsExact",
+]
+formal = [
+  "encryption.json#largest-status",
+  "encryption.json#largest-directory",
+  "encryption.json#status-over-1-MiB",
+  "encryption.json#directory-over-1-MiB",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "a longer one is junk too, and isn't fetched"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#tooLongRecords",
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#limits",
+]
+ge = "-"
+gap = "Refusal and transport limits are tested separately."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "A writer checks the sealed size before it uploads one."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#writes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#statusThatIsTooLarge",
+]
+ge = "-"
+
+[[rule]]
+section = "opening-an-envelope"
+text = "uploads nothing, leaves the object in the bucket as it is, and reports `object-too-large`"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#writes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#statusThatIsTooLarge",
+]
+ge = "-"
+gap = "The directory case starts with no prior object."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "The envelope version is `1`. Otherwise it is junk"
+formal = [
+  "encryption.json#envelope-version-2",
+  "encryption.json#directory-of-another-key-version-2",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "The kind is the one the name implies."
+formal = [
+  "encryption.json#wrong-kind",
+  "encryption.json#wrong-kind-for-a-status",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "The header's key id equals the graph's key id."
+formal = [
+  "encryption.json#unknown-key-id",
+  "encryption.json#status-of-another-key",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "except for the directory, where the engine stops"
+formal = ["encryption.json#directory-of-another-key"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#directoryOfAnotherKey"]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "The chunk count and `P` follow from the length."
+formal = [
+  "encryption.json#dropped-chunk",
+  "encryption.json#extra-chunk",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "Every chunk opens."
+formal = [
+  "encryption.json#flipped-tag",
+  "encryption.json#flipped-ciphertext",
+  "encryption.json#flipped-salt",
+  "encryption.json#repeated-chunk",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "The chunk whose nonce ends in `1` is the last, and the object ends right after it."
+formal = [
+  "encryption.json#early-last-flag",
+  "encryption.json#cut-at-chunk-boundary",
+  "encryption.json#empty-last-chunk",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "`L + 8 ≤ P`"
+formal = [
+  "encryption.json#content-length-too-large",
+  "encryption.json#content-length-overflows",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "`P = padmé(L + 8)`"
+formal = ["encryption.json#wrong-padded-length"]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "the padding is zero"
+formal = ["encryption.json#nonzero-padding"]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "the name's tag prefix is the first 16 bytes of the content tag"
+formal = ["encryption.json#segment-with-another-tag"]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag"
+formal = ["encryption.json#blob-under-another-name"]
+gap = "The vector checks the name without independently supplying a requested hash."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "the plaintext names its device and graph id"
+formal = [
+  "encryption.json#status-of-another-device",
+  "encryption.json#status-of-another-graph",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "the plaintext names its graph id"
+formal = ["encryption.json#directory-of-another-graph"]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "If it is a uint other than `1`, the ids aren't checked"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#recordsOfALaterVersionAreNotJunk"]
+formal = [
+  "encryption.json#status-newer-version",
+  "encryption.json#directory-newer-version",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "the engine reports that an upgrade is needed"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerVersions"]
+ge = "-"
+
+[[rule]]
+section = "opening-an-envelope"
+text = "fetched once more in the same run, at the next discovery"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit"]
+ge = "-"
+gap = "The record tests expect recovery within the same call, not at a later discovery."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "invalid only if the second fetch fails too"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+]
+ge = "-"
+
+[[rule]]
+section = "opening-an-envelope"
+text = "tried again only at the next complete listing"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain"]
+ge = "-"
+gap = "No equivalent status or directory schedule is checked."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "its want is tried again with backoff"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+ge = "-"
+gap = "A retry is requested without checking the delay after junk."
+
+[[rule]]
+section = "opening-an-envelope"
+text = "a reader never tries keys"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
+ge = "-"
+gap = "The final key selection does not reveal all attempts."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "Every envelope can be sealed and opened one chunk at a time."
+formal = ["encryption.json#envelopes"]
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise"]
+gap = "Opening in pieces covers all kinds and bounded reads cover a blob."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "Blobs and large segments are always streamed and never held whole in memory."
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise"]
+ge = "-"
+gap = "The codec bounds blob reads without bounding engine memory or segment buffering."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "over 4 MiB when it is sealed"
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "longer than 4 MiB when it is opened"
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "Version 1 does not split a blob into several objects."
+formal = ["encryption.json#blob-many-chunks"]
+gap = "The vector describes one envelope outside the engine."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "checks the file's hash before it starts"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed"]
+ge = "-"
+gap = "The failed upload does not locate the first hash check."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "takes `P` from the file's size and the name from `H`"
+formal = [
+  "encryption.json#blobTags",
+  "encryption.json#blob-one-chunk-and-a-byte",
+]
+gap = "The vectors do not use a filesystem."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "It hashes the bytes again as it seals them."
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#abandonsChangedContent"]
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "it abandons the upload and treats the file as one whose content does not match its name"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed",
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#abandonsChangedContent",
+]
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "Each opened chunk is written to the temporary file in `blobs/` and hashed."
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "renamed into place only after the last chunk has opened, the padding has been checked and the hash has matched"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+ge = "-"
+gap = "No final file remains on authentication failure but intermediate visibility is not checked."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "writes the plaintext to a temporary file in its cache"
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "reads that twice, as it reads a blob's file twice"
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "computes the tag again as it seals, and abandons the upload if the two differ"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#doesNotSealUnderAnotherName"]
+ge = "-"
+gap = "A wrong name is exercised outside the file upload path."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "the last chunk is sent only after the check has passed"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#abandonsChangedContent"]
+ge = "-"
+gap = "Only the blob sealer's output length is asserted."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "Each opened chunk is written to a temporary file in the engine's cache."
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "only after the last chunk has opened, the padding has been checked and the name has matched"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching"]
+formal = [
+  "encryption.json#nonzero-padding",
+  "encryption.json#segment-with-another-tag",
+]
+gap = "The database is not inspected during a large fetch."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "holding the engine lock, it deletes its own temporary files in its cache"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#temporaryFiles"]
+ge = "-"
+gap = "The test checks cleanup without observing lock ownership."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "deletes temporary files that are more than a day old"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#temporaryFiles"]
+ge = "-"
+gap = "Fresh and 90000-second-old files leave the exact cutoff open."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "ranged `GET`s that all carry `If-Match` with the first response's ETag"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#replacedDuringEveryDownload",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#conditionalRequests",
+]
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "fewer or more bytes than the object's length is a failed download, not junk"
+app = [
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#incompleteTransfersAreNotJunk",
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#answersCutShort",
+]
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "doesn't use up the second fetch"
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "A blob object that opens, but whose content does not hash to `H`, is junk."
+formal = ["encryption.json#blob-under-another-name"]
+gap = "No independent requested hash is supplied to the opener."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "After the second fetch, its want records the failure"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+ge = "-"
+gap = "The failure is a damaged tag rather than mismatched content."
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "Nothing replaces junk by itself"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "sealing-and-opening-in-pieces"
+text = "After the user has deleted the object, a repair on a device that holds the blob uploads it again."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "before it discovers, uploads or writes statuses"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "It looks for the key when it starts."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyComesLater"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "whenever the app comes to the foreground"
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "when a discovery falls due, **before** testing whether it holds the key"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyThatArrivesLater"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "Reading the Keychain is local and makes no request."
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "it checks that the item holds 32 bytes"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#storedKeyMustMatchItsName"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "equals `<key id hex>`"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#storedKeyMustMatchItsName"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "it refuses to use that item and records `invalid-key-item`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#refusals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals",
+]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "the engine looks up `<graph id hex>.<key id hex>` in the Keychain"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keyItem",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "it does not switch to another key from the remote"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#directoryOfAnotherKey",
+]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "the engine fetches `devices/v1/directory`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "reads the 16 bytes at offset 5 of its header"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#headerNamesTheKey"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "opens that object to authenticate it before recording `sync_state.key_id`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyOfAnEmptyPlace",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+]
+ge = "-"
+gap = "No valid header with an unauthenticated body is isolated in the lookup."
+
+[[rule]]
+section = "finding-the-key"
+text = "opening includes checking its graph id"
+formal = ["encryption.json#directory-of-another-graph"]
+
+[[rule]]
+section = "finding-the-key"
+text = "If the directory is damaged, the engine tries other objects"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyFromAnyObject",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyBehindDamagedObjects",
+]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "stops with `no-usable-object` if none opens"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyOfAnEmptyPlace"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "exactly one valid `<graph id hex>.*` item, the engine uses it and records `sync_state.key_id`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyOfAnEmptyPlace"]
+ge = "-"
+gap = "A directory is created without inspecting the recorded key id."
+
+[[rule]]
+section = "finding-the-key"
+text = "it refuses with `ambiguous-graph-key`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyOfAnEmptyPlace"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "uploads, downloads and status writes wait"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyComesLater",
+]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "its changes stay marked as not sent"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
+ge = "-"
+
+[[rule]]
+section = "finding-the-key"
+text = "it records `key needed`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
+ge = "-"
+gap = "The notice prefix is checked without the iCloud explanation."
+
+[[rule]]
+section = "keys-in-a-repair"
+text = "uploads under the graph's own id and seals everything with the graph's key `K`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#wholeBucket"]
+ge = "-"
+gap = "The restored graph and blob names are checked without opening every blob."
+
+[[rule]]
+section = "keys-in-a-repair"
+text = "finds all surviving blobs and segments and produces the same blob names"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#singleObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#wholeBucket",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-in-a-repair"
+text = "A copy of the bucket that is copied back is used as it is"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#wholeBucket"]
+ge = "-"
+
+[[rule]]
+section = "keys-in-a-repair"
+text = "A device that doesn't hold `K` can't repair."
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "checks the Keychain for existing `<graph id hex>.*` items"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#reusesTheKey",
+  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keysOfOneGraph",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "it generates a random 32-byte key `K` and stores its Keychain item"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keyItem",
+]
+ge = "-"
+gap = "Stored identity and size do not establish the random source."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "it reuses that item"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#reusesTheKey"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "it takes the one with the smallest key id"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#severalUnusedKeys"]
+formal = ["test_first_sync.py#test_controls"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "If only damaged ones exist, it refuses with `invalid-key-item` and makes no second key."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#refusals"]
+ge = "-"
+gap = "The error and database are checked without recounting damaged items."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "If storing a new item fails (`key-not-stored`), the step fails and changes nothing."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "Only after the Keychain item is stored (or verified)"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#refusals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#severalUnusedKeys",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "switch `mode` to `synced`, record `sync_state.key_id`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "set `sync_state.first_sync_pending = 1`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "set `sync_state.repair = 1`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "gives the database a new random device id"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+formal = ["test_first_sync.py#test_controls"]
+ge = "-"
+gap = "The id must change but its entropy is not measured."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "and is flushed"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#isFlushed"]
+ge = "-"
+gap = "The test checks fullfsync settings."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "before any discovery, directory write, status write or upload"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#failedCreate",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "List `<prefix>/<graph id hex>/` (one request)."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#failedCreate"]
+ge = "-"
+gap = "An empty Azure page with a continuation requires more requests."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "create `devices/v1/directory` sealed with `K`, with `If-None-Match: *`"
+formal = ["test_first_sync.py#test_one_copy_goes_on_and_the_other_can_merge"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+gap = "The model checks conditional creation and the engine test checks key identity."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "It lists only this device's id."
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "If the listing was nonempty or the create met a 412, fetch `devices/v1/directory`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+formal = ["test_first_sync.py#test_one_copy_goes_on_and_the_other_can_merge"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "After an ambiguous failure, back off and read it again."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#lostAnswer"]
+ge = "-"
+gap = "The delay is asserted after the follow-up reads fail."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "start with the prefix listing again before retrying the conditional create"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#failedCreate"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "if it opens under `K` and lists this device's id, alone or among others"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#lostAnswer",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "clear `first_sync_pending`, in a flushed transaction"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#lostAnswer",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#isFlushed",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "its repair sends the log"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "stop, keep the flag, and record `graph-already-exists` in `last_error`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the text names `ge sync join --merge`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the place in the bucket isn't empty but holds no graph that can be joined"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the graph has to be added with another prefix"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the text says that a syncing device has to repair it first"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+gap = "Only the word indicating damage is asserted."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the engine stops with `upgrade-needed` instead, and keeps the flag too"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "If the directory is gone when the engine reads it, the engine lists the place again before another create."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#failedCreate"]
+ge = "-"
+gap = "The model stops after a 412 followed by an absent directory."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "The user can go on editing meanwhile, and nothing is uploaded."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#twoCopies",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#expectStopped",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "The engine checks again whenever it starts."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "If both then meet the directory, both go on"
+formal = ["test_first_sync.py#test_one_copy_goes_on_and_the_other_can_merge"]
+ge = "-"
+gap = "The model includes copying after add but omits physical key storage."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "checks the remote and key before it changes anything"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "If the object is absent, it fails with `graph-not-found`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
+]
+ge = "-"
+gap = "Only the code is checked."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "If the directory fails header checks 1 to 3"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
+]
+ge = "-"
+gap = "Wrong version and kind are not isolated at join."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "looks up `<graph id hex>.<header key id hex>` in the Keychain, and verifies its derived key id"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the command refuses with `key-not-here`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
+]
+ge = "-"
+gap = "The full iCloud advice is not asserted."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "It verifies that the key opens `devices/v1/directory`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "It also checks that the directory names `<graph id>`."
+formal = ["encryption.json#directory-of-another-graph"]
+gap = "The envelope check is isolated from the join command."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "also when an unfinished join goes on"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#codeForAnUnfinishedJoin"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "A code that doesn't fit is refused (`wrong-graph-key`)"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#keyCodes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the key of one that fits is stored if the Keychain lacks it"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#keyCodes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#codeForAnUnfinishedJoin",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "A join records `sync_state.key_id` when it creates the database."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "A merge writes the key id into the entry's origin"
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "the step to the target records it"
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "sealed with the target graph's key"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "The target reads the merged log without checking every envelope directly."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "The upload never reads the source graph's key or bucket."
+ge = "-"
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "Only the look at the old bucket before a synced graph leaves it needs both"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#outOfReach"]
+ge = "-"
+gap = "The failed look is checked without tracing later uploads."
+
+[[rule]]
+section = "keys-when-a-graph-is-first-synced-joined-or-merged"
+text = "The device gets a bucket credential of its own and then joins."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#needsCredentials"]
+ge = "-"
+gap = "The test requires credentials without checking device uniqueness."
+
+[[rule]]
+section = "keys-on-devices"
+text = "one generic password item in the data protection keychain"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keyItem"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "`YJTZ9H869C.io.github.lehmacdj.graph`"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keyItem"]
+ge = "-"
+gap = "The mock checks the query without validating signed entitlements."
+
+[[rule]]
+section = "keys-on-devices"
+text = "service `io.github.lehmacdj.graph.key`, account `<graph id hex>.<key id hex>`"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keyItem"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "the 32 key bytes"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keyItem"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "`kSecAttrSynchronizable` and `kSecAttrAccessibleAfterFirstUnlock`"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#keyItem"]
+ge = "-"
+gap = "The mock checks attributes without testing actual delivery or background access."
+
+[[rule]]
+section = "keys-on-devices"
+text = "two devices never write different data under one account"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#damagedKeyItem"]
+ge = "-"
+gap = "The mock checks refusal to overwrite an inconsistent item."
+
+[[rule]]
+section = "keys-on-devices"
+text = "The bucket credential is a separate item on each device and stays `ThisDeviceOnly`"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "**Nothing deletes a key item automatically.**"
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "Retiring (with or without `--force`), pausing and rejoining all keep the key item."
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "Only an explicit action that says it acts on every device may delete a graph's key"
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "the app's engine on iOS, and `graph-syncd` on a Mac"
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "The program that makes a key writes it"
+app = [
+  "Nodal/NodalTests/SyncSettingsTests.swift#enablesSync",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsALocalGraph",
+]
+ge = "-"
+gap = "The tests observe the key without identifying the writing process."
+
+[[rule]]
+section = "keys-on-devices"
+text = "The Mac app makes a key when it enables sync, but it never runs an engine."
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "only after the device owner authenticates"
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#showsTheKeyCodeOnlyToTheOwner"]
+ge = "-"
+gap = "The authentication callback is simulated."
+
+[[rule]]
+section = "keys-on-devices"
+text = "The CLI never reads or writes keys."
+app = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "No key is ever written in the clear to `graph.sqlite3`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "No key is ever written in the clear to `graph.sqlite3`, `config.json`"
+ge = "-"
+gap = "The config file is unchecked."
+
+[[rule]]
+section = "keys-on-devices"
+text = "logs, `sync_state` or the bucket"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret",
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#keysAreNotPrinted",
+]
+ge = "-"
+gap = "Debug output and first-sync files do not cover all logs."
+
+[[rule]]
+section = "keys-on-devices"
+text = "A restored or copied database finds its key in the Keychain"
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyComesLater"]
+ge = "-"
+gap = "The test restores simulated key storage without restoring a database backup."
+
+[[rule]]
+section = "keys-on-devices"
+text = "Otherwise its engine reports `key needed`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#lacksTheKey"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "`gk1-` followed by 55 characters in groups of 5 separated by hyphens"
+formal = ["encryption.json#keyCodes"]
+
+[[rule]]
+section = "keys-on-devices"
+text = "Crockford base32 encoding"
+formal = ["encryption.json#keyCodes"]
+
+[[rule]]
+section = "keys-on-devices"
+text = "the first 2 bytes of their SHA-256 hash"
+formal = [
+  "encryption.json#keyCodes",
+  "encryption.json#wrong-check-character",
+]
+
+[[rule]]
+section = "keys-on-devices"
+text = "most significant bit first"
+formal = ["encryption.json#keyCodes"]
+
+[[rule]]
+section = "keys-on-devices"
+text = "the last character's three low bits are zero"
+formal = ["encryption.json#spare-bits-not-zero"]
+
+[[rule]]
+section = "keys-on-devices"
+text = "drops every hyphen (`-`) and every character with the Unicode property White_Space"
+formal = [
+  "encryption.json#hyphens-in-the-prefix",
+  "encryption.json#no-break-spaces",
+  "encryption.json#next-lines",
+  "encryption.json#line-separators",
+]
+gap = "Not every Unicode whitespace or non-ASCII dash is exercised."
+
+[[rule]]
+section = "keys-on-devices"
+text = "accepts the ASCII letters in either case, and no other character that a case conversion would turn into one of them"
+formal = [
+  "encryption.json#upper-case",
+  "encryption.json#kelvin-sign",
+]
+
+[[rule]]
+section = "keys-on-devices"
+text = "maps `i` and `l` to `1` and `o` to `0`"
+formal = [
+  "encryption.json#o-and-i",
+  "encryption.json#o-and-l",
+]
+
+[[rule]]
+section = "keys-on-devices"
+text = "refuses a code with another character"
+formal = [
+  "encryption.json#letter-outside-alphabet",
+  "encryption.json#underscores",
+  "encryption.json#file-separators",
+  "encryption.json#digit-not-ascii",
+]
+
+[[rule]]
+section = "keys-on-devices"
+text = "with another number of characters"
+formal = [
+  "encryption.json#too-short",
+  "encryption.json#too-long",
+]
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#whatIsWrongWithAKeyCode"]
+
+[[rule]]
+section = "keys-on-devices"
+text = "with a wrong check"
+formal = [
+  "encryption.json#wrong-key-character",
+  "encryption.json#wrong-check-character",
+]
+
+[[rule]]
+section = "keys-on-devices"
+text = "with spare bits that are not zero (`invalid-key-code`)"
+formal = ["encryption.json#spare-bits-not-zero"]
+gap = "The specific message for spare bits is not asserted."
+
+[[rule]]
+section = "keys-on-devices"
+text = "The prefix `gk1` is required, and is read with the same mapping."
+formal = [
+  "encryption.json#prefix-missing",
+  "encryption.json#prefix-gk2",
+  "encryption.json#prefix-gki",
+  "encryption.json#prefix-gkl-upper-case",
+]
+
+[[rule]]
+section = "keys-on-devices"
+text = "the app shows the code"
+app = [
+  "Nodal/NodalTests/SyncSettingsTests.swift#enablesSync",
+  "Nodal/NodalTests/SyncSettingsTests.swift#showsTheKeyCodeOnlyToTheOwner",
+]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "takes one when it joins a graph whose key isn't on the device"
+app = ["Nodal/NodalTests/GraphJoiningTests.swift#joinsByTheKeyCode"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "The sync settings of a graph here that lacks its key (`key needed`) take one too, and store it."
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#takesTheKeyCode"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "The field uses the system's own secure text entry"
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#secretsAreEnteredInSecureFields"]
+ge = "-"
+gap = "The UI test checks secure entry without probing accessibility or Mac event input."
+
+[[rule]]
+section = "keys-on-devices"
+text = "`ge` never takes a code."
+app = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "checks that it matches and opens `devices/v1/directory`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#keyCodes"]
+ge = "-"
+gap = "No correct code is paired with a damaged directory body in this test."
+
+[[rule]]
+section = "keys-on-devices"
+text = "It also checks that the directory names that graph id."
+formal = ["encryption.json#directory-of-another-graph"]
+
+[[rule]]
+section = "keys-on-devices"
+text = "the key id must equal the recorded `sync_state.key_id`, and the bucket isn't asked"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#takesTheKeyCodeOfAGraphThatIsHere"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "Only if no key id is recorded, the check with the directory applies."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#takesTheKeyCodeWithoutARecordedKey"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "it offers once to show the key code"
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#enablesSync"]
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "The owner can skip this, and the code stays available in settings."
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#takesTheKeyCode"]
+ge = "-"
+gap = "Later availability is checked without skipping the prompt."
+
+[[rule]]
+section = "keys-on-devices"
+text = "The prompt says what losing every copy of the key costs"
+ge = "-"
+
+[[rule]]
+section = "keys-on-devices"
+text = "`ge sync add` cannot show the code. It says instead that the app can."
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsALocalGraph"]
+
+[[rule]]
+section = "keys-on-devices"
+text = "show, for each graph, its key id"
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#enablesSync"]
+gap = "The settings model is checked without the rendered id."
+
+[[rule]]
+section = "keys-on-devices"
+text = "whether the key is needed"
+ge = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyComesLater"]
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#takesTheKeyCode"]
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Revoke that device's bucket credential at the provider."
+app = ["infra/test"]
+ge = "-"
+gap = "The script checks provider operations without enforcing recovery order."
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "also end the leases that it may have left"
+app = ["infra/test"]
+ge = "-"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Take it out of iCloud Keychain."
+ge = "-"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Retire its device id"
+ge = "-"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Replace the graph's key by moving to a new graph"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "The merge test does not simulate compromise or check the recovery sequence."
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "turn on `ge sync all-files` there"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Let every other remaining device finish uploading, then pause each of them"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "holds every file, replaced versions included, **before** the merge"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Create a new empty synced graph `G_new` in a temporary directory"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "resume its old graph (`ge sync resume`), and merge it into `G_new` in the same way right afterwards"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "It sends only what `G_new` lacks"
+ge = "-"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Before it merges, it looks at the old bucket once more"
+ge = "-"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "Retire the temporary seed device in `G_new` and remove its directory"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "only once every remaining device has merged the old graph"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "its repair and its uploads are done"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "first join the old graph anew in a temporary directory"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "merge a backup or a copy of the old graph into `G_new`"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "One that is put back in its old place doesn't sync"
+ge = "-"
+
+[[rule]]
+section = "a-lost-or-stolen-device"
+text = "don't run the `ge sync add` that `ge backup` printed for it"
+app = "-"
+
+[[rule]]
+section = "lost-keys"
+text = "Until then its engine reports `key needed`, and its edits wait in the database."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyComesLater"]
+ge = "-"
+
+[[rule]]
+section = "lost-keys"
+text = "pause the old graph on every other device, and leave it paused until its turn"
+
+[[rule]]
+section = "lost-keys"
+text = "on a Mac, create a new empty synced graph `G_new`"
+
+[[rule]]
+section = "lost-keys"
+text = "upload the whole history and every locally held blob into `G_new`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+ge = "-"
+gap = "No merge in this test loses all source keys."
+
+[[rule]]
+section = "lost-keys"
+text = "merge the old graph of every other device and of every backup that may hold more"
+
+[[rule]]
+section = "lost-keys"
+text = "resuming it just before"
+
+[[rule]]
+section = "lost-keys"
+text = "retire and remove the temporary seed device"
+
+[[rule]]
+section = "lost-keys"
+text = "Nothing old is deleted before all of them have merged and finished their repair."
+
+[[rule]]
+section = "lost-keys"
+text = "The app's setup screen says so."
+ge = "-"
+
+[[rule]]
+section = "lost-keys"
+text = "If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`"
+
+[[rule]]
+section = "lost-keys"
+text = "otherwise delete `<prefix>/<old graph id hex>/` once every remaining device has merged the old graph and its repair and uploads are done"
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket"
+ge = "-"
+gap = "Envelope vectors do not establish confidentiality of all stored metadata."
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "Nobody can forge, alter, truncate or splice an object"
+formal = [
+  "encryption.json#flipped-tag",
+  "encryption.json#cut-at-chunk-boundary",
+  "encryption.json#swapped-chunks",
+]
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#everyByteCounts"]
+gap = "The checks cover specific corruptions without proving authenticity."
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "move it to another content-derived name, device or graph"
+formal = [
+  "encryption.json#blob-under-another-name",
+  "encryption.json#segment-with-another-tag",
+  "encryption.json#status-of-another-device",
+  "encryption.json#directory-of-another-graph",
+]
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "the same file in two graphs has unrelated names"
+ge = "-"
+gap = "The vectors compare derived keys without comparing the two blob paths."
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "delete or corrupt `devices/v1/directory`, which blocks new joins"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
+ge = "-"
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "stops a local graph's first sync"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#foreignPlaces"]
+ge = "-"
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "junk under any name, which costs readers a second fetch and a notice"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
+ge = "-"
+gap = "The tests distinguish malformed names, which are never fetched."
+
+[[rule]]
+section = "what-encryption-protects-against"
+text = "No device counts positions by names alone"
+ge = "-"

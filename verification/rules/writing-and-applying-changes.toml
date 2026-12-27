@@ -1,0 +1,696 @@
+[[rule]]
+section = "writing-and-applying-changes"
+text = "whole and in one transaction"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails",
+]
+gap = "Rollback is checked without observing intermediate reads."
+
+[[rule]]
+section = "writing-a-change"
+text = "checks every write transaction makes"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesNewerSchemaAndMaintenance"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#goes on as usual after a transaction that was refused"]
+gap = "Only maintenance and schema checks are identified here."
+
+[[rule]]
+section = "writing-a-change"
+text = "without an id and in state 3"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+gap = "The initial id and state before actions are not inspected."
+
+[[rule]]
+section = "writing-a-change"
+text = "an action that kills a tag of the same change leaves no tombstone"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone"]
+formal = ["merge.json#own-tag-removed"]
+
+[[rule]]
+section = "writing-a-change"
+text = "advances the clock once, as one local event"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+  "verification/stores/compare.py#receive_run",
+]
+gap = "The comparison checks the exact event for Swift writes."
+
+[[rule]]
+section = "writing-a-change"
+text = "The change carries the timestamp."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+
+[[rule]]
+section = "writing-a-change"
+text = "applies the change's actions to the tables in order, by the same rules as for received changes"
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone",
+  "verification/stores/compare.py#edit",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges",
+  "verification/stores/compare.py#edit",
+]
+gap = "Final states do not pin the internal sequence."
+
+[[rule]]
+section = "writing-a-change"
+text = "updates the node times"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#times",
+  "verification/stores/compare.py#edit",
+]
+ge = ["verification/stores/compare.py#edit"]
+
+[[rule]]
+section = "writing-a-change"
+text = "encodes and hashes each action as it makes it"
+
+[[rule]]
+section = "writing-a-change"
+text = "buffers the encoded actions in rows of the transaction, each at most the item cap"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#keeps a large change in rows, which hold the operation's bytes"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges"]
+
+[[rule]]
+section = "writing-a-change"
+text = "a tag belongs to a live row of another fact than the action names"
+formal = [
+  "writer-tags.json#edge-for-another-edge",
+  "writer-tags.json#data-for-an-edge",
+  "writer-tags.json#node-for-its-data",
+  "writer-tags.json#after-a-right-action",
+  "writer-tags.json#one-wrong-tag-of-two",
+]
+
+[[rule]]
+section = "writing-a-change"
+text = "to a change that isn't applied here"
+formal = [
+  "writer-tags.json#change-not-here",
+  "writer-tags.json#change-of-a-newer-program",
+]
+
+[[rule]]
+section = "writing-a-change"
+text = "A tag that is no longer live passes"
+formal = [
+  "writer-tags.json#replaced-version",
+  "writer-tags.json#dead-tag-of-another-fact",
+  "writer-tags.json#dead-tag-of-the-same-change",
+]
+
+[[rule]]
+section = "writing-a-change"
+text = "as rows of their own, so that no action row is cut again"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges"]
+gap = "Part count does not establish the exact boundaries."
+
+[[rule]]
+section = "writing-a-change"
+text = "It computes the id, and fills in the change's row, with `not_sent = 1`"
+ge = [
+  "verification/import/result.py#read",
+  "cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+
+[[rule]]
+section = "writing-a-change"
+text = "It records the change in `meta.previous`."
+ge = [
+  "verification/import/result.py#read",
+  "verification/stores/compare.py#edit",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+
+[[rule]]
+section = "writing-a-change"
+text = "It decodes and validates what it encoded, with the same code that validates received changes."
+
+[[rule]]
+section = "writing-a-change"
+text = "If anything fails, it rolls the change back and gives a readable error that keeps the code."
+gap = "No failure of the final self-check is injected."
+
+[[rule]]
+section = "writing-a-change"
+text = "A transaction that changes nothing writes no change."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing"]
+
+[[rule]]
+section = "writing-a-change"
+text = "A change larger than 512 MiB is refused"
+
+[[rule]]
+section = "writing-a-change"
+text = "The commit is flushed to disk before the command reports success"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#ownChangesAreFlushed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#afterEachCommit",
+]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
+gap = "Flush settings and simulated loss do not exercise real power failure."
+
+[[rule]]
+section = "writing-a-change"
+text = "the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#posts the notification also when it is interrupted as it commits"]
+gap = "The listener does not establish the exact ordering relative to commit."
+
+[[rule]]
+section = "writing-a-change"
+text = "The engine also scans when it starts."
+ge = "-"
+
+[[rule]]
+section = "applying-a-change"
+text = "Only the engine applies received changes and retries those that wait."
+
+[[rule]]
+section = "applying-a-change"
+text = "Only the engine applies received changes and retries those that wait. Clients never do."
+
+[[rule]]
+section = "applying-a-change"
+text = "**Changes apply in any order,** each whole and in one transaction."
+formal = [
+  "lean/Graph.lean#convergence",
+  "merge.json#edge-removed",
+  "merge.json#data-replaced",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails"]
+
+[[rule]]
+section = "applying-a-change"
+text = "Nothing waits for an earlier change of the same device"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+ge = "-"
+gap = "The old position model waits for gaps."
+
+[[rule]]
+section = "receiving"
+text = "only once it has opened whole and passed its checks"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID"]
+ge = "-"
+gap = "An invalid trailing byte exercises frame rejection after a valid change."
+
+[[rule]]
+section = "receiving"
+text = "computes the id and looks it up in `change`"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#segments",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder",
+]
+ge = "-"
+
+[[rule]]
+section = "receiving"
+text = "in any state but 0: the device has it already, and it is skipped"
+formal = ["merge.json#waits-twice"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeThatIsHeld",
+  "verification/stores/compare.py#receive_run",
+]
+ge = "-"
+gap = "No isolated repeated pending change is asserted."
+
+[[rule]]
+section = "receiving"
+text = "it is skipped with a notice"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID"]
+ge = "-"
+
+[[rule]]
+section = "receiving"
+text = "its bytes are stored, and it is classified"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing",
+]
+ge = "-"
+
+[[rule]]
+section = "receiving"
+text = "If it waits for an upgrade, it gets state 2."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade"]
+ge = "-"
+
+[[rule]]
+section = "receiving"
+text = "If it is invalid, it gets state 4 and has no other effect"
+formal = [
+  "lean/Graph.lean#Holds.finish",
+  "merge.json#invalid-change",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
+ge = "-"
+
+[[rule]]
+section = "receiving"
+text = "tombstones of its tags are deleted"
+formal = ["lean/Graph.lean#Holds.finish"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
+ge = "-"
+
+[[rule]]
+section = "receiving"
+text = "Otherwise it is applied by the steps below, whatever its timestamp."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeFromFarAhead"]
+formal = ["merge.json#far-ahead"]
+ge = "-"
+gap = "The change-set model can wait for a clock."
+
+[[rule]]
+section = "receiving"
+text = "the rows of `segment_change` and the row of `segment` are saved together"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#segments",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#afterEachCommit",
+]
+ge = "-"
+gap = "The crash check assumes one entry per position in its generated segments."
+
+[[rule]]
+section = "receiving"
+text = "its changes go first, and its row and the last of them in the last transaction"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aBacklogIsAppliedInSeveralTransactions"]
+ge = "-"
+gap = "An interrupted batch excludes early marking but does not pin the last commit boundary."
+
+[[rule]]
+section = "the-steps"
+text = "Apply the change's actions in array order."
+formal = ["merge.json#own-tag-removed"]
+gap = "The resulting facts alone cannot distinguish every application order."
+
+[[rule]]
+section = "the-steps"
+text = "Update the times of the nodes that the change touched."
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#label-not-touched",
+  "merge.json#killed-add-counts",
+]
+gap = "Lean finishes before updating times and the Python reference updates times per action."
+
+[[rule]]
+section = "the-steps"
+text = "Advance the clock once, by the receive rule"
+formal = [
+  "merge.json#two-in-a-row",
+  "merge.json#valid",
+]
+ge = "-"
+gap = "The Python store model advances the clock before applying actions."
+
+[[rule]]
+section = "the-steps"
+text = "Delete the tombstones of the change's own tags"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#edge-removed",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+gap = "Lean prunes before updating node times."
+
+[[rule]]
+section = "the-steps"
+text = "set its state to 3"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+ge = "-"
+
+[[rule]]
+section = "the-steps"
+text = "insert the tag, unless it is tombstoned"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#node-removed",
+  "merge.json#edge-removed",
+]
+
+[[rule]]
+section = "the-steps"
+text = "kill each listed tag"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#both-tags-removed",
+  "merge.json#tag-of-a-node",
+]
+
+[[rule]]
+section = "the-steps"
+text = "kill each tag in its replaces list"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#conflict-resolved",
+  "merge.json#replaces-an-edge",
+]
+
+[[rule]]
+section = "the-steps"
+text = "insert the version, with its tag, hash, size and inline content if it has any, unless its own tag is tombstoned"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#data",
+  "merge.json#data-replaced",
+  "merge.json#removal-kills-a-version",
+]
+
+[[rule]]
+section = "the-steps"
+text = "Killing a tag deletes its row wherever it is"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#tag-of-a-node",
+  "merge.json#replaces-an-edge",
+  "merge.json#removal-kills-a-version",
+]
+
+[[rule]]
+section = "the-steps"
+text = "If the tag's change isn't in state 3 or 4, it also inserts the tag into `tombstone`."
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#tag-that-never-arrives",
+  "merge.json#change-of-a-newer-program",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
+
+[[rule]]
+section = "the-steps"
+text = "For a tag of the change that is being applied, it inserts none"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone"]
+formal = ["merge.json#own-tag-removed"]
+gap = "A transient insertion followed by deletion would pass."
+
+[[rule]]
+section = "the-steps"
+text = "No step compares timestamps to choose a version."
+formal = [
+  "merge.json#order-by-time",
+  "merge.json#conflict",
+]
+
+[[rule]]
+section = "the-steps"
+text = "The engine posts the change notification after it commits."
+ge = "-"
+
+[[rule]]
+section = "the-steps"
+text = "A larger change gets a transaction of its own, announced as a long write"
+ge = "-"
+
+[[rule]]
+section = "the-steps"
+text = "other processes read the state before the change"
+
+[[rule]]
+section = "after-an-upgrade"
+text = "classifies the changes in state 2 again and applies those that the new program knows"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#afterAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockAfterAnUpgrade",
+]
+ge = "-"
+
+[[rule]]
+section = "after-an-upgrade"
+text = "It says which devices' waiting changes applied."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#afterAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance",
+]
+ge = "-"
+
+[[rule]]
+section = "after-an-upgrade"
+text = "If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate"]
+ge = "-"
+gap = "The last waiting change succeeds without another still pending."
+
+[[rule]]
+section = "after-an-upgrade"
+text = "The engine then clears the key."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate"]
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "A **large** change is one that is larger than the item cap."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace"]
+gap = "The exact boundary is not tested."
+
+[[rule]]
+section = "long-transactions"
+text = "All other long work is split."
+
+[[rule]]
+section = "long-transactions"
+text = "Small changes are applied in batches of about a second"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aBacklogIsAppliedInSeveralTransactions"]
+ge = "-"
+gap = "No duration is asserted."
+
+[[rule]]
+section = "long-transactions"
+text = "limited by the number of changes"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#manyTinyEntries",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#manyTinyChanges",
+]
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "as well as by their size"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aBacklogIsAppliedInSeveralTransactions"]
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "in a directory that no other process opens until the graph is complete"
+app = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "Before the engine applies a large change, it checks that the volume has about that much free space."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace"]
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "it records a readable error"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#updateWithoutSpace",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace",
+]
+ge = "-"
+gap = "The error code and amounts are asserted separately from the wording."
+
+[[rule]]
+section = "long-transactions"
+text = "retries with the download backoff"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#updateWithoutSpace"]
+ge = "-"
+gap = "A forced retry does not check the delay."
+
+[[rule]]
+section = "long-transactions"
+text = "Other changes go on applying meanwhile"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace"]
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "The same holds for any change that can't be applied now"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#goesOnAfterADamagedChange",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails",
+]
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "Writers refuse a change that is larger than 512 MiB, with a readable error that keeps the code."
+
+[[rule]]
+section = "long-transactions"
+text = "A writer warns when a change it writes is larger than 64 MiB, and the change goes ahead."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#says that a change is over 64 MiB once its transaction has ended"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#warnsOnceOfALargeChange",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#warnsOfTheWholeSize",
+]
+gap = "Configured thresholds do not pin the default."
+
+[[rule]]
+section = "long-transactions"
+text = "Large changes need no confirmation beyond the one that `mg` asks for"
+
+[[rule]]
+section = "long-transactions"
+text = "If the session ends before the transaction commits, the change rolls back"
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "the engine applies it again from the start in a later session"
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "A change that doesn't fit in a background session is applied when the app is in the foreground."
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "reads through a connection other than the engine's"
+ge = "-"
+
+[[rule]]
+section = "long-transactions"
+text = "Its reads then go on, on the committed state, while the engine applies a large change."
+ge = "-"
+
+[[rule]]
+section = "waiting-writers"
+text = "through a lock file, `<graph>/long-write.lock`"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
+gap = "The tests share the implementation's file name."
+
+[[rule]]
+section = "waiting-writers"
+text = "after `BEGIN IMMEDIATE`) takes an exclusive `flock`"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced"]
+gap = "Exclusion is checked without the SQL ordering."
+
+[[rule]]
+section = "waiting-writers"
+text = "It keeps the lock until the transaction ends."
+
+[[rule]]
+section = "waiting-writers"
+text = "before it applies a large change"
+ge = "-"
+
+[[rule]]
+section = "waiting-writers"
+text = "before it marks what has to be sent again or looked at"
+ge = "-"
+
+[[rule]]
+section = "waiting-writers"
+text = "empties the tables for a rebuild, or drops the records of segments that are gone"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced"]
+ge = "-"
+gap = "The tests check blocking without pinning when the lock is taken."
+
+[[rule]]
+section = "waiting-writers"
+text = "when a change it writes grows beyond the item cap"
+
+[[rule]]
+section = "waiting-writers"
+text = "Only the holder of the write lock asks for the file exclusively"
+
+[[rule]]
+section = "waiting-writers"
+text = "no process holds the file shared while it waits for the database"
+
+[[rule]]
+section = "waiting-writers"
+text = "tries to take the file shared, without blocking"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
+gap = "Only the two outcomes are observed."
+
+[[rule]]
+section = "waiting-writers"
+text = "releases the lock at once and fails with the error \"database is locked\""
+ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
+gap = "Immediate release is not measured."
+
+[[rule]]
+section = "waiting-writers"
+text = "waiting for a large change to the graph to finish being written"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
+gap = "Callbacks do not check the displayed wording."
+
+[[rule]]
+section = "waiting-writers"
+text = "It waits for a shared lock, and the user can interrupt the wait."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
+gap = "Cancellation is exercised only in Swift."
+
+[[rule]]
+section = "waiting-writers"
+text = "it releases it at once and begins again"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
+gap = "Retry succeeds without directly checking unlock order."
+
+[[rule]]
+section = "waiting-writers"
+text = "Readers never wait."
+
+[[rule]]
+section = "waiting-writers"
+text = "every connection that may wait must open the file itself"
+
+[[rule]]
+section = "waiting-writers"
+text = "writers that wait for it still fail with \"database is locked\""
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
+gap = "The holder never crosses the threshold in this test."
+
+[[rule]]
+section = "waiting-writers"
+text = "show waiting changes by reason"
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changesThatWait"]
+
+[[rule]]
+section = "waiting-writers"
+text = "whether a long write is running"
+
+[[rule]]
+section = "tombstones"
+text = "a late add of that tag stays dead"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#edge-removed",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+
+[[rule]]
+section = "tombstones"
+text = "That the change was received isn't enough, since it may wait."
+formal = ["merge.json#change-of-a-newer-program"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#removalBeforeAnAddThatWaits"]
+
+[[rule]]
+section = "tombstones"
+text = "Once the change is applied, it never applies again, and its tombstones go."
+formal = ["lean/Graph.lean#receiveAll_holds"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+
+[[rule]]
+section = "tombstones"
+text = "Its tombstone then stays"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#tag-that-never-arrives",
+]

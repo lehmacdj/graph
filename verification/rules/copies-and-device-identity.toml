@@ -1,0 +1,110 @@
+[[rule]]
+section = "copies-and-device-identity"
+text = "The copy and the original then share a device id, and both may go on."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#copies"]
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Two databases that write different changes give them different ids."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#gives the changes of two copies different ids"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#copies"]
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "A removal names what its writer saw, so it can't hit a change of the other database."
+formal = [
+  "test_change_sets.py#test_the_same_edit_again_after_a_restored_disk",
+  "test_change_sets.py#check",
+]
+gap = "The model checks live facts with abstract change ids."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Both may write to one log in the bucket, since a status write is refused if the other one wrote in between, and each then sends again at the next free positions"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#copies"]
+ge = "-"
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Both read the log, so each gets the other's changes."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#restoredDatabase"]
+ge = "-"
+gap = "The restored copy reads back its log, with no simultaneous writers in this check."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Both may send the same unsent changes, and every reader takes them once."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentWithTheChangesOfOthers"]
+ge = "-"
+gap = "The duplicates come from overlapping segments."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "The device gets back what the bucket holds, its own changes included, like any other device's."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#restoredDatabase"]
+formal = ["test_change_sets.py#go"]
+ge = "-"
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "**In the device list,** the two show as one device, with the name of the last one to write."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Retiring it retires both."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#copies"]
+ge = "-"
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "To tell them apart, the user runs `ge sync rejoin <dir>` in one of them, which gives it a new device id"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#copies"]
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "No database takes a new id because it is a copy."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#gives the changes of two copies different ids"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#copies"]
+gap = "The older model renumbers copies."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Once one of them is synced, `ge sync add` refuses the other and names `ge sync join --merge`, which brings the edits of both together"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#copiesAddedAtOnce",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#twoCopies",
+]
+formal = ["test_first_sync.py#test_one_copy_goes_on_and_the_other_can_merge"]
+gap = "The refusal's directions to the user are unchecked."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Each gets a device id of its own when it is added or merged, so they show as two devices."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
+]
+formal = ["test_first_sync.py#test_controls"]
+ge = "-"
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "**One engine at a time** still holds for one directory"
+app = ["Nodal/GraphKit/Tests/GraphStoreTests/EngineLockTests.swift#aLockProbeDoesNotKeepAnEngineFromStarting"]
+ge = "-"
+gap = "The lock is tested in one directory only."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "The previous id, the clock and 8 random bytes make that sure for copies, for restored disks and for clocks that were set back."
+formal = [
+  "test_change_sets.py#test_the_same_edit_again_after_a_restored_disk",
+  "change-ids.json#changeIds",
+]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#gives the changes of two copies different ids"]
+gap = "The vectors check hashing, not the source or freshness of the eight bytes."
+
+[[rule]]
+section = "copies-and-device-identity"
+text = "Both must then also make the same edit at the same clock, and the two edits count as one."

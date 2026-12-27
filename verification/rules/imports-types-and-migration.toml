@@ -1,0 +1,1020 @@
+[[rule]]
+section = "url-imports"
+text = "A URL import is part of the change of the command that names it. If the command fails, nothing from the import stays in the log."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL in the operation of the command that has it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports the URL of sd and swd in their one operation",
+]
+app = "-"
+
+[[rule]]
+section = "url-imports"
+text = "Inside `at`, each target's import is part of that target's command."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what at imports from a URL before the transaction that imports it",
+]
+app = "-"
+gap = "The test looks at the blob, and not at which operation has the import."
+
+[[rule]]
+section = "url-imports"
+text = "On a node-file graph, a URL import is a change of its own and stays if its command fails."
+app = "-"
+
+[[rule]]
+section = "url-imports"
+text = "So a refused command has fetched nothing, and no transaction waits for the network."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL before the transaction that imports it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses ls and cd of a path with a URL while the graph is maintained, before it fetches",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks about a dualized graph before a URL's transaction, holding up no writer",
+]
+app = "-"
+
+[[rule]]
+section = "url-imports"
+text = "Downloads are cached in memory for the session, according to the response's cache headers"
+app = "-"
+
+[[rule]]
+section = "url-imports"
+text = "The cache is never stored in the graph, and is not kept between sessions. Within one command line, each URL is fetched once."
+app = "-"
+
+[[rule]]
+section = "url-imports"
+text = "In a new session,** a URL is downloaded again by default."
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "The node labelled `https` holds both http and https URLs."
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#splits URLs, and refuses labels that aren't URLs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL in the operation of the command that has it",
+]
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "Downloading one again tries https first, then http."
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "Its label is the domain in lowercase, with the port if the URL has one."
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores a URL by its domain, and refuses one with a user name",
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#splits URLs, and refuses labels that aren't URLs",
+]
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "readers read all of them, writers use the one with the smallest id, and `mg` folds them by hand"
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "It is stored exactly as the user typed it, apart from the normalization to NFC, and includes the query string and the fragment."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL and labels its edge exactly as it was typed, in both stores",
+]
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "The download uses the URL as typed too."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL and labels its edge exactly as it was typed, in both stores",
+]
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "`://` and a domain that isn't empty, which ends at the first `/`, `?` or `#`"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#splits URLs, and refuses labels that aren't URLs",
+]
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "A URL with a user name or password is refused (`url-with-user-name`)."
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores a URL by its domain, and refuses one with a user name",
+]
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "If the content is the same, downloading a URL again writes nothing."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes nothing to look at a URL that was imported",
+]
+app = "-"
+
+[[rule]]
+section = "where-imported-urls-are-stored"
+text = "If its content changed, the import adds an edge to the node with the new content and keeps the old one"
+app = "-"
+
+[[rule]]
+section = "directory-imports"
+text = "Each directory and file becomes a node, and its name is the label of the edge that leads to it. A file's content is its node's data."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports files, each content as one blob, and imports them again",
+  "cli/test/golden/ge/import/import-twice.golden",
+]
+app = "-"
+
+[[rule]]
+section = "directory-imports"
+text = "The files are read, hashed and stored before the transaction, and the import is one change."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports files, each content as one blob, and imports them again",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the blobs that an :import refused in its transaction stored",
+]
+app = "-"
+
+[[rule]]
+section = "directory-imports"
+text = "The creation time of a new node is the creation date of its file or folder, rounded down to whole milliseconds, with counter 0."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin",
+]
+app = "-"
+
+[[rule]]
+section = "directory-imports"
+text = "A node that the import reuses keeps its creation time."
+app = "-"
+
+[[rule]]
+section = "directory-imports"
+text = "The add-node of a new node also records the file's or folder's own modification date"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin",
+]
+app = "-"
+
+[[rule]]
+section = "directory-imports"
+text = "Parts of the directory that can't be read are skipped, with a warning that names each one and says why (`unreadable-files`). If the given directory can't be read, the command fails"
+app = "-"
+gap = "The tests run on node files."
+ge = ["cli/src/Executable/GraphEditor/GoldenSpec.hs#imports what it can read, and says readably what it skipped","cli/src/Executable/GraphEditor/GoldenSpec.hs#fails, saying readably why, when the directory can't be read"]
+
+[[rule]]
+section = "reusing-a-node-with-the-same-content"
+text = "If the edge that it would write already leads to a node with this content among its current versions, it uses that node and writes nothing."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports files, each content as one blob, and imports them again",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin",
+]
+app = "-"
+
+[[rule]]
+section = "reusing-a-node-with-the-same-content"
+text = "it uses a node that has this content already and that has, among its types, the type that the import finds for it"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives imports their types, and finds a node with the content and the type",
+]
+app = "-"
+
+[[rule]]
+section = "reusing-a-node-with-the-same-content"
+text = "A node whose data is in conflict doesn't count."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#makes no node of one whose data is in conflict",
+]
+app = "-"
+
+[[rule]]
+section = "reusing-a-node-with-the-same-content"
+text = "If there are several, it uses the one with the smallest id. Nodes that the same import has made count too."
+app = "-"
+gap = "No test has several such nodes."
+
+[[rule]]
+section = "reusing-a-node-with-the-same-content"
+text = "An import that uses an existing node writes no type for it."
+app = "-"
+
+[[rule]]
+section = "reusing-a-node-with-the-same-content"
+text = "Plain labels, nodes that hold a label's name and system nodes are never reused, even if the user gave one a type."
+app = "-"
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "A writer that looks for a type by its MIME type uses the node there that isn't a kind of another one there, and the first by id if there are several or none."
+ge = [
+  "cli/src/Graph/TypeTree.hs#uses a variant for its extension, and the general type for the name",
+  "cli/src/Graph/TypeTree.hs#counts twins as one type",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#usesTheTypeThatIsNoVariant",
+]
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "Later imports of `.jpeg` files use `V`."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#uses a variant that the user made for an extension",
+]
+app = "-"
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "A member of a node directly under `mime-types` has no type."
+ge = [
+  "cli/src/Graph/TypeTree.hs#takes only the shape of the trees for types",
+  "cli/src/Graph/TypeTree.hs#takes the roots for top-level types too, if an edge says so",
+]
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "a command in `ge` that puts a file under it uses the type that an import with this extension would use. If there is none, it refuses and lists them"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#tells the types of one extension apart by the content, or refuses",
+]
+app = "-"
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "creates the type node if the graph has none yet, with all its names, as an import would"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#makes a type of the table for a path that names it",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#makes no type if the command changes nothing",
+]
+app = "-"
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "its member edge keeps the type node, but the node is no longer under `mime-types`, so the file reads as untyped"
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "A reader follows these edges as far as they go and ignores a cycle."
+formal = []
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "A program that creates a type node also writes these edges for it, in the same change."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#makes one node for a type, with its names and what it is a kind of",
+  "cli/src/Graph/TypeTree.hs#makes a type with its names and all that it is a kind of",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#firstDataGetsItsType",
+]
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "no program puts back what was removed"
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "So a type is judged the same just before and just after its node is made"
+ge = [
+  "cli/src/Graph/TypeTree.hs#finds the same type before and after its node is made",
+]
+
+[[rule]]
+section = "media-types-and-file-extensions"
+text = "Programs look for types in lowercase and without parameters"
+ge = [
+  "cli/src/Models/FileTypes.hs#has names in lowercase without parameters",
+  "cli/src/Models/ContentType.hs#is what follows the last dot of a name, in lowercase",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/FileTypeTests.swift#hasNamesInLowercase",
+]
+gap = "Only the table and the extension of a name are looked at."
+
+[[rule]]
+section = "text-without-a-final-newline"
+text = "every plain label and every node that holds a label's name counts as `text/noeol`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what vi's editor saved, but for the newline after a label's text",
+]
+app = "-"
+
+[[rule]]
+section = "text-without-a-final-newline"
+text = "No program finds it from the content."
+formal = []
+
+[[rule]]
+section = "text-without-a-final-newline"
+text = "`vi` drops one final newline** from what the editor saved if the data has this type, unless the data ended in a newline before the edit."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#drops the newline that an editor adds to text/noeol",
+  "cli/src/Graph/Command.hs#drops the newline that the editor added",
+  "cli/src/Graph/Command.hs#keeps a newline that was there, and an empty last line",
+]
+app = "-"
+
+[[rule]]
+section = "text-without-a-final-newline"
+text = "so nothing is dropped if the new content isn't text"
+app = "-"
+
+[[rule]]
+section = "text-without-a-final-newline"
+text = "It stores all other data exactly as the editor saved it, text included."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what vi's editor saved, but for the newline after a label's text",
+]
+app = "-"
+
+[[rule]]
+section = "who-writes-types"
+text = "Whoever first gives a node its data also writes its type,** in the same change."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives data its type when a node gets its first data",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives imports their types, and finds a node with the content and the type",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#firstDataGetsItsType",
+]
+
+[[rule]]
+section = "who-writes-types"
+text = "If several nodes stand for the top-level type, it uses a type node that exists under any of them before it makes a new one."
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#uses the types given by hand, under any of several nodes",
+]
+gap = "Only the import of node files is tried."
+
+[[rule]]
+section = "who-writes-types"
+text = "If the node has a type already, it writes none."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#leaves a type that the node has already",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#labelsAndTypedNodesGetNoType",
+]
+
+[[rule]]
+section = "who-writes-types"
+text = "neither plain labels nor the nodes that hold a label's name"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#labelsAndTypedNodesGetNoType",
+]
+
+[[rule]]
+section = "who-writes-types"
+text = "A node that gets its first data from `sd` or `swd` stays without a type"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd",
+]
+app = "-"
+
+[[rule]]
+section = "who-writes-types"
+text = "On node-file graphs, nothing writes types."
+app = "-"
+
+[[rule]]
+section = "who-writes-types"
+text = "A program that finds a type only to show some data never stores it."
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "Each line that isn't blank must be one URL, with a scheme, `://` and no white space."
+formal = ["import/check.py#check_types"]
+ge = ["cli/src/Graph/TypeTree.hs#type vectors"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/MediaTypeTests.swift#types"]
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "any other UTF-8 without U+0000, unless `file` says `application/pdf`, and what `file` names as a type under `text`"
+formal = ["import/check.py#check_types"]
+ge = [
+  "cli/src/Graph/TypeTree.hs#type vectors",
+  "cli/src/Models/ContentType.hs#takes what isn't UTF-8 or has U+0000 for text only if file(1) does",
+]
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "`text/uri-list` fits a bookmark, but no other text."
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "A known kind fits its own type, every type that is a kind of it, and every type that it is a kind of."
+ge = ["cli/src/Graph/TypeTree.hs#knows what contradicts a type"]
+app = "-"
+gap = "Only the own type and a type that is no kind of it are tried."
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "So content that `file` doesn't recognize never corrects anything, and `check-types` doesn't list it."
+ge = [
+  "cli/src/Graph/TypeTree.hs#knows what contradicts a type",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects nothing that the content leaves in doubt, or that the user set",
+]
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "`ge` finds it before the transaction."
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "Only a type that fits the content counts"
+formal = ["import/check.py#check_types"]
+ge = ["cli/src/Graph/TypeTree.hs#type vectors"]
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "If there are several, the first in the table is used, and `ge` says so."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#says so if an extension has several types that fit",
+  "cli/src/Graph/TypeTree.hs#says so if the extension has several types that fit",
+  "cli/src/Graph/TypeTree.hs#lists the types of an extension in the table's order, whichever have nodes",
+]
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "only types that are a kind of it count, since a page about `README.md` isn't Markdown"
+ge = ["cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#knows what a URL has"]
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "For text, what `file` says, unless that is `text/plain`, `text/csv`, `message/rfc822` or not a kind of text."
+formal = ["import/check.py#check_types"]
+ge = ["cli/src/Graph/TypeTree.hs#type vectors"]
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "A text without a usable extension counts as Markdown if it has at least two different signs of Markdown, outside fenced code"
+formal = ["import/check.py#check_types"]
+ge = [
+  "cli/src/Graph/TypeTree.hs#type vectors",
+  "cli/src/Models/ContentType.hs#takes only a fence that is closed for code",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/MediaTypeTests.swift#types"]
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "An extension is what follows the last dot of a file's name or of the last part of a URL's path, in lowercase."
+ge = [
+  "cli/src/Models/ContentType.hs#is what follows the last dot of a name, in lowercase",
+  "cli/src/Models/ContentType.hs#is that of the last part of a URL's path",
+]
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "For text that is written in it, a bookmark, Markdown and plain text are enough."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/MediaTypeTests.swift#types",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#firstDataGetsItsType",
+]
+
+[[rule]]
+section = "reading-types"
+text = "it uses the type's usual one from the programs' table if the graph still has it, and otherwise the first in code point order"
+ge = [
+  "cli/src/Graph/TypeTree.hs#names files by the usual extension that the graph still has",
+]
+
+[[rule]]
+section = "reading-types"
+text = "An extension from the graph that isn't only letters and digits, up to 20 of them, isn't used for a file name."
+
+[[rule]]
+section = "reading-types"
+text = "If the content isn't on the device either, the program shows the data as of unknown kind, with its size, and downloads it only when asked."
+
+[[rule]]
+section = "reading-types"
+text = "the program shows what the content is"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#refuses to show what is no image",
+]
+
+[[rule]]
+section = "reading-types"
+text = "opening a node downloads its data if it has at most 20 MB, with or without a stated type. Larger data has a button that names its size"
+ge = "-"
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#largeDataWaitsForTheUser"]
+gap = "The test sets a limit of its own, so nothing checks the 20 MB."
+
+[[rule]]
+section = "reading-types"
+text = "`split` copies them to every new node."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#copies the types to the nodes that split makes",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split"]
+gap = "The test of the app copies edges, and has no type."
+
+[[rule]]
+section = "when-a-file-changes"
+text = "`ge` corrects the types in the same change"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects a type that fitted the old data and contradicts the new, in one change",
+]
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "that node's types that fit the content are used instead"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#uses the types of the node that sd or swd copies from, if they fit",
+]
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "Between texts, nothing is corrected** and there is no warning"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects nothing that the content leaves in doubt, or that the user set",
+]
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "The one exception is a bookmark that no longer holds only URLs."
+gap = "Vectors show how such a text is typed, and none edits a bookmark."
+
+[[rule]]
+section = "when-a-file-changes"
+text = "A type that contradicted the old content too was set by the user, and stays."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects nothing that the content leaves in doubt, or that the user set",
+]
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "can't be read or was in conflict (so also when the command resolves the conflict), nothing is corrected. If a stored type contradicts the new content, `ge` warns"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#warns if the old data was not here, in conflict or none, with commands that correct the types",
+]
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "If the new content isn't on the device, nothing happens."
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "`ge` prints what it corrected"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#says what it would correct in a dry run, and corrects while the graph is dualized",
+]
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "If the type contradicts the content, such as Word's type on a PNG, `ge` warns"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#moves a file to the type of another extension, and warns if it doesn't fit",
+]
+app = "-"
+
+[[rule]]
+section = "when-a-file-changes"
+text = "it corrects only a bookmark that became a note, and leaves the rest as it is"
+ge = "-"
+
+[[rule]]
+section = "types-that-no-longer-fit"
+text = "lists the file if a stored type contradicts the content, even if another one fits"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#lists the files whose types don't fit, with commands that correct them",
+]
+app = "-"
+
+[[rule]]
+section = "types-that-no-longer-fit"
+text = "It writes nothing."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#lists the files whose types don't fit, with commands that correct them",
+]
+app = "-"
+
+[[rule]]
+section = "types-that-no-longer-fit"
+text = "how many couldn't be checked for each of the two reasons"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#lists the files whose types don't fit, with commands that correct them",
+]
+app = "-"
+
+[[rule]]
+section = "types-that-no-longer-fit"
+text = "A file that is damaged or can't be opened gives a warning of its own, and the check goes on."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#warns of files that are damaged or can't be read",
+]
+app = "-"
+
+[[rule]]
+section = "types-that-no-longer-fit"
+text = "Its exit code is 0 whether or not it lists files"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#lists the files whose types don't fit, with commands that correct them",
+]
+app = "-"
+
+[[rule]]
+section = "what-uses-types"
+text = "It refuses data that is not an image, with a readable error that names the type."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#refuses to show what is no image",
+]
+app = "-"
+
+[[rule]]
+section = "what-uses-types"
+text = "`vi` names its temporary copy of the data `<nid>.<ext>`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#names the copy for vi by the extension, or the type",
+]
+app = "-"
+
+[[rule]]
+section = "what-uses-types"
+text = "but not the blob's path"
+ge = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The source graph is not changed."
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "Nothing may be at `<dir>`, not even an empty directory or a link (`target-exists`). Its parent must exist (`no-parent-directory`), and so must the source (`no-graph-directory`)."
+formal = ["import/check.py#check_cases"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses places that can't be used, without leaving anything",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "must not be inside the source (`target-inside-source`) in iCloud Drive (`target-in-icloud`) or on a network drive (`target-on-network-drive`)"
+formal = ["import/check.py#check_cases"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses places that can't be used, without leaving anything",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph in iCloud Drive, by any name",
+]
+app = "-"
+gap = "Network drives are not refused yet."
+
+[[rule]]
+section = "importing-node-files"
+text = "A damaged source is refused (`damaged-graph`), with a message that names `fsck` and `fix`."
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The import does not go with `--dry-run`."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports node files with --import-node-files, and goes on with the graph"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "is moved there when it is complete. An import that fails or is interrupted leaves nothing behind."
+formal = ["import/check.py#check_cases"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#leaves nothing when the disk is full, at any point, and says so",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#cleans up after an import that is ended by signals, however many",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#leaves alone what appears at the target during the import",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "It is never used, and the next import to `<dir>` names it"
+formal = ["import/check.py#check_cases"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#names what a killed import left, and leaves it alone",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "So the import stops if the source has a time later than now (`times-in-the-future`)."
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses times later than now, unless they are to be cut",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "`--cut-future-times` imports them, and those nodes show the moment of the import"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses times later than now, unless they are to be cut",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "compares them again before it moves the graph into place. If a file was added, removed or changed, it stops (`source-changed`)"
+formal = ["import/check.py#check_cases"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#stops if the source changes, whenever that is",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If the source looks damaged, it first looks whether it changed."
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "stops the import before it reads any data (`unknown-files`)"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "That includes a pipe, a socket or a device with such a name"
+app = "-"
+ge = ["cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data","cli/src/Graph/Import/NodeFilesSpec.hs#refuses data that is no file, and takes links to files"]
+
+[[rule]]
+section = "importing-node-files"
+text = "says of those whose name holds a node id that they may be that node's data"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Source.hs#says whose data a file may be, and shows characters that can't be seen",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If one of them is used for anything else, the import refuses (`nodes-left-out-in-use`)."
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#lists every other use of what it leaves out",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "Year, month and day nodes that lead to no node any more are left out as well, and `ge` says how many."
+formal = ["import/check.py#check_report"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#leaves out empty dates, and names of what it leaves out",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "if it leads to nothing, it is left out, and otherwise it is listed with what it leads to"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#leaves out a date that doesn't exist only if it leads to no node",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The import also refuses if a label under `import-urls` is not an http or https URL that can be split"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#splits URLs, and refuses labels that aren't URLs",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "It is one operation with the import flag"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "An import whose operation would be larger than 512 MiB is refused"
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "It is the only writer of that flag."
+
+[[rule]]
+section = "importing-node-files"
+text = "the same ids, each with an add-node"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "Labels that are the same after NFC become one"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#gives edges the labels that they have in a SQLite graph",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "the same edges with the member label"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#gives edges the labels that they have in a SQLite graph",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "A chain counts only if its four labels have these shapes and give a valid date and time. A node's creation time is its earliest time in the date tree."
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#takes times from the tree of dates, which it leaves out",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The import writes one add-node for each time that the tree has for a node, rounded down to whole milliseconds, with counter 0"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "A node that has no time in the tree gets no time."
+formal = ["import/check.py#check_seeds", "merge.json#import-without-times"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The import uses no dates of the graph's files"
+formal = ["import/check.py#check_seeds"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "its time texts become neither labels nor nodes"
+formal = ["import/check.py#check_seeds"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "the data files that have Finder tags or other extended attributes that a user sets, with their number"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#names the data files with attributes that a user set",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "the import adds a member edge, and keeps the named ones"
+app = "-"
+gap = "The programs, their tests and verification/import still keep the named edge alone and report it."
+
+[[rule]]
+section = "importing-node-files"
+text = "It adds none for an edge that gets a system label, such as `description`, none out of `import-urls`, whose edges are addresses, and none out of `tags` itself"
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "how many member edges it added for edges with labels of their own"
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "how many links became one with another, and how many links from `system-nodes` and `sequence-ids`"
+formal = ["import/check.py#check_report"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "how many times of nodes that aren't imported themselves were left out"
+formal = ["import/check.py#check_report"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#counts the times of nodes that are left out",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "lists all cases of all kinds at once, each with its nodes and labels as `ge` prints them"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "A field in a node file that `ge` doesn't know is such a case too (`unknown-fields`)."
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#finds fields that ge doesn't know",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The import writes a type for every data file that has none yet"
+formal = ["import/check.py#check_seeds"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If their extensions give several types, the first label in code point order counts."
+formal = ["import/check.py#check_seeds"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If the type of a file can't be found (`no-file-type`) or its data can't be read (`data-not-imported`), the import stops."
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+formal = ["import/check.py#check_cases"]
+
+[[rule]]
+section = "importing-node-files"
+text = "A warning names it (`data-without-node`)"
+formal = ["import/check.py#check_refusal"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If its name differs only in capitals from that of a node without data, the import stops instead and names both"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses data whose name differs from its node's only in capitals",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "if a node of the old graph has one of the fixed ids that it doesn't use itself, and names the node"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses ids that a SQLite graph gives to its own nodes",
+]
+app = "-"
+
+[[rule]]
+section = "node-file-graphs-until-the-migration"
+text = "any other label that is not plain | refused (`no-semantic-labels-in-node-files`)"
+ge = ["cli/src/Graph/TextLabels.hs#refuses a node as a label"]
+app = "-"
+
+[[rule]]
+section = "node-file-graphs-until-the-migration"
+text = "Node-file graphs have no edges under `labels` or `plain-labels`, and writes there are refused."
+
+[[rule]]
+section = "node-file-graphs-until-the-migration"
+text = "A virtual label id used as a node (`cd`, `rmnf`, `mg`, or a search for the edges it labels) is refused"
+app = "-"
+
+[[rule]]
+section = "node-file-graphs-until-the-migration"
+text = "a missing child has no time rather than one that never loads"
+ge = "-"

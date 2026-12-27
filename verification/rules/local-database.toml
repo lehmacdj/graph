@@ -1,0 +1,676 @@
+[[rule]]
+section = "local-database"
+text = "A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#creates a SQLite graph with --new --sqlite, and opens it as one",
+]
+app = ["Nodal/NodalTests/GraphJoiningTests.swift#listsOnlyGraphs"]
+
+[[rule]]
+section = "local-database"
+text = "nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph in iCloud Drive, by any name",
+  "cli/src/DAL/Log/PlacesSpec.hs#refuses iCloud Drive and warns of folders in the shared words",
+]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#placesOfGraphs",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#createsNothingInICloudDrive",
+  "Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#refusesICloudDriveByAnyName",
+]
+
+[[rule]]
+section = "local-database"
+text = "a network drive with `target-on-network-drive`"
+gap = "Neither program has this code yet."
+
+[[rule]]
+section = "local-database"
+text = "`ge backup` refuses both too"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph in iCloud Drive, by any name",
+]
+app = "-"
+gap = "Only iCloud Drive is checked, and no program knows network drives."
+
+[[rule]]
+section = "connections-and-transactions"
+text = "The database is in WAL mode, with `foreign_keys` off"
+
+[[rule]]
+section = "connections-and-transactions"
+text = "Every connection sets `PRAGMA checkpoint_fullfsync = 1`"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#connectionSettings",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "Every connection sets a busy timeout of 5 seconds and `PRAGMA journal_size_limit = 67108864` (64 MiB)."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#connectionSettings",
+]
+gap = "No test of the app looks at the busy timeout."
+
+[[rule]]
+section = "connections-and-transactions"
+text = "Concurrent writers therefore wait, and none fails while upgrading a read lock."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
+  "cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#refuses to write once a newer program has raised the version",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesNewerSchemaAndMaintenance",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "A transaction that only reads checks `user_version` in the same way"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#refuses to write once a newer program has raised the version"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#readingChecksTheVersionToo",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "The writer also reads the device id, the clock and its previous change inside the transaction"
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
+]
+gap = "No test changes the device id or the previous change by another program right before a write."
+
+[[rule]]
+section = "connections-and-transactions"
+text = "The local number of a change never changes and is never used again."
+gap = "Tests use tags after a rebuild, but none looks at the numbers."
+
+[[rule]]
+section = "connections-and-transactions"
+text = "a program may read tags in one transaction and write them in a later one"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#sets the data that vi edited also when the graph is rebuilt meanwhile",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsReplaceWhatWasSeen",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "A program refuses to open a database whose `user_version` is newer than it knows."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#refuses databases of the prototypes and of newer programs"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesNewerSchemaAndMaintenance",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "**A program raises `user_version` before older ones would misread its edits.**"
+gap = "There is no newer version yet that a program could raise it to."
+
+[[rule]]
+section = "connections-and-transactions"
+text = "An engine that is running stops when it sees the newer version."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#newerDatabase"]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "only the program that creates or migrates a database changes its schema"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#otherDatabasesStay",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "A command collects what it prints and writes it after its transaction ends."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#prints what a command prints after its transaction, holding up no writer",
+]
+app = "-"
+
+[[rule]]
+section = "connections-and-transactions"
+text = "It fetches URLs and asks questions before its transaction."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a path with a URL after its transaction, holding up no writer",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks about a dualized graph before a URL's transaction, holding up no writer",
+]
+app = "-"
+
+[[rule]]
+section = "connections-and-transactions"
+text = "A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps what is written while the editor runs",
+]
+app = "-"
+gap = "Nothing looks whether the wait for a blob holds a lock."
+
+[[rule]]
+section = "connections-and-transactions"
+text = "A transaction holds the write lock for at most about a second"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aBacklogIsAppliedInSeveralTransactions",
+]
+gap = "The test counts transactions and measures no time."
+
+[[rule]]
+section = "durability"
+text = "Each transaction that writes a change of this device commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#ownChangesAreFlushed",
+]
+
+[[rule]]
+section = "durability"
+text = "The device's other commits use `synchronous = NORMAL` and can roll back, which costs only work"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#afterEachCommit",
+]
+
+[[rule]]
+section = "durability"
+text = "A program flushes a commit in the same way before it does anything outside the database that relies on it."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#isFlushed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#request",
+]
+gap = "The step to a new place is checked, and not a new device id before its status is written."
+
+[[rule]]
+section = "durability"
+text = "it flushes a changed configuration file before it commits anything that relies on it"
+ge = "-"
+
+[[rule]]
+section = "schema"
+text = "Programs for it refuse databases of versions 1 to 3, which held only test data, all with the code `prototype-database`."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph of a prototype, and leaves it alone",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#prototypeDatabases",
+]
+
+[[rule]]
+section = "schema"
+text = "A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes on with an interrupted creation, which is no graph",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedCreation",
+]
+
+[[rule]]
+section = "schema"
+text = "The app doesn't list it."
+ge = "-"
+app = ["Nodal/NodalTests/GraphJoiningTests.swift#listsOnlyGraphs"]
+
+[[rule]]
+section = "schema"
+text = "Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#goes on with a creation that was interrupted", "cli/src/DAL/Log/StoreSpec.hs#creates a graph once, when several programs do it at once"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedCreation",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#simultaneousCreations",
+]
+
+[[rule]]
+section = "schema"
+text = "A program that fails to create a graph deletes only files that it made itself."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#otherDatabasesStay",
+]
+gap = "The test has a foreign database, and no other files."
+
+[[rule]]
+section = "schema"
+text = "both implementations use the same ones, because several programs open one database"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#has the schema of the specification"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#schema"]
+
+[[rule]]
+section = "schema"
+text = "1 from the writing of a change, in local -- graphs too, until a status that -- announces it was accepted or a repair -- finds it in the bucket"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#syncsTwoDevices",
+]
+
+[[rule]]
+section = "schema"
+text = "A transaction that writes a change first inserts its row, with `id` NULL and `state` 3, and uses the number in the tables."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+]
+gap = "Only the row after the commit is looked at."
+
+[[rule]]
+section = "schema"
+text = "When the change arrives, it fills in the row."
+formal = []
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#uses a graph that has changes in every state",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
+
+[[rule]]
+section = "schema"
+text = "No program deletes a row of `change` or gives its number to another change."
+
+[[rule]]
+section = "schema"
+text = "`previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing",
+]
+
+[[rule]]
+section = "schema"
+text = "an invalid change (state 4) has its `device` if its key 1 is 16 bytes"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing",
+]
+
+[[rule]]
+section = "schema"
+text = "A deletion that is a node's only current version keeps its row."
+formal = ["merge.json#deletion"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#deletes a node's data with it, if it has any",
+]
+
+[[rule]]
+section = "schema"
+text = "It keeps a row for every node that an applied action touched, whether or not the node still exists."
+formal = ["merge.json#times-of-a-missing-node"]
+
+[[rule]]
+section = "schema"
+text = "has `bytes` NULL, and its bytes in `change_part` rows of at most the item cap each"
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#keeps a large change in rows, which hold the operation's bytes",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges",
+]
+
+[[rule]]
+section = "schema"
+text = "every reader joins rows of any size"
+formal = ["stores/compare.py#large_run"]
+ge = []
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rowsOfAnySize",
+]
+gap = "ge is compared only in verification/stores, which check.sh does not run."
+
+[[rule]]
+section = "schema"
+text = "Every BLOB value in the database is at most the item cap."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges",
+]
+gap = "Only the bytes of changes are looked at, and not inline data, `last_ids` or received changes in ge."
+
+[[rule]]
+section = "schema"
+text = "It is written in the transaction that stores the last of the segment's changes."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aBacklogIsAppliedInSeveralTransactions",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#segments",
+]
+
+[[rule]]
+section = "schema"
+text = "An invalid segment, and one of an unknown format version, gets no row."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID",
+]
+gap = "The test has no segment of an unknown version."
+
+[[rule]]
+section = "schema"
+text = "When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
+gap = "The test sees only that the lost changes count as missing then."
+
+[[rule]]
+section = "schema"
+text = "A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRequest",
+]
+
+[[rule]]
+section = "schema"
+text = "Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#isFinal",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#ownRetirement",
+]
+
+[[rule]]
+section = "schema"
+text = "`ge` can't read the bucket, so it takes every device's name from this table."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
+app = "-"
+
+[[rule]]
+section = "sync-state"
+text = "when the engine last finished a complete listing and had read every segment in it"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatFails",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#segmentThatCannotBeFetched",
+]
+
+[[rule]]
+section = "sync-state"
+text = "the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own"
+formal = ["test_repair.py#test_a_repair_leaves_nothing_out"]
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportAfterStops",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestDuringTheRepair",
+]
+
+[[rule]]
+section = "sync-state"
+text = "The client that asks for a repair deletes the key in the same transaction."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestDropsTheReport",
+]
+gap = "That it is one transaction is not looked at together with the report."
+
+[[rule]]
+section = "sync-state"
+text = "These three are written in its last transaction."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportAfterStops"]
+
+[[rule]]
+section = "sync-state"
+text = "The report calls something uploaded only by these numbers, never because no notice is there"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportWithoutItsNotice",
+]
+
+[[rule]]
+section = "sync-state"
+text = "The step that joins, merges, switches to synced or moves writes it"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack",
+]
+
+[[rule]]
+section = "sync-state"
+text = "a repair met changes that wait for an update, so the user is asked for another one after it"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate",
+]
+
+[[rule]]
+section = "sync-state"
+text = "the changes that the last complete listing showed as missing, without those that a segment from the bucket has brought since"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#lateChanges",
+]
+
+[[rule]]
+section = "sync-state"
+text = "The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater",
+]
+
+[[rule]]
+section = "sync-state"
+text = "it looks whether it holds one of them by now, and uploads it"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#fileThatTurnedUp",
+]
+
+[[rule]]
+section = "sync-state"
+text = "the engine takes out those that are no longer missing, and deletes the key when none is left"
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
+gap = "No test has some of the dismissed changes come back and others stay away."
+
+[[rule]]
+section = "sync-state"
+text = "It stays while any error lasts, and is deleted when `last_error` is"
+ge = "-"
+gap = "Tests look at `last_error` and not at this key."
+
+[[rule]]
+section = "sync-state"
+text = "when the engine last got a part of an upload through, written at most every 30 seconds while an upload runs"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#notesProgress",
+]
+
+[[rule]]
+section = "sync-state"
+text = "the time in ms at which a client that asked this device to rejoin last said that it waits"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#expiry",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal",
+]
+
+[[rule]]
+section = "sync-state"
+text = "from right before the write until its outcome is known"
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#stopsAnywhere"]
+
+[[rule]]
+section = "sync-state"
+text = "The engine deletes the key when the join ends"
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+
+[[rule]]
+section = "sync-state"
+text = "at most 1,000 of each kind"
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#manyUnusable"]
+
+[[rule]]
+section = "sync-state"
+text = "the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+]
+
+[[rule]]
+section = "sync-state"
+text = "set by `ge sync add` until the engine creates `devices/v1/directory` or confirms it already created it, or until the graph is merged"
+formal = ["test_first_sync.py#test_one_copy_goes_on_and_the_other_can_merge"]
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#stopsAnywhere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#twoCopies",
+]
+
+[[rule]]
+section = "sync-state"
+text = "The engine adds each notice once and keeps the latest 50."
+ge = "-"
+
+[[rule]]
+section = "sync-state"
+text = "It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
+gap = "Only the format check is tried."
+
+[[rule]]
+section = "the-log"
+text = "Those tables are a function of the set of applied changes and can be rebuilt from it."
+formal = ["lean/Graph.lean#convergence"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#uses a graph that has changes in every state"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#randomHistories",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#everyKindOfChange",
+]
+
+[[rule]]
+section = "the-log"
+text = "Every graph keeps a log, and local graphs do too."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+]
+
+[[rule]]
+section = "the-log"
+text = "It keeps every change it writes and every change it receives, from every device, and deletes none. It keeps invalid changes and those that wait too, with their bytes."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing",
+]
+gap = "No test looks whether a change ever goes."
+
+[[rule]]
+section = "the-log"
+text = "any device, and any copy of its directory, can bring back what the bucket loses"
+formal = ["test_repair.py#test_a_repair_leaves_nothing_out"]
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#anyLoss",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupRepairsTheBucket",
+]
+
+[[rule]]
+section = "modes"
+text = "Every write makes a change in both modes, and the writer posts the change notification in both"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#posts the notification also when it is interrupted as it commits"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#changes"]
+gap = "The notification is tried only in local graphs."
+
+[[rule]]
+section = "modes"
+text = "sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id`"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#reusesTheKey",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsALocalGraph",
+]
+
+[[rule]]
+section = "modes"
+text = "It also gives the database a new device id"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+]
+
+[[rule]]
+section = "modes"
+text = "forgets any earlier bucket, which sets `repair = 1`"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#forgetsAnEarlierBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+]
+
+[[rule]]
+section = "modes"
+text = "It commits in one short transaction"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#stopsAnywhere",
+]
+
+[[rule]]
+section = "modes"
+text = "`ge sync add` refuses before any of this if the bucket already holds the graph"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsNoSecondCopy",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#refusals",
+]
+
+[[rule]]
+section = "modes"
+text = "If the graph is there already and isn't this device's own create, the engine stops with `graph-already-exists`"
+formal = ["test_first_sync.py#test_one_copy_goes_on_and_the_other_can_merge"]
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#twoCopies",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#copiesAddedAtOnce",
+]
+
+[[rule]]
+section = "modes"
+text = "The repair then sends whatever the bucket lacks, which is the whole log if the bucket is empty"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+]
+
+[[rule]]
+section = "modes"
+text = "no tag changes, and every fact keeps the change that created it"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+]
+gap = "Only the ids of the changes are compared."
+
+[[rule]]
+section = "modes"
+text = "The whole import is the first change of its log"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
+app = "-"

@@ -1,0 +1,799 @@
+[[rule]]
+section = "blobs"
+text = "Its name is the 32-byte SHA-256 hash of its content, with no algorithm prefix."
+ge = [
+  "cli/src/DAL/Log/Blobs.hs#keeps content over 1 KiB as a blob, named by SHA-256",
+  "verification/import/result.py#blobs",
+]
+gap = "Independent filename hashing covers imported graphs."
+
+[[rule]]
+section = "blobs"
+text = "Set-data refers to the content by hash and size."
+formal = [
+  "operations.json#set-data-by-hash",
+  "operations.json#size-missing",
+]
+
+[[rule]]
+section = "blobs"
+text = "The same content on two nodes is thus one blob."
+
+[[rule]]
+section = "blobs"
+text = "Another hash algorithm would need a new format version, with a new field or action kind."
+
+[[rule]]
+section = "the-local-store"
+text = "Write to a temporary file in `blobs/`."
+
+[[rule]]
+section = "the-local-store"
+text = "Flush it to stable storage (`F_FULLFSYNC` on Apple platforms)."
+
+[[rule]]
+section = "the-local-store"
+text = "Rename it to `blobs/<aa>/<hash>`."
+ge = ["verification/import/result.py#blobs"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
+gap = "The final path is checked, not atomic rename."
+
+[[rule]]
+section = "the-local-store"
+text = "Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#filesThatAreThereAreFlushed"]
+gap = "Only opening the shard directory to flush an existing file is checked."
+
+[[rule]]
+section = "the-local-store"
+text = "`blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet."
+
+[[rule]]
+section = "the-local-store"
+text = "Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing while another graph is at its path, where a file would go"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAway"]
+gap = "The tests replace the path before the edit, not during the transaction."
+
+[[rule]]
+section = "the-local-store"
+text = "Only then commit that transaction."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#has the blobs stored before the change that refers to them"]
+gap = "The test requires a stored file, not durable flushes before commit."
+
+[[rule]]
+section = "the-local-store"
+text = "A program that stores several files does each step for a whole group before it goes on to the next, so that one full flush serves them all."
+ge = ["cli/src/DAL/Log/Blobs.hs#stores several, also the same one twice, or none if one can't be written"]
+gap = "The group fails together on read error but flush ordering is unchecked."
+
+[[rule]]
+section = "the-local-store"
+text = "No file gets its name before its content is on stable storage."
+
+[[rule]]
+section = "the-local-store"
+text = "If the check fails, the program refuses the edit with a readable error (`graph-moved`), and the graph has to be opened again."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing while another graph is at its path, where a file would go"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAway"]
+gap = "The error code is checked, not the instruction to reopen."
+
+[[rule]]
+section = "the-local-store"
+text = "The engine checks in the same way before it records a downloaded file or change as received"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAway"]
+ge = "-"
+gap = "Receiving a file is unchecked."
+
+[[rule]]
+section = "the-local-store"
+text = "Blob files are immutable."
+
+[[rule]]
+section = "the-local-store"
+text = "To edit data, for example with `vi`, a program edits a copy and stores the result as a new blob."
+
+[[rule]]
+section = "the-local-store"
+text = "If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it."
+
+[[rule]]
+section = "the-local-store"
+text = "A file whose content doesn't match its name counts as absent, for uploads, wants and readers alike, and is replaced."
+ge = ["cli/src/DAL/Log/Blobs.hs#takes a damaged file for none, and replaces it"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#replacesADamagedFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed",
+]
+
+[[rule]]
+section = "the-local-store"
+text = "Programs stream blobs."
+
+[[rule]]
+section = "the-local-store"
+text = "They never hold a whole blob in memory."
+
+[[rule]]
+section = "the-local-store"
+text = "The command must not delete it: the engine or the app may be about to refer to it, and GraphKit doesn't check the file again inside its write transaction."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the blobs that an :import refused in its transaction stored"]
+gap = "The failed import is checked, not every command."
+
+[[rule]]
+section = "the-local-store"
+text = "`ge` checks whether it may write before it reads a file or fetches anything, which avoids most of them."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import while the graph can't be written, before it reads a file"]
+app = "-"
+gap = "Only local file import is checked."
+
+[[rule]]
+section = "inline-content-and-references"
+text = "A set-data may carry its content inline, of any size that the item cap allows"
+formal = ["operations.json#set-data-inline-over-1-KiB"]
+gap = "The maximum inline size is unchecked here."
+
+[[rule]]
+section = "inline-content-and-references"
+text = "A version with inline content needs no blob."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSegments"]
+
+[[rule]]
+section = "inline-content-and-references"
+text = "Clients read the content from `data.inline` if it is there, and from the blob otherwise."
+ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs"]
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
+
+[[rule]]
+section = "inline-content-and-references"
+text = "A writer must upload the blob first if it writes such a set-data."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
+ge = "-"
+
+[[rule]]
+section = "inline-content-and-references"
+text = "Writers include inline content by default when the content is at most 1 KiB."
+ge = ["cli/src/DAL/Log/Blobs.hs#keeps content over 1 KiB as a blob, named by SHA-256"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
+
+[[rule]]
+section = "inline-content-and-references"
+text = "It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob."
+ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs"]
+gap = "The swap preserves small data but the source read path and other commands are unchecked."
+
+[[rule]]
+section = "inline-content-and-references"
+text = "Writers refer to a hash only if they hold its blob or if the hash is current."
+gap = "The old collection model assumes a writer policy and cannot verify today's writers."
+
+[[rule]]
+section = "uploading"
+text = "A blob that a change names must be uploaded before the segment that holds the change, so that a device that gets the change can fetch its blob."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "This also holds for a segment that is sent again after a refusal, and in a repair, and the check is repeated each time."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#looksForFilesAgainAfterARefusal"]
+ge = "-"
+gap = "A repair's repeated check is unchecked."
+
+[[rule]]
+section = "uploading"
+text = "It covers every blob named, not only those of current versions."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whichFiles",
+]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "Inline content is never uploaded as a blob by default."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSegments"]
+ge = "-"
+gap = "The segment excludes inline blobs but the test does not inspect the bucket."
+
+[[rule]]
+section = "uploading"
+text = "The engine checks with HEAD which blobs of the changes that aren't sent are missing, and uploads them beside its other work."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn"]
+ge = "-"
+gap = "The HEAD requests are unchecked."
+
+[[rule]]
+section = "uploading"
+text = "A change is taken into a segment only once its blobs are there, and other changes go on without it"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "So a file that takes hours to upload holds up neither discovery nor other edits."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#besideTheCycle"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "The name is the blob tag"
+formal = ["encryption.json#blobTags"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#uploadsChangesAndTheirBlobs"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "The engine computes the SHA-256 hash of the bytes as it seals them"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed"]
+ge = "-"
+gap = "The test requires detecting a change during sealing, not the exact hash algorithm."
+
+[[rule]]
+section = "uploading"
+text = "If the result isn't the expected hash, it abandons the upload and treats the file as absent."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "A blob that a change names, that this device doesn't hold and that the bucket lacks doesn't stop the segment"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device doesn't have the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it."
+formal = ["test_files_of_changes.py#test_controls"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles"]
+ge = "-"
+gap = "The notice's repair advice is unchecked."
+
+[[rule]]
+section = "uploading"
+text = "The same notice covers a file that this device wants and that the bucket turns out to lack."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "One notice covers all such files, with their number and the first nodes."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles"]
+ge = "-"
+gap = "The node display limit is unchecked."
+
+[[rule]]
+section = "uploading"
+text = "It goes when the bucket has them."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "it looks for them here before it sends a segment that names them"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#missingFileReturns"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "at each discovery, and before this device retires"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#missingFileReturnsAfterItsChange",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#fileThatTurnedUp",
+]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "Readers that want the blob get a readable error saying that its data is missing"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater"]
+gap = "Only the recorded error code is checked."
+
+[[rule]]
+section = "uploading"
+text = "The upload fails and is retried with backoff, and an `upload blocked` notice names the file and the error."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failures",
+]
+ge = "-"
+gap = "Permission-specific retry timing is unchecked."
+
+[[rule]]
+section = "uploading"
+text = "Only the changes that need this file wait, since uploading them without it would lose data on other devices although it still exists here."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles"]
+formal = ["test_files_of_changes.py#test_controls"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "although it still exists here. Other changes go on."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "The notice says that deleting the file lets the changes go without it"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles"]
+ge = "-"
+gap = "Only the opening of the advice is asserted."
+
+[[rule]]
+section = "uploading"
+text = "Only a device that wants the blob notices it."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+ge = "-"
+gap = "Only repair of a damaged remote file is checked."
+
+[[rule]]
+section = "uploading"
+text = "The error names the object, and says to delete it in the bucket and then to run the repair on every device"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "The repair also puts back lost blobs, those whose changes are still in the bucket included"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whichFiles"]
+formal = ["test_files_of_changes.py#test_no_change_is_sent_without_its_file_in_silence"]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "It lists `blobs/v1/` once, without checking each blob with HEAD."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#nothingIsMissing"]
+ge = "-"
+gap = "The test bounds page requests without requiring exactly one pass."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "The error of a want for such a file names the object, and says to delete it in the bucket and then to run the repair on every device."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A device downloads only the blobs that it wants, so only some devices may hold a lost one."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "The repair therefore ends by saying how many blobs of current versions the bucket still lacks."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whatNobodyHas"]
+ge = "-"
+gap = "Exclusion of superseded versions is unchecked."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A file that nothing names is never uploaded, since failed commands and URL imports leave such files."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whichFiles"]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "This includes files that only a change names which waits for an update: a repair after the update uploads them."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate"]
+ge = "-"
+gap = "Only upload after the update is checked."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "Uploading blobs doesn't delay discovery or other changes."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#besideTheCycle",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "Each blob has its own backoff, doubling from 30 seconds to an hour."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failures"]
+ge = "-"
+gap = "The ceiling is unchecked."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "The engine uploads up to four blobs at a time, of which at most one is over 16 MiB."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#bounds"]
+ge = "-"
+gap = "The test configures three transfers and uses the implementation's large-file threshold."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "When it flushes before it stops, it still sends small blobs, those of up to 1 MiB, at most 200 of them and 8 MiB together, and doesn't wait for larger ones."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushSendsSmallFiles"]
+ge = "-"
+gap = "The three numeric limits are unchecked."
+
+[[rule]]
+section = "large-blobs"
+text = "Version 1 doesn't chunk data."
+
+[[rule]]
+section = "large-blobs"
+text = "A device that hasn't been upgraded keeps a chunked write unapplied until it is upgraded."
+
+[[rule]]
+section = "large-blobs"
+text = "Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`."
+
+[[rule]]
+section = "large-blobs"
+text = "This applies to local graphs too, since they may be synced later."
+
+[[rule]]
+section = "large-blobs"
+text = "Version 1 uploads each blob in one request."
+ge = "-"
+
+[[rule]]
+section = "large-blobs"
+text = "Readers don't enforce this limit."
+
+[[rule]]
+section = "wants-and-pins"
+text = "The app shows it as available remotely until it arrives."
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#largeDataWaitsForTheUser"]
+ge = "-"
+gap = "The test checks deferral, not the displayed wording."
+
+[[rule]]
+section = "wants-and-pins"
+text = "A client asks the engine for it with a row in `blob_want`."
+ge = ["cli/src/DAL/Log/Wants.hs#waits until the engine has stored the blob"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "On a local graph, a missing blob is damage, and reading it gives a readable error."
+ge = ["cli/src/DAL/Log/Wants.hs#takes a missing blob of a graph that isn't synced for damage"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aLocalGraphWantsNothing"]
+gap = "The codes are checked, not the explanations."
+
+[[rule]]
+section = "wants-and-pins"
+text = "`pinned` has these bits, which can be combined"
+ge = ["cli/src/DAL/Log/Wants.hs#keeps the pins of a blob"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsPins",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
+]
+
+[[rule]]
+section = "wants-and-pins"
+text = "Every row has at least one bit set."
+
+[[rule]]
+section = "wants-and-pins"
+text = "A blob that is neither pinned nor wanted has no row."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
+]
+
+[[rule]]
+section = "wants-and-pins"
+text = "Inline content is never wanted as a blob."
+
+[[rule]]
+section = "wants-and-pins"
+text = "It must do this before it commits the want."
+
+[[rule]]
+section = "wants-and-pins"
+text = "It upserts the row with `pinned = pinned | 4`, sets `wanted_at`, clears `error`, and sets `attempts` to 0."
+ge = ["cli/src/DAL/Log/Wants.hs#keeps the pins of a blob"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#order"]
+gap = "The exact wanted_at value is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "sets `attempts` to 0. It then posts the notification."
+
+[[rule]]
+section = "wants-and-pins"
+text = "Wanting a blob again this way is also how a client retries after an error."
+ge = ["cli/src/DAL/Log/Wants.hs#fails with what the engine recorded, and asks again"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "It checks the state once, and then after each notification, until the blob file exists, the row records an error, or 30 seconds have passed."
+ge = [
+  "cli/src/DAL/Log/Wants.hs#waits until the engine has stored the blob",
+  "cli/src/DAL/Log/Wants.hs#gives up after a while, but leaves the want",
+]
+gap = "Neither the initial check nor the default thirty seconds is isolated."
+
+[[rule]]
+section = "wants-and-pins"
+text = "`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager."
+app = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "If no engine is running, the client fails at once: \"can't download the data: the sync service isn't running\" (`sync-service-not-running`)."
+ge = ["cli/src/DAL/Log/Wants.hs#fails at once if no engine runs, and leaves the want for the next"]
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt"]
+gap = "No bound on failure latency is checked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "The want stays, so the next engine that runs downloads the blob."
+ge = ["cli/src/DAL/Log/Wants.hs#fails at once if no engine runs, and leaves the want for the next"]
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "If the engine stops while the client waits, the client waits for the hand-over time"
+ge = ["cli/src/DAL/Log/Wants.hs#notices that the engine stops, and goes on with another"]
+gap = "The replacement starts after 200 ms, not at the hand-over boundary."
+
+[[rule]]
+section = "wants-and-pins"
+text = "If the blob still hasn't come and no engine holds the lock, it fails: \"the sync service stopped before it downloaded it\" (`sync-service-stopped`)."
+ge = ["cli/src/DAL/Log/Wants.hs#notices that the engine stops, and goes on with another"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "If another engine holds the lock, the client goes on waiting for it."
+ge = ["cli/src/DAL/Log/Wants.hs#notices that the engine stops, and goes on with another"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "A timeout or a recorded error fails with a readable message that keeps the underlying error."
+ge = [
+  "cli/src/DAL/Log/Wants.hs#fails with what the engine recorded, and asks again",
+  "cli/src/DAL/Log/Wants.hs#gives up after a while, but leaves the want",
+]
+
+[[rule]]
+section = "wants-and-pins"
+text = "Wanting is a write, so clients can't want blobs while `maintenance` is set."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#expectNoWrites"]
+gap = "Only joining is checked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "A reader that displays label texts doesn't wait for missing ones"
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "Label texts have no pin of their own."
+
+[[rule]]
+section = "wants-and-pins"
+text = "The engine serves rows with bit 4 first, newest first, whether or not they are pinned"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#clientsBeforeAllFiles",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "Then it serves the other pinned rows, oldest first."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#order"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "When the blob is stored, the engine deletes a row that has neither bit 1 nor bit 2."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "On a pinned row it sets `present_at` and clears bit 4."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsPins"]
+ge = "-"
+gap = "The timestamp itself is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "If a want fails, the engine records the error."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "If it has no usable key, or can't reach the bucket to find it, it records that as the error of the clients' wants, so that they don't wait in vain."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
+ge = "-"
+gap = "An unreachable bucket during key discovery is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "so that they don't wait in vain. The wants stay."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "It retries with backoff, doubling from 30 seconds to an hour."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater"]
+ge = "-"
+gap = "The ceiling is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "It keeps this schedule in memory, so after a restart it tries once at once."
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "**Pins.** `meta.pin_all` is a setting of the device that clients write."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#allFiles"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+ge = "-"
+gap = "The arriving file is fetched but its exact pin bits are unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "When it is turned on, the engine does the same for every version in the log, replaced ones included, so that this device then holds all that the graph ever named."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "That holds each time it is turned on, also shortly after it was turned off."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#allFilesOffAndOn"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "The engine only looks whether a file is there, since checking the content would mean reading every file at each start."
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "A damaged one is found when a program reads it, and by `ge backup`."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#leaves out damaged and unreadable files, and copies the rest"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "Files that only a change waiting for an update names can't be known, so the program says how many such changes there are."
+
+[[rule]]
+section = "wants-and-pins"
+text = "Turning a rule off or unpinning a blob clears only that reason"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "The row is deleted only when no bit is left, so a blob stays pinned while another reason remains, and a client's want survives an unpin."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+gap = "Retention of an outstanding client want is unchecked."
+
+[[rule]]
+section = "fetching"
+text = "The engine looks for a blob under `blobs/v1/<blob tag hex>`, computed with the graph's name key."
+formal = [
+  "encryption.json#blobTags",
+  "encryption.json#blob-one-byte",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`."
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "Before it renames the file, the last chunk must have opened, the padding must be valid, and the content's hash must match."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+formal = [
+  "encryption.json#nonzero-padding",
+  "encryption.json#blob-under-another-name",
+]
+ge = "-"
+gap = "The vectors check rejection, not the rename boundary."
+
+[[rule]]
+section = "fetching"
+text = "Then it makes the file and its name durable, as for other blob files."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#flushesAFileThatIsThere"]
+ge = "-"
+gap = "The test covers an existing file's directory only."
+
+[[rule]]
+section = "fetching"
+text = "The engine fetches an object with one GET, or with ranges that all carry `If-Match` with the first response's ETag."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#replacedDuringEveryDownload"]
+ge = "-"
+gap = "Replacement is detected but every range header is not inspected."
+
+[[rule]]
+section = "fetching"
+text = "An object that fails as junk is fetched a second time."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "If that fails too, the want records the error of Encryption: Sealing and opening in pieces, which names the object and says what to do, and is tried again with backoff."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+ge = "-"
+gap = "The retry delay after corruption is unchecked."
+
+[[rule]]
+section = "fetching"
+text = "Another key is never tried, because the header names the key to use"
+ge = "-"
+
+[[rule]]
+section = "collection-and-eviction"
+text = "Version 1 keeps all data and all blobs."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "no current data version uses the blob"
+gap = "The older collector uses position-based acknowledgements."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "every device that is not retired, paused devices included, has acknowledged the change that stopped using it;"
+gap = "Version-vector acknowledgements in the old model do not establish this rule for hash ids."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "writers refer to a hash only if they hold its blob or if the hash is current."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "The command deletes the object by its blob tag under the graph's name key"
+
+[[rule]]
+section = "collection-and-eviction"
+text = "After that, the history still has the content's hash and size, and any inline content is still in its change."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "Reading a version whose blob was deleted gives \"the content of this version is no longer kept (blob-not-kept)\"."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "Version 1 evicts nothing."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+gap = "Only turning off all-files is checked."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "Eviction and collection must also spare the files that a running `ge backup` still has to copy."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "drop downloaded blobs that aren't pinned"
+ge = "-"
+
+[[rule]]
+section = "collection-and-eviction"
+text = "Before it drops a blob, it must ask the bucket whether it has it."
+formal = [
+  "test_files_of_changes.py#test_asking_is_enough_before_evicting",
+  "test_files_of_changes.py#test_controls",
+]
+ge = "-"
+
+[[rule]]
+section = "collection-and-eviction"
+text = "If the bucket lacks it, the device keeps it and uploads it."
+formal = ["test_files_of_changes.py#test_asking_is_enough_before_evicting"]
+ge = "-"
+gap = "The model checks retention, not immediate upload."
+
+[[rule]]
+section = "collection-and-eviction"
+text = "A blob that is evicted and needed again is wanted again"
