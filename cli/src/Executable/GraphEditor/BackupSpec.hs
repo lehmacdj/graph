@@ -19,6 +19,7 @@ import Models.NID
 import MyPrelude hiding (link)
 import System.Directory
 import System.Environment (getEnvironment)
+import System.FilePath.Glob (glob)
 import System.Posix.Files
   ( createNamedPipe,
     directoryMode,
@@ -308,6 +309,44 @@ spec_backup = do
     says "database-damaged" err
     out `shouldSatisfy` ("with 40 files" `isInfixOf`)
     doesDirectoryExist copy `shouldReturn` True
+  it "reports changes of the log that can't be read, and keeps the copy" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        afterwards statement name = do
+          bracket (openDatabase graph) Direct.close (`executeScript` statement)
+          backup graph (dir </> name)
+    graphWith 3 graph
+    removeFile (pathOf graph 1)
+    -- what waits for an update of the program is no damage
+    (_, _, waiting) <- afterwards "UPDATE change SET state = 2 WHERE n = 2" "waiting"
+    saysNothingOf "database-damaged" waiting
+    for_
+      [ ("UPDATE change SET length = length + 1 WHERE n = 2", "length", "1 change of its log"),
+        -- it still has the form of a change, but isn't the one that was stored
+        ("UPDATE change SET bytes = CAST(replace(CAST(bytes AS TEXT), 'ge test', 'ge tesT') AS BLOB) WHERE n = 3", "bytes", "2 changes of its log"),
+        ("UPDATE change SET state = 3, length = length - 1, bytes = zeroblob(length - 1) WHERE n = 2", "zeros", "2 changes of its log")
+      ]
+      \(statement, name, expected) -> do
+        (code, _, err) <- afterwards statement name
+        code `shouldBe` 1
+        says "database-damaged" err
+        err `shouldSatisfy` (expected `isInfixOf`)
+        doesDirectoryExist (dir </> name) `shouldReturn` True
+  it "copies one graph if a link to it is changed meanwhile" $ inScratch \dir -> do
+    let link' = dir </> "link"
+        copy = dir </> "copy"
+        built = dir </> ".copy.backing-up*" </> "graph" </> "graph.sqlite3"
+        untilBuilt = whenM (null <$> glob built) (threadDelay 500 >> untilBuilt)
+    graphWith 40 (dir </> "one")
+    opened (dir </> "one") \g -> executeScript g.database "CREATE TABLE large AS SELECT zeroblob(100000000)"
+    graphWith 1 (dir </> "two")
+    createDirectoryLink "one" link'
+    createDirectoryLink "two" (dir </> "next")
+    (code, _, err) <- withAsync (backup link' copy) \running -> do
+      timeout 30000000 untilBuilt `shouldReturn` Just ()
+      renameFile (dir </> "next") link'
+      wait running
+    (code, err) `shouldBe` (0, "")
+    for_ [1 .. 40] \i -> doesFileExist (pathOf copy i) `shouldReturn` True
   it "says what it needs if SQLite can't make its files" $ inScratch \dir -> do
     let graph = dir </> "g"
     graphWith 1 graph

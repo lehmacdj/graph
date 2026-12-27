@@ -36,6 +36,7 @@ import Graph.TypeTree
 import Models.ContentType (Evidence)
 import Models.Edge
 import Models.NID
+import Models.Path.Parse (quoteLabel)
 import MyPrelude
 import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, takeFileName)
@@ -173,6 +174,15 @@ readSource reached cutFutureTimes source noted = do
       dataFiles = setFromList [n | n <- keys scan.files.others, dataFile n `member` noted, dataFile n `notMember` unknown]
       withData = dataFiles `Set.intersection` Map.keysSet nodes
       orphans = dataFiles `difference` Map.keysSet scan.files.nodes
+      -- where the file system ignores capitals, the old ge reads these files
+      -- as the data of such nodes
+      otherCapitals =
+        [ quoteLabel (pack (dataFile o)) <> " and " <> tshow n
+        | o <- toList orphans,
+          n <- findWithDefault [] (ignoringCapitals o) withoutData
+        ]
+      withoutData = Map.fromListWith (<>) [(ignoringCapitals n, [n]) | n <- keys nodes, n `notMember` withData]
+      ignoringCapitals = toLower . nidRepresentation
       planned = planImport nodes withData (justIfTrue (not cutFutureTimes) (floor (now * 1000)))
       obstacles = either id (const (Obstacles mempty mempty mempty)) planned
       tooLarge n = maybe False ((> maximumBlobSize) . (.size)) (lookup (dataFile n) noted)
@@ -190,6 +200,15 @@ readSource reached cutFutureTimes source noted = do
             "data on system nodes, which can't be changed in a SQLite graph \
             \(system-node-data). Move it to other nodes"
             (map tshow (toList (withData `Set.intersection` nodesWithFixedData)))
+          <> listing
+            "these nodes have ids that a SQLite graph gives to nodes of its own \
+            \(fixed-ids-in-use). Move what they hold to nodes with other ids"
+            (map tshow (toList ((fixedNodes `difference` systemNodeNIDs) `Set.intersection` Map.keysSet nodes)))
+          <> listing
+            "these data files belong to no node, but their names differ only in capitals from \
+            \those of nodes without data (data-without-node). Rename a file to the id of its \
+            \node, or move it away"
+            otherCapitals
           <> listing
             "a SQLite graph has no tree of dates and no index of file hashes, and it stores \
             \imported URLs by their domains, so these have no place in it \
@@ -244,7 +263,7 @@ build reached program source new plan withData = do
     -- (long label texts are blobs)
     let texts =
           [t | e <- toList plan.edges, PlainText t <- [e.transition]]
-            <> [rest | (_, rest, _) <- toList plan.urls]
+            <> concat [[domain, rest] | (domain, rest, _) <- toList plan.urls]
     for_ (filter ((> 1024) . length) (map encodeUtf8 texts)) (storeBlobFor g)
     withTransaction g {onLargeChange = sayErr largeChangeWarning} Importing id \tx ->
       writePlan tx plan contents
@@ -285,11 +304,8 @@ writePlan tx plan contents = do
   -- some of them are in the hierarchy already
   for_ plan.edges \e -> label e.transition >>= Store.ensureEdge tx . (e $>)
   let https = systemNodeNamed "https"
-  domains <-
-    newIORef $
-      Map.fromListWith min [(t, e.sink) | e <- toList plan.edges, e.source == https, PlainText t <- [e.transition]]
-  let -- the first by id of those that have the name
-      domainNode name =
+  domains <- newIORef (mempty :: Map Text NID)
+  let domainNode name =
         lookup name <$> readIORef domains >>= \case
           Just n -> pure n
           Nothing -> do

@@ -23,7 +23,7 @@ import Database.SQLite3 qualified as Direct
 import Error.UserError
 import Models.NID
 import MyPrelude
-import System.Directory (createDirectory, doesDirectoryExist, makeAbsolute)
+import System.Directory (canonicalizePath, createDirectory, doesDirectoryExist, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, takeDirectory)
 import System.Posix.Files (accessModes, fileMode, getFileStatus, ownerModes, setFileMode)
 
@@ -31,7 +31,7 @@ import System.Posix.Files (accessModes, fileMode, getFileStatus, ownerModes, set
 data Copied = Copied
   { -- | nothing if the database is too damaged to say
     facts :: Maybe Facts,
-    -- | what is wrong with its database
+    -- | what is wrong with its database, its log included
     damage :: [Text],
     files :: Int,
     -- | the files that couldn't be read, and directories of them, with the
@@ -57,7 +57,9 @@ data Facts = Facts
     -- | the files that current versions need
     current :: Set ByteString,
     -- | those that the log names, replaced versions included
-    named :: Set ByteString
+    named :: Set ByteString,
+    -- | how many changes of the log can't be read
+    unreadChanges :: Int
   }
 
 data Remote = Remote {endpoint :: Text, bucket :: Text, prefix :: Text}
@@ -74,7 +76,9 @@ data Remote = Remote {endpoint :: Text, bucket :: Text, prefix :: Text}
 -- those that are there afterwards include all that this state has.
 backUpGraph :: FilePath -> FilePath -> IO Bool
 backUpGraph source' target' = readably Backup do
-  source <- absolute source'
+  given <- absolute source'
+  -- from here on this directory, also if a link in the path is changed
+  source <- canonicalizePath given
   target <- absolute target'
   unlessM (isSQLiteGraph source) $ refuseOther source
   checkPlaces Backup source target
@@ -82,7 +86,7 @@ backUpGraph source' target' = readably Backup do
     bracket (needingFiles source (openDatabaseReadOnly source)) Direct.close \conn -> do
       needingFiles source (checkGraph source conn)
       region <- configuredRegion source
-      buildInPlace Backup target (copyGraph source conn) (describe source target region)
+      buildInPlace Backup target (copyGraph source conn) (describe given target region)
   pure (null copied.unreadable && null copied.damage)
   where
     absolute = fmap dropTrailingPathSeparator . makeAbsolute
@@ -127,7 +131,14 @@ copyGraph source conn new = noticingFullDisk new do
       if null damage
         then Just <$> factsOf copy
         else either (const Nothing) Just <$> tryAny (factsOf copy)
-    pure (damage, facts)
+    let unread = maybe 0 (.unreadChanges) facts
+    pure
+      ( damage
+          <> [ counted unread "change" <> " of its log can't be read, so the files that only they name aren't known"
+             | unread > 0
+             ],
+        facts
+      )
   (unlisted, blobs) <- listBlobs source
   failures <-
     pooledForConcurrentlyN 8 blobs \digest ->
@@ -174,13 +185,15 @@ factsOf copy = do
   isMerging <- not . null <$> state "merge_remote"
   keepsAll <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM meta WHERE key = 'pin_all'" []
   rows <- query copy "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
-  changes <- query copy "SELECT n FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
+  changes <- query copy "SELECT n, id, state FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
   let current = setFromList [digest | [SQLBlob digest] <- rows]
-      add names n = do
-        -- the tables know the files of current versions, also if it is damaged
-        found <- tryAny $ filesOf copy n
-        pure $! either (const names) (foldl' (flip insertSet) names) found
-  named <- foldM add current [n | [SQLInteger n] <- changes]
+      add (!names, !unread) (n, name, state') =
+        tryAny (filesOf copy n names) <&> \case
+          Right (names', verdict) | isIntact name state' verdict -> (names', unread)
+          -- the tables know the files of current versions
+          _ -> (names, unread + 1)
+  (named, unreadChanges) <-
+    foldM add (current, 0) [(n, name, s) | [SQLInteger n, name, SQLInteger s] <- changes]
   pure
     Facts
       { remote = listToMaybe [r | [SQLText t] <- remote, Right r <- [eitherDecodeStrict (encodeUtf8 t)]],
@@ -188,14 +201,24 @@ factsOf copy = do
       }
   where
     state key = query copy "SELECT value FROM sync_state WHERE key = ?" [SQLText key]
+    -- a change in state 2 waits for an update of the program, so what this one
+    -- makes of it doesn't matter, as long as it is the change that was stored
+    isIntact name state' verdict =
+      (SQLBlob <$> verdictId verdict) == Just name && case verdict of
+        Valid _ _ -> True
+        _ -> state' == 2
 
--- | The files that a change names
-filesOf :: Connection -> Int64 -> IO [ByteString]
-filesOf copy n = do
-  actions <- maybe [] operationActions <$> storedOperation copy n
-  -- read now, while the damage of a change can be caught, and without keeping
-  -- its bytes
-  traverse (evaluate . B.copy) [digest | SetData _ (Content digest _ Nothing) _ <- actions]
+-- | These files with those that a change names, and what the change is. It is
+-- read now, so that its damage can be caught.
+filesOf :: Connection -> Int64 -> Set ByteString -> IO (Set ByteString, Verdict)
+filesOf copy n names = do
+  bytes <- storedOperation copy n
+  evaluate (maybe (names, NoId "it isn't there") (foldOperation add names) bytes)
+  where
+    add found = \case
+      -- (without keeping the bytes of the change)
+      SetData _ (Content digest _ Nothing) _ -> insertSet (B.copy digest) found
+      _ -> found
 
 -- | Copy all of the first database to the second. If this returns, the copy is
 -- complete: a step that can't go on, such as one that waits too long for a lock,
@@ -294,6 +317,7 @@ describe source target region copied = do
       Just r ->
         ["--endpoint", shellWord r.endpoint, "--bucket", shellWord r.bucket, "--prefix", shellWord r.prefix]
           <> concat [["--region", shellWord name] | Just name <- [region], name /= "auto"]
-    counted :: Int -> Text -> Text
-    counted 1 what = "1 " <> what
-    counted count what = tshow count <> " " <> what <> "s"
+
+counted :: Int -> Text -> Text
+counted 1 what = "1 " <> what
+counted count what = tshow count <> " " <> what <> "s"

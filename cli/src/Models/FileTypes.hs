@@ -9,7 +9,6 @@ module Models.FileTypes
     knownTypes,
     knownType,
     knownWithExtension,
-    knownAbove,
     reachable,
     spec_knownTypes,
   )

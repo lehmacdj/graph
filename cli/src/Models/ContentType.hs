@@ -10,13 +10,17 @@ module Models.ContentType
     isWebPage,
     extensionOf,
     spec_extensionOf,
+    spec_examine,
   )
 where
 
+import Data.ByteString qualified as B
+import Data.ByteString.Lazy qualified as L
 import Data.Char (isAsciiLower, isDigit, isSpace)
 import Data.Set qualified as Set
 import Data.Text qualified as T
-import Data.Text.Encoding qualified as T
+import Data.Text.Lazy qualified as TL
+import Data.Text.Lazy.Encoding qualified as TL
 import Models.MimeType
 import MyPrelude
 import Utils.Testing
@@ -45,34 +49,31 @@ data Shown
   deriving stock (Eq, Show, Generic)
 
 -- | What a content shows, given what file(1) says of it and the names or URLs
--- that it is imported from
-examine :: MimeType -> [Text] -> ByteString -> Evidence
+-- that it is imported from. The content is read once, in pieces that aren't
+-- kept, however long it or its lines are, and only as far as it may be text.
+examine :: MimeType -> [Text] -> LByteString -> Evidence
 examine answer names content = Evidence {..}
   where
-    shown = case eitherDecodeUtf8 content of
-      _ | null content -> Empty
-      Right text
-        | answer /= pdf,
-          not (T.any (== '\0') text) ->
-            if isBookmark (linesOf text) then Bookmark else OtherText
-      _
-        | answer.type' == "text" -> OtherText
-        | answer == MimeType "application" "octet-stream" -> Unrecognized
-        | otherwise -> Kind answer
-    looksLikeMarkdown =
-      shown == OtherText && Set.size (markdownSigns (linesOf (T.decodeUtf8Lenient content))) >= 2
+    (shown, looksLikeMarkdown)
+      | L.null content = (Empty, False)
+      -- (U+0000 stands for what isn't UTF-8, since text has neither)
+      | otherwise = go True atStart (TL.toChunks (TL.decodeUtf8With (\_ _ -> Just '\0') content))
+    go isClean !found = \case
+      []
+        | isClean && isBookmark lastFound -> (Bookmark, False)
+        | otherwise -> (OtherText, Set.size lastFound.signs >= 2)
+      chunk : later
+        | isClean' || answer.type' == "text" -> go isClean' (T.foldl' readChar found chunk) later
+        | answer == MimeType "application" "octet-stream" -> (Unrecognized, False)
+        | otherwise -> (Kind answer, False)
+        where
+          isClean' = isClean && answer /= pdf && not (T.elem '\0' chunk)
+      where
+        lastFound = endLine found
 
 -- | which can be all text, but isn't for people to read as one
 pdf :: MimeType
 pdf = MimeType "application" "pdf"
-
-linesOf :: Text -> [Text]
-linesOf text = [fromMaybe l (T.stripSuffix "\r" l) | l <- T.splitOn "\n" text]
-
-isBookmark :: [Text] -> Bool
-isBookmark ls = not (null filled) && all isURL filled
-  where
-    filled = filter (not . isBlank) ls
 
 -- | Whether the content is a web page and the name a URL. A page about
 -- @README.md@ has such an address and isn't Markdown.
@@ -104,102 +105,226 @@ spec_extensionOf = do
     map extensionOf ["https://a.com/x.d/y.PNG?z=1.md#a.b", "https://a.com", "https://a.com?x=y.md", "https://a.com/x.d/y"]
       `shouldBe` [Just "png", Nothing, Nothing, Nothing]
 
-isBlank :: Text -> Bool
-isBlank = T.all isSpace
+-- * Lines
 
-isURL :: Text -> Bool
-isURL l = case T.uncons scheme of
-  Just (c, cs) ->
-    isAsciiLower (charToLower c)
-      && T.all (\d -> isAsciiLower (charToLower d) || isDigit d || d `elem` ['+', '.', '-']) cs
-      && T.length rest > 3
-      && not (T.any isSpace rest)
-  Nothing -> False
-  where
-    (scheme, rest) = T.breakOn "://" l
+-- | What the lines so far show
+data Found = Found
+  { -- | what the line that is being read can still be
+    line :: [(Fact, Check)],
+    hasURL :: Bool,
+    -- | whether each line is a URL or blank
+    onlyURLs :: Bool,
+    -- | the different signs of Markdown outside of fenced code
+    signs :: Set MarkdownSign,
+    -- | the kind of the list item that a list would go on from
+    lastItem :: Maybe Char,
+    -- | the signs before a line that opens a fence. Only a line that closes it
+    -- makes what is between them code: until then, 'signs' has theirs too.
+    beforeFence :: Maybe (Set MarkdownSign)
+  }
 
 data MarkdownSign = Heading | Link | Fence | Task | List | Bold | TableLine
-  deriving stock (Eq, Ord)
+  deriving stock (Eq, Ord, Show)
 
--- | The different signs of Markdown outside of fenced code
-markdownSigns :: [Text] -> Set MarkdownSign
-markdownSigns = go Nothing
-  where
-    -- the first argument is the kind of the list item that a list would go on
-    -- from
-    go _ [] = mempty
-    go lastItem (l : ls)
-      | opensFence l,
-        (_, _ : after) <- break closesFence ls =
-          insertSet Fence (go Nothing after)
-      | otherwise =
-          setFromList [sign | (sign, isIn) <- signsOfLine, isIn l]
-            <> (if isJust item && item == lastItem then singletonSet List else mempty)
-            <> go (item <|> guard (isBlank l || startsWithSpace l) *> lastItem) ls
-      where
-        item = listItem l
-    signsOfLine =
-      [(Heading, isHeading), (Link, hasLink), (Task, isTask), (Bold, hasBold), (TableLine, isTableLine)]
-    startsWithSpace = maybe False (isSpace . fst) . T.uncons
+-- | What a line can be
+data Fact
+  = Blank
+  | URL
+  | StartsWithSpace
+  | OpensFence
+  | ClosesFence
+  | -- | an item of a list, with what marks it
+    Item Char
+  | Shows MarkdownSign
+  deriving stock (Eq, Show)
 
-opensFence, closesFence :: Text -> Bool
-opensFence = maybe False (T.all (/= '`')) . afterFence
-closesFence = maybe False isBlank . afterFence
+atStart :: Found
+atStart = Found facts False True mempty Nothing Nothing
 
-afterFence :: Text -> Maybe Text
-afterFence l = guard (T.length spaces <= 3) *> T.stripPrefix "```" rest
-  where
-    (spaces, rest) = T.span (== ' ') l
+isBookmark :: Found -> Bool
+isBookmark found = found.hasURL && found.onlyURLs
 
--- | What marks the line as an item of a list
-listItem :: Text -> Maybe Char
-listItem l = case T.uncons start of
-  Just (c, rest) | c `elem` ['-', '*', '+'], isFollowed rest -> Just c
-  _ -> case T.uncons afterDigits of
-    Just (c, rest)
-      | not (null digits), T.length digits <= 9, c `elem` ['.', ')'], isFollowed rest -> Just c
-    _ -> Nothing
-  where
-    start = T.stripStart l
-    (digits, afterDigits) = T.span isDigit start
+readChar :: Found -> Char -> Found
+readChar found = \case
+  '\n' -> endLine found
+  c -> found {line = feedAll (Just c) found.line}
 
--- | Whether spaces and then something else come next
-isFollowed :: Text -> Bool
-isFollowed rest =
-  not (null spaces) && maybe False (not . isSpace . fst) (T.uncons after)
+endLine :: Found -> Found
+endLine found
+  | Just before <- found.beforeFence,
+    is ClosesFence =
+      next {signs = insertSet Fence before, lastItem = Nothing, beforeFence = Nothing}
+  | otherwise =
+      next
+        { signs =
+            found.signs
+              <> setFromList [sign | Shows sign <- true]
+              <> setFromList [List | isJust item, item == found.lastItem],
+          lastItem = item <|> guard (is Blank || is StartsWithSpace) *> found.lastItem,
+          beforeFence = found.beforeFence <|> guard (is OpensFence) $> found.signs
+        }
   where
-    (spaces, after) = T.span (== ' ') rest
+    true = [fact | (fact, Done True) <- feedAll Nothing found.line]
+    is = (`elem` true)
+    item = headMay [c | Item c <- true]
+    next =
+      found
+        { line = facts,
+          hasURL = found.hasURL || is URL,
+          onlyURLs = found.onlyURLs && (is URL || is Blank)
+        }
 
-isHeading, hasLink, isTask, hasBold, isTableLine :: Text -> Bool
-isHeading l = T.length signs `elem` [1 .. 6] && isFollowed rest
+-- | What tells whether a line is something, given its characters one by one and
+-- then nothing. It keeps none of them, since a line can be as long as the text.
+data Check
+  = Done Bool
+  | More (Maybe Char -> Check)
+
+feed :: Maybe Char -> Check -> Check
+feed c = \case
+  More next -> next c
+  done -> done
+
+-- | Without those that turn out false
+feedAll :: Maybe Char -> [(Fact, Check)] -> [(Fact, Check)]
+feedAll c = \case
+  [] -> []
+  (fact, check) : others -> case feed c check of
+    Done False -> feedAll c others
+    check' -> let !others' = feedAll c others in (fact, check') : others'
+
+-- | One character like this, and then the rest
+one :: (Char -> Bool) -> Check -> Check
+one p next = More \case
+  Just c | p c -> next
+  _ -> Done False
+
+-- | At most so many characters like this, and then the rest
+upTo :: Int -> (Char -> Bool) -> Check -> Check
+upTo n p next = More \case
+  Just c | n > 0, p c -> upTo (n - 1) p next
+  c -> feed c next
+
+-- | All characters like this that come next, and then the rest
+skipping :: (Char -> Bool) -> Check -> Check
+skipping p next = loop
   where
-    (signs, rest) = T.span (== '#') l
-hasLink l = any isLink (T.breakOnAll "](" l)
+    loop = More \case
+      Just c | p c -> loop
+      c -> feed c next
+
+string :: String -> Check -> Check
+string s next = foldr (one . (==)) next s
+
+toEnd :: (Char -> Bool) -> Check
+toEnd p = skipping p (More (Done . isNothing))
+
+facts :: [(Fact, Check)]
+facts =
+  [ (Blank, toEnd isSpace),
+    (URL, isURL),
+    (StartsWithSpace, one isSpace (Done True)),
+    (OpensFence, fence (toEnd (/= '`'))),
+    (ClosesFence, fence (toEnd isSpace)),
+    (Shows Heading, one (== '#') (upTo 5 (== '#') followed)),
+    (Shows Link, hasLink),
+    (Shows Task, skipping isSpace . one isBullet . string " [" . one (`elem` [' ', 'x', 'X']) $ string "] " (Done True)),
+    (Shows Bold, hasBold),
+    (Shows TableLine, isTableLine)
+  ]
+    <> [(Item c, skipping isSpace (one (== c) followed)) | c <- bullets]
+    <> [(Item c, skipping isSpace (one isDigit (upTo 8 isDigit (one (== c) followed)))) | c <- ['.', ')']]
   where
-    isLink (before, after) =
-      T.any (== '[') (T.takeWhileEnd (/= ']') before)
-        && not (null target)
-        && ")" `T.isPrefixOf` end
-      where
-        (target, end) = T.span (\c -> c `notElem` ['(', ')'] && not (isSpace c)) (drop 2 after)
-isTask l = case unpack (take 6 (T.stripStart l)) of
-  [bullet, ' ', '[', mark, ']', ' '] -> bullet `elem` ['-', '*', '+'] && mark `elem` [' ', 'x', 'X']
-  _ -> False
-hasBold l = or (zipWith3 isBold parts (drop 1 parts) (drop 2 parts))
+    bullets = ['-', '*', '+']
+    isBullet = (`elem` bullets)
+    fence = upTo 3 (== ' ') . string "```"
+    -- spaces and then something else
+    followed = one (== ' ') (skipping (== ' ') (one (not . isSpace) (Done True)))
+
+isURL :: Check
+isURL =
+  one isLetter . skipping isSchemeChar . string "://" . one (not . isSpace) $
+    skipping (not . isSpace) (upTo 1 (== '\r') (toEnd (const False)))
   where
-    parts = T.groupBy (\a b -> (a == '*') == (b == '*')) l
-    isBold before text after =
-      all ("**" `T.isPrefixOf`) [before, after]
-        && not (T.any (== '*') text)
-        && T.strip text == text
-isTableLine l = length cells >= 2 && all isRule cells
+    isLetter = isAsciiLower . charToLower
+    isSchemeChar c = isLetter c || isDigit c || c `elem` ['+', '.', '-']
+
+-- | Text in square brackets, with a target in parentheses right after it
+hasLink :: Check
+hasLink = go False False Nothing
   where
-    inner = T.strip l
-    cells =
-      map T.strip . T.splitOn "|" $
-        let start = fromMaybe inner (T.stripPrefix "|" inner)
-         in fromMaybe start (T.stripSuffix "|" start)
-    isRule cell =
-      let start = fromMaybe cell (T.stripPrefix ":" cell)
-          dashes = fromMaybe start (T.stripSuffix ":" start)
-       in not (null dashes) && T.all (== '-') dashes
+    -- (forced for each character, or a long line would take gigabytes)
+    -- whether a bracket is open, whether the last character closed one, and
+    -- whether the target has something, if this is in one
+    go !isOpen !hasClosed !target = More \case
+      Nothing -> Done False
+      Just '(' -> go isOpen False (justIfTrue hasClosed False)
+      Just ')' | target == Just True -> Done True
+      Just c ->
+        go
+          (c == '[' || isOpen && c /= ']')
+          (c == ']' && isOpen)
+          (guard (c /= ')' && not (isSpace c)) *> target $> True)
+
+-- | Text between two stars or more, without spaces at its ends
+hasBold :: Check
+hasBold = skipping (/= '*') (one (== '*') (stars False))
+  where
+    stars areTwo = More \case
+      Nothing -> Done False
+      Just '*' -> stars True
+      Just c
+        | areTwo, not (isSpace c) -> text False
+        | otherwise -> hasBold
+    text !endsInSpace = More \case
+      Nothing -> Done False
+      Just '*'
+        | endsInSpace -> stars False
+        | otherwise -> afterText
+      Just c -> text (isSpace c)
+    -- after the first star that follows the text
+    afterText = More \case
+      Nothing -> Done False
+      Just '*' -> Done True
+      Just _ -> hasBold
+
+-- | The line between a table's heading and its rows, of two cells or more
+isTableLine :: Check
+isTableLine = skipping isSpace (upTo 1 (== '|') (cell False))
+  where
+    cell hasOther =
+      skipping isSpace . upTo 1 (== ':') . one (== '-') . skipping (== '-') . upTo 1 (== ':') . skipping isSpace $
+        More \case
+          Nothing -> Done hasOther
+          Just '|' -> skipping isSpace $ More \case
+            Nothing -> Done hasOther
+            c -> feed c (cell True)
+          _ -> Done False
+
+spec_examine :: Spec
+spec_examine = do
+  let text `shows` expected = do
+        let content = encodeUtf8 text
+            inPieces = L.fromChunks (map B.singleton (B.unpack content))
+        for_ [L.fromStrict content, inPieces] \bytes -> do
+          let e = examine (MimeType "text" "plain") [] bytes
+          (text, e.shown, e.looksLikeMarkdown) `shouldBe` (text, fst expected, snd expected)
+      words' = replicate 100000 'x' <> " "
+  it "reads content in pieces, also within a line and a character" do
+    ("https://a.com/\233\r\n\r\nHTTP://b" `shows` (Bookmark, False))
+    ("https://a.com\r\r\n" `shows` (OtherText, False))
+    ((words' <> "[\233](a) " <> words' <> "**\233**") `shows` (OtherText, True))
+    ((words' <> "[a] (a) " <> words' <> "** a**") `shows` (OtherText, False))
+  it "takes only a fence that is closed for code" do
+    ("# a\n```\n**b**" `shows` (OtherText, True))
+    ("```\n# a\n**b**\n[c](d)\n```" `shows` (OtherText, False))
+    ("- a\n```\nb\n```\n- c" `shows` (OtherText, False))
+  it "takes what isn't UTF-8 or has U+0000 for text only if file(1) does" do
+    let shownFor answer bytes = (examine answer [] bytes).shown
+        zip' = MimeType "application" "zip"
+    for_ ["a\0", "https://a\0", "a\255", "\195"] \bytes -> do
+      shownFor zip' bytes `shouldBe` Kind zip'
+      shownFor (MimeType "application" "octet-stream") bytes `shouldBe` Unrecognized
+      shownFor (MimeType "text" "plain") bytes `shouldBe` OtherText
+    shownFor pdf "a" `shouldBe` Kind pdf
+    shownFor zip' "a" `shouldBe` OtherText

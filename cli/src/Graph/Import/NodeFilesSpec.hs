@@ -13,6 +13,7 @@ import Data.Time.Clock.POSIX (getPOSIXTime)
 import Error.UserError
 import Graph.Import.NodeFiles
 import Graph.SystemNodes
+import Graph.SystemNodes.Shared (hierarchyLabels)
 import Models.Connect
 import Models.Edge
 import Models.NID
@@ -174,6 +175,27 @@ spec_importNodeFiles = do
     createNamedPipe (metadataFile source (n 3)) 0o600
     importing' `shouldThrow` says ["unknown-files", digits (n 3) <> ".json\" is no file"]
     listDirectory dir `shouldReturn` ["source.g"]
+  it "takes a URL with a domain of any length" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        domain = replicate 1025 'a'
+    write source [Edge importUrlsNID ("https://" <> domain <> "/x") (n 1)] []
+    importNodeFiles "ge test" False source target
+    contents <- sqliteContents target
+    [e.transition | e <- toList contents.edges, length e.transition > 1000] `shouldBe` [domain]
+  it "refuses ids that a SQLite graph gives to its own nodes" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        Just label = lookup "tags" hierarchyLabels
+    write source [Edge nilNID "a" (n 1)] [(label, "strangers")]
+    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label]
+  it "refuses data whose name differs from its node's only in capitals" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        importing' = importNodeFiles "ge test" False source (dir </> "new.g")
+    write source [Edge nilNID "a" (unsafeNID "aBcDeFgHiJkL"), Edge nilNID "b" (n 1)] [(n 1, "text")]
+    writeFile (source </> "AbCdEfGhIjKl.data") "x"
+    importing' `shouldThrow` says ["data-without-node", "\"AbCdEfGhIjKl.data\" and @aBcDeFgHiJkL"]
+    -- other data without a node is only named
+    renameFile (source </> "AbCdEfGhIjKl.data") (source </> "zzzzzzzzzzzz.data")
+    importing'
   it "refuses times later than now, unless they are to be cut" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     write

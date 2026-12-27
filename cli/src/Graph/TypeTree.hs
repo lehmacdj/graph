@@ -139,11 +139,15 @@ kindsOf tree = foldMap (setFromList . mimeTypesOf tree) . nodesAbove tree
 hasKind :: TypeTree -> MimeType -> NID -> Bool
 hasKind tree m t = m `member` kindsOf tree t
 
--- | 'kindsOf' for a name. The table counts while no node has it.
+-- | 'kindsOf' for a name. While no node has it, the table says what it is
+-- directly a kind of, as it does when 'ensureType' makes the node.
 kindsNamed :: TypeTree -> MimeType -> Set MimeType
 kindsNamed tree m = case lookup m tree.byMimeType of
   Just ts -> foldMap (kindsOf tree) ts
-  Nothing -> knownAbove m
+  Nothing -> insertSet m (foldMap (kindsOfFound tree . typeNamed tree) (foldMap (.kindOf) (knownType m)))
+
+kindsOfFound :: TypeTree -> FoundType -> Set MimeType
+kindsOfFound tree = either (kindsNamed tree) (kindsOf tree)
 
 -- * Finding a type
 
@@ -174,7 +178,7 @@ withExtension tree e =
   [ Candidate {found = Right t, own = setFromList (mimeTypesOf tree t), kinds = kindsOf tree t}
   | t <- maybe [] toList (lookup e tree.byExtension)
   ]
-    <> [ Candidate {found = Left k.name, own = singletonSet k.name, kinds = knownAbove k.name}
+    <> [ Candidate {found = Left k.name, own = singletonSet k.name, kinds = kindsNamed tree k.name}
        | k <- knownWithExtension e,
          isNothing (lookup k.name tree.byMimeType)
        ]
@@ -223,10 +227,9 @@ plainText = MimeType "text" "plain"
 -- | The extension of a file to edit data with one of these types: an editor
 -- shows text, so a type of text goes first
 extensionToEdit :: TypeTree -> [FoundType] -> Maybe Text
-extensionToEdit tree = headMay . mapMaybe extension . sortOn (not . isText . kinds)
+extensionToEdit tree = headMay . mapMaybe extension . sortOn (not . isText . kindsOfFound tree)
   where
     extension = either (knownType >=> headMay . (.extensions)) (usualExtension tree)
-    kinds = either (kindsNamed tree) (kindsOf tree)
 
 -- | The type that a command uses for files which it puts under the extension,
 -- the one that an import would use, or none if nobody knows the extension.
@@ -400,6 +403,18 @@ spec_typeTree = do
     -- one node for text, and nothing more the next time
     length (tree.tops) `shouldBe` 1
     fst (made tree (MimeType "text" "plain")) `shouldBe` []
+  it "finds the same type before and after its node is made" do
+    -- a JSON type that the graph doesn't take for a kind of text
+    let before =
+          treeOf
+            [ Edge mimeTypesNID (Named "application") (n 1),
+              Edge (n 1) (Named "json") (n 2)
+            ]
+        (_, after) = made before (MimeType "application" "geo+json")
+    for_ [before, after] \tree -> do
+      fst (found tree OtherText ["a.geojson"]) `shouldBe` Left (MimeType "text" "plain")
+      kindsNamed tree (MimeType "application" "geo+json")
+        `shouldBe` setFromList [MimeType "application" "geo+json", MimeType "application" "json"]
   it "names files by the usual extension that the graph still has" do
     usualExtension (snd (made emptyTree (MimeType "image" "jpeg"))) (n 101) `shouldBe` Just "jpg"
     usualExtension (treeOf [Edge fileExtensionsNID (Named e) (n 1) | e <- ["zz", "b c", "a/b", "yy"]]) (n 1)
@@ -456,7 +471,7 @@ test_typeVectors = do
       [ testCase (unpack c.note) do
           content <- either fail pure (convertFromBase Base16 (encodeUtf8 c.hex))
           answer <- maybe (fail "no type") pure (parseMimeType c.file)
-          let (type', _) = findType emptyTree (examine answer (toList c.name) content)
+          let (type', _) = findType emptyTree (examine answer (toList c.name) (fromStrict content))
           either tshow tshow type' @?= c.type'
       | c <- cases
       ]

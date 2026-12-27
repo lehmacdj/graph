@@ -27,6 +27,7 @@ module DAL.Log.Operation
     UnknownPart (..),
     checkOperation,
     operationActions,
+    foldOperation,
     decodeOperation,
     verdictId,
 
@@ -358,6 +359,15 @@ checkOperation = scanVerdict . scan itemCap maximumSize
 -- after another as they are needed
 operationActions :: LByteString -> [Action LogTag]
 operationActions = scanActions . scan itemCap maximumSize
+
+-- | Both in one pass: a fold of the actions, and the verdict, without which the
+-- actions don't count
+foldOperation :: (a -> Action LogTag -> a) -> a -> LByteString -> (a, Verdict)
+foldOperation f start = go start . scan itemCap maximumSize
+  where
+    go !a = \case
+      Scanned action later -> go (f a action) later
+      Finished verdict -> (a, verdict)
 
 -- | What the bytes are, with the operation if it is valid. For operations
 -- that are small enough to hold in memory.

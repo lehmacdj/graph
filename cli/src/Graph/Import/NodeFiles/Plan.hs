@@ -195,8 +195,15 @@ planImport graph withData latest
             isLeftOut e,
             e `notMember` (ofDates :: Set (Edge Text)),
             not (e.source == fileHashesNID && isHash e.transition),
-            e.source `notElem` [systemNodeNID, sequenceIDsNID],
+            -- (unless these are used as dates themselves)
+            e.source `member` leftOut || e.source `notElem` [systemNodeNID, sequenceIDsNID],
             let n = if e.source `member` leftOut then e.source else e.sink
+          ]
+        -- also if the day is that of a date that exists too
+        <> setFromList
+          [ InUse e.sink [date] (UsedByEdge (Edge e.sink l n))
+          | (e, date, Nothing) <- days,
+            (l, n) <- outOf e.sink
           ]
         <> setFromList
           [ InUse importUrlsNID [] (NotAnImportableURL e)
@@ -275,13 +282,16 @@ notMembers plan types = filter isLost (toList plan.ownLabels)
     members =
       setFromList (types <> [(e.source, e.sink) | e <- toList plan.edges, e.transition == SystemLabel memberLabelNID]) ::
         Set (NID, NID)
+    lists =
+      setFromList [e.sink | e <- toList plan.edges, e.transition `elem` map (SystemLabel . systemNodeNamed) ["favorites", "worse"]] ::
+        Set NID
     -- several nodes can stand for a tag
     tagged = setFromList [(tag, n) | (m, n) <- toList members, tag <- tagsOf m] :: Set (Text, NID)
     tagsOf n = toList (findWithDefault mempty n plan.tags)
     isLost e =
       (e.source, e.sink)
         `notMember` members
-        && (null (tagsOf e.source) || any (\tag -> (tag, e.sink) `notMember` tagged) (tagsOf e.source))
+        && (e.source `member` lists || any (\tag -> (tag, e.sink) `notMember` tagged) (tagsOf e.source))
 
 -- | The label of an edge of the index of file hashes: a SHA-512 hash
 isHash :: Text -> Bool
@@ -359,6 +369,14 @@ spec_planImport = do
     p.emptyDates `shouldBe` setFromList [n 1, n 2, n 3, n 4]
     first (.inUse) (planImport (graphOf (used : impossible)) mempty Nothing)
       `shouldBe` Left (singletonSet (InUse (n 3) ["2023-02-30"] (UsedByEdge used)))
+    -- also if the same day has a date that exists
+    let shared = [Edge (n 2) "28" (n 3), used]
+    first (.inUse) (planImport (graphOf (shared <> impossible)) mempty Nothing)
+      `shouldBe` Left (singletonSet (InUse (n 3) ["2023-02-30"] (UsedByEdge used)))
+  it "names what a system node that is used as a date leads to" do
+    let note = Edge systemNodeNID "note" (n 9)
+    first (.inUse) (planImport (graphOf [Edge importDatesNID "2025" systemNodeNID, note]) mempty Nothing)
+      `shouldBe` Left (singletonSet (InUse systemNodeNID ["2025"] (UsedByEdge note)))
   it "splits URLs, and refuses labels that aren't URLs" do
     let url t = Edge importUrlsNID t (n 1)
     p <- planned [url "http://A.com:80/B?c", url "https://a.com:80/B?c", url "https://a.com"]
@@ -414,6 +432,17 @@ spec_planImport = do
     notMembers p [] `shouldBe` [Edge (n 1) "first" (n 5), Edge (n 3) "best" (n 8)]
     -- a node of a type that is a tag too
     notMembers p [(n 2, n 5)] `shouldBe` [Edge (n 3) "best" (n 8)]
+  it "names a lost place in a list also if the node keeps the list's tag" do
+    let best = Edge (n 1) "best" (n 5)
+    p <-
+      planned
+        [ Edge tagsNID "red" (n 1),
+          Edge tagsNID "red" (n 2),
+          Edge (n 2) "" (n 5),
+          Edge (n 4) "favorites" (n 1),
+          best
+        ]
+    notMembers p [] `shouldBe` [best]
   it "finds times later than the latest that a node may have" do
     let late l = first (.tooLate) (planImport (graphOf dated) mempty l) $> ()
     late (Just 1740873600122) `shouldBe` Left (mapFromList [(n 9, singletonSet 1740873600123)])

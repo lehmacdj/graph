@@ -15,7 +15,7 @@ where
 
 import Control.Lens.Regex.ByteString as ByteString
 import Control.Lens.Regex.Text as Text
-import Data.ByteString qualified as B
+import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Models.ContentType
 import Models.FileTypeInfo
@@ -39,9 +39,9 @@ examineContent names content = join . headMay <$> examineContents [(names, conte
 examineIO :: [Text] -> ByteString -> IO (Maybe Evidence)
 examineIO names content =
   askForType [] (Left content) >>= \case
-    Just answer -> Just <$> evaluate (examine answer names content)
+    Just answer -> Just <$> evaluate (examine answer names (fromStrict content))
     Nothing -> do
-      e <- evaluate (examine (MimeType "application" "octet-stream") names content)
+      e <- evaluate (examine (MimeType "application" "octet-stream") names (fromStrict content))
       pure (guard (e.shown /= Unrecognized) $> e)
 
 -- | What file(1) says
@@ -52,14 +52,15 @@ askForType options source =
     Right output -> headMay (lines (decodeUtf8 (toStrict output))) >>= parseMimeType . toLower . T.strip
     Left _ -> Nothing
 
--- | What a file's content shows of its type. It is read as a whole only if it
+-- | What a file's content shows of its type. It is read to its end only if it
 -- may be text. None if file(1) can't be asked.
 examineFile :: [Text] -> FilePath -> IO (Maybe Evidence)
 examineFile names path =
-  askForType ["--dereference"] (Right path) >>= traverse \answer -> do
-    start <- withBinaryFile path ReadMode (`B.hGet` 65536)
-    content <- if 0 `elem` start || answer == pdf then pure start else readFile path
-    evaluate (examine answer names content)
+  askForType ["--dereference"] (Right path) >>= traverse \answer ->
+    withBinaryFile path ReadMode $
+      L.hGetContents >=> \content -> do
+        let start = L.take 65536 content
+        evaluate (examine answer names (if 0 `L.elem` start || answer == pdf then start else content))
 
 -- | Extension lookup table for mimetypes where file(1) can't determine
 -- extension
