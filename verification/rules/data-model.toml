@@ -61,9 +61,15 @@ gap = "No test of ge lists an edge with two live tags."
 
 [[rule]]
 section = "the-graph-and-its-log"
-text = "Such a violation is reported, and never used to refuse a write that came from another device."
+text = "That is never a reason to refuse a write that came from another device."
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#takesWhatAnEditRefuses"]
-gap = "Nothing reports such a violation, and that ge takes such writes is unchecked."
+gap = "That ge takes such writes is unchecked."
+
+[[rule]]
+section = "the-graph-and-its-log"
+text = "Version 1 doesn't look for such nodes or report them."
+ge = "-"
+app = "-"
 
 [[rule]]
 section = "labels-are-nodes"
