@@ -2,7 +2,7 @@
 
 The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions.
 
-**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assume a device id and a position (seq) in its log instead, with version vectors, renumbering and restores. What concerned only that design was removed, with its models. It is in the parent of the commit "Remove the checks of the old naming". Of the sections that remain, those from "Who created the directory?" to "Leaving a bucket, exports and lost changes" still use the old terms, and some of the rules they name are no longer in the specification.
+**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assumed a device id and a position in its log instead. The models of that design were removed. They are in the parents of the commits "Remove the checks of the old naming" and "Remove the models of whole engines with positions". Where a result below comes from them, the text says so. [Collecting blobs later](#collecting-blobs-later) still uses version vectors, and has to be checked again before the command is designed.
 
 Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
 
@@ -12,7 +12,7 @@ Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). 
 |---|---|
 | Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [pausing and recoveries](#pausing-and-recoveries), [the service as separate processes](#the-sync-service-as-separate-processes), [backups](#backups-with-a-command) |
 | Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
-| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [whole engines](#whole-engines-against-one-bucket), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
+| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [the merged state](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [importing node files](#importing-node-files) |
 
 ## What to decide before building
@@ -136,61 +136,17 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 
 **Scope.** TLC has two writers, one object, distinct ETags per write, one possible ambiguous outcome per writer before or after commit, and otherwise successful operations or a failed condition. Every non-stuttering run has finitely many steps, so weak fairness of the next step suffices. A previously written matching head already confirms the phone's exact segment in this example. The checks don't cover other status fields, local pruning, conflicting copies, the rejoin boundary, key loss, missing objects or rollback. The errors model outcomes without assuming how any provider chooses an HTTP code.
 
-## Recreating a missing status
+## Blobs with whole engines
 
-**Checked against `8c355748`.** [MissingStatus.tla](../verification/tla/MissingStatus.tla) starts with a directory entry, no status, `uploaded_seq` = 2 and a cut through 3. The device still has operation 3. A full log also has 1 and 2. Each segment holds one operation. The checks distinguish three questions.
+Whole engines of the design with positions also ran with [blobs](storage-sync-next/blobs.md), 24,000 runs for each rule. Their models were removed. They are in the parent of the commit "Remove the models of whole engines with positions". What they found doesn't depend on how changes are named, and [changes and their files](#changes-and-their-files) checks the first and the last for the present design:
 
-**Does a new head describe readable history?** Recreating 2 before the own-remote check can leave a gap (`own-rush`). Repairing first and finishing the upload passed for every initial subset of the three segments (`own-full`). With rows 1 and 2 pruned, checking the whole prefix would also let the writer switch ids on any detected gap instead of writing a live status (`own-transit`, `own-switch`). The model stops at that decision.
+- **A change without its blob.** A copy of a database can send a change of the original without having its file. The original then finds the change in the bucket and never sends the file, in 160 to 362 runs. If a device also checks the files of its own changes when it finds them there already, none fail.
+- **Files that the bucket lost.** If only the device that asked for the repair [sends them again](storage-sync-next/blobs.md#blobs-the-remote-lacks), 2,437 runs end without one. If every device does so now and then, none do.
+- **Eviction** is [left for later](storage-sync-next/blobs.md#collection-and-eviction). It needs a [question to the bucket](storage-sync-next/choices-made-by-agents.md#evict-checks-bucket) first. Without it, 2,098 runs with losses end with a blob that nobody holds.
 
-- With 1 and 3 present, a segment ending above 2 doesn't establish that 2 is present (`own-later`). Checking for a segment **containing** 2 catches this (`own-tail`).
-- With just 2 present, that check passes. The writer can finish announcing 3 while a new reader still lacks 1 (`own-limited`, `own-middle`). The [owner accepts](storage-sync-decisions.md#the-operation-log-as-the-definitive-copy) that a device without a full log can miss a loss in the middle. Neither test covers a segment crossing the chosen head.
+## Leaving a bucket, exports and lost changes
 
-**Does a racing restore win?** An unconditional PUT can replace a live head of 3 with 2 or erase a restored retirement (`own-raise`, `own-revive`). Conditional creation, rereading on failure and respecting the restored status passed (`own-etag`, `own-stop`). These cases assume the status stays present after the first successful write.
-
-**Does recreation preserve what was lost?** This is stronger than respecting a status that still exists.
-
-1. A writer announces 3 and loses the reply. Its status and segment 2 disappear. Segment 3 still matches its log. It repairs 2.
-2. The repair step suggests creating at 2. The confirmation rule would also announce 3. A retirement between these writes fixes the lower head in the retired status (`own-retire-window`). Ordinary uploads then stop. A later restore or union could still raise it.
-3. Creating directly at 3 after repair passed with or without concurrent retirement (`own-repair-confirm`). Even without a gap at 2, creating at 2 can lower a lost head of 3 (`own-lower`, `own-confirm`).
-4. If segment 3 was lost too, uploading it **after** recreation eventually catches up without interference, but exposes head 2 temporarily (`own-resume`, `own-transient`). Uploading it before recreation avoids that drop in this example (`own-stage`). The example has just one pending operation, already cut and available.
-
-Respecting a recorded retirement stops the writer. Ignoring it can revive the id (`own-known`, `own-forget`). When it never saw that retirement and no evidence survives, the observations are identical to losing a live status (`own-unseen`). Even a full log doesn't help. Refusing all recreations can stall a live writer forever (`own-wait`).
-
-**Proved in Lean.** [Absent.lean](../verification/lean/Absent.lean) asks when a single live recreation could preserve *every* possible prior status. Fix a bound N on heads, the recorded announcement k ≤ N, a set of possible statuses and which operations can be made readable together. A robust head must cover k and every possible previous head without gaps, and must preserve every possible retirement. `robust_iff` proves such a live head exists exactly when all possibilities are live and every required prefix can be supplied. The least such head is the maximum of k and the possible heads (`robust_iff` shows that it works and `least_min` that no lower one does). The first assumes that whether a seq is readable doesn't depend on the head written. With readers that skip a segment crossing the head, 1–2 alone makes seq 1 readable at head 2 and not at head 1. The maximum is then still a lower bound, but it may not be enough. This is a criterion for a chosen set of possibilities. It cannot infer them from a listing. For example, a device may have its whole log through 100 and find a matching prefix. If a different copy once announced 120 and no evidence of 101 through 120 remains, this device cannot both preserve that earlier head and make its prefix readable. This last example uses the Lean model, outside the single-writer TLC cases.
-
-**Limits.** TLC allows one restart, at most one racing creation or retirement in the relevant cases and weakly fair work. Matching contents, accessible blobs, successful storage after the initial losses and no second deletion are assumptions. No competing copy, directory rollback or repair of another device is modeled.
-
-## Whole engines against one bucket
-
-[test_protocol.py](../verification/test_protocol.py) runs whole engines of the design with positions: they edit, upload, rebuild, take new ids, rejoin and restore, while others compact. It stays as the base of the [runs with blobs](#blobs-with-whole-engines). Each edit needed one lasting id: renumbering waiting changes failed in 3,325 of 24,000 runs with copied databases, and keeping their ids in none. Losses together with copies still failed in about 1 run in 5,000. [Changes named by their hashes](#changes-named-by-their-hashes) have no failure of either kind.
-
-### Blobs with whole engines
-
-[test_blobs.py](../verification/test_blobs.py) adds [blobs](storage-sync-next/blobs.md) to the engines. About half of the edits name a blob, some by copying a hash. At the end, every version that a device shows must have its blob in the bucket. Only the first device restores. Unless a row says otherwise, pending changes keep their id, and nothing evicts blobs, as in version 1. Each row covers 24,000 runs.
-
-| Situation | Rule | Runs in which the bucket lacks a blob |
-|---|---|---|
-| Copied databases, retirement and rebuilds | As the text says, also for new ids | 0 |
-| The same, and the copies come without the blobs beside the database | The same | 0 |
-| The same | Pending changes keep their id | 362 |
-| Copies with their blobs, and exports that hold pending changes | The same | 160 |
-| The last two together | A device also checks the blobs of its own changes when it finds them in the bucket already | 0 |
-| Losses of blobs, segments and statuses | Only the device that restores [repairs blobs](storage-sync-next/blobs.md#blobs-the-remote-lacks) | 2,437 |
-| The same | Every device does so after a restore, for the blobs of current versions | 81 |
-| The same | The same, for each blob that its log or its current versions name | 26 |
-| The same | The same, for each blob that it holds | 0 |
-| The same | Every device does so now and then, for the blobs of current versions | 0 |
-
-- **A change without its blob.** If pending changes keep their id, a copy or an export can upload a change of the original. It doesn't have the blob, so it uploads the change without it. The original then finds its change in the bucket, counts it as sent, and never uploads the blob. The check in the fifth row closes this. If the changes are renumbered, each device uploads its own, blobs included.
-- **Repairs that come too early.** The 26 and 81 runs have a device that repaired its blobs before it had received the version that names one of them. Uploading every held blob avoids that, but also uploads files that no version ever named. Repairing now and then needs neither that nor a request from the device that restored.
-- **Blobs of replaced versions.** The table counts only versions that a device still shows. A second agent also looked at older ones, in 3,000 runs with losses and repairs now and then. In 374 runs, some device held the blob of an announced version that the bucket lacked, if repairs look only at current versions. If they also look at the log, 174 did, since a phone forgets which versions it wrote. If they upload every held blob, none did. Looking at the log has a cost once blobs are collected: collected blobs were back in the bucket at the end of 150 of 3,000 runs, and of 41 if only current versions count.
-- **Eviction** is [left for later](storage-sync-next/blobs.md#collection-and-eviction). If a device may evict everything but the blobs of pending changes under its present id, 669 runs end with a blob that nobody holds any more. Sparing pending changes under earlier ids too leaves none. With losses, copies, retirement and rebuilds, 2,098 runs still do, because the bucket had lost the blob before the device evicted it. If the device first asks the bucket whether it has the blob, none do. So a later version [has to ask](storage-sync-next/choices-made-by-agents.md#evict-checks-bucket).
-
-**Limits.** Junk, blob files that can't be read, sizes, wants and old copies of the bucket are left out. A device checks and evicts in one step. The bucket loses only blobs that some device holds at that time.
-
-### Leaving a bucket, exports and lost changes
-
-Before a device leaves its bucket in a merge, it [looks at it once more](storage-sync-next/choices-made-by-agents.md#look-before-leaving). Without that, 206 of 566 merges of synced graphs with unsent changes lacked edits in the target, and so did 99 of 566 with announced changes that the device had never read. With it, none did. Two agents ran this with the engines above. The counts are the second agent's, and the scripts aren't in the repository. Files, keys and real listings aren't modelled.
+Before a device leaves its bucket in a merge, it [looks at it once more](storage-sync-next/choices-made-by-agents.md#look-before-leaving). Without that, 206 of 566 merges of synced graphs with unsent changes lacked edits in the target, and so did 99 of 566 with announced changes that the device had never read. With it, none did. Two agents ran this with the same engines. The counts are the second agent's, and the scripts aren't in the repository. Files, keys and real listings aren't modelled.
 
 ## Changes named by their hashes
 
@@ -229,7 +185,9 @@ Not in the proof: changes that a device lacks but something names, damaged objec
 
 It notices when a change or a status names a change that it can't find. Sometimes nothing in the bucket names it, as when the devices that hold it haven't written a status since. Then only those devices can tell.
 
-**A lost status.** A device writes its status again at once if it is missing or junk. The new count [goes on](storage-sync-next/choices-made-by-agents.md#count-after-lost-status) from the last position among the segments of its log that it has read, or from the count that it last knew if that is higher. With the daily listing, no run fails, whatever the new count is. The count decides how many changes wait for that listing. These are the runs out of 20,000, without any daily listing, in which some device misses a change at the end, counting only logs that still have a writer:
+### Recreating a missing status
+
+A device writes its status again at once if it is missing or junk. The new count [goes on](storage-sync-next/choices-made-by-agents.md#count-after-lost-status) from the last position among the segments of its log that it has read, or from the count that it last knew if that is higher. With the daily listing, no run fails, whatever the new count is. The count decides how many changes wait for that listing. These are the runs out of 20,000, without any daily listing, in which some device misses a change at the end, counting only logs that still have a writer:
 
 | The bucket loses | New count from 0 | From the end of the log | From the higher of both |
 |---|---|---|---|
@@ -243,6 +201,10 @@ It notices when a change or a status names a change that it can't find. Sometime
 - **Names don't count.** Somebody with a credential for the bucket, but without the key, can delete a status and put junk under the highest position that a name can have. If the count went on from any name, a device could never upload again in 17,702 of 20,000 runs. As it is, none fails, also when segments can't be fetched for a while.
 - One cause of the rest is a late write: a device's first status arrives after the loss, and its count is too low.
 - Nobody writes a new status for a log whose device has retired or taken another id. In the first row, 4,859 more runs miss only changes of such logs.
+
+If the lost status had retired the device, and the device never read that, nothing tells it apart from the loss of a live one. So it [goes on as a live one](#retiring-and-rejoining).
+
+### Joining, merging and later features
 
 **Editing while joining.** New devices edit before they have read the whole log, 14,536 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/rebuilding-and-recovery.md#new-devices).
 
@@ -631,11 +593,11 @@ Only `GraphKit` implements encryption, statuses, the directory and key codes. `g
 
 The last rule uses nothing that version-1 writers and statuses don't already provide. A device's own entry in its version vector counts operations that it hasn't announced. The rule does not protect the edits of a retired device that later rejoins (`blob-retired`). A blob that no one uses does get deleted (`blob-gone`).
 
-**With whole engines.** The [engines with blobs](#blobs-with-whole-engines) run the same three rules. The first device collects blobs, and every device evicts blobs that the bucket has. Of 24,000 runs, the first rule loses the only bytes in 58 and leaves the bucket without a blob that it needs in 379 more. The second does so in 3 and 30, and the third in none and 2. In the case examined, a device hadn't written its first status yet, so the collector didn't know that it still showed the old version. If the collector refuses while the directory lists an id without a status, none fail, also with copies, devices that join on the way and waiting changes. With retirement, 43 and 11 runs fail even so.
+**With whole engines.** The removed [engines with blobs](#blobs-with-whole-engines) ran the same three rules. The first device collects blobs, and every device evicts blobs that the bucket has. Of 24,000 runs, the first rule loses the only bytes in 58 and leaves the bucket without a blob that it needs in 379 more. The second does so in 3 and 30, and the third in none and 2. In the case examined, a device hadn't written its first status yet, so the collector didn't know that it still showed the old version. If the collector refuses while the directory lists an id without a status, none fail, also with copies, devices that join on the way and waiting changes. With retirement, 43 and 11 runs fail even so.
 
 The TLA+ model has one blob, two devices and one copy. In both, a reader can find the blob missing for a while, until P uploads it again. That bends [the promise](storage-sync-next/blobs.md) that a version's blob is in the bucket.
 
-**A device that joins afterwards isn't covered.** Suppose a new phone has applied the old version, but not the replacement: it hasn't downloaded that change yet, or the change [waits for an upgrade](storage-sync-next/unknown-and-invalid-operations.md). The deleted blob's hash is then current on the phone, and the user can copy it to another node. The copy has no bytes anywhere. The engines confirm it with a replacement that waits (`test_collection_and_a_slow_clock`). There it waits for a slow clock, as changes did under an earlier rule. That cause is gone, and the other two follow from the text and weren't run.
+**A device that joins afterwards isn't covered.** Suppose a new phone has applied the old version, but not the replacement: it hasn't downloaded that change yet, or the change [waits for an upgrade](storage-sync-next/unknown-and-invalid-operations.md). The deleted blob's hash is then current on the phone, and the user can copy it to another node. The copy has no bytes anywhere. Those engines confirmed it with a replacement that waits. There it waits for a slow clock, as changes did under an earlier rule. That cause is gone, and the other two follow from the text and weren't run.
 
 ## Checking both stores
 
@@ -714,7 +676,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), and the [older engine runs](../verification/test_protocol.py), those [with blobs](../verification/test_blobs.py) included, then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
@@ -723,8 +685,8 @@ bash verification/check.sh
 bash verification/check.sh --lean-only
 
 # One model, or the full trace for just one configuration
-MODEL=RestoredHead bash verification/tla/check.sh
-CASE=head-split TRACE=1 bash verification/tla/check.sh
+MODEL=StatusRetry bash verification/tla/check.sh
+CASE=retry-revive TRACE=1 bash verification/tla/check.sh
 ```
 
 The [checks of both stores](#checking-both-stores) and [of the import](#importing-node-files) aren't part of the suite, since they need a Mac and built programs. `compare.py` and the README of `verification/import` list the commands.

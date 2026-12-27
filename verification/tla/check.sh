@@ -109,30 +109,6 @@ check_model FirstDirectory first-stamp-late
 check_model FirstDirectory first-stamp-join
 check_model FirstDirectory first-stamp-copied CreatorOnly
 
-check_model MissingStatus own-rush Covered
-check_model MissingStatus own-full
-check_model MissingStatus own-transit
-check_model MissingStatus own-middle Covered
-check_model MissingStatus own-limited
-check_model MissingStatus own-switch
-check_model MissingStatus own-later TailCovered
-check_model MissingStatus own-tail
-check_model MissingStatus own-raise NoOverwrite
-check_model MissingStatus own-revive RivalRetired
-check_model MissingStatus own-etag
-check_model MissingStatus own-stop
-check_model MissingStatus own-lower Historical
-check_model MissingStatus own-confirm
-check_model MissingStatus own-forget KnownFinal
-check_model MissingStatus own-known
-check_model MissingStatus own-unseen Historical
-check_model MissingStatus own-wait temporal=Complete
-check_model MissingStatus own-transient Historical
-check_model MissingStatus own-stage
-check_model MissingStatus own-resume
-check_model MissingStatus own-retire-window RetirementKeepsHead
-check_model MissingStatus own-repair-confirm
-
 check_model BlobFence blob-stated Bytes
 check_model BlobFence blob-own
 check_model BlobFence blob-own-holds Bytes
