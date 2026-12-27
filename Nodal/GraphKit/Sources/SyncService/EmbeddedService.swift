@@ -11,7 +11,10 @@ public final class EmbeddedService {
     private let context: ServiceContext
     private let logger = Logger(subsystem: LaunchAgent.label, category: "embedded")
     private var last: Task<Void, Never>?
-    private var isRefreshing = false
+    /// Calls of `refresh` that haven't ended, and of those and `stop` together.
+    private var refreshes = 0, endings = 0
+    /// Whether what those still do is to be cut short.
+    private var isHurried = false
     private var running: (end: AsyncStream<Void>.Continuation, task: Task<Void, Never>)?
 
     /// - Parameter program: with the system, only to be shown, such as "Nodal 1.0, iOS 27.1".
@@ -81,7 +84,7 @@ public final class EmbeddedService {
     @discardableResult
     public func start() -> Task<Void, Never> {
         // This does the same, and the user waits.
-        if isRefreshing { hurry() }
+        if refreshes > 0 { hurry() }
         return enqueue { [self] in
             if running != nil { return }
             let (ends, end) = AsyncStream.makeStream(of: Void.self)
@@ -93,14 +96,16 @@ public final class EmbeddedService {
     /// Sends and receives what there is now, for an app in the background. Nothing while the
     /// service runs.
     public func refresh() -> Task<Void, Never> {
-        enqueue { [self] in
-            if running != nil { return }
+        refreshes += 1
+        return enqueueEnding { [self] in
+            defer { refreshes -= 1 }
+            if running != nil || isHurried { return }
             let (_, end) = AsyncStream.makeStream(of: Void.self)
             let runner = ServiceRunner(context: context)
             let task = Task.detached { await runner.syncOnce() }
-            (running, isRefreshing) = ((end, task), true)
+            running = (end, task)
             await task.value
-            (running, isRefreshing) = (nil, false)
+            running = nil
         }
     }
 
@@ -108,14 +113,29 @@ public final class EmbeddedService {
     /// transaction of one is open when the task ends.
     @discardableResult
     public func stop() -> Task<Void, Never> {
-        enqueue { [self] in
+        enqueueEnding { [self] in
             guard let running else { return }
             running.end.yield()
+            if isHurried { running.task.cancel() }
             await running.task.value
             self.running = nil
         }
     }
 
-    /// Cuts short what `stop` still sends, or a `refresh`. What isn't sent stays marked so.
-    public func hurry() { running?.task.cancel() }
+    private func enqueueEnding(_ step: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        endings += 1
+        return enqueue { [self] in
+            await step()
+            endings -= 1
+            if endings == 0 { isHurried = false }
+        }
+    }
+
+    /// Cuts short what `stop` still sends, or a `refresh`. What isn't sent stays marked so. A
+    /// service that is to go on isn't touched.
+    public func hurry() {
+        if endings == 0 { return }
+        isHurried = true
+        running?.task.cancel()
+    }
 }

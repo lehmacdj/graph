@@ -217,6 +217,29 @@ private final class HangingBucket: ObjectStore {
         await service.stop().value
     }
 
+    /// The time for a refresh can run out when the app is already back in the foreground.
+    @Test func lateHurry() async throws {
+        let app = App(), store = try await app.create("g"), service = app.service
+        await service.refresh().value
+        await service.start().value
+        service.hurry()
+        try await store.write { _ = try $0.createNode() }
+        try await eventually("it goes on") { try await store.unsentChanges().count == 0 }
+
+        // One that comes before the service has begun to stop counts.
+        try await eventually("an engine runs") { try EngineLock.isHeld(graph: store.directory) }
+        app.bucket.hangs.withLock { $0 = true }
+        try await store.write { _ = try $0.createNode() }
+        let stopped = service.stop()
+        service.hurry()
+        await stopped.value
+        #expect(try await store.unsentChanges().count == 1)
+        app.bucket.hangs.withLock { $0 = false }
+        await service.start().value
+        try await eventually("it is sent") { try await store.unsentChanges().count == 0 }
+        await service.stop().value
+    }
+
     /// Whatever has a mark when the app starts was interrupted. The user's pause stays.
     @Test(arguments: [false, true]) func finishesInterruptedRecoveries(isPaused: Bool) async throws {
         let app = App(), moving = try await app.create("moving")
