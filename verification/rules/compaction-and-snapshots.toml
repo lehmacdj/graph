@@ -93,4 +93,6 @@ gap = "The model combines the listing and deletion in one step."
 [[rule]]
 section = "what-the-format-keeps-open"
 text = "a fixed order that decides which of two equal segments stays"
+formal = ["test_set_merging.py#test_nothing_is_lost"]
 ge = "-"
+gap = "No control turns the order off."

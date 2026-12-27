@@ -90,7 +90,7 @@ ge = [
   "cli/src/DAL/Log/StoreSpec.hs#removes an edge with every tag that it has",
 ]
 app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#removingWhatTheChangeAdded",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
 ]
 
 [[rule]]
@@ -241,11 +241,15 @@ app = [
 [[rule]]
 section = "node-data"
 text = "A write that would not change the value writes nothing, provided the node is not in conflict."
-ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDataIsAConflict",
 ]
+gap = "No test of the app writes content that is there already."
 
 [[rule]]
 section = "node-data"

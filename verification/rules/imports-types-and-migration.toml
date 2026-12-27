@@ -70,6 +70,7 @@ ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#splits URLs, and refuses labels that aren't URLs",
 ]
 app = "-"
+gap = "The port is unchecked for `ge`."
 
 [[rule]]
 section = "where-imported-urls-are-stored"
@@ -83,6 +84,7 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL and labels its edge exactly as it was typed, in both stores",
 ]
 app = "-"
+gap = "No URL there has a fragment or text that NFC changes."
 
 [[rule]]
 section = "where-imported-urls-are-stored"
@@ -133,10 +135,10 @@ app = "-"
 section = "directory-imports"
 text = "The files are read, hashed and stored before the transaction, and the import is one change."
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports files, each content as one blob, and imports them again",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the blobs that an :import refused in its transaction stored",
 ]
 app = "-"
+gap = "That the import is one change is unchecked."
 
 [[rule]]
 section = "directory-imports"
@@ -204,6 +206,9 @@ app = "-"
 [[rule]]
 section = "reusing-a-node-with-the-same-content"
 text = "Plain labels, nodes that hold a label's name and system nodes are never reused, even if the user gave one a type."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives imports their types, and finds a node with the content and the type",
+]
 app = "-"
 
 [[rule]]
@@ -230,7 +235,6 @@ section = "media-types-and-file-extensions"
 text = "A member of a node directly under `mime-types` has no type."
 ge = [
   "cli/src/Graph/TypeTree.hs#takes only the shape of the trees for types",
-  "cli/src/Graph/TypeTree.hs#takes the roots for top-level types too, if an edge says so",
 ]
 
 [[rule]]
@@ -273,6 +277,9 @@ app = [
 [[rule]]
 section = "media-types-and-file-extensions"
 text = "no program puts back what was removed"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#usesTheTypeThatIsNoVariant",
+]
 
 [[rule]]
 section = "media-types-and-file-extensions"
@@ -363,10 +370,12 @@ section = "who-writes-types"
 text = "neither plain labels nor the nodes that hold a label's name"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives data its type when a node gets its first data",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#labelsAndTypedNodesGetNoType",
 ]
+gap = "The app's test has no plain label."
 
 [[rule]]
 section = "who-writes-types"
@@ -375,6 +384,7 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd",
 ]
 app = "-"
+gap = "`swd` is untried."
 
 [[rule]]
 section = "who-writes-types"
@@ -404,6 +414,10 @@ ge = [
 [[rule]]
 section = "how-a-type-is-found"
 text = "`text/uri-list` fits a bookmark, but no other text."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects a type that fitted the old data and contradicts the new, in one change",
+]
+gap = "The test covers only a bookmark that becomes a note."
 
 [[rule]]
 section = "how-a-type-is-found"
@@ -446,7 +460,7 @@ app = "-"
 [[rule]]
 section = "how-a-type-is-found"
 text = "only types that are a kind of it count, since a page about `README.md` isn't Markdown"
-ge = ["cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#knows what a URL has"]
+ge = ["cli/src/Graph/TypeTree.hs#type vectors"]
 app = "-"
 
 [[rule]]
@@ -494,6 +508,10 @@ ge = [
 [[rule]]
 section = "reading-types"
 text = "An extension from the graph that isn't only letters and digits, up to 20 of them, isn't used for a file name."
+ge = [
+  "cli/src/Graph/TypeTree.hs#names files by the usual extension that the graph still has",
+]
+gap = "The limit of 20 characters is untried."
 
 [[rule]]
 section = "reading-types"
@@ -502,9 +520,7 @@ text = "If the content isn't on the device either, the program shows the data as
 [[rule]]
 section = "reading-types"
 text = "the program shows what the content is"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#refuses to show what is no image",
-]
+gap = "No image there contradicts its stated type."
 
 [[rule]]
 section = "reading-types"
@@ -549,7 +565,9 @@ app = "-"
 [[rule]]
 section = "when-a-file-changes"
 text = "The one exception is a bookmark that no longer holds only URLs."
-gap = "Vectors show how such a text is typed, and none edits a bookmark."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects a type that fitted the old data and contradicts the new, in one change",
+]
 
 [[rule]]
 section = "when-a-file-changes"
@@ -570,6 +588,9 @@ app = "-"
 [[rule]]
 section = "when-a-file-changes"
 text = "If the new content isn't on the device, nothing happens."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#warns if the old data was not here, in conflict or none, with commands that correct the types",
+]
 app = "-"
 
 [[rule]]
@@ -747,6 +768,9 @@ app = "-"
 [[rule]]
 section = "importing-node-files"
 text = "If the source looks damaged, it first looks whether it changed."
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#stops if the source changes, whenever that is",
+]
 app = "-"
 
 [[rule]]
@@ -898,6 +922,7 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#names the data files with attributes that a user set",
 ]
 app = "-"
+gap = "The number isn't checked."
 
 [[rule]]
 section = "importing-node-files"

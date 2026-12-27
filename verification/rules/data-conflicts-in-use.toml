@@ -66,6 +66,9 @@ gap = "That the error lists the contents is checked only for a conflict."
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "On a node whose data is not in conflict, the name of its only content is accepted."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+]
 app = "-"
 
 [[rule]]
@@ -80,6 +83,7 @@ section = "naming-and-showing-a-version"
 text = "`ge` adds `(this device)` after its own device's name."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to choose between versions, and lists them",
+  "cli/src/Graph/Versions.hs#lists the contents in columns",
 ]
 app = "-"
 
@@ -113,6 +117,10 @@ app = "-"
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "Listing never downloads anything."
+app = [
+  "Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt",
+]
+gap = "The app's list is checked, not ge's."
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -137,6 +145,8 @@ gap = "No list of a conflict has a replaced version with the same content."
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "It uses the change's own timestamp even if the import flag says that its clock counts for no node's times."
+formal = ["merge.json#conflict-with-an-import"]
+gap = "The vector covers merging, not the list."
 
 [[rule]]
 section = "ge"
@@ -184,6 +194,7 @@ section = "ge"
 text = "resolves it. It fails if the data of `p`'s node is in conflict"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to choose between versions, and lists them",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
 app = "-"
 
@@ -291,7 +302,7 @@ section = "ge"
 text = "It must not only kill the other versions"
 formal = ["merge.json#resolved-twice"]
 ge = [
-  "cli/src/DAL/Log/StoreSpec.hs#has versions that saw nothing of each other in conflict",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
 
 [[rule]]
@@ -318,6 +329,9 @@ gap = "Nothing checks the screen itself, with the sizes, the previews and the wo
 section = "the-app"
 text = "A tap shows the whole version, and downloads it if needed."
 ge = "-"
+app = [
+  "Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt",
+]
 
 [[rule]]
 section = "the-app"
@@ -333,6 +347,7 @@ app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAllVersions",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split",
 ]
+gap = "An oldest version that is a deletion is untried."
 
 [[rule]]
 section = "the-app"
@@ -410,10 +425,8 @@ gap = "No path in the tests is longer than one edge from the origin."
 [[rule]]
 section = "garbage-collection"
 text = "The walk from the origin stops at `tags`"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists those that tags lead to when asked",
-]
 app = "-"
+gap = "No test has a walk that would reach `tags`."
 
 [[rule]]
 section = "garbage-collection"

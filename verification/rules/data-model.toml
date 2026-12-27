@@ -41,7 +41,10 @@ app = [
 [[rule]]
 section = "the-graph-and-its-log"
 text = "The complete history is kept."
-gap = "No test looks whether a program ever deletes a change."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#keeps every change under its number, whatever is deleted or fails",
+]
+gap = "The app's log is unchecked."
 
 [[rule]]
 section = "the-graph-and-its-log"
@@ -53,6 +56,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#explicitAddsSurviveRemovals",
 ]
+gap = "No test lists an edge with two live tags."
 
 [[rule]]
 section = "the-graph-and-its-log"

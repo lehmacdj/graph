@@ -22,7 +22,10 @@ gap = "Not every command is tried."
 [[rule]]
 section = "rules-for-every-command"
 text = "a remove-edge action that lists every live tag of that edge"
-gap = "Only the random runs of verification/stores have edges with several tags that a program removes."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#removes an edge with every tag that it has",
+]
+gap = "Only the random runs of verification/stores have edges with several tags that a program removes. The app's removal is unchecked."
 
 [[rule]]
 section = "rules-for-every-command"
@@ -66,6 +69,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
 ]
+gap = "No test of the app writes content that is there already."
 
 [[rule]]
 section = "rules-for-every-command"
@@ -176,6 +180,7 @@ gap = "It is checked in the model only, and not with two copies of a graph that 
 section = "rn-cl-mv-cp-and-dd"
 text = "Two devices that run the same `rn` leave one edge with two tags."
 formal = ["test_commands.py#test_rename_table"]
+gap = "The model compares the visible edges, not the two tags."
 
 [[rule]]
 section = "rn-cl-mv-cp-and-dd"
@@ -325,6 +330,9 @@ gap = "No test merges several nodes away that have different times, or none."
 [[rule]]
 section = "mg"
 text = "A later `mg b c` rewrites every edge that touches `b`, so the edge `a -merged-into-> b` becomes `a -merged-into-> c`."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#leads the stub of an earlier merge to the new survivor",
+]
 app = "-"
 
 [[rule]]
@@ -484,8 +492,11 @@ app = "-"
 [[rule]]
 section = "mg-on-labels"
 text = "Two semantic labels can be merged. The survivor then has the names, the description, the index entries and the uses of both."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#moves every edge to the first node by id, wherever the other one stood",
+]
 app = "-"
-gap = "A test merges two labels without names and looks only at a later use of the stub."
+gap = "The test looks only at the edges of a merged label. The names, the description and the index entries are unchecked."
 
 [[rule]]
 section = "large-merges"
@@ -549,6 +560,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#stubsAsLabels",
 ]
+gap = "That ge's message names the survivor is unchecked."
 
 [[rule]]
 section = "stubs"
@@ -567,8 +579,9 @@ app = "-"
 [[rule]]
 section = "stubs"
 text = "Deleting the survivor instead removes the redirects into it, like all its edges."
-formal = ["test_commands.py#test_merge_table"]
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out stubs"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out stubs",
+]
 app = "-"
 
 [[rule]]
@@ -704,7 +717,9 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#splits no deletion off, nor a plain label",
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#copies the types to the nodes that split makes",
 ]
-app = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split",
+]
 
 [[rule]]
 section = "split"
@@ -729,6 +744,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#splitRefusesPlainLabels",
 ]
+gap = "The label in the tests has no conflict."
 
 [[rule]]
 section = "split"
@@ -768,8 +784,11 @@ gap = "That the data is a deletion then is not looked at."
 [[rule]]
 section = "sd-and-swd"
 text = "Each writes the hash, the size and any inline content, so neither needs a download."
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs",
+]
 app = "-"
-gap = "Only `mg` is tried with a file that is missing."
+gap = "Only `mg` is tried with a file that is missing. `split` is unchecked."
 
 [[rule]]
 section = "sd-and-swd"
