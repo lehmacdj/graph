@@ -75,13 +75,18 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     static func open(
         _ directory: URL, options: LogStore.Options
     ) async throws -> LogGraphRepository {
-        let store = try LogStore(at: directory, options: options)
+        try await open(try LogStore(at: directory, options: options))
+    }
+
+    static func open(_ store: LogStore) async throws -> LogGraphRepository {
         do {
             try await store.ensureSystemNodes()
         } catch GraphStoreError.inMaintenance(let maintenance) {
             // it can still be read
             logWarn("not looking for missing system nodes: \(GraphStoreError.inMaintenance(maintenance))")
         }
+        // The removal can have begun after the store was opened. Then not even reading is allowed.
+        if try await store.maintenance() == .removing { throw GraphStoreError.inMaintenance(.removing) }
         return await LogGraphRepository(store: store)
     }
 

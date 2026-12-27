@@ -63,10 +63,10 @@ private typealias SystemNodes = GraphLogStore.SystemNodes
         #expect(outgoingTexts(rest) == ["other": [b]])
     }
 
-    private func execute(_ sql: String) throws {
+    private func execute(_ sql: String, in store: LogStore? = nil) throws {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
-        let path = store.directory.appending(path: LogStore.databaseFileName).path
+        let path = (store ?? self.store).directory.appending(path: LogStore.databaseFileName).path
         try #require(sqlite3_open(path, &db) == SQLITE_OK)
         try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
     }
@@ -639,6 +639,18 @@ private typealias SystemNodes = GraphLogStore.SystemNodes
         try await eventually("the neighbor's time") { link.facts?.neighborsModified[b] != time }
         try await Task.sleep(for: .milliseconds(300))
         #expect(image === first)
+    }
+
+    /// The store was open already when the removal began. Other maintenance only keeps from writing.
+    @Test(arguments: [false, true]) func opensNoGraphThatIsBeingRemoved(isComplete: Bool) async throws {
+        let new = store.directory.appendingPathExtension("new")
+        let store = isComplete ? store : try LogStore.create(at: new, options: options)
+        try execute("INSERT INTO meta VALUES ('maintenance', 'rebuilding')", in: store)
+        _ = try await LogGraphRepository.open(store)
+        try execute("UPDATE meta SET value = 'removing' WHERE key = 'maintenance'", in: store)
+        await #expect(throws: GraphStoreError.inMaintenance(.removing)) {
+            _ = try await LogGraphRepository.open(store)
+        }
     }
 
     @MainActor @Test func aRefusedDeletionIsReported() async throws {
