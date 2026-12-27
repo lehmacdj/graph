@@ -441,6 +441,23 @@ private typealias NID = Nodal.NID
 
     // MARK: Refusals
 
+    /// The app shows its id, and not as if that were its name (``EdgeLabelText``).
+    @MainActor @Test func aTagWhoseTextIsNotHere() async throws {
+        let text = String(repeating: "long ", count: 500)
+        try await repository.addTag(text, to: a)
+        let label = try #require(try await store.view(of: node(.tags)).outgoing.first?.label)
+        let hash = try #require(try await store.dataVersions(of: label.id).first?.content.hash)
+        try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+        let again = await LogGraphRepository(store: try LogStore(at: store.directory, options: .app))
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: again)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the tag") { vm.state.loaded?.tags.count == 1 }
+        let tag = try #require(vm.state.loaded?.tags.first)
+        #expect(!tag.isTextKnown && tag.missingText == hash)
+        #expect(tag.text == label.id.text)
+    }
+
     @MainActor @Test func aRefusedDeletionIsReported() async throws {
         let created = try await repository.createNewNode()
         var db: OpaquePointer?

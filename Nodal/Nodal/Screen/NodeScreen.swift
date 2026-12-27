@@ -75,7 +75,7 @@ struct NodeScreen: View {
                 Section("Tags") {
                     FlowLayout(spacing: 4) {
                         ForEach(state.tags, id: \.self) { tag in
-                            Text("#\(tag.text)")
+                            EdgeLabelText(label: tag, prefix: "#")
                                 .pillStyled()
                         }
                     }

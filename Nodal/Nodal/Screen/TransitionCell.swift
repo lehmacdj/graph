@@ -164,7 +164,7 @@ struct TransitionCell: View {
     var tags: some View {
         Suspense(vm.tags) { tags in
             ForEach(tags, id: \.self) { tag in
-                Text("#\(tag.text)")
+                EdgeLabelText(label: tag, prefix: "#")
                     .pillStyled()
             }
         }

@@ -11,6 +11,8 @@ import SwiftUI
 /// elsewhere, and a badge if its name is in conflict.
 struct EdgeLabelText: View {
     let label: EdgeLabel
+    /// What comes before a text, but not before an id, as in `ge`.
+    var prefix = ""
 
     var body: some View {
         if label.isInConflict {
@@ -28,7 +30,7 @@ struct EdgeLabelText: View {
     @ViewBuilder
     private var text: some View {
         if label.isTextKnown {
-            Text(label.text)
+            Text(prefix + label.text)
         } else {
             HStack(spacing: 4) {
                 Text(label.text)
