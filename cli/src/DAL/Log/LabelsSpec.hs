@@ -141,7 +141,7 @@ spec_logLabels = do
 
   it "doesn't read a text over 64 KiB, and finds its label" $ inSystemGraph \g -> do
     let texts = [replicate size 'a' | size <- [65536, 65537]]
-    for_ texts (storeBlobFor g . encodeUtf8)
+    storeBlobsFor g (map encodeUtf8 (toList texts))
     [longest, over] <- for texts \t -> writing g (`labelFor` t)
     shownText . Label longest <$> info g longest `shouldReturn` headMay texts
     known <- Label over <$> info g over
@@ -152,7 +152,7 @@ spec_logLabels = do
   it "goes by the hash of a file, also if its version gives another size" $ inSystemGraph \g -> do
     let long = replicate 2000 'a'
         content size = Content (contentHash (encodeUtf8 long)) size Nothing
-    storeBlobFor g (encodeUtf8 long)
+    storeBlobsFor g [encodeUtf8 long]
     label <- writing g (`labelFor` "a label")
     writing g \tx -> setData tx label (content (2 ^ (40 :: Int)))
     shownText . Label label <$> info g label `shouldReturn` Just long

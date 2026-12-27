@@ -287,7 +287,7 @@ build reached program cutFutureTimes source new plan withData = do
     let texts =
           [t | e <- toList plan.edges, PlainText t <- [e.transition]]
             <> concat [[domain, rest] | (domain, rest, _) <- toList plan.urls]
-    for_ (filter ((> 1024) . length) (map encodeUtf8 texts)) (storeBlobFor g)
+    storeBlobsFor g (filter ((> 1024) . length) (map encodeUtf8 texts))
     withTransaction g {onLargeChange = sayErr largeChangeWarning} Importing id \tx -> do
       ensureSystemNodes tx
       unless cutFutureTimes (checkTimes tx)

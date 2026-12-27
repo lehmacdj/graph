@@ -57,7 +57,7 @@ spec_backup = do
           for_ [1 .. n] (addData g)
       addData g i = do
         let bytes = dataOf i
-        storeBlobFor g bytes
+        storeBlobsFor g [bytes]
         withTransaction g Writing id \tx -> do
           link tx nilNID (tshow i) (smallNID i)
           Store.setBytes tx (smallNID i) bytes

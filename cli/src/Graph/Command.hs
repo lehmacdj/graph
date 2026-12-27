@@ -6,7 +6,7 @@ import DAL.FileSystemOperations.Metadata
   ( GraphMetadataFilesystemOperations,
     onlyDescribesWrites,
   )
-import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlob)
+import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlobs)
 import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
 import DAL.Log.Operation (contentHash)
 import DAL.Log.Wants (wantIfFree)
@@ -537,10 +537,9 @@ storingBlobsFirst what contents =
     SQLiteStore g -> do
       for_ contents \content -> liftIO (evaluate content.digest)
       transacting <- liftIO (inTransaction g)
-      unless (isJust g.dryRun || transacting) . for_ contents $ \content ->
+      unless (isJust g.dryRun || transacting) $
         -- what is shorter travels in the change
-        when (length content.content > 1024) $
-          storingBlob what g content.content
+        storingBlobs what g (filter ((> 1024) . length) (map (.content) contents))
     NodeFiles -> pure ()
 
 -- | Whether this is a part of a transaction of a SQLite graph

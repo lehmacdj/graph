@@ -277,12 +277,21 @@ spec_logStore = do
     try write >>= \case
       Left (BlobsNotStored blobs) -> do
         rows g "SELECT * FROM change" `shouldReturn` []
-        for_ blobs (storeBlobFor g)
+        storeBlobsFor g (toList blobs)
       Right () -> expectationFailure "it was written"
     -- which the transaction then doesn't read, however large it is
     let path = blobPath g.directory (contentHash big)
     bracket_ (setFileMode path 0) (setFileMode path 0o644) write
     withTransaction g Reading id (`nodeBytes` n1) `shouldReturn` Just big
+
+  it "stores blobs in batches limited by their number and size" do
+    let mebibytes n = replicate (n * 1024 * 1024) 7
+        sizes = map (map length) . blobBatches
+        contents = [mebibytes 30, mebibytes 34, "a", mebibytes 65, "b", "c"]
+    concat (blobBatches contents) `shouldBe` contents
+    sizes contents `shouldBe` map (map length) [take 2 contents, ["a"], [mebibytes 65], ["b", "c"]]
+    map length (blobBatches (replicate 600 "x")) `shouldBe` [256, 256, 88]
+    blobBatches [] `shouldBe` []
 
   it "gives the changes of two copies different ids" $ inGraph \g -> do
     withChange g False \c -> addNode c n1 Nothing
@@ -464,7 +473,7 @@ spec_logStore = do
       let dir = root </> "g"
           content = replicate 3000 7
           write g = do
-            storeBlobFor g content
+            storeBlobsFor g [content]
             withChange g False \c -> do
               keepPendingBlob c (contentHash content) content
               setData c n1 (Content (contentHash content) 3000 Nothing)

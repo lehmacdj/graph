@@ -35,7 +35,8 @@ module DAL.Log.Database
     storedOperation,
 
     -- * Blobs that a transaction needs
-    storeBlobFor,
+    storeBlobsFor,
+    blobBatches,
     pendingBlob,
     keepPendingBlob,
     BlobsNotStored (..),
@@ -51,7 +52,7 @@ where
 
 import Control.Concurrent (ThreadId, myThreadId, threadDelay)
 import Crypto.Random (getRandomBytes)
-import DAL.Log.Blobs (blobPath, blobsDirectory, storeBlob, syncDirectory)
+import DAL.Log.Blobs (blobPath, blobsDirectory, storeBlobs, syncDirectory)
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
 import DAL.Log.Places (refuseICloudDrive)
@@ -59,6 +60,7 @@ import DAL.SQLite.ChangeNotification (postChange)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
 import Data.ByteString.Lazy qualified as L
+import Data.List qualified as List
 import Data.Time (getTimeZone)
 import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Database.SQLite3 (SQLError (..))
@@ -112,7 +114,7 @@ data LogGraph = LogGraph
     -- | the transaction in progress, and the thread that runs it, which may
     -- start transactions inside it
     current :: IORef (Maybe (ThreadId, Transaction)),
-    -- | the blobs that this program has stored ('storeBlobFor'), to which a
+    -- | the blobs that this program has stored ('storeBlobsFor'), to which a
     -- transaction may refer
     storedBlobs :: IORef (Set ByteString)
   }
@@ -822,13 +824,23 @@ storedOperation conn number =
 
 -- * Blobs that a transaction needs
 
--- | Store content of more than 1 KiB for transactions to refer to
+-- | Store contents of more than 1 KiB for transactions to refer to
 -- ('keepPendingBlob'). Not in a transaction, which would hold up other writers.
-storeBlobFor :: LogGraph -> ByteString -> IO ()
-storeBlobFor g content =
-  storeBlob g.directory (L.fromStrict content) >>= \case
-    Content digest _ _ -> modifyIORef' g.storedBlobs (insertSet digest)
-    Deleted -> pure ()
+storeBlobsFor :: LogGraph -> [ByteString] -> IO ()
+storeBlobsFor g contents =
+  for_ (blobBatches contents) \batch -> do
+    stored <- storeBlobs g.directory (map L.fromStrict batch)
+    modifyIORef' g.storedBlobs (setFromList [digest | Content digest _ _ <- stored] <>)
+
+-- | What is stored at once: up to 256 contents and 64 MiB, or one that is larger
+blobBatches :: [ByteString] -> [[ByteString]]
+blobBatches = \case
+  [] -> []
+  content : others ->
+    let sizes = drop 1 (List.scanl (+) (length content) (map length others))
+        fitting = length (takeWhile (<= 64 * 1024 * 1024) (take 255 sizes))
+        (batch, later) = splitAt fitting others
+     in (content : batch) : blobBatches later
 
 -- | Content that the transaction refers to and that isn't stored
 pendingBlob :: Transaction -> ByteString -> IO (Maybe ByteString)
@@ -837,7 +849,7 @@ pendingBlob tx digest = lookup digest . (.blobs) <$> readIORef tx.pending
 -- | Have the transaction refer to this content, given with its hash. Unless
 -- this program has stored it, the transaction fails with 'BlobsNotStored' at
 -- its end. A file that is there from before isn't enough: whether it is intact
--- takes reading it, which 'storeBlobFor' does outside of the transaction.
+-- takes reading it, which 'storeBlobsFor' does outside of the transaction.
 keepPendingBlob :: Transaction -> ByteString -> ByteString -> IO ()
 keepPendingBlob tx digest content = do
   isStored <-

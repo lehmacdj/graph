@@ -5,6 +5,7 @@
 module DAL.Log.Blobs
   ( contentOf,
     storeBlob,
+    storeBlobs,
     contentOfNewGraph,
     flushNewBlobs,
     readBlob,
@@ -38,13 +39,13 @@ import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Error.SystemFailure (systemReason)
 import Error.UserError
+import Data.Foldable qualified as Foldable
 import Foreign.C.Error (eINTR, getErrno, throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
 import Models.NID
 import MyPrelude
 import System.Directory
   ( createDirectoryIfMissing,
-    doesDirectoryExist,
     listDirectory,
     removeFile,
     renameFile,
@@ -105,13 +106,11 @@ inlineOr store bytes
   | otherwise = store bytes
 
 -- | Get the blobs of a new graph, which were handed to the drive, onto stable
--- storage, with their names: these are handed to the drive too, and then it
--- empties its cache once
+-- storage, with their names
 flushNewBlobs :: FilePath -> IO ()
 flushNewBlobs graphDir = do
   names <- listDirectory blobs
-  for_ ([blobs </> name | name <- names] <> [blobs]) (`withDirectory` syncToDrive)
-  syncDirectory graphDir
+  syncTogether ([blobs </> name | name <- names] <> [blobs, graphDir])
   where
     blobs = blobsDirectory graphDir
 
@@ -119,28 +118,45 @@ flushNewBlobs graphDir = do
 -- written. When this returns, the file is complete on stable storage, so a
 -- transaction that refers to it may commit.
 storeBlob :: FilePath -> LByteString -> IO Content
-storeBlob graphDir bytes =
-  writeBlob graphDir syncToStableStorage bytes \temporary digest -> do
-    let path = blobPath graphDir digest
-        directory = takeDirectory path
-    isStored <- blobIsIntact graphDir digest
-    hasDirectory <- doesDirectoryExist directory
-    if isStored
-      then removeFile temporary
-      else createDirectoryIfMissing True directory >> renameFile temporary path
-    -- also for a file that was there: whoever stored it may have been killed
-    -- before this
-    syncDirectory directory
-    when (isStored || not hasDirectory) $ syncDirectory (blobsDirectory graphDir)
+storeBlob graphDir = fmap runIdentity . storeBlobs graphDir . Identity
+
+-- | 'storeBlob' for several, which the drive empties its cache for only twice:
+-- before the files get their names, so that no name is there without its
+-- content, and after it. If one can't be written, none gets its name. Until then
+-- all that are new are temporary files, which stay if the program is killed: so
+-- not too many at once.
+storeBlobs :: (Traversable t) => FilePath -> t LByteString -> IO (t Content)
+storeBlobs graphDir contents = do
+  temporaries <- newIORef []
+  flip onException (readIORef temporaries >>= traverse_ (removeIfThere . fst)) do
+    stored <- pooledForConcurrentlyN 8 contents \bytes ->
+      writeBlob graphDir syncToDrive bytes \temporary digest -> do
+        isStored <- blobIsIntact graphDir digest
+        if isStored
+          then removeFile temporary
+          else atomicModifyIORef' temporaries \others -> ((temporary, blobPath graphDir digest) : others, ())
+    new <- readIORef temporaries
+    syncTogether (map fst new)
+    for_ new \(temporary, path) -> do
+      createDirectoryIfMissing True (takeDirectory path)
+      renameFile temporary path
+    -- also for a file or directory that was there: whoever made it may have been
+    -- killed before this
+    let directories =
+          ordNub
+            [ takeDirectory (blobPath graphDir digest)
+            | Content digest _ _ <- Foldable.toList stored
+            ]
+    syncTogether (directories <> [blobsDirectory graphDir | not (null directories)])
+    pure stored
 
 -- | Write a blob to a temporary file, reading the content as it is written, and
 -- flush that. The last action, given the file and its hash, moves it to its
 -- place.
 writeBlob ::
   FilePath -> (Fd -> IO ()) -> LByteString -> (FilePath -> ByteString -> IO ()) -> IO Content
-writeBlob graphDir flush bytes place = do
-  (temporary, h) <- openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
-  flip onException (hClose h >> ignoringMissing (removeFile temporary)) do
+writeBlob graphDir flush bytes place =
+  bracketOnError create undo \(temporary, h) -> do
     hashing <- beginHashing
     size <- writeChunks h hashing 0 (L.toChunks bytes)
     digest <- endHashing hashing
@@ -151,6 +167,8 @@ writeBlob graphDir flush bytes place = do
     place temporary digest
     pure (Content digest size Nothing)
   where
+    create = openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
+    undo (temporary, h) = hClose h `finally` removeIfThere temporary
     writeChunks h hashing size = \case
       [] -> pure size
       chunk : chunks -> do
@@ -161,8 +179,10 @@ writeBlob graphDir flush bytes place = do
         hPut h chunk
         hashPiece hashing chunk
         size' `seq` writeChunks h hashing size' chunks
-    ignoringMissing action =
-      action `catch` \e -> unless (isDoesNotExistError e) (throwIO e)
+
+removeIfThere :: FilePath -> IO ()
+removeIfThere path =
+  removeFile path `catch` \e -> unless (isDoesNotExistError e) (throwIO e)
 
 -- | Whether there is a file for the blob that holds what its name says. One
 -- that doesn't counts as absent.
@@ -328,11 +348,18 @@ blobDamaged graphDir (BlobNotDownloaded nid digest) =
 -- | Flush a directory's entries to stable storage: a rename into it is
 -- durable once this returns
 syncDirectory :: FilePath -> IO ()
-syncDirectory directory = withDirectory directory syncToStableStorage
+syncDirectory directory = withFd directory syncToStableStorage
 
-withDirectory :: FilePath -> (Fd -> IO a) -> IO a
-withDirectory directory =
-  bracket (openFd directory ReadOnly defaultFileFlags {cloexec = True}) closeFd
+-- | Flush files and directories to stable storage: each is handed to the drive,
+-- which then empties its cache once
+syncTogether :: [FilePath] -> IO ()
+syncTogether paths = do
+  for_ paths (`withFd` syncToDrive)
+  for_ (lastMay paths) (`withFd` syncToStableStorage)
+
+withFd :: FilePath -> (Fd -> IO a) -> IO a
+withFd path =
+  bracket (openFd path ReadOnly defaultFileFlags {cloexec = True}) closeFd
 
 -- | Flush what was written to the file to stable storage: on Apple
 -- platforms @fsync@ doesn't, and @F_FULLFSYNC@ does (where the file system
@@ -376,6 +403,17 @@ spec_logBlobs = do
     -- and leaves no temporary file
     _ <- storeBlob dir (L.fromStrict large)
     listDirectory (blobsDirectory dir) `shouldReturn` [unpack (take 2 (hashHex digest))]
+  it "stores several, also the same one twice, or none if one can't be written" $ inGraph \dir -> do
+    let contents = [replicate (1500 + n `mod` 30) (fromIntegral n) | n <- [1 .. 40 :: Int]] <> [large, large]
+        failing = L.fromStrict large <> impureThrow (userError "can't be read")
+    storeBlobs dir (map L.fromStrict contents <> [failing]) `shouldThrow` anyIOException
+    listDirectory (blobsDirectory dir) `shouldReturn` []
+    stored <- storeBlobs dir (map L.fromStrict contents)
+    stored `shouldBe` [Content (contentHash c) (fromIntegral (length c)) Nothing | c <- contents]
+    for_ contents \c -> readBlob dir (contentHash c) `shouldReturn` Just c
+    names <- listDirectory (blobsDirectory dir)
+    filter ((/= 2) . length) names `shouldBe` []
+    storeBlobs dir [] `shouldReturn` []
   it "takes a damaged file for none, and replaces it" $ inGraph \dir -> do
     _ <- storeBlob dir (L.fromStrict large)
     writeFile (blobPath dir digest) ("wrong" :: ByteString)

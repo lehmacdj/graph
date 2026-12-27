@@ -8,7 +8,7 @@ module DAL.Interpreters.SQLiteGraphEditing
   ( runGraphEditingSQLite,
     inOneTransaction,
     retryingForBlobs,
-    storingBlob,
+    storingBlobs,
     readingSQLiteGraph,
   )
 where
@@ -291,7 +291,7 @@ retryingForBlobs g action = attempt mempty
           attempt (keysSet missing <> stored)
         Left (Right (BlobsNotStored blobs)) -> do
           refuseIfStored (keys blobs)
-          for_ (toList blobs) (storingBlob "the data" g)
+          storingBlobs "the data" g (toList blobs)
           -- only their hashes are kept: the run again has the blobs anew
           attempt $! keysSet blobs <> stored
       where
@@ -307,12 +307,12 @@ notDownloaded e =
   (fromException e <&> \(BlobNotDownloaded n digest) -> singletonMap digest n)
     <|> (fromException e <&> \(TextsNotDownloaded texts) -> texts)
 
--- | Store content for transactions of the graph to refer to ('storeBlobFor').
--- The first argument says what it is, for an error.
-storingBlob ::
-  (Members [IOE, Error UserError] r) => Text -> LogGraph -> ByteString -> Eff r ()
-storingBlob what g content =
-  liftIO (try (try (storeBlobFor g content))) >>= \case
+-- | Store contents for transactions of the graph to refer to ('storeBlobsFor').
+-- The first argument says what they are, for an error.
+storingBlobs ::
+  (Members [IOE, Error UserError] r) => Text -> LogGraph -> [ByteString] -> Eff r ()
+storingBlobs what g contents =
+  liftIO (try (try (storeBlobsFor g contents))) >>= \case
     Right (Right ()) -> pure ()
     -- too large
     Right (Left (e :: UserError)) -> throwError e
