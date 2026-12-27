@@ -86,8 +86,12 @@ formal = [
 section = "edges"
 text = "A remove-edge lists the tags of the edge that its writer saw, and kills exactly those."
 formal = ["merge.json#concurrent-add-survives"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#removingWhatTheChangeAdded"]
-gap = "That a program lists every tag that it saw, when the edge has several, is only in the random runs of verification/stores."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#removes an edge with every tag that it has",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#removingWhatTheChangeAdded",
+]
 
 [[rule]]
 section = "edges"
@@ -97,7 +101,13 @@ formal = ["merge.json#concurrent-renames", "merge.json#concurrent-moves"]
 [[rule]]
 section = "explicit-adds-and-ensure-writes"
 text = "writes a fresh tag even when the fact already exists"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#explicitAddsSurviveRemovals"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails",
+  "cli/src/DAL/Log/StoreSpec.hs#removes an edge with every tag that it has",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#explicitAddsSurviveRemovals",
+]
 
 [[rule]]
 section = "explicit-adds-and-ensure-writes"
@@ -112,6 +122,9 @@ app = [
 section = "explicit-adds-and-ensure-writes"
 text = "never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in the two cases that `mg` needs"
 formal = ["test_commands.py"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+]
 
 [[rule]]
 section = "node-existence"
@@ -217,8 +230,13 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalContent
 [[rule]]
 section = "node-data"
 text = "A set-data replaces exactly the versions of its node that its writer saw."
-ge = ["cli/src/DAL/Log/StoreSpec.hs#has versions that saw nothing of each other in conflict"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsReplaceWhatWasSeen"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#has versions that saw nothing of each other in conflict",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsReplaceWhatWasSeen",
+]
 
 [[rule]]
 section = "node-data"
@@ -232,11 +250,13 @@ app = [
 [[rule]]
 section = "node-data"
 text = "Resolving a conflict writes one new version with the chosen content, or a deletion, that replaces all the versions the writer saw."
-formal = [
-  "merge.json#conflict-resolved",
-  "merge.json#resolved-twice",
+formal = ["merge.json#conflict-resolved", "merge.json#resolved-twice"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDataIsAConflict"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDataIsAConflict",
+]
 
 [[rule]]
 section = "node-data"
@@ -323,4 +343,3 @@ section = "label-text-and-twins"
 text = "the one whose id comes first in code point order"
 ge = ["cli/src/DAL/Log/LabelsSpec.hs#uses the first of the plain labels with one text"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel"]
-

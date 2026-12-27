@@ -1310,6 +1310,33 @@ spec_changesOfCommands = do
       set [(e.source, e.transition) | Added e <- actions]
         `shouldBe` set [(nilNID, "d1"), (nilNID, "d2")]
       set [e.sink | Added e <- actions] `shouldBe` targets
+  it "writes neither edges nor data that stay" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        (a, b, c) = (smallNID 1, smallNID 2, smallNID 3)
+        version = "^" <> unpack (take 6 (hashHex (contentHash "same")))
+    createLogGraph dir
+    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      ensureSystemNodes tx
+      for_ [("a", a), ("b", b), ("c", c)] \(l, n) -> link tx nilNID l n
+      link tx b "n" (smallNID 4)
+      for_ [a, b] \n -> Store.setData tx n (inlineContent "same")
+    before <- operationCount dir
+    for_ ["at a {sd " <> show b <> "}", "at a {sd @}", "at a {swd " <> show b <> "}", "at a {sd " <> version <> "}", "at c {sd ^deleted}", "rn a a", "cl a a", "mv a @", "cp a @"] \command -> do
+      (code, _, err) <- ge dir ["-e", command]
+      count <- operationCount dir
+      (command, code, err, count) `shouldBe` (command, 0, "", before)
+    -- the data of the node that survives stays, and is not set again
+    merged <- actionsOf dir "mg a c"
+    merged
+      `shouldMatchList` [ Removed (Edge nilNID "c" c),
+                          Added (Edge nilNID "c" a),
+                          Added (Edge c "merged-into" a),
+                          RemovedNode c,
+                          AddedNode a
+                        ]
+    -- of a rename to several nodes, the edge that is there already stays
+    renamed <- actionsOf dir "rn --all-parents b/n */n"
+    renamed `shouldBe` [Added (Edge a "n" (smallNID 4))]
   it "writes only what rn and mv change" $ inScratch \scratch -> do
     dir <- graphWith scratch [] "mk r; mk t; cl t u; mk m/n; mk o"
     t <- childOf dir nilNID "t"
@@ -1761,6 +1788,24 @@ spec_mergingInCommands = do
     printed <$> ge dir "mg @000000000002 @000000000001" `shouldReturn` (0, "", "")
     printed <$> ge dir backlinks >>= (`shouldNotSatisfy` includes marker)
     printed <$> ge dir "ls @1/new" >>= (`shouldSatisfy` includes (tshow (n 4)))
+  it "deletes a stub by its id, with what is new on it, and nothing else" $ inGraph \dir -> do
+    let stateOf node = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+          let conn = connection tx
+          edges <- Store.allEdges conn
+          (edges,,) <$> Store.nodeExists conn node <*> Store.nodeData conn (n 1)
+    changing dir \tx -> Store.setData tx (n 1) (inlineContent "kept")
+    _ <- ge dir "mg a b"
+    (merged', _, _) <- stateOf (n 2)
+    changing dir \tx -> do
+      Store.insertEdge tx (Edge (n 2) (n 2) (n 3))
+      Store.setData tx (n 2) (inlineContent "new")
+    (code, _, err) <- printed <$> ge dir "rmnf @2"
+    (code, err) `shouldBe` (0, "")
+    stateOf (n 2)
+      `shouldReturn` ( deleteSet (Edge (n 2) mergedIntoNID (n 1)) merged',
+                       False,
+                       Store.HasData (inlineContent "kept")
+                     )
   it "says how to reach a stub whose data is in conflict" $ inGraph \dir -> do
     _ <- ge dir "mg a b"
     for_ ["one", "two"] \content ->
@@ -1876,6 +1921,50 @@ spec_versionsInCommands = do
     (code, out, err) <- printed <$> ge dir ["-e", "at a {sd " <> unpack v1 <> "}"]
     (code, withoutTimes out, err) `shouldBe` (0, "replaced " <> v2 <> " (this device)\n", "")
     versionsIn dir `shouldReturn` [one]
+  it "replaces every current version of the nodes whose data it changes, and no other" do
+    let (n2, n3, n4) = (smallNID 2, smallNID 3, smallNID 4)
+        same = inlineContent "same"
+        other = inlineContent "other"
+        -- a version that saw no other, as concurrent ones do
+        alone tx node content = Store.act tx (SetData node content [])
+        currentTags dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
+          for [n1, n2, n3, n4] \node -> do
+            versions <- Store.dataVersions (connection tx) node
+            tags <- for (map (.tag) versions) \(Tag change i) ->
+              query (connection tx) "SELECT id FROM change WHERE n = ?" [SQLInteger change] >>= \case
+                [[SQLBlob name]] -> pure (TagOf name i)
+                row -> fail (show row)
+            pure (node, sort tags)
+    for_
+      [ ("rmnf a", [(n1, Deleted)]),
+        ("rmnf b", [(n3, Deleted)]),
+        ("mg a/x c", [(n2, other), (n4, Deleted)]),
+        ("mg --keep a c", [(n1, same), (n4, Deleted)]),
+        ("mg a --keep c", [(n1, other), (n4, Deleted)]),
+        ("at b {sd " <> show n4 <> "}", [(n3, other)]),
+        ("at a {swd x}", [(n1, Deleted), (n2, same)]),
+        ("at b {sd " <> unpack v1 <> "}", [(n3, one)]),
+        ("at b {sd ^deleted}", [(n3, Deleted)])
+      ]
+      \(command, expected) -> withVersions [inlineContent "old"] \dir -> do
+        changing dir \tx -> do
+          link tx nilNID "b" n3
+          link tx nilNID "c" n4
+          Store.setData tx n1 same
+        changing dir \tx ->
+          for_ [(n1, same), (n2, Deleted), (n2, Deleted), (n3, one), (n3, two), (n4, other), (n4, other)] $
+            uncurry (alone tx)
+        seen <- currentTags dir
+        map (length . snd) seen `shouldBe` [2, 2, 2, 2]
+        (code, _, err) <- ge dir ["-e", command]
+        (command, code, err) `shouldSatisfy` \(_, done, _) -> done == 0
+        [[SQLInteger final]] <- withLogGraph "ge test" (pure ()) dir \g ->
+          query g.database "SELECT max(n) FROM change" []
+        bytes <- withLogGraph "ge test" (pure ()) dir \g ->
+          withTransaction g Reading id \tx -> storedOperation (connection tx) final >>= traverse (evaluate . force . BL.toStrict)
+        let actions = maybe [] (operationActions . BL.fromStrict) bytes
+        (command, sortOn (view _1) [(node, content, sort replaced) | SetData node content replaced <- actions])
+          `shouldBe` (command, [(node, content, tags) | (node, content) <- expected, (node', tags) <- seen, node == node'])
   it "removes the data in conflict" $ withVersions [one, two] \dir -> do
     (code, out, _) <- printed <$> ge dir ["-e", "at a {sd ^deleted}"]
     (code, length (lines out)) `shouldBe` (0, 2)

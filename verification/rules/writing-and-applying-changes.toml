@@ -130,6 +130,9 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsO
 [[rule]]
 section = "writing-a-change"
 text = "It decodes and validates what it encoded, with the same code that validates received changes."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes no change that a reader would refuse",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/WrittenChangeTests.swift#writesNoInvalidChange",
 ]
@@ -137,6 +140,9 @@ app = [
 [[rule]]
 section = "writing-a-change"
 text = "If anything fails, it rolls the change back and gives a readable error that keeps the code."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes no change that a reader would refuse",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/WrittenChangeTests.swift#writesNoInvalidChange",
 ]

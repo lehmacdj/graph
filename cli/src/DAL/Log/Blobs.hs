@@ -52,7 +52,8 @@ import System.Directory
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile, openBinaryTempFile)
-import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode)
+import System.IO.Unsafe (unsafeInterleaveIO)
+import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode, setFileMode)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly),
@@ -414,6 +415,20 @@ spec_logBlobs = do
     names <- listDirectory (blobsDirectory dir)
     filter ((/= 2) . length) names `shouldBe` []
     storeBlobs dir [] `shouldReturn` []
+  it "gives no file its name before all of them are flushed" $ inGraph \dir -> do
+    -- while the second is written, what is there under temporary names becomes
+    -- files that can't be opened, and so not flushed either
+    rest <- unsafeInterleaveIO do
+      written <- listDirectory (blobsDirectory dir)
+      for_ written \name -> do
+        let path = blobsDirectory dir </> name
+        removeFile path
+        writeFile path ("" :: ByteString)
+        setFileMode path 0
+      pure "rest"
+    storeBlobs dir [L.fromStrict large, L.fromStrict large <> L.fromStrict rest]
+      `shouldThrow` isPermissionError
+    listDirectory (blobsDirectory dir) `shouldReturn` []
   it "takes a damaged file for none, and replaces it" $ inGraph \dir -> do
     _ <- storeBlob dir (L.fromStrict large)
     writeFile (blobPath dir digest) ("wrong" :: ByteString)

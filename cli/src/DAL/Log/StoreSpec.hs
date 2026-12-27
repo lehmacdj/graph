@@ -127,6 +127,21 @@ spec_logStore = do
     withChange g False \c -> insertEdge c (Edge n1 n2 n3)
     rows g "SELECT count(*) FROM edge" `shouldReturn` [[SQLInteger 2]]
 
+  it "removes an edge with every tag that it has" $ inGraph \g -> do
+    let edge = Edge n1 n2 n3
+        other = Edge n3 n2 n1
+    withChange g False \c -> insertEdge c edge
+    withChange g False \c -> traverse_ (insertEdge c) [other, edge]
+    tags <- fmap concat . for [1, 2] $ \n -> do
+      (name, op) <- operationOf g n
+      pure [TagOf name i | (i, AddEdge e) <- zip [0 ..] op.actions, e == edge]
+    length tags `shouldBe` 2
+    withChange g False (`removeEdge` edge)
+    (_, op) <- operationOf g 3
+    [(e, sort removed) | RemoveEdge e removed <- op.actions] `shouldBe` [(edge, sort tags)]
+    length op.actions `shouldBe` 1
+    reading g allEdges `shouldReturn` setFromList [other]
+
   it "deletes a node with every edge that it is part of" $ inGraph \g -> do
     let kept = Edge n3 n2 (smallNID 4)
     withChange g False \c ->
@@ -148,6 +163,34 @@ spec_logStore = do
     withChange g False (`deleteNode` n1)
     (_, op) <- operationOf g 4
     [() | SetData {} <- op.actions] `shouldBe` []
+
+  it "keeps every change under its number, whatever is deleted or fails" $ inGraph \g -> do
+    let changes = rows g "SELECT n, id, state, length, bytes FROM change ORDER BY n"
+        step action = do
+          before <- changes
+          () <- action
+          after <- changes
+          take (length before) after `shouldBe` before
+        edit = step . withChange g False
+    edit \c -> insertEdge c (Edge n1 n2 n3) >> setData c n1 (inlineContent "1")
+    -- the last row is one that a removal of another device only named
+    step $ execute g.database "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)" [SQLBlob (replicate 16 9)]
+    edit \c -> setData c n1 (inlineContent "2")
+    -- nothing is left of what the first ones added
+    edit \c -> traverse_ (deleteNode c) [n1, n3]
+    step $
+      withChange g False (\c -> addNode c n2 Nothing >> void (fail "no"))
+        `shouldThrow` \(_ :: IOException) -> True
+    edit \c -> addNode c n2 Nothing
+    rows g "SELECT n FROM change ORDER BY n" `shouldReturn` map (pure . SQLInteger) [1 .. 5]
+
+  it "writes no change that a reader would refuse" $ inGraph \g -> do
+    withChange g False \c -> addNode c n1 Nothing
+    let state = for ["change", "node", "data", "node_time", "meta"] \table -> rows g ("SELECT * FROM " <> table)
+    before <- state
+    withChange g False (\c -> addNode c n2 Nothing >> act c (SetData n1 (Content "no hash" 7 Nothing) []))
+      `shouldThrow` \(e :: SomeException) -> "(wrote-invalid-change: " `isInfixOf` show e
+    state `shouldReturn` before
 
   it "has versions that saw nothing of each other in conflict" $ inGraph \g -> do
     withChange g False \c -> setData c n1 (inlineContent "1")
@@ -446,12 +489,14 @@ spec_logStore = do
       doesFileExist (dir </> databaseFileName) `shouldReturn` True
 
   it "sets on every connection what makes commits durable" $
-    withSystemTempDirectory "log-store" \dir ->
+    withSystemTempDirectory "log-store" \dir -> do
+      createLogGraph dir
       bracket (openDatabase dir) closeDatabase \conn -> do
         settings <-
-          for ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit"] \name ->
+          for ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit", "foreign_keys"] \name ->
             query conn ("PRAGMA " <> name) []
-        concat settings `shouldBe` map (pure . SQLInteger) [5000, 2, 1, 1, 67108864]
+        concat settings `shouldBe` map (pure . SQLInteger) [5000, 2, 1, 1, 67108864, 0]
+        query conn "PRAGMA journal_mode" [] `shouldReturn` [[SQLText "wal"]]
 
   it "keeps one prepared statement for a text, also if it failed or the tables changed" $
     bracket (openConnection ":memory:") closeDatabase \conn -> do

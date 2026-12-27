@@ -207,8 +207,10 @@ gap = "No test has `--keep` with data in conflict."
 [[rule]]
 section = "ge"
 text = "goes ahead. Its deletion replaces every version"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
+]
 app = []
-gap = "No test deletes a node whose data is in conflict."
 
 [[rule]]
 section = "ge"
@@ -278,6 +280,7 @@ formal = ["merge.json#conflict-resolved"]
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and keeps a version",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#removes the data in conflict",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
 app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAVersionLeavesWhatArrivedSince",

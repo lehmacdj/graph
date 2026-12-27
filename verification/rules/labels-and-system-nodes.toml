@@ -504,7 +504,7 @@ app = "-"
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
-text = "The app removes a tag by deleting the member edges from the tag nodes of that name."
+text = 'In the app, "Remove tag" in the menu of a row deletes the member edges from all tag nodes of that name.'
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingTags",

@@ -39,6 +39,7 @@ section = "rules-for-every-command"
 text = "set-data actions that replace exactly the versions that the writer saw"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says before the editor starts which versions saving will replace",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsReplaceWhatWasSeen",
@@ -51,6 +52,7 @@ formal = []
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
 ]
 app = "-"
 
@@ -59,11 +61,11 @@ section = "rules-for-every-command"
 text = "never sets data to the value a node already has when its data is not in conflict"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
 ]
-gap = "In ge it is checked for `mg` of nodes without data, and not for `sd` or `swd`."
 
 [[rule]]
 section = "rules-for-every-command"
@@ -365,9 +367,9 @@ formal = [
 ]
 ge = [
   "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
 app = "-"
-gap = "No test of ge keeps the data that the survivor has already, and so none sees whether it is written again."
 
 [[rule]]
 section = "data-in-mg"
@@ -444,9 +446,9 @@ formal = ["test_commands.py#test_merge_and_edit"]
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#merges nodes whose data isn't on this device, moving it by its hash",
   "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
 app = "-"
-gap = "No test checks which versions the deletion replaces."
 
 [[rule]]
 section = "data-in-mg"
@@ -556,9 +558,11 @@ app = "-"
 [[rule]]
 section = "stubs"
 text = "**`rmnf` of a stub's id deletes the stub.** The redirect is gone and the survivor is not changed."
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a stub, whose id then means the survivor",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#deletes a stub by its id, with what is new on it, and nothing else",
+]
 app = "-"
-gap = "Only the message and that the survivor stays are checked."
 
 [[rule]]
 section = "stubs"
@@ -821,3 +825,6 @@ gap = "The tests of a dry run have no `rmnf`."
 [[rule]]
 section = "rmnf"
 text = "`rmnf` of a node whose data is in conflict goes ahead, and its deletion replaces every current version that it saw."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
+]

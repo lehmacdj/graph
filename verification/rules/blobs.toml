@@ -30,6 +30,9 @@ text = "Write to a temporary file in `blobs/`."
 [[rule]]
 section = "the-local-store"
 text = "Flush it to stable storage (`F_FULLFSYNC` on Apple platforms)."
+ge = [
+  "cli/src/DAL/Log/Blobs.hs#gives no file its name before all of them are flushed",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNameBeforeTheContentIsFlushed",
 ]
@@ -74,9 +77,13 @@ gap = "The group fails together on read error but flush ordering is unchecked."
 [[rule]]
 section = "the-local-store"
 text = "No file gets its name before its content is on stable storage."
+ge = [
+  "cli/src/DAL/Log/Blobs.hs#gives no file its name before all of them are flushed",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNameBeforeTheContentIsFlushed",
 ]
+gap = "An import into a new graph and a backup give names first and flush before anyone can open the graph."
 
 [[rule]]
 section = "the-local-store"

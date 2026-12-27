@@ -108,6 +108,14 @@ spec_merge = do
       merge g [d, a]
       reading g (`redirectsOf` d) `shouldReturn` [a]
 
+  it "leads the stub of an earlier merge to the new survivor" $ inGraph \g -> do
+    writing g \tx -> traverse_ (insertEdge tx) [Edge l l c, Edge l l b, Edge a l l]
+    merge g [b, c]
+    edgesNow g `shouldReturn` set [Edge l l b, Edge a l l, redirect c b]
+    merge g [a, b]
+    edgesNow g `shouldReturn` set [Edge l l a, Edge a l l, redirect c a, redirect b a]
+    for_ [b, c] \n -> reading g (`isReappeared` n) `shouldReturn` False
+
   it "ends a circle at the node that survives" $ inGraph \g -> do
     writing g \tx -> traverse_ (insertEdge tx) [redirect a b, redirect b a, Edge b l b]
     merge g [a, b]
