@@ -1931,6 +1931,44 @@ func eventually(
         }
     }
 
+    /// The service looks again once it finds that the entry has changed, and after an engine
+    /// that it stopped, though nothing tells it of either change.
+    @Test(arguments: [false, true]) func changedWithoutNews(whileStopping: Bool) async throws {
+        let news = AsyncStream<Void>.makeStream()
+        let sleeps = Mutex(0)
+        let mac = Mac {
+            $0.notifications = { news.stream }
+            $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
+            $0.sleep = { _ in sleeps.withLock { $0 += 1 } }
+            $0.errorOutput = { [configuration = $0.configuration, output = $0.output] in
+                output($0)
+                guard $0.hasPrefix("Stopped syncing") else { return }
+                do {
+                    try configuration.change { $0.graphs[0].pausedSince = nil }
+                } catch { Issue.record(error) }
+            }
+        }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        var lock = whileStopping ? nil : try await EngineLock.tryAcquire(graph: store.directory)
+        func starts() -> Int { mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count - 1 }
+        try await mac.whileServing {
+            if whileStopping {
+                try await eventually { starts() == 1 }
+                try mac.configuration.change { $0.graphs[0].pausedSince = .now }
+                news.continuation.yield()
+                try await eventually { starts() == 2 }
+            } else {
+                try await eventually { mac.log.contains("Waiting until another program stops") }
+                #expect(lock != nil)
+                try mac.configuration.change { $0.graphs[0].region = "r" }
+                lock = nil
+                try await eventually { starts() == 1 }
+            }
+        }
+        #expect(sleeps.withLock { $0 } == 0)
+    }
+
     /// The service hasn't heard of the pause yet, so its engine still runs. It carries out no
     /// request then.
     @Test func pausedBeforeTheServiceHears() async throws {
@@ -2032,10 +2070,7 @@ func eventually(
             #expect(try mac.configuration.load().graphs.first?.remote == target)
             try await eventually { try EngineLock.isHeld(graph: store.directory) }
         }
-        // If it looks between the change of the entry and the news of that, it waits for the news.
-        let isOutOfDate = "Another program has changed \(mac.path("g"))"
-        #expect(
-            sleeps.withLock { $0 } < mac.log.components(separatedBy: isOutOfDate).count)
+        #expect(sleeps.withLock { $0 } == 0)
     }
 
     /// Without an entry too, `status` names the way out, and `resume` makes the entry.

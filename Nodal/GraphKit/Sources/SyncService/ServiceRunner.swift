@@ -51,6 +51,12 @@ struct ServiceRunner {
                     + "after a change (no-notifications)")
             },
             Task { for await _ in fileChanges { new.yield() } },
+            Task {
+                for await _ in service.ends.stream {
+                    await service.askToLook()
+                    new.yield()
+                }
+            },
             Task { for await _ in news { await service.reload() } },
         ]
         for await _ in ends { break }
@@ -100,6 +106,9 @@ private actor Service {
     private let keys: any GraphKeyStore
     private let isOnce: Bool
     private let log: @Sendable (String) -> Void
+    /// An element after each engine that the service stopped, or that let go because its entry
+    /// or directory had changed. Nothing else may tell the service of a change until then.
+    let ends = AsyncStream.makeStream(of: Void.self)
     /// By directory, the entries that are to be synced.
     private var runners: [String: EntryRunner] = [:]
     /// The last runner of each directory, which can still be stopping.
@@ -141,7 +150,8 @@ private actor Service {
             FileID($0.directory).map { places.insert($0).inserted } ?? true
         }
         let wanted = Dictionary(
-            entries.filter { !$0.graph.isStopped }.map { ($0.directory, $0) }, uniquingKeysWith: { $1 })
+            entries.filter { !$0.graph.isStopped }.map { ($0.directory, $0) },
+            uniquingKeysWith: { first, _ in first })
         let before = credentials
         credentials = [:]
         for bucket in ServiceConfiguration(graphs: Array(wanted.values)).bucketsWithCredentials {
@@ -159,11 +169,12 @@ private actor Service {
             runners[directory] = nil
             await runner.stop()
         }
-        // It could have begun to stop meanwhile.
-        if isStopping { return }
         for (directory, entry) in wanted where runners[directory] == nil {
+            // It could have begun to stop meanwhile.
+            if isStopping { return }
             let runner = EntryRunner(
-                entry, context: context, keys: keys, isOnce: isOnce, log: log)
+                entry, context: context, keys: keys, isOnce: isOnce, ends: ends.continuation,
+                log: log)
             runners[directory] = runner
             await runner.start(after: latest.updateValue(runner, forKey: directory))
         }
@@ -197,6 +208,8 @@ private actor EntryRunner {
     private let keys: any GraphKeyStore
     /// Whether to do only what can be done now.
     private let isOnce: Bool
+    /// Those of the service.
+    private let ends: AsyncStream<Void>.Continuation
     private let log: @Sendable (String) -> Void
     private var task: Task<Void, Never>?
     private var engine: SyncEngine?
@@ -210,12 +223,14 @@ private actor EntryRunner {
 
     init(
         _ entry: GraphConfiguration, context: ServiceContext, keys: any GraphKeyStore,
-        isOnce: Bool, log: @escaping @Sendable (String) -> Void
+        isOnce: Bool, ends: AsyncStream<Void>.Continuation,
+        log: @escaping @Sendable (String) -> Void
     ) {
         self.entry = entry
         self.context = context
         self.keys = keys
         self.isOnce = isOnce
+        self.ends = ends
         self.log = log
     }
 
@@ -260,6 +275,7 @@ private actor EntryRunner {
     }
 
     private func run() async {
+        defer { if isStopping { ends.yield() } }
         var (failures, last) = (0, "")
         while !isStopping {
             hasNews = false
@@ -269,6 +285,7 @@ private actor EntryRunner {
                 if isStopping { return }
                 if error is IsOutOfDate {
                     log("Another program has changed \(entry.directory) or its configuration")
+                    ends.yield()
                 } else {
                     let text = describe(error)
                     if text != last {
@@ -279,7 +296,7 @@ private actor EntryRunner {
                 if isOnce { return }
                 if hasNews { continue }
                 let pause: Task<Void, any Error>
-                if Self.needsAnotherProgram(error) {
+                if Self.needsNews(error) {
                     pause = Task { for await _ in AsyncStream(Void.self, { _ in }) {} }
                 } else {
                     failures += 1
@@ -292,11 +309,11 @@ private actor EntryRunner {
         }
     }
 
-    /// Whether time doesn't help: `ge sync resume` tells the service when it has finished a
-    /// merge, and an update of this program starts the service again.
-    private static func needsAnotherProgram(_ error: any Error) -> Bool {
+    /// Whether time doesn't help: the service reads a changed entry, `ge sync resume` tells it
+    /// when it has finished a merge, and an update of this program starts the service again.
+    private static func needsNews(_ error: any Error) -> Bool {
         switch error {
-        case LogStoreError.mergePending, GraphStoreError.newerSchema: true
+        case is IsOutOfDate, LogStoreError.mergePending, GraphStoreError.newerSchema: true
         default: false
         }
     }
@@ -361,7 +378,7 @@ extension LogStore.Options {
     static let service = LogStore.Options(program: Bundle.main.program(named: "graph-syncd"))
 }
 
-/// The entry or the directory has changed, and the service hears of that.
+/// The entry or the directory has changed, so the service has to look at both again.
 private struct IsOutOfDate: Error {}
 
 /// Handles these signals, instead of what they do otherwise, while this exists.
