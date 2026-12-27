@@ -46,7 +46,7 @@ actor FileUploads {
     /// Why a file couldn't be uploaded.
     private struct Failure: Error, CustomStringConvertible {
         var description: String
-        /// The bucket couldn't be reached, which isn't about this file.
+        /// It isn't about this file: the bucket couldn't be reached, or refused more than the file.
         var isTemporary: Bool
     }
 
@@ -338,7 +338,7 @@ actor FileUploads {
             // It was only stopped.
             if (try? rethrowCancellation(error)) == nil { return }
             let failure = failure(of: hash, error)
-            if !failure.isTemporary, failure.description != file.failure?.description {
+            if failure.description != file.failure?.description {
                 progress += 1
             }
             // 30 seconds, doubling up to an hour.
@@ -379,6 +379,6 @@ actor FileUploads {
         }
         return Failure(
             description: "the file \(blobs.url(for: hash).path) can't be uploaded now: \(error)",
-            isTemporary: (error as? ObjectStoreError)?.mayHaveWritten == true)
+            isTemporary: (error as? ObjectStoreError).map { !$0.isAboutTheSize } ?? false)
     }
 }

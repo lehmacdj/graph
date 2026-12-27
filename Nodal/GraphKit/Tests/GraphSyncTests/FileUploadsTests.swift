@@ -178,6 +178,25 @@ import Testing
         #expect(try await device.store.notices() == [])
     }
 
+    /// Refused credentials say nothing about a file. They are an error of the engine, as for a segment.
+    @Test(arguments: [401, 403]) func refusedCredentials(status: Int) async throws {
+        let device = try await TestDevice(front, clock)
+        try await addFile(device)
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            throw ObjectStoreError.http(
+                status: status, code: "AccessDenied", message: nil, request: "PUT")
+        }
+        let cycle = try await device.engine.completeCycle()
+        #expect(cycle.sent == 0)
+        #expect(cycle.error?.contains("(HTTP \(status), AccessDenied)") == true)
+        #expect(try await device.store.notices() == [])
+        #expect(try await unsent(device) == 1)
+        front.before(nil)
+        let last = try await device.engine.completeCycle()
+        #expect(last.sent == 1 && last.error == nil)
+    }
+
     /// If the segment isn't sent, its files are looked for again.
     @Test func looksForFilesAgainAfterARefusal() async throws {
         let device = try await TestDevice(front, clock)
