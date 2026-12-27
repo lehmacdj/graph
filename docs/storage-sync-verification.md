@@ -416,7 +416,7 @@ The checks notice a missing file, a changed byte, a missing row, and a database 
 - **Stopped and killed** six times while it downloaded, in three rounds, it was complete afterwards.
 - **Files that the bucket lacks** are named in the status, and the others come. Once the files were back, they came without a restart.
 - **Turned off,** it deletes no file and fetches no new one.
-- **A fault:** turned off and on again while files are still being downloaded, the rest doesn't come until the service restarts. The engine then adds wants only for changes that arrive later.
+- **Turned off and on again** while files are still being downloaded, also with a restart of the service in between, it fetches the rest (at `3057942f`). Before `50679c75` and `5e794563`, the rest didn't come.
 
 Not tried: a full disk, changes that wait for an update, and the switch in the app. The scripts aren't in the repository.
 
@@ -544,7 +544,7 @@ With `--keep`, the data of the other nodes is discarded on purpose, so the rando
 
 ## The formats before the freeze
 
-These checks are for the gate [before the format is frozen](storage-sync-next/implementation-plan.md#gates).
+The owner froze the format as version 1 on 2026-12-26. These checks were for the gate [before the freeze](storage-sync-next/implementation-plan.md#gates). A fault that is found in the format from now on is the owner's to decide.
 
 - **The text is enough.** For the format before that change, an agent wrote the formats in Python from the specification alone, without seeing code, vectors or generators. Its code agrees with all the [shared vectors](storage-sync-vectors/README.md) of changes, ids, segments, statuses, the directory, envelopes, names, key codes, clocks and label texts in 1,006 of 1,009 comparisons. The other three are objects of another graph, for which it wasn't given the graph id to compare with.
 - **The present format.** An agent of another provider wrote the formats again from the text at the change to program versions and zones. Its code, unchanged, agreed with all the vectors at `70057552` that concern what it implements. Then the list of held segments was taken [out of the format](storage-sync-next/object-storage.md#segments), and out of that code too, by hand. The code, `GraphKit` and `ge` agree with the vectors at `6b7f9cf2`. Of 125 mistakes planted in a corrected copy, 120 are noticed. The other five can't show in a vector file or need a writer's test.
@@ -616,9 +616,15 @@ As a control, 14 mistakes were put into the model one at a time, such as countin
 
 As a control, differences are planted in every third graph and have to be noticed.
 
-**Types.** The second implementation then got [the present rules for types](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), again from the text. `ge` at `776e91ee` agrees with it in 4,900 random graphs, many with types and extensions made by hand, and in one of 51,442 nodes. Of 13 mistakes planted in the rules, 11 are noticed. The other two matter only for a type without a node whose more general type the user made by hand. About 1,200 random commands (`tag`, `mv`, `cp` and `--dry-run`) that name a type in a path chose, made and refused types as the rules say. Correcting types and `check-types` aren't covered.
+**Types.** The second implementation then got [the present rules for types](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), again from the text. `ge` at `411ff0f0` agrees with it in 4,300 random graphs and in one of 51,458 nodes. Many of them have types and extensions made by hand, also above types that have no node, texts of up to 200 kB whose end decides, fixed ids in use, ids that differ in capitals, system nodes used as dates, and days with two parents. About half are refused, each for the reasons that the rules give. Interruptions, changing sources and odd targets came out as before. In one import of 7,238 real files (610 MB, at `dc62f196`), every type is as the rules say, and `check-types` lists none.
 
-**Limits.** Interruptions and changing sources weren't tried again with the present types. Targets in iCloud Drive, a full disk, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for interruptions and changing sources aren't in the repository.
+Of 13 mistakes planted in the rules at `776e91ee`, 11 were noticed. The other two matter only for a type without a node whose more general type the user made by hand, which the graphs had too rarely then. About 1,200 random commands (`tag`, `mv`, `cp` and `--dry-run`) that name a type in a path chose, made and refused types as the rules say.
+
+**Correcting types.** About 2,100 random commands at `dc62f196` (`sd`, `swd`, `vi`, tags, `check-types` and the commands that it prints, also with files that aren't on the device) left the types that a model of [the rules](storage-sync-next/imports-types-and-migration.md#who-writes-types) gives. Two devices that changed the same 70 files at once, in four rounds, ended with the same types, and `check-types` listed the right files on both. After a conflict was solved, no type was changed, and a type that didn't fit was named.
+
+**A fault:** at `411ff0f0`, the time to find the type of data that isn't UTF-8 grows with the square of its size in `:import`, `sd`, `vi` and `check-types`: 17 s for a JPEG of 0.8 MB. `--import-node-files` isn't affected.
+
+**Limits.** Targets in iCloud Drive, a full disk, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for correcting types aren't in the repository.
 
 ## Checking the prototypes
 
