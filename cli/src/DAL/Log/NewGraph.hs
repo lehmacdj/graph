@@ -114,7 +114,8 @@ buildPrefix making target =
 
 -- | Refuse a place for the new graph that can't be used, before any work, and
 -- name what a killed import or backup to the same place left. Both paths are
--- absolute, and there is a directory at the source.
+-- absolute, and there is a directory at the source. Warn of a place that isn't a
+-- good one.
 checkPlaces :: Making -> FilePath -> FilePath -> IO ()
 checkPlaces making source target = do
   checkNothingAt making target
@@ -153,6 +154,7 @@ checkPlaces making source target = do
         <> " that was killed, unless one to the same place is running now (unfinished-"
         <> name' making
         <> "). Nothing uses it, so you can delete it"
+  warnOfProtectedFolder target
   where
     parent = takeDirectory target
     article = (if making == Import then "an " else "a ") <> name' making

@@ -2,7 +2,7 @@ import Foundation
 
 /// The places that aren't for SQLite graphs, or not good ones
 /// (docs/storage-sync-next/local-database.md and processes-on-one-device.md). `ge` has the same
-/// rule and text for iCloud Drive (DAL/Log/Places.hs).
+/// rules and texts (DAL/Log/Places.hs).
 public struct GraphPlaces: Sendable {
     private let home: String
 
@@ -15,13 +15,25 @@ public struct GraphPlaces: Sendable {
         if isWithin("Library/Mobile Documents", directory) { throw .inICloudDrive(directory) }
     }
 
-    /// What to warn of if the sync service may not reach a graph in this directory.
+    /// What to warn of if macOS may sync a graph in this directory with iCloud, or the sync
+    /// service may not reach it.
     public func warning(for directory: URL) -> String? {
-        guard ["Documents", "Desktop", "Downloads"].contains(where: { isWithin($0, directory) })
-        else { return nil }
-        return "\(directory.path) is in a folder that macOS protects from background programs, so the "
-            + "sync service may get no access to it. Keep graphs elsewhere, such as in ~/Graphs "
-            + "(protected-folder)"
+        if ["Documents", "Desktop"].contains(where: { isWithin($0, directory) }) {
+            return Self.warning(for: directory, maySyncWithICloud: true)
+        }
+        return isWithin("Downloads", directory)
+            ? Self.warning(for: directory, maySyncWithICloud: false) : nil
+    }
+
+    static func warning(for directory: URL, maySyncWithICloud: Bool) -> String {
+        directory.path
+            + (maySyncWithICloud
+                ? " is in Documents or on the Desktop, which macOS may sync with iCloud. That can "
+                    + "damage the graph's database. macOS also protects these folders from background "
+                    + "programs, so the sync service may get no access to the graph."
+                : " is in a folder that macOS protects from background programs, so the sync service "
+                    + "may get no access to it.")
+            + " Keep graphs elsewhere, such as in ~/Graphs (protected-folder)"
     }
 
     /// Whether the directory is this folder of the home directory or somewhere in it, by what

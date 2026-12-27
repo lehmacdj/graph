@@ -16,6 +16,7 @@ import DAL.FileSystemOperations.MetadataWriteDiff
 import DAL.Log.Backup (backUpGraph)
 import DAL.Log.Database
 import DAL.Log.Labels (describeAction, ensureSystemNodes, lacksSystemNodes)
+import DAL.Log.Places (warnOfProtectedFolder)
 import DAL.Log.SyncWarnings (syncWarnings)
 import DAL.RawGraph
 import DAL.SQLite.Database
@@ -417,6 +418,7 @@ graphDirInitialization program graphDir options = do
               createLogGraph graphDir
               withLogGraph program (pure ()) graphDir \g ->
                 withTransaction g Writing id ensureSystemNodes
+              warnOfProtectedFolder graphDir
           Just others ->
             failWith $
               "there is something at "

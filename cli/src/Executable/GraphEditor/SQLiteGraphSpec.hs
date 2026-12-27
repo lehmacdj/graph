@@ -290,6 +290,22 @@ spec_sqliteGraph = againIfGeIsKilled do
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
       all (`isInfixOf` said) ["(edges-not-members)", "-\"first\"-> ", ".g.importing1 is left", "(unfinished-import)" :: Text]
     listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", ".g.importing1"])
+  it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        graph = scratch </> "g.sqlite"
+        saidFor arguments = do
+          (code, _, err) <- geNewWith [("HOME", scratch)] arguments
+          (arguments, code) `shouldBe` (arguments, 0)
+          pure (decodeUtf8 err :: Text)
+        says text said = ((text :: Text) `isInfixOf` said) :: Bool
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    _ <- geNew ["--new", "--sqlite", graph, "-e", "mk a"]
+    for_ [("Documents", True, True), ("Desktop", True, True), ("Downloads", True, False), ("Graphs", False, False)] \(folder, warns, synced) -> do
+      let at name = scratch </> folder </> name
+      createDirectory (scratch </> folder)
+      for_ [["--new", "--sqlite", at "a", "-e", "nid"], ["--import-node-files", source, at "b", "-e", "nid"], ["backup", graph, at "c"]] \arguments -> do
+        said <- saidFor arguments
+        (arguments, says "(protected-folder)" said, says "iCloud" said) `shouldBe` (arguments, warns, synced)
   it "makes no SQLite graph in iCloud Drive, by any name" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
         graph = scratch </> "g.sqlite"

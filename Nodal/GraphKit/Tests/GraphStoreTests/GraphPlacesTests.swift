@@ -1,6 +1,7 @@
 import Foundation
-import GraphStore
 import Testing
+
+@testable import GraphStore
 
 @Suite struct GraphPlacesTests {
     let home = FileManager.default.temporaryDirectory
@@ -23,6 +24,9 @@ import Testing
             [String: String].self, from: Data(contentsOf: root.appending(path: "graph-places.json")))
         let directory = URL(filePath: try #require(texts["directory"]))
         #expect(GraphStoreError.inICloudDrive(directory).description == texts["target-in-icloud"])
+        for (synced, code) in [(false, "protected-folder"), (true, "protected-folder-in-icloud")] {
+            #expect(GraphPlaces.warning(for: directory, maySyncWithICloud: synced) == texts[code])
+        }
     }
 
     @Test func refusesICloudDriveByAnyName() throws {
@@ -52,6 +56,7 @@ import Testing
         for path in ["Documents/g", "Desktop/a/g", "Downloads/g", "link/g"] {
             let warning = places.warning(for: home.appending(path: path))
             #expect(warning?.contains("(protected-folder)") == true, "\(path)")
+            #expect(warning?.contains("iCloud") == (path != "Downloads/g"), "\(path)")
         }
         #expect(places.warning(for: home.appending(path: "Graphs/g")) == nil)
         #expect(places.warning(for: home.appending(path: "Documents 2/g")) == nil)

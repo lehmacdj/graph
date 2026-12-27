@@ -1,4 +1,6 @@
 {
   "directory": "/graphs/my notes",
-  "target-in-icloud": "/graphs/my notes is in iCloud Drive, which would damage the graph's database (target-in-icloud): choose another place"
+  "target-in-icloud": "/graphs/my notes is in iCloud Drive, which would damage the graph's database (target-in-icloud): choose another place",
+  "protected-folder": "/graphs/my notes is in a folder that macOS protects from background programs, so the sync service may get no access to it. Keep graphs elsewhere, such as in ~/Graphs (protected-folder)",
+  "protected-folder-in-icloud": "/graphs/my notes is in Documents or on the Desktop, which macOS may sync with iCloud. That can damage the graph's database. macOS also protects these folders from background programs, so the sync service may get no access to the graph. Keep graphs elsewhere, such as in ~/Graphs (protected-folder)"
 }
