@@ -321,6 +321,42 @@ extension LogStore {
         #expect(try await device.store.notices() == [])
     }
 
+    /// A look for the key before its time, such as after a changed configuration, doesn't put
+    /// off the next one. An edit causes none.
+    @Test(arguments: [SyncEngine.Occasion.now, .flush, .due])
+    func earlyLooksForTheKey(_ occasion: SyncEngine.Occasion) async throws {
+        let keys = CountingKeyStore()
+        let device = try await TestDevice(front, clock, keys: keys)
+        let start = clock.now
+        var next = await device.engine.cycle(.now).next
+        for seconds in [30, 90, 210, 450, 750, 1_050] {
+            #expect(next == start + .seconds(seconds))
+            for _ in 0..<5 {
+                clock.advance(by: .seconds(5))
+                try await device.addNode()
+                let looks = await keys.looks
+                #expect(await device.engine.cycle(occasion).next == next)
+                #expect((await keys.looks > looks) == (occasion != .due))
+            }
+            clock.advance(by: try #require(next) - clock.now)
+            next = await device.engine.cycle().next
+        }
+    }
+
+    /// The graph then doesn't wait for the time of the next look.
+    @Test func keyThatAnEarlyLookFinds() async throws {
+        let first = try await TestDevice(front, clock)
+        try await first.addNode()
+        #expect(await first.engine.cycle(.now).sent == 1)
+        let keys = InMemoryGraphKeyStore()
+        let device = try await TestDevice(front, clock, keys: keys)
+        #expect(await device.engine.cycle(.now).next == clock.now + .seconds(30))
+        await keys.add(testKeys())
+        #expect(await device.engine.cycle(.flush).next == clock.now)
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(try await device.store.nodes() == first.store.nodes())
+    }
+
     // MARK: When things happen
 
     /// 30 seconds after a change, and otherwise longer and longer.
@@ -1154,4 +1190,16 @@ extension InMemoryObjectStore {
     func objects() -> [String: Data] {
         Dictionary(uniqueKeysWithValues: keys.map { ($0, object($0)!) })
     }
+}
+
+/// Without keys.
+private actor CountingKeyStore: GraphKeyStore {
+    private(set) var looks = 0
+
+    func items(of graph: GraphID) -> [KeyID: Data] {
+        looks += 1
+        return [:]
+    }
+
+    func add(_ keys: GraphKeys) {}
 }

@@ -208,6 +208,7 @@ public actor SyncEngine {
             state = try await store.syncState()
         }
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
+        let nextLook = parts == nil ? nextDiscovery : nil
         if occasion == .now { await endWaits() }
         // An engine that stops carries out no request. A move comes first, and forgets those
         // from before it.
@@ -248,7 +249,7 @@ public actor SyncEngine {
         if state.mayConnect, state.isFirstSyncPending {
             parts = nil
             if !isPlaceTaken, occasion != .flush, isDue(nextDiscovery) {
-                try await findKey()
+                try await findKey(nextLook: nextLook)
                 state = try await store.syncState()
             }
             if state.isFirstSyncPending {
@@ -263,7 +264,7 @@ public actor SyncEngine {
         if state.maySync {
             let retirements = isStopping ? [] : try await store.requestedRetirements()
             if parts == nil, occasion == .flush || isDue(nextDiscovery) || !retirements.isEmpty {
-                try await findKey()
+                try await findKey(nextLook: nextLook)
             }
             try await retire(retirements)
             state = try await store.syncState()
@@ -371,7 +372,10 @@ public actor SyncEngine {
 
     /// Before anything is read or written with a key, it must be known to be the
     /// graph's. After a first sync, so must the place in the bucket.
-    private func findKey() async throws {
+    /// - Parameter nextLook: when it would have been looked for if nothing had asked for that
+    ///   earlier, such as a changed configuration. If it fails, that stays.
+    private func findKey(nextLook: ContinuousClock.Instant?) async throws {
+        let isEarly = !isDue(nextLook)
         isReceiving = true
         defer { isReceiving = false }
         do {
@@ -397,14 +401,18 @@ public actor SyncEngine {
                     remote: remote, store: store, cache: options.cache, now: options.now),
                 repair: BucketRepair(
                     remote: remote, store: store, files: files, mostFiles: options.filesOfRepair))
-            interval = Self.shortestInterval
+            (nextDiscovery, interval) = (nil, Self.shortestInterval)
             problems[.discovery] = nil
         } catch {
             try rethrowCancellation(error)
             problems[.discovery] = [error]
             isPlaceTaken = error is GraphAlreadyExists || error is NewerRemoteFormat
-            nextDiscovery = options.now() + interval
-            interval = min(interval * 2, Self.longestInterval)
+            if isEarly {
+                nextDiscovery = nextLook
+            } else {
+                nextDiscovery = options.now() + interval
+                interval = min(interval * 2, Self.longestInterval)
+            }
             if error as? KeyProblem == .needed {
                 try await store.addNotice(.keyNeeded, describe(error))
             }

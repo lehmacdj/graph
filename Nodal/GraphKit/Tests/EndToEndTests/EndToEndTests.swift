@@ -1129,7 +1129,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         #expect(try await !two.nodes().contains(node))
         #expect(try await two.unsentChanges().count == 1)
         try FileManager.default.moveItem(at: away, to: second.keys)
-        // It looks again after 30 seconds, and later if another test run has woken it, but at
+        // It looks again after 30 seconds, also if another test run has woken it, and then at
         // least every 5 minutes.
         try await eventually("it finds the key", within: .seconds(330), posting: false) {
             try await two.nodes().contains(node)
