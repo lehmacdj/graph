@@ -19,7 +19,7 @@ import DAL.Log.NewGraph
 import DAL.Log.Operation (Content)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (runRawGraphWithPath)
-import DAL.SQLite.Database (Hlc (..), isSQLiteGraph)
+import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query)
 import Data.ByteString.Lazy qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -63,10 +63,12 @@ data Stage
 -- says that such nodes are to show the moment of the import. The first is what
 -- the change says of the program.
 importNodeFiles :: Text -> Bool -> FilePath -> FilePath -> IO ()
-importNodeFiles = importNodeFilesWith \_ -> pure ()
+importNodeFiles = importNodeFilesWith getPOSIXTime \_ -> pure ()
 
-importNodeFilesWith :: (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> IO ()
-importNodeFilesWith reached program cutFutureTimes source target' = readably Import do
+-- | Given the clock that the source is checked with
+importNodeFilesWith ::
+  IO POSIXTime -> (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> IO ()
+importNodeFilesWith clock reached program cutFutureTimes source target' = readably Import do
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
   unlessM (doesDirectoryExist source) . failWith $
     "there is no graph of node files at "
@@ -96,7 +98,7 @@ importNodeFilesWith reached program cutFutureTimes source target' = readably Imp
       orChanged :: IO a -> IO a
       orChanged action =
         readably Import action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
-  (plan, withData) <- orChanged (readSource reached cutFutureTimes source noted)
+  (plan, withData) <- orChanged (readSource clock reached cutFutureTimes source noted)
   sayErr $
     "importing "
       <> counted (length plan.nodes) "node"
@@ -104,7 +106,7 @@ importNodeFilesWith reached program cutFutureTimes source target' = readably Imp
       <> counted (length withData) "data file"
       <> "; this can take minutes"
   let buildUnchanged new = do
-        types <- orChanged . noticingFullDisk new $ build reached program source new plan withData
+        types <- orChanged . noticingFullDisk new $ build reached program cutFutureTimes source new plan withData
         reached GraphBuilt
         checkUnchanged
         pure types
@@ -129,26 +131,43 @@ shownTime :: POSIXTime -> IO Text
 shownTime t =
   pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> utcToLocalZonedTime (posixSecondsToUTCTime t)
 
+-- | A paragraph with these nodes and their times, which are later than the clock
+timesInTheFuture :: POSIXTime -> Map NID (Set Int64) -> IO [Text]
+timesInTheFuture now tooLate = do
+  clock <- shownTime now
+  listing
+    ( "this device's clock shows "
+        <> clock
+        <> ", and these nodes have times later than that (times-in-the-future). If \
+           \the clock is wrong, set it. If the times are, --cut-future-times imports \
+           \the nodes, which then show the moment of the import"
+    )
+    <$> for (mapToList tooLate) \(n, times) -> do
+      shown <- traverse (shownTime . (/ 1000) . fromIntegral) (toList times)
+      pure (tshow n <> ": " <> intercalate ", " (ordNub shown))
+
+-- | Say what stops the import, in paragraphs
+refuse :: FilePath -> [Text] -> IO a
+refuse source problems =
+  failWith . intercalate "\n" $
+    "the graph at "
+      <> pack source
+      <> " wasn't imported. See to this, and import it again:"
+      : problems
+
 -- | What to import, and the nodes with data. All that stops the import and can
 -- be known without the contents of data files is said at once, but for damage,
 -- with which the rest can't be told.
-readSource :: (Stage -> IO ()) -> Bool -> FilePath -> SourceFiles -> IO (Plan, Set NID)
-readSource reached cutFutureTimes source noted = do
+readSource :: IO POSIXTime -> (Stage -> IO ()) -> Bool -> FilePath -> SourceFiles -> IO (Plan, Set NID)
+readSource clock reached cutFutureTimes source noted = do
   let unknown = unknownFiles noted
       ofUnknown =
         listing
           "the import doesn't know these files, and nothing of them would be in the new graph \
           \(unknown-files). Move what doesn't belong to the graph elsewhere"
           (map describeUnknown (keys unknown))
-      refuse :: [Text] -> IO a
-      refuse problems =
-        failWith . intercalate "\n" $
-          "the graph at "
-            <> pack source
-            <> " wasn't imported. See to this, and import it again:"
-            : problems
   -- reading a pipe would wait for good
-  when (any (\(name, f) -> isNodeFile name && f.kind == Waiting) (mapToList unknown)) $ refuse ofUnknown
+  when (any (\(name, f) -> isNodeFile name && f.kind == Waiting) (mapToList unknown)) $ refuse source ofUnknown
   scan <-
     runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source scanGraph))
       >>= either throwIO pure
@@ -169,8 +188,7 @@ readSource reached cutFutureTimes source noted = do
             <> counted (length unknown) "file"
             <> " in it that ge doesn't know, such as one that iCloud hasn't downloaded. Look at \
                \that first, since `fix` removes the edges to a node whose file is missing"
-  now <- getPOSIXTime
-  clock <- shownTime now
+  now <- clock
   let nodes = readableNodes scan.files
       dataFiles = setFromList [n | n <- keys scan.files.others, dataFile n `member` noted, dataFile n `notMember` unknown]
       withData = dataFiles `Set.intersection` Map.keysSet nodes
@@ -189,9 +207,7 @@ readSource reached cutFutureTimes source noted = do
       tooLarge n = maybe False ((> maximumBlobSize) . (.size)) (lookup (dataFile n) noted)
   unreadable <- filterM (fmap not . mayRead) (toList withData)
   hasFileProgram <- isJust <$> findExecutable "file"
-  tooLate <- for (mapToList obstacles.tooLate) \(n, times) -> do
-    shown <- traverse (shownTime . (/ 1000) . fromIntegral) (toList times)
-    pure (tshow n <> ": " <> intercalate ", " (ordNub shown))
+  tooLate <- timesInTheFuture now obstacles.tooLate
   let problems =
         ofUnknown
           <> listing
@@ -219,14 +235,7 @@ readSource reached cutFutureTimes source noted = do
           <> listing
             "labels can't have the character U+0000 (label-with-nul). Rename these"
             (map shownEdge (toList obstacles.withNul))
-          <> listing
-            ( "this device's clock shows "
-                <> clock
-                <> ", and these nodes have times later than that (times-in-the-future). If \
-                   \the clock is wrong, set it. If the times are, --cut-future-times imports \
-                   \the nodes, which then show the moment of the import"
-            )
-            tooLate
+          <> tooLate
           <> listing
             "data that can't be read (data-not-imported)"
             ( [tshow n <> ": there is no permission to read " <> pack (dataFile n) | n <- unreadable]
@@ -247,15 +256,15 @@ readSource reached cutFutureTimes source noted = do
         \only where they are (data-without-node): "
           <> intercalate ", " [pack (legacyNodeDataFile source n) | n <- toList orphans]
       pure (plan, withData)
-    _ -> refuse problems
+    _ -> refuse source problems
   where
     dataFile = takeFileName . legacyNodeDataFile source
     mayRead n = fileAccess (legacyNodeDataFile source n) True False False
 
 -- | Make the graph in this directory. Returns the edges from types to files
 -- that it added.
-build :: (Stage -> IO ()) -> Text -> FilePath -> FilePath -> Plan -> Set NID -> IO [(NID, NID)]
-build reached program source new plan withData = do
+build :: (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> Plan -> Set NID -> IO [(NID, NID)]
+build reached program cutFutureTimes source new plan withData = do
   createLogGraph new
   types <-
     fmap (mapFromList @(Map NID (Maybe MimeType)) . concat) $
@@ -272,9 +281,19 @@ build reached program source new plan withData = do
           [t | e <- toList plan.edges, PlainText t <- [e.transition]]
             <> concat [[domain, rest] | (domain, rest, _) <- toList plan.urls]
     for_ (filter ((> 1024) . length) (map encodeUtf8 texts)) (storeBlobFor g)
-    withTransaction g {onLargeChange = sayErr largeChangeWarning} Importing id \tx ->
+    withTransaction g {onLargeChange = sayErr largeChangeWarning} Importing id \tx -> do
+      ensureSystemNodes tx
+      unless cutFutureTimes (checkTimes tx)
       writePlan tx plan contents
   where
+    -- The clock may have been set back since the source was checked, and the
+    -- times are cut to that of the change, which has one by now.
+    checkTimes tx =
+      query (connection tx) "SELECT hlc_wall FROM change" [] >>= traverse_ \case
+        [SQLInteger wall] -> do
+          problems <- timesInTheFuture (fromIntegral wall / 1000) (laterThan wall plan.times)
+          unless (null problems) (refuse source problems)
+        row -> fail ("a change has the time " <> show row)
     importData n answer =
       ( do
           content <- withBinaryFile file ReadMode (L.hGetContents >=> contentOfNewGraph new)
@@ -296,7 +315,6 @@ build reached program source new plan withData = do
 
 writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO [(NID, NID)]
 writePlan tx plan contents = do
-  ensureSystemNodes tx
   for_ plan.nodes \n -> case toList (findWithDefault mempty n plan.times) of
     [] -> Store.addNode tx n Nothing
     times -> for_ times \t -> Store.addNode tx n (Just (Hlc t 0))

@@ -9,7 +9,7 @@ import DAL.SQLite.Database (Hlc (..), query)
 import DAL.Serialization (initializeGraph, serializeNodeEx)
 import Data.ByteString qualified as B
 import Data.Time (utcToLocalZonedTime)
-import Data.Time.Clock.POSIX (getPOSIXTime)
+import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Error.UserError
 import Graph.Import.NodeFiles
 import Graph.SystemNodes
@@ -129,7 +129,7 @@ spec_importNodeFiles = do
   it "lists all that stops an import at once, before it reads data" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         stage = \case DataRead _ -> fail "read data"; _ -> pure ()
-        importing' = importNodeFilesWith stage "ge test" False source (dir </> "new.g")
+        importing' = importNodeFilesWith getPOSIXTime stage "ge test" False source (dir </> "new.g")
     write
       source
       [ Edge importUrlsNID "caf\233" (n 1),
@@ -232,6 +232,23 @@ spec_importNodeFiles = do
           created `shouldBe` modified
           fromIntegral created `shouldSatisfy` \t -> t >= before * 1000 - 1 && t < before * 1000 + 600000
         times -> expectationFailure (show times)
+  it "refuses times that are later than the change since the clock was set back" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        ahead = (+ 7200) <$> getPOSIXTime
+        importing' = importNodeFilesWith ahead (\_ -> pure ()) "ge test"
+    soon <- posixSecondsToUTCTime . (+ 3600) <$> getPOSIXTime
+    let part format = pack (formatTime defaultTimeLocale format soon)
+    write
+      source
+      [ Edge importDatesNID (part "%Y") (n 11),
+        Edge (n 11) (part "%m") (n 12),
+        Edge (n 12) (part "%d") (n 13),
+        Edge (n 13) (part "%H:%M:%S.000000000000") (n 2)
+      ]
+      []
+    importing' False source target `shouldThrow` says ["times-in-the-future", show (n 2)]
+    listDirectory dir `shouldReturn` ["source.g"]
+    importing' True source target
   it "refuses data that is no file, and takes links to files" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         dataFile = legacyNodeDataFile source (n 1)
@@ -285,14 +302,14 @@ spec_importNodeFiles = do
                 -- to its end, also if another thread of the import fails at
                 -- what is half done and has this one stopped
                 >>= \was -> unless was (uninterruptibleMask_ change)
-      importNodeFilesWith stage "ge test" False source (dir </> "new.g") `shouldThrow` says ("source-changed" : named)
+      importNodeFilesWith getPOSIXTime stage "ge test" False source (dir </> "new.g") `shouldThrow` says ("source-changed" : named)
       left <- filter (`notElem` ["source.g", "moved.g"]) <$> listDirectory dir
       left `shouldBe` []
   it "leaves alone what appears at the target during the import" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         stage s = when (s == GraphBuilt) (createDirectory target)
     simple source
-    importNodeFilesWith stage "ge test" False source target `shouldThrow` says ["target-exists"]
+    importNodeFilesWith getPOSIXTime stage "ge test" False source target `shouldThrow` says ["target-exists"]
     listDirectory target `shouldReturn` []
     listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g"])
   it "names what a killed import left, and leaves it alone" $ inDirectory \dir -> do

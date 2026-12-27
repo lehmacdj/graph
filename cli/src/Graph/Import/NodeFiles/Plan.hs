@@ -11,6 +11,7 @@ module Graph.Import.NodeFiles.Plan
     Use (..),
     describeInUse,
     notMembers,
+    laterThan,
     shownEdge,
     unknownFields,
     spec_planImport,
@@ -261,7 +262,7 @@ planImport graph withData latest
           | (e, Nothing) <- urlEdges
           ]
     withNul = setFromList (filter (T.any (== '\0') . (.transition)) kept)
-    tooLate = Map.filter (not . null) (maybe mempty (\l -> filterSet (> l) <$> times) latest)
+    tooLate = maybe mempty (`laterThan` times) latest
     times =
       Map.fromListWith (<>) [(e.sink, singletonSet t) | (e, t) <- moments, e.sink `notMember` gone] ::
         Map NID (Set Int64)
@@ -334,6 +335,10 @@ notMembers plan types = filter isLost (toList plan.ownLabels)
       (e.source, e.sink)
         `notMember` members
         && (e.source `member` lists || any (\tag -> (tag, e.sink) `notMember` tagged) (tagsOf e.source))
+
+-- | The nodes with times later than this one, with those
+laterThan :: Int64 -> Map NID (Set Int64) -> Map NID (Set Int64)
+laterThan latest = Map.filter (not . null) . map (filterSet (> latest))
 
 -- | The label of an edge of the index of file hashes: a SHA-512 hash
 isHash :: Text -> Bool
