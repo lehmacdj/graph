@@ -36,6 +36,7 @@ extension SyncAdvice {
         let options = "(?: --(?:endpoint|bucket|prefix|region) (?:'[^']*'|\\S+))*"
         replace("ge sync join --merge \(path) ([0-9a-f]+)\(options)(?: \\(and --region[^)]*\\))?",
             "“Merge into another graph” in the sync settings, with the graph id $1")
+        replace("\\buntil (ge sync resume(?: \(path))?)$", "until you choose $1")
         for (command, name) in Self.names {
             replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)[\"`]?",
                 "“\(name)” in the sync settings")

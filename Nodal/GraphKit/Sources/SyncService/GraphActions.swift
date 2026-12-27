@@ -217,8 +217,11 @@ public struct GraphActions: Sendable {
             warn("Couldn't look whether the bucket holds this graph already. The sync service looks "
                 + "before it sends anything: \(problem)")
         }
-        say("If every copy of the graph's key is lost, nobody can read the bucket any more. The "
-            + "Nodal app can show the key as a code to save")
+        // The app offers the code itself.
+        if context.confirm == nil {
+            say("If every copy of the graph's key is lost, nobody can read the bucket any more. The "
+                + "Nodal app can show the key as a code to save")
+        }
     }
 
     private static func isProtected(_ path: String) -> Bool {

@@ -162,6 +162,8 @@ import Testing
         #expect(SyncAdvice.app.adapted(
             "Paused '/graphs/my notes' at /graphs/my notes; --force does it", of: directory)
             == "Paused “my notes” at “my notes”; “Retire without sending” does it")
+        #expect(SyncAdvice.app.adapted("It waits until ge sync resume '/graphs/my notes'", of: directory)
+            == "It waits until you choose “Resume” in the sync settings")
         let command = "ge sync resume '/graphs/my notes' does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }
