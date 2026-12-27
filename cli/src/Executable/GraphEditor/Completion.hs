@@ -47,6 +47,7 @@ import System.Directory
     doesDirectoryExist,
     getHomeDirectory,
     listDirectory,
+    withCurrentDirectory,
   )
 import System.Random (getStdRandom, mkStdGen, uniform)
 import Utils.Testing
@@ -193,7 +194,8 @@ filePathsWithPrefix home typed = handle (\(_ :: IOException) -> pure []) do
   entries <- filter shown . map pack <$> listDirectory listed
   -- at once: on a slow file system each takes as long as a round trip
   marked <- pooledMapConcurrentlyN 16 (marking listed) entries
-  pure . sort . map (directory <>) $
+  -- the working directory may hold a directory called ~ too
+  pure . sort . ordNub . map (directory <>) $
     ["~/" | typed == "~"] <> map (<> "/") dots <> marked
   where
     marking listed entry = do
@@ -234,6 +236,11 @@ spec_filePathsWithPrefix = do
       offered "/~" `shouldReturn` ["/~x"]
       -- a ~ alone is in the working directory, where there may be more
       inHome "~" >>= (`shouldContain` ["~/"])
+  it "offers ~/ once where a directory is called ~ too" $
+    withSystemTempDirectory "completion" \dir -> do
+      createDirectory (dir </> "~")
+      withCurrentDirectory dir $
+        filePathsWithPrefix (pure dir) "~" `shouldReturn` ["~/"]
   it "offers nothing when the home directory can't be found" do
     let noHome = throwIO (userError "no home directory")
     filePathsWithPrefix noHome "~/" `shouldReturn` []
