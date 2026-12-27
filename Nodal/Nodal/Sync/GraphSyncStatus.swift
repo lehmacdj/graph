@@ -32,8 +32,9 @@ final class GraphSyncStatus {
         // whatever comes while the state is read is one reason to read it again
         let (news, new) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         self.news = new
-        // both streams are subscribed before the first read, so that no change is missed
+        // all streams are subscribed before the first read, so that no change is missed
         let configurationChanges = DarwinNotification.observe(ConfigurationFile.changedNotification)
+        let engineStarts = DarwinNotification.observe(SyncEngine.startedNotification)
         tasks = [
             Task {
                 let changes = await store.changes()
@@ -41,6 +42,7 @@ final class GraphSyncStatus {
                 for await _ in changes { new.yield() }
             },
             Task { for await _ in configurationChanges { new.yield() } },
+            Task { for await _ in engineStarts { new.yield() } },
             Task { [weak self] in
                 func read() async throws -> GraphSyncState {
                     let entry = try configuration.load().graph(directory: store.directory.path)

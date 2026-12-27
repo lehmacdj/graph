@@ -76,6 +76,34 @@ import Testing
             == ["sync-service-not-running"])
     }
 
+    /// An engine that starts writes nothing if it gets no further than the one before.
+    @Test func noticesThatTheEngineStarts() async throws {
+        let remote = RemoteOptions(
+            endpoint: directory.appending(path: "remote").absoluteString, bucket: "b", prefix: "p")
+        let keys = InMemoryGraphKeyStore()
+        _ = try await SyncSetup(remote: remote.remote, keys: keys).add(store, to: InMemoryObjectStore())
+        var other = remote
+        other.prefix = "other"
+        try configuration.change { [other] in
+            $0.set(GraphConfiguration(
+                directory: store.directory.path, ConfiguredGraph(remote: other)))
+        }
+        let service = EmbeddedService(
+            configuration: configuration, keys: keys, credentials: InMemoryCredentialStore(),
+            options: .app, deviceName: { "test" }, program: "test")
+        let status = GraphSyncStatus(
+            store: store, configuration: configuration, patience: .milliseconds(50))
+        await service.start().value
+        try await eventually(status, "the problem") {
+            $0.state?.lastError?.contains("(remote-changed)") == true
+        }
+        await service.stop().value
+        try await eventually(status, "it stopped") { $0.state?.isRunning == false }
+        await service.start().value
+        try await eventually(status, "it runs again") { $0.state?.isRunning == true }
+        await service.stop().value
+    }
+
     @Test func keepsTheLastStateIfItCantBeRead() async throws {
         let status = GraphSyncStatus(store: store, configuration: configuration)
         try await eventually(status, "the state") { $0.state != nil }

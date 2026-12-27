@@ -804,9 +804,14 @@ public actor SyncEngine {
     /// knows it has to take this one's place.
     public private(set) var newerDatabase: (any Error)?
 
+    /// The Darwin notification that every engine posts when it begins to run, since it may then
+    /// have nothing to write. That one ends shows in its lock.
+    public static let startedNotification = "io.github.lehmacdj.graph.engine-started"
+
     /// Syncs until `stop` has uploaded what is left, or the task is cancelled, or until there
     /// is a `newerDatabase`. To be called once.
     public func run() async {
+        DarwinNotification.post(Self.startedNotification)
         let changes = await store.changes()
         await withTaskGroup(of: Void.self) { group in
             group.addTask { [cycleSignals, wantSignals] in
