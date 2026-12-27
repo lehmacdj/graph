@@ -83,7 +83,12 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNameBeforeTheContentIsFlushed",
 ]
-gap = "An import into a new graph and a backup give names first and flush before anyone can open the graph."
+
+[[rule]]
+section = "the-local-store"
+text = "they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name"
+formal = ["flushes/check.py#test_import_and_backup"]
+app = "-"
 
 [[rule]]
 section = "the-local-store"

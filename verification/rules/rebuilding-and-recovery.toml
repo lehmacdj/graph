@@ -1305,9 +1305,9 @@ app = "-"
 [[rule]]
 section = "backups"
 text = "the graph is built in a hidden directory beside the target and moved there once it is complete and flushed"
+formal = ["flushes/check.py#test_import_and_backup"]
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#leaves nothing when it is interrupted, and names what a killed one left"]
 app = "-"
-gap = "The hidden staging directory is checked, not the durability barrier."
 
 [[rule]]
 section = "backups"

@@ -42,7 +42,7 @@ ge = [
 
 [[rule]]
 section = "connections-and-transactions"
-text = "Every connection sets `PRAGMA checkpoint_fullfsync = 1`"
+text = "Every connection that can write sets `PRAGMA checkpoint_fullfsync = 1`"
 ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#connectionSettings",
@@ -50,7 +50,7 @@ app = [
 
 [[rule]]
 section = "connections-and-transactions"
-text = "Every connection sets a busy timeout of 5 seconds and `PRAGMA journal_size_limit = 67108864` (64 MiB)."
+text = "Every connection sets a busy timeout of 5 seconds, and every one that can write also `PRAGMA journal_size_limit = 67108864` (64 MiB)."
 ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#connectionSettings",

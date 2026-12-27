@@ -252,6 +252,8 @@ In the runs above, an edit is flushed only before it is uploaded. A failure undo
 
 So devices agree whatever is undone: the device finds its own changes in the bucket and reads them again. In the design with positions, 32 of 24,000 runs failed unless every edit was flushed. What the [flush of every edit](storage-sync-next/local-database.md#durability) still gives is that an edit survives which the user saw succeed. An undone edit that nobody else holds is lost, and these runs don't count it. Flushing files, the configuration and a new device id isn't modelled.
 
+**A new graph gets its name last.** [flushes/check.py](../verification/flushes/check.py) runs `ge` with a library that writes down each write, flush and rename. In six imports of random graphs of node files, and a backup of each, every file, every directory and the database had been flushed fully since its last change when the graph got its name, and the directory above it was afterwards. The build has the commit "Keep every tag and place in a list in the import of node files". As a control, leaving any one of these flushes out of the trace is noticed. This shows what the program asks of the system, not that the drive keeps it. The app makes no graph in this way.
+
 A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms with `FULL` and `fullfsync`, at the median of 300 on a MacBook with an M5 Max, SQLite 3.54.1. The slowest took 6 ms.
 
 ## Two copies that sync for the first time
@@ -691,7 +693,7 @@ MODEL=StatusRetry bash verification/tla/check.sh
 CASE=retry-revive TRACE=1 bash verification/tla/check.sh
 ```
 
-The [checks of both stores](#checking-both-stores) and [of the import](#importing-node-files) aren't part of the suite, since they need a Mac and built programs. `compare.py` and the README of `verification/import` list the commands.
+The [checks of both stores](#checking-both-stores), [of the import](#importing-node-files) and [of the flushes of a new graph](#power-failures) aren't part of the suite, since they need a Mac and built programs. `compare.py` and the README of `verification/import` list the commands.
 
 ```sh
 (cd cli && stack build)
