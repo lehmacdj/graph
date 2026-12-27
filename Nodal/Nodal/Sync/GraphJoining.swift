@@ -26,7 +26,7 @@ final class GraphJoining {
 
     struct Joined: Equatable {
         let directory: URL
-        /// What came of turning on the sync service.
+        /// A warning about its place, and what came of turning on the sync service.
         let note: String?
     }
 
@@ -76,7 +76,8 @@ final class GraphJoining {
         run(at: AppGraphs.url(named: name, in: parent)) { [self] in
             let directory = try AppGraphs.validated(name, in: parent)
             try await Self.join(graph, in: remote, at: directory, code: code.isEmpty ? nil : code, context)
-            joined = Joined(directory: directory, note: await startService())
+            let notes = [context.places.warning(for: directory), await startService()].compactMap(\.self)
+            joined = Joined(directory: directory, note: notes.isEmpty ? nil : notes.joined(separator: "\n\n"))
         }
     }
 

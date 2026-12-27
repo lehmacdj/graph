@@ -18,9 +18,9 @@ where
 
 import DAL.FileSystemOperations.Metadata (isNameTaken)
 import DAL.Log.Blobs (syncDirectory)
+import DAL.Log.Places
 import DAL.SQLite.Database (databaseFailure)
 import Data.Char (isDigit)
-import Data.List (scanl1)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
@@ -28,14 +28,11 @@ import Foreign.C.Error (Errno (..), eNOSPC)
 import GHC.IO.Exception (IOException (..))
 import MyPrelude
 import System.Directory
-  ( canonicalizePath,
-    doesDirectoryExist,
-    getHomeDirectory,
+  ( doesDirectoryExist,
     listDirectory,
     renameDirectory,
   )
-import System.FilePath (splitDirectories, takeDirectory, takeFileName)
-import System.Posix.Files (deviceID, fileID, getFileStatus)
+import System.FilePath (takeDirectory, takeFileName)
 
 -- | What makes the graph
 data Making = Import | Backup
@@ -130,11 +127,7 @@ checkPlaces making source target = do
       <> ", which "
       <> article
       <> " doesn't change (target-inside-source): choose another place"
-  iCloud <- (</> "Library/Mobile Documents") <$> getHomeDirectory
-  whenM (doesDirectoryExist iCloud) . whenM (parent `isWithin` iCloud) . failWith $
-    pack target
-      <> " is in iCloud Drive, which would damage the graph's database (target-in-icloud):"
-      <> " choose another place"
+  refuseICloudDrive target
   left <-
     ( do
         withTempDirectory parent (buildPrefix making target) \_ -> pure ()
@@ -162,16 +155,6 @@ checkPlaces making source target = do
     parent = takeDirectory target
     article = (if making == Import then "an " else "a ") <> name' making
     isLeft name = maybe False (all isDigit) (stripPrefix (buildPrefix making target) name)
-
--- | Whether the first directory is the second one or somewhere in it, by what
--- they are and not by their names, which can be written in several ways
-isWithin :: FilePath -> FilePath -> IO Bool
-isWithin path directory = do
-  outer <- identity directory
-  above <- scanl1 (</>) . splitDirectories <$> canonicalizePath path
-  elem outer <$> traverse identity above
-  where
-    identity p = (\s -> (deviceID s, fileID s)) <$> getFileStatus p
 
 -- | Have the action make the graph in the directory that it is given, which
 -- isn't there yet, and move that to the target once it is complete. The action

@@ -80,3 +80,19 @@ package struct FileID: Hashable {
         (device, file) = (status.st_dev, status.st_ino)
     }
 }
+
+/// An absolute path with symbolic links, `.` and `..` resolved, and spelled as the file
+/// system has it. Names of what isn't there yet stay as they are given.
+package func realPath(_ path: String) -> String {
+    (path as NSString).pathComponents.reduce("/") { place, name in
+        switch name {
+        case "/", ".": return place
+        case "..": return (place as NSString).deletingLastPathComponent
+        default:
+            let next = (place as NSString).appendingPathComponent(name)
+            guard let found = realpath(next, nil) else { return next }
+            defer { free(found) }
+            return String(cString: found)
+        }
+    }
+}

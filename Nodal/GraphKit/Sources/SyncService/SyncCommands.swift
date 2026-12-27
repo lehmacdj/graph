@@ -114,6 +114,8 @@ struct SyncCommands {
         let entry = try context.configuration.load().graph(directory: path)
         guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
         try remote.checkEndpoint()
+        // Before it asks for anything.
+        try context.places.checkNotInICloudDrive(url)
         guard try askForCredentials(remote) else {
             throw ServiceError.noCredentials(remote.bucketID)
         }
@@ -123,6 +125,7 @@ struct SyncCommands {
         say((isNew ? "Created \(path) as a new device"
                 : isJoining ? "\(path) is a new device" : "\(path) is a device already")
             + " of graph \(graph.hex), which syncs with \(remote.remote)")
+        if let warning = context.places.warning(for: url) { warn(warning) }
         let isDone = try await actions(store).waitForEngine("Reading the history") { state in
             state.maintenance == .joining ? try await store.historyProgress()?.description : nil
         }

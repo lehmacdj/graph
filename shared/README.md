@@ -24,6 +24,13 @@ Cases of what is wrong with syncing a graph, and how the programs say it ([Comma
   - `kind`: `repair` for what someone has to do something about, which the app shows in red; `waits` for what can end by itself; `notSyncing` for what the user chose, a pause or a recovery.
   - `ge` and `app`: the text on a Mac, which names commands, and on iOS.
 
+## `graph-places.json`
+
+What the programs say of a place where a graph can't be ([Local database](../docs/storage-sync-next/local-database.md)). The tests of both implementations check their texts against it. The programs don't read this file.
+
+- `directory`: where the graph would be.
+- `target-in-icloud`: the refusal if that is in iCloud Drive.
+
 ## `file-types.json`
 
 The types of files that the programs know, as [Media types and file extensions](../docs/storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions) describes them. A program that first uses a type in a graph makes a node for it, with these names and relationships. After that the graph counts, so a type that has a node never gets what is added here later.

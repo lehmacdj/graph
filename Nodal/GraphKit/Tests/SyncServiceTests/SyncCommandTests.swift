@@ -211,6 +211,49 @@ func eventually(
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
     }
 
+    /// The rest is tested in GraphPlacesTests.
+    @Test func placesOfGraphs() async throws {
+        @Sendable func inHome(_ context: inout ServiceContext) {
+            context.places = GraphPlaces(home: context.workingDirectory.appending(path: "home"))
+        }
+        let mac = Mac(adjust: inHome), other = Mac(bucketOf: mac, adjust: inHome)
+        for path in ["Library/Mobile Documents", "Documents"] {
+            for root in [mac.root, other.root] {
+                try FileManager.default.createDirectory(
+                    at: root.appending(path: "home/\(path)"), withIntermediateDirectories: true)
+            }
+        }
+        try FileManager.default.createSymbolicLink(
+            at: mac.root.appending(path: "drive"),
+            withDestinationURL: mac.root.appending(path: "home/Library/Mobile Documents"))
+        let inDrive = try await mac.create("drive/g")
+        let id = try await inDrive.graphID().hex
+        let bucket = ["--endpoint", "https://e", "--bucket", "b", "--prefix", "p"]
+        for words in [["add", "drive/g"], ["join", "drive/new", id], ["join", "--merge", "drive/g", id]] {
+            let (status, text) = try await mac.run(words + bucket, answers: ["AK", "secret"])
+            #expect(status == 1)
+            #expect(text.contains("(target-in-icloud)"), "\(words): \(text)")
+        }
+        #expect(try await inDrive.mode() == .local)
+        #expect(mac.credentials.accessKeyID(for: BucketID(endpoint: "https://e", bucket: "b")) == nil)
+        #expect(!FileManager.default.fileExists(atPath: mac.path("drive/new")))
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+
+        let store = try await mac.create("home/Documents/g")
+        #expect(try await mac.run(["add", "home/Documents/g"] + mac.remote).text
+            .contains("(protected-folder)"))
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        let graph = try await store.graphID().hex
+        try await other.whileServing {
+            let joined = try await other.run(["join", "home/Documents/new", graph] + mac.remote)
+            #expect(joined.status == 0 && joined.text.contains("(protected-folder)"))
+            let fine = try await other.run(["join", "new", graph] + mac.remote)
+            #expect(!fine.text.contains("(protected-folder)"))
+        }
+    }
+
     /// A Keychain that refuses this program, as one without the entitlement: nothing changes.
     @Test func keychainRefuses() async throws {
         let keychain = FakeKeychain(failure: errSecMissingEntitlement)

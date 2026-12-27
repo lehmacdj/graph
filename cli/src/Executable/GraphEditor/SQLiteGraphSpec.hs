@@ -289,17 +289,28 @@ spec_sqliteGraph = againIfGeIsKilled do
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
       all (`isInfixOf` said) ["(edges-not-members)", "-\"first\"-> ", ".g.importing1 is left", "(unfinished-import)" :: Text]
     listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", ".g.importing1"])
-  it "refuses to import into iCloud Drive, by any name" $ inScratch \scratch -> do
+  it "makes no SQLite graph in iCloud Drive, by any name" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
+        graph = scratch </> "g.sqlite"
         drive = scratch </> "Library/Mobile Documents/com~apple~CloudDocs"
+        link = scratch </> "drive"
+        refuses arguments = do
+          (code, _, err) <- geNewWith [("HOME", scratch)] arguments
+          (arguments, code) `shouldBe` (arguments, 1)
+          decodeUtf8 err `shouldSatisfy` (("(target-in-icloud)" :: Text) `isInfixOf`)
     _ <- geNew ["--new", source, "-e", "mk a"]
-    createDirectoryIfMissing True drive
-    createDirectoryLink drive (scratch </> "drive")
-    for_ [drive </> "g", scratch </> "drive" </> "g"] \dir -> do
-      (code, _, err) <- geNewWith [("HOME", scratch)] ["--import-node-files", source, dir, "-e", "nid"]
-      code `shouldBe` 1
-      decodeUtf8 err `shouldSatisfy` (("(target-in-icloud)" :: Text) `isInfixOf`)
-    listDirectory drive `shouldReturn` []
+    _ <- geNew ["--new", "--sqlite", graph, "-e", "mk a"]
+    createDirectoryIfMissing True (drive </> "empty")
+    createDirectoryLink drive link
+    createDirectoryLink (drive </> "empty") (scratch </> "empty")
+    for_ [drive </> "g", link </> "g"] \dir -> do
+      refuses ["--import-node-files", source, dir, "-e", "nid"]
+      refuses ["backup", graph, dir]
+      refuses ["--new", "--sqlite", dir, "-e", "nid"]
+    for_ [link </> "missing" </> "g", scratch </> "empty"] \dir ->
+      refuses ["--new", "--sqlite", dir, "-e", "nid"]
+    listDirectory drive `shouldReturn` ["empty"]
+    listDirectory (drive </> "empty") `shouldReturn` []
   it "cleans up after an import that is ended by signals, however many" $ inScratch \scratch -> do
     let (source, bin, reached) = (scratch </> "s.g", scratch </> "bin", scratch </> "reached")
     _ <- geNew ["--new", source, "-e", "mk a; mk b"]

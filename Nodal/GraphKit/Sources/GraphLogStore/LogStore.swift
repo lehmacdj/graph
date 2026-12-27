@@ -36,6 +36,8 @@ public actor LogStore {
         public var program: String
         /// Called with what the user is to be told of a write that goes on.
         public var onNotice: @Sendable (Notice) -> Void
+        /// Tests give another home directory.
+        var places = GraphPlaces()
         /// Tests make operations large with less.
         var itemCap = ItemReader.itemCap
         var warningSize = LogOperation.warningSize
@@ -105,7 +107,7 @@ public actor LogStore {
             atPath: directory.appending(path: databaseFileName).path)
     }
 
-    /// Creates a graph in a directory that is missing or empty. It goes on with a
+    /// Creates a graph in a directory that is missing or empty, and not in iCloud Drive. It goes on with a
     /// database that an interrupted creation left without tables.
     /// - Parameter remote: what a synced graph syncs with. Without one, the engine
     ///   waits until the user asks for a repair.
@@ -117,6 +119,7 @@ public actor LogStore {
         remote: SyncRemote? = nil, key: KeyID? = nil, isJoining: Bool = false,
         options: Options
     ) throws -> LogStore {
+        try options.places.checkNotInICloudDrive(directory)
         if FileManager.default.fileExists(atPath: directory.path) {
             guard try hasOnlyDatabase(directory) else {
                 throw GraphStoreError.alreadyExists(directory)

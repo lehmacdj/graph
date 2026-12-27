@@ -1,0 +1,59 @@
+import Foundation
+import GraphStore
+import Testing
+
+@Suite struct GraphPlacesTests {
+    let home = FileManager.default.temporaryDirectory
+        .appending(path: "GraphPlacesTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    private func make(_ path: String) throws {
+        try FileManager.default.createDirectory(
+            at: home.appending(path: path), withIntermediateDirectories: true)
+    }
+
+    private func link(_ path: String, to target: String) throws {
+        try FileManager.default.createSymbolicLink(
+            at: home.appending(path: path), withDestinationURL: home.appending(path: target))
+    }
+
+    /// `ge` is checked against the same text (DAL/Log/PlacesSpec.hs).
+    @Test func sharedText() throws {
+        let root = URL(filePath: #filePath).appending(path: "../../../../../shared").standardized
+        let texts = try JSONDecoder().decode(
+            [String: String].self, from: Data(contentsOf: root.appending(path: "graph-places.json")))
+        let directory = URL(filePath: try #require(texts["directory"]))
+        #expect(GraphStoreError.inICloudDrive(directory).description == texts["target-in-icloud"])
+    }
+
+    @Test func refusesICloudDriveByAnyName() throws {
+        let places = GraphPlaces(home: home)
+        let drive = "Library/Mobile Documents/com~apple~CloudDocs"
+        // There is no iCloud Drive yet.
+        try places.checkNotInICloudDrive(home.appending(path: "\(drive)/g"))
+        try make("\(drive)/empty")
+        try make("Graphs")
+        try link("drive", to: drive)
+        try link("empty", to: "\(drive)/empty")
+        for path in [drive, "\(drive)/g", "drive/g", "drive/missing/g", "empty", "Graphs/../drive/g"] {
+            let directory = home.appending(path: path)
+            #expect(throws: GraphStoreError.inICloudDrive(directory), "\(path)") {
+                try places.checkNotInICloudDrive(directory)
+            }
+        }
+        for path in ["Graphs/g", "missing/g", "Library/g", "Library/Mobile Documents 2/g"] {
+            try places.checkNotInICloudDrive(home.appending(path: path))
+        }
+    }
+
+    @Test func warnsOfProtectedFolders() throws {
+        let places = GraphPlaces(home: home)
+        for name in ["Documents", "Desktop", "Downloads", "Graphs"] { try make(name) }
+        try link("link", to: "Documents")
+        for path in ["Documents/g", "Desktop/a/g", "Downloads/g", "link/g"] {
+            let warning = places.warning(for: home.appending(path: path))
+            #expect(warning?.contains("(protected-folder)") == true, "\(path)")
+        }
+        #expect(places.warning(for: home.appending(path: "Graphs/g")) == nil)
+        #expect(places.warning(for: home.appending(path: "Documents 2/g")) == nil)
+    }
+}

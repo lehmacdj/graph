@@ -81,6 +81,18 @@ import Testing
         #expect(try await store.nodeExists(node(1)))
     }
 
+    @Test func createsNothingInICloudDrive() throws {
+        let drive = scratch.root.appending(path: "Library/Mobile Documents")
+        try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+        var options = scratch.options
+        options.places = GraphPlaces(home: scratch.root)
+        let directory = drive.appending(path: "g")
+        #expect(throws: GraphStoreError.inICloudDrive(directory)) {
+            try LogStore.create(at: directory, options: options)
+        }
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
     @Test func otherDatabasesStay() throws {
         let directory = scratch.root.appending(path: "g")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

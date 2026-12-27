@@ -9,6 +9,8 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     case notAGraph(URL)
     /// Creating a graph where one already exists.
     case alreadyExists(URL)
+    /// iCloud Drive would damage the database of a graph there.
+    case inICloudDrive(URL)
     /// The database's `user_version` is newer than this binary knows.
     case newerSchema(found: Int64, supported: Int64)
     case unexpectedSchema(found: Int64)
@@ -47,6 +49,9 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
             return "\(url.path) is not a SQLite graph: its graph.sqlite3 is missing or empty"
         case .alreadyExists(let url):
             return "A graph already exists at \(url.path)"
+        case .inICloudDrive(let url):
+            return "\(url.path) is in iCloud Drive, which would damage the graph's database "
+                + "(target-in-icloud): choose another place"
         case .newerSchema(let found, let supported):
             return "The database uses schema version \(found), newer than this "
                 + "version understands (\(supported)); update the program (newer-database)"

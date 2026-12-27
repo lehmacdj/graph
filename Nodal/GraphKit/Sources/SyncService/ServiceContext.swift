@@ -19,6 +19,8 @@ public struct ServiceContext: Sendable {
     public var launchctl: (any Launchctl)?
     /// Relative graph directories are resolved against this.
     public var workingDirectory: URL
+    /// Which places aren't for graphs.
+    public var places = GraphPlaces()
     public var output: @Sendable (String) -> Void = { _ in }
     public var errorOutput: @Sendable (String) -> Void = { _ in }
     /// Whether standard input is a terminal, where commands may ask.

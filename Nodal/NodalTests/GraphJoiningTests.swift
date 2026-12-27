@@ -99,6 +99,29 @@ import Testing
         try await whileSyncing(context) { try await store.historyProgress() == nil }
     }
 
+    @Test func looksAtThePlace() async throws {
+        let (store, code) = try await syncedGraph("one")
+        let graph = try await store.graphID()
+        var context = context("here")
+        context.places = GraphPlaces(home: root)
+        let folders = ["Library/Mobile Documents", "Documents"].map { root.appending(path: $0) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let joining = GraphJoining(context: context) { "Turned it on" }
+        joining.look(in: remote, CredentialsEntry())
+        await joining.task?.value
+        joining.join(graph, as: "x", in: folders[0], code: code)
+        await joining.task?.value
+        #expect(joining.problem?.contains("(target-in-icloud)") == true)
+        #expect(joining.joined == nil && AppGraphs.list(in: folders[0]) == [])
+        joining.join(graph, as: "x", in: folders[1], code: code)
+        await joining.task?.value
+        let note = joining.joined?.note
+        #expect(note?.contains("(protected-folder)") == true)
+        #expect(note?.hasSuffix("\n\nTurned it on") == true)
+    }
+
     @Test func forgetsAProblemInAnotherStep() async throws {
         let joining = GraphJoining(context: context("here")) { nil }
         joining.look(in: remote, CredentialsEntry())

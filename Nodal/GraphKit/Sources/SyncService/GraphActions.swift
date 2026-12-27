@@ -165,6 +165,7 @@ public struct GraphActions: Sendable {
     /// Syncs the graph. One that is synced already only gets its configuration.
     /// - Parameter given: nil for the one that is configured already.
     public func add(_ given: RemoteOptions?) async throws {
+        try context.places.checkNotInICloudDrive(store.directory)
         // Another program that adds the graph meanwhile waits, and then sees what this did.
         let (graph, state) = try await changeConfiguration { configuration in
             let entry = configuration.graph(directory: path)
@@ -185,11 +186,7 @@ public struct GraphActions: Sendable {
         // The engine sends nothing to another bucket by itself.
         let isElsewhere = state.mode == .synced && state.remote != remote.remote
             && state.repairRemote != remote.remote
-        if Self.isProtected(path) {
-            warn("\(path) is in a folder that macOS protects from background programs, so the sync "
-                + "service may get no access to it. Keep graphs elsewhere, such as in ~/Graphs "
-                + "(protected-folder)")
-        }
+        warnOfPlace()
         if try !askForCredentials(remote) {
             warn(ServiceError.noCredentials(remote.bucketID).description)
         }
@@ -266,11 +263,9 @@ public struct GraphActions: Sendable {
         }
     }
 
-    private static func isProtected(_ path: String) -> Bool {
-        let home = URL.homeDirectory.path
-        return ["Documents", "Desktop", "Downloads", "Library/Mobile Documents"].contains {
-            "\(path)/".hasPrefix("\(home)/\($0)/")
-        }
+    /// The sync service may not reach the graph.
+    private func warnOfPlace() {
+        if let warning = context.places.warning(for: store.directory) { warn(warning) }
     }
 
     /// Syncs the graph with this bucket, whatever it did before: a graph that syncs with another
@@ -305,6 +300,7 @@ public struct GraphActions: Sendable {
         try remote.checkEndpoint()
         let keys = context.keys
         // Before it asks for anything.
+        try context.places.checkNotInICloudDrive(store.directory)
         try configured?.graph.checkNotStopped(store.directory)
         try requireCredentials(remote)
         try await leave(
@@ -324,6 +320,7 @@ public struct GraphActions: Sendable {
                     into: graph, at: remote, in: try context.openBucket(remote), keys: keys)
             })
         say("Merged \(path) into graph \(graph.hex), which syncs with \(remote.remote)")
+        warnOfPlace()
         try await waitForRepair()
     }
 

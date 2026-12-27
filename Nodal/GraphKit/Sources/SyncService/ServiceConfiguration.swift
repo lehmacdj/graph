@@ -346,22 +346,6 @@ func absolutePath(_ path: String, relativeTo base: URL) -> String {
     return expanded.hasPrefix("/") ? expanded : "\(base.path)/\(expanded)"
 }
 
-/// An absolute path with symbolic links, `.` and `..` resolved, and spelled as the file
-/// system has it. Names of what isn't there yet stay as they are given.
-func realPath(_ path: String) -> String {
-    (path as NSString).pathComponents.reduce("/") { place, name in
-        switch name {
-        case "/", ".": return place
-        case "..": return (place as NSString).deletingLastPathComponent
-        default:
-            let next = (place as NSString).appendingPathComponent(name)
-            guard let found = realpath(next, nil) else { return next }
-            defer { free(found) }
-            return String(cString: found)
-        }
-    }
-}
-
 /// A readable description of an error, keeping its domain and code.
 func describe(_ error: any Error) -> String {
     // GraphKit's own errors describe themselves, codes included.

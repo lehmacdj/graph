@@ -53,6 +53,7 @@ import Crypto.Random (getRandomBytes)
 import DAL.Log.Blobs (blobPath, blobsDirectory, storeBlob, syncDirectory)
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
+import DAL.Log.Places (refuseICloudDrive)
 import DAL.SQLite.ChangeNotification (postChange)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
@@ -201,8 +202,8 @@ CREATE TABLE blob_want (
 CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 |]
 
--- | Create a local graph in this directory, which must not have one. It has no
--- nodes but the origin.
+-- | Create a local graph in this directory, which must not have one and can't be in
+-- iCloud Drive. It has no nodes but the origin.
 --
 -- If this is interrupted, it leaves a database without tables, and the next
 -- creation goes on with that. If several programs create a graph here at once,
@@ -210,6 +211,7 @@ CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 createLogGraph :: FilePath -> IO ()
 createLogGraph dir = handle (throwIO . databaseFailure) do
   absolute <- dropTrailingPathSeparator <$> makeAbsolute dir
+  refuseICloudDrive absolute
   made <- takeWhileM (fmap not . doesDirectoryExist) (iterate takeDirectory absolute)
   createDirectoryIfMissing True dir
   graphId :: ByteString <- getRandomBytes 16
