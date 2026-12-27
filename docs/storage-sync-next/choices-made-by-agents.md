@@ -404,9 +404,25 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** The app removes a link or a tag at once, and asks only if it is the last way to the node from the origin or a tag. It looks at the node itself, not at what hangs below a type or label node. Removing the last link from a parent also takes the node out of the parent's favorites and worse lists.
 - **Instead of:** Asking every time, which people learn to tap away. Or never asking, after which a node can be found only with `ge`. Or leaving the node in the lists, which would name something that the parent doesn't link to any more.
 - **Why:** The question comes only where the user would lose sight of something. Nothing is deleted in either case.
-- **Checked:** Reviewed by another agent, with tests and screenshots. The owner hasn't seen the wording yet.
+- **Checked:** Reviewed by another agent, with tests and screenshots, which the owner has seen. The button in the swipe isn't built yet.
 - **To change it later:** Change the app. It writes ordinary removals.
 - **Details:** [Labels and system nodes](labels-and-system-nodes.md)
+
+## tags-among-backlinks
+
+- **Chosen:** The backlinks of an open node leave out exactly the member edges that have a row under Tags. Any other edge from a tag node stays there with its label.
+- **Instead of:** Leaving out everything that comes from a tag node, which would hide edges with labels of their own. Or showing each tag twice, once as `#name` and once as a backlink that doesn't say which tag it is.
+- **Why:** Nothing is hidden, and nothing appears twice. The owner leaned towards leaving tags out, and hesitated only because an edge from a tag needn't be a member edge.
+- **To change it later:** Change the app.
+- **Details:** [Labels and system nodes](labels-and-system-nodes.md)
+
+## system-labels-in-the-app
+
+- **Chosen:** The app shows a system label as a symbol and its name, in the secondary color. The member label is shown as "member".
+- **Instead of:** Showing `.`, which looks like a name that somebody typed. Or a special look for the member label only, after which the system label `description` looks like an ordinary label with that text.
+- **Why:** The owner asked for a special look of the member label, and allowed one for the others. `.` is for paths, where it is read like a pattern.
+- **To change it later:** Change the app. Paths in `ge` keep `.`.
+- **Details:** [System labels](labels-and-system-nodes.md#system-labels)
 
 ## look-before-leaving
 
