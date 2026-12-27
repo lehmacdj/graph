@@ -14,7 +14,21 @@ import Models.NID
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
 import Models.PathPattern.Admit (checkExpansion)
+import Models.PathPattern.CompileSpec (runs)
+import Models.PathPattern.LawsSpec
+  ( World (..),
+    anything,
+    asQuery,
+    drawn,
+    finds,
+    genPath,
+    shown,
+    shownWorld,
+    worldLabels,
+    worldsFor,
+  )
 import Models.PathPattern.ResiduateSpec (Does (..), designExamples, graphOf, typed)
+import Models.PathPattern.TestCorpus (fewAlternatives)
 import Models.PathPattern.WalkSpec (withinAllocation)
 import MyPrelude
 import System.Random (StdGen, mkStdGen)
@@ -90,6 +104,42 @@ spec_constructPathReads = describe "mk reads each node once to plan" do
     let g = graphWithEdges [edge' 1 "a" 2, edge' 2 "b" 3]
         counts = reads g [path| a/b/c & a/d |]
     counts `shouldBe` mapFromList [(smallNID k, 1) | k <- [1, 2, 3]]
+
+-- | Completion finds the labels of most paths with one query, where a query for
+-- each would find the same.
+spec_completionTransitions :: Spec
+spec_completionTransitions = do
+  let offers g p =
+        first (either show show)
+          . runPureEff
+          . evalStateLocal g
+          . runInMemoryGraphMetadataEditing @Text
+          . textLabelsEx
+          . runStateLocal (mempty :: Map NID Int)
+          . countingReads
+          . runErrorNoCallStack @UserError
+          $ completionTransitions (smallNID 0) p
+      labels = map tshow [100 .. 199 :: Int]
+      star = [edge' 0 "a" 1, edge' 0 "b" 2] <> [edge' n l 9 | n <- [1, 2], l <- labels]
+      readsOf p = maximumMay (toList (snd (offers (graphWithEdges star) p)))
+  it "reads the nodes as often for many labels as for one" do
+    fst (offers (graphWithEdges star) [path| * |]) `shouldBe` show (map P.ByText labels :: [P.TypedLabel])
+    readsOf [path| * |] `shouldSatisfy` maybe False (<= 4)
+    -- (a query for each label, which is all that it can have after a join)
+    readsOf [path| a & b |] `shouldSatisfy` maybe False (<= 104)
+  it "completes a path with the labels with which it matches something" do
+    let paths =
+          filter runs . filter (fewAlternatives 100 . (P.:/ P.Wild)) $
+            drawn 20261227 600 (choose (1, 5) >>= genPath anything)
+        found :: World -> P.Path -> [P.TypedLabel]
+        found w p =
+          [ P.ByText l
+          | l <- worldLabels,
+            not (null (finds w 0 (asQuery (p P.:/ P.Literal (P.ByText l)))))
+          ]
+    length paths `shouldSatisfy` (> 300)
+    for_ (zip [0 ..] paths) \(i, p) -> for_ (worldsFor i) \w ->
+      (shown p, shownWorld w, fst (offers w.graph p)) `shouldBe` (shown p, shownWorld w, show (found w p))
 
 -- | What a construction command says when it fails at node 0 of a graph.
 failure ::

@@ -1151,7 +1151,23 @@ completionTransitions cur prefix = do
   let labels =
         sortOn listingOrder . ordNub $
           concatMap (map (.transition) . toList . (.outgoing)) nodes
+  -- a query for each label takes long after a prefix that matches much, and
+  -- one for all of them finds what ends in one edge. Where several edges are
+  -- last, each could have another label, which no literal matches.
+  let endingInOne =
+        PathQuery . filterSet hasOneLastEdge . (.alternatives) $
+          queryPath (prefix P.:/ P.Wild)
+  matching <- foldMap (fold . routeLastEdges) <$> resolveQueryWith graphReader cur endingInOne
+  let known = setFromList (map (typedIn labels . (.transition)) (toList (asSet matching))) :: Set P.TypedLabel
   filterM
-    (\l -> not . null <$> queryTargets cur (prefix P.:/ P.Literal l))
+    ( \l ->
+        if l `member` known
+          then pure True
+          else not . null <$> queryTargets cur (prefix P.:/ P.Literal l)
+    )
     -- twins are written alike
     (ordNub (map (typedIn labels) labels))
+  where
+    hasOneLastEdge p = case ordNub (map (fmap (.edge) . lastMay . (.hops)) (toList p.routes)) of
+      [Just _] -> True
+      _ -> False
