@@ -225,11 +225,13 @@ The app has one screen with the sync settings of a graph, on iOS and on the Mac.
 - **Object storage:** the endpoint, bucket, region and prefix. On a Mac, these are the graph's entry in the service's configuration. Changing the bucket of a synced graph moves it, as `ge sync repair` with remote options does.
 - **Credentials:** the access key id and the secret for the graph's bucket. The screen says "Not set: enter the access key id and secret of your bucket", or "Saved on this device for <id>; leave empty to keep them". After they change, iOS restarts its engine, and the Mac posts the configuration notification.
 - **Sync service** (Mac only): whether it is installed and running, with "Turn on" and "Turn off" (see Processes on one device).
-- **Status and notices:** what `ge sync status` shows for the graph. Notices can be dismissed.
+- **Status and notices:** what `ge sync status` shows for the graph, from the same code. Notices can be dismissed.
 - **Devices:** the devices, with their actions to retire, rejoin, pause and resume. On iOS there is also a field for this device's name (see Devices and the directory, and Retiring, pausing and rejoining).
 - **Keep all files on this device** (below).
 - **Keys:** showing the graph's key code after device authentication (see Encryption).
 - **Recovery** (synced graphs): repairing the bucket, rebuilding and merging. Each asks for confirmation and says what it does (see Rebuilding and recovery).
+
+**The small status.** While a synced graph is open, the app also shows a small status outside of this screen: when this device last synced, how many changes aren't sent, and any problem, which comes first. Choosing it shows what `ge sync status` shows for the graph. The service's code decides what the state is and words it, for the app and for `ge sync status`, so that neither has rules of its own. The warnings that `ge` prints when it opens a graph come from other code. They use the same cases, codes and words, which shared test cases check. This status is there before the owner's real data syncs.
 
 The app's large-merge question has the same text as in `ge`.
 

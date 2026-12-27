@@ -440,6 +440,7 @@ Built 2026-10-22; answered 2026-10-25 (the owner prefers "list node" to "note").
 - **3.** Putting a child in a list requires it to be a child of the parent; debug builds assert it in `SQLiteGraphRepository.set` (another device removing the link at that moment would trip it, which is rare enough for a debug-only check).
 - **4.** Tag names are trimmed of leading and trailing white space in the app (built).
 - **5.** No dedicated flow for removing a tag; deleting the edge from the tag node is enough.
+- **The app shows a small sync status before real data syncs** (owner, 2026-12-26: "Yes, insofar as possible this should be shared with whatever sync statuses the CLI can output"). It shows when this device last synced and any problem. *Why:* otherwise the user could go on editing in the app without noticing that nothing reaches the other devices. The full sync page can come later. Rule: [Commands and configuration](storage-sync-next/commands-and-configuration.md#settings-in-the-app): Settings in the app.
 - **6.** The node-file loading hang is fixed (built): a node whose file can't be read counts as unavailable, so a screen that can do without it is shown, and a missing child has no timestamp instead of one that never loads. This node-file behaviour is stated only here.
 
 ## Reviews of the decided entries
