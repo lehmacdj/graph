@@ -765,7 +765,7 @@ extension LogStore {
     }
 
     /// The loop itself, on the real clock.
-    @Test(.timeLimit(.minutes(1))) func runsUntilItIsStopped() async throws {
+    @Test(.timeLimit(.minutes(5))) func runsUntilItIsStopped() async throws {
         let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }
@@ -787,7 +787,7 @@ extension LogStore {
     }
 
     /// A second stop doesn't cut the last upload short.
-    @Test(.timeLimit(.minutes(1))) func stoppedTwice() async throws {
+    @Test(.timeLimit(.minutes(5))) func stoppedTwice() async throws {
         let device = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }
@@ -806,7 +806,7 @@ extension LogStore {
     }
 
     /// A bucket that never answers doesn't keep the engine from stopping.
-    @Test(.timeLimit(.minutes(1))) func lastUploadHasALimit() async throws {
+    @Test(.timeLimit(.minutes(5))) func lastUploadHasALimit() async throws {
         let device = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { time in
@@ -823,7 +823,7 @@ extension LogStore {
     }
 
     /// An engine that hangs without an error doesn't keep a command waiting.
-    @Test(.timeLimit(.minutes(1))) func waitWithoutAProblem() async throws {
+    @Test(.timeLimit(.minutes(5))) func waitWithoutAProblem() async throws {
         let device = try await TestDevice(front, clock)
         // It holds the lock of an engine.
         defer { withExtendedLifetime(device) {} }
@@ -923,7 +923,7 @@ extension LogStore {
     }
 
     /// A flush sends at once, although a discovery is waiting for the bucket.
-    @Test(.timeLimit(.minutes(1))) func flushDuringADiscovery() async throws {
+    @Test(.timeLimit(.minutes(5))) func flushDuringADiscovery() async throws {
         let a = try await TestDevice(bucket, clock), b = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }

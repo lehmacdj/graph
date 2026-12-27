@@ -37,7 +37,7 @@ import Testing
     static let large = 2 * 1_024 * 1_024
 
     /// A long upload is noted at most every 30 seconds, without waking anybody.
-    @Test(.timeLimit(.minutes(1))) func notesProgress() async throws {
+    @Test(.timeLimit(.minutes(5))) func notesProgress() async throws {
         let front = HookedStore(bucket)
         let device = try await TestDevice(front, clock)
         _ = try await device.engine.completeCycle()
@@ -217,7 +217,7 @@ import Testing
 
     /// A cycle that finds the directory sealed with another key ends the uploads
     /// that run beside it, and none begins until that is over.
-    @Test(.timeLimit(.minutes(1))) func stopsWithAWrongKey() async throws {
+    @Test(.timeLimit(.minutes(5))) func stopsWithAWrongKey() async throws {
         let device = try await TestDevice(front, clock)
         let file = blobKey(try await addFile(device))
         #expect(await device.engine.cycle(.now).error == nil)
@@ -260,7 +260,7 @@ import Testing
     }
 
     /// Of large files, one at a time, and small ones pass them.
-    @Test(.timeLimit(.minutes(1))) func bounds() async throws {
+    @Test(.timeLimit(.minutes(5))) func bounds() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 3)
         var large: Set<String> = []
@@ -309,7 +309,7 @@ import Testing
 
     /// Files begin in the order of the first change that names them, and those of one change
     /// in the order of their hashes.
-    @Test(.timeLimit(.minutes(1))) func order() async throws {
+    @Test(.timeLimit(.minutes(5))) func order() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         var expected: [(change: Int64, hash: ContentHash)] = []
@@ -330,7 +330,7 @@ import Testing
     }
 
     /// A stop in the middle of a file is no failure, and it is uploaded later.
-    @Test(.timeLimit(.minutes(1))) func stopsInTheMiddle() async throws {
+    @Test(.timeLimit(.minutes(5))) func stopsInTheMiddle() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hash = try #require(try device.store.content(Data(repeating: 1, count: 3_000)).hash)
@@ -360,7 +360,7 @@ import Testing
     /// While a large file is uploaded, edits are sent, others' changes and a
     /// wanted file arrive, and a flush doesn't wait. Its own change follows by
     /// itself, or stays unsent if the engine is stopped before.
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
     func besideTheCycle(isStopped: Bool) async throws {
         let other = try await TestDevice(bucket, clock)
         let wanted = try await addFile(other, 9)

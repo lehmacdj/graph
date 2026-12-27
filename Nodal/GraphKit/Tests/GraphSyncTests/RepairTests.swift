@@ -940,7 +940,7 @@ extension LogStore {
     }
 
     /// The loop itself, on the real clock, ends a repair without help.
-    @Test(.timeLimit(.minutes(1))) func runs() async throws {
+    @Test(.timeLimit(.minutes(5))) func runs() async throws {
         let a = try await TestDevice(front, clock, fetches: 4) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }

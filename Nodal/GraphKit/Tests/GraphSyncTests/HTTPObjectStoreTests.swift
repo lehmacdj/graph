@@ -217,9 +217,9 @@ enum LocalServiceKind: CaseIterable {
     @Test(arguments: LocalServiceKind.allCases) func clockSkew(kind: LocalServiceKind) async throws {
         let slow = try await kind.server(clockAhead: 600)
         let store = slow.client()
+        let start = Date()
         try await store.put("k", .data(Data()))
-        let offset = try #require(await store.clockOffset())
-        #expect(abs(offset + 600_000) < 5_000)
+        try await expectClockOffset(of: store, serverAhead: 600, since: start)
     }
 
     /// Two devices sync through the service, with failures on the way.
