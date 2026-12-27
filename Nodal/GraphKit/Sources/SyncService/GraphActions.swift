@@ -85,6 +85,16 @@ public struct GraphActions: Sendable {
         }
     }
 
+    /// The change can have waited long for another program's, and the user can have ended it.
+    private func changeConfiguration<T>(
+        _ body: (inout ServiceConfiguration) async throws -> T
+    ) async throws -> T {
+        try await context.configuration.change { configuration in
+            if Task.isCancelled { throw ServiceError.interrupted("Nothing was changed") }
+            return try await body(&configuration)
+        }
+    }
+
     /// Waits for the engine, and shows its progress and what is in its way.
     /// - Parameter work: what the engine does, for messages.
     /// - Parameter progress: what to show, or nil when the work is done.
@@ -156,7 +166,7 @@ public struct GraphActions: Sendable {
     /// - Parameter given: nil for the one that is configured already.
     public func add(_ given: RemoteOptions?) async throws {
         // Another program that adds the graph meanwhile waits, and then sees what this did.
-        let (graph, state) = try await context.configuration.change { configuration in
+        let (graph, state) = try await changeConfiguration { configuration in
             let entry = configuration.graph(directory: path)
             let state = try await store.syncState()
             let recorded = state.mode == .synced ? state.repairRemote ?? state.remote : nil
@@ -236,7 +246,10 @@ public struct GraphActions: Sendable {
         } catch {
             problem = describe(error)
         }
-        guard case .switched(let couldNotLook) = try await setup.add(store, to: bucket) else {
+        let added = try await interruptible("Nothing was changed") { [store, bucket] in
+            try await setup.add(store, to: bucket)
+        }
+        guard case .switched(let couldNotLook) = added else {
             return  // another program was faster
         }
         say("Switched \(path) from local to synced")
@@ -542,7 +555,9 @@ public struct GraphActions: Sendable {
             "\(shownNumber(total.files)) \(total.files == 1 ? "file" : "files") "
                 + "(\(shownSize(total.bytes)))"
         }
-        let files = try await store.filesToDownload()
+        let files = try await interruptible("Nothing was changed") { [store] in
+            try await store.filesToDownload()
+        }
         var lines: [String] = []
         if files.all.files == 0 {
             lines.append("This device has every file of \(path)")
@@ -600,7 +615,7 @@ public struct GraphActions: Sendable {
         }
         // A move has a mark until the entry names its bucket. So while nobody can change the
         // entry, this can't write over the request of one.
-        try await context.configuration.change { configuration in
+        try await changeConfiguration { configuration in
             guard let now = configuration.graph(directory: path)?.graph else {
                 throw RecoveryError.notConfigured(store.directory)
             }

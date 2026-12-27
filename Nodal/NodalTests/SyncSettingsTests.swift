@@ -303,6 +303,29 @@ import Testing
         #expect(try await end(settings) == .done)
     }
 
+    @Test func saysThatItWaitsForTheConfiguration() async throws {
+        let settings = await settings(try await graph("g"))
+        settings.configure(remote)
+        _ = try await end(settings)
+        let (isHeld, holds) = AsyncStream.makeStream(of: Void.self)
+        let end = DispatchSemaphore(value: 0)
+        let configuration = context.configuration
+        Thread.detachNewThread {
+            try? configuration.change { _ in
+                holds.yield()
+                end.wait()
+            }
+        }
+        for await _ in isHeld { break }
+        settings.pause()
+        let action = try #require(settings.action)
+        try await eventually("what it waits for") {
+            action.progress == "Waiting until another program has changed the configuration…"
+        }
+        end.signal()
+        #expect(try await self.end(settings) == .done)
+    }
+
     @Test func opensAGraphAgain() async throws {
         let store = try await graph("g")
         let sessions = GraphSessions()

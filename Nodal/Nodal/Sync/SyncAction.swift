@@ -87,6 +87,9 @@ final class SyncAction: Identifiable {
         context.output = { event.yield(.said(adapted($0))) }
         context.errorOutput = context.output
         context.showProgress = { event.yield(.progress(adapted($0))) }
+        context.configuration.onWait = {
+            event.yield(.progress("Waiting until another program has changed the configuration…"))
+        }
         context.confirm = { [weak self] text in await self?.ask(adapted(text)) ?? false }
         context.handlesSignals = false
         context.advice = .app

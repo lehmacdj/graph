@@ -136,6 +136,45 @@ import Testing
         #expect(error.map(describe)?.contains("paused") == true)
     }
 
+    /// Whatever it does then, the user has ended it, which is no failure.
+    @Test func cancellationIsNoFailure() async throws {
+        let isCutShort = Mutex(false)
+        let mac = Mac {
+            $0.bucket = { remote, credentials in
+                if isCutShort.withLock({ $0 }) { withUnsafeCurrentTask { $0?.cancel() } }
+                return try remote.objectStore(credentials: credentials)
+            }
+        }
+        let store = try await mac.create("g")
+        let actions = Dialog().actions(store, on: mac)
+        let remote = remote(mac)
+        func expectNothing(_ work: @escaping @Sendable () async throws -> Void) async {
+            await #expect(throws: ServiceError.interrupted("Nothing was changed")) {
+                try await Task(operation: work).value
+            }
+        }
+        // While it waited for the configuration, for example.
+        await expectNothing {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await actions.configure(remote)
+        }
+        // While it looks into the bucket, where nobody answers.
+        let far = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        try mac.context.saveCredentials(for: far, accessKeyID: "a", secret: "s")
+        isCutShort.withLock { $0 = true }
+        await expectNothing { try await actions.configure(far) }
+        isCutShort.withLock { $0 = false }
+        #expect(try await store.mode() == .local)
+        #expect(try mac.configuration.load().graphs == [])
+
+        try await actions.configure(remote)
+        await expectNothing {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await actions.keepAllFiles(true)
+        }
+        #expect(try await !store.keepsAllFiles())
+    }
+
     /// The app has a small status, which says the rest.
     @Test func statusForTheApp() async throws {
         let mac = Mac()

@@ -252,7 +252,7 @@ public struct ConfigurationFile: Sendable {
 
     public let url: URL
     /// Called when a change has waited a second for another program's.
-    var onWait: @Sendable () -> Void = {}
+    public var onWait: @Sendable () -> Void = {}
     /// The file names graphs inside of this directory relative to it, for one whose path can
     /// change. Everybody else sees whole paths.
     private let base: String?
