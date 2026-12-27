@@ -1,4 +1,5 @@
 import Foundation
+import GraphEncryption
 import GraphLogStore
 import GraphStore
 import GraphSync
@@ -225,6 +226,27 @@ public struct GraphActions: Sendable {
         return ["Documents", "Desktop", "Downloads", "Library/Mobile Documents"].contains {
             "\(path)/".hasPrefix("\(home)/\($0)/")
         }
+    }
+
+    /// Syncs the graph with this bucket, whatever it did before: a graph that syncs with another
+    /// one moves, after a question.
+    public func configure(_ remote: RemoteOptions) async throws {
+        let entry = try context.configuration.load().graph(directory: path)
+        let state = try await store.syncState()
+        if state.mode == .synced, let entry, entry.remote.remote != remote.remote,
+            state.remote != remote.remote {
+            return try await repair(remote)
+        }
+        try await add(remote)
+    }
+
+    /// The code from which another device can get the graph's key. Only for the user's eyes.
+    public func keyCode() async throws -> String {
+        let state = try await store.syncState()
+        guard state.mode == .synced else { throw LogStoreError.notSynced }
+        guard let id = state.key, let item = try await context.keys.items(of: state.graph)[id]
+        else { throw ServiceError.keyNotHere }
+        return try GraphKeys(graph: state.graph, storedKey: item, id: id).key.code
     }
 
     // MARK: Merging and moving
@@ -491,18 +513,24 @@ public struct GraphActions: Sendable {
                 + "(\(shownSize(total.bytes)))"
         }
         let files = try await store.filesToDownload()
+        var lines: [String] = []
         if files.all.files == 0 {
-            say("This device has every file of \(path)")
+            lines.append("This device has every file of \(path)")
         } else {
-            say("To be downloaded: \(shown(files.all))"
+            lines.append("To be downloaded: \(shown(files.all))"
                 + (files.replaced.files == 0
                     ? "" : ", of which \(shown(files.replaced)) only for replaced versions"))
         }
         if files.waitingChanges > 0 {
-            say("\(shownNumber(files.waitingChanges)) "
+            lines.append("\(shownNumber(files.waitingChanges)) "
                 + (files.waitingChanges == 1 ? "change waits" : "changes wait")
                 + " for an update of this program, which can't tell yet which files they name "
                 + "(upgrade-needed)")
+        }
+        if let confirm = context.confirm {
+            guard await confirm(lines.joined(separator: "\n")) else { throw ServiceError.declined }
+        } else {
+            for line in lines { say(line) }
         }
         try await store.keepAllFiles(true)
         say("The sync service keeps every file of the graph on this device from now on, replaced "

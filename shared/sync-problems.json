@@ -32,7 +32,7 @@
           "code": "device-retired",
           "kind": "repair",
           "ge": "this device is retired from the graph, so changes made here reach no other device; `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
-          "app": "this device is retired from the graph, so changes made here reach no other device; the app can't make it a new device yet (device-retired)"
+          "app": "this device is retired from the graph, so changes made here reach no other device; “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
         }
       ]
     },
@@ -48,7 +48,7 @@
           "code": "merge-pending",
           "kind": "repair",
           "ge": "a merge of this graph into another one was begun and isn't finished; `ge sync resume '/graphs/my notes'` goes on with it (merge-pending)",
-          "app": "a merge of this graph into another one was begun and isn't finished; the app goes on with it when it starts again (merge-pending)"
+          "app": "a merge of this graph into another one was begun and isn't finished; “Resume” in the sync settings goes on with it (merge-pending)"
         }
       ]
     },
@@ -65,7 +65,7 @@
           "code": "merge-pending",
           "kind": "repair",
           "ge": "a merge of this graph into another one was begun and isn't finished; `ge sync resume '/graphs/my notes'` goes on with it (merge-pending)",
-          "app": "a merge of this graph into another one was begun and isn't finished; the app goes on with it when it starts again (merge-pending)"
+          "app": "a merge of this graph into another one was begun and isn't finished; “Resume” in the sync settings goes on with it (merge-pending)"
         }
       ]
     },
@@ -82,7 +82,7 @@
           "code": "graph-paused",
           "kind": "notSyncing",
           "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
-          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. The app can't resume it yet (graph-paused)"
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. “Resume” in the sync settings starts it again (graph-paused)"
         }
       ]
     },
@@ -104,7 +104,7 @@
           "code": "recovery-unfinished",
           "kind": "notSyncing",
           "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
-          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, the app ends it when it starts again (recovery-unfinished)"
+          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
         }
       ]
     },
@@ -120,7 +120,7 @@
           "code": "not-configured",
           "kind": "repair",
           "ge": "this graph is synced, but syncing isn't set up for it on this device; 0 changes wait to be sent. `ge sync add '/graphs/my notes'` configures it (not-configured)",
-          "app": "this graph is synced, but syncing isn't set up for it on this device; 0 changes wait to be sent. The app can't set it up yet (not-configured)"
+          "app": "this graph is synced, but syncing isn't set up for it on this device; 0 changes wait to be sent. “Enable sync” in the sync settings configures it (not-configured)"
         }
       ]
     },
@@ -235,7 +235,7 @@
           "code": "sync-error",
           "kind": "repair",
           "ge": "syncing the graph failed: Something is damaged. Run ge sync repair on every device (x) (sync-error)",
-          "app": "syncing the graph failed: Something is damaged. Run ge sync repair on every device (x); what ge does there, the app can't do yet (sync-error)"
+          "app": "syncing the graph failed: Something is damaged. Run “Repair the bucket” in the sync settings on every device (x) (sync-error)"
         }
       ]
     },
@@ -256,19 +256,19 @@
           "code": "sync-notice",
           "kind": "repair",
           "ge": "file missing: x (a). `ge sync dismiss '/graphs/my notes'` dismisses the notices (sync-notice)",
-          "app": "file missing: x (a). The app can't dismiss notices yet (sync-notice)"
+          "app": "file missing: x (a). “Dismiss notices” in the sync settings dismisses the notices (sync-notice)"
         },
         {
           "code": "sync-notice",
           "kind": "waits",
           "ge": "applied after update: y. `ge sync dismiss '/graphs/my notes'` dismisses the notices (sync-notice)",
-          "app": "applied after update: y. The app can't dismiss notices yet (sync-notice)"
+          "app": "applied after update: y. “Dismiss notices” in the sync settings dismisses the notices (sync-notice)"
         },
         {
           "code": "sync-notice",
           "kind": "repair",
           "ge": "invalid change: z (b); 1 change is invalid (invalid-changes). `ge sync dismiss '/graphs/my notes'` dismisses the notices (sync-notice)",
-          "app": "invalid change: z (b); 1 change is invalid (invalid-changes). The app can't dismiss notices yet (sync-notice)"
+          "app": "invalid change: z (b); 1 change is invalid (invalid-changes). “Dismiss notices” in the sync settings dismisses the notices (sync-notice)"
         }
       ]
     },
@@ -307,7 +307,7 @@
           "code": "sync-notice",
           "kind": "repair",
           "ge": "file missing: x (a). `ge sync dismiss '/graphs/my notes'` dismisses the notices (sync-notice)",
-          "app": "file missing: x (a). The app can't dismiss notices yet (sync-notice)"
+          "app": "file missing: x (a). “Dismiss notices” in the sync settings dismisses the notices (sync-notice)"
         }
       ]
     }

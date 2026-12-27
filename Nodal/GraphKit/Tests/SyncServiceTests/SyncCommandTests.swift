@@ -13,7 +13,7 @@ extension LogStore.Options {
 }
 
 /// A Mac with a configuration, keys and credentials of its own. Several share a bucket.
-private final class Mac: Sendable {
+final class Mac: Sendable {
     let root = temporaryDirectory()
     let bucketURL: URL
     let keys: InMemoryGraphKeyStore
@@ -107,7 +107,7 @@ private final class Mac: Sendable {
 
 /// Waits until this holds. The engines look for changes of others when the configuration
 /// changes, so this says that it did.
-private func eventually(
+func eventually(
     _ comment: Comment? = nil, within time: Duration = .seconds(30),
     sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
 ) async throws {

@@ -13,13 +13,15 @@ public enum GraphStatus {
         ).map(\.text)
     }
 
-    /// - Parameter advice: for whom the lines say what to do.
+    /// - Parameter advice: for whom the lines say what to do. The app shows the problems, the place,
+    ///   the ids and the devices by themselves, so its lines are without them.
     public static func lines(
         of path: String, _ entry: GraphConfiguration?, advice: SyncAdvice
     ) async throws -> [String] {
         var lines: [String] = []
         func say(_ line: String) { lines.append(line) }
-        if let entry { say("remote: \(entry.remote.remote)") }
+        let isWhole = advice == .ge
+        if isWhole, let entry { say("remote: \(entry.remote.remote)") }
         if let entry, entry.graph.isStopped, !FileManager.default.fileExists(atPath: path) {
             return lines + problems(path, entry)
                 + ["the directory is gone, so there is nothing to sync"]
@@ -31,14 +33,16 @@ public enum GraphStatus {
         let state = try await store.syncState()
         let short = try await GraphSyncState(of: store, entry?.graph)
         let status = try await store.syncStatus()
-        for problem in short.problems(of: store.directory, advice: advice) {
-            // The line about the engine says that, and this is what says more.
-            if problem.code == "sync-service-not-running" { continue }
-            say("problem: \(problem.text)")
+        if isWhole {
+            for problem in short.problems(of: store.directory, advice: advice) {
+                // The line about the engine says that, and this is what says more.
+                if problem.code == "sync-service-not-running" { continue }
+                say("problem: \(problem.text)")
+            }
+            say("graph id: \(state.graph.hex)")
         }
-        say("graph id: \(state.graph.hex)")
         if state.mode == .local {
-            say("local, not synced" + (state.isMergePending || advice == .app
+            say("local, not synced" + (state.isMergePending || !isWhole
                 ? "" : " (ge sync add \(shellQuoted(path)) syncs it)"))
         } else {
             say("engine: " + (!short.isRunning ? "not running"
@@ -47,17 +51,17 @@ public enum GraphStatus {
         }
         lines += try await work(store, state, status)
         if state.mode == .synced {
-            lines += bucket(state, status, advice == .ge ? shellQuoted(path) : nil)
+            lines += bucket(state, status, isWhole ? shellQuoted(path) : nil)
         }
         say("log: \(count(status.changes, "change")), "
             + status.logSize.formatted(
                 .byteCount(style: .file, spellsOutZero: false).locale(english)))
-        guard state.mode == .synced else { return lines }
+        guard isWhole, state.mode == .synced else { return lines }
         let isKeyNeeded = short.notices.contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
         say("key id: \(state.key?.hex ?? "not known yet")"
             + (isKeyNeeded ? ", which this device needs and doesn't have" : ""))
         say("devices:")
-        for device in status.devices { say("  " + row(device, status)) }
+        for device in status.devices { say("  " + line(of: device, status)) }
         if status.devices.isEmpty { say("  none known yet") }
         return lines
     }
@@ -122,7 +126,8 @@ public enum GraphStatus {
     /// Longer than that without a sign, a device shows as inactive.
     private static let silence: TimeInterval = 30 * 86_400
 
-    private static func row(_ device: SyncStatus.Device, _ status: SyncStatus) -> String {
+    /// What the status says of one of the graph's devices.
+    public static func line(of device: SyncStatus.Device, _ status: SyncStatus) -> String {
         let label = device.label
         if device.record.retired != nil { return "\(label): \(retirement(device))" }
         let seen = Date(timeIntervalSince1970: Double(device.record.seen) / 1_000)

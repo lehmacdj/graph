@@ -84,7 +84,7 @@ extension RemoteOptions {
     var bucketID: BucketID { BucketID(endpoint: endpoint, bucket: bucket) }
 
     /// Whether the endpoint needs credentials (it is not a local directory).
-    var needsCredentials: Bool { !(URL(string: endpoint)?.isFileURL ?? false) }
+    public var needsCredentials: Bool { !(URL(string: endpoint)?.isFileURL ?? false) }
 
     /// The storage account that the endpoint is, if it is Azure's. The scheme `azure+http` means
     /// a server on this machine that stands in for it. It is for tests, and in no help.
@@ -107,7 +107,7 @@ extension RemoteOptions {
         text.hasSuffix("=") || text.range(of: "sig=", options: .caseInsensitive) != nil
     }
 
-    func checkEndpoint() throws {
+    public func checkEndpoint() throws {
         // First, since other messages show the options.
         try checkForSecrets()
         if let azure = azureEndpoint {

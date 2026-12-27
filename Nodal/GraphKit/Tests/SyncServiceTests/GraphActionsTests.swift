@@ -1,0 +1,168 @@
+import Foundation
+import GraphEncryption
+import GraphLogStore
+import GraphStore
+@testable import GraphSync
+@testable import SyncService
+import Synchronization
+import Testing
+
+/// What the app does otherwise than `ge sync`, whose tests are in SyncCommandTests.swift.
+@Suite struct GraphActionsTests {
+    /// What an action said and asked, as the app gets it.
+    private final class Dialog: Sendable {
+        let said = Mutex<[String]>([])
+        let asked = Mutex<[String]>([])
+        let agrees: Bool
+
+        init(agrees: Bool = true) { self.agrees = agrees }
+
+        func actions(_ store: LogStore, on mac: Mac) -> GraphActions {
+            var context = mac.context
+            context.output = { [self] text in said.withLock { $0.append(text) } }
+            context.errorOutput = context.output
+            context.showProgress = { _ in }
+            context.confirm = { [self] text in
+                asked.withLock { $0.append(text) }
+                return agrees
+            }
+            context.handlesSignals = false
+            return GraphActions(store, context)
+        }
+    }
+
+    private func remote(_ mac: Mac, prefix: String = "p") -> RemoteOptions {
+        RemoteOptions(endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: prefix)
+    }
+
+    @Test func configuresAndMoves() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let dialog = Dialog()
+        let actions = dialog.actions(store, on: mac)
+        try await actions.configure(remote(mac))
+        #expect(try await store.syncState().remote == mac.place)
+        // The same place again changes only the entry.
+        var other = remote(mac)
+        other.region = "x"
+        try await actions.configure(other)
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.region == "x")
+        #expect(dialog.asked.withLock { $0 } == [])
+
+        try await mac.whileServing {
+            try await eventually("the first sync") {
+                try await !store.syncState().isFirstSyncPending
+            }
+            try await actions.configure(remote(mac, prefix: "q"))
+        }
+        #expect(dialog.asked.withLock { $0.count } == 1)
+        #expect(dialog.asked.withLock { $0.first?.contains("The move makes it sync with") } == true)
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "q")
+    }
+
+    @Test func doesNothingWithoutAYes() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let dialog = Dialog(agrees: false)
+        let actions = dialog.actions(store, on: mac)
+        try await actions.configure(remote(mac))
+        await #expect(throws: ServiceError.declined) { try await actions.keepAllFiles(true) }
+        #expect(dialog.asked.withLock { $0 } == ["This device has every file of \(mac.path("g"))"])
+        #expect(try await !store.keepsAllFiles())
+        try await Dialog().actions(store, on: mac).keepAllFiles(true)
+        #expect(try await store.keepsAllFiles())
+    }
+
+    @Test func showsTheKeyCode() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let actions = Dialog().actions(store, on: mac)
+        await #expect(throws: LogStoreError.notSynced) { try await actions.keyCode() }
+        try await actions.configure(remote(mac))
+        let state = try await store.syncState()
+        let key = try GraphKey(code: try await actions.keyCode())
+        #expect(GraphKeys(graph: state.graph, key: key).id == state.key)
+
+        let elsewhere = Mac(bucketOf: mac, keys: InMemoryGraphKeyStore())
+        await #expect(throws: ServiceError.keyNotHere) {
+            try await Dialog().actions(store, on: elsewhere).keyCode()
+        }
+    }
+
+    /// Without signals, a cancellation of the task cuts short what an action waits for.
+    @Test func canBeCancelled() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let actions = Dialog().actions(store, on: mac)
+        try await actions.configure(remote(mac))
+        // An engine that doesn't end.
+        let engine = try await EngineLock.acquire(graph: store.directory)
+        defer { withExtendedLifetime(engine) {} }
+        let pause = Task { try await actions.pause() }
+        try await eventually("the pause") {
+            try mac.configuration.load().graph(directory: mac.path("g"))?.isPaused == true
+        }
+        pause.cancel()
+        let error = await #expect(throws: (any Error).self) { try await pause.value }
+        #expect(error.map(describe)?.contains("paused") == true)
+    }
+
+    // MARK: Credentials
+
+    @Test func storesEnteredCredentials() throws {
+        let mac = Mac()
+        let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
+        #expect(remote.asksForAccessKeyID)
+        #expect(throws: ServiceError.emptyAccessKeyID) {
+            try mac.context.saveCredentials(for: remote, accessKeyID: " ", secret: "s")
+        }
+        #expect(throws: ServiceError.emptySecret) {
+            try mac.context.saveCredentials(for: remote, accessKeyID: "id", secret: "\n")
+        }
+        #expect(try mac.context.accessKeyID(for: remote) == nil)
+        try mac.context.saveCredentials(for: remote, accessKeyID: " id ", secret: " secret\n")
+        #expect(try mac.context.accessKeyID(for: remote) == "id")
+        #expect(mac.credentials.load(for: remote.bucketID)?.secretAccessKey == "secret")
+    }
+
+    @Test func takesOnlyASASForAzure() throws {
+        let mac = Mac()
+        let remote = RemoteOptions(
+            endpoint: "https://account.blob.core.windows.net", bucket: "graphs", prefix: "p")
+        #expect(!remote.asksForAccessKeyID)
+        #expect(throws: AzureSASError.unreadable) {
+            try mac.context.saveCredentials(for: remote, accessKeyID: nil, secret: "x")
+        }
+        try mac.context.saveCredentials(
+            for: remote, accessKeyID: nil, secret: "?si=phone&sv=2024-11-04&sr=c&sig=abc%3D")
+        #expect(try mac.context.accessKeyID(for: remote) == "phone")
+    }
+
+    // MARK: Texts
+
+    @Test func namesTheSettingsInsteadOfCommands() {
+        let directory = URL(filePath: "/graphs/my notes", directoryHint: .isDirectory)
+        func app(_ error: any Error) -> String {
+            SyncAdvice.app.adapted(describe(error), of: directory)
+        }
+        #expect(app(RecoveryError.notConfigured(directory)).contains("ge sync") == false)
+        #expect(app(LogStoreError.mergePending(directory)).contains(
+            "“Resume” in the sync settings ends it (merge-pending)"))
+        let missing = app(ServiceError.noCredentials(
+            BucketID(endpoint: "https://e", bucket: "a b")))
+        #expect(missing == "No credentials for bucket a b are stored on this device. “Credentials” in "
+            + "the sync settings stores them (no-credentials)")
+        let graph = GraphID.random()
+        let exists = app(GraphAlreadyExists(
+            graph: graph, remote: SyncRemote(endpoint: "https://e", bucket: "b", prefix: "p"),
+            directory: directory, found: .graph))
+        #expect(exists.contains(
+            "run “Merge into another graph” in the sync settings, with the graph id \(graph.hex). "
+                + "Nothing of this copy was sent (graph-already-exists)"))
+        #expect(SyncAdvice.app.adapted(
+            "Paused '/graphs/my notes' at /graphs/my notes; --force does it", of: directory)
+            == "Paused “my notes” at “my notes”; “Retire without sending” does it")
+        let command = "ge sync resume '/graphs/my notes' does it"
+        #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
+    }
+}

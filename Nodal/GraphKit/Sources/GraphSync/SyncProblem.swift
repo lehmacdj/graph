@@ -5,8 +5,46 @@ import GraphLogStore
 public enum SyncAdvice: Sendable, Equatable {
     /// A user of a Mac, for whom it names commands of `ge`.
     case ge
-    /// A user of the iOS app, which can't do yet what the commands do.
+    /// A user of the app, for whom it names what is in the sync settings.
     case app
+}
+
+extension SyncAdvice {
+    /// What the sync settings call the same as a command of `ge sync`.
+    private static let names = [
+        ("add", "Enable sync"), ("set-credentials", "Credentials"), ("status", "Status"),
+        ("dismiss", "Dismiss notices"), ("repair", "Repair the bucket"),
+        ("rebuild", "Rebuild this graph"), ("pause", "Pause"), ("resume", "Resume"),
+        ("retire", "Retire"), ("rejoin", "Rejoin as a new device"),
+        ("all-files", "Keep all files on this device"),
+    ]
+
+    /// A text of the engine or of an action, which names commands of `ge` and paths, for this
+    /// user. The app calls a graph by its name.
+    public func adapted(_ text: String, of directory: URL) -> String {
+        guard self == .app else { return text }
+        var text = text
+        func replace(_ pattern: String, _ template: String) {
+            text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        // The system shows one directory with and without /private.
+        let short = directory.resolvingSymlinksInPath().path
+        let paths = Set([directory.path, short, "/private\(short)"]).sorted { $0.count > $1.count }
+            .flatMap { ["'\($0)'", shellQuoted($0), $0] }
+            .map(NSRegularExpression.escapedPattern).joined(separator: "|")
+        let path = "(?:\(paths))(?!\\w)"
+        let options = "(?: --(?:endpoint|bucket|prefix|region) (?:'[^']*'|\\S+))*"
+        replace("ge sync join --merge \(path) ([0-9a-f]+)\(options)(?: \\(and --region[^)]*\\))?",
+            "“Merge into another graph” in the sync settings, with the graph id $1")
+        for (command, name) in Self.names {
+            replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)[\"`]?",
+                "“\(name)” in the sync settings")
+        }
+        replace("--force\\b", "“Retire without sending”")
+        replace("\\bon this Mac\\b", "on this device")
+        replace(path, NSRegularExpression.escapedTemplate(for: "“\(directory.lastPathComponent)”"))
+        return text
+    }
 }
 
 /// Something that keeps a graph from syncing as it should. `ge` has the same cases and words for
@@ -39,16 +77,13 @@ extension GraphSyncState {
             problems.append(
                 SyncProblem(code: code, kind: kind, text: "\(text) (\(code))", short: short))
         }
-        func todo(_ command: String, _ does: String, app: String) -> String {
-            switch advice {
-            case .ge: "`ge sync \(command) \(shellQuoted(directory.path))` \(does)"
-            case .app: app
-            }
+        func todo(_ command: String, _ does: String) -> String {
+            advice.adapted("`ge sync \(command) \(shellQuoted(directory.path))` \(does)", of: directory)
         }
         let merging = {
             add("merge-pending", .repair, "A merge isn't finished",
                 "a merge of this graph into another one was begun and isn't finished; "
-                + todo("resume", "goes on with it", app: "the app goes on with it when it starts again"))
+                + todo("resume", "goes on with it"))
         }
         guard isSynced else {
             if isMerging { merging() }
@@ -59,27 +94,28 @@ extension GraphSyncState {
         } else if isRetired {
             add("device-retired", .repair, "This device is retired",
                 "this device is retired from the graph, so changes made here reach no other device; "
-                + todo("rejoin", "makes it a new device", app: "the app can't make it a new device yet"))
+                + todo("rejoin", "makes it a new device"))
         } else if isMerging {
             merging()
         } else if let pausedSince {
             add("graph-paused", .notSyncing,
                 "Paused since \(Self.day(pausedSince, now: now, in: timeZone))", "syncing this graph is paused since "
                 + "\(pausedSince.shown(in: timeZone))\(waiting). "
-                + todo("resume", "starts it again", app: "The app can't resume it yet"))
+                + todo("resume", "starts it again"))
         } else if let mark = recoveries.first {
             let kind = mark.kind.rawValue
             add("recovery-unfinished", .notSyncing, "Waiting for the end of a \(kind)", "syncing this graph waits for the end of a \(kind) "
                 + "that began on \(mark.since.shown(in: timeZone))\(waiting). If the \(kind) was "
                 + "interrupted, "
-                + todo("resume", "starts syncing again", app: "the app ends it when it starts again"))
+                + todo("resume", "starts syncing again"))
         } else if !isConfigured {
             add("not-configured", .repair, "Syncing isn't set up on this device", "this graph is synced, but syncing isn't set up for it "
                 + "on this device\(waiting). "
-                + todo("add", "configures it", app: "The app can't set it up yet"))
+                + todo("add", "configures it"))
         } else {
             add("sync-service-not-running", .repair, "Nothing syncs this graph", "nothing syncs this graph now\(waiting)"
-                + todo("status", "says more", app: "").prefixed(". "))
+                // the sync settings are what shows this
+                + (advice == .ge ? ". " + todo("status", "says more") : ""))
         }
         if let offset = clockOffset, SyncStatus.isClockWrong(by: offset) {
             let seconds = "\(offset.magnitude / 1_000) s"
@@ -89,16 +125,13 @@ extension GraphSyncState {
                     + "storage's, so edits made here will show a wrong time")
         }
         if let lastError {
-            // What the engine records names commands of `ge`, also on iOS.
-            let isForGe = advice == .app && lastError.contains("ge sync ")
             let isPassing = Self.isPassing(lastError)
             add("sync-error", isPassing ? .waits : .repair,
                 isPassing ? "No connection" : "Syncing failed",
-                "syncing the graph failed: \(lastError)"
-                    + (isForGe ? "; what ge does there, the app can't do yet" : ""))
+                "syncing the graph failed: \(advice.adapted(lastError, of: directory))")
         }
         for notice in notices {
-            var text = notice
+            var text = advice.adapted(notice, of: directory)
             if notice.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") {
                 text += "; \(Self.changes(invalidChanges)) \(invalidChanges == 1 ? "is" : "are") invalid "
                     + "(invalid-changes)"
@@ -106,7 +139,7 @@ extension GraphSyncState {
             let isNews = [NoticeKind.appliedAfterUpdate, .retired]
                 .contains { notice.hasPrefix("\($0.rawValue): ") }
             add("sync-notice", isNews ? .waits : .repair, Self.short(notice: notice), text + ". "
-                + todo("dismiss", "dismisses the notices", app: "The app can't dismiss notices yet"))
+                + todo("dismiss", "dismisses the notices"))
         }
         return problems
     }
@@ -161,7 +194,6 @@ extension GraphSyncState {
 
 extension String {
     fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
-    fileprivate func prefixed(_ prefix: String) -> String { isEmpty ? "" : prefix + self }
 }
 
 /// A word as a shell takes it, in quotes if it needs any.

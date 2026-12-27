@@ -86,22 +86,22 @@ public final class InMemoryCredentialStore: CredentialStore {
 
 /// The keys of graphs in a JSON file that only its owner can read, for tests and for builds
 /// that are run directly (`--keys-file <file>`).
-struct FileGraphKeyStore: GraphKeyStore {
+public struct FileGraphKeyStore: GraphKeyStore {
     /// By the graph's id and the key's, in hexadecimal.
     private let file: LockedFile<[String: [String: Data]]>
 
-    init(url: URL) {
+    public init(url: URL) {
         file = LockedFile(url: url, empty: [:], mode: 0o600)
     }
 
-    func items(of graph: GraphID) throws -> [KeyID: Data] {
+    public func items(of graph: GraphID) throws -> [KeyID: Data] {
         let items = try file.load()[graph.hex] ?? [:]
         return Dictionary(
             items.compactMap { id, key in KeyID(hex: id).map { ($0, key) } },
             uniquingKeysWith: { first, _ in first })
     }
 
-    func add(_ keys: GraphKeys) throws {
+    public func add(_ keys: GraphKeys) throws {
         try file.change { $0[keys.graph.hex, default: [:]][keys.id.hex] = keys.key.bytes }
     }
 }
