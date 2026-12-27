@@ -539,7 +539,9 @@ No device reports a loss or asks for an update because of them. If a merged segm
 
 **Again at `00703aaf` and `9fc36a59`,** with new seeds from 901000 and 1001000: 5,600 and 1,852 runs in 29 rows, with the faults of the tables above, [marks of recoveries](#pausing-and-recoveries), clocks that are off and files that are away for a while. The engine fails none. Six runs at `00703aaf` were reported because of two mistakes in the checks. A refusal of one copy ended the wait of another with the same device id, and a graph that went back to before it was added counted as one that had sent nothing. With both corrected, the six pass, and all runs at `9fc36a59` do.
 
-**Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
+**Many requests at once.** The engine reads up to eight segments at a time. These runs, with seeds from 1300000 and on a draft of the commit "Store small segments together while many are read", let their answers come in any order, cancel cycles, and make the database refuse some segments, as a full disk does. 560 runs in five rows, with many segments in a row and with failed requests, crashes, copies, older databases, losses, joins, merged segments and merges of graphs: the engine fails none. A seed doesn't repeat such a run exactly.
+
+**Limits.** Cycles of two devices interleave at requests, one inside the other. One file is uploaded at a time, and one segment fetched but for the runs with many requests at once. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
 
 ## Commands on two devices at once
 

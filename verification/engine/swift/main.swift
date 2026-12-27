@@ -7,7 +7,7 @@
 //              [gone] [status] [plant] [back] [older] [empty]
 //              [loss] [ends] [files] [repair] [first] [keys] [merge] [retire] [pause]
 //              [edges] [same] [move] [clocks] [rebuild]
-//              [drift] [hidden] [merged] [trace]
+//              [drift] [hidden] [merged] [many] [parallel] [stopped] [unstored] [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   outages   during some cycles, half of the requests fail
@@ -48,6 +48,12 @@
 //   merged    a later program writes segments that hold the changes of several
 //             others, deletes some or all of those, now or later, and puts
 //             objects under merged/. Without loss, nobody may report one.
+//   parallel  an engine reads up to eight segments at once, and their answers
+//             come in any order. A seed doesn't repeat such a run exactly.
+//   many      a device sends many segments in a row
+//   stopped   a cycle is cancelled at a request
+//   unstored  during some cycles, a database refuses some or all segments, as
+//             if its disk was full
 //
 // At the end the faults stop. If the bucket lost something, every device is
 // asked for a repair. Then all sync, some start again, and a new device joins.
@@ -83,15 +89,52 @@ struct Random: RandomNumberGenerator {
     mutating func chance(_ p: Double) -> Bool { Double.random(in: 0..<1, using: &self) < p }
 }
 
+/// One at a time, and the next is any that waits
+final class Turn: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isTaken = false
+    private var waiting: [UnsafeContinuation<Void, Never>] = []
+
+    func take() async {
+        await withUnsafeContinuation { one in
+            lock.withLock {
+                if isTaken { return waiting.append(one) }
+                isTaken = true
+                one.resume()
+            }
+        }
+    }
+
+    func give() {
+        lock.withLock {
+            guard !waiting.isEmpty else { return isTaken = false }
+            waiting.remove(at: .random(in: 0..<waiting.count)).resume()
+        }
+    }
+}
+
 /// The bucket as the engines see it
 final class Requests: ObjectStore, @unchecked Sendable {
     let world: World, bucket: InMemoryObjectStore
+    /// The segments that an engine reads at once are answered one after another,
+    /// since what happens beside a request isn't made for more.
+    let turn = Turn()
+    /// Whether the program was killed at one of its requests
+    var isDead = false
     init(_ world: World, _ bucket: InMemoryObjectStore) {
         (self.world, self.bucket) = (world, bucket)
     }
 
     private func request<T>(_ key: String, _ body: () async throws -> T) async throws -> T {
-        try await world.beforeRequest(key)
+        let isOneOfMany = world.isParallel && key.hasSuffix(".seg")
+        if isOneOfMany {
+            // Others can ask before the first is answered.
+            await Task.yield()
+            await turn.take()
+        }
+        defer { if isOneOfMany { turn.give() } }
+        try Task.checkCancellation()
+        try await world.beforeRequest(key, of: self)
         let lost = world.failsNow() || world.failsFiles && key.contains("/blobs/")
         let log = key.contains("/blobs")
         if lost, world.random.chance(0.5) {
@@ -101,7 +144,7 @@ final class Requests: ObjectStore, @unchecked Sendable {
         let result = try await body()
         if log { world.note("REQ \(key.suffix(12)) \("\(result)".prefix(90)) lost: \(lost)") }
         if lost { throw Self.failure }
-        try await world.beforeRequest(key)
+        try await world.beforeRequest(key, of: self)
         return result
     }
     static let failure = ObjectStoreError.transport(
@@ -220,6 +263,11 @@ final class World: @unchecked Sendable {
     var isOut = false
     var crashIn: Int?
     var crash: () -> Void = {}
+    /// As those for a crash, but for a cycle that is cancelled
+    var stopIn: Int?
+    var stop: (() -> Void)?
+    var wasStopped = false
+    var isParallel: Bool { faults.contains("parallel") }
     /// The engine in a cycle beside which it may upload files
     var beside: SyncEngine?
     var depth = 0
@@ -501,14 +549,60 @@ final class World: @unchecked Sendable {
 
     /// The old program keeps its lock here, so go on with its files.
     func crashed(_ d: Device) throws -> Bool {
+        if wasStopped {
+            (wasStopped, d.engine) = (false, nil)
+            note("\(d.name)'s cycle was stopped")
+            return false
+        }
         note("\(d.name) crashes")
         count("crashes")
         let to = root.appending(path: "after-crash-\(UUID())")
         if FileManager.default.fileExists(atPath: d.directory.path) {
+            // What the program still stores comes before or after this.
+            let lock = isParallel ? try begin(d) : nil
+            defer { sqlite3_close(lock) }
             try FileManager.default.copyItem(at: d.directory, to: to)
         }
         (d.engine, d.store, d.directory) = (nil, nil, to)
         return false
+    }
+
+    /// Begins a transaction that writes. It ends when the connection is closed.
+    func begin(_ d: Device) throws -> OpaquePointer? {
+        guard FileManager.default.fileExists(atPath: databasePath(d)) else { return nil }
+        let db = try connection(d)
+        try run("BEGIN IMMEDIATE", on: db)
+        return db
+    }
+
+    func databasePath(_ d: Device) -> String {
+        d.directory.appending(path: "graph.sqlite3").path
+    }
+
+    func connection(_ d: Device) throws -> OpaquePointer? {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(databasePath(d), &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK
+        else { throw Impossible(what: "the database of \(d.name) can't be opened") }
+        sqlite3_busy_timeout(db, 60_000)
+        return db
+    }
+
+    func run(_ sql: String, on db: OpaquePointer?) throws {
+        guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
+            throw Impossible(what: "\(sql): \(String(cString: sqlite3_errmsg(db)))")
+        }
+    }
+
+    /// From now on, the database refuses some segments, or none if the condition is nil.
+    func refuseSegments(_ d: Device, _ condition: String?) throws {
+        guard FileManager.default.fileExists(atPath: databasePath(d)) else { return }
+        let db = try connection(d)
+        defer { sqlite3_close(db) }
+        try run("DROP TRIGGER IF EXISTS refuse", on: db)
+        guard let condition else { return }
+        try run(
+            "CREATE TRIGGER refuse BEFORE INSERT ON segment WHEN \(condition) "
+                + "BEGIN SELECT RAISE(ABORT, 'refused'); END", on: db)
     }
 
     /// iCloud Keychain brings all keys to all devices.
@@ -966,14 +1060,22 @@ final class World: @unchecked Sendable {
         return true
     }
 
-    func beforeRequest(_ key: String) async throws {
+    func beforeRequest(_ key: String, of requests: Requests? = nil) async throws {
         for d in devices where d.isBusy && d.asked != nil { try await checkRepair(d) }
         if let left = crashIn, depth == 1 {
             crashIn = left - 1
             if left == 0 {
                 // The program ends here: what waits for this request never goes on.
+                requests?.isDead = true
                 crash()
                 await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+            }
+        }
+        if let left = stopIn, let stop, depth == 1 {
+            stopIn = left - 1
+            if left == 0 {
+                stop()
+                throw CancellationError()
             }
         }
         if !isCalm, depth == 1, faults.contains("repair"), random.chance(0.02),
@@ -1128,13 +1230,23 @@ final class World: @unchecked Sendable {
         let id = try await store.deviceID(), start = clock + d.offset
         // A request made before can still be carried out under a newer id.
         ids[d.name, default: []].insert(id)
+        let refuses = !isCalm && faults.contains("unstored") && random.chance(0.3)
+        if refuses {
+            count("cycles with a full disk")
+            try refuseSegments(d, [
+                "1", "NEW.last % 2 = 0", "NEW.last % 3 = 1",
+                "(SELECT count(*) FROM segment) >= \(Int.random(in: 0..<30, using: &random))",
+            ].randomElement(using: &random)!)
+        }
         let ended = try await cycle(engine, occasion)
+        if refuses { try refuseSegments(d, nil) }
         if let now = try? await open(d).deviceID(), now != id,
             !isWaitedFor(Ask(by: id, of: id, isRejoin: true), at: start) {
             early.append("nobody waited for the rejoin of \(id.hex.prefix(4))")
         }
         guard let cycle = ended else {
             _ = try crashed(d)
+            if refuses { try refuseSegments(d, nil) }
             // It can have ended its join before.
             if startsLocal, try await open(d).historyProgress() == nil { d.hasJoined = true }
             return
@@ -1201,21 +1313,28 @@ final class World: @unchecked Sendable {
         _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
     ) async throws -> SyncEngine.Cycle? {
         guard depth == 1 else { return try await engine.completeCycle(occasion) }
-        return try await crashable { try await self.steps(engine, occasion) }
+        return try await crashable(isStoppable: true) { try await self.steps(engine, occasion) }
     }
 
     /// Nil if the program crashed.
-    func crashable<T: Sendable>(_ body: @escaping () async throws -> T) async throws -> T? {
+    func crashable<T: Sendable>(
+        isStoppable: Bool = false, _ body: @escaping () async throws -> T
+    ) async throws -> T? {
         guard depth == 1 else { return try await body() }
-        defer { (crash, beside) = ({}, nil) }
+        defer { (crash, beside, stop) = ({}, nil, nil) }
         return try await withCheckedThrowingContinuation { continuation in
             crash = { continuation.resume(returning: nil) }
-            Task {
-                do {
-                    continuation.resume(returning: try await body())
-                } catch {
-                    continuation.resume(throwing: error)
-                }
+            let task = Task {
+                var result: Result<T?, any Error>
+                do { result = .success(try await body()) } catch { result = .failure(error) }
+                if wasStopped { result = .success(nil) }
+                continuation.resume(with: result)
+            }
+            guard isStoppable else { return }
+            stop = { [unowned self] in
+                (wasStopped, stop) = (true, nil)
+                count("cycles that were stopped")
+                task.cancel()
             }
         }
     }
@@ -1238,22 +1357,38 @@ final class World: @unchecked Sendable {
 
     func engine(of d: Device, _ store: LogStore) async throws -> SyncEngine {
         if let engine = d.engine { return engine }
-        guard let lock = try await EngineLock.tryAcquire(graph: d.directory) else {
+        var free = try await EngineLock.tryAcquire(graph: d.directory)
+        // An engine whose cycle was stopped can take a moment to end.
+        for _ in 0..<1_000 where free == nil && faults.contains("stopped") {
+            try await Task.sleep(for: .milliseconds(5))
+            free = try await EngineLock.tryAcquire(graph: d.directory)
+        }
+        guard let lock = free else {
             throw Impossible(what: "the engine's lock of \(d.name) is held")
         }
         let cache = d.directory.appending(path: "cache")
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         var options = EngineOptions(cache: cache, deviceName: { "device" }, program: "test")
         options.retries = RetryPolicy(attempts: 3) { _ in }
-        options.fetchesInFlight = 1
+        options.fetchesInFlight = isParallel ? .random(in: 1...8, using: &random) : 1
         options.filesInFlight = 1
         options.now = { [unowned self] in start + .milliseconds(clock - World.firstTime) }
-        options.sleep = { [unowned self] in clock += Int64($0 / .milliseconds(1)) }
         let remote = d.entry.remote.remote
+        let requests = Requests(self, bucket(remote))
+        options.sleep = { [unowned self] in
+            if isParallel {
+                // Others can be answered meanwhile. Nothing happens in a program that was killed.
+                try await Task.sleep(for: .microseconds(.random(in: 0...3_000)))
+                if requests.isDead { try await Task.sleep(for: .seconds(1_000_000)) }
+                // The clock stands still, since something else may use it now.
+                return
+            }
+            clock += Int64($0 / .milliseconds(1))
+        }
         options.configuredRemote = { d.entry.remote.remote }
         options.isStopped = { d.entry.isStopped }
         let engine = SyncEngine(
-            store: store, lock: lock, bucket: Requests(self, bucket(remote)), remote: remote,
+            store: store, lock: lock, bucket: requests, remote: remote,
             keys: d.keys ?? keys, options: options)
         d.engine = engine
         return engine
@@ -1504,6 +1639,12 @@ final class World: @unchecked Sendable {
         for _ in 0..<45 {
             if faults.contains("keys"), random.chance(0.05) { try await syncKeys() }
             let d = devices.filter { !$0.isBusy }.randomElement(using: &random)!
+            if faults.contains("many"), random.chance(0.08) {
+                for _ in 0..<Int.random(in: 5...40, using: &random) {
+                    try await edit(d)
+                    try await pass(d, .now)
+                }
+            }
             if faults.contains("clocks"), random.chance(0.15) { setClock(d) }
             if faults.contains("rebuild"), random.chance(0.06) { try await rebuild(d) }
             if faults.contains("hidden"), random.chance(0.2) { try await bringBack(d) }
@@ -1540,10 +1681,13 @@ final class World: @unchecked Sendable {
                     crashIn = .random(in: 0..<30, using: &random)
                 }
                 if faults.contains("repair"), random.chance(0.15) { try await ask(d) }
+                if faults.contains("stopped"), random.chance(0.3) {
+                    stopIn = .random(in: 0..<30, using: &random)
+                }
                 isOut = faults.contains("outages") && random.chance(0.3)
                 try await pass(d)
                 isOut = false
-                crashIn = nil
+                (crashIn, stopIn) = (nil, nil)
             case ..<(startsLocal ? 0.885 : 0.88):
                 if devices.count < (leaves ? 6 : 4) { _ = try addDevice() }
             case ..<0.89:
