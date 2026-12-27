@@ -1637,13 +1637,13 @@ spec_labelsInCommands = do
         set "clock_offset_ms" (SQLInteger 30000)
         opening `shouldReturn` (0, [])
         set "clock_offset_ms" (SQLInteger 45900)
-        set "last_error" (SQLText "no network (offline)")
+        set "last_error" (SQLText "no network (offline)\nno space left (full)")
         set "notices" (SQLText "file missing: x (a)\ninvalid change: y (b)")
         opening
           `shouldReturn` ( 0,
                            [ "warning: this device's clock is 45 s ahead of the object storage's, so\
                              \ edits made here will show a wrong time (clock-offset)",
-                             "warning: syncing the graph failed: no network (offline) (sync-error)",
+                             "warning: syncing the graph failed: no network (offline); no space left (full) (sync-error)",
                              "warning: file missing: x (a). "
                                <> command "dismiss"
                                <> " dismisses the notices (sync-notice)",

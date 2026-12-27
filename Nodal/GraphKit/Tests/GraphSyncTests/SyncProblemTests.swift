@@ -22,7 +22,7 @@ import Testing
         var recoveries: [Mark]?
         var unsent: Int
         var clockOffset: Int64?
-        var lastError: String?
+        var lastErrors: [String]?
         var notices: [String]?
         var invalidChanges: Int?
     }
@@ -48,7 +48,7 @@ import Testing
                 RecoveryMark(.init(rawValue: $0.kind), since: $0.since)
             }
             (state.unsent, state.clockOffset) = (given.unsent, given.clockOffset)
-            (state.lastError, state.notices) = (given.lastError, given.notices ?? [])
+            (state.lastErrors, state.notices) = (given.lastErrors ?? [], given.notices ?? [])
             state.invalidChanges = given.invalidChanges ?? 0
             for advice in [SyncAdvice.ge, .app] {
                 let problems = state.problems(
@@ -59,6 +59,18 @@ import Testing
                 #expect(problems.map(\.kind.rawValue) == test.warnings.map(\.kind), "\(test.name)")
             }
         }
+    }
+
+    /// Each of them is a line in the database.
+    @Test func errorsStayApart() async throws {
+        let store = try LogStore.create(
+            at: temporaryGraphDirectory(), graph: testGraph, options: .test())
+        try await store.setLastErrors(["a (x)", "b\nc (y)"])
+        #expect(try await store.syncText("last_error") == "a (x)\nb c (y)")
+        #expect(try await store.syncState().lastErrors == ["a (x)", "b c (y)"])
+        #expect(try await GraphSyncState(of: store, nil).lastError == "a (x); b c (y)")
+        try await store.setLastErrors([])
+        #expect(try await store.syncText("last_error") == nil)
     }
 
     @Test func inShort() {
@@ -96,12 +108,15 @@ import Testing
         state.unsent = 0
         #expect(state.summary(now: now) == nil)
         state.isRunning = true
-        state.lastError = "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        state.lastErrors = ["Object storage refused GET: Slow down (HTTP 503, SlowDown)"]
+        #expect(problems().map(\.short) == ["Object storage isn't available now"])
+        state.lastErrors.append(
+            "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)")
         #expect(problems().map(\.short) == ["No connection"])
         state.notices = ["retired: x", "file missing: y"]
         #expect(problems().map(\.short) == ["No connection", "A device was retired", "File missing"])
         #expect(GraphSyncState.first(of: problems())?.short == "File missing")
-        state.lastError = "something (x)"
+        state.lastErrors = ["something (x)"]
         state.clockOffset = -31_000
         #expect(problems().prefix(2).map(\.short) == ["This device's clock is 31 s behind", "Syncing failed"])
     }

@@ -41,7 +41,7 @@ import Testing
 
         // as the engine records it, in another program
         let other = try LogStore(at: store.directory, options: .app)
-        try await other.setLastError("no network (test)")
+        try await other.setLastErrors(["no network (test)"])
         try await eventually(status, "the error") { $0.state?.lastError == "no network (test)" }
 
         let since = Date(timeIntervalSince1970: 1_700_000_000)
@@ -110,7 +110,7 @@ import Testing
         try FileManager.default.createDirectory(
             at: configuration.url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{".utf8).write(to: configuration.url)
-        try await store.setLastError("something")
+        try await store.setLastErrors(["something"])
         try await eventually(status, "the problem") { $0.problem?.contains("(unusable-file)") == true }
         #expect(status.state?.lastError == nil)
     }

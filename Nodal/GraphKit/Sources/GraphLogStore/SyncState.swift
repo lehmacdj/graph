@@ -31,7 +31,8 @@ public struct SyncState: Sendable {
     /// knowing yet whether that worked.
     public var retiring: DeviceID?
     /// What the user is to know of the engine's last pass.
-    public var lastError: String?
+    public var lastErrors: [String]
+    public var lastError: String? { lastErrors.asOneText }
     /// When the last complete listing ended, in milliseconds.
     public var lastListing: Int64?
     /// By this device's clock, in milliseconds.
@@ -100,7 +101,8 @@ extension LogStore {
                 isRejoinRequested: try tables.syncState(SyncStateKey.rejoinRequested) != nil,
                 retiring: try tables.syncState(SyncStateKey.retiring)?.text
                     .flatMap(DeviceID.init(hex:)),
-                lastError: try tables.syncState(SyncStateKey.lastError)?.text,
+                lastErrors: try tables.syncState(SyncStateKey.lastError)?.text?
+                    .split(separator: "\n").map(String.init) ?? [],
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 now: options.now(),
                 newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0,
@@ -122,7 +124,9 @@ extension LogStore {
     /// Records what the user is to know of the engine's last pass. Like the next
     /// function, it writes only if something changes, since the engine wakes
     /// when the database does.
-    public func setLastError(_ text: String?) async throws {
+    /// Each error is one line, so that its code can be told from the others'.
+    public func setLastErrors(_ errors: [String]) async throws {
+        let text = errors.isEmpty ? nil : errors.map(\.asOneLine).joined(separator: "\n")
         guard try read({ try tables.syncState(SyncStateKey.lastError)?.text }) != text else {
             return
         }
@@ -201,6 +205,17 @@ extension LogTables {
 extension NoticeKind {
     /// A notice is one line.
     func line(_ text: String) -> String {
-        "\(rawValue): " + text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        "\(rawValue): " + text.asOneLine
     }
+}
+
+extension String {
+    fileprivate var asOneLine: String {
+        split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+}
+
+extension [String] {
+    /// Errors as whoever reads them sees them.
+    public var asOneText: String? { isEmpty ? nil : joined(separator: "; ") }
 }

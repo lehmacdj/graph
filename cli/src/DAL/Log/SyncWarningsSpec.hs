@@ -36,7 +36,7 @@ syncState = withObject "state" \o -> do
   recovery <- for (headMay marks) (withObject "mark" \m -> (,) <$> m .: "kind" <*> (day <$> m .: "since"))
   unsent <- o .: "unsent"
   clockOffset <- o .:? "clockOffset"
-  lastError <- o .:? "lastError"
+  lastErrors <- o .:? "lastErrors" .!= []
   notices <- o .:? "notices" .!= []
   invalidChanges <- o .:? "invalidChanges" .!= 0
   pure SyncState {..}

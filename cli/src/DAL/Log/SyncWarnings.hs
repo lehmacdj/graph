@@ -39,7 +39,7 @@ data SyncState = SyncState
     unsent :: Int64,
     -- | by how many ms this device's clock is ahead of the object storage's
     clockOffset :: Maybe Int64,
-    lastError :: Maybe Text,
+    lastErrors :: [Text],
     notices :: [Text],
     -- | only counted if a notice is about one
     invalidChanges :: Int64
@@ -51,7 +51,7 @@ data SyncState = SyncState
 warningsOf :: Text -> SyncState -> [Text]
 warningsOf dir s
   | not s.isSynced = [merging | s.isMerging]
-  | otherwise = concat [notRunning, clock, lastError, map notice s.notices]
+  | otherwise = concat [notRunning, clock, failed, map notice s.notices]
   where
     notRunning
       | s.runs = []
@@ -105,7 +105,10 @@ warningsOf dir s
       | Just ms <- [s.clockOffset],
         abs ms > maxDrift `div` 2
       ]
-    lastError = ["syncing the graph failed: " <> e <> " (sync-error)" | Just e <- [s.lastError]]
+    failed =
+      [ "syncing the graph failed: " <> intercalate "; " s.lastErrors <> " (sync-error)"
+      | not (null s.lastErrors)
+      ]
     notice text =
       text
         <> ( if isInvalid text
@@ -165,7 +168,7 @@ syncState g = handle (throwIO . databaseFailure) do
         isConfigured = maybe True isJust entry,
         unsent = fromMaybe 0 unsent,
         clockOffset = number offset,
-        lastError = headMay (text failure),
+        lastErrors = concatMap lines (text failure),
         invalidChanges = fromMaybe 0 invalid,
         ..
       }

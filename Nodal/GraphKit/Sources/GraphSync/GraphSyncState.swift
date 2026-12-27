@@ -29,8 +29,9 @@ public struct GraphSyncState: Sendable, Equatable {
     public var isRetired = false
     /// How far this device's clock is ahead of the object storage's, in milliseconds.
     public var clockOffset: Int64?
-    /// Why the engine doesn't get on. It stays until the same work succeeds.
-    public var lastError: String?
+    /// Why the engine doesn't get on. Each stays until the same work succeeds.
+    public var lastErrors: [String] = []
+    public var lastError: String? { lastErrors.asOneText }
     public var notices: [String] = []
     /// How many changes are invalid. Only counted if a notice is about one.
     public var invalidChanges = 0
@@ -49,7 +50,7 @@ public struct GraphSyncState: Sendable, Equatable {
         isSynced = state.mode == .synced
         isMerging = state.isMergePending
         isRetired = state.isRetired
-        lastError = state.lastError
+        lastErrors = state.lastErrors
         notices = try await store.notices()
         guard isSynced else { return }
         isRunning = try EngineLock.isHeld(graph: store.directory)

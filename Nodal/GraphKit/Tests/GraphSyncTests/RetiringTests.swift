@@ -1081,7 +1081,7 @@ struct Statuses: Sendable {
         #expect(abs(try #require(synced.lastSynced).timeIntervalSinceNow) < 60)
 
         try await a.addNode()
-        try await a.store.setLastError("It failed (test)")
+        try await a.store.setLastErrors(["It failed (test)"])
         let waiting = try await state(a)
         #expect(waiting.unsent == 1 && waiting.lastError == "It failed (test)")
         #expect(waiting.lastSynced == synced.lastSynced)

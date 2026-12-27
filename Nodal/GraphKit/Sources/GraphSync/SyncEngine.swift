@@ -56,7 +56,8 @@ public actor SyncEngine {
         public var sent = 0
         /// What went wrong, as `sync_state.last_error` says it. The engine tries
         /// again by itself.
-        public var error: String?
+        public var errors: [String] = []
+        public var error: String? { errors.asOneText }
         /// The devices whose changes waited for an update of this program and
         /// have now applied, to be shown once.
         public var updatedDevices: Set<DeviceID> = []
@@ -175,17 +176,17 @@ public actor SyncEngine {
             cycle.next = cycle.next ?? options.now() + Self.shortestInterval
         }
         let errors = Work.allCases.flatMap { problems[$0]?.prefix(3) ?? [] }
-        if !errors.isEmpty { cycle.error = errors.map { "\($0)" }.joined(separator: "; ") }
+        cycle.errors = errors.map { "\($0)" }
         do {
             if cycle.state != .remoteChanged, let reason = try await earlierRefusal() {
-                cycle.error = reason
+                cycle.errors = [reason]
             }
-            try await store.setLastError(cycle.error)
+            try await store.setLastErrors(cycle.errors)
             if let offset = await bucket.clockOffset() {
                 try await store.recordClockOffset(offset)
             }
         } catch {
-            cycle.error = cycle.error ?? "\(error)"
+            if cycle.errors.isEmpty { cycle.errors = ["\(error)"] }
         }
         return cycle
     }
@@ -195,7 +196,7 @@ public actor SyncEngine {
     private func earlierRefusal() async throws -> String? {
         let state = try await store.syncState()
         guard state.isFirstSyncPending, !isPlaceTaken else { return nil }
-        return state.lastError.flatMap { $0.contains(GraphAlreadyExists.code) ? $0 : nil }
+        return state.lastErrors.first { $0.contains(GraphAlreadyExists.code) }
     }
 
     private func cycleOnce(_ occasion: Occasion, _ cycle: inout Cycle) async throws {

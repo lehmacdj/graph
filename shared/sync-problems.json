@@ -211,7 +211,9 @@
       "name": "no connection",
       "state": {
         "runs": true,
-        "lastError": "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)",
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
         "unsent": 4
       },
       "warnings": [
@@ -224,10 +226,104 @@
       ]
     },
     {
+      "name": "a storage that is overloaded",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Object storage refused PUT: Slow down (HTTP 503, SlowDown)",
+          "Object storage refused GET: too many requests (HTTP 429)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "waits",
+          "ge": "syncing the graph failed: Object storage refused PUT: Slow down (HTTP 503, SlowDown); Object storage refused GET: too many requests (HTTP 429) (sync-error)",
+          "app": "syncing the graph failed: Object storage refused PUT: Slow down (HTTP 503, SlowDown); Object storage refused GET: too many requests (HTTP 429) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a mistyped host",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Could not reach object storage for GET: A server with the specified hostname could not be found. (NSURLErrorDomain -1003)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: Could not reach object storage for GET: A server with the specified hostname could not be found. (NSURLErrorDomain -1003) (sync-error)",
+          "app": "syncing the graph failed: Could not reach object storage for GET: A server with the specified hostname could not be found. (NSURLErrorDomain -1003) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a certificate that is not trusted",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Could not reach object storage for GET: The certificate is invalid. (NSURLErrorDomain -1202)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: Could not reach object storage for GET: The certificate is invalid. (NSURLErrorDomain -1202) (sync-error)",
+          "app": "syncing the graph failed: Could not reach object storage for GET: The certificate is invalid. (NSURLErrorDomain -1202) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "refused credentials",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Object storage refused GET: Access Denied (HTTP 403, AccessDenied)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: Object storage refused GET: Access Denied (HTTP 403, AccessDenied) (sync-error)",
+          "app": "syncing the graph failed: Object storage refused GET: Access Denied (HTTP 403, AccessDenied) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a full disk while there is no connection",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)",
+          "There is no space left on this device (SQLITE_FULL)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009); There is no space left on this device (SQLITE_FULL) (sync-error)",
+          "app": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009); There is no space left on this device (SQLITE_FULL) (sync-error)"
+        }
+      ]
+    },
+    {
       "name": "an error that names a command",
       "state": {
         "runs": true,
-        "lastError": "Something is damaged. Run ge sync repair on every device (x)",
+        "lastErrors": [
+          "Something is damaged. Run ge sync repair on every device (x)"
+        ],
         "unsent": 4
       },
       "warnings": [
@@ -243,7 +339,9 @@
       "name": "another bucket than the database's",
       "state": {
         "runs": true,
-        "lastError": "This graph syncs with p in bucket b, but its configuration names q in bucket b. Nothing is sent or received. If the graph was moved there, ge sync repair '/graphs/my notes' moves this copy too. If it was merged into another graph, ge sync join --merge '/graphs/my notes' <graph id> --endpoint 'https://e' --bucket 'b' --prefix 'q' (and --region if the bucket needs another one than auto) merges this copy into that graph. Otherwise correct the configuration (remote-changed)",
+        "lastErrors": [
+          "This graph syncs with p in bucket b, but its configuration names q in bucket b. Nothing is sent or received. If the graph was moved there, ge sync repair '/graphs/my notes' moves this copy too. If it was merged into another graph, ge sync join --merge '/graphs/my notes' <graph id> --endpoint 'https://e' --bucket 'b' --prefix 'q' (and --region if the bucket needs another one than auto) merges this copy into that graph. Otherwise correct the configuration (remote-changed)"
+        ],
         "unsent": 0
       },
       "warnings": [
@@ -294,7 +392,9 @@
         "runs": false,
         "isConfigured": true,
         "clockOffset": 45900,
-        "lastError": "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)",
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
         "notices": [
           "file missing: x (a)"
         ],

@@ -104,7 +104,7 @@ import Testing
         settings.configure(remote)
         #expect(try await end(settings) == .done)
         #expect(!settings.offersRejoining)
-        try await store.setLastError("\(LogStoreError.positionsUsedUp)")
+        try await store.setLastErrors(["\(LogStoreError.positionsUsedUp)"])
         try await eventually("it is offered") { settings.offersRejoining }
     }
 

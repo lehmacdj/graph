@@ -130,9 +130,11 @@ extension GraphSyncState {
                     + "storage's, so edits made here will show a wrong time")
         }
         if let lastError {
-            let isPassing = Self.isPassing(lastError)
+            let isPassing = lastErrors.allSatisfy(Self.isPassing)
+            let isOffline = lastErrors.contains { $0.contains(/\(NSURLErrorDomain -\d+\)$/) }
             add("sync-error", isPassing ? .waits : .repair,
-                isPassing ? "No connection" : "Syncing failed",
+                !isPassing ? "Syncing failed"
+                    : isOffline ? "No connection" : "Object storage isn't available now",
                 "syncing the graph failed: \(advice.adapted(lastError, of: directory))")
         }
         for notice in notices {
@@ -149,8 +151,23 @@ extension GraphSyncState {
         return problems
     }
 
-    /// Whether what the engine or a download failed with can end by itself, as without a connection.
-    public static func isPassing(_ error: String) -> Bool { error.contains("(NSURLErrorDomain ") }
+    /// Whether what the engine or a download failed with can end by itself, as the code at its end
+    /// says: there is no connection, or the object storage is overloaded or down. Others, such as
+    /// a host that nobody knows or a certificate that isn't trusted, are mostly in the settings.
+    public static func isPassing(_ error: String) -> Bool {
+        guard let code = error.firstMatch(of: /\((NSURLErrorDomain|HTTP) (-?\d+)(?:, [^()]*)?\)$/),
+            let number = Int(code.2)
+        else { return false }
+        return code.1 == "HTTP"
+            ? passingStatuses.contains(number) : passingCodes.contains { $0.rawValue == number }
+    }
+
+    private static let passingCodes: [URLError.Code] = [
+        .timedOut, .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet,
+        .internationalRoamingOff, .callIsActive, .dataNotAllowed,
+    ]
+    /// Request timeout, too many requests, and what a server answers that is in trouble.
+    private static let passingStatuses: Set = [408, 429, 500, 502, 503, 504]
 
     private static func changes(_ number: Int) -> String {
         (number == LogStore.mostUnsentCounted ? "at least " : "") + "\(number) change\(number == 1 ? "" : "s")"

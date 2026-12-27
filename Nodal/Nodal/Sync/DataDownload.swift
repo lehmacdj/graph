@@ -9,6 +9,7 @@ import Foundation
 import GraphEncryption
 import GraphLogStore
 import GraphStore
+import GraphSync
 import SyncService
 
 /// Where getting a file that isn't on this device stands.
@@ -130,7 +131,7 @@ struct DataDownloads: Sendable {
         }
         return DataProblem(
             "The data can't be downloaded now. \(error)",
-            error.contains("(NSURLErrorDomain ") ? .waits : .broken)
+            GraphSyncState.isPassing(error) ? .waits : .broken)
     }
     private static let paused = DataProblem(
         "This data isn't on this device, and syncing this graph is paused. "

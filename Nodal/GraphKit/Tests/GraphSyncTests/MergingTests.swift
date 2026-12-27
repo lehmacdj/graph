@@ -238,7 +238,7 @@ import Testing
         let (_, source) = try await setup(.stoppedCopy)
         let plan = try await source.planMerge()
         #expect(!plan.needsLook)
-        try await source.store.setLastError(nil)
+        try await source.store.setLastErrors([])
         try await expectRefusal(source, "(look-again)") { try await source.recovery.carryOut(plan) }
     }
 
