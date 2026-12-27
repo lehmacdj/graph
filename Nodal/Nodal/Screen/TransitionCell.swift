@@ -135,8 +135,8 @@ extension View {
             Button("Cancel", role: .cancel) {}
         } message: { removal in
             Text("""
-                Nothing else leads to it from the start of the graph or from a tag. The node and its \
-                data stay in the graph. To find it again, use the command "gc" in ge.
+                You won't be able to reach it from the start of the graph or from a tag. The node and \
+                its data are kept, and running gc in ge lists nodes like this one.
                 """)
         }
     }
