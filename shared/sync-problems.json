@@ -136,6 +136,51 @@
       ]
     },
     {
+      "name": "all that can stop a graph",
+      "state": {
+        "runs": false,
+        "isMerging": true,
+        "pausedSince": "2026-12-20T10:05:00Z",
+        "recoveries": [
+          {
+            "kind": "rebuild",
+            "since": "2026-12-20T10:05:00Z"
+          },
+          {
+            "kind": "move",
+            "since": "2026-12-20T10:05:00Z"
+          }
+        ],
+        "unsent": 2
+      },
+      "warnings": [
+        {
+          "code": "merge-pending",
+          "kind": "repair",
+          "ge": "a merge of this graph into another one was begun and isn't finished; `ge sync resume '/graphs/my notes'` goes on with it (merge-pending)",
+          "app": "a merge of this graph into another one was begun and isn't finished; “Resume” in the sync settings goes on with it (merge-pending)"
+        },
+        {
+          "code": "graph-paused",
+          "kind": "notSyncing",
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. “Resume” in the sync settings starts it again (graph-paused)"
+        },
+        {
+          "code": "recovery-unfinished",
+          "kind": "notSyncing",
+          "ge": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05; 2 changes wait to be sent. If the rebuild was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05; 2 changes wait to be sent. If the rebuild was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
+        },
+        {
+          "code": "recovery-unfinished",
+          "kind": "notSyncing",
+          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 2 changes wait to be sent. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 2 changes wait to be sent. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
+        }
+      ]
+    },
+    {
       "name": "not configured",
       "state": {
         "runs": false,

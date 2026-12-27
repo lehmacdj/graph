@@ -1592,10 +1592,14 @@ spec_labelsInCommands = do
       withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "INSERT INTO sync_state VALUES ('merge_remote', '{}')" []
       opening dir
-        `shouldReturn` ( "warning: a merge of this graph into another one was begun and isn't finished; "
-                           <> command "resume"
-                           <> " goes on with it (merge-pending)\n"
-                       )
+        >>= ( `shouldSatisfy`
+                ( ( "warning: a merge of this graph into another one was begun and isn't finished; "
+                      <> command "resume"
+                      <> " goes on with it (merge-pending)\nwarning: syncing this graph waits for the end of a rebuild"
+                  )
+                    `isPrefixOf`
+                )
+            )
       -- an engine that runs makes the entry not matter
       asEngine dir $ opening dir `shouldReturn` ""
   it "warns of what the sync service recorded, on a synced graph" $

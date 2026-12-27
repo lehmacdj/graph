@@ -1349,6 +1349,7 @@ func eventually(
             atPath: mac.path("old"), toPath: mac.path("moved"))
         let (status, text) = try await mac.run(["status"])
         #expect(status == 0)
+        #expect(text.contains("  problem: syncing this graph is paused since "))
         #expect(text.contains("the directory is gone, so there is nothing to sync"))
         #expect(text.contains("  not sent: 1 change\n"))
         #expect(text.contains("  engine: not running\n"))

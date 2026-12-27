@@ -33,7 +33,7 @@ syncState = withObject "state" \o -> do
   isConfigured <- flag "isConfigured"
   pausedSince <- fmap day <$> o .:? "pausedSince"
   marks <- o .:? "recoveries" .!= []
-  recovery <- for (headMay marks) (withObject "mark" \m -> (,) <$> m .: "kind" <*> (day <$> m .: "since"))
+  recoveries <- for marks (withObject "mark" \m -> (,) <$> m .: "kind" <*> (day <$> m .: "since"))
   unsent <- o .: "unsent"
   clockOffset <- o .:? "clockOffset"
   lastErrors <- o .:? "lastErrors" .!= []

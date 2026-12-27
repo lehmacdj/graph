@@ -24,7 +24,7 @@ public enum GraphStatus {
         let isWhole = advice == .ge
         if isWhole, let entry { say("remote: \(entry.remote.remote)") }
         if let entry, entry.graph.isStopped, !FileManager.default.fileExists(atPath: path) {
-            return lines + problems(path, entry)
+            return lines + problems(path, entry).map { "problem: \($0)" }
                 + ["the directory is gone, so there is nothing to sync"]
         }
         try checkGraph(at: path)

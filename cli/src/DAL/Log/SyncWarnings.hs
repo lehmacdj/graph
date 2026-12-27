@@ -33,8 +33,8 @@ data SyncState = SyncState
     -- | also if the configuration can't be read
     isConfigured :: Bool,
     pausedSince :: Maybe LocalTime,
-    -- | the kind of the first recovery that waits, and since when it does
-    recovery :: Maybe (Text, LocalTime),
+    -- | the kinds of the recoveries that wait, and since when they do
+    recoveries :: [(Text, LocalTime)],
     -- | how many changes aren't sent, up to 'mostUnsentCounted'
     unsent :: Int64,
     -- | by how many ms this device's clock is ahead of the object storage's
@@ -61,26 +61,7 @@ warningsOf dir s
               <> " makes it a new device (device-retired)"
           ]
       | s.runs = []
-      | s.isMerging = [merging]
-      | Just since <- s.pausedSince =
-          [ "syncing this graph is paused since "
-              <> day since
-              <> waiting
-              <> command "resume"
-              <> " starts it again (graph-paused)"
-          ]
-      | Just (kind, since) <- s.recovery =
-          [ "syncing this graph waits for the end of a "
-              <> kind
-              <> " that began on "
-              <> day since
-              <> waiting
-              <> "If the "
-              <> kind
-              <> " was interrupted, "
-              <> command "resume"
-              <> " starts syncing again (recovery-unfinished)"
-          ]
+      | not (null reasons) = reasons
       | not s.isConfigured =
           [ "this graph is synced, but syncing isn't set up for it on this device"
               <> waiting
@@ -93,6 +74,25 @@ warningsOf dir s
               <> command "status"
               <> " says more (sync-service-not-running)"
           ]
+    -- each of them alone keeps the graph from syncing
+    reasons = [merging | s.isMerging] <> map paused (toList s.pausedSince) <> map unfinished s.recoveries
+    paused since =
+      "syncing this graph is paused since "
+        <> day since
+        <> waiting
+        <> command "resume"
+        <> " starts it again (graph-paused)"
+    unfinished (kind, since) =
+      "syncing this graph waits for the end of a "
+        <> kind
+        <> " that began on "
+        <> day since
+        <> waiting
+        <> "If the "
+        <> kind
+        <> " was interrupted, "
+        <> command "resume"
+        <> " starts syncing again (recovery-unfinished)"
     merging =
       "a merge of this graph into another one was begun and isn't finished; "
         <> command "resume"
@@ -162,8 +162,8 @@ syncState g = handle (throwIO . databaseFailure) do
       then number <$> rows "SELECT count(*) FROM change WHERE state = 4"
       else pure Nothing
   pausedSince <- traverse local (join entry >>= (.pausedSince))
-  recovery <-
-    for (join entry >>= (.recoveries) >>= headMay) \mark -> (mark.kind,) <$> local mark.since
+  recoveries <-
+    for (concat (join entry >>= (.recoveries))) \mark -> (mark.kind,) <$> local mark.since
   pure
     SyncState
       { isRetired = not (null retired),

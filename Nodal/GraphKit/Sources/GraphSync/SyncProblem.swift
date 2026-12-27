@@ -100,28 +100,33 @@ extension GraphSyncState {
             add("device-retired", .repair, "This device is retired",
                 "this device is retired from the graph, so changes made here reach no other device; "
                 + todo("rejoin", "makes it a new device"))
-        } else if isRunning {
-        } else if isMerging {
-            merging()
-        } else if let pausedSince {
-            add("graph-paused", .notSyncing,
-                "Paused since \(Self.day(pausedSince, now: now, in: timeZone))", "syncing this graph is paused since "
-                + "\(pausedSince.shown(in: timeZone))\(waiting). "
-                + todo("resume", "starts it again"))
-        } else if let mark = recoveries.first {
-            let kind = mark.kind.rawValue
-            add("recovery-unfinished", .notSyncing, "Waiting for the end of a \(kind)", "syncing this graph waits for the end of a \(kind) "
-                + "that began on \(mark.since.shown(in: timeZone))\(waiting). If the \(kind) was "
-                + "interrupted, "
-                + todo("resume", "starts syncing again"))
-        } else if !isConfigured {
-            add("not-configured", .repair, "Syncing isn't set up on this device", "this graph is synced, but syncing isn't set up for it "
-                + "on this device\(waiting). "
-                + todo("add", "configures it"))
-        } else {
-            add("sync-service-not-running", .repair, "Nothing syncs this graph", "nothing syncs this graph now\(waiting)"
-                // the sync settings are what shows this
-                + (advice == .ge ? ". " + todo("status", "says more") : ""))
+        } else if !isRunning {
+            // Each of them alone keeps the graph from syncing.
+            if isMerging { merging() }
+            if let pausedSince {
+                add("graph-paused", .notSyncing,
+                    "Paused since \(Self.day(pausedSince, now: now, in: timeZone))",
+                    "syncing this graph is paused since \(pausedSince.shown(in: timeZone))\(waiting). "
+                    + todo("resume", "starts it again"))
+            }
+            for mark in recoveries {
+                let kind = mark.kind.rawValue
+                add("recovery-unfinished", .notSyncing, "Waiting for the end of a \(kind)",
+                    "syncing this graph waits for the end of a \(kind) that began on "
+                    + "\(mark.since.shown(in: timeZone))\(waiting). If the \(kind) was interrupted, "
+                    + todo("resume", "starts syncing again"))
+            }
+            if !problems.isEmpty {
+            } else if !isConfigured {
+                add("not-configured", .repair, "Syncing isn't set up on this device",
+                    "this graph is synced, but syncing isn't set up for it on this device\(waiting). "
+                    + todo("add", "configures it"))
+            } else {
+                add("sync-service-not-running", .repair, "Nothing syncs this graph",
+                    "nothing syncs this graph now\(waiting)"
+                    // the sync settings are what shows this
+                    + (advice == .ge ? ". " + todo("status", "says more") : ""))
+            }
         }
         if let offset = clockOffset, SyncStatus.isClockWrong(by: offset) {
             let seconds = "\(offset.magnitude / 1_000) s"
