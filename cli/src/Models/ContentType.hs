@@ -21,6 +21,7 @@ import Data.Set qualified as Set
 import Data.Text qualified as T
 import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TL
+import Data.Text.Normalize qualified as Normalize
 import Models.MimeType
 import MyPrelude
 import Utils.Testing
@@ -89,12 +90,13 @@ isWebPage e name = isUrlName name && e.answer == MimeType "text" "html"
 isUrlName :: Text -> Bool
 isUrlName = ("://" `T.isInfixOf`)
 
--- | The extension of a file's name, or of the path of a URL, in lowercase
+-- | The extension of a file's name, or of the path of a URL, in lowercase and in
+-- NFC, as labels are: names of files on a Mac are often in NFD
 extensionOf :: Text -> Maybe Text
 extensionOf name = do
   (before, e) <- pure (T.breakOnEnd "." file)
   guard (not (null before || null e))
-  pure (toLower e)
+  pure (Normalize.normalize Normalize.NFC (toLower e))
   where
     file
       | isUrlName name = T.takeWhileEnd (/= '/') path
@@ -107,6 +109,8 @@ spec_extensionOf = do
   it "is what follows the last dot of a name, in lowercase" do
     map extensionOf ["a.tar.GZ", ".profile", "a.", "a", ""]
       `shouldBe` [Just "gz", Just "profile", Nothing, Nothing, Nothing]
+  it "is in NFC" do
+    extensionOf "a.E\x301" `shouldBe` Just "\233"
   it "is that of the last part of a URL's path" do
     map extensionOf ["https://a.com/x.d/y.PNG?z=1.md#a.b", "https://a.com", "https://a.com?x=y.md", "https://a.com/x.d/y"]
       `shouldBe` [Just "png", Nothing, Nothing, Nothing]
