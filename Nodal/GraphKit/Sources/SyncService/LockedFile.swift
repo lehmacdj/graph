@@ -10,6 +10,8 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     var empty: Content
     /// Its permissions.
     var mode: mode_t = 0o644
+    /// Called when a change has waited a second for another program's.
+    var onWait: @Sendable () -> Void = {}
 
     private var directory: URL { url.deletingLastPathComponent() }
     private var lockURL: URL { directory.appending(path: ".\(url.lastPathComponent).lock") }
@@ -63,7 +65,14 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
         try readable {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)
-            guard let lock = try LocalFileLock(lockURL, waits: true) else { throw POSIXError(.EWOULDBLOCK) }
+            var lock = try LocalFileLock(lockURL, waits: false)
+            if lock == nil {
+                let notice = DispatchWorkItem(block: onWait)
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1, execute: notice)
+                defer { notice.cancel() }
+                lock = try LocalFileLock(lockURL, waits: true)
+            }
+            guard let lock else { throw POSIXError(.EWOULDBLOCK) }
             _ = unlink(temporary.path)
             return lock
         }

@@ -913,6 +913,23 @@ private func eventually(
         }
     }
 
+    /// Another command holds the lock of the configuration, for another graph perhaps.
+    @Test func saysThatItWaitsForAnotherCommand() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        let quick = try await mac.run(["add", "g"] + mac.remote)
+        #expect(quick.status == 0 && !quick.text.contains("Waiting until another"))
+        let lock = mac.configuration.url.deletingLastPathComponent()
+            .appending(path: ".config.json.lock")
+        let fd = open(lock.path, O_RDWR | O_CLOEXEC)
+        #expect(flock(fd, LOCK_EX | LOCK_NB) == 0)
+        // The other command ends once this one has said that it waits.
+        let (status, text) = try await mac.run(["pause", "g"]) { _ in flock(fd, LOCK_UN) }
+        close(fd)
+        #expect(status == 0)
+        #expect(text.hasPrefix("Waiting until another ge sync command has changed the configuration…"))
+    }
+
     // MARK: Merging and moving
 
     /// Nothing changes before the checks have passed.

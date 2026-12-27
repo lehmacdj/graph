@@ -180,8 +180,10 @@ public struct ConfigurationFile: Sendable {
     }
 
     public let url: URL
+    /// Called when a change has waited a second for another program's.
+    var onWait: @Sendable () -> Void = {}
     private var file: LockedFile<ServiceConfiguration> {
-        LockedFile(url: url, empty: ServiceConfiguration())
+        LockedFile(url: url, empty: ServiceConfiguration(), onWait: onWait)
     }
 
     public init(url: URL = defaultURL) {

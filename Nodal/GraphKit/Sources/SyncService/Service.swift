@@ -20,6 +20,10 @@ public enum GraphSyncd {
     public static func execute(
         _ command: Invocation.Command, _ context: ServiceContext
     ) async -> Int32 {
+        var context = context
+        context.configuration.onWait = { [output = context.output] in
+            output("Waiting until another ge sync command has changed the configuration…")
+        }
         do {
             return try await SyncCommands(context: context).execute(command)
         } catch {
