@@ -16,7 +16,7 @@ An action needn't have the same effect when it is applied twice. Every device ap
 
 Rebuilding and recovery says how a merge of two graphs builds this union.
 
-The [Lean proofs](../storage-sync-verification.md#merge-semantics) check order independence for live tags and node time accumulation.
+The [Lean proofs](../storage-sync-verification.md#merge-semantics) check that the merged state doesn't depend on the order, the repetition or the waiting of changes. They don't cover the order of versions, nor twins.
 
 ## Adds, removals and tombstones
 
