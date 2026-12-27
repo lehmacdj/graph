@@ -1702,10 +1702,11 @@ func eventually(
                 .allSatisfy { $0.hasPrefix("graph.sqlite3") })
             let join = try await other.run(["join", "g", id])
             #expect(join.status == 0, "\(join.text)")
-            #expect(join.text.contains("is complete"))
+            // The command itself waits only a second for an engine to begin.
+            try await eventually { try await other.store("g").syncState().maintenance == nil }
             let again = try await other.run(["join", "g", id])
             #expect(again.status == 0, "\(again.text)")
-            #expect(again.text.contains("is a device already of graph \(id)"))
+            #expect(again.text.contains("is a device already of graph \(id)"), "\(again.text)")
         }
     }
 
