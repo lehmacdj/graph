@@ -206,6 +206,10 @@ If the lost status had retired the device, and the device never read that, nothi
 
 ### Joining, merging and later features
 
+**What a join holds, proved in Lean.** A listing isn't one moment: it comes in pages while others upload. [Join.lean](../verification/lean/Join.lean) proves that a device which has read every segment of a listing holds every change that the bucket had when that listing began, whatever is uploaded meanwhile and however often the device stopped before (`joined_holds_v1`). That assumes that the bucket loses nothing and that each segment can be read.
+
+A later program may [replace small segments by a larger one](storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open), and version-1 readers list again when a listed segment is gone. **That isn't enough** (`replaced_is_not_enough`): the new segment can appear under a name that the listing has already passed, and an old one can be deleted before the listing comes to it. No listed segment is gone then, and the device says that it has joined without those changes, until its next complete listing. It is enough if an old segment is deleted only once every listing has ended that began before the new one was there (`joined_holds`).
+
 **Editing while joining.** New devices edit before they have read the whole log, 14,536 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/rebuilding-and-recovery.md#new-devices).
 
 **Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 4,241 of 20,000 runs. If it waits, none do. No edit is lost either way.

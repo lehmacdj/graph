@@ -426,11 +426,12 @@ gap = "The initial table contents and freshness of the device id are unchecked."
 [[rule]]
 section = "new-devices"
 text = "Its first complete listing reads the whole log, several segments at once."
+formal = ["lean/Join.lean#joined_holds_v1"]
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#fetchesConcurrently",
 ]
-ge = "-"
 gap = "Concurrency is checked on discovery separately from joining."
 
 [[rule]]
@@ -442,8 +443,11 @@ ge = "-"
 [[rule]]
 section = "new-devices"
 text = "An interrupted join goes on with the segments that it hasn't read."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+formal = ["lean/Join.lean#joined_holds_v1"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory",
+]
 
 [[rule]]
 section = "new-devices"

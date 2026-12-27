@@ -59,8 +59,15 @@ ge = "-"
 [[rule]]
 section = "what-the-format-keeps-open"
 text = "list again when a listed segment is gone"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatAreGone"]
+formal = [
+  "lean/Join.lean#joined_holds",
+  "lean/Join.lean#replaced_is_not_enough",
+]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatAreGone",
+]
+gap = "It isn't enough by itself: the later program must also leave the old segments there until every listing has ended that began before the new one was there."
 
 [[rule]]
 section = "what-the-format-keeps-open"

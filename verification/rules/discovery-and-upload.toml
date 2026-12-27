@@ -156,14 +156,20 @@ gap = "Restart timing is unchecked."
 [[rule]]
 section = "the-complete-listing"
 text = "It fetches and applies every segment that it hasn't read, in any order."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced"]
+formal = ["lean/Join.lean#joined_holds_v1"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced",
+]
 
 [[rule]]
 section = "the-complete-listing"
 text = "The listing is complete once it has read them all, and the engine then records `sync_state.listed_ms`."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#unfinishedListing"]
+formal = ["lean/Join.lean#joined_holds_v1"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#unfinishedListing",
+]
 
 [[rule]]
 section = "the-complete-listing"
