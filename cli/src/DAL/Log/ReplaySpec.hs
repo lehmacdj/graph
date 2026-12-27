@@ -17,10 +17,11 @@ import DAL.SQLite.Database
     Hlc (..),
     SQLData (..),
     Tag (..),
+    closeDatabase,
     execute,
+    openConnection,
     query,
   )
-import Database.SQLite3 qualified as Direct
 import MyPrelude
 import System.Environment (lookupEnv)
 import Utils.Testing
@@ -50,7 +51,7 @@ logGivesTables = void . changesGivingTables
 changesGivingTables :: FilePath -> IO [(Int64, Int64)]
 changesGivingTables dir = withSystemTempDirectory "log-replay" \scratch -> do
   let copy = scratch </> "copy"
-      open path = bracket (Direct.open (pack path)) Direct.close
+      open path = bracket (openConnection path) closeDatabase
   open (dir </> "graph.sqlite3") \conn ->
     execute conn "VACUUM INTO ?" [SQLText (pack copy)]
   open copy \conn -> do

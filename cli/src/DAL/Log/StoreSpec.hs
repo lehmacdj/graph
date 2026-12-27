@@ -11,12 +11,15 @@ import DAL.Log.Store
 import DAL.Log.Versions
 import DAL.SQLite.ChangeNotification (listeningForChanges)
 import DAL.SQLite.Database
-  ( Hlc (..),
+  ( Connection (..),
+    Hlc (..),
     SQLData (..),
     Tag (..),
+    closeDatabase,
     databaseFileName,
     execute,
     executeScript,
+    openConnection,
     openDatabase,
     ownDevice,
     query,
@@ -199,7 +202,7 @@ spec_logStore = do
   it "waits for a large change of another program, and for no other" $ inGraph \g -> do
     let file = g.directory </> databaseFileName
     waits <- newEmptyMVar
-    bracket (Direct.open (pack file)) Direct.close \holder -> do
+    bracket (openConnection file) closeDatabase \holder -> do
       executeScript g.database "PRAGMA busy_timeout = 100"
       executeScript holder "BEGIN IMMEDIATE"
       let write = withChange g {onLongWait = putMVar waits ()} False \c -> addNode c n1 Nothing
@@ -414,7 +417,7 @@ spec_logStore = do
   it "goes on with a creation that was interrupted" $
     for_ ["", "PRAGMA journal_mode = WAL", "PRAGMA journal_mode = WAL; BEGIN IMMEDIATE; CREATE TABLE meta (key)"] \before ->
       withSystemTempDirectory "log-store" \dir -> do
-        bracket (Direct.open (pack (dir </> databaseFileName))) Direct.close (`executeScript` before)
+        bracket (openConnection (dir </> databaseFileName)) closeDatabase (`executeScript` before)
         openLogGraph "ge test" (pure ()) dir
           `shouldThrow` \(e :: SomeException) -> "no-graph-directory" `isInfixOf` show e
         besidesUnfinishedGraph dir `shouldReturn` Just []
@@ -435,11 +438,26 @@ spec_logStore = do
 
   it "sets on every connection what makes commits durable" $
     withSystemTempDirectory "log-store" \dir ->
-      bracket (openDatabase dir) Direct.close \conn -> do
+      bracket (openDatabase dir) closeDatabase \conn -> do
         settings <-
           for ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit"] \name ->
             query conn ("PRAGMA " <> name) []
         concat settings `shouldBe` map (pure . SQLInteger) [5000, 2, 1, 1, 67108864]
+
+  it "keeps one prepared statement for a text, also if it failed or the tables changed" $
+    bracket (openConnection ":memory:") closeDatabase \conn -> do
+      let add = execute conn "INSERT INTO t VALUES (?)" . pure . SQLInteger
+          rows = query conn "SELECT * FROM t" []
+          prepared = length <$> readIORef conn.statements
+      execute conn "CREATE TABLE t (a INTEGER UNIQUE)" []
+      traverse_ add [1, 2]
+      add 2 `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorConstraint
+      add 3
+      rows `shouldReturn` [[SQLInteger n] | n <- [1 .. 3]]
+      prepared `shouldReturn` 3
+      executeScript conn "ALTER TABLE t ADD COLUMN b"
+      rows `shouldReturn` [[SQLInteger n, SQLNull] | n <- [1 .. 3]]
+      prepared `shouldReturn` 3
 
   it "writes nothing while another graph is at its path, where a file would go" $
     withSystemTempDirectory "log-store" \root -> do
@@ -503,7 +521,7 @@ spec_logStore = do
     (_, op) <- operationOf g 1
     let Hlc wall _ = op.hlc
     wall `shouldSatisfy` (>= released)
-    Direct.close other
+    closeDatabase other
 
   it "names the program in every change, imports included" $ inGraph \g -> do
     withChange g False \c -> addNode c n1 Nothing

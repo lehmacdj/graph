@@ -10,7 +10,7 @@ import DAL.Log.Operation (contentHash)
 import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store qualified as Store
 import DAL.Log.Wants (asEngine)
-import DAL.SQLite.Database (Connection, SQLData (..), execute, executeScript, openDatabase, openDatabaseReadOnly, query)
+import DAL.SQLite.Database (Connection, SQLData (..), closeDatabase, execute, executeScript, openDatabase, openDatabaseReadOnly, query)
 import Data.Bits ((.|.))
 import Data.Text qualified as T
 import Database.SQLite3 qualified as Direct
@@ -133,7 +133,7 @@ spec_backup = do
       decodeUtf8 (toStrict out) `shouldSatisfy` (("copied the graph to " :: Text) `isInfixOf`)
       removePathForcibly copy
   it "takes a copy that can't go on for a failure" $ inScratch \dir -> do
-    let connected name = bracket (openDatabase (dir </> name)) Direct.close
+    let connected name = bracket (openDatabase (dir </> name)) closeDatabase
         failsWith code (e :: Direct.SQLError) = e.sqlError == code
         rows conn = query conn "SELECT count(*) FROM t" []
     for_ ["from", "to"] (createDirectory . (dir </>))
@@ -148,7 +148,7 @@ spec_backup = do
         executeScript holding "BEGIN EXCLUSIVE"
         copyDatabase from to `shouldThrow` failsWith Direct.ErrorBusy
         executeScript holding "ROLLBACK"
-      bracket (openDatabaseReadOnly (dir </> "to")) Direct.close \readOnly ->
+      bracket (openDatabaseReadOnly (dir </> "to")) closeDatabase \readOnly ->
         copyDatabase from readOnly `shouldThrow` failsWith Direct.ErrorReadOnly
       copyDatabase from to
       rows to `shouldReturn` [[SQLInteger 2]]
@@ -366,7 +366,7 @@ spec_backup = do
   it "reports changes of the log that can't be read, and keeps the copy" $ inScratch \dir -> do
     let graph = dir </> "g"
         afterwards statement name = do
-          bracket (openDatabase graph) Direct.close (`executeScript` statement)
+          bracket (openDatabase graph) closeDatabase (`executeScript` statement)
           backup graph (dir </> name)
     graphWith 3 graph
     removeFile (pathOf graph 1)
@@ -437,7 +437,7 @@ spec_backup = do
     (code, _, err) <- backup (dir </> "other") new
     (code, "is not a database" `isInfixOf` err) `shouldBe` (1, True)
     for_ [("prototype-database", 1), ("newer-database", 99 :: Int)] \(refusal, version) -> do
-      bracket (openDatabase graph) Direct.close \conn ->
+      bracket (openDatabase graph) closeDatabase \conn ->
         executeScript conn ("PRAGMA user_version = " <> tshow version)
       refused refusal graph new
     listDirectory dir >>= (`shouldMatchList` there)

@@ -6,6 +6,8 @@ module DAL.SQLite.Database
     isSQLiteGraph,
     openDatabase,
     openDatabaseReadOnly,
+    openConnection,
+    closeDatabase,
     isUnfinished,
     ownDevice,
     checkVersion,
@@ -28,7 +30,7 @@ module DAL.SQLite.Database
     Hlc (..),
 
     -- * Statements
-    Connection,
+    Connection (..),
     SQLData (..),
     query,
     execute,
@@ -68,8 +70,8 @@ isSQLiteGraph dir = doesFileExist (dir </> databaseFileName)
 -- are checkpoints; the WAL shrinks again after a long transaction
 openDatabase :: FilePath -> IO Connection
 openDatabase dir = do
-  conn <- Direct.open (pack (dir </> databaseFileName))
-  flip onException (Direct.close conn) . executeScript conn $
+  conn <- openConnection (dir </> databaseFileName)
+  flip onException (closeDatabase conn) . executeScript conn $
     "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
       <> " PRAGMA synchronous = FULL; PRAGMA fullfsync = 1;"
       <> " PRAGMA checkpoint_fullfsync = 1;"
@@ -81,12 +83,26 @@ openDatabase dir = do
 openDatabaseReadOnly :: FilePath -> IO Connection
 openDatabaseReadOnly dir = do
   conn <-
-    Direct.open2
-      (pack (dir </> databaseFileName))
-      [Direct.SQLOpenReadOnly, Direct.SQLOpenFullMutex]
-      Direct.SQLVFSDefault
-  flip onException (Direct.close conn) $ executeScript conn "PRAGMA busy_timeout = 5000"
+    connectionTo
+      =<< Direct.open2
+        (pack (dir </> databaseFileName))
+        [Direct.SQLOpenReadOnly, Direct.SQLOpenFullMutex]
+        Direct.SQLVFSDefault
+  flip onException (closeDatabase conn) $ executeScript conn "PRAGMA busy_timeout = 5000"
   pure conn
+
+-- | A connection to the database in this file, with none of the settings of
+-- 'openDatabase'
+openConnection :: FilePath -> IO Connection
+openConnection = connectionTo <=< Direct.open . pack
+
+connectionTo :: Direct.Database -> IO Connection
+connectionTo database = Connection database <$> newIORef mempty
+
+closeDatabase :: Connection -> IO ()
+closeDatabase conn = do
+  atomicModifyIORef' conn.statements (mempty,) >>= traverse_ Direct.finalize
+  Direct.close conn.database
 
 -- | Whether the database is one whose creation was interrupted, or is still
 -- going on, which counts as no graph
@@ -100,18 +116,38 @@ isUnfinished conn =
       []
 
 -- | A connection to a database
-type Connection = Direct.Database
+data Connection = Connection
+  { database :: Direct.Database,
+    -- | the statements that were run and are free to run again, by their text:
+    -- preparing one takes longer than most of them run. They are kept until the
+    -- connection is closed, so a text must not have values in it, which are
+    -- parameters.
+    statements :: IORef (Map Text Direct.Statement)
+  }
 
 -- | Run a statement with these parameters; its rows
 query :: Connection -> Text -> [SQLData] -> IO [[SQLData]]
 query conn sql parameters =
-  bracket (Direct.prepare conn sql) Direct.finalize \statement -> do
-    Direct.bind statement parameters
-    let rows sofar =
-          Direct.step statement >>= \case
-            Row -> Direct.columns statement >>= rows . (: sofar)
-            Done -> pure (reverse sofar)
-    rows []
+  mask \restore -> do
+    statement <-
+      atomicModifyIORef' conn.statements (\free -> (deleteMap sql free, lookup sql free))
+        >>= maybe (Direct.prepare conn.database sql) pure
+    result <-
+      -- (the reset ends its read of the database)
+      (restore (run statement) <* Direct.reset statement <* Direct.clearBindings statement)
+        `onException` Direct.finalize statement
+    -- another one is there if this was run by two threads at once
+    atomicModifyIORef' conn.statements (\free -> (insertMap sql statement free, lookup sql free))
+      >>= traverse_ Direct.finalize
+    pure result
+  where
+    run statement = do
+      Direct.bind statement parameters
+      let rows sofar =
+            Direct.step statement >>= \case
+              Row -> Direct.columns statement >>= rows . (: sofar)
+              Done -> pure (reverse sofar)
+      rows []
 
 -- | Run a statement with these parameters
 execute :: Connection -> Text -> [SQLData] -> IO ()
@@ -119,7 +155,7 @@ execute conn sql = void . query conn sql
 
 -- | Run statements that take no parameters
 executeScript :: Connection -> Text -> IO ()
-executeScript = Direct.exec
+executeScript = Direct.exec . (.database)
 
 -- | Refuse a database whose schema is newer than the version given, which is
 -- the one that this program knows

@@ -218,7 +218,7 @@ createLogGraph dir = handle (throwIO . databaseFailure) do
   deviceId :: ByteString <- getRandomBytes 16
   -- the file of the database is there first: without it, what an interruption
   -- leaves would not be told from a directory of something else
-  bracket (openDatabase dir) Direct.close \conn -> do
+  bracket (openDatabase dir) closeDatabase \conn -> do
     createDirectoryIfMissing False (blobsDirectory dir)
     let checkUnfinished =
           unlessM (isUnfinished conn) . throwIO . OtherError $
@@ -261,7 +261,7 @@ besidesUnfinishedGraph dir =
   isSQLiteGraph dir >>= \case
     True -> do
       unfinished <-
-        bracket (openDatabase dir) Direct.close isUnfinished
+        bracket (openDatabase dir) closeDatabase isUnfinished
           `catch` \(_ :: SQLError) -> pure False
       if unfinished
         then Just <$> (listDirectory dir >>= filterM (fmap not . isOfCreation) . sort)
@@ -288,7 +288,7 @@ openLogGraph program onLongWait directory = do
   -- before it is opened: if it is replaced in between, nothing can be written
   databaseFile <- databaseFileIn directory
   database <- openDatabase directory `catch` (throwIO . databaseFailure)
-  flip onException (Direct.close database) . handle (throwIO . databaseFailure) $ do
+  flip onException (closeDatabase database) . handle (throwIO . databaseFailure) $ do
     checkGraph directory database
     lock <- newMVar ()
     current <- newIORef Nothing
@@ -334,7 +334,7 @@ checkNotMoved g = do
       <> " (graph-moved)"
 
 closeLogGraph :: LogGraph -> IO ()
-closeLogGraph g = Direct.close g.database
+closeLogGraph g = closeDatabase g.database
 
 -- | Run an action with the graph in this directory open
 withLogGraph :: Text -> IO () -> FilePath -> (LogGraph -> IO a) -> IO a

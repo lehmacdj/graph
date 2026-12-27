@@ -24,8 +24,10 @@ import DAL.SQLite.Database
   ( Connection,
     SQLData (..),
     Tag (..),
+    closeDatabase,
     execute,
     executeScript,
+    openConnection,
     query,
     tagValues,
   )
@@ -39,7 +41,6 @@ import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as L
 import Data.Char (chr, ord)
 import Data.Foldable qualified as Foldable
-import Database.SQLite3 qualified as Direct
 import Error.UserError
 import Graph.Versions (DataContent (..))
 import Models.Edge
@@ -317,7 +318,7 @@ mergeVector o = do
           ] ::
           Map LogTag Content
   pure . testCase (unpack name) $ for_ (ordersOf changes) \order ->
-    bracket (Direct.open ":memory:") Direct.close \conn -> do
+    bracket (openConnection ":memory:") closeDatabase \conn -> do
       executeScript conn schema
       traverse_ (receive conn) order
       ids <- mapFromList <$> (query conn "SELECT n, id FROM change" [] >>= traverse numbered)

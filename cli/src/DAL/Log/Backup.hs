@@ -90,7 +90,7 @@ backUpGraph source' target' = readably Backup do
             <> " was moved away or replaced while it was copied, so there is no backup"
             <> " (graph-moved). Leave it in its place until ge backup has ended"
   copied <-
-    bracket (needingFiles source (openDatabaseReadOnly source)) Direct.close \conn -> do
+    bracket (needingFiles source (openDatabaseReadOnly source)) closeDatabase \conn -> do
       staysThere
       needingFiles source (checkGraph source conn)
       buildInPlace
@@ -135,7 +135,7 @@ copyGraph source conn staysThere new = noticingFullDisk new do
   -- a private graph's backup is private too
   getFileStatus source >>= setFileMode new . (ownerModes .|.) . (accessModes .&.) . fileMode
   createDirectory (blobsDirectory new)
-  (damage, facts) <- bracket (openDatabase new) Direct.close \copy -> do
+  (damage, facts) <- bracket (openDatabase new) closeDatabase \copy -> do
     copyDatabase conn copy
     damage <- damageOf copy
     -- a damaged copy is better than none
@@ -242,7 +242,7 @@ filesOf copy n = do
 -- throws.
 copyDatabase :: Connection -> Connection -> IO ()
 copyDatabase from to =
-  bracket (Direct.backupInit to "main" from "main") Direct.backupFinish go
+  bracket (Direct.backupInit to.database "main" from.database "main") Direct.backupFinish go
   where
     -- all pages in one step: other programs' changes would make a later step
     -- begin again
