@@ -420,6 +420,12 @@ class Expected:
                 new = s, plain(t), o
             self.edge(*new)
             became.setdefault(new, []).append((s, t, o))
+        # What a named edge gives a tag to, or puts into a list, stays so
+        added = {(s, MEMBER, o) for s, t, o in self.kept
+                 if s in self.tags | self.lists and s not in (URLS, TAGS)
+                 and t not in SYSTEM_LABELS} - self.edges
+        self.edges |= added
+        self.added = len(added)
         self.edge_count = len(became)
         self.data.update(src.data)
 
@@ -469,24 +475,12 @@ class Expected:
 
     def report(self):
         """What the import has to say at the end"""
-        self.said = list(self.orphans)
-        tags = {}
-        for s, t, o in self.kept:
-            if s == TAGS:
-                tags.setdefault(o, set()).add(nfc(t))
-        has = {(tag, o) for s, l, o in self.edges if l == MEMBER
-               for tag in tags.get(s, ())}
-        for e in self.kept:
-            s, t, o = e
-            if t and s != URLS and (
-                    s in self.tags
-                    and any((tag, o) not in has for tag in tags[s])
-                    or s in self.lists and (s, MEMBER, o) not in self.edges):
-                self.said.append(edge_case("", e))
-            # The name "" of a tag becomes the label of members
-            if s == TAGS and t == "" and (s, MEMBER, o) in self.edges:
-                self.said.append(Case("", (node_part(o),)))
+        # The name "" of a tag becomes the label of members
+        self.said = self.orphans + [
+            Case("", (node_part(o),)) for s, t, o in self.kept
+            if s == TAGS and t == "" and (s, MEMBER, o) in self.edges]
         self.counts = {
+            "added": self.added,
             "one with another": len(self.kept) - self.edge_count,
             "left-out links": sum(s in (ROOT, SEQUENCE) and o in self.left_out
                                   for s, _, o in self.source.edges),

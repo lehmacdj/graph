@@ -902,17 +902,19 @@ app = "-"
 [[rule]]
 section = "importing-node-files"
 text = "the import adds a member edge, and keeps the named ones"
+formal = ["import/check.py#check_reading"]
 app = "-"
-gap = "The programs, their tests and verification/import still keep the named edge alone and report it."
 
 [[rule]]
 section = "importing-node-files"
 text = "It adds none for an edge that gets a system label, such as `description`, none out of `import-urls`, whose edges are addresses, and none out of `tags` itself"
+formal = ["import/rules.py#build"]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
 text = "how many member edges it added for edges with labels of their own"
+formal = ["import/check.py#check_report"]
 app = "-"
 
 [[rule]]

@@ -103,7 +103,16 @@ ge = "-"
 
 [[rule]]
 section = "the-repair"
-text = "**Mark.** In one transaction, it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update."
+text = "Everything downloaded before is stored first."
+formal = [
+  "lean/Sync.lean#repair_cleans",
+  "lean/Sync.lean#old_download_undoes_repair",
+]
+ge = "-"
+
+[[rule]]
+section = "the-repair"
+text = "it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update."
 formal = [
   "test_repair.py#test_a_repair_leaves_nothing_out",
   "lean/Sync.lean#repair_cleans",

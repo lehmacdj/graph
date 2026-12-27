@@ -112,6 +112,7 @@ def check_report(want, said):
     # Labels can hold any words, so the counts are looked for without them
     text = re.sub(STRING, "", said)
     for what, words in {
+            "added": r"\b(added|adds)\b.*(link|edge)|(link|edge).*\badded\b",
             "one with another": r"(link|edge).*\b(one|same|merged)\b",
             "left-out links": r"(link|edge).*(system-nodes|sequence-ids)",
             "empty dates": r"left out.*node.*(date|day)",
@@ -151,8 +152,8 @@ def listings(path, ids):
 
 
 def check_reading(want, got, folder, said):
-    """What ge lists at every node, in both graphs. A node loses a tag only
-    if the import has named the edge."""
+    """What ge lists at every node, in both graphs. A node has the tags that
+    it had, and maybe more, and stays in the lists that it was in."""
     src = want.source
     ge(folder + "/s.g", "-e", "nid")    # adds the system nodes it lacks
     full = source.Source(folder + "/s.g")
@@ -171,6 +172,12 @@ def check_reading(want, got, folder, said):
     label = {rules.MEMBER: ".", rules.KIND_OF: "kind-of"}
     for text, n in rules.SYSTEM_LABELS.items():
         label[n] = text
+    listed = {(s, o) for s, l, o in want.edges if l == rules.MEMBER}
+    lists = {o for _, t, o in src.edges if t in rules.LISTS}
+    for s, t, o in src.edges:
+        if s in lists - {rules.URLS, rules.TAGS} and o in want.nodes and (
+                t not in rules.SYSTEM_LABELS and (s, o) not in listed):
+            yield "LIST @%s lost @%s" % (s, o)
     yield from compare("new", ((
         got.id_of.get(s, s), label.get(l) or rules.shown(
             want.data[l].decode()), got.id_of.get(o, o))
@@ -190,15 +197,14 @@ def check_reading(want, got, folder, said):
         for tag in tags - shows[o][0]:
             if not tag and "(tags-without-name)" in said:
                 continue
-            # The edges from the nodes of this tag
-            edges = [c for c in want.said if len(c.parts) == 3
-                     and c.parts[2][0] == "@" + o and any(
-                         s == rules.TAGS and "@" + t == c.parts[0][0]
-                         and rules.nfc(rules.shown(l)).strip('"') == tag
-                         for s, l, t in src.edges)]
-            if not any(rules.names(c, line) for c in edges
-                       for line in said.splitlines()):
-                yield "TAG lost at @%s: %s, not said" % (o, tag)
+            # How the nodes of this tag lead here
+            named = {s for tags, l, s in src.edges if tags == rules.TAGS
+                     and rules.nfc(rules.shown(l)).strip('"') == tag}
+            ways = {(s, t) for s, t, b in src.edges
+                    if s in named and b == o}
+            if not all(s in (rules.URLS, rules.TAGS)
+                       or t in rules.SYSTEM_LABELS for s, t in ways):
+                yield "TAG lost at @%s: %s" % (o, tag)
         # A type that is a tag too tags the files that the import gives it
         if shows[o][0] != tagged.get(o, set()):
             yield "TAGS of @%s: %s" % (o, shows[o][0])
