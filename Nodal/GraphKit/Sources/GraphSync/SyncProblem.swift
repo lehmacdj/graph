@@ -181,9 +181,12 @@ extension GraphSyncState {
     }
 
     /// What goes on or waits, and when this device last synced, such as "2 changes to send, synced
-    /// 5 minutes ago". For a graph that is paused only what waits, and nil if nothing does. For a new device
-    /// how far it has read the history.
+    /// 5 minutes ago". For a graph that is paused only what waits, and nil if nothing does. For a new
+    /// device how far it has read the history. Of a graph that only this device has, only that it is being
+    /// rebuilt.
     public func summary(now: Date = .now) -> String? {
+        if isRebuilding { return "The graph is being rebuilt. It is incomplete until this is done." }
+        if !isSynced { return nil }
         if let history { return history.description }
         let waiting = unsent.flatMap { $0 > 0 ? "\(Self.changes($0)) to send" : nil }
         if pausedSince != nil, !isRunning { return waiting?.capitalizedFirst }

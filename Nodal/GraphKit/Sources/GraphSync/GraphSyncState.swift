@@ -14,6 +14,9 @@ public struct GraphSyncState: Sendable, Equatable {
     public var lastSynced: Date?
     /// How far a new device has read the history. Until that is done, the graph is incomplete.
     public var history: HistoryProgress?
+    /// Whether the graph is being made again from its log, or that was interrupted. Until it is done,
+    /// the graph is incomplete, also one that isn't synced.
+    public var isRebuilding = false
     /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`. Nil if nobody can tell.
     public var unsent: Int?
     /// Whether the bucket is being repaired. The upload of a first sync, which works like that,
@@ -49,6 +52,7 @@ public struct GraphSyncState: Sendable, Equatable {
         let state = try await store.syncState()
         isSynced = state.mode == .synced
         isMerging = state.isMergePending
+        isRebuilding = state.maintenance == .rebuilding
         isRetired = state.isRetired
         lastErrors = state.lastErrors
         notices = try await store.notices()

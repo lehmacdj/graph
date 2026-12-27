@@ -73,6 +73,16 @@ import Testing
         #expect(try await store.syncText("last_error") == nil)
     }
 
+    /// A local graph is incomplete meanwhile too.
+    @Test func rebuilding() async throws {
+        let store = try LogStore.create(
+            at: temporaryGraphDirectory(), graph: testGraph, options: .test())
+        #expect(try await GraphSyncState(of: store, nil).summary() == nil)
+        try await store.run("INSERT INTO meta (key, value) VALUES ('maintenance', 'rebuilding')")
+        #expect(try await GraphSyncState(of: store, nil).summary()
+            == "The graph is being rebuilt. It is incomplete until this is done.")
+    }
+
     @Test func inShort() {
         var state = GraphSyncState(nil)
         let now = Date(timeIntervalSince1970: 1_800_000_000)  // 08:00 in UTC
@@ -80,7 +90,15 @@ import Testing
         state.history = HistoryProgress(read: 2, total: 5)
         #expect(state.summary(now: now) == "Reading the history: 2 of 5 segments. The graph is "
             + "incomplete until this is done.")
-        state.history = nil
+        state.isRebuilding = true
+        for isSynced in [true, false] {
+            state.isSynced = isSynced
+            #expect(state.summary(now: now)
+                == "The graph is being rebuilt. It is incomplete until this is done.")
+        }
+        state.isRebuilding = false
+        #expect(state.summary(now: now) == nil)
+        (state.isSynced, state.history) = (true, nil)
         state.lastSynced = now - 30
         state.unsent = 0
         #expect(state.summary(now: now) == "Synced just now")

@@ -80,7 +80,7 @@ private struct SyncStatusSection: View {
                 ForEach(Array(settings.problems.enumerated()), id: \.offset) { _, problem in
                     Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
                 }
-                if let state = settings.status.state, state.isSynced {
+                if let state = settings.status.state {
                     // it says how long ago the last sync was
                     TimelineView(.everyMinute) { _ in if let text = state.summary() { Text(text) } }
                 }

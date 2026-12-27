@@ -73,7 +73,9 @@ public enum GraphStatus {
     ) async throws -> [String] {
         var lines: [String] = []
         if isWhole, let history = try await store.historyProgress() { lines.append(history.description) }
-        if state.maintenance == .rebuilding { lines.append("The graph is being rebuilt") }
+        if isWhole, state.maintenance == .rebuilding {
+            lines.append("The graph is being rebuilt. It is incomplete until this is done")
+        }
         if status.isLongWriteRunning { lines.append("a large change is being written") }
         if let repair = state.repair {
             lines.append(repair == .reading

@@ -8,8 +8,8 @@
 import GraphSync
 import SwiftUI
 
-/// How far the open graph is synced, below every screen of it. Nothing for a graph that only this
-/// device has (docs/storage-sync-next/commands-and-configuration.md, Settings in the app).
+/// How far the open graph is synced, below every screen of it. For a graph that only this device
+/// has, only that it is incomplete (docs/storage-sync-next/commands-and-configuration.md, Settings in the app).
 struct SyncStatusBar: View {
     let settings: SyncSettings
     let showSettings: () -> Void
@@ -20,7 +20,7 @@ struct SyncStatusBar: View {
     var body: some View {
         let problems = settings.problems
         VStack(spacing: 0) {
-            if status.state?.isSynced == true || !problems.isEmpty || status.problem != nil {
+            if status.state?.summary() != nil || !problems.isEmpty || status.problem != nil {
                 Divider()
                 Button(action: showSettings) { label(problems) }
                     .buttonStyle(.plain)
@@ -34,7 +34,7 @@ struct SyncStatusBar: View {
         // it says how long ago the last sync was
         TimelineView(.everyMinute) { _ in
             let problem = GraphSyncState.first(of: problems)
-            let summary = status.state.flatMap { $0.isSynced ? $0.summary() : nil }
+            let summary = status.state?.summary()
             if status.problem != nil {
                 Text("Can't read the sync status").foregroundStyle(.red)
             } else {
