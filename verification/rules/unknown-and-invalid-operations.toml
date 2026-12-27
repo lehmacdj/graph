@@ -177,6 +177,9 @@ gap = "The wording is unchecked."
 [[rule]]
 section = "invalid-operations"
 text = "the updated program uploads the change as it is"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#changesHeldBackByMistake",
+]
 ge = "-"
 
 [[rule]]
