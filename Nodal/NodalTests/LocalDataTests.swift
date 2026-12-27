@@ -122,6 +122,49 @@ import UIKit
         }
     }
 
+    /// As that of some scans. The pixels are shown as they are, turned and not stretched.
+    @Test(arguments: [(72, 144), (144, 72)], [CGImagePropertyOrientation.up, .right])
+    func aResolutionThatDiffersByDirectionStretchesNothing(
+        resolution: (across: Int, along: Int), orientation: CGImagePropertyOrientation
+    ) async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        // red above blue
+        let original = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1_200), format: format).image {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 900, height: 600))
+            UIColor.blue.setFill()
+            $0.fill(CGRect(x: 0, y: 600, width: 900, height: 600))
+        }
+        let jpeg = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(jpeg, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(original.cgImage), [
+            kCGImagePropertyDPIWidth: resolution.across, kCGImagePropertyDPIHeight: resolution.along,
+            kCGImagePropertyOrientation: orientation.rawValue,
+        ] as CFDictionary)
+        #expect(CGImageDestinationFinalize(destination))
+
+        guard case .image(let image, let size) = try await DataReader.shared.image(
+            LocalData(jpeg as Data), pixels: 400)
+        else {
+            Issue.record("not an image")
+            return
+        }
+        let isUp = orientation == .up
+        #expect(image.size == (isUp ? CGSize(width: 300, height: 400) : CGSize(width: 400, height: 300)))
+        #expect(size == (isUp ? CGSize(width: 900, height: 1_200) : CGSize(width: 1_200, height: 900)))
+        func isRed(_ x: CGFloat, _ y: CGFloat) throws -> Bool {
+            let pixel = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
+                image.draw(at: CGPoint(x: -x * image.size.width, y: -y * image.size.height))
+            }
+            let drawn = try #require(pixel.cgImage), bytes = try #require(drawn.dataProvider?.data) as Data
+            return drawn.bitmapInfo.contains(.byteOrder32Little) ? bytes[2] > bytes[0] : bytes[0] > bytes[2]
+        }
+        // turned by a quarter to the right, what was above is on the right
+        #expect(try isUp ? isRed(0.5, 0.2) : isRed(0.8, 0.5))
+        #expect(try !(isUp ? isRed(0.5, 0.8) : isRed(0.2, 0.5)))
+    }
+
     /// ImageIO would show its first page.
     @Test func aDocumentIsNoImage() async throws {
         let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData {

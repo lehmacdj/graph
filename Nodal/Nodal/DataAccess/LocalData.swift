@@ -93,28 +93,38 @@ actor DataReader {
               let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true
         else { return nil }
         let index = CGImageSourceGetPrimaryImageIndex(source)
+        // ImageIO could also turn the image, but would then stretch one whose resolution differs by
+        // direction, as that of some scans does.
         let options = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: pixels,
         ] as CFDictionary
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, options) else { return nil }
-        let shown = CGSize(width: image.width, height: image.height)
-        return .image(UIImage(cgImage: image), size: Self.size(of: source, index) ?? shown)
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+        let orientation = (properties?[kCGImagePropertyOrientation] as? UInt32)
+            .flatMap(CGImagePropertyOrientation.init) ?? .up
+        let shown = UIImage(cgImage: image, scale: 1, orientation: UIImage.Orientation(orientation))
+        guard let width = properties?[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = properties?[kCGImagePropertyPixelHeight] as? CGFloat
+        else { return .image(shown, size: shown.size) }
+        let isTurned = [.left, .leftMirrored, .right, .rightMirrored].contains(orientation)
+        return .image(
+            shown, size: isTurned ? CGSize(width: height, height: width) : CGSize(width: width, height: height))
     }
+}
 
-    /// As the image is shown, that is, after its orientation is applied.
-    private static func size(of source: CGImageSource, _ index: Int) -> CGSize? {
-        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
-              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat
-        else { return nil }
-        let orientation = (properties[kCGImagePropertyOrientation] as? UInt32)
-            .flatMap(CGImagePropertyOrientation.init)
-        return switch orientation {
-        case .left, .leftMirrored, .right, .rightMirrored: CGSize(width: height, height: width)
-        default: CGSize(width: width, height: height)
+private extension UIImage.Orientation {
+    init(_ orientation: CGImagePropertyOrientation) {
+        self = switch orientation {
+        case .up: .up
+        case .upMirrored: .upMirrored
+        case .down: .down
+        case .downMirrored: .downMirrored
+        case .left: .left
+        case .leftMirrored: .leftMirrored
+        case .right: .right
+        case .rightMirrored: .rightMirrored
         }
     }
 }
