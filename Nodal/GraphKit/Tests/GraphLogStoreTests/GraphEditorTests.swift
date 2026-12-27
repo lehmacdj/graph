@@ -654,6 +654,25 @@ import Testing
         }
     }
 
+    /// A tag has lists as any node does, and they lead to the node too.
+    @Test func removingATagAlsoRemovesItFromTheLists() async throws {
+        let tag = GraphLabel.Identity.plain(text: "t")
+        try await store.edit { graph in
+            try graph.addTag("t", to: node(1))
+            let tagNode = try #require(try graph.change.edges(.source, SystemNodes.tags).first?.sink)
+            for list in [SystemNodes.favorites, SystemNodes.worse] {
+                try graph.set(node(1), of: tagNode, inList: list, included: true)
+            }
+        }
+        await #expect(throws: GraphEditError.wouldBeLost(node(1))) {
+            try await store.edit { try $0.removeTag(tag, from: node(1), evenIfLost: false) }
+        }
+        #expect(try await store.view(of: node(1)).incoming.count == 3)
+        try await store.edit { try $0.removeTag(tag, from: node(1), evenIfLost: true) }
+        #expect(try await store.view(of: node(1)).incoming.isEmpty)
+        #expect(try await isUnreached(node(1)))
+    }
+
     // MARK: Following changes
 
     @Test(.timeLimit(.minutes(1))) func changes() async throws {

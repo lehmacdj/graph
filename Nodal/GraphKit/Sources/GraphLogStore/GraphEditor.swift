@@ -197,14 +197,21 @@ public struct GraphEditor {
     public func removeEdge(
         from source: NodeID, _ identity: GraphLabel.Identity, to sink: NodeID
     ) throws {
+        let edges = try edges(from: source, identity, to: sink)
+        try change.whole {
+            for edge in edges { try change.removeEdge(edge) }
+        }
+    }
+
+    private func edges(
+        from source: NodeID, _ identity: GraphLabel.Identity, to sink: NodeID
+    ) throws -> [LogEdge] {
         if source == SystemNodes.plainLabels { throw GraphEditError.plainLabelsByPath }
         let edges = try change.edges(.source, source).filter {
             try $0.sink == sink && reader.label($0.label).identity == identity
         }
         if edges.isEmpty { throw GraphEditError.edgeMissing(source, sink) }
-        try change.whole {
-            for edge in edges { try change.removeEdge(edge) }
-        }
+        return edges
     }
 
     /// Does `removeEdge` for a user who sees the links of `source`: without a link left to `sink`,
@@ -215,17 +222,11 @@ public struct GraphEditor {
     public func removeLink(
         from source: NodeID, _ identity: GraphLabel.Identity, to sink: NodeID, evenIfLost: Bool
     ) throws {
-        try removing(from: sink, evenIfLost: evenIfLost) {
-            try removeEdge(from: source, identity, to: sink)
-            guard try !change.edges(.source, source).contains(where: { $0.sink == sink }) else { return }
-            for list in [SystemNodes.favorites, SystemNodes.worse] {
-                try set(sink, of: source, inList: list, included: false)
-            }
-        }
+        try remove(edges(from: source, identity, to: sink), to: sink, evenIfLost: evenIfLost)
     }
 
-    /// Takes the tag, whichever nodes with its name it consists of, away from the node. `evenIfLost` is
-    /// as in `removeLink`.
+    /// Takes the tag, whichever nodes with its name it consists of, away from the node, which also
+    /// leaves the lists of these nodes. `evenIfLost` is as in `removeLink`.
     public func removeTag(
         _ identity: GraphLabel.Identity, from node: NodeID, evenIfLost: Bool
     ) throws {
@@ -234,15 +235,21 @@ public struct GraphEditor {
             .map { LogEdge(source: $0.sink, label: SystemNodes.member, sink: node) }
             .filter { try change.edgeExists($0) }
         if edges.isEmpty { throw GraphEditError.tagMissing(node) }
-        try removing(from: node, evenIfLost: evenIfLost) {
-            for edge in edges { try change.removeEdge(edge) }
-        }
+        try remove(edges, to: node, evenIfLost: evenIfLost)
     }
 
-    private func removing(from node: NodeID, evenIfLost: Bool, _ edit: () throws -> Void) throws {
+    /// Only `node` itself is looked at: what can be reached only through it, where `gc` never lists it
+    /// (a type or a label, say), is lost without a question.
+    private func remove(_ edges: [LogEdge], to node: NodeID, evenIfLost: Bool) throws {
         let mayBeUnreached = try evenIfLost || reader.isUnreached(node)
         try change.whole {
-            try edit()
+            for edge in edges {
+                try change.removeEdge(edge)
+                if try change.edges(.source, edge.source).contains(where: { $0.sink == node }) { continue }
+                for list in [SystemNodes.favorites, SystemNodes.worse] {
+                    try set(node, of: edge.source, inList: list, included: false)
+                }
+            }
             if try !mayBeUnreached && reader.isUnreached(node) { throw GraphEditError.wouldBeLost(node) }
         }
     }
