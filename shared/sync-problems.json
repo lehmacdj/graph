@@ -37,6 +37,33 @@
       ]
     },
     {
+      "name": "retired, while its engine waits for a rejoin",
+      "state": {
+        "runs": true,
+        "isRetired": true,
+        "isConfigured": true,
+        "lastErrors": [
+          "This device was retired from the graph, so it no longer syncs. It can rejoin as a new device with ge sync rejoin (device-retired)",
+          "The rejoin failed (x)"
+        ],
+        "unsent": 1
+      },
+      "warnings": [
+        {
+          "code": "device-retired",
+          "kind": "repair",
+          "ge": "this device is retired from the graph, so changes made here reach no other device; `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
+          "app": "this device is retired from the graph, so changes made here reach no other device; “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
+        },
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: The rejoin failed (x) (sync-error)",
+          "app": "syncing the graph failed: The rejoin failed (x) (sync-error)"
+        }
+      ]
+    },
+    {
       "name": "a merge that isn't finished",
       "state": {
         "runs": false,

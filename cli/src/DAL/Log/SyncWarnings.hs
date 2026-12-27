@@ -54,12 +54,13 @@ warningsOf dir s
   | otherwise = concat [notRunning, clock, failed, map notice s.notices]
   where
     notRunning
-      | s.runs = []
+      -- its engine runs only to wait for a rejoin
       | s.isRetired =
           [ "this device is retired from the graph, so changes made here reach no other device; "
               <> command "rejoin"
               <> " makes it a new device (device-retired)"
           ]
+      | s.runs = []
       | s.isMerging = [merging]
       | Just since <- s.pausedSince =
           [ "syncing this graph is paused since "
@@ -106,9 +107,11 @@ warningsOf dir s
         abs ms > maxDrift `div` 2
       ]
     failed =
-      [ "syncing the graph failed: " <> intercalate "; " s.lastErrors <> " (sync-error)"
-      | not (null s.lastErrors)
+      [ "syncing the graph failed: " <> intercalate "; " errors <> " (sync-error)"
+      | not (null errors)
       ]
+    -- the engine records the retirement too
+    errors = filter (\e -> not (s.isRetired && "(device-retired)" `isSuffixOf` e)) s.lastErrors
     notice text =
       text
         <> ( if isInvalid text

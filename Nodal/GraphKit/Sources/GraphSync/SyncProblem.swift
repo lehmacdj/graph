@@ -95,11 +95,12 @@ extension GraphSyncState {
             return problems
         }
         let waiting = unsent.map { "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" } ?? ""
-        if isRunning {
-        } else if isRetired {
+        // The engine of a retired device runs only to wait for a rejoin.
+        if isRetired {
             add("device-retired", .repair, "This device is retired",
                 "this device is retired from the graph, so changes made here reach no other device; "
                 + todo("rejoin", "makes it a new device"))
+        } else if isRunning {
         } else if isMerging {
             merging()
         } else if let pausedSince {
@@ -129,7 +130,9 @@ extension GraphSyncState {
                 "this device's clock is \(seconds) \(offset > 0 ? "ahead of" : "behind") the object "
                     + "storage's, so edits made here will show a wrong time")
         }
-        if let lastError {
+        // The engine records the retirement too.
+        let lastErrors = lastErrors.filter { !isRetired || !$0.hasSuffix("(device-retired)") }
+        if let lastError = lastErrors.asOneText {
             let isPassing = lastErrors.allSatisfy(Self.isPassing)
             let isOffline = lastErrors.contains { $0.contains(/\(NSURLErrorDomain -\d+\)$/) }
             add("sync-error", isPassing ? .waits : .repair,

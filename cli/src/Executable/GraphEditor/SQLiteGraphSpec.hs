@@ -1625,23 +1625,22 @@ spec_labelsInCommands = do
           "INSERT INTO device (device, count, read_to, retired_ms) \
           \SELECT value, 0, 0, 5 FROM meta WHERE key = 'device_id'"
           []
-      opening
-        `shouldReturn` ( 0,
-                         [ "warning: this device is retired from the graph, so changes made here\
-                           \ reach no other device; "
-                             <> command "rejoin"
-                             <> " makes it a new device (device-retired)"
-                         ]
-                       )
+      let retired =
+            "warning: this device is retired from the graph, so changes made here\
+            \ reach no other device; "
+              <> command "rejoin"
+              <> " makes it a new device (device-retired)"
+      opening `shouldReturn` (0, [retired])
       asEngine dir do
         set "clock_offset_ms" (SQLInteger 30000)
-        opening `shouldReturn` (0, [])
+        opening `shouldReturn` (0, [retired])
         set "clock_offset_ms" (SQLInteger 45900)
         set "last_error" (SQLText "no network (offline)\nno space left (full)")
         set "notices" (SQLText "file missing: x (a)\ninvalid change: y (b)")
         opening
           `shouldReturn` ( 0,
-                           [ "warning: this device's clock is 45 s ahead of the object storage's, so\
+                           [ retired,
+                             "warning: this device's clock is 45 s ahead of the object storage's, so\
                              \ edits made here will show a wrong time (clock-offset)",
                              "warning: syncing the graph failed: no network (offline); no space left (full) (sync-error)",
                              "warning: file missing: x (a). "
@@ -1654,7 +1653,7 @@ spec_labelsInCommands = do
                          )
         set "clock_offset_ms" (SQLInteger (-31000))
         opening >>= \(_, warnings) ->
-          take 1 warnings
+          take 1 (drop 1 warnings)
             `shouldBe` [ "warning: this device's clock is 31 s behind the object storage's, so\
                          \ edits made here will show a wrong time (clock-offset)"
                        ]
