@@ -335,6 +335,15 @@ func temporaryDirectory() -> URL {
         #expect(read.losses("/g", replacedBy: remote).isEmpty)
     }
 
+    /// Fractions and offsets are the same moments as in `ge`.
+    @Test func times() {
+        let time = strictTime("2028-02-29T10:05:00Z")
+        #expect(time == Date(timeIntervalSince1970: 1_835_431_500))
+        #expect(strictTime("2028-02-29T00:35:00-09:30") == time)
+        #expect(strictTime("2028-03-01T00:05:00.000+14:00") == time)
+        #expect(strictTime("2028-02-29T10:05:00.25Z") == time.map { $0 + 0.25 })
+    }
+
     private func write(_ json: [String: Any]) throws {
         try FileManager.default.createDirectory(
             at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)

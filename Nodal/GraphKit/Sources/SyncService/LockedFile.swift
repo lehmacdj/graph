@@ -32,16 +32,13 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
         do {
             let decoder = JSONDecoder()
             decoder.userInfo = userInfo
-            // Programs write whole seconds, but a person can have written others.
             decoder.dateDecodingStrategy = .custom {
-                let value = try $0.singleValueContainer(), text = try value.decode(String.self)
-                for style in [
-                    Date.ISO8601FormatStyle(), .init(includingFractionalSeconds: true),
-                ] {
-                    if let date = try? style.parse(text) { return date }
+                let value = try $0.singleValueContainer()
+                guard let time = strictTime(try value.decode(String.self)) else {
+                    throw DecodingError.dataCorruptedError(
+                        in: value, debugDescription: "This is no time in ISO 8601")
                 }
-                throw DecodingError.dataCorruptedError(
-                    in: value, debugDescription: "This is no time in ISO 8601")
+                return time
             }
             return try decoder.decode(Content.self, from: Data(contentsOf: url))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
@@ -113,6 +110,27 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
             throw ServiceError.file(path: url.path, reason: describe(error))
         }
     }
+}
+
+/// A time such as 2027-01-15T08:00:00Z, also with a fraction of a second or an offset such as +01:00
+/// in place of the Z. Nothing else, so that `ge`, which reads the file too, takes the same ones
+/// (`timeOf` in DAL/Log/ServiceConfiguration.hs). Foundation takes many others.
+func strictTime(_ text: String) -> Date? {
+    let form = /([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?(?:Z|([+-])([0-9]{2}):([0-9]{2}))/
+        .matchingSemantics(.unicodeScalar)
+    guard let parts = text.wholeMatch(of: form)?.output else { return nil }
+    let numbers = [parts.1, parts.2, parts.3, parts.4, parts.5, parts.6].map { Int($0)! }
+    let offset = (hours: parts.9.map { Int($0)! } ?? 0, minutes: parts.10.map { Int($0)! } ?? 0)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let day = DateComponents(calendar: calendar, year: numbers[0], month: numbers[1], day: numbers[2])
+    guard day.isValidDate, let start = day.date, numbers[3] < 24, numbers[4] < 60, numbers[5] < 60,
+        offset.hours < 24, offset.minutes < 60
+    else { return nil }
+    let time = Double(numbers[3] * 3_600 + numbers[4] * 60 + numbers[5])
+        + (parts.7.flatMap { Double("0\($0)") } ?? 0)
+    let ahead = Double(offset.hours * 3_600 + offset.minutes * 60) * (parts.8 == "-" ? -1 : 1)
+    return start + time - ahead
 }
 
 /// An exclusive `flock`, held as long as this exists. The file stays, since a program

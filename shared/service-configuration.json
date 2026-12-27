@@ -193,6 +193,258 @@
       "reason": "its pausedSince can't be read"
     },
     {
+      "name": "a time with twelve digits after the point",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00.123456789012Z"
+      },
+      "reason": null
+    },
+    {
+      "name": "the 29th of February in a leap year",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2028-02-29T10:05:00-09:30"
+      },
+      "reason": null
+    },
+    {
+      "name": "an offset without minutes",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00+01"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "an offset without a colon",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00+0100"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "an offset of more than a day",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00+25:00"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a zone by its name",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00 UTC"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "text after the time",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00Zjunk"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a space before the time",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": " 2026-12-20T10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a month and a day of one digit",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-1-2T10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a day that February doesn't have",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-02-30T10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "the 29th of February in another year",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-02-29T10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "month 13",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-13-01T10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "hour 25",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T25:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "hour 24",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T24:00:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "second 60",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-31T23:59:60Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a small t",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20t10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a small z",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a point without a fraction",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00.Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "a comma before the fraction",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "2026-12-20T10:05:00,5Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "digits of another script",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": "٢026-12-20T10:05:00Z"
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
+      "name": "no text for a time",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "pausedSince": ""
+      },
+      "reason": "its pausedSince can't be read"
+    },
+    {
       "name": "a pause since a day",
       "entry": {
         "directory": "/graphs/notes",
@@ -290,6 +542,24 @@
         "directory": "notes"
       },
       "reason": "its directory is no absolute path"
+    },
+    {
+      "name": "a recovery since a day that is none",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "recoveries": [
+          {
+            "id": "x",
+            "kind": "move",
+            "since": "2026-02-30T10:05:00Z"
+          }
+        ]
+      },
+      "reason": "its recoveries can't be read"
     },
     {
       "name": "a recovery without an id",

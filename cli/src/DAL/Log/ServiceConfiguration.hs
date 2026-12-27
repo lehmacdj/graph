@@ -6,6 +6,7 @@ module DAL.Log.ServiceConfiguration
     Entry (..),
     Mark (..),
     parseEntry,
+    timeOf,
     serviceFile,
   )
 where
@@ -14,7 +15,10 @@ import Data.Aeson (Value (..), withObject, withText, (.:), (.:?))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap (KeyMap)
 import Data.Aeson.Types (parseMaybe)
+import Data.Attoparsec.Text (Parser, char, count, endOfInput, option, parseOnly, satisfy, takeWhile1)
+import Data.Char (digitToInt)
 import Data.Text qualified as T
+import Data.Time (fromGregorianValid)
 import MyPrelude
 import System.Directory (canonicalizePath, getHomeDirectory)
 
@@ -38,14 +42,36 @@ instance FromJSON Mark where
     Time since <- o .: "since"
     pure Mark {..}
 
--- | A time as the sync service reads it, which takes fewer forms of ISO 8601
--- than aeson
 newtype Time = Time UTCTime
 
 instance FromJSON Time where
-  parseJSON = withText "time" \text ->
-    maybe (fail "no time in ISO 8601") (pure . Time) $
-      asum [parseTimeM False defaultTimeLocale form (unpack text) | form <- ["%FT%T%QZ", "%FT%T%Q%Ez"]]
+  parseJSON = withText "time" $ either (fail . show) (pure . Time) . parseOnly timeOf
+
+-- | A time such as @2027-01-15T08:00:00Z@, also with a fraction of a second or
+-- an offset such as @+01:00@ in place of the @Z@. Nothing else, so that the
+-- sync service takes the same ones (`strictTime` in SyncService/LockedFile.swift).
+timeOf :: Parser UTCTime
+timeOf = do
+  date <- fromGregorianValid <$> (toInteger <$> digits 4) <* char '-' <*> digits 2 <* char '-' <*> digits 2
+  day <- maybe (fail "no such day") pure date
+  _ <- char 'T'
+  time <- clock
+  second <- char ':' *> digits 2
+  guard $ second < 60
+  fraction <- option "0" $ char '.' *> takeWhile1 isAsciiDigit
+  offset <- 0 <$ char 'Z' <|> (id <$ char '+' <|> negate <$ char '-') <*> clock
+  endOfInput
+  let part = foldl' (\n c -> 10 * n + toRational (digitToInt c)) 0 (unpack fraction) / 10 ^ length fraction
+  pure $ addUTCTime (fromRational $ toRational ((time - offset) * 60 + second) + part) (UTCTime day 0)
+  where
+    -- minutes
+    clock = do
+      (hour, minute) <- (,) <$> digits 2 <* char ':' <*> digits 2
+      guard $ hour < 24 && minute < 60
+      pure $ hour * 60 + minute
+    digits :: Int -> Parser Int
+    digits n = foldl' (\m c -> 10 * m + digitToInt c) 0 <$> count n (satisfy isAsciiDigit)
+    isAsciiDigit c = c >= '0' && c <= '9'
 
 data Configured
   = -- | The file can't be read, or there is none.
