@@ -307,6 +307,28 @@ import Testing
         #expect(most.value.large == 1)
     }
 
+    /// Files begin in the order of the first change that names them, and those of one change
+    /// in the order of their hashes.
+    @Test(.timeLimit(.minutes(1))) func order() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        var expected: [(change: Int64, hash: ContentHash)] = []
+        for number in 0..<30 {
+            let data = Data(repeating: UInt8(number), count: 2_000)
+            let hash = try #require(try device.store.content(data).hash)
+            expected.append((Int64(number * 7 % 5), hash))
+        }
+        for change in Int64(0)..<5 {
+            try await uploads.add(
+                change, waitingFor: Set(expected.filter { $0.change == change }.map(\.hash)))
+        }
+        expected.sort { ($0.change, $0.hash.hex) < ($1.change, $1.hash.hex) }
+        let order = Shared<[String]>([])
+        front.before { request, key in if request == .put { order.change { $0.append(key) } } }
+        await uploads.serve()
+        #expect(order.value == expected.map { blobKey($0.hash) })
+    }
+
     /// A stop in the middle of a file is no failure, and it is uploaded later.
     @Test(.timeLimit(.minutes(1))) func stopsInTheMiddle() async throws {
         let device = try await TestDevice(front, clock)

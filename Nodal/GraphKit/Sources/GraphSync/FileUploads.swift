@@ -245,14 +245,16 @@ actor FileUploads {
         var inFlight = files.values.filter { $0.upload != nil }
         guard !isStopped, inFlight.count < options.filesInFlight else { return !inFlight.isEmpty }
         let now = options.now()
-        let due = files.filter { $0.value.isWaiting && $0.value.retry.map { $0 <= now } ?? true }
-            .sorted { Self.isBefore($0, $1) }
-        for (hash, file) in due where inFlight.count < options.filesInFlight {
-            if file.size > Self.largeSize, inFlight.contains(where: { $0.size > Self.largeSize }) {
-                continue
-            }
-            start(hash)
-            inFlight.append(file)
+        while inFlight.count < options.filesInFlight {
+            let hasLarge = inFlight.contains { $0.size > Self.largeSize }
+            // There can be very many, so they aren't sorted for the few that begin.
+            let next = files.lazy.filter { _, file in
+                file.isWaiting && file.retry.map { $0 <= now } ?? true
+                    && !(hasLarge && file.size > Self.largeSize)
+            }.min(by: Self.isBefore)
+            guard let next else { break }
+            start(next.key)
+            inFlight.append(next.value)
         }
         return !inFlight.isEmpty
     }
@@ -261,7 +263,7 @@ actor FileUploads {
         _ one: (key: ContentHash, value: File), _ other: (key: ContentHash, value: File)
     ) -> Bool {
         one.value.first == other.value.first
-            ? one.key.hex < other.key.hex : one.value.first < other.value.first
+            ? one.key < other.key : one.value.first < other.value.first
     }
 
     /// Waits for all in flight.
