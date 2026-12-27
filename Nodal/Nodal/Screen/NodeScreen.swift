@@ -149,6 +149,19 @@ struct NodeScreen: View {
 
     @ToolbarContentBuilder
     func toolbarContent(for state: NodeState) -> some ToolbarContent {
+        if state.isReappearedStub {
+            // as on the node's rows, and here also while its data covers the screen
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Menu {
+                    Text("This node was merged into another one, and has new changes since then. "
+                        + "`ge mg` with both nodes moves them there too.")
+                } label: {
+                    Image(systemName: "arrow.triangle.merge")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("merged, has new changes")
+                }
+            }
+        }
         ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
                 nodeMenuItems(

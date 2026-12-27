@@ -263,6 +263,22 @@ private typealias NID = Nodal.NID
         #expect(time(c, now: 1_700_000_000).contains("2001"))
     }
 
+    @MainActor @Test func aReappearedStubIsMarkedOnItsOwnScreen() async throws {
+        let mergedInto = GraphLogStore.SystemNodes.all.first { $0.name == "merged-into" }!.id
+        try await store.edit { [from = node(a), to = node(b)] in
+            try $0.insertEdge(from: from, .node(mergedInto), to: to)
+        }
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the stub") { vm.state.loaded?.links.count == 1 }
+        #expect(vm.state.loaded?.isReappearedStub == false)
+        try await repository.insertEdge(from: a, to: b, via: "new")
+        try await eventually("the mark") { vm.state.loaded?.isReappearedStub == true }
+        vm.sortOrder = vm.sortOrder.next
+        #expect(vm.state.loaded?.isReappearedStub == true)
+    }
+
     @MainActor @Test func tagsAndLists() async throws {
         try await repository.insertEdge(from: a, to: b, via: "child")
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)

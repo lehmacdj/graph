@@ -19,6 +19,8 @@ struct NodeState {
     var conflict: DataConflict?
     /// Of the nodes that name this one, if it is a label.
     var nameConflicts: [DataConflict] = []
+    /// See ``NodeFacts/isReappearedStub``.
+    var isReappearedStub = false
 }
 
 enum NodeSection {

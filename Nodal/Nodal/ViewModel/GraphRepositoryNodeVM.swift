@@ -68,7 +68,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                         .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .backlink) },
                     tags: value.tags,
                     conflict: value.facts?.conflict,
-                    nameConflicts: value.facts?.nameConflicts ?? []
+                    nameConflicts: value.facts?.nameConflicts ?? [],
+                    isReappearedStub: value.facts?.isReappearedStub ?? false
                 ))
                 endTransitionVMsGeneration()
             }
@@ -97,7 +98,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                     .sorted(by: sortOrder.transitionVMComparisonFunction),
                 tags: currentState.tags,
                 conflict: currentState.conflict,
-                nameConflicts: currentState.nameConflicts
+                nameConflicts: currentState.nameConflicts,
+                isReappearedStub: currentState.isReappearedStub
             ))
         }
     }
