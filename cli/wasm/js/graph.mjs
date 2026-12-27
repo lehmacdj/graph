@@ -26,8 +26,8 @@ export async function load({ wasm, wasi }) {
   Object.assign(exports, instance.exports);
   wasi.initialize(instance);
 
-  const call = (name, arg) => {
-    const result = JSON.parse(instance.exports[name](arg));
+  const call = (name, ...args) => {
+    const result = JSON.parse(instance.exports[name](...args));
     if ("error" in result) {
       throw new Error(`graph.wasm ${name}: ${result.error}`);
     }
@@ -39,12 +39,12 @@ export async function load({ wasm, wasi }) {
     // stretch of the text that a problem is about (empty for a problem at
     // a place, such as the end of the text).
     parsePath: (text) => call("parsePath", text),
-    // The completions, without a graph, of the text before the cursor:
-    // {replaced, candidates: [{text, finished, listed}]}. Each
-    // candidate's text replaces before.slice(before.length - replaced); a
-    // caller may add a space after the only candidate that is finished,
-    // and shows listed for it in a list of the candidates.
-    complete: (before) => call("complete", before),
+    // The completions, without a graph, at the cursor, given the text
+    // before and after it: {replaced, candidates: [{text, finished,
+    // listed}]}. Each candidate's text replaces before.slice(before.length
+    // - replaced); a caller may add a space after the only candidate that
+    // is finished, and shows listed for it in a list of the candidates.
+    complete: (before, after = "") => call("complete", before, after),
   };
 }
 

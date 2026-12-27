@@ -124,13 +124,23 @@ unexpected end of input
 expecting "++", '&', '+', '/', ';', '|', '}', or end of line
 ```
 
-TAB completion reads the path before the cursor too. It offers nothing
-for a path with a directive in it, nothing for a path that is refused,
-and nothing when the candidates are not ready in about
+TAB completion offers what can come at the cursor, in every command of
+the line: the names of commands, options and other fixed words once they
+are begun, ids, names after a `%`, files, and the labels that go on from
+where the path has got to. The rest of the line after the cursor stays
+as it is, and only what fits before it is offered. A line that is wrong
+before the cursor is read on after what is wrong, so that its end can
+still be completed: `ls #something/(a & b/ & c/` offers the labels after
+`c`, though the step after `b/` is missing. Such a line never runs.
+
+It offers no labels after a path with a directive in it or after one
+that is refused, and nothing when the candidates are not ready in about
 half a second, which includes a node file that cannot be read yet
 (another program is writing it, or it is not downloaded). The prompt is
 usable again after that half second, and Ctrl-C during it gives a new
-prompt at once, on which a line typed runs. Completion prints no
+prompt at once, on which a line typed runs. Of a path that reaches very
+many nodes it looks at some, so there can be more labels than it offers.
+Completion prints no
 warning. A label is offered as a path writes it, between quotes when it
 is not a plain word
 ([path-language.md](path-language.md#11-labels-quoting-and-regexes)) or

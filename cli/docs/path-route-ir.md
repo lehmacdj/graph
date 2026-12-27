@@ -1078,10 +1078,7 @@ expanded path is then checked (`checkPath`).
 location set to that target (a `Reader` override, which is why a `cd`
 inside the block does not move the commands after it), so `cmd`'s
 directives are expanded per target. Each target starts from the history
-`at` was given, and `at` restores it afterwards. Only completion
-(`Models.LegacyPartialPath`) rejects directives at parse time, with
-`IllegalDirective`, which the parser helpers it shares raise
-(`Utils.Parsing`).
+`at` was given, and `at` restores it afterwards.
 
 ## 3. Selection
 
@@ -1712,8 +1709,8 @@ path `p` and the target `T` (a `Construction`): it estimates the size of
   the graph with.
 - `Graph.Command`: expands directives, lowers `+`, runs the check and
   prints its error or warnings.
-- `Models.LegacyPartialPath`: the parser for TAB completion. It is not
-  an engine.
+- `Models.Completion`: TAB completion. What can come at the cursor is
+  marked in the parsers of paths and commands (`Utils.Parsing.Marks`).
 
 What stops a command, for whoever changes how commands write (what the
 user sees is in [commands.md](commands.md#51-what-a-path-compiles-to)):

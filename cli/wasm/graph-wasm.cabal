@@ -132,7 +132,6 @@ executable graph
     Models.Connect
     Models.Edge
     Models.Graph
-    Models.LegacyPartialPath
     Models.NID
     Models.Node
     Models.Path

@@ -2,10 +2,8 @@ module Models.Command.Parse
   ( parseCommand,
     parseCommandLine,
     commandNames,
-    importNames,
-    startsCommand,
+    expectedAtEnd,
     test_parseCommand,
-    test_startsCommand,
   )
 where
 
@@ -27,7 +25,9 @@ import Utils.Testing
 -- | Every command's path keeps its directives; they are expanded when the
 -- command runs (see 'Graph.Command.expandDirectives').
 path :: Parser ParsedPath
-path = pPath
+path = whenReadingOn unknownOptions *> consuming pPath
+  where
+    unknownOptions = skipMany (try (string "--" *> takeWhileP Nothing isIdentChar *> some (char ' ')))
 
 -- | Splices can never work in the CLI, so a command line containing one is
 -- rejected as a whole, before anything runs (checked after parsing so that
@@ -338,7 +338,7 @@ commandSyntaxes =
     ([":debug", ":d"], pDebug),
     (["cat"], pCat),
     (["show-image", "si"], pShowImage),
-    (importNames, pImport),
+    ([":import", ":i"], pImport),
     (["gc"], pListUnreached),
     (["check-types"], pure CheckTypes),
     (["fsck"], pCheck),
@@ -354,11 +354,6 @@ commandSyntaxes =
     (["back"], pBack)
   ]
 
--- | The names of the command that imports a directory, whose argument is a
--- file path.
-importNames :: [Text]
-importNames = [":import", ":i"]
-
 -- | The name of every command, in the order of 'commandSyntaxes'.
 commandNames :: [Text]
 commandNames = concatMap fst commandSyntaxes
@@ -369,9 +364,13 @@ aCommand = expecting (AWord Keyword commandNames)
 
 pCommandTerm :: Parser Command
 pCommandTerm =
-  aCommand $
-    choice [try (commandFrom names *> rest) | (names, rest) <- commandSyntaxes]
-      <|> try (braces pCommand)
+  aCommand . endingAt ";}\r\n" $ recovering readOn term
+  where
+    term =
+      choice [try (commandFrom names *> rest) | (names, rest) <- commandSyntaxes]
+        <|> try (braces pCommand)
+    -- the arguments after what is wrong may have their place
+    readOn = optional (misplaced anyPath) *> skipMany anyPath $> NodeId
 
 -- | One command, or several separated by @;@ or by newlines. Blank lines
 -- are ignored, including at the start and end and inside braces, but
@@ -394,15 +393,18 @@ pCommand =
         <|> pure []
     ended = lookAhead (eof <|> void (char '}'))
     -- whether the next command runs at another node, or with the edges
-    -- reversed
+    -- reversed, which `at` doesn't undo
     moves = \case
       ChangeNode _ -> True
       Back _ -> True
       Merge _ _ -> True
       Import _ -> True
-      Dualize -> True
-      At _ c -> moves c
       Seq cs -> any moves cs
+      c -> reverses c
+    reverses = \case
+      Dualize -> True
+      At _ c -> reverses c
+      Seq cs -> any reverses cs
       _ -> False
 
 -- | A line break and the space after it.
@@ -414,25 +416,16 @@ lineBreak = void eol *> s
 newlines :: Parser ()
 newlines = hidden (skipMany lineBreak)
 
--- | What separates two commands: a @;@ or a line break, either one followed
--- by any number of blank lines.
-separator :: Parser ()
-separator = (void (symbol ";") <|> lineBreak) *> newlines
-
--- | Whether a command can begin where this text ends: the text is empty,
--- or it ends in a @;@, line break or @{@ that the whole commands before it
--- allow, or in an @at@ and its path, as the command parser reads them
--- (spaces aside).
-startsCommand :: Text -> Bool
-startsCommand =
-  isRight . runParser (s *> newlines *> before) "<completion>"
+-- | What can come where the text ends, if that is in a command line. After an
+-- error before its end the text is read on ('readsOn').
+expectedAtEnd :: Text -> [Expected]
+expectedAtEnd t = case marks defaultParserOptions of
+  [] -> marks (defaultParserOptions {readsOn = True})
+  es -> es
   where
-    before :: Parser ()
-    before =
-      eof
-        <|> try (pCommandTerm *> separator *> before)
-        <|> try (symbol "{" *> newlines *> before)
-        <|> try (command "at" *> path *> before)
+    marks options = snd (runMarked options commands "" t)
+    -- a } that closes nothing ends no line
+    commands = pCommand *> whenReadingOn (skipMany (symbol "}" *> pCommand))
 
 -- | Parse a whole command line; trailing input is an error rather than
 -- silently ignored (@rm a b@ used to run @rm a@).
@@ -444,41 +437,6 @@ parseCommand = left errorBundlePretty . parseCommandLine
 parseCommandLine :: Text -> Either ParseErrorBundle' Command
 parseCommandLine =
   runParser (pCommand <* eof >>= rejectSplices) "<interactive>"
-
-test_startsCommand :: TestTree
-test_startsCommand =
-  testGroup
-    "startsCommand"
-    [ starts "",
-      starts "  ",
-      starts "nid; ",
-      starts "nid;",
-      starts "{",
-      starts "{nid; ",
-      starts "at a ",
-      starts "at (a & b) at c {nid; ",
-      starts "{ls a}; ",
-      doesNotStart "ls ",
-      doesNotStart "nid ",
-      doesNotStart "at ",
-      doesNotStart "mk a; ls ",
-      doesNotStart "ls %override({",
-      doesNotStart "ls \"a; ",
-      starts "nid\n",
-      starts "nid\n\n  ",
-      starts "{\n",
-      starts "\n",
-      doesNotStart "nid;\n;",
-      doesNotStart "desc a\nls ",
-      -- the text of these is the rest of the line, ; and all
-      doesNotStart "desc a; ",
-      doesNotStart "text a; "
-    ]
-  where
-    starts t = testCase ("starts after " ++ show t) $ startsCommand t @? ""
-    doesNotStart t =
-      testCase ("does not start after " ++ show t) $
-        not (startsCommand t) @? ""
 
 test_parseCommand :: TestTree
 test_parseCommand =

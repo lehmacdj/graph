@@ -1,51 +1,37 @@
--- | Completion of the word before the cursor, apart from the graph: what
--- is typed there and what can replace it.
+-- | Completion of a command line at the cursor: what can come there, looked up
+-- in the graph and written so that the line around it stays what it is.
 --
--- The candidates that the graph decides, the nodes whose id begins with
--- what is typed and the labels that continue a path, come from
--- 'CompletionLookups', which the caller gives: the REPL reads them from
--- the graph it has open ("Executable.GraphEditor.Completion"), and
--- 'withoutGraph' has none of them, for a caller that has no graph. What
--- needs no graph is offered either way: the names of commands
--- ('commandNames'), the names after @%@ ('percentNames'), the @/@ that is
--- all that can follow a term that is not a label, and nothing for a path
--- that no command runs or that has a directive in it. The files that the
--- argument of @:import@ can name come from the lookups too, which the REPL
--- reads from the filesystem.
+-- What can come there is what the parser of command lines expects where the
+-- text before the cursor ends ('expectedAtEnd'). The nodes, labels and files
+-- come from 'CompletionLookups', which the caller gives: the REPL reads them
+-- from the graph it has open ("Executable.GraphEditor.Completion"), and
+-- 'withoutGraph' has none of them, for a caller that has no graph.
 module Models.Completion
   ( Completions (..),
     Candidate (..),
     candidate,
     CompletionLookups (..),
     complete,
-    completeCommandLine,
     withoutGraph,
-    completeWithoutGraph,
     spec_complete,
   )
 where
 
 import Control.Monad.State.Strict qualified as S
-import Data.Char (isAlpha, isSpace)
+import Data.Char (isSpace)
 import Data.Text qualified as T
 import Graph.SystemNodes (originNID, systemNodeNID, tagsNID)
-import Models.Command.Parse (commandNames, importNames, startsCommand)
-import Models.LegacyPartialPath
+import Models.Command.Parse (commandNames, expectedAtEnd, parseCommandLine)
 import Models.NID
+import Models.Path hiding (PartialPath)
 import Models.Path.Parse
-  ( isPlainLabel,
-    parsePath,
-    percentNames,
-    quoteLabel,
-    renderLabel,
-    renderTypedLabelWith,
-  )
+import Models.Path.ParsedPath (ParsedPath)
 import Models.Path.Simple
 import Models.PathPattern.Compile (checkCopies)
 import MyPrelude
-import Text.Megaparsec (bundleErrors, errorBundlePretty, errorOffset)
-import Utils.Base62 (isBase62Char)
-import Utils.Parsing (openStringLiteral)
+import Text.Megaparsec (bundleErrors, errorBundlePretty, errorOffset, match)
+import Utils.Parsing (unlexedStringLiteral)
+import Utils.Parsing.Marks
 import Utils.Testing
 
 -- | What can replace the word before the cursor.
@@ -102,261 +88,144 @@ withoutGraph =
       filePathsWithPrefix = \_ -> pure []
     }
 
--- | The completions that need no graph.
-completeWithoutGraph :: Text -> Completions
-completeWithoutGraph = runIdentity . complete withoutGraph
-
--- | The completions of the word before the cursor, given the text before
--- the cursor: a command line up to the cursor.
+-- | The completions of the word at the cursor, given the text before and after
+-- it. If the cursor is in a word, a candidate is one that ends as the word
+-- does, and is given without that end.
 --
--- A word where a command begins ('startsCommand') is completed to the
--- names of commands that begin with it ('commandNames'), each finished.
--- A word that is @%@ and the start of a name after it is completed to the
--- names that begin with it ('percentNames'), each with the @(@ of its
--- arguments if it takes any. A word that is @\@@ and the start of an id
--- is completed to the nodes whose id begins with it, each written with
--- its @\@@, which replaces the one that is typed; when there are none, or
--- the word is not such a start, it is completed as the end of a path.
--- The argument of @:import@, the rest of the line, is completed to the
--- files and directories whose path begins with it ('importPathBefore').
-complete :: (Monad m) => CompletionLookups m -> Text -> m Completions
-complete = completeCommandLine commandNames
+-- Labels, ids, files and the words that can only come here are offered first,
+-- then what is offered once it is begun (an option, a name after @%@), and
+-- where there is none of them a @/@ after a path.
+complete ::
+  (Monad m) => CompletionLookups m -> Text -> Text -> m Completions
+complete lookups before afterwards =
+  fromMaybe (Completions 0 []) . find (not . null . (.candidates))
+    <$> traverse completions [words, begunWords, operators]
+  where
+    expected = expectedAtEnd before
+    kindOf e = case e.wanted of
+      AWord k _ -> k
+      _ -> Keyword
+    words = [e | e <- expected, kindOf e == Keyword, startsWord e]
+    begunWords =
+      [e | e <- expected, kindOf e `elem` [Option, Signed], not (null e.typed)]
+    operators =
+      [e | e <- expected, kindOf e == Operator, null e.typed, not (any goesOn expected)]
+    -- nothing typed is a word of its own only where one can start: `ls a` is
+    -- followed by a space before the next one
+    startsWord e =
+      not (null e.typed)
+        || maybe True (\c -> isSpace c || c `elem` ("({;/&|+~,=#" :: String)) (lastMay before)
+    -- whether the text ends in a word that an operator would end
+    goesOn e = case e.wanted of
+      ALabel _ -> not (null e.typed)
+      ANodeId -> length e.typed > 1 && length e.typed <= nidDigits
+      MoreOfIt -> True
+      _ -> False
 
--- | 'complete' for a command line whose commands have these names: the
--- REPL's has @:q@ too.
-completeCommandLine ::
-  (Monad m) => [Text] -> CompletionLookups m -> Text -> m Completions
-completeCommandLine names lookups before
-  | Just typed <- importPathBefore before =
-      lookups.filePathsWithPrefix typed <&> \paths ->
-        Completions
-          { replaced = length typed,
-            -- not finished: a space after it would be in the path
-            candidates = map fileCandidate paths
-          }
-  | Just word <- commandNameBefore before =
+    -- what is expected at one place, the first of these
+    completions [] = pure (Completions 0 [])
+    completions es@(e : _) = do
+      cs <- concat <$> traverse candidates [x | x <- es, x.typed == e.typed]
       pure
         Completions
-          { replaced = length word,
-            candidates = [candidate n True | n <- names, word `isPrefixOf` n]
+          { replaced = length e.typed,
+            candidates =
+              filter (fits e.typed) . ordNub $
+                mapMaybe (withoutEnd e) cs
           }
-  | otherwise = case nidPrefixBefore before of
-      Nothing
-        | Just name <- percentNameBefore before ->
-            pure
-              Completions
-                { replaced = length name + 1,
-                  candidates =
-                    [ candidate n False
-                    | n <- percentNames,
-                      ("%" <> name) `isPrefixOf` n
-                    ]
-                }
-        | otherwise -> pathCompletions
-      Just prefix ->
-        lookups.nodesWithPrefix prefix >>= \case
-          [] -> pathCompletions
-          nids ->
-            pure
-              Completions
-                { replaced = length prefix + 1,
-                  candidates = [candidate (tshow n) False | n <- nids]
-                }
-  where
-    pathCompletions = case pathSiteBefore before of
-      NoPathSite -> pure noCompletions
-      -- not finished: a label follows it, not a space
-      AfterTerm -> pure (Completions 0 [candidate "/" False])
-      LabelAfter p typed -> do
-        labels <- lookups.labelsAfter p
-        -- what is replaced is counted as it is typed. What is typed is
-        -- taken for whole characters: where an accent is stored with its
-        -- letter, a letter typed without it begins no label that has it
-        let (prefix, replaced) = case typed of
-              Unquoted partial -> (lookups.labelTextAsStored partial, length partial)
-              InQuote l written -> (lookups.labelTextAsStored l, written)
-            textOf = \case
-              ByText t -> Just t
-              ById t _ -> t
-            -- a label without a text is offered where nothing is typed yet
-            matching = case typed of
-              Unquoted "" -> labels
-              _ -> filter (maybe False (prefix `isPrefixOf`) . textOf) labels
-            render = renderTypedLabelWith case typed of
-              -- all quoted when one is, so that they share the prefix
-              -- typed (haskeline puts what they share in place of it)
-              Unquoted partial
-                | not (null partial) && any needsQuotes (mapMaybe textOf matching) ->
-                    quoteLabel
-                | otherwise -> \t -> bool renderLabel quoteLabel (needsQuotes t) t
-              InQuote {} -> quoteLabel
-        pure
-          Completions
-            { replaced,
-              candidates = [candidate (render l) False | l <- matching]
-            }
 
--- | Whether a label is offered in quotes: when it is not a plain word, and
--- when it is one that a command may read as an option (@--dry-run@), which
--- no command does in quotes.
-needsQuotes :: Text -> Bool
-needsQuotes t = not (isPlainLabel t) || "--" `isPrefixOf` t
+    candidates Expected {typed, wanted} = case wanted of
+      ALabel from
+        | Just p <- plainPath =<< from ->
+            labelCandidates lookups.labelTextAsStored typed <$> lookups.labelsAfter p
+        | otherwise -> pure []
+      ANodeId ->
+        map (\n -> candidate (tshow n) False) <$> lookups.nodesWithPrefix (drop 1 typed)
+      AFilePath -> map fileCandidate <$> lookups.filePathsWithPrefix typed
+      AWord k ws ->
+        pure [candidate w (k `elem` [Keyword, Option]) | w <- ws, typed `isPrefixOf` w]
+      MoreOfIt -> pure []
 
-noCompletions :: Completions
-noCompletions = Completions 0 []
+    withoutEnd e c
+      | null end = Just c {finished = c.finished && not (startsWithSpace afterwards)}
+      | otherwise = do
+          added <- T.stripSuffix end =<< T.stripPrefix e.typed c.text
+          pure c {text = e.typed <> added, finished = False}
+      where
+        end = restOfWord e afterwards
+        startsWithSpace = maybe False (isSpace . fst) . uncons
 
--- | The base62 characters after an @\@@ at the end of the text, when they
--- are no more than an id has.
-nidPrefixBefore :: Text -> Maybe Text
-nidPrefixBefore before =
-  case span isBase62Char (take (nidDigits + 1) (reverse (unpack before))) of
-    (reversedPrefix, '@' : _) -> Just (pack (reverse reversedPrefix))
-    _ -> Nothing
+    -- what is after the cursor is still read as far as it was
+    fits typed c =
+      T.all isSpace afterwards
+        || unread (dropEnd (length typed) before <> c.text <> afterwards)
+          <= unread (before <> afterwards)
 
--- | What is typed of the argument of @:import@, when the text ends in it:
--- the rest of the line after the name and the spaces after it, as the
--- command parser reads it, where a command begins before the name
--- ('startsCommand').
-importPathBefore :: Text -> Maybe Text
-importPathBefore before =
-  headMay
-    [ typed
-    | (start, rest) <- zip (T.inits before) (T.tails before),
-      name <- importNames,
-      Just afterName <- [T.stripPrefix name rest],
-      let (spaces, typed) = T.span isSpace afterName,
-      not (null spaces),
-      startsCommand start
-    ]
+-- | A path that a command would look up as it is written: one without a
+-- directive that 'checkCopies' allows.
+plainPath :: ParsedPath -> Maybe Path
+plainPath p = do
+  -- only looked up, so + is a query's union
+  plain <- handleDirectivesWith (pure Relational) (\_ _ -> Nothing) p
+  either (const Nothing) (const (Just plain)) (checkCopies plain)
+
+-- | How much of a line is left where it is wrong; less than nothing for one
+-- that is right.
+unread :: Text -> Int
+unread line = case parseCommandLine line of
+  Right _ -> -1
+  Left e -> length line - minimumEx (map errorOffset (toList (bundleErrors e)))
+
+-- | The part of a word that is after the cursor, given the part before it
+restOfWord :: Expected -> Text -> Text
+restOfWord Expected {typed, wanted} afterwards
+  | AFilePath <- wanted = T.takeWhile (`notElem` ['\n', '\r']) afterwards
+  | "\"" `isPrefixOf` typed =
+      either (const "") (drop (length typed) . fst) $
+        runParser (match unlexedStringLiteral) "" (typed <> afterwards)
+  | otherwise =
+      let word = T.takeWhile isIdentChar afterwards
+          opening = "%" `isPrefixOf` typed && "(" `isPrefixOf` drop (length word) afterwards
+       in word <> bool "" "(" opening
 
 -- | A file path that a list shows as its last component, a directory's
 -- with its @/@.
 fileCandidate :: Text -> Candidate
-fileCandidate path =
-  Candidate
-    { text = path,
-      finished = False,
-      listed = case T.stripSuffix "/" path of
-        Just directory -> lastComponent directory <> "/"
-        Nothing -> lastComponent path
-    }
+fileCandidate p = Candidate p False (snd (T.breakOnEnd "/" name) <> slash)
   where
-    lastComponent = snd . T.breakOnEnd "/"
+    (name, slash) = maybe (p, "") (,"/") (T.stripSuffix "/" p)
 
--- | The word at the end of the text, when a command begins where it
--- does.
-commandNameBefore :: Text -> Maybe Text
-commandNameBefore before =
-  guard (startsCommand (pack (reverse reversedStart)))
-    $> pack (reverse reversedWord)
+-- | The labels that begin with what is typed. All are in quotes when one of
+-- them has to be, so that they share what is typed (haskeline puts what they
+-- share in place of it).
+labelCandidates :: (Text -> Text) -> Text -> [TypedLabel] -> [Candidate]
+labelCandidates asStored typed labels =
+  [candidate (renderTypedLabelWith written l) False | l <- matching]
   where
-    (reversedWord, reversedStart) = break endsWord (reverse (unpack before))
-    endsWord c = isSpace c || c `elem` (";{}" :: String)
-
--- | What is typed of a name after a @%@ at the end of the text, when the @%@
--- starts a term: where a label typed instead of it would be a label of its own, as
--- path completion reads the text ('pathSiteBefore'). So not in a label, a
--- quote, a regex or a URL, nor in a path with a directive (such as in a
--- directive's arguments).
-percentNameBefore :: Text -> Maybe Text
-percentNameBefore before =
-  case span inName (reverse (unpack before)) of
-    (reversedName, '%' : reversedStart)
-      | startsTerm (pack (reverse reversedStart)) ->
-          Just (pack (reverse reversedName))
-    _ -> Nothing
-  where
-    inName c = isAlpha c || c == '-'
-    startsTerm start
-      | LabelAfter _ (Unquoted "x") <- pathSiteBefore (start <> "x") = True
-      | otherwise = False
-
--- | What the end of the path before the cursor is, for completion.
-data PathSite
-  = -- | Nothing can be completed: no path, one that does not parse, has a
-    -- directive in it or is one that no command runs.
-    NoPathSite
-  | -- | A term that is finished, which only an operator can follow: one
-    -- that is not a label, a quoted label once its quote is closed, or in
-    -- a group a label followed by a space. Of the operators @/@ is
-    -- offered, which goes on along the path.
-    AfterTerm
-  | -- | A label that is typed after a path: labels that continue the path
-    -- and begin with it.
-    LabelAfter Path LabelTyped
-  deriving stock (Eq, Show)
-
--- | What is typed of a label.
-data LabelTyped
-  = -- | A plain word, or nothing.
-    Unquoted Text
-  | -- | In a quote that is not closed: what it says so far, and how many
-    -- characters it is written in, the opening quote included.
-    InQuote Text Int
-  deriving stock (Eq, Show)
-
--- | What is before the cursor, as 'pathEndBefore' reads it. Each side of
--- a group starts where the group does, so it continues the path that
--- leads to the group; a space in a group is in the path (the argument
--- goes on to the closing parenthesis), so after a label it ends the label
--- and not the argument. A group is opened where a term starts: at the
--- start of an argument, after a @/@ or in another group.
-pathSiteBefore :: Text -> PathSite
-pathSiteBefore before = fromMaybe NoPathSite do
-  end <- pathEndBefore before
-  case unsnoc end.groups of
-    Nothing -> do
-      partial <- getLegacyPartialPath end.outside
-      site end.quoted [] partial (end.outside, False)
-    Just (opened, current) -> do
-      guard (startsTerm end.outside)
-      LegacyPartialPath leading "" <- getLegacyPartialPath end.outside
-      inner <- for opened \g -> do
-        guard (startsTerm (T.stripEnd g))
-        LegacyPartialPath segments "" <- getGroupPartialPath g
-        pure segments
-      partial <- getGroupPartialPath current
-      site
-        end.quoted
-        (leading <> concat inner)
-        partial
-        (current, True)
-  where
-    -- the path before the label or term, the label or term, and the text
-    -- that they end, with whether it is in a group
-    site quoted leading partial text = case partial of
-      MissingSlash _ -> guard (isNothing quoted) $> AfterTerm
-      LegacyPartialPath segments label -> case quoted of
-        Nothing
-          | uncurry (finished label) text -> Just AfterTerm
-          | otherwise -> labelAfter segments (Unquoted (pack label))
-        Just written -> do
-          guard (null label)
-          l <- openStringLiteral written
-          labelAfter segments (InQuote l (length written + 1))
-      where
-        labelAfter segments typed =
-          let p = case leading <> segments of
-                [] -> One
-                p0 : rest -> foldl' (:/) p0 rest
-           in -- a prefix that no command runs completes to nothing
-              case checkCopies p of
-                Right _ -> Just (LabelAfter p typed)
-                Left _ -> Nothing
-    -- a label is finished by its closing quote, also an empty one, and in
-    -- a group by a space, where there is a label before the space
-    finished label t inGroup =
-      closed || (inGroup && not (null label) && maybe False isSpace (lastMay t))
-      where
-        closed = lastMay (if inGroup then T.stripEnd t else t) == Just '"'
-    -- an argument starts after a space, a term after a /
-    startsTerm t = maybe True (\c -> isSpace c || c == '/') (lastMay t)
+    -- a label without a text is offered where nothing is typed yet
+    matching = filter (maybe (null typed) begun . textOf) labels
+    begun t = case openQuote typed of
+      Just said -> (endsWhole && asStored said `isPrefixOf` t) || typed `isPrefixOf` quoteLabel t
+      Nothing -> asStored typed `isPrefixOf` t
+    -- not in an escape that goes on
+    endsWhole = isRight (runParser unlexedStringLiteral "" (typed <> "\""))
+    written t
+      | needsQuotes t || not (null typed) && any needsQuotes (mapMaybe textOf matching) = quoteLabel t
+      | otherwise = t
+    -- a label that a command may read as an option (@--dry-run@) is one in
+    -- quotes only
+    needsQuotes t =
+      isJust (openQuote typed) || not (isPlainLabel t) || "--" `isPrefixOf` t
+    textOf = \case
+      ByText t -> Just t
+      ById t _ -> t
 
 spec_complete :: Spec
 spec_complete = do
   -- lookups that record what was looked up; the origin has the labels
   -- bar, baz and qux, and a has c
-  let labels = \case
+  let completeWithoutGraph before = runIdentity (complete withoutGraph before "")
+      labels = \case
         One -> ["bar", "baz", "qux"]
         Literal "a" -> ["c"]
         _ -> []
@@ -374,7 +243,7 @@ spec_complete = do
               pure (filter (typed `isPrefixOf`) files)
           }
       files = ["a.txt", "dir/", "dir/b c", "dir/bin/"]
-      completing nids before = S.runState (complete (graph nids) before) []
+      completing nids before = S.runState (complete (graph nids) before "") []
       -- the text before the cursor after taking each candidate
       completedTo nids before =
         let c = fst (completing nids before)
@@ -383,20 +252,22 @@ spec_complete = do
         it (show before) $
           fst (completing [] before)
             `shouldBe` Completions replaced [candidate t False | t <- texts]
+      noCompletions = Completions 0 []
   describe "labels" do
     offers "ls " 0 ["bar", "baz", "qux"]
     offers "ls ba" 2 ["bar", "baz"]
     offers "ls a/" 0 ["c"]
     offers "ls a/c" 1 ["c"]
     offers "mv a q" 1 ["qux"]
-    offers "mv a x" 1 []
+    offers "mv a x" 0 []
     offers "ls x & ba" 2 ["bar", "baz"]
     -- a space ends the argument before it: a new path starts
     offers "mv a " 0 ["bar", "baz", "qux"]
     offers "mv q " 0 ["bar", "baz", "qux"]
     offers "mv a  " 0 ["bar", "baz", "qux"]
     offers "mv a\t" 0 ["bar", "baz", "qux"]
-    offers "mv a b " 0 ["bar", "baz", "qux"]
+    -- where no other argument can come the path can go on
+    offers "mv a b " 0 ["/"]
     offers "ls  " 0 ["bar", "baz", "qux"]
     -- but space can follow a /: the path goes on
     offers "mv a/ " 0 ["c"]
@@ -454,12 +325,8 @@ spec_complete = do
           let (completions, looked) = completing [] before
           completions `shouldBe` noCompletions
           looked `shouldBe` []
-    -- two paths side by side in a group, a group right after a label or
-    -- a reversed group
+    -- two paths side by side in a group, or in a reversed group
     nothingIn "ls (a b"
-    nothingIn "ls (a b/"
-    nothingIn "ls x(a"
-    nothingIn "ls (x(a"
     nothingIn "ls ~(a/"
     -- a directive's arguments
     nothingIn "ls %targets(a & b"
@@ -497,7 +364,7 @@ spec_complete = do
           withoutGraph {labelsAfter = pure . quotingLabels}
         quotes before replaced texts =
           it (show before) $
-            runIdentity (complete quoting before)
+            runIdentity (complete quoting before "")
               `shouldBe` Completions replaced [candidate t False | t <- texts]
     describe "quotes a label that is not a plain word" do
       quotes "ls hello" 5 ["\"hello world\""]
@@ -536,8 +403,6 @@ spec_complete = do
         `shouldBe` Completions 0 [candidate "/" False]
       completeWithoutGraph "ls (x & \"a b\""
         `shouldBe` Completions 0 [candidate "/" False]
-    it "says what a quote replaces without a graph" $
-      completeWithoutGraph "ls a/\"b c" `shouldBe` Completions 4 []
     -- every candidate, put in place of what it replaces, gives a path
     -- that parses (once its groups are closed) and has the label in it
     let paths =
@@ -570,7 +435,7 @@ spec_complete = do
           _ -> []
         -- each candidate put in place, with the label it is for
         takenIn p = do
-          let c = runIdentity (complete quoting ("ls " <> p))
+          let c = runIdentity (complete quoting ("ls " <> p) "")
               closing = replicate (length (filter (== '(') p)) ')'
           x <- c.candidates
           let taken = dropEnd c.replaced p <> x.text
@@ -592,14 +457,14 @@ spec_complete = do
               { labelsAfter = \_ ->
                   Identity [ById (Just "a b") (smallNID 1), ById Nothing (smallNID 2), memberLabel]
               }
-          offered = map (.text) . (.candidates) . runIdentity . complete labels
+          offered before = map (.text) (runIdentity (complete labels before "")).candidates
           at i = tshow (smallNID i)
       offered "ls " `shouldBe` ["\"a b\"" <> at 1, "*" <> at 2, "."]
       offered "ls a" `shouldBe` ["\"a b\"" <> at 1]
     it "quotes a label that a command would read as an option" do
       let options =
             withoutGraph {labelsAfter = \_ -> Identity ["--dry-run", "-x"]}
-          offered = map (.text) . (.candidates) . runIdentity . complete options
+          offered before = map (.text) (runIdentity (complete options before "")).candidates
       offered "rm " `shouldBe` ["\"--dry-run\"", "-x"]
       offered "rm --d" `shouldBe` ["\"--dry-run\""]
       offered "rm \"--d" `shouldBe` ["\"--dry-run\""]
@@ -609,7 +474,7 @@ spec_complete = do
         let single = withoutGraph {labelsAfter = \_ -> Identity [ByText l]}
             parsed before =
               [ either (const Nothing) Just (parsePath x.text)
-              | x <- (runIdentity (complete single before)).candidates
+              | x <- (runIdentity (complete single before "")).candidates
               ]
          in (parsed "ls ", parsed "ls \"")
               === ([Just (Literal (ByText l))], [Just (Literal (ByText l))])
@@ -620,7 +485,7 @@ spec_complete = do
       completeWithoutGraph "ls @"
         `shouldBe` Completions 0 [candidate "/" False]
     it "offers no label" $
-      completeWithoutGraph "ls a/b" `shouldBe` Completions 1 []
+      completeWithoutGraph "ls a/b" `shouldBe` noCompletions
   describe "nothing to complete" do
     -- and no labels are looked up
     let nothing before = it (show before) do
@@ -632,9 +497,8 @@ spec_complete = do
     nothing "ls %history(0)/"
     -- an incomplete id that no node has
     nothing "ls @x"
-    -- a quote that does not start a label, an escape not finished, a regex
+    -- a quote that does not start a label, a regex
     nothing "ls x\"a"
-    nothing "ls \"a\\"
     nothing "ls regex:\"a"
     nothing "ls regex:'a"
     -- a prefix that no command runs: it would copy a meeting point
@@ -653,12 +517,9 @@ spec_complete = do
       names "at a {nid; fs" `shouldBe` ["fsck"]
     it "offers none where a command does not begin" do
       names "ls n" `shouldBe` []
-      names "ls %override({p" `shouldBe` []
+      names "ls %override({p" `shouldBe` ["plus"]
     it "offers no path where a command begins" $
-      fst (completing [] "x") `shouldBe` Completions 1 []
-    it "offers the names that it is given" $
-      runIdentity (completeCommandLine [":q", "nid"] withoutGraph ":")
-        `shouldBe` Completions 1 [candidate ":q" True]
+      fst (completing [] "x") `shouldBe` noCompletions
   describe "the path of :import" do
     -- the rest of the line after the name and its spaces
     let importing before replaced texts looked =
@@ -675,7 +536,7 @@ spec_complete = do
     importing "at a :i a" 1 ["a.txt"] ["a"]
     importing "{:i a" 1 ["a.txt"] ["a"]
     -- the path is the rest of the line: ; and :i are in it
-    importing ":i x; :i a" 7 [] ["x; :i a"]
+    importing ":i x; :i a" 0 [] ["x; :i a"]
     it "completes the name, not a path, before a space" $
       fst (completing [] ":i")
         `shouldBe` Completions 2 [candidate ":import" True, candidate ":i" True]
@@ -709,7 +570,7 @@ spec_complete = do
         `shouldBe` Completions 3 [candidate "%last" False]
       completeWithoutGraph "ls %system-n"
         `shouldBe` Completions 9 [candidate "%system-nodes" False]
-      completeWithoutGraph "ls %x" `shouldBe` Completions 2 []
+      completeWithoutGraph "ls %x" `shouldBe` noCompletions
     it "offers only names that the path parser takes after %" $
       -- a bare name parses as a path; one with arguments is read up to
       -- its end, where the arguments are missing
@@ -757,5 +618,4 @@ spec_complete = do
       completing [] "ls @"
         `shouldBe` (Completions 0 [candidate "/" False], ["nodes "])
     it "does not take more characters than an id has for one" $
-      completing [n1] "ls @0000000000001"
-        `shouldBe` (noCompletions, [])
+      fst (completing [n1] "ls @0000000000001") `shouldBe` noCompletions

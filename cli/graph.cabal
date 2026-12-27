@@ -164,7 +164,6 @@ library
       Models.History
       Models.HistorySpec
       Models.Label
-      Models.LegacyPartialPath
       Models.MimeType
       Models.MiscSpec
       Models.NID

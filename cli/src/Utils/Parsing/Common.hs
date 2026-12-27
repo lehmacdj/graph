@@ -11,14 +11,7 @@ import Text.Megaparsec as X hiding (getOffset, getSourcePos, runParser, runParse
 import Text.Megaparsec.State as X (initialPosState)
 
 data CustomParseError
-  = -- | A directive where only a plain path is allowed. Commands accept
-    -- directives (expanded when they run); this is for parsers that need a
-    -- plain path, such as completion's 'Models.LegacyPartialPath'.
-    IllegalDirective
-      { startPos :: SourcePos,
-        endPos :: SourcePos
-      }
-  | IncompleteFullNID
+  = IncompleteFullNID
       { sourceRange :: SourceRange,
         base62Chars :: Text
       }
@@ -43,11 +36,6 @@ data CustomParseError
   deriving (Eq, Ord, Show)
 
 instance ShowErrorComponent CustomParseError where
-  showErrorComponent (IllegalDirective start end) =
-    "Directives (%targets, %history, %last, URLs) are not allowed here; "
-      <> "remove the one at "
-      <> showSpan start end
-      <> ". (IllegalDirective)"
   showErrorComponent (IncompleteFullNID range nidStr) =
     "Incomplete NID '@"
       <> unpack nidStr

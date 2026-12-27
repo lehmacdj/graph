@@ -32,10 +32,9 @@ import Graph.AppInterpreters
 import Graph.GraphEditing
 import Graph.Labels (getRedirects)
 import Graph.NodeLocated
-import Graph.PathPattern.Execution (completionTransitions)
+import Graph.PathPattern.Execution (completionReads, completionTransitions)
 import Graph.Stubs (meantBy, resolvingStubsWith, survivorOf)
 import Graph.SystemNodes.Shared (mergedIntoNID, plainLabelsNID)
-import Models.Command.Parse (commandNames)
 import Models.Completion (Candidate (..), CompletionLookups (..), Completions (..))
 import Models.Completion qualified as Core
 import Models.Connect
@@ -58,8 +57,7 @@ import System.Random (getStdRandom, mkStdGen, uniform)
 import Utils.Testing
 import Utils.Testing.TempGraph
 
--- | The commands that the REPL takes besides the command language's
--- ('Models.Command.Parse.commandNames'): those that end it.
+-- | What ends the REPL, as the whole line: no commands of the language
 quitCommands :: [Text]
 quitCommands = [":q", ":quit"]
 
@@ -71,35 +69,42 @@ noCandidatesOnError =
     >>> (`handleError` const (pure []))
 
 -- | Completion as haskeline does it, given the completions of the core
--- ("Models.Completion") for the REPL's commands: haskeline gives the text
--- before the cursor reversed, and takes it back without the word that is
--- replaced.
+-- ("Models.Completion"), with the 'quitCommands' that the line begins:
+-- haskeline gives the text before the cursor reversed, and takes it back
+-- without the word that is replaced.
 completeWith ::
   CompletionLookups IO -> (String, String) -> IO (String, [Completion])
-completeWith lookups (i, _) =
-  Core.completeCommandLine
-    (commandNames <> quitCommands)
-    lookups
-    (pack (reverse i))
-    <&> \c ->
-      (drop c.replaced i, sharingWholeEscapes (map completion c.candidates))
+completeWith lookups (i, pack -> afterwards) =
+  Core.complete lookups before afterwards <&> \c ->
+    -- a line that begins a quit command and nothing else is replaced whole
+    let replaced = if null c.candidates && not (null quits) then length before else c.replaced
+     in ( drop replaced i,
+          sharingWholeEscapes replaced (map completion (c.candidates <> quits))
+        )
   where
+    before = pack (reverse i)
+    quits =
+      [ Core.candidate q True
+      | null afterwards,
+        q <- quitCommands,
+        before `isPrefixOf` q
+      ]
     completion x = Completion (unpack x.text) (unpack x.listed) x.finished
 
 -- | The completions, of which what haskeline puts in the line when there are
 -- several, the common part of their replacements, does not end inside an
--- escape of a quoted label (@"\\@ of @"\\t"@ and @"\\n"@): nothing completes
--- such a line. Where it would, the first replacement is cut to the whole
--- characters before the escape, which makes that the common part. The list
+-- escape of a quoted label (@"\\@ of @"\\t"@ and @"\\n"@). Where
+-- it would, the first replacement is cut to the whole characters before the
+-- escape, but not to fewer than are typed. That makes it the common part. The list
 -- still shows the label. Only haskeline's menu completion, which a user has
 -- to choose in @~/.haskeline@, would put the cut one in the line.
-sharingWholeEscapes :: [Completion] -> [Completion]
-sharingWholeEscapes = \case
+sharingWholeEscapes :: Int -> [Completion] -> [Completion]
+sharingWholeEscapes typed = \case
   c : cs@(_ : _)
     | cut > 0,
       -- a label, not the path of a file with a backslash in its name
       Right _ <- parsePath (pack (replacement c)) ->
-        c {replacement = dropEnd cut shared} : cs
+        c {replacement = take (max typed (length shared - cut)) shared} : cs
     where
       shared = foldl' commonPart (replacement c) (map replacement cs)
       commonPart a b = map fst (takeWhile (uncurry (==)) (zip a b))
@@ -229,7 +234,7 @@ graphLookups handling env =
               -- when the node was merged into another
               let survivor n =
                     survivorOf getRedirects n >>= either throwError pure . meantBy n
-              completionTransitions nid =<< resolvingStubsWith absurd survivor p,
+              completionTransitions completionReads nid =<< resolvingStubsWith absurd survivor p,
       labelTextAsStored = case env.store of
         NodeFiles -> id
         SQLiteStore _ -> toNFC,

@@ -59,17 +59,17 @@ pathProblems t = case parsePath t of
     inUtf16 p =
       p {start = utf16Offset t p.start, end = utf16Offset t p.end}
 
--- | The completions without a graph of the text before the cursor
--- ('completeWithoutGraph'), with 'replaced' in UTF-16 code units.
-completions :: Text -> Completions
-completions = runIdentity . completionsWith withoutGraph
+-- | The completions without a graph, given the text before and after the
+-- cursor, with 'replaced' in UTF-16 code units.
+completions :: Text -> Text -> Completions
+completions before = runIdentity . completionsWith withoutGraph before
 
--- | The completions of the text before the cursor with these lookups
--- ('complete'), with 'replaced' in UTF-16 code units.
+-- | The completions with these lookups ('complete'), with 'replaced' in
+-- UTF-16 code units.
 completionsWith ::
-  (Monad m) => CompletionLookups m -> Text -> m Completions
-completionsWith lookups before =
-  complete lookups before <&> \cs ->
+  (Monad m) => CompletionLookups m -> Text -> Text -> m Completions
+completionsWith lookups before afterwards =
+  complete lookups before afterwards <&> \cs ->
     cs {replaced = utf16SuffixLength before cs.replaced}
 
 -- | @{"ok": true}@ for a path that parses; otherwise @{"ok": false,
@@ -84,14 +84,14 @@ parsePathValue t = case pathProblems t of
 
 -- | @{"replaced", "candidates": [{"text", "finished", "listed"}]}@
 -- ('completions').
-completeValue :: Text -> Value
-completeValue before =
+completeValue :: Text -> Text -> Value
+completeValue before afterwards =
   object
     [ "replaced" .= cs.replaced,
       "candidates" .= map candidateValue cs.candidates
     ]
   where
-    cs = completions before
+    cs = completions before afterwards
     candidateValue c =
       object
         ["text" .= c.text, "finished" .= c.finished, "listed" .= c.listed]
@@ -99,8 +99,8 @@ completeValue before =
 parsePathJson :: Text -> Text
 parsePathJson = encodeText . parsePathValue
 
-completeJson :: Text -> Text
-completeJson = encodeText . completeValue
+completeJson :: Text -> Text -> Text
+completeJson before = encodeText . completeValue before
 
 encodeText :: Value -> Text
 encodeText = decodeUtf8 . toStrict . encodeJSON
@@ -148,13 +148,9 @@ spec_pathProblems = do
 
 spec_completions :: Spec
 spec_completions = do
-  it "replaces a label with a letter outside the BMP, in UTF-16 units" $
-    (completions ("ls a/b" <> letter)).replaced `shouldBe` 3
   it "replaces the word after an emoji, not counting it" $
-    completions ("ls " <> quoted <> " & %la")
+    completions ("ls " <> quoted <> " & %la") ""
       `shouldBe` Completions 3 [candidate "%last" False]
-  it "replaces a quote with an emoji in it, in UTF-16 units" $
-    completions ("ls a/\"" <> emoji <> "b") `shouldBe` Completions 4 []
   describe "quoted candidates with characters outside the BMP" do
     -- the origin has a label that starts with an emoji and one that
     -- starts with a letter outside the BMP and has a space in it
@@ -163,7 +159,7 @@ spec_completions = do
             { labelsAfter = \_ ->
                 Identity (map ByText [emoji <> " smile", letter <> " x", letter])
             }
-        completing = runIdentity . completionsWith lookups
+        completing before = runIdentity (completionsWith lookups before "")
         -- the text before the cursor after taking each candidate, cut
         -- as JavaScript cuts it: by UTF-16 code units, two bytes each
         taken before =
@@ -196,6 +192,7 @@ spec_json = do
   it "gives the problems of a path that does not parse" $
     parsePathJson (quoted <> "/)")
       `shouldSatisfy` ([rq|{"ok":false,"problems":[{"end":6,|] `isPrefixOf`)
-  it "gives completions" $
-    completeJson "l"
+  it "gives completions" do
+    completeJson "l" ""
       `shouldBe` [rq|{"candidates":[{"finished":true,"listed":"ls","text":"ls"}],"replaced":1}|]
+    completeJson "l" "s a" `shouldBe` completeJson "l" "s"

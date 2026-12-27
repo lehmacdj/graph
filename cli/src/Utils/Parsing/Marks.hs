@@ -7,6 +7,10 @@
 -- text does not parse. So completion knows of a place what the parser knows:
 -- the parser gets to a mark only over text that it accepts. A mark changes
 -- nothing about what is parsed, and where one is forgotten nothing is offered.
+--
+-- For a text that is wrong before its end, the parsers can read on after what
+-- is wrong ('readsOn'), so that the end can be completed. Only completion does
+-- that: what a command line means is never read so.
 module Utils.Parsing.Marks where
 
 import Control.Monad.State.Strict qualified as S
@@ -29,12 +33,23 @@ data ParserOptions = ParserOptions
     -- | The path that leads from the current node to where a path read next
     -- starts: '@' at the start of a command's argument. Nothing where that
     -- can't be told.
-    here :: ~(Maybe (Path' 'WithDirectives))
+    here :: ~(Maybe (Path' 'WithDirectives)),
+    -- | Whether to read on after an error. Then only the marks mean something,
+    -- not the result.
+    readsOn :: Bool,
+    -- | The characters at which something that is being read goes on: what is
+    -- wrong is skipped up to one of them
+    ends :: [Char]
   }
 
 defaultParserOptions :: ParserOptions
 defaultParserOptions =
-  ParserOptions {useFakeSourceRanges = False, here = Just One}
+  ParserOptions
+    { useFakeSourceRanges = False,
+      here = Just One,
+      readsOn = False,
+      ends = []
+    }
 
 -- | A word that the text ends in, and what it can become
 data Expected = Expected
@@ -74,6 +89,23 @@ expecting wanted p = do
   typed <- getInput
   when (begins wanted typed) . lift . lift $ S.modify' (Expected {typed, wanted} :)
   p
+
+-- | Do this only when reading on after errors.
+whenReadingOn :: Parser () -> Parser ()
+whenReadingOn p = asks (.readsOn) >>= bool (pure ()) p
+
+-- | When reading on after errors: where the parser fails, go on with the other
+-- one, unless the text ends there.
+recovering :: Parser a -> Parser a -> Parser a
+recovering instead p =
+  asks (.readsOn) >>= bool p (withRecovery readOn p)
+  where
+    readOn e = do
+      offset <- Megaparsec.getOffset
+      -- not zero, which counts as having read something
+      when (errorOffset e > offset) . void $
+        takeP Nothing (errorOffset e - offset)
+      atEnd >>= bool instead (parseError e)
 
 -- | Whether a text, as far as it goes, can be the beginning of what is wanted
 begins :: Wanted -> Text -> Bool
@@ -117,7 +149,8 @@ runMarked ::
   Text ->
   (Either ParseErrorBundle' a, [Expected])
 runMarked options p name input =
-  S.runState (Megaparsec.runParserT (runReaderT p options) name input) []
+  second reverse $
+    S.runState (Megaparsec.runParserT (runReaderT p options) name input) []
 
 runParser' ::
   ParserOptions -> Parser a -> String -> Text -> Either ParseErrorBundle' a

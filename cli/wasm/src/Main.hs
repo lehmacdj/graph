@@ -1,5 +1,5 @@
 -- | The functions the WebAssembly reactor exports to JavaScript, through
--- GHC's JavaScript FFI. Each takes a string and returns JSON text, which
+-- GHC's JavaScript FFI. Each takes strings and returns JSON text, which
 -- js/graph.mjs parses; "Wasm.Api" says what the JSON is.
 --
 -- The exports are synchronous: they compute pure functions, and a caller
@@ -16,17 +16,20 @@ foreign export javascript "parsePath sync"
   parsePath :: JSString -> IO JSString
 
 foreign export javascript "complete sync"
-  complete :: JSString -> IO JSString
+  complete :: JSString -> JSString -> IO JSString
 
 parsePath :: JSString -> IO JSString
-parsePath = exported parsePathJson
+parsePath = exported . parsePathJson . fromJS
 
-complete :: JSString -> IO JSString
-complete = exported completeJson
+complete :: JSString -> JSString -> IO JSString
+complete before after = exported (completeJson (fromJS before) (fromJS after))
 
-exported :: (Text -> Text) -> JSString -> IO JSString
-exported f s = do
-  result <- tryAny (evaluate (force (f (pack (fromJSString s)))))
+fromJS :: JSString -> Text
+fromJS = pack . fromJSString
+
+exported :: Text -> IO JSString
+exported json = do
+  result <- tryAny (evaluate (force json))
   pure . toJSString . unpack $ either errorJson id result
   where
     errorJson e =

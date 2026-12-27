@@ -1,6 +1,7 @@
 -- | What TAB does to a line at the prompt, and properties of completion.
 module Executable.GraphEditor.CompletionSpec
   ( spec_completionCases,
+    spec_completionInLines,
     spec_completionProperties,
   )
 where
@@ -9,6 +10,7 @@ import DAL.RawGraph (GraphStore (..))
 import DAL.Serialization (serializeNodeEx)
 import Data.Aeson (eitherDecodeStrict)
 import Data.ByteString.Char8 qualified as B8
+import Data.Char (isAlphaNum)
 import Data.Text qualified as T
 import Executable.GraphEditor.Completion
 import Graph.AppInterpreters (initEnv)
@@ -23,13 +25,16 @@ import Models.Completion
 import Models.Connect
 import Models.NID
 import Models.Node
-import Models.Path (TypedLabel' (..))
+import Models.Path (Path' (..), TypedLabel' (..))
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
 import System.Console.Haskeline (Completion (..), defaultSettings)
+import System.Mem (getAllocationCounter, setAllocationCounter)
 import System.Random (mkStdGen)
 import Test.Hspec (runIO)
-import Utils.Parsing (openStringLiteral)
+import Test.QuickCheck.Gen (unGen)
+import Test.QuickCheck.Random (mkQCGen)
+import Utils.Parsing.Marks (openQuote)
 import Utils.Testing
 import Utils.Testing.TempGraph
 
@@ -117,6 +122,69 @@ spec_completionCases = do
       tshow (c.before <> "|" <> c.after)
         <> foldMap (\why -> " (not yet: " <> why <> ")") c.fails
 
+-- | Whole lines, which are cut and broken at every place
+wholeLines :: [Text]
+wholeLines =
+  [ "ls a/(b & ~c)/@ & #tag/*",
+    "ls (x/ab | \"a b\"/(c ++ d)) + %last",
+    "mv \"a,b\"/x@000000000001 b/@000000000002; nid",
+    "at a/b {fsck; ls e}; rm --dry-run %all(a | b)/c",
+    "ls %override({plus = shared, label-texts = wait}, a + b)/c",
+    "mk --max-repairs unlimited %targets(a/b)/c & !{@000000000001}",
+    "resolve --mode raw regex:'a' & https://a.b/c",
+    "mg --yes a --keep b/. c",
+    "fix --dry-run @000000000001 @000000000002",
+    "vi ^deleted\nls a"
+  ]
+
+spec_completionInLines :: Spec
+spec_completionInLines = do
+  let parses = isRight . parseCommandLine
+      labels = map ByText ["", "a", "ab", "a b", "c\"", ".", "--keep", "%last", "x"]
+      at labelsAfter before after = do
+        let c = runIdentity (complete withoutGraph {labelsAfter = pure . labelsAfter} before after)
+        [dropEnd c.replaced before <> x.text | x <- c.candidates]
+      cuts l = [T.splitAt i l | i <- [0 .. length l]]
+      -- each place where a word or an operator begins
+      places l =
+        [ (before, after)
+        | (before, after) <- cuts l,
+          (lastMay before >>= wordChar, headMay after >>= wordChar) /= (Just True, Just True)
+        ]
+      wordChar c = Just (isAlphaNum c || c `elem` ("-_.'%@" :: String))
+  it "offers only what leaves a whole line whole" $
+    for_ wholeLines \l -> do
+      (l, parses l) `shouldBe` (l, True)
+      for_ (cuts l) \(before, after) ->
+        for_ (at (const labels) before after) \taken ->
+          (taken <> "|" <> after, parses (taken <> after) || taken == before <> "/")
+            `shouldBe` (taken <> "|" <> after, True)
+  -- (after a merge the next command runs elsewhere)
+  it "reads on after what is wrong" $
+    for_ (filter (not . ("mg" `isPrefixOf`)) wholeLines) \l -> for_ (places l) \(before, after) ->
+      for_ (["", "a ", "/", "&", "|", "(", ")", "~", "@1", "%foo", "%foo(", ";", "}", "--foo "] :: [Text]) \inserted -> do
+        let line = before <> inserted <> after <> " & x/"
+            -- where a group after a directive or a broken URL starts can't be told
+            isTold = '(' `notElem` inserted || not (any (`elem` before) ['%', ':'])
+            afterX = \case
+              Literal "x" -> ["yes"]
+              _ ::/ Literal "x" -> ["yes"]
+              _ -> []
+        when isTold $
+          (line, at afterX line "") `shouldBe` (line, [line <> "yes"])
+  it "ends on any text, with work that grows with its length" do
+    -- of tokens in any order, with what completing it allocates
+    let tokens = ["(", ")", "{", "}", ";", "&", "/", "~", "|", "a ", "ls ", "at ", "%foo(", "%targets(", "\"", "@", "#", "--b ", "\n", ","] :: [Text]
+        junk = concat <$> vectorOf 400 (elements tokens)
+        allocating line = do
+          setAllocationCounter 0
+          _ <- evaluate (length (runIdentity (complete withoutGraph line "")).candidates)
+          negate <$> getAllocationCounter
+    for_ [1 .. 200 :: Int] \seed -> do
+      let line = unGen junk (mkQCGen seed) 30
+      allocated <- allocating line
+      when (allocated > 200000000) $ expectationFailure (show (allocated, line))
+
 spec_completionProperties :: Spec
 spec_completionProperties = do
   -- a graph with these labels after every path, and what is typed of one of
@@ -126,11 +194,11 @@ spec_completionProperties = do
             typed = take (1 + cut `mod` (length written - 1)) written
             labels = ordNub (label : others)
          in -- not in the middle of an escape
-            maybe False (`isPrefixOf` label) (openStringLiteral (drop 1 typed))
+            maybe False (`isPrefixOf` label) (openQuote typed)
               ==> test label typed (completed labels)
       completed labels line =
         let steps _ = pure (map ByText labels)
-            c = runIdentity (complete withoutGraph {labelsAfter = steps} line)
+            c = runIdentity (complete withoutGraph {labelsAfter = steps} line "")
          in ( dropEnd c.replaced line,
               [Completion (unpack x.text) (unpack x.listed) x.finished | x <- c.candidates]
             )
@@ -143,7 +211,7 @@ spec_completionProperties = do
         [ counterexample (show (h, typed, map replacement cs)) $
             (unpack (quoteLabel label) `elem` map replacement cs)
               && all
-                (isPrefixOf (said typed) . said . T.dropEnd 1 . pack . replacement)
+                (begins typed . pack . replacement)
                 cs
         | h <- heads,
           let cs = snd (complete' (h <> typed))
@@ -171,4 +239,7 @@ spec_completionProperties = do
     typing \_ typed complete' ->
       let cs = map replacement (snd (complete' ("ls " <> typed))) in cs === ordNub cs
   where
-    said typed = fromMaybe "" (openStringLiteral (drop 1 typed))
+    said typed = fromMaybe "" (openQuote typed)
+    -- (an escape that is typed can also be the beginning of a longer one)
+    begins typed c =
+      said typed `isPrefixOf` said (T.dropEnd 1 c) || typed `isPrefixOf` c

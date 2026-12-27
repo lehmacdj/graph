@@ -51,8 +51,8 @@ graph.complete("ls %la");
   each problem is `{start, end, message}`: `text.slice(start, end)` is
   what it is about (empty for a place, such as the end of the text), and
   `message` is the parser's, as `errorBundlePretty` words it.
-- `complete(before)` takes the text of the command line before the cursor
-  and gives `{replaced, candidates: [{text, finished, listed}]}`. Each
+- `complete(before, after)` takes the text of the command line before and
+  after the cursor (`after` can be left out) and gives `{replaced, candidates: [{text, finished, listed}]}`. Each
   candidate replaces the last `replaced` units of `before`:
   `before.slice(0, before.length - replaced) + candidate.text`. A caller
   may add a space after the only candidate that is `finished`, and shows
@@ -83,20 +83,19 @@ Parsing and syntax feedback:
 
 Completion (`Models.Completion`):
 
-- `complete :: Monad m => CompletionLookups m -> Text -> m Completions`,
-  with `Completions {replaced :: Int, candidates :: [Candidate]}` and
+- `complete :: Monad m => CompletionLookups m -> Text -> Text -> m
+  Completions`, of the text before and after the cursor, with `Completions {replaced :: Int, candidates :: [Candidate]}` and
   `Candidate {text :: Text, finished :: Bool, listed :: Text}`
   (`candidate` makes one listed as its text); `replaced` in code points.
-  `completeCommandLine` takes the names of the commands too (the REPL adds
-  `:q` and `:quit`).
 - `CompletionLookups m {nodesWithPrefix :: Text -> m [NID], labelsAfter
   :: Path -> m [TypedLabel], labelTextAsStored :: Text -> Text,
   filePathsWithPrefix :: Text -> m [Text]}` is all
   completion asks of a graph and of the files that `:import` can name.
-  `withoutGraph` has nothing, and `completeWithoutGraph = runIdentity .
-  complete withoutGraph`. What to try in which order (a command name, the
-  path of `:import`, an id after `@`, a `%` name, then the path) stays in
-  the core whatever the lookups.
+  `withoutGraph` has nothing.
+- What can come at the cursor is marked in the parsers themselves
+  (`Utils.Parsing.Marks`): `Models.Command.Parse.expectedAtEnd` runs the
+  parser of command lines on the text before the cursor and gives the marks
+  that it got to at the end.
 - `Wasm.Api`: `pathProblems` and `completions` are the above with UTF-16
   offsets; `completionsWith` takes lookups, for a graph-aware layer;
   `parsePathJson` and `completeJson` are what `Main` exports.
@@ -231,30 +230,33 @@ The toolchain sets these rules too:
 ## Completion, as an integrator sees it
 
 The core and its tests (`spec_complete` in `Models.Completion`,
-`Models.LegacyPartialPath`) have the details. Without a graph, `complete`
-offers:
+`test/completion-cases.jsonl`) have the details. Without a graph,
+`complete` offers:
 
-- the names of commands where a command begins: an empty line, the first
-  word, after `;` or `{`, after `at` and its path (`startsCommand`).
-  Finished.
-- the names after a `%` that starts a term (`percentNames`): `%last`,
-  `%never`, `%origin`, `%system-nodes`, and `%all(`, `%history(`,
-  `%targets(`, `%override(` with their `(`. Not finished. None in
-  a label, a quote, a regex or a URL.
-- `/` after a term that is not a label (`@`, a closed group, a closed
-  quote).
-- nothing else: the labels and ids are the graph's. It still sets
-  `replaced` to the word a graph would complete.
+- the names of commands where a command begins. Finished.
+- the few words that can come at a place, such as `query` and `raw` after
+  `resolve --mode` (finished), and once they are begun the options of the
+  command (finished) and the names after a `%` (`%last`, and `%all(` with
+  its `(`; not finished).
+- `/` after a path that is finished and where nothing else can come.
+
+The labels, ids and files are the lookups'. Where there is no candidate
+`replaced` is 0.
 
 With lookups, ids complete with their `@` (`@0` to `@000000000001`), and
 labels continue the path before the cursor. A label is offered as a path
 writes it (`renderLabel`): a plain word as it is, anything else quoted
 (`quoteLabel`), and all candidates quoted when one is and a prefix is
 typed, so they share it. In an open quote the label is completed and
-closed (`ls "he` to `"hello world"`, `replaced` covering the quote). In an
-open group the last side continues the path that leads to the group
-(`ls a/(x | b` completes labels after `a`). A path with a directive, one
-that does not parse, or one no command runs gets nothing.
+closed (`ls "he` to `"hello world"`, `replaced` covering the quote). A
+group continues the path that leads to it (`ls a/(x | b` completes labels
+after `a`). A path with a directive, or one no command runs, gets no
+labels. A text that is wrong before its end is read on after what is wrong
+(`ls b/) & a/` completes the labels after `a`).
+
+With a text after the cursor, a candidate is one that ends as the word
+that the cursor is in does, given without that end, and that leaves what
+follows as readable as it was.
 
 ## Future work
 
@@ -274,8 +276,5 @@ that does not parse, or one no command runs gets nothing.
   store (SQLite on OPFS) behind the same effects, with no host.
 - **Extension integration** (item 10): load the module with a browser WASI
   shim and expose parse, complete and, later, queries to the UI.
-- Completion of a path after `;` or inside `{…}` offers nothing: the path
-  reader (`pLastLegacyPartialPath`) reads one command. Command names are
-  offered there.
 - An emoji is not a label character (labels are `isAlphaNum` plus
   `-._'`), so a label with one is quoted. By design for now.

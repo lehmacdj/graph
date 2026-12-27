@@ -179,7 +179,7 @@ partialPathTerm' pNID =
     <|> (RegexMatch <$> try pRegex)
     <|> (uncurry Directive <$> withSourceRange pDirective)
     <|> (Literal <$> pLabel)
-    <|> parens (pPartialPath' pNID)
+    <|> parens (endingAt ")" (pPartialPath' pNID))
   where
     pTag :: Parser PartialPath
     pTag =
@@ -300,8 +300,9 @@ pOverride = do
     invalid (offset, range) = failAt offset . InvalidOverrideSetting range
 
 pDirectiveNamed :: Text -> Parser a -> Parser a
-pDirectiveNamed name =
-  between (symbol ("%" <> name <> "(")) (symbol ")") . continuing Nothing
+pDirectiveNamed name p =
+  between (symbol ("%" <> name <> "(")) (symbol ")") $
+    continuing Nothing (endingAt ")" p)
 
 partialPathTerm :: Parser PartialPath
 partialPathTerm = partialPathTerm' pFullNID
@@ -320,12 +321,53 @@ pIntersection pNID = chain (:&) (symbol "&") (const id) steps
       option False (True <$ symbol "~") >>= \case
         True -> Backwards <$> continuing Nothing term
         False -> term
-    term = partialPathTerm' pNID
+    term = recovering unknownStep (partialPathTerm' pNID)
     -- the reading of an operand is told the ones before it
     chain join operator reading p = p >>= more
       where
         more l =
           ((operator *> (join l <$> reading l p)) >>= more) <|> pure l
+
+-- | When reading on after an error: a step that is wrong, or none where one is
+-- missing
+unknownStep :: Parser PartialPath
+unknownStep =
+  optional (char '%' *> takeWhileP Nothing isIdentChar *> expecting MoreOfIt (pure ()))
+    *> whitespace
+    $> unknown
+
+-- | A path of which can't be told where it leads, as of a splice
+unknown :: PartialPath
+unknown = Directive testRange (Splice "")
+
+-- | Read what one of these characters ends. When reading on after an error,
+-- what is left before it is read too, where nothing more can come.
+endingAt :: [Char] -> Parser a -> Parser a
+endingAt ends p =
+  local (\o -> o {ends = ends <> o.ends}) $
+    p <* whenReadingOn (skipMany (misplaced anyPath))
+
+-- | Read something that has no place here. If the text ends in its first word,
+-- that is not a word to complete.
+misplaced :: Parser () -> Parser ()
+misplaced p = do
+  rest <- getInput
+  if any (`begins` rest) [ALabel Nothing, ANodeId, AWord Signed percentNames]
+    then takeWhile1P Nothing (const True) *> expecting MoreOfIt (pure ())
+    else p
+
+-- | A path, after a character that begins none if there is one, but not after
+-- one at which something else goes on ('ends')
+anyPath :: Parser ()
+anyPath = do
+  notFollowedBy . oneOf =<< asks (.ends)
+  void p <|> (lexeme anySingle *> void (optional p))
+  where
+    p = consuming pPartialPath
+
+-- | What this reads, unless that is nothing, as a path can be after an error
+consuming :: Parser a -> Parser a
+consuming p = match p >>= \(t, x) -> bool (pure x) empty (null t)
 
 -- | The union operators, which share the lowest precedence. A chain of one
 -- of them associates to the left; two different ones need parentheses.
@@ -352,7 +394,8 @@ pPartialPath' pNID = do
     ((_, _, op), _, _) : more
       | (offset, range, op') : _ <-
           [o | (o@(_, _, op'), _, _) <- more, op' /= op] ->
-          failAt offset (MixedUnionOperators range op op')
+          recovering (pure unknown) $
+            failAt offset (MixedUnionOperators range op op')
     _ -> pure (foldl' (\l (_, f, r) -> f l r) first rest)
   where
     operand = pIntersection pNID

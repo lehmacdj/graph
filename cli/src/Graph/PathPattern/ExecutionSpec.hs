@@ -118,7 +118,7 @@ spec_completionTransitions = do
           . runStateLocal (mempty :: Map NID Int)
           . countingReads
           . runErrorNoCallStack @UserError
-          $ completionTransitions (smallNID 0) p
+          $ completionTransitions completionReads (smallNID 0) p
       labels = map tshow [100 .. 199 :: Int]
       star = [edge' 0 "a" 1, edge' 0 "b" 2] <> [edge' n l 9 | n <- [1, 2], l <- labels]
       readsOf p = maximumMay (toList (snd (offers (graphWithEdges star) p)))
@@ -127,6 +127,14 @@ spec_completionTransitions = do
     readsOf [path| * |] `shouldSatisfy` maybe False (<= 4)
     -- (a query for each label, which is all that it can have after a join)
     readsOf [path| a & b |] `shouldSatisfy` maybe False (<= 104)
+  it "reads some of the nodes of a path that reaches very many" do
+    let wide =
+          graphWithEdges $
+            concat [[edge' 0 (tshow n) n, edge' n "c" (n + 5000), edge' (n + 5000) "d" 1] | n <- [1 .. 5000]]
+    for_ [([path| * |], "c"), ([path| */* |], "d"), ([path| (*/c | *)/* & */* |], "d")] \(p, l) -> do
+      let (offered, counts) = offers wide p
+      (shown p, offered) `shouldBe` (shown p, show [P.ByText l :: P.TypedLabel])
+      (shown p, sum (toList counts)) `shouldSatisfy` ((<= completionReads) . snd)
   it "completes a path with the labels with which it matches something" do
     let paths =
           filter runs . filter (fewAlternatives 100 . (P.:/ P.Wild)) $

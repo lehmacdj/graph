@@ -44,15 +44,6 @@ unlexedStringLiteral =
   label "<string literal>" $
     pack <$> (char '"' >> manyTill L.charLiteral (char '"'))
 
--- | What a string literal says whose closing quote is not typed yet: the
--- characters after its opening quote, read as 'stringLiteral' reads
--- them. Nothing when they end in an escape that is not finished.
-openStringLiteral :: Text -> Maybe Text
-openStringLiteral t =
-  case runParser (many L.charLiteral <* eof) "" t of
-    Left _ -> Nothing
-    Right cs -> Just (pack cs)
-
 positiveNumber :: Parser Int
 positiveNumber = L.lexeme s L.decimal
 
@@ -108,16 +99,6 @@ via1 p sep = do
   remainder <- some ((,) <$> sep <*> p)
   pure (initial, impureNonNull remainder)
 
-convertDirectivesToErrors ::
-  Parser (Path' 'WithDirectives) ->
-  Parser (Path' 'Prenormal)
-convertDirectivesToErrors p =
-  -- completion only looks paths up, so + is a query's union
-  handleDirectivesWith (pure Relational) interpretDirective =<< p
-  where
-    interpretDirective SourceRange {..} _ = do
-      customFailure (IllegalDirective startPos endPos)
-
 getOffset :: Parser Int
 getOffset =
   asks (.useFakeSourceRanges) >>= bool Megaparsec.getOffset (pure 0)
@@ -143,11 +124,13 @@ debugParser parser input = do
 pRegex :: Parser CheckedRegex
 pRegex = label "regex:\"<regex>\"" $ lexeme do
   str <-
-    between (string "regex:\"") (char '"') (takeWhileP Nothing (/= '"'))
-      <|> between (string "regex:'") (char '\'') (takeWhileP Nothing (/= '\''))
+    between (string "regex:\"") (closing '"') (takeWhileP Nothing (/= '"'))
+      <|> between (string "regex:'") (closing '\'') (takeWhileP Nothing (/= '\''))
   str
     & compileRegex . encodeUtf8
     & codiagonal . bimap fail pure
+  where
+    closing = expecting MoreOfIt . char
 
 -- | A regex that is parsed, shown and parsed again is the same regex, and
 -- the one that 're' makes of its pattern: they are all compiled alike.
@@ -177,12 +160,7 @@ test_customParseErrors :: TestTree
 test_customParseErrors =
   testGroup
     "custom parse errors"
-    [ testCase "illegal directive" $
-        showErrorComponent (IllegalDirective (at 4) (at 9))
-          @?= "Directives (%targets, %history, %last, URLs) are not allowed "
-          <> "here; remove the one at line 1, columns 4-8. "
-          <> "(IllegalDirective)",
-      testCase "incomplete NID" $
+    [ testCase "incomplete NID" $
         showErrorComponent (IncompleteFullNID (SourceRange (at 4) (at 6)) "1")
           @?= "Incomplete NID '@1' at line 1, columns 4-5: a NID needs all 12 "
           <> "base62 characters. (IncompleteFullNID)"

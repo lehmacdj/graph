@@ -279,7 +279,10 @@ data GraphReader m = GraphReader
     -- on this device, and what the path says to do then ('missingTexts'). If
     -- the regex waits for them, this ends the reading, to begin again once
     -- they are here.
-    untested :: Maybe MissingTexts -> Set KnownLabel -> m ()
+    untested :: Maybe MissingTexts -> Set KnownLabel -> m (),
+    -- | how many of the nodes that a step of the pattern leads to are looked
+    -- at, if not all. What is found among them matches in the whole graph.
+    atMost :: Maybe Int
   }
 
 -- | Read what a lookup has
@@ -289,7 +292,8 @@ readingLookup graph =
     { readNode = pure . graph.node,
       readEdges = Nothing,
       readNamed = pure . graph.named,
-      untested = \_ _ -> pure ()
+      untested = \_ _ -> pure (),
+      atMost = Nothing
     }
 
 -- | Tell the reader of the labels of a node's edges that the step can't test.
@@ -422,7 +426,8 @@ loadPattern reader cur p = do
                 narrowed = case lookup spec.target cands of
                   Nothing -> reached
                   Just existing -> intersection existing reached
-            pure (insertMap spec.target narrowed cands, loaded')
+                looked = maybe id Set.take reader.atMost narrowed
+            pure (insertMap spec.target looked cands, loaded')
         )
         (cands0, loaded0)
         ordered

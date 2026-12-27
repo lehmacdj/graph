@@ -66,7 +66,6 @@ syntaxProblems bundle = problem <$> bundleErrors bundle
 -- | The stretch that a problem the parsers here report is about.
 rangeOf :: CustomParseError -> Maybe SourceRange
 rangeOf = \case
-  IllegalDirective {startPos, endPos} -> Just (SourceRange startPos endPos)
   IncompleteFullNID {sourceRange} -> Just sourceRange
   SpliceInCommand {sourceRange} -> Just sourceRange
   MixedUnionOperators {sourceRange} -> Just sourceRange

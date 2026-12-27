@@ -15,41 +15,68 @@
 {"before":"ls \"b","after":"","becomes":"ls \"bb\"","offers":["\"bb\""]}
 {"before":"ls x","after":"/ab","becomes":"ls x/ab","offers":["x"]}
 {"before":"ls bb/","after":"","becomes":"ls bb/\"","offers":["\"\\t\"","\"\\n\""]}
-{"before":"ls (x)","after":"","becomes":"ls (x)/","offers":["/"],"fails":"group of one label"}
-{"before":"ls (\"x\")","after":"","becomes":"ls (\"x\")/","offers":["/"],"fails":"group of one label"}
-{"before":"ls bb/(x)","after":"","becomes":"ls bb/(x)/","offers":["/"],"fails":"group of one label"}
-{"before":"ls x&b","after":"","becomes":"ls x&bb","offers":["bb"],"fails":"operator without a space"}
-{"before":"ls x|b","after":"","becomes":"ls x|bb","offers":["bb"],"fails":"operator without a space"}
-{"before":"ls x+x/c","after":"","becomes":"ls x+x/cat","offers":["cat"],"fails":"operator without a space"}
-{"before":"ls x&%n","after":"","becomes":"ls x&%never","offers":["%never"],"fails":"operator without a space"}
-{"before":"ls \"@","after":"","becomes":"ls \"@","offers":[],"fails":"@ that starts no id"}
-{"before":"ls regex:\"@","after":"","becomes":"ls regex:\"@","offers":[],"fails":"@ that starts no id"}
-{"before":"ls http://a/@","after":"","becomes":"ls http://a/@","offers":[],"fails":"@ that starts no id"}
-{"before":"desc @","after":"","becomes":"desc @","offers":[],"fails":"@ that starts no id"}
-{"before":"d b","after":"","becomes":"d b","offers":[],"fails":"no path here"}
-{"before":"nid ","after":"","becomes":"nid ","offers":[],"fails":"no path here"}
-{"before":"back b","after":"","becomes":"back b","offers":[],"fails":"no path here"}
-{"before":"desc b","after":"","becomes":"desc b","offers":[],"fails":"no path here"}
-{"before":"vi b","after":"","becomes":"vi b","offers":[],"fails":"no path here"}
-{"before":"cat b","after":"","becomes":"cat b","offers":[],"fails":"no path here"}
-{"before":"fsck b","after":"","becomes":"fsck b","offers":[],"fails":"no path here"}
-{"before":"gc b","after":"","becomes":"gc b","offers":[],"fails":"no path here"}
-{"before":"fix b","after":"","becomes":"fix b","offers":[],"fails":"no path here"}
-{"before":"cd x b","after":"","becomes":"cd x b","offers":[],"fails":"no path here"}
-{"before":"mv x x b","after":"","becomes":"mv x x b","offers":[],"fails":"no path here"}
-{"before":"text x b","after":"","becomes":"text x b","offers":[],"fails":"no path here"}
-{"before":"resolve --mode b","after":"","becomes":"resolve --mode b","offers":[],"fails":"no path here"}
-{"before":"mk --max-repairs b","after":"","becomes":"mk --max-repairs b","offers":[],"fails":"no path here"}
+{"before":"ls (x)","after":"","becomes":"ls (x)/","offers":["/"]}
+{"before":"ls (\"x\")","after":"","becomes":"ls (\"x\")/","offers":["/"]}
+{"before":"ls bb/(x)","after":"","becomes":"ls bb/(x)/","offers":["/"]}
+{"before":"ls x&b","after":"","becomes":"ls x&bb","offers":["bb"]}
+{"before":"ls x|b","after":"","becomes":"ls x|bb","offers":["bb"]}
+{"before":"ls x+x/c","after":"","becomes":"ls x+x/cat","offers":["cat"]}
+{"before":"ls x&%n","after":"","becomes":"ls x&%never","offers":["%never"]}
+{"before":"ls \"@","after":"","becomes":"ls \"@","offers":[]}
+{"before":"ls regex:\"@","after":"","becomes":"ls regex:\"@","offers":[]}
+{"before":"ls http://a/@","after":"","becomes":"ls http://a/@","offers":[]}
+{"before":"desc @","after":"","becomes":"desc @","offers":[]}
+{"before":"d b","after":"","becomes":"d b","offers":[]}
+{"before":"nid ","after":"","becomes":"nid ","offers":[]}
+{"before":"back b","after":"","becomes":"back b","offers":[]}
+{"before":"desc b","after":"","becomes":"desc b","offers":[]}
+{"before":"vi b","after":"","becomes":"vi b","offers":[]}
+{"before":"cat b","after":"","becomes":"cat b","offers":[]}
+{"before":"fsck b","after":"","becomes":"fsck b","offers":[]}
+{"before":"gc b","after":"","becomes":"gc b","offers":[]}
+{"before":"fix b","after":"","becomes":"fix b","offers":[]}
+{"before":"cd x b","after":"","becomes":"cd x b","offers":[]}
+{"before":"mv x x b","after":"","becomes":"mv x x b","offers":[]}
+{"before":"text x b","after":"","becomes":"text x b","offers":[]}
+{"before":"resolve --mode b","after":"","becomes":"resolve --mode b","offers":[]}
+{"before":"mk --max-repairs b","after":"","becomes":"mk --max-repairs b","offers":[]}
 {"before":"rm --d","after":"","becomes":"rm \"--dry-run\"","offers":["\"--dry-run\""]}
-{"before":"nid;ls b","after":"","becomes":"nid;ls bb","offers":["bb"],"fails":"only the first command"}
-{"before":"{ls b","after":"","becomes":"{ls bb","offers":["bb"],"fails":"only the first command"}
-{"before":"nid\nls b","after":"","becomes":"nid\nls bb","offers":["bb"],"fails":"only the first command"}
-{"before":"ls x; ls x/c","after":"","becomes":"ls x; ls x/cat","offers":["cat"],"fails":"only the first command"}
+{"before":"nid;ls b","after":"","becomes":"nid;ls bb","offers":["bb"]}
+{"before":"{ls b","after":"","becomes":"{ls bb","offers":["bb"]}
+{"before":"nid\nls b","after":"","becomes":"nid\nls bb","offers":["bb"]}
+{"before":"ls x; ls x/c","after":"","becomes":"ls x; ls x/cat","offers":["cat"]}
 {"before":"at x ls c","after":"","becomes":"at x ls cat","offers":["cat"],"fails":"only the first command"}
-{"before":"ls %la","after":"st","becomes":"ls %last","offers":["%last"],"fails":"text after the cursor"}
-{"before":"ls \"b","after":"\"","becomes":"ls \"bb\"","offers":["\"bb\""],"fails":"text after the cursor"}
-{"before":"fs","after":"ck","becomes":"fsck","offers":["fsck"],"fails":"text after the cursor"}
-{"before":"ls bb/\"\\","after":"","becomes":"ls bb/\"\\","offers":["\"\\t\"","\"\\n\""],"fails":"half an escape"}
-{"before":"ls x/~up/","after":"","becomes":"ls x/~up/","offers":["ab","cat","up"],"fails":"reversed step"}
-{"before":"{:q","after":"","becomes":"{:q","offers":[],"fails":"quit only alone"}
-{"before":":i x\nni","after":"","becomes":":i x\nnid ","offers":["nid"],"fails":"line break after :i"}
+{"before":"ls %la","after":"st","becomes":"ls %last","offers":["%last"]}
+{"before":"ls \"b","after":"\"","becomes":"ls \"bb\"","offers":["\"bb\""]}
+{"before":"fs","after":"ck","becomes":"fsck","offers":["fsck"]}
+{"before":"ls bb/\"\\","after":"","becomes":"ls bb/\"\\","offers":["\"\\t\"","\"\\n\""]}
+{"before":"ls x/~up/","after":"","becomes":"ls x/~up/","offers":["ab","cat","up"]}
+{"before":"{:q","after":"","becomes":"{:q","offers":[]}
+{"before":":i x\nni","after":"","becomes":":i x\nnid ","offers":["nid"]}
+{"before":"ls x/up/(bb & bb/ & up/","after":"","becomes":"ls x/up/(bb & bb/ & up/","offers":["ab","cat","up"]}
+{"before":"ls (& x/","after":"","becomes":"ls (& x/","offers":["ab","cat","up"]}
+{"before":"ls bb/) & x/","after":"","becomes":"ls bb/) & x/","offers":["ab","cat","up"]}
+{"before":"ls --bogus x/","after":"","becomes":"ls --bogus x/","offers":["ab","cat","up"]}
+{"before":"foo bb; ls x/","after":"","becomes":"foo bb; ls x/","offers":["ab","cat","up"]}
+{"before":"ls %bogus(bb) & x/","after":"","becomes":"ls %bogus(bb) & x/","offers":["ab","cat","up"]}
+{"before":"ls {bb & x/","after":"","becomes":"ls {bb & x/","offers":["ab","cat","up"]}
+{"before":"ls (bb + bb | bb) & x/","after":"","becomes":"ls (bb + bb | bb) & x/","offers":["ab","cat","up"]}
+{"before":"mk %override({plus = none}, bb) & x/","after":"","becomes":"mk %override({plus = none}, bb) & x/","offers":["ab","cat","up"]}
+{"before":"fix @1; ls x/","after":"","becomes":"fix @1; ls x/","offers":["ab","cat","up"]}
+{"before":"rm --bogus b","after":"","becomes":"rm --bogus bb","offers":["bb"]}
+{"before":"foo b","after":"","becomes":"foo bb","offers":["bb"]}
+{"before":"ls (x b","after":"","becomes":"ls (x b","offers":[]}
+{"before":"mk bb/@0000000000000","after":"","becomes":"mk bb/@0000000000000","offers":[]}
+{"before":"mg --keep x --k","after":"","becomes":"mg --keep x --k","offers":[]}
+{"before":"mg x --k","after":"","becomes":"mg x --keep ","offers":["--keep"]}
+{"before":"ls %override({plus = shared, ","after":"","becomes":"ls %override({plus = shared, label-texts ","offers":["label-texts"]}
+{"before":"ls %override({plus = s","after":"","becomes":"ls %override({plus = shared ","offers":["shared"]}
+{"before":"cat ^d","after":"","becomes":"cat ^deleted","offers":["^deleted"]}
+{"before":"ls x/c","after":" & bb","becomes":"ls x/cat & bb","offers":["cat"]}
+{"before":"mv (bb & ) x/","after":"","becomes":"mv (bb & ) x/","offers":["ab","cat","up"]}
+{"before":"ls @7/bb & & x/","after":"","becomes":"ls @7/bb & & x/","offers":["ab","cat","up"]}
+{"before":"ls (bb b) & x/","after":"","becomes":"ls (bb b) & x/","offers":["ab","cat","up"]}
+{"before":"ls (bb ) ) & x/","after":"","becomes":"ls (bb ) ) & x/","offers":["ab","cat","up"]}
+{"before":"ls %override({plus = }, x/","after":"","becomes":"ls %override({plus = }, x/","offers":["ab","cat","up"]}
+{"before":"ls bb) x; ls x/","after":"","becomes":"ls bb) x; ls x/","offers":["ab","cat","up"]}
+{"before":"at bb {ls b)}; ls x/","after":"","becomes":"at bb {ls b)}; ls x/","offers":["ab","cat","up"]}

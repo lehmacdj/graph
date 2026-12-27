@@ -19,6 +19,7 @@ module Graph.PathPattern.Execution
     copySelectedEdges,
     removeSelectedEdges,
     edgesToRemove,
+    completionReads,
     completionTransitions,
     renderChoiceError,
     labelFromTyped,
@@ -238,7 +239,8 @@ readingOnce =
             pure node,
       readEdges = Nothing,
       readNamed = lift . graphReader.readNamed,
-      untested = \setting -> lift . graphReader.untested setting
+      untested = \setting -> lift . graphReader.untested setting,
+      atMost = Nothing
     }
 
 -- | What a construction says when it fails: the arguments are the
@@ -1149,32 +1151,46 @@ removeSelectedEdges cur p = do
   traverse_ (deleteEdge . fmap withoutInfo) edges
   pure edges
 
--- | Labels that continue a query prefix to at least one match.
+-- | How many nodes completing a path reads: what takes about half a second at
+-- most, also from node files. The steps of the path share them, so that each
+-- can go on from some of the nodes that it gets to. Of the labels that need a
+-- query each it tries a tenth as many, and offers the others untried.
+completionReads :: Int
+completionReads = 1000
+
+-- | Labels that continue a query prefix to at least one match: all of them
+-- unless it reaches more nodes than are read, given how many that are.
 completionTransitions ::
-  (PathReading r) => NID -> P.Path -> Eff r [P.TypedLabel]
-completionTransitions cur prefix = do
-  rs <- resolveQueryWith wholeNodes cur (compilePath prefix)
-  nodes <- catMaybes <$> traverse graphReader.readNode (toList (foldMap targets rs))
+  (PathReading r) => Int -> NID -> P.Path -> Eff r [P.TypedLabel]
+completionTransitions reads cur prefix = flip S.evalStateT mempty do
+  let start = compilePath prefix
+  ends <- foldMap targets <$> resolve start
+  nodes <- catMaybes <$> traverse readingOnce.readNode (toList ends)
   let labels =
         sortOn listingOrder . ordNub $
           concatMap (map (.transition) . toList . (.outgoing)) nodes
-  -- a query for each label takes long after a prefix that matches much, and
-  -- one for all of them finds what ends in one edge. Where several edges are
-  -- last, each could have another label, which no literal matches.
-  let endingInOne =
+      -- twins are written alike
+      written = ordNub (map (typedIn labels) labels)
+      -- a query for each label takes long after a prefix that matches much, and
+      -- one for all of them finds what ends in one edge. Where several edges
+      -- are last, each could have another label, which no literal matches.
+      endingInOne =
         PathQuery . filterSet hasOneLastEdge . (.alternatives) $
           queryPath (prefix P.:/ P.Wild)
-  matching <- foldMap (fold . routeLastEdges) <$> resolveQueryWith graphReader cur endingInOne
-  let known = setFromList (map (typedIn labels . (.transition)) (toList (asSet matching))) :: Set P.TypedLabel
-  filterM
-    ( \l ->
-        if l `member` known
-          then pure True
-          else not . null <$> queryTargets cur (prefix P.:/ P.Literal l)
-    )
-    -- twins are written alike
-    (ordNub (map (typedIn labels) labels))
+      matches l = any (not . null . targets) <$> resolve (queryPath (prefix P.:/ P.Literal l))
+  -- after a single route each label matches
+  if all ((== 1) . length . (.routes)) start.alternatives
+    then pure written
+    else do
+      matching <- foldMap (fold . routeLastEdges) <$> resolve endingInOne
+      let known = setFromList (map (typedIn labels . (.transition)) (toList (asSet matching))) :: Set P.TypedLabel
+          untried = drop (reads `div` 10) (filter (`notMember` known) written)
+          offered = known <> setFromList untried
+      filterM (\l -> if l `member` offered then pure True else matches l) written
   where
+    resolve q = resolveQueryWith readingOnce {atMost = Just (share q)} cur q
+    share q =
+      max 1 (reads `div` (1 + sum (map (length . patternEdges) (toList q.alternatives))))
     hasOneLastEdge p = case ordNub (map (fmap (.edge) . lastMay . (.hops)) (toList p.routes)) of
       [Just _] -> True
       _ -> False

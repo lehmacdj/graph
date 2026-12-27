@@ -81,20 +81,11 @@ test("directive names complete after an emoji", () => {
   ]);
 });
 
-test("the replaced label counts UTF-16 code units", () => {
-  const before = `ls a/b${letter}`;
-  const result = graph.complete(before);
-  assert.equal(result.replaced, 3);
-  assert.equal(before.slice(before.length - result.replaced), `b${letter}`);
-  assert.deepEqual(result.candidates, []);
-});
-
-test("an open quote is replaced in UTF-16 code units", () => {
-  const before = `ls a/"${emoji}b`;
-  const result = graph.complete(before);
-  assert.equal(result.replaced, 4);
-  assert.equal(before.slice(before.length - result.replaced), `"${emoji}b`);
-  assert.deepEqual(result.candidates, []);
+test("a word is completed up to the text after the cursor", () => {
+  assert.deepEqual(graph.complete("ls %la", "t/a"), {
+    replaced: 3,
+    candidates: [{ text: "%las", finished: false, listed: "%last" }],
+  });
 });
 
 test("the / after a term completes", () => {
