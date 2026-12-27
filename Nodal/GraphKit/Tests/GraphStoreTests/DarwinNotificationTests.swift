@@ -4,16 +4,16 @@ import Foundation
 import Testing
 
 @Suite struct DarwinNotificationTests {
-    /// While the global queues have no thread to spare, as when other work keeps every
-    /// core busy, a program still hears of another one's commit.
+    /// While other work keeps every core busy, a program still hears of another one's commit.
     ///
-    /// More blocks than the global queues get threads wait there for good. So how long the
-    /// notification takes doesn't matter: on such a queue, it would never come. This has a
-    /// process of its own, since other tests need these queues.
-    @Test func comesWhileTheGlobalQueuesAreFull() async {
+    /// Blocks that never end take all threads of the global queue. So how long the
+    /// notification takes doesn't matter: on that queue, it would never come. This has a
+    /// process of its own, since other tests need the queue. Blocks that wait would be no
+    /// load: the system starts more threads for them, up to a limit that also stops its own
+    /// part of the delivery.
+    @Test func comesWhileEveryCoreIsBusy() async {
         await #expect(processExitsWith: .success) {
-            let end = DispatchSemaphore(value: 0)
-            for _ in 0..<1_000 { DispatchQueue.global(qos: .utility).async { end.wait() } }
+            for _ in 0..<1_000 { DispatchQueue.global(qos: .utility).async { while true {} } }
             // Only for a failure, which would go on for good.
             Thread.detachNewThread {
                 Thread.sleep(forTimeInterval: 300)
