@@ -4,6 +4,8 @@
 -- (docs/storage-sync-next/commands-and-configuration.md)
 module DAL.Log.SyncWarnings
   ( syncWarnings,
+    SyncState (..),
+    warningsOf,
     serviceFile,
     configuredRegion,
     shellWord,
@@ -15,125 +17,165 @@ import DAL.Log.Wants (engineRuns)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (maxDrift)
 import Data.Text qualified as T
-import Data.Time (utcToLocalZonedTime)
+import Data.Time (LocalTime, utcToLocalZonedTime, zonedTimeToLocalTime)
 import MyPrelude
 import System.Directory (canonicalizePath, getHomeDirectory)
 
--- | The warnings, none for a local graph. The sync engine records what they
--- are about in the database.
 syncWarnings :: LogGraph -> IO [Text]
-syncWarnings g =
-  handle (throwIO . databaseFailure) $
-    graphMode g.database >>= \case
-      Local -> pure []
-      Synced -> concat <$> sequence [notRunning, clock, lastError, notices]
+syncWarnings g = warningsOf (pack g.directory) <$> syncState g
+
+-- | What the warnings are about
+data SyncState = SyncState
+  { isSynced :: Bool,
+    -- | whether an engine syncs the graph
+    runs :: Bool,
+    isRetired :: Bool,
+    isMerging :: Bool,
+    -- | also if the configuration can't be read
+    isConfigured :: Bool,
+    pausedSince :: Maybe LocalTime,
+    -- | the kind of the first recovery that waits, and since when it does
+    recovery :: Maybe (Text, LocalTime),
+    -- | how many changes aren't sent, up to 'mostUnsentCounted'
+    unsent :: Int64,
+    -- | by how many ms this device's clock is ahead of the object storage's
+    clockOffset :: Maybe Int64,
+    lastError :: Maybe Text,
+    notices :: [Text],
+    -- | only counted if a notice is about one
+    invalidChanges :: Int64
+  }
+
+-- | The warnings of a graph in this directory. The app and `ge sync status`
+-- have the same (GraphSync/SyncProblem.swift), and shared/sync-problems.json
+-- checks both.
+warningsOf :: Text -> SyncState -> [Text]
+warningsOf dir s
+  | not s.isSynced = [merging | s.isMerging]
+  | otherwise = concat [notRunning, clock, lastError, map notice s.notices]
   where
-    notRunning = do
-      runs <- engineRuns g.directory
-      retired <-
-        rows
-          "SELECT 1 FROM device WHERE retired_ms IS NOT NULL \
-          \  AND device = (SELECT value FROM meta WHERE key = 'device_id')"
-      unsent <- number <$> rows "SELECT count(*) FROM change WHERE not_sent = 1"
-      merging <- not . null <$> state "merge_remote"
-      let waiting = counted (fromMaybe 0 unsent) "change" "waits" "wait" <> " to be sent. "
-          day date = pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> utcToLocalZonedTime date
-      if
-        | runs -> pure []
-        | not (null retired) ->
-            pure
-              [ "this device is retired from the graph, so changes made here reach no other device; "
-                  <> command "rejoin"
-                  <> " makes it a new device (device-retired)"
-              ]
-        | merging ->
-            pure
-              [ "a merge of this graph into another one was begun and isn't finished; "
-                  <> command "resume"
-                  <> " goes on with it (merge-pending)"
-              ]
-        | otherwise ->
-            configured g.directory >>= \case
-              Just (Just Entry {pausedSince = Just date}) -> do
-                since <- day date
-                pure
-                  [ "syncing this graph is paused since "
-                      <> since
-                      <> "; "
-                      <> waiting
-                      <> command "resume"
-                      <> " starts it again (graph-paused)"
-                  ]
-              Just (Just Entry {recoveries = Just (mark : _)}) -> do
-                since <- day mark.since
-                pure
-                  [ "syncing this graph waits for the end of a "
-                      <> mark.kind
-                      <> " that began on "
-                      <> since
-                      <> "; "
-                      <> waiting
-                      <> "If the "
-                      <> mark.kind
-                      <> " was interrupted, "
-                      <> command "resume"
-                      <> " starts syncing again (recovery-unfinished)"
-                  ]
-              Just Nothing ->
-                pure
-                  [ "this graph is synced, and the sync service of this Mac has no configuration for it; "
-                      <> waiting
-                      <> command "add"
-                      <> " configures it (not-configured)"
-                  ]
-              _ ->
-                pure
-                  [ "the sync service isn't syncing this graph; "
-                      <> waiting
-                      <> command "status"
-                      <> " says more (sync-service-not-running)"
-                  ]
-    clock = do
-      offset <- number <$> state "clock_offset_ms"
-      pure
-        [ "this device's clock is "
-            <> seconds
-            <> (if ms > 0 then " ahead of" else " behind")
-            <> " the object storage's, so edits made here will show a wrong time (clock-offset)"
-        | Just ms <- [offset],
-          abs ms > maxDrift `div` 2,
-          let seconds = tshow (abs ms `div` 1000) <> " s"
-        ]
-    lastError =
-      map (\e -> "syncing the graph failed: " <> e <> " (sync-error)") . text
-        <$> state "last_error"
-    notices = do
-      found <- concatMap lines . text <$> state "notices"
-      -- a scan of the log, so only for such a notice
-      invalid <-
-        if any isInvalid found
-          then number <$> rows "SELECT count(*) FROM change WHERE state = 4"
-          else pure Nothing
-      pure
-        [ notice
-            <> maybe
-              ""
-              (\n -> "; " <> counted n "change" "is" "are" <> " invalid (invalid-changes)")
-              (guard (isInvalid notice) *> invalid)
-            <> ". "
-            <> command "dismiss"
-            <> " dismisses the notices (sync-notice)"
-        | notice <- found
-        ]
-    isInvalid = ("invalid change: " `isPrefixOf`)
+    notRunning
+      | s.runs = []
+      | s.isRetired =
+          [ "this device is retired from the graph, so changes made here reach no other device; "
+              <> command "rejoin"
+              <> " makes it a new device (device-retired)"
+          ]
+      | s.isMerging = [merging]
+      | Just since <- s.pausedSince =
+          [ "syncing this graph is paused since "
+              <> day since
+              <> waiting
+              <> command "resume"
+              <> " starts it again (graph-paused)"
+          ]
+      | Just (kind, since) <- s.recovery =
+          [ "syncing this graph waits for the end of a "
+              <> kind
+              <> " that began on "
+              <> day since
+              <> waiting
+              <> "If the "
+              <> kind
+              <> " was interrupted, "
+              <> command "resume"
+              <> " starts syncing again (recovery-unfinished)"
+          ]
+      | not s.isConfigured =
+          [ "this graph is synced, but syncing isn't set up for it on this device"
+              <> waiting
+              <> command "add"
+              <> " configures it (not-configured)"
+          ]
+      | otherwise =
+          [ "nothing syncs this graph now"
+              <> waiting
+              <> command "status"
+              <> " says more (sync-service-not-running)"
+          ]
+    merging =
+      "a merge of this graph into another one was begun and isn't finished; "
+        <> command "resume"
+        <> " goes on with it (merge-pending)"
+    waiting = "; " <> counted s.unsent "waits" "wait" <> " to be sent. "
+    clock =
+      [ "this device's clock is "
+          <> tshow (abs ms `div` 1000)
+          <> (if ms > 0 then " s ahead of" else " s behind")
+          <> " the object storage's, so edits made here will show a wrong time (clock-offset)"
+      | Just ms <- [s.clockOffset],
+        abs ms > maxDrift `div` 2
+      ]
+    lastError = ["syncing the graph failed: " <> e <> " (sync-error)" | Just e <- [s.lastError]]
+    notice text =
+      text
+        <> ( if isInvalid text
+               then "; " <> counted s.invalidChanges "is" "are" <> " invalid (invalid-changes)"
+               else ""
+           )
+        <> ". "
+        <> command "dismiss"
+        <> " dismisses the notices (sync-notice)"
+    day = pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
+    command name = "`ge sync " <> name <> " " <> shellWord dir <> "`"
+    counted n one several =
+      (if n == mostUnsentCounted then "at least " else "")
+        <> tshow n
+        <> (if n == 1 then " change " <> one else " changes " <> several)
+
+-- | Counting more changes takes too long.
+mostUnsentCounted :: Int64
+mostUnsentCounted = 100000
+
+isInvalid :: Text -> Bool
+isInvalid = ("invalid change: " `isPrefixOf`)
+
+-- | The sync engine records most of it in the database.
+syncState :: LogGraph -> IO SyncState
+syncState g = handle (throwIO . databaseFailure) do
+  isSynced <- (== Synced) <$> graphMode g.database
+  runs <- if isSynced then engineRuns g.directory else pure False
+  entry <- if isSynced && not runs then configured g.directory else pure Nothing
+  retired <-
+    rows
+      "SELECT 1 FROM device WHERE retired_ms IS NOT NULL \
+      \  AND device = (SELECT value FROM meta WHERE key = 'device_id')"
+  unsent <-
+    number
+      <$> rows
+        ( "SELECT count(*) FROM (SELECT 1 FROM change WHERE not_sent = 1 LIMIT "
+            <> tshow mostUnsentCounted
+            <> ")"
+        )
+  merging <- state "merge_remote"
+  offset <- state "clock_offset_ms"
+  failure <- state "last_error"
+  notices <- concatMap lines . text <$> state "notices"
+  -- a scan of the log, so only for such a notice
+  invalid <-
+    if any isInvalid notices
+      then number <$> rows "SELECT count(*) FROM change WHERE state = 4"
+      else pure Nothing
+  pausedSince <- traverse local (join entry >>= (.pausedSince))
+  recovery <-
+    for (join entry >>= (.recoveries) >>= headMay) \mark -> (mark.kind,) <$> local mark.since
+  pure
+    SyncState
+      { isRetired = not (null retired),
+        isMerging = not (null merging),
+        isConfigured = maybe True isJust entry,
+        unsent = fromMaybe 0 unsent,
+        clockOffset = number offset,
+        lastError = headMay (text failure),
+        invalidChanges = fromMaybe 0 invalid,
+        ..
+      }
+  where
     state key = rows ("SELECT value FROM sync_state WHERE key = '" <> key <> "'")
     rows sql = query g.database sql []
     number found = headMay [n | [SQLInteger n] <- found]
     text found = [t | [SQLText t] <- found]
-    command name = "`ge sync " <> name <> " " <> shellWord (pack g.directory) <> "`"
-    counted :: Int64 -> Text -> Text -> Text -> Text
-    counted n thing one several =
-      tshow n <> " " <> thing <> (if n == 1 then " " <> one else "s " <> several)
+    local = fmap zonedTimeToLocalTime . utcToLocalZonedTime
 
 -- | What the sync service's configuration has of a graph
 -- (docs/storage-sync-next/commands-and-configuration.md, Sync configuration)

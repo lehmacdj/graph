@@ -127,14 +127,6 @@ public struct ServiceContext: Sendable {
     return String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
 }
 
-/// A word for a shell command line, quoted when it needs to be.
-func shellQuoted(_ word: String) -> String {
-    let safe = CharacterSet(
-        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=@%+,")
-    if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) { return word }
-    return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
-}
-
 extension ServiceContext {
     fileprivate static let serviceProgram: String = {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String

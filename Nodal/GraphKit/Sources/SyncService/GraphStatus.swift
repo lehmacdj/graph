@@ -3,64 +3,63 @@ import GraphLogStore
 import GraphStore
 import GraphSync
 
-/// What `status` shows of one graph
+/// What `ge sync status` and the app show of one graph
 /// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`).
-enum GraphStatus {
-    static func show(
-        _ path: String, _ entry: GraphConfiguration?, _ say: (String) -> Void
-    ) async throws {
-        let word = shellQuoted(path)
+public enum GraphStatus {
+    /// What a status starts with, if the graph's directory isn't where the configuration says.
+    static func problems(_ path: String, _ entry: GraphConfiguration) -> [String] {
+        GraphSyncState(entry.graph).problems(
+            of: URL(filePath: path, directoryHint: .isDirectory), advice: .ge
+        ).map(\.text)
+    }
+
+    /// - Parameter advice: for whom the lines say what to do.
+    public static func lines(
+        of path: String, _ entry: GraphConfiguration?, advice: SyncAdvice
+    ) async throws -> [String] {
+        var lines: [String] = []
+        func say(_ line: String) { lines.append(line) }
         if let entry { say("remote: \(entry.remote.remote)") }
-        if let entry, entry.graph.isStopped {
-            if let date = entry.pausedSince {
-                say("paused since \(date.shown) (ge sync resume \(word) starts it again)")
-            }
-            for mark in entry.recoveries {
-                say("a \(mark.kind.rawValue) began on \(mark.since.shown), and nothing syncs until it "
-                    + "ends (if it was interrupted, ge sync resume \(word) starts syncing again)")
-            }
-            if !FileManager.default.fileExists(atPath: path) {
-                return say("the directory is gone, so there is nothing to sync")
-            }
+        if let entry, entry.graph.isStopped, !FileManager.default.fileExists(atPath: path) {
+            return lines + problems(path, entry)
+                + ["the directory is gone, so there is nothing to sync"]
         }
         try checkGraph(at: path)
         let store = try LogStore(
             at: URL(filePath: path, directoryHint: .isDirectory), options: .service,
             readOnly: true)
         let state = try await store.syncState()
+        let short = try await GraphSyncState(of: store, entry?.graph)
         let status = try await store.syncStatus()
-        if entry == nil {
-            say("not configured"
-                + (state.isMergePending ? "" : " (ge sync add \(word) syncs it)"))
+        for problem in short.problems(of: store.directory, advice: advice) {
+            // The line about the engine says that, and this is what says more.
+            if problem.code == "sync-service-not-running" { continue }
+            say("problem: \(problem.text)")
         }
         say("graph id: \(state.graph.hex)")
         if state.mode == .local {
-            say("local, not synced")
+            say("local, not synced" + (state.isMergePending || advice == .app
+                ? "" : " (ge sync add \(shellQuoted(path)) syncs it)"))
         } else {
-            let isRunning = try EngineLock.isHeld(graph: store.directory)
-            say("engine: " + (!isRunning ? "not running"
+            say("engine: " + (!short.isRunning ? "not running"
                 : state.maintenance == .rebuilding ? "not syncing until the rebuild ends"
                 : "running"))
         }
-        if let error = state.lastError { say("last error: \(error)") }
-        if state.isMergePending { say("\(LogStoreError.mergePending(store.directory))") }
-        for text in try await work(store, state, status) { say(text) }
+        lines += try await work(store, state, status)
         if state.mode == .synced {
-            for text in bucket(state, status, word) { say(text) }
+            lines += bucket(state, status, advice == .ge ? shellQuoted(path) : nil)
         }
-        let notices = try await store.notices()
-        for notice in notices { say("notice: \(notice)") }
-        if !notices.isEmpty { say("(ge sync dismiss \(word) dismisses the notices)") }
         say("log: \(count(status.changes, "change")), "
             + status.logSize.formatted(
                 .byteCount(style: .file, spellsOutZero: false).locale(english)))
-        guard state.mode == .synced else { return }
-        let isKeyNeeded = notices.contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
+        guard state.mode == .synced else { return lines }
+        let isKeyNeeded = short.notices.contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
         say("key: \(state.key?.hex ?? "not known yet")"
             + (isKeyNeeded ? ", which this device needs and doesn't have" : ""))
         say("devices:")
         for device in status.devices { say("  " + row(device, status)) }
         if status.devices.isEmpty { say("  none known yet") }
+        return lines
     }
 
     /// What goes on, and which changes wait.
@@ -89,7 +88,7 @@ enum GraphStatus {
     }
 
     private static func bucket(
-        _ state: SyncState, _ status: SyncStatus, _ word: String
+        _ state: SyncState, _ status: SyncStatus, _ word: String?
     ) -> [String] {
         var lines: [String] = []
         if let time = state.lastListing {
@@ -97,21 +96,18 @@ enum GraphStatus {
             lines.append(status.missing.isEmpty
                 ? "the bucket lacked nothing on \(date)"
                 : "the bucket lacked \(count(status.missing.count, "change")) on \(date), and this "
-                    + "device holds \(shownNumber(status.missing.held)) of them (ge sync repair "
-                    + "\(word) sends those)")
+                    + "device holds \(shownNumber(status.missing.held)) of them"
+                    + (word.map { " (ge sync repair \($0) sends those)" } ?? ""))
         }
         if let offset = status.clockOffset {
             let seconds = offset.magnitude / 1_000
             lines.append(seconds < 5
                 ? "clock: the same as the object storage's"
                 : "clock: \(shownNumber(Int(seconds))) s \(offset > 0 ? "ahead of" : "behind") the "
-                    + "object storage's"
-                    + (SyncStatus.isClockWrong(by: offset) ? ", so edits made here will show a wrong time "
-                        + "(clock-offset)" : ""))
+                    + "object storage's")
         }
         if state.isRetired, let own = status.devices.first(where: \.isOwn) {
-            lines.append("this device is \(retirement(own)). ge sync rejoin \(word) makes it a new "
-                + "device (device-retired)")
+            lines.append("this device is \(retirement(own))")
         }
         return lines
     }
@@ -130,13 +126,11 @@ enum GraphStatus {
         let label = device.label
         if device.record.retired != nil { return "\(label): \(retirement(device))" }
         let seen = Date(timeIntervalSince1970: Double(device.record.seen) / 1_000)
-        let age = max(0, -seen.timeIntervalSinceNow)
-        let ago = age < 60 ? "just now"
-            : seen.formatted(.relative(presentation: .numeric, unitsStyle: .wide).locale(english))
+        let ago = GraphSyncState.ago(seen)
         let state = device.isOwn
             ? status.unsent == 0 ? ", everything is sent" : ", \(unsent(status)) not sent"
             : device.isBehind ? ", behind" : ""
-        return "\(label): synced \(ago)\(state)" + (age > silence ? ", inactive" : "")
+        return "\(label): synced \(ago)\(state)" + (-seen.timeIntervalSinceNow > silence ? ", inactive" : "")
     }
 
     private static func retirement(_ device: SyncStatus.Device) -> String {

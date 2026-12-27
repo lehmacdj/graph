@@ -15,6 +15,15 @@ The system nodes, as [Labels and system nodes](../docs/storage-sync-next/labels-
 
 An id never changes its meaning or its text. A new name gets a new id.
 
+## `sync-problems.json`
+
+Cases of what is wrong with syncing a graph, and how the programs say it ([Commands and configuration](../docs/storage-sync-next/commands-and-configuration.md)). `ge`'s warnings when it opens a graph, `ge sync status` and the app's status have the same words, and the tests of both implementations check them against these cases. The programs don't read this file.
+
+- `directory`: that of the graph in every case. Times are in UTC.
+- `cases`: each with a `state` and the `warnings` that it gives, in this order. What a state leaves out is false, nothing or zero, but `isSynced` is true. An `unsent` of 100000 means that many or more, since the programs count no further.
+  - `kind`: `repair` for what someone has to repair, which the app shows in red; `waits` for what can end by itself; `notSyncing` for what lasts until the user lets the graph sync.
+  - `ge` and `app`: the text on a Mac, which names commands, and on iOS.
+
 ## `file-types.json`
 
 The types of files that the programs know, as [Media types and file extensions](../docs/storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions) describes them. A program that first uses a type in a graph makes a node for it, with these names and relationships. After that the graph counts, so a type that has a node never gets what is added here later.

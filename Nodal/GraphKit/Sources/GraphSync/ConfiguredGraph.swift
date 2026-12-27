@@ -84,8 +84,11 @@ extension Date {
     }
 
     /// For the user, in local time.
-    package var shown: String {
+    package var shown: String { shown(in: .current) }
+
+    package func shown(in timeZone: TimeZone) -> String {
         let formatter = DateFormatter()
+        formatter.timeZone = timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
         return formatter.string(from: self)

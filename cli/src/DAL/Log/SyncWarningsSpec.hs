@@ -1,0 +1,53 @@
+{-# LANGUAGE TemplateHaskell #-}
+
+module DAL.Log.SyncWarningsSpec where
+
+import DAL.Log.SyncWarnings
+import Data.Aeson (Value, withObject, (.!=), (.:), (.:?))
+import Data.Aeson.Types (Parser, parseEither)
+import Data.Time (LocalTime, utc, utcToLocalTime)
+import MyPrelude
+import Utils.SharedFile (sharedFile)
+import Utils.Testing
+
+data Cases = Cases {directory :: Text, cases :: [Case]}
+  deriving stock (Generic)
+  deriving anyclass (FromJSON)
+
+data Case = Case {name :: Text, state :: Value, warnings :: [Warning]}
+  deriving stock (Generic)
+  deriving anyclass (FromJSON)
+
+newtype Warning = Warning {ge :: Text}
+  deriving stock (Generic)
+  deriving anyclass (FromJSON)
+
+syncState :: Value -> Parser SyncState
+syncState = withObject "state" \o -> do
+  let flag key = o .:? key .!= False
+      day = utcToLocalTime utc :: UTCTime -> LocalTime
+  isSynced <- o .:? "isSynced" .!= True
+  runs <- flag "runs"
+  isRetired <- flag "isRetired"
+  isMerging <- flag "isMerging"
+  isConfigured <- flag "isConfigured"
+  pausedSince <- fmap day <$> o .:? "pausedSince"
+  marks <- o .:? "recoveries" .!= []
+  recovery <- for (headMay marks) (withObject "mark" \m -> (,) <$> m .: "kind" <*> (day <$> m .: "since"))
+  unsent <- o .: "unsent"
+  clockOffset <- o .:? "clockOffset"
+  lastError <- o .:? "lastError"
+  notices <- o .:? "notices" .!= []
+  invalidChanges <- o .:? "invalidChanges" .!= 0
+  pure SyncState {..}
+
+-- | The app and `ge sync status` are checked against the same cases
+-- (SyncProblemTests.swift).
+spec_syncWarnings :: Spec
+spec_syncWarnings = do
+  let parsed = eitherDecodeStrict $ encodeUtf8 @Text $(sharedFile "sync-problems.json")
+  it "has the shared cases" $ map (length . (.cases)) parsed `shouldSatisfy` either (const False) (> 10)
+  for_ parsed \Cases {directory, cases} -> for_ cases \Case {name, state, warnings} ->
+    it ("warns as in the shared case: " <> unpack name) $
+      map (warningsOf directory) (parseEither syncState state)
+        `shouldBe` Right (map (.ge) warnings)

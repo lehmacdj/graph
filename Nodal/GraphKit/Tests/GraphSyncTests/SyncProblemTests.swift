@@ -1,0 +1,76 @@
+import Foundation
+import GraphStore
+@testable import GraphSync
+import Testing
+
+/// `ge` checks the same cases (DAL/Log/SyncWarnings.hs).
+@Suite struct SyncProblemTests {
+    private struct Cases: Decodable {
+        var directory: String
+        var cases: [Case]
+    }
+    private struct Case: Decodable {
+        var name: String
+        var state: State
+        var warnings: [Warning]
+    }
+    private struct State: Decodable {
+        struct Mark: Decodable { var kind: String, since: Date }
+        var isSynced, runs, isRetired, isMerging, isConfigured: Bool?
+        var pausedSince: Date?
+        var recoveries: [Mark]?
+        var unsent: Int
+        var clockOffset: Int64?
+        var lastError: String?
+        var notices: [String]?
+        var invalidChanges: Int?
+    }
+    private struct Warning: Decodable { var code, kind, ge, app: String }
+
+    @Test func sharedCases() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let root = URL(filePath: #filePath).appending(path: "../../../../../shared").standardized
+        let all = try decoder.decode(
+            Cases.self, from: Data(contentsOf: root.appending(path: "sync-problems.json")))
+        #expect(all.cases.count > 10)
+        for test in all.cases {
+            let given = test.state
+            var state = GraphSyncState(nil)
+            state.isSynced = given.isSynced ?? true
+            state.isRunning = given.runs ?? false
+            state.isRetired = given.isRetired ?? false
+            state.isMerging = given.isMerging ?? false
+            state.isConfigured = given.isConfigured ?? false
+            state.pausedSince = given.pausedSince
+            state.recoveries = (given.recoveries ?? []).map {
+                RecoveryMark(.init(rawValue: $0.kind), since: $0.since)
+            }
+            (state.unsent, state.clockOffset) = (given.unsent, given.clockOffset)
+            (state.lastError, state.notices) = (given.lastError, given.notices ?? [])
+            state.invalidChanges = given.invalidChanges ?? 0
+            for advice in [SyncAdvice.ge, .app] {
+                let problems = state.problems(
+                    of: URL(filePath: all.directory), advice: advice, timeZone: .gmt)
+                #expect(problems.map(\.text) == test.warnings.map { advice == .ge ? $0.ge : $0.app },
+                    "\(test.name)")
+                #expect(problems.map(\.code) == test.warnings.map(\.code), "\(test.name)")
+                #expect(problems.map(\.kind.rawValue) == test.warnings.map(\.kind), "\(test.name)")
+            }
+        }
+    }
+
+    @Test func inShort() {
+        var state = GraphSyncState(nil)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(state.summary(now: now) == "Not synced yet")
+        state.lastSynced = now - 30
+        state.unsent = 0
+        #expect(state.summary(now: now) == "Synced just now")
+        state.lastSynced = now - 300
+        state.unsent = 1
+        #expect(state.summary(now: now) == "Synced 5 minutes ago, 1 change to send")
+        state.unsent = 100_000
+        #expect(state.summary(now: now) == "Synced 5 minutes ago, at least 100000 changes to send")
+    }
+}

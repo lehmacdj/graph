@@ -272,8 +272,8 @@ private func eventually(
             try await eventually { try EngineLock.isHeld(graph: store.directory) }
         }
         #expect(try await mac.run(["status"]).text
-            .contains("clock: 90 s ahead of the object storage's, so edits made here will show a wrong time "
-                + "(clock-offset)"))
+            .contains("problem: this device's clock is 90 s ahead of the object storage's, so edits "
+                + "made here will show a wrong time (clock-offset)"))
     }
 
     /// Three buckets of two providers. Each takes only its own access key id.
@@ -741,8 +741,8 @@ private func eventually(
             #expect(text.contains("(recovery-unfinished)"))
         }
         let status = try await mac.run(["status", "g"]).text
-        #expect(status.contains("a move began on 2027-01-1"), "\(status)")
-        #expect(status.contains("ge sync resume \(mac.path("g")) starts syncing again"))
+        #expect(status.contains("a move that began on 2027-01-1"), "\(status)")
+        #expect(status.contains("`ge sync resume \(mac.path("g"))` starts syncing again"))
         #expect(!status.contains("paused since"))
 
         for words in [["rebuild", "g"], ["add", "g"] + mac.remote] {
@@ -1076,8 +1076,7 @@ private func eventually(
         _ = try await mac.create("local")
         let local = try await mac.run(["status", "local"])
         #expect(local.status == 0)
-        #expect(local.text.contains("not configured (ge sync add "))
-        #expect(local.text.contains("  local, not synced\n"))
+        #expect(local.text.contains("  local, not synced (ge sync add \(mac.path("local")) syncs it)\n"))
         _ = try await mac.create("g")
         _ = try await mac.create("old")
         for name in ["g", "old"] { _ = try await mac.run(["add", name] + mac.remote) }
@@ -1103,7 +1102,7 @@ private func eventually(
         _ = try await mac.run(["add", "g"] + mac.remote)
         try await store.addNotice(.fileMissing, "a file is missing (file-missing)")
         #expect(try await mac.run(["status"]).text
-            .contains("notice: file missing: a file is missing (file-missing)"))
+            .contains("problem: file missing: a file is missing (file-missing). `ge sync dismiss "))
         #expect(try await mac.run(["dismiss", "g"]).text
             == "Dismissed 1 notice of \(mac.path("g"))\n")
         #expect(try await store.notices().isEmpty)
@@ -1608,7 +1607,7 @@ private func eventually(
         try await store.merge(into: .random(), at: target, key: state.key!, from: state)
         try mac.configuration.change { $0.graphs = [] }
         let status = try await mac.run(["status", "g"]).text
-        #expect(status.contains("ge sync resume '\(mac.path("g"))' ends it (merge-pending)"))
+        #expect(status.contains("`ge sync resume \(mac.path("g"))` goes on with it (merge-pending)"))
         #expect(!status.contains("ge sync add"))
         #expect(try await mac.run(["resume", "g"]).status == 0)
         #expect(try mac.configuration.load().graphs.map(\.remote) == [target])

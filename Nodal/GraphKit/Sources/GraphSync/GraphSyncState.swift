@@ -1,35 +1,60 @@
 import Foundation
 import GraphLogStore
+import GraphStore
 
 /// How far a graph is synced, in short, for whoever shows it all the time. It is cheap
 /// enough to read again after every change; `LogStore.syncStatus` has the rest.
 public struct GraphSyncState: Sendable, Equatable {
     /// False for a graph that only this device has.
-    public var isSynced: Bool
+    public var isSynced = true
+    /// Whether an engine syncs it, in whatever program.
+    public var isRunning = false
     /// When this device last wrote its status into the bucket, after everything it had sent
     /// by then. Nil if it never has.
     public var lastSynced: Date?
-    /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`.
-    public var unsent: Int
+    /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`. Nil if nobody can tell.
+    public var unsent: Int?
+    public var isConfigured = false
     /// Since when the user has paused the graph.
     public var pausedSince: Date?
     /// Of recoveries that keep the graph from syncing.
-    public var recoveries: [RecoveryMark]
-    public var isRetired: Bool
+    public var recoveries: [RecoveryMark] = []
+    /// Whether a merge into another graph was begun and isn't finished.
+    public var isMerging = false
+    public var isRetired = false
+    /// How far this device's clock is ahead of the object storage's, in milliseconds.
+    public var clockOffset: Int64?
     /// Why the engine doesn't get on. It stays until the same work succeeds.
     public var lastError: String?
+    public var notices: [String] = []
+    /// How many changes are invalid. Only counted if a notice is about one.
+    public var invalidChanges = 0
 
+    /// What the configuration alone says.
     /// - Parameter entry: how the graph is configured, or nil if it isn't.
+    public init(_ entry: ConfiguredGraph?) {
+        isConfigured = entry != nil
+        pausedSince = entry?.pausedSince
+        recoveries = entry?.recoveries ?? []
+    }
+
     public init(of store: LogStore, _ entry: ConfiguredGraph?) async throws {
+        self.init(entry)
         let state = try await store.syncState()
         isSynced = state.mode == .synced
+        isMerging = state.isMergePending
+        isRetired = state.isRetired
+        lastError = state.lastError
+        notices = try await store.notices()
+        guard isSynced else { return }
+        isRunning = try EngineLock.isHeld(graph: store.directory)
         lastSynced = try await store.devices().first { $0.device == state.device }.map {
             Date(timeIntervalSince1970: Double($0.seen) / 1_000)
         }
-        unsent = isSynced ? try await store.unsentChanges().count : 0
-        pausedSince = entry?.pausedSince
-        recoveries = entry?.recoveries ?? []
-        isRetired = state.isRetired
-        lastError = state.lastError
+        unsent = try await store.unsentChanges().count
+        clockOffset = try await store.clockOffset()
+        if notices.contains(where: { $0.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") }) {
+            invalidChanges = try await store.invalidChanges()
+        }
     }
 }

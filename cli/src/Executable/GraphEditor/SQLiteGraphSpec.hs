@@ -1468,8 +1468,8 @@ spec_labelsInCommands = do
       opening dir >>= (`shouldSatisfy` ordinary)
       configure "{\"graphs\": []}"
       opening link
-        `shouldReturn` ( "warning: this graph is synced, and the sync service of this Mac has no\
-                         \ configuration for it; 1 change waits to be sent. `ge sync add '"
+        `shouldReturn` ( "warning: this graph is synced, but syncing isn't set up for it on this\
+                         \ device; 1 change waits to be sent. `ge sync add '"
                            <> pack link
                            <> "'` configures it (not-configured)\n"
                        )
@@ -1511,7 +1511,7 @@ spec_labelsInCommands = do
           opening = ge dir "nid" <&> \(code, _, err) -> (code, lines (decodeUtf8 err :: Text))
           command name = "`ge sync " <> name <> " " <> pack dir <> "`"
           notRunning n =
-            "warning: the sync service isn't syncing this graph; "
+            "warning: nothing syncs this graph now; "
               <> n
               <> " to be sent. "
               <> command "status"

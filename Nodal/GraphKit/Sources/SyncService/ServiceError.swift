@@ -1,5 +1,6 @@
 import Foundation
 import GraphStore
+import GraphSync
 import Security
 
 public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedError {

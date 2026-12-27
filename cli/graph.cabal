@@ -58,6 +58,7 @@ library
       DAL.Log.Store
       DAL.Log.StoreSpec
       DAL.Log.SyncWarnings
+      DAL.Log.SyncWarningsSpec
       DAL.Log.Unreached
       DAL.Log.VectorsSpec
       DAL.Log.Versions

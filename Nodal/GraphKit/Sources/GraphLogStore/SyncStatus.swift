@@ -44,6 +44,17 @@ public struct SyncStatus: Sendable, Equatable {
 }
 
 extension LogStore {
+    public func clockOffset() throws -> Int64? {
+        try read { try tables.syncState(SyncStateKey.clockOffset)?.int64 }
+    }
+
+    public func invalidChanges() throws -> Int {
+        try read {
+            Int(try db.row(
+                "SELECT count(*) FROM change WHERE state = ?", [ChangeState.invalid.rawValue])!.int(0))
+        }
+    }
+
     public func syncStatus() throws -> SyncStatus {
         let devices = try devices()
         let own = try deviceID()
