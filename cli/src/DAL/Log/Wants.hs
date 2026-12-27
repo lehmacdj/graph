@@ -59,16 +59,23 @@ fetchBlobWithin seconds g missing@(BlobNotDownloaded nid digest) =
       postChange
       unlessM ((isRunning ||) <$> isStored) $
         refuse "the sync service isn't running (sync-service-not-running)"
+      -- the last look is for a blob whose notification is late, or that was
+      -- being checked when the time was over
       timeout (seconds * 1000000) (untilStored nextChange)
-        >>= maybe (throwIO stillDownloading) pure
+        >>= maybe (unlessM isStoredOrFailed (throwIO stillDownloading)) pure
   where
     isStored = blobIsIntact g.directory digest
-    untilStored nextChange = unlessM isStored do
-      failure <- withMVar g.lock \_ ->
-        query g.database "SELECT error FROM blob_want WHERE hash = ?" [SQLBlob digest]
-      case failure of
-        [[SQLText e]] -> refuse (e <> " (blob-download-failed)")
-        _ -> pure ()
+    -- fails with what the engine recorded
+    isStoredOrFailed = do
+      stored <- isStored
+      unless stored do
+        failure <- withMVar g.lock \_ ->
+          query g.database "SELECT error FROM blob_want WHERE hash = ?" [SQLBlob digest]
+        case failure of
+          [[SQLText e]] -> refuse (e <> " (blob-download-failed)")
+          _ -> pure ()
+      pure stored
+    untilStored nextChange = unlessM isStoredOrFailed do
       race_ nextChange (untilEngineStops g.directory)
       unlessM (engineRuns g.directory) do
         -- the time that another engine has to take over
@@ -175,11 +182,13 @@ spec_wants = do
       wants g =
         query g.database "SELECT hash, pinned, error, attempts FROM blob_want" []
       -- once the blob is wanted, do this to the database as the engine does
-      whenWanted g act = withLogGraph "ge test" (pure ()) g.directory \engine ->
+      whenWanted g act = whenWantedQuietly g \engine -> act engine >> postChange
+      -- and post no notification
+      whenWantedQuietly g act = withLogGraph "ge test" (pure ()) g.directory \engine ->
         listeningForChanges \nextChange -> do
           let go =
                 wants engine >>= \case
-                  [SQLBlob _, _, SQLNull, _] : _ -> act engine >> postChange
+                  [SQLBlob _, _, SQLNull, _] : _ -> act engine
                   _ -> nextChange >> go
           go
       failsWith :: Text -> IO () -> Expectation
@@ -232,6 +241,14 @@ spec_wants = do
   it "gives up after a while, but leaves the want" $ inGraph "synced" \g -> asEngine g.directory do
     failsWith "blob-download-timeout" (fetchBlobWithin 1 g missing)
     length <$> wants g `shouldReturn` 1
+  it "looks once more before it gives up, for news that is late" $ inGraph "synced" \g -> asEngine g.directory do
+    -- (after the look that comes with the want)
+    let late act = whenWantedQuietly g \engine -> threadDelay 300000 >> act engine
+    withAsync
+      (late \engine -> execute engine.database "UPDATE blob_want SET error = 'no such file'" [])
+      \_ -> failsWith "no such file (blob-download-failed)" (fetchBlobWithin 1 g missing)
+    withAsync (late \_ -> void $ storeBlob g.directory (L.fromStrict content)) \_ ->
+      fetchBlobWithin 1 g missing
   it "keeps the pins of a blob" $ inGraph "synced" \g -> do
     execute
       g.database
