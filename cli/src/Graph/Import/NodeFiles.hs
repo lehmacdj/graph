@@ -24,8 +24,7 @@ import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query)
 import Data.ByteString.Lazy qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Data.Time (utcToLocalZonedTime)
-import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime, posixSecondsToUTCTime)
+import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime)
 import Effect.IOWrapper.FileTypeOracle (askForTypes, examineFile)
 import Error.Catching (exceptionAsUserError)
 import Error.UserError
@@ -36,10 +35,12 @@ import Graph.Import.NodeFiles.Source
 import Graph.SystemNodes
 import Graph.SystemNodes.Shared (fixedNodes, kindOfNID, nodesWithFixedData, systemNodeNamed)
 import Graph.TypeTree
+import Models.Connect
 import Models.ContentType (Evidence)
 import Models.Edge
 import Models.MimeType
 import Models.NID
+import Models.Node
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
 import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
@@ -133,11 +134,6 @@ listing heading items = [intercalate "\n- " (heading <> ":" : items) | not (null
 
 -- * Reading and writing
 
--- | In local time
-shownTime :: POSIXTime -> IO Text
-shownTime t =
-  pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> utcToLocalZonedTime (posixSecondsToUTCTime t)
-
 -- | A paragraph with these nodes and their times, which are later than the clock
 timesInTheFuture :: POSIXTime -> Map NID (Set Int64) -> IO [Text]
 timesInTheFuture now tooLate = do
@@ -170,14 +166,16 @@ refuse source problems =
 readSource :: IO POSIXTime -> (Stage -> IO ()) -> Bool -> FilePath -> SourceFiles -> IO (Plan, Set NID)
 readSource clock reached cutFutureTimes source noted = do
   let unknown = unknownFiles noted
-      ofUnknown =
+  described <- traverse (uncurry (describeUnknownIn source noted)) (mapToList unknown)
+  let ofUnknown =
         listing
           ( "ge knows only the node files (<id>.json) and data files (<id>.data) of a graph, so \
             \nothing of these in "
               <> pack source
-              <> " would be in the new graph (unknown-files). Move them elsewhere, or delete them"
+              <> " would be in the new graph (unknown-files). Move them elsewhere or \
+                 \delete them, unless it says otherwise here"
           )
-          [describeUnknown name f.kind | (name, f) <- mapToList unknown]
+          described
   -- reading a pipe would wait for good
   when (any (\(name, f) -> isNodeFile name && f.kind == Waiting) (mapToList unknown)) $ refuse source ofUnknown
   scan <-
@@ -199,7 +197,8 @@ readSource clock reached cutFutureTimes source noted = do
             <> (if length unknown == 1 then "is " else "are ")
             <> counted (length unknown) "file"
             <> " in it that ge doesn't know, such as one that iCloud hasn't downloaded. Look at \
-               \that first, since `fix` removes the edges to a node whose file is missing"
+               \that first, since `fix` removes the edges to a node whose file is missing:\n- "
+            <> intercalate "\n- " described
   now <- clock
   let nodes = readableNodes scan.files
       dataFiles = setFromList [n | n <- keys scan.files.others, dataFile n `member` noted, dataFile n `notMember` unknown]
@@ -300,9 +299,9 @@ readSource clock reached cutFutureTimes source noted = do
                    "a SQLite graph has no nodes for days, months and years, only the times that they \
                    \give to other nodes. It has no index of file hashes, and stores imported URLs by \
                    \their domains. So these edges and data would be lost (nodes-left-out-in-use). For \
-                   \each node, move them to a new node, or to one of yours, named by its id in place \
-                   \of the new one, or remove them:"
-                     : describeInUse obstacles.inUse
+                   \each node, move them to a new node or remove them. To move them to a node of yours, \
+                   \type only the lines with mv and sd, with its id in place of the new node:"
+                     : describeInUse (setFromList [c.transition | Just origin <- [lookup nilNID nodes], c <- toList origin.outgoing]) obstacles.inUse
              )
       filesOf n =
         nodeDataFile source n ".json" : [legacyNodeDataFile source n | n `member` withData]

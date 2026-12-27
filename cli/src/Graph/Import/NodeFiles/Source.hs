@@ -13,14 +13,20 @@ module Graph.Import.NodeFiles.Source
     isDataFile,
     unknownFiles,
     describeUnknown,
+    describeUnknownIn,
+    shownTime,
     userAttributes,
     spec_unknownFiles,
   )
 where
 
-import DAL.DirectoryFormat (legacyNodeDataFile)
+import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
+import DAL.Log.SyncWarnings (shellWord)
+import Data.ByteString.Lazy qualified as L
+import Data.Char (isDigit)
 import Data.Text qualified as T
-import Data.Time.Clock.POSIX (POSIXTime)
+import Data.Time (utcToLocalZonedTime)
+import Data.Time.Clock.POSIX (POSIXTime, posixSecondsToUTCTime)
 import Graph.Fsck (classifyFileName)
 import Models.NID
 import Models.Path.Parse (quoteLabel)
@@ -93,6 +99,11 @@ fileOf s =
       inode = fileID s
     }
 
+-- | In local time
+shownTime :: POSIXTime -> IO Text
+shownTime t =
+  pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> utcToLocalZonedTime (posixSecondsToUTCTime t)
+
 -- | The files that differ, each with how
 changesBetween :: SourceFiles -> SourceFiles -> [Text]
 changesBetween old new =
@@ -116,6 +127,72 @@ isDataFile name =
 -- | What is neither a node file nor a data file
 unknownFiles :: SourceFiles -> SourceFiles
 unknownFiles = filterWithKey \name f -> not (f.kind == File && (isNodeFile name || isDataFile name))
+
+-- | What the file with this name is, as far as that can be told, and what to do
+-- about it. Of the files' contents, only a conflict copy is read, and what it is
+-- a copy of.
+describeUnknownIn :: FilePath -> SourceFiles -> FilePath -> SourceFile -> IO Text
+describeUnknownIn dir files name f = case conflictCopyOf name of
+  Just (original, n) | f.kind == File -> (quoteLabel (pack name) <>) <$> compared original n
+  _ -> pure (describeUnknown name f.kind)
+  where
+    compared original n
+      | Just o <- lookup original files,
+        o.kind == File = do
+          same <-
+            if o.size == f.size
+              then try (sameBytes (dir </> name) (dir </> original))
+              else pure (Right False)
+          case same of
+            Right True ->
+              pure (" has the same bytes as " <> pack original <> ", so it can go, in a shell: rm " <> path name)
+            Right False -> do
+              (copy, first') <- (,) <$> sizeAndDate f <*> sizeAndDate o
+              pure $
+                " differs from "
+                  <> pack original
+                  <> ". It has "
+                  <> copy
+                  <> ", and "
+                  <> pack original
+                  <> " has "
+                  <> first'
+                  <> ". Look at both, keep the right one as "
+                  <> pack original
+                  <> ", and move the other elsewhere"
+            Left (e :: IOException) ->
+              pure (" can't be compared with " <> pack original <> " (" <> tshow e <> "). Compare them yourself")
+      | ("." <> original <> ".icloud") `member` files =
+          pure (" is a copy of " <> pack original <> ", which iCloud hasn't downloaded: download that first")
+      | original `member` files =
+          pure (" is a copy of " <> pack original <> ", which is no file itself. See to that first")
+      | isNodeFile original =
+          pure (" is all that there is of the file of " <> tshow n <> ". This makes it that file, in a shell: " <> putting original)
+      | nodeFile n `member` files =
+          pure (" is the only data of " <> tshow n <> ", which has none now. This makes it its data, in a shell: " <> putting original)
+      | otherwise =
+          pure (" is the only data of " <> tshow n <> ", but there is no such node, so nothing in the graph uses it")
+    putting original = "mv -n " <> path name <> " " <> path original
+    path = shellWord . pack . (dir </>)
+    nodeFile = takeFileName . metadataFile dir
+    sizeAndDate file = do
+      date <- shownTime file.modified
+      pure (tshow file.size <> " bytes of " <> date)
+    sameBytes a b = withBinaryFile a ReadMode \h -> withBinaryFile b ReadMode \h' ->
+      evaluate =<< (==) <$> L.hGetContents h <*> L.hGetContents h'
+
+-- | What iCloud calls a second version of a file: a number before the
+-- extension. With the name of the first, and its node.
+conflictCopyOf :: FilePath -> Maybe (FilePath, NID)
+conflictCopyOf name = listToMaybe do
+  extension <- [".data", ".json"]
+  stem <- maybeToList (stripSuffix extension name)
+  (digits, ' ' : number) <- [break (== ' ') stem]
+  guard (not (null number) && all isDigit number)
+  let original = digits <> extension
+  guard (isNodeFile original || isDataFile original)
+  (n, _) <- maybeToList (classifyFileName original)
+  pure (original, n)
 
 describeUnknown :: FilePath -> Kind -> Text
 describeUnknown name kind
@@ -176,6 +253,9 @@ spec_unknownFiles = do
     describeUnknown ("." <> id' <> ".data.icloud") File
       `shouldBe` "\".zzzzzzzzzzzz.data.icloud\" may be the data of @zzzzzzzzzzzz, which iCloud hasn't downloaded: download it first"
     describeUnknown (id' <> " 2.json") File `shouldSatisfy` isInfixOf "may be the node file of @zzzzzzzzzzzz: compare"
+    conflictCopyOf (id' <> " 12.json") `shouldBe` Just (id' <> ".json", unsafeNID "zzzzzzzzzzzz")
+    for_ [id' <> " x.data", id' <> " .data", "notes 2.data", id' <> " 2.png"] \name ->
+      conflictCopyOf name `shouldBe` Nothing
     describeUnknown "caf\233" File `shouldBe` "\"caf\233\""
     describeUnknown "Icon\r" File `shouldBe` "\"Icon\\r\""
     describeUnknown "old" Directory `shouldBe` "\"old\" is a directory, and what is in it isn't listed"

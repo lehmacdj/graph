@@ -167,7 +167,7 @@ spec_importNodeFiles = do
         [ "unknown-files",
           "notes.txt",
           "\"folder\" is a directory",
-          "may be the data of " <> show (n 2),
+          "is the only data of " <> show (n 2) <> ", which has none now",
           "unknown-fields",
           show (n 3) <> " has the field \"title\"",
           "system-node-data",
@@ -196,6 +196,33 @@ spec_importNodeFiles = do
     createNamedPipe (metadataFile source (n 3)) 0o600
     importing' `shouldThrow` says ["unknown-files", digits (n 3) <> ".json\" is no file"]
     listDirectory dir `shouldReturn` ["source.g"]
+  it "compares the copies that iCloud makes of files in conflict" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        importing' = importNodeFiles "ge test" False source (dir </> "new.g")
+        copyOf m = digits m <> " 2.data"
+        putting m = "mv -n " <> source' (copyOf m) <> " " <> source' (digits m <> ".data")
+        source' name = (if ' ' `elem` name then "'" <> source </> name <> "'" else source </> name)
+    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2), Edge nilNID "c" (n 3)] [(n 1, "same"), (n 2, "more")]
+    writeFile (source </> copyOf (n 1)) "same"
+    writeFile (source </> copyOf (n 2)) "mare"
+    writeFile (source </> (digits (n 2) <> " 3.data")) "longer"
+    writeFile (source </> copyOf (n 3)) "only"
+    writeFile (source </> copyOf (n 4)) "nobody's"
+    importing'
+      `shouldThrow` says
+        [ show (copyOf (n 1)) <> " has the same bytes as " <> digits (n 1) <> ".data, so it can go",
+          "rm " <> source' (copyOf (n 1)),
+          show (copyOf (n 2)) <> " differs from " <> digits (n 2) <> ".data. It has 4 bytes of ",
+          "3.data\" differs from " <> digits (n 2) <> ".data. It has 6 bytes of ",
+          show (copyOf (n 3)) <> " is the only data of " <> show (n 3) <> ", which has none now",
+          putting (n 3),
+          show (copyOf (n 4)) <> " is the only data of " <> show (n 4) <> ", but there is no such node"
+        ]
+    -- the file of a node, without which the graph is damaged
+    renameFile (metadataFile source (n 1)) (source </> (digits (n 1) <> " 2.json"))
+    importing' `shouldThrow` says ["damaged-graph", "2.json\" is all that there is of the file of " <> show (n 1)]
+    writeFile (source </> ("." <> digits (n 3) <> ".data.icloud")) "x"
+    importing' `shouldThrow` says [digits (n 3) <> ".data, which iCloud hasn't downloaded: download that first"]
   it "takes a URL with a domain of any length" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         domain = replicate 1025 'a'
