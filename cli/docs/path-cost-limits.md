@@ -362,15 +362,12 @@ with the matcher fixes unless said otherwise):
    (`resolveStretch`, its `combine`). Nobody has tried to make that
    search cleverer.
 2. **Matching on a graph where steps match several edges.** The matcher
-   lists every match of a connected part of the pattern, though `ls`
-   prints only distinct routes. `ls (a & b)/(a & b)/(a & b)` (8 routes)
-   on a complete graph of two nodes allocates 1.6 GB, and on three
-   nodes more than 3 GB. `ls a/a/a/a/a/a/a/a/a/a/a/a` exceeds 3 GB when
-   every node has four `a` edges. How many matches a pattern has
-   depends on the graph and multiplies across independent routes. (A
-   matcher that does not multiply independent branches seems possible
-   for these tree-shaped patterns; that is reasoning, not something
-   that was run, and it would be a redesign of resolution.)
+   lists every way to walk the first route through a connected part of
+   the pattern. `ls a/a/a/a/a/a/a/a/a/a/a/a` exceeds 3 GB when every
+   node has four `a` edges. The other routes multiply the work only
+   where they part and meet again ("Which walks can be completed" in
+   path-route-ir.md section 4). `resolve` lists every match, and that
+   number multiplies across independent routes.
 3. **`mk`.** On an empty graph: `mk x & (a & b)/…` with five groups
    (161 steps) takes 0.27 s, with six (385 steps) 1.4 s, with seven
    (897 steps) 14 s; `mk x & (a & b & c)/…` with five groups (1,216

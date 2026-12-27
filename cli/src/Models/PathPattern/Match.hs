@@ -38,6 +38,7 @@ module Models.PathPattern.Match
   )
 where
 
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Models.Connect
@@ -71,7 +72,12 @@ data Partial = Partial
 data Resolution = Resolution
   { patternPath :: PatternPath,
     current :: Maybe NID,
-    components :: [(Component, [Partial])]
+    components :: [(Component, [Partial])],
+    -- | The components cut down to the edges of the first route, with each way
+    -- of walking those that is part of a solution. The solutions multiply with
+    -- the ways of walking the other routes, and commands mostly need only the
+    -- first.
+    firstWalks :: [(Component, [Partial])]
   }
   deriving stock (Eq, Show)
 
@@ -183,10 +189,16 @@ matchPatternWithin candidates graph cur p = do
   let values = mapFromList boundValues :: Map PVertex NID
   guard $ all (\(v, n) -> testAccepts (vertexTest p v) n) boundValues
   guard $ all (isJust . graph.node . snd) boundValues
-  let solve c = (c, solveComponent values c)
+  let solve c = (c, walks values c.edges (Partial mempty mempty))
       comps = map solve (patternComponents p)
   guard $ all (not . null . snd) comps
-  pure Resolution {patternPath = p, current = cur, components = comps}
+  pure
+    Resolution
+      { patternPath = p,
+        current = cur,
+        components = comps,
+        firstWalks = mapMaybe (walkFirst values . fst) comps
+      }
   where
     isVar = \case
       Var _ -> True
@@ -196,7 +208,32 @@ matchPatternWithin candidates graph cur p = do
       Fixed n -> Just n
       Var _ -> Nothing
     specs = patternEdges p
-    solveComponent values c = go c.edges (Partial mempty mempty)
+    firstEdges = setFromList (map (.edge) (NE.head p.routes).hops) :: Set EdgeId
+    walkFirst values c = do
+      -- the first route is first in the order of the edges
+      let (ofFirst, others) = span (`member` firstEdges) c.edges
+          firstVars = setFromList (concatMap variables ofFirst)
+          -- Whether every walk of the first route is part of a solution because
+          -- the other routes only branch off from it and each other, and never
+          -- meet again. 'loadPattern' leaves a node as a candidate only if each
+          -- step to or from it can be taken from or to another candidate, so
+          -- along a branch there is always a next node. The edges of a component
+          -- are connected, so there is no cycle if each of the others that links
+          -- two variables adds one.
+          othersBranchOff =
+            all (`member` candidates) c.vars
+              && length (filter ((== 2) . length . variables) others)
+                == length (c.vars `difference` firstVars)
+          canBeCompleted walked = not (null (walks values others walked))
+      guard $ not (null ofFirst)
+      Just
+        ( Component {vars = firstVars, edges = ofFirst},
+          (if othersBranchOff then id else filter canBeCompleted) $
+            walks values ofFirst (Partial mempty mempty)
+        )
+    variables e = [v | Just spec <- [lookup e specs], Var v <- [spec.source, spec.target]]
+    -- every way of walking the edges in order that agrees with what is bound
+    walks values = go
       where
         valueOf partial = \case
           Var v -> lookup v partial.nodes
@@ -461,22 +498,14 @@ concreteRoute r w rt =
 concreteRoutes :: Resolution -> Witness -> [ConcreteRoute]
 concreteRoutes r w = map (concreteRoute r w) (toList r.patternPath.routes)
 
--- | The witnesses of only the components the given edges belong to.
-witnessesFor :: Set EdgeId -> Resolution -> [Witness]
-witnessesFor es r =
-  combine [ps | (c, ps) <- r.components, any (`member` es) c.edges]
-
--- | The solutions of the component each pattern edge belongs to. An edge
--- belongs to exactly one component. Built once for a resolution, so that
--- its routes need not each look through every component.
-solutionsByEdge :: Resolution -> Map EdgeId [Partial]
-solutionsByEdge r =
-  mapFromList [(e, ps) | (c, ps) <- r.components, e <- c.edges]
-
--- | Likewise for each variable, which also belongs to one component.
-solutionsByVar :: Resolution -> Map VarId [Partial]
-solutionsByVar r =
-  mapFromList [(v, ps) | (c, ps) <- r.components, v <- toList c.vars]
+-- | The solutions of the component that each edge or variable of the pattern
+-- belongs to, or for one of the first route only the walks of that route. Each
+-- belongs to exactly one component. Built once for a resolution, so that its
+-- routes need not each look through every component.
+solutionsBy :: (Ord k) => (Component -> [k]) -> Resolution -> Map k [Partial]
+solutionsBy keysOf r = byKey r.firstWalks <> byKey r.components
+  where
+    byKey cs = mapFromList [(k, ps) | (c, ps) <- cs, k <- keysOf c]
 
 -- | Every node an output can be.
 targets :: Resolution -> Set NID
@@ -485,7 +514,7 @@ targets r = foldMap endValues ends
     -- many routes may end at one vertex
     ends :: Set PVertex
     ends = setFromList (map routeEnd (toList r.patternPath.routes))
-    byVar = solutionsByVar r
+    byVar = solutionsBy (toList . (.vars)) r
     endValues = \case
       Var v ->
         setFromList
@@ -495,13 +524,14 @@ targets r = foldMap endValues ends
           ]
       bound -> singletonSet (vertexValue r (Witness mempty mempty) bound)
 
--- | Every concrete version of route 0, in witness order.
+-- | Every concrete version of route 0, in witness order. Each is there once:
+-- 'stepEdges' lists an edge once, so two walks differ in the label or the node
+-- of a step.
 selectedRoutes :: Resolution -> [ConcreteRoute]
 selectedRoutes r =
-  ordNub [concreteRoute r w selected | w <- witnessesFor edges r]
+  [concreteRoute r w selected | w <- combine (map snd r.firstWalks)]
   where
     selected :| _ = r.patternPath.routes
-    edges = setFromList (map (.edge) selected.hops)
 
 firstSelectedRoute :: Resolution -> ConcreteRoute
 firstSelectedRoute r = case selectedRoutes r of
@@ -531,7 +561,7 @@ routeLastEdges r =
                     }
     ]
   where
-    byEdge = solutionsByEdge r
+    byEdge = solutionsBy (.edges) r
     solutions e =
       fromMaybe (error "routeLastEdges: edge outside every component") $
         lookup e byEdge

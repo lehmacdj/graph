@@ -2417,6 +2417,23 @@ spec_listedTags =
         ]
         `shouldBe` [["#t", "#u", "#w"], ["#w", "#x"]]
 
+-- | A path that parts and meets twice, with n * n matches: of each, only the walk
+-- of the first route may stay in memory. With a solution kept for each, this
+-- needs more than 170 MB, else less than 60.
+spec_memoryOfMatches :: Spec
+spec_memoryOfMatches =
+  it "keeps of the matches of a path only the walks of its first route" $
+    withSystemTempDirectory "ge-matches" \scratch -> do
+      let dir = scratch </> "g"
+          around n =
+            [(nilNID, "a", n), (n, "u", n), (n, "v", n), (n, "b", nilNID)]
+      createLogGraph dir
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        ensureSystemNodes tx
+        sequence_ [link tx source label sink | i <- [1 .. 300], (source, label, sink) <- around (smallNID i)]
+      geWith [("GHCRTS", "-M100m")] dir ["-e", "cd a/@/(u & v)/@/b/a/@/(u & v)/@/b; nid"]
+        `shouldReturn` (0, encodeUtf8 (tshow nilNID) <> "\n", "")
+
 -- | Facts that other devices write
 -- (docs/storage-sync-next/data-model.md, "The graph and its log")
 spec_factsOfOtherDevices :: Spec

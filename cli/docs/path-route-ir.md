@@ -1169,7 +1169,8 @@ data Partial = Partial
 data Resolution = Resolution
   { patternPath :: PatternPath                -- `pattern` is a keyword
   , current    :: Maybe NID
-  , components :: [(Component, [Partial])] }  -- no list of partials is empty
+  , components :: [(Component, [Partial])]    -- no list of partials is empty
+  , firstWalks :: [(Component, [Partial])] }  -- the same for route 0 alone
 data ResolvedPath = ResolvedPath
   { resolutions      :: [Resolution]     -- one per matching alternative
   , graph            :: Graph LabelRef IsThin
@@ -1185,6 +1186,22 @@ routeLastEdges :: Resolution -> Map Int (Set (Edge KnownLabel))
 witnesses      :: Resolution -> [Witness]                -- lazy product
 ```
 
+- **The first route.** Commands mostly need only route 0 and its targets. The
+  solutions of a component multiply where the ways of walking its other
+  routes do: `#a/./author & #b/./author` has one for each pair of things with
+  the tags and a common author. So `firstWalks` has the components cut down to
+  the edges of route 0, with each way of walking those that is part of a
+  solution, once. `targets`, `selectedRoutes` and the last edges of route 0
+  come from these. The lists of `components` are lazy, and only what needs the
+  other routes goes through them.
+- **Which walks can be completed.** If the other routes only branch off from
+  route 0 and from each other, and never meet again, all of them can:
+  `loadPattern` leaves a node as a candidate only if each step to or from it
+  has a candidate at its other end, so a branch can always be followed to its
+  end. This is counted, not searched: each edge between two variables that
+  isn't in route 0 has to bring one new variable. Otherwise, as in
+  `(a & b)/@/(c & d)/@`, each walk is tried with the other routes until a
+  solution is found, which isn't kept.
 - **Order.** Components are ordered by first appearance along the routes.
   Partials within a component are ordered lexicographically by their
   concrete hops in route order. `witnesses` enumerates component-major.

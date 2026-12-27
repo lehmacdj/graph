@@ -212,7 +212,8 @@ witnessesForReference es r =
       { patternPath = r.patternPath,
         current = r.current,
         components =
-          [(c, ps) | (c, ps) <- r.components, any (`elem` c.edges) es]
+          [(c, ps) | (c, ps) <- r.components, any (`elem` c.edges) es],
+        firstWalks = []
       }
 
 targetsReference :: Resolution -> Set NID
@@ -319,6 +320,20 @@ spec_projections = describe "projections agree with scanning every component" do
                 Nothing -> property True
                 Just r -> projections r === projectionsReference r
 
+-- | 'matchPattern' has no candidates, and so tries whether each walk of the
+-- first route can be completed.
+spec_matchingCandidates :: Spec
+spec_matchingCandidates =
+  it "what loadPattern leaves gives the same matches as the whole graph" $
+    withMaxSuccess 5000 $
+      forAll ((,) <$> genRoutesOf 4 2 <*> genGraph) \(p, g) ->
+        let matched = matchPattern (lookupIn g) (Just corpusCurrent) p
+            size = length . take 201
+            fewEnough = all ((<= 200) . product . map (size . snd) . (.components)) matched
+         in fewEnough
+              ==> (resolveIn g (PathQuery (singletonSet p))).resolutions
+              === toList matched
+
 -- | 'stepEdges' by trying every edge of the node.
 stepEdgesReference :: Lookup -> NID -> EdgeSpec -> [(KnownLabel, NID)]
 stepEdgesReference graph source spec = case graph.node source of
@@ -418,6 +433,34 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
     grows \n -> do
       let matched = matchPattern (lookupIn g) (Just cur) (fanPattern n)
       fmap targets matched `shouldBe` Just (singletonSet cur)
+  it "the first routes of walks that meet at few nodes" do
+    -- from the current node over n nodes to one of two, twice: there are
+    -- n * n / 2 solutions, and n first routes
+    let p =
+          pat
+            [ route current [out 1 "a" (var 1), out 2 "b" (var 0)],
+              route current [out 3 "a" (var 2), out 4 "b" (var 0)]
+            ]
+        through i = [edge' 1 "a" (i + 3), edge' (i + 3) "b" (2 + i `mod` 2)]
+        meeting = mapFromList [(n, concatMap through [1 .. n]) | n <- [small, 16 * small]]
+    grows \n -> do
+      let found = resolvedIn (findWithDefault [] n (meeting :: Map Int [Edge Text])) p
+      fmap (length . selectedRoutes) found `shouldBe` Just n
+      fmap targets found `shouldBe` Just (setFromList [smallNID 2, smallNID 3])
+  it "the first routes when the others only branch off" do
+    -- two routes to the same n nodes, each over a node of its own with an edge
+    -- to all of them: a walk need not be looked up among the edges of the
+    -- other node
+    let p =
+          pat
+            [ route current [out 1 "a" (var 1), outW 2 (var 0)],
+              route current [out 3 "b" (var 2), outW 4 (var 0)]
+            ]
+        edges n = edge' 1 "a" 2 : edge' 1 "b" 3 : [edge' h "c" (i + 3) | h <- [2, 3], i <- [1 .. n]]
+        between = mapFromList [(n, edges n) | n <- [small, 16 * small]]
+    grows \n -> do
+      let found = resolvedIn (findWithDefault [] n (between :: Map Int [Edge Text])) p
+      fmap (length . selectedRoutes) found `shouldBe` Just n
   it "a literal step does not visit the other edges of its node" do
     -- 16 times the edges: visiting them all allocates 16 times as much,
     -- finding the label in the ordered set hardly more
@@ -443,6 +486,10 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
           outgoing = setFromList [Connect (textLabel (tshow i)) cur | i <- [1 .. n]],
           augmentation = ()
         }
+    resolvedIn edges p = do
+      let graph = lookupIn (graphWithEdges edges :: Graph Text ())
+      (candidates, loaded) <- runIdentity (loadPattern (readingLookup graph) cur p)
+      matchPatternWithin candidates loaded (Just cur) p
     small = 250 :: Int
     grows :: (Int -> IO ()) -> IO ()
     grows = growsLessThan 64
@@ -460,6 +507,33 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
             <> " then "
             <> show greater
             <> " bytes)"
+
+-- | Routes that part and meet again and again have to be tried together. That
+-- must cost no more than trying every walk of the first route does.
+spec_repeatedJoins :: Spec
+spec_repeatedJoins =
+  it "a walk that the other routes don't complete costs little, and is not kept" do
+    let n = 10
+        g =
+          graphWithEdges . concat $
+            [ [edge' 1 "a" i, edge' i "b" 1, edge' i "u" i, edge' i "v" next]
+            | i <- [2 .. n + 1],
+              let next = if i == n + 1 then 2 else i + 1
+            ] ::
+            Graph Text ()
+        resolved q = do
+          p <- toList (compilePath q).alternatives
+          (candidates, graph) <- toList (runIdentity (loadPattern (readingLookup (lookupIn g)) (smallNID 1) p))
+          toList (matchPatternWithin candidates graph (Just (smallNID 1)) p)
+    first' <-
+      allocatedBy $
+        map (sum . map (length . snd) . (.components)) (resolved [path| a/u/b/a/u/b/a/u/b/a/u/b |])
+          `shouldBe` [n * n * n * n]
+    joined <-
+      allocatedBy $
+        length (resolved [path| a/@/(u & v)/@/b/a/@/(u & v)/@/b/a/@/(u & v)/@/b/a/@/(u & v)/@/b |])
+          `shouldBe` 0
+    fromIntegral joined / fromIntegral first' `shouldSatisfy` (< (1.5 :: Double))
 
 spec_matchExamples :: Spec
 spec_matchExamples = describe "matching examples" do

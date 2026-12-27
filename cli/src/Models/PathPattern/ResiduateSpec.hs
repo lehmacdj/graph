@@ -62,6 +62,29 @@ resolvesIn g surface =
     (isJust . matchPattern (nodeIn g) (Just corpusCurrent))
     (compilePath surface).alternatives
 
+spec_alternativeResolves :: Spec
+spec_alternativeResolves = describe "an alternative resolves as it is" do
+  let resolvesWithout gone edges surface =
+        map
+          (runIdentity . alternativeResolves reader corpusCurrent)
+          (toList (compilePath surface).alternatives)
+        where
+          whole = readingLookup (nodeIn (graphWithEdges edges))
+          reader = whole {readNode = \n -> if n == gone then pure Nothing else whole.readNode n}
+      from = Edge corpusCurrent
+      n2 = smallNID 2
+      n3 = smallNID 3
+      n4 = smallNID 4
+  it "unless a node of another route than the first is missing" do
+    let apart = resolvesWithout n3 [from "a" n2, from "b" n3]
+        branching = resolvesWithout n4 [from "x" n2, Edge n2 "a" n3, Edge n2 "b" n4]
+    apart [path| a & b |] `shouldBe` [False]
+    apart [path| a |] `shouldBe` [True]
+    branching [path| x/@/(a & b) |] `shouldBe` [False]
+    branching [path| x/@/a |] `shouldBe` [True]
+  it "if any of its matches has all of its nodes" do
+    resolvesWithout n2 [from "a" n2, from "a" n3] [path| a |] `shouldBe` [True]
+
 -- | The nodes a path writes as @\@N@ in some alternative.
 writtenNodes :: P.Path -> [NID]
 writtenNodes p =

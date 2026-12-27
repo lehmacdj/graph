@@ -36,6 +36,7 @@ module Models.PathPattern.Residuate
     residuate,
     residuateWithin,
     residuateNoting,
+    alternativeResolves,
     defaultMaxRepairs,
     Choice (..),
     chooseRepair,
