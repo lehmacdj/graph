@@ -416,63 +416,119 @@ public actor LogStore {
     static let batchSize = 1_024 * 1_024
     static let batchCount = 5_000
 
-    /// Stores the changes of an opened segment that this device doesn't have,
-    /// applies those that can apply now, and records what the segment holds. A
-    /// segment that isn't valid changes nothing.
+    /// A segment from the bucket, opened.
+    public struct OpenedSegment {
+        var content: ByteSource
+        var device: DeviceID
+        var positions: ClosedRange<UInt64>
+        var tag: TagPrefix
+
+        public init(
+            _ content: sending ByteSource, of device: DeviceID, positions: ClosedRange<UInt64>,
+            tag: TagPrefix
+        ) {
+            self.content = content
+            self.device = device
+            self.positions = positions
+            self.tag = tag
+        }
+    }
+
+    /// Stores one segment.
     public func receive(
         segment: sending ByteSource, of device: DeviceID, positions: ClosedRange<UInt64>,
         tag: TagPrefix
     ) async throws -> LogSegment.Verdict {
-        try await store(segment, of: device, positions: positions, tag: tag)
+        try await receive([OpenedSegment(segment, of: device, positions: positions, tag: tag)])[0]
     }
 
-    private func store(
-        _ segment: ByteSource, of device: DeviceID, positions: ClosedRange<UInt64>,
-        tag: TagPrefix
-    ) async throws -> LogSegment.Verdict {
-        let verdict = try LogSegment.read(
-            segment, graph: try graphID(), device: device, positions: positions)
-        guard case .valid = verdict else { return verdict }
-        var rest = try LogSegment.Changes(of: segment)
-        var isLast = false
+    /// Stores the changes of opened segments that this device doesn't have,
+    /// applies those that can apply now, and records what each segment holds. A
+    /// segment that isn't valid changes nothing. Small segments share a
+    /// transaction as small changes do.
+    /// - Returns: the verdict on each.
+    public func receive(
+        _ segments: sending [OpenedSegment]
+    ) async throws -> [LogSegment.Verdict] {
+        let graph = try graphID()
+        var verdicts: [LogSegment.Verdict] = []
+        var left: [Reading] = []
+        for segment in segments {
+            let verdict = try LogSegment.read(
+                segment.content, graph: graph, device: segment.device,
+                positions: segment.positions)
+            verdicts.append(verdict)
+            guard case .valid = verdict else { continue }
+            left.append(Reading(segment, rest: try LogSegment.Changes(of: segment.content)))
+        }
+        while !left.isEmpty {
+            // Read before the lock is taken, since a large one takes a while.
+            var batches: [Batch] = []
+            var (count, size) = (0, 0)
+            repeat {
+                batches.append(
+                    try nextBatch(of: &left[batches.count].rest, count: &count, size: &size))
+            } while left[batches.count - 1].rest.isAtEnd && batches.count < left.count
+            left = try await transaction(by: .engine) { [left] in
+                var left = left
+                for (index, batch) in batches.enumerated() {
+                    try store(batch, of: &left[index])
+                }
+                return left
+            }
+            left.removeAll { $0.rest.isAtEnd }
+            announceChange()
+        }
+        return verdicts
+    }
+
+    /// How far a segment is stored.
+    private struct Reading {
+        let segment: OpenedSegment
+        var rest: LogSegment.Changes
+        /// The numbers of the changes so far.
         var changes: [Int64] = []
         var skipped: (count: Int, reason: String) = (0, "")
-        repeat {
-            // Read before the lock is taken, since a large one takes a while.
-            let batch = try nextBatch(of: &rest)
-            isLast = rest.isAtEnd
-            (changes, skipped) = try await transaction(by: .engine) { [changes, skipped, isLast] in
-                var (changes, skipped) = (changes, skipped)
-                let earlier = changes.count
-                for (verdict, bytes) in batch {
-                    if let id = verdict.id {
-                        changes.append(try receive(bytes, verdict, id))
-                    } else if case .noID(let reason) = verdict {
-                        if skipped.count == 0 { skipped.reason = reason }
-                        skipped.count += 1
-                    }
-                }
-                // Also before the last batch, so that the notice is never behind.
-                try noLongerMissing(changes[earlier...])
-                if isLast {
-                    let name = ObjectName.segment(device: device, positions: positions, tag: tag)
-                    try addNotice(ofSkipped: skipped.count, in: name.path, because: skipped.reason)
-                    try tables.recordRead(positions, tag, of: device, changes: changes)
-                }
-                return (changes, skipped)
-            }
-            announceChange()
-        } while !isLast
-        return verdict
+
+        init(_ segment: OpenedSegment, rest: LogSegment.Changes) {
+            self.segment = segment
+            self.rest = rest
+        }
     }
 
-    /// The next changes that share a transaction.
+    /// Changes that share a transaction.
+    private typealias Batch = [(verdict: OperationVerdict, bytes: ByteSource)]
+
+    /// Stores the next changes of a segment, and after the last ones what it holds.
+    private func store(_ batch: Batch, of reading: inout Reading) throws {
+        let earlier = reading.changes.count
+        for (verdict, bytes) in batch {
+            if let id = verdict.id {
+                reading.changes.append(try receive(bytes, verdict, id))
+            } else if case .noID(let reason) = verdict {
+                if reading.skipped.count == 0 { reading.skipped.reason = reason }
+                reading.skipped.count += 1
+            }
+        }
+        // Also before the last batch, so that the notice is never behind.
+        try noLongerMissing(reading.changes[earlier...])
+        guard reading.rest.isAtEnd else { return }
+        let segment = reading.segment
+        let name = ObjectName.segment(
+            device: segment.device, positions: segment.positions, tag: segment.tag)
+        try addNotice(
+            ofSkipped: reading.skipped.count, in: name.path, because: reading.skipped.reason)
+        try tables.recordRead(
+            segment.positions, segment.tag, of: segment.device, changes: reading.changes)
+    }
+
+    /// The next changes of a segment that fit into a transaction which has so many
+    /// already, of so many bytes.
     private func nextBatch(
-        of changes: inout LogSegment.Changes
-    ) throws -> [(verdict: OperationVerdict, bytes: ByteSource)] {
-        var batch: [(verdict: OperationVerdict, bytes: ByteSource)] = []
-        var size = 0
-        while batch.count < Self.batchCount {
+        of changes: inout LogSegment.Changes, count: inout Int, size: inout Int
+    ) throws -> Batch {
+        var batch: Batch = []
+        while count < Self.batchCount {
             var rest = changes
             guard var bytes = try rest.next(), size == 0 || size + bytes.count <= Self.batchSize
             else { break }
@@ -481,6 +537,7 @@ public actor LogStore {
                 bytes = ByteSource(try bytes.read(0..<bytes.count))
             }
             batch.append((try LogOperation.read(bytes), bytes))
+            count += 1
             size += bytes.count
             changes = rest
         }

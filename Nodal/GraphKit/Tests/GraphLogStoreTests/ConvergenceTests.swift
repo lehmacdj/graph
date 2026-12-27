@@ -157,6 +157,71 @@ private struct SplitMix: RandomNumberGenerator {
         }
     }
 
+    /// Segments that arrive together leave what they leave one by one, whichever of them
+    /// hold the same changes, no change, or aren't valid.
+    @Test(arguments: 0..<12) func segmentsTogether(_ seed: UInt64) async throws {
+        var random = SplitMix(state: seed)
+        let scratch = try Scratch()
+        let writers = try ["a", "b"].map { try scratch.store($0, mode: .synced) }
+        for _ in 0..<60 {
+            scratch.advance(1)
+            let index = Int.random(in: 0..<2, using: &random)
+            let picks = (0..<4).map { _ in Int.random(in: 0..<4, using: &random) }
+            try await writers[index].write { change in
+                let e = edge(picks[0], picks[1], picks[2])
+                switch picks[3] {
+                case 0: try change.removeEdge(e)
+                case 1: try change.deleteNode(e.source)
+                default: try change.insertEdge(e)
+                }
+                // So that no change is empty.
+                try change.setData(.inline(Data([UInt8(picks[0])])), of: e.sink)
+            }
+            if picks[3] == 3 { try await writers[1 - index].receiveAll(from: writers[index]) }
+        }
+        var segments: [(bytes: Data, device: DeviceID, positions: ClosedRange<UInt64>)] = []
+        for writer in writers {
+            let (changes, device) = (try await writer.ownChanges(), try await writer.deviceID())
+            for position in changes.indices {
+                var some = Array(changes[position...].prefix(Int.random(in: 0...3, using: &random)))
+                if Int.random(in: 0..<8, using: &random) == 0 { some.append(Data([0xa0])) }
+                let first = UInt64(position * 10 + 1)
+                let positions = first...(first + UInt64(max(some.count, 1)) - 1)
+                var bytes = LogSegment.encode(
+                    graph: testGraph, device: device, positions: positions, operations: some)
+                if Int.random(in: 0..<8, using: &random) == 0 { bytes.removeLast() }
+                segments.append((bytes, device, positions))
+            }
+        }
+        segments.shuffle(using: &random)
+        let alone = try scratch.store("alone", mode: .synced)
+        let together = try scratch.store("together", mode: .synced)
+        var expected: [String] = [], verdicts: [String] = []
+        for (bytes, device, positions) in segments {
+            let verdict = try await alone.receive(
+                segment: ByteSource(bytes), of: device, positions: positions, tag: testTag(bytes))
+            expected.append("\(verdict)")
+        }
+        var rest = segments[...]
+        while !rest.isEmpty {
+            let some = Array(rest.prefix(Int.random(in: 1...20, using: &random)))
+            rest = rest.dropFirst(some.count)
+            verdicts += try await together.receive(some.map { bytes, device, positions in
+                LogStore.OpenedSegment(
+                    ByteSource(bytes), of: device, positions: positions, tag: testTag(bytes))
+            }).map { "\($0)" }
+        }
+        #expect(verdicts == expected)
+        #expect(try await together.state() == alone.state())
+        for query in [
+            "SELECT * FROM segment ORDER BY n", "SELECT * FROM segment_change ORDER BY 1, 2",
+        ] {
+            #expect(try await together.rows(query) == alone.rows(query))
+        }
+        #expect(try await together.notices() == alone.notices())
+        try await together.expectRebuilds()
+    }
+
     /// Every kind of change that can arrive, in two orders. With
     /// `GRAPHS_TO_KEEP`, the graphs stay there for a check by another program.
     @Test func everyKindOfChange() async throws {

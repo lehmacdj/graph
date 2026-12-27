@@ -304,7 +304,8 @@ actor Discovery {
     /// The most memory that the segments in flight take together. One is always
     /// fetched, whatever it takes.
     static let memoryLimit: Int64 = 32 * 1_024 * 1_024
-    /// After so many failures in a row, the bucket can't be reached.
+    /// After so many failures in a row, the bucket can't be reached, or the database not
+    /// written.
     static let failuresInARow = 20
     /// How long a log is listed again whose listed segments are gone.
     static let relistingTime = Duration.seconds(30)
@@ -333,8 +334,12 @@ actor Discovery {
         report.fail("ops/v1/", RemoteChangesTooFast())
     }
 
+    /// Segments are stored together, so many at most, since each transaction writes much more
+    /// than a small segment holds.
+    static let segmentsInATransaction = 512
+
     /// Fetches each segment that waits once, several at a time, and stores them
-    /// one after the other.
+    /// as they come. While others keep coming, they wait for each other for a second at most.
     /// - Returns: the logs in which some are gone, each with the lowest position
     ///   at which one of them ends.
     private func fetch(
@@ -343,18 +348,38 @@ actor Discovery {
         counter += 1
         let round = counter
         var gone: [DeviceID: UInt64] = [:]
-        var failuresInARow = 0
+        var (failuresInARow, storeFailures) = (0, 0)
         try await withThrowingTaskGroup(
-            of: (RemoteSegment, Result<RemoteGraph.SegmentReading, any Error>).self
+            // Nil when a second is over.
+            of: (RemoteSegment, Result<RemoteGraph.SegmentReading, any Error>)?.self
         ) { group in
             // One that has to wait until there is room for it.
             var next: RemoteSegment?
+            // Those that are to be stored take memory too.
             var (inFlight, memory) = (0, Int64(0))
+            var opened: [(segment: RemoteSegment, content: SegmentContent)] = []
+            // How many are stored together: more each time, and again one alone after a failure.
+            var most = 1
+            // For how long they wait for each other.
+            var (isTimed, isTimeOver) = (false, false)
             while true {
-                while inFlight < options.fetchesInFlight, failuresInARow < Self.failuresInARow {
+                if !opened.isEmpty,
+                    inFlight == 0 || inFlight < options.fetchesInFlight - 1
+                        || opened.count >= most || isTimeOver
+                {
+                    let some = opened
+                    opened = []
+                    memory -= some.reduce(0) { $0 + Self.memory(for: $1.segment) }
+                    try await store(some, &storeFailures, &report)
+                    most = storeFailures == 0 ? min(2 * most, Self.segmentsInATransaction) : 1
+                }
+                isTimeOver = false
+                while inFlight < options.fetchesInFlight,
+                    max(failuresInARow, storeFailures) < Self.failuresInARow
+                {
                     if next == nil { next = try await store.nextListed(round: round, of: device) }
                     guard let segment = next,
-                        inFlight == 0 || memory + Self.memory(for: segment) <= Self.memoryLimit
+                        memory == 0 || memory + Self.memory(for: segment) <= Self.memoryLimit
                     else { break }
                     next = nil
                     inFlight += 1
@@ -369,28 +394,60 @@ actor Discovery {
                         }
                     }
                 }
-                guard let (segment, reading) = try await group.next() else { return }
+                if inFlight == 0 && opened.isEmpty { return group.cancelAll() }
+                if !opened.isEmpty && !isTimed {
+                    isTimed = true
+                    group.addTask { [options] in
+                        try? await options.sleep(.seconds(1))
+                        return nil
+                    }
+                }
+                guard let (segment, reading) = try await group.next()! else {
+                    (isTimed, isTimeOver) = (false, true)
+                    continue
+                }
+                inFlight -= 1
                 do {
-                    if try await take(segment, try reading.get()) {
+                    switch try reading.get() {
+                    case .opened(let content):
+                        opened.append((segment, content))
                         failuresInARow = 0
-                    } else {
+                        continue
+                    case .absent:
                         let last = segment.positions.upperBound
                         gone[segment.device] = min(gone[segment.device] ?? last, last)
+                    case .junk(let junk): throw junk
+                    case .tooLarge:
+                        try await store.setListed(segment, .invalid)
+                        try await reportInvalid(
+                            segment,
+                            "it is larger than a segment can be (\(segment.size) bytes)")
+                        failuresInARow = 0
                     }
                 } catch {
-                    try rethrowCancellation(error)
-                    if try await store.noteFailure(of: segment, isJunk: error is JunkObject) {
-                        try await reportInvalid(segment, describe(error))
-                    } else {
+                    // A stop loses nothing that is here.
+                    if Task.isCancelled { try? await store(opened) }
+                    if try await !isInvalid(segment, after: error) {
                         report.fail(segment.name.path, error)
                         failuresInARow += 1
                     }
                 }
-                inFlight -= 1
                 memory -= Self.memory(for: segment)
             }
         }
         return gone
+    }
+
+    /// Whether a segment that failed was junk for the second time. Otherwise it is tried again.
+    private func isInvalid(
+        _ segment: RemoteSegment, after error: any Error
+    ) async throws -> Bool {
+        try rethrowCancellation(error)
+        guard try await store.noteFailure(of: segment, isJunk: error is JunkObject) else {
+            return false
+        }
+        try await reportInvalid(segment, describe(error))
+        return true
     }
 
     /// Its envelope and its plaintext, or as much of them as is in memory at a
@@ -399,24 +456,46 @@ actor Discovery {
         2 * min(max(segment.size, 0), RemoteGraph.partSize)
     }
 
-    /// Stores what was fetched. Throws if it is to be fetched again.
-    /// - Returns: false if the segment is gone.
-    private func take(
-        _ segment: RemoteSegment, _ reading: RemoteGraph.SegmentReading
-    ) async throws -> Bool {
-        switch reading {
-        case .absent: return false
-        case .junk(let junk): throw junk
-        case .tooLarge:
-            try await store.setListed(segment, .invalid)
-            try await reportInvalid(
-                segment, "it is larger than a segment can be (\(segment.size) bytes)")
-            return true
-        case .opened(let content):
-            switch try await store.receive(
-                segment: content.source(), of: segment.device, positions: segment.positions,
+    /// Stores what was fetched, each alone if that fails, so that one that can't be stored
+    /// doesn't hold up the others. After too many failures in a row, the rest is fetched again
+    /// by the next discovery.
+    private func store(
+        _ opened: [(segment: RemoteSegment, content: SegmentContent)],
+        _ failuresInARow: inout Int, _ report: inout Report
+    ) async throws {
+        guard failuresInARow < Self.failuresInARow else { return }
+        if opened.count > 1 {
+            do {
+                return try await store(opened)
+            } catch {
+                try rethrowCancellation(error)
+                // Each may have taken 5 seconds, if another program holds the database.
+                failuresInARow += 1
+            }
+        }
+        for one in opened where failuresInARow < Self.failuresInARow {
+            do {
+                try await store([one])
+                failuresInARow = 0
+            } catch {
+                if try await isInvalid(one.segment, after: error) { continue }
+                report.fail(one.segment.name.path, error)
+                failuresInARow += 1
+            }
+        }
+    }
+
+    /// Stores what was fetched. If it throws, all of it is to be stored or fetched again.
+    private func store(
+        _ opened: [(segment: RemoteSegment, content: SegmentContent)]
+    ) async throws {
+        let verdicts = try await store.receive(opened.map { segment, content in
+            LogStore.OpenedSegment(
+                content.source(), of: segment.device, positions: segment.positions,
                 tag: segment.tag)
-            {
+        })
+        for ((segment, _), verdict) in zip(opened, verdicts) {
+            switch verdict {
             case .valid:
                 try await store.setListed(segment, .read)
                 try await store.dropNotices(.invalidSegment, about: remote.key(segment.name))
@@ -431,7 +510,6 @@ actor Discovery {
                 try await store.setListed(segment, .invalid)
                 try await reportInvalid(segment, reason)
             }
-            return true
         }
     }
 

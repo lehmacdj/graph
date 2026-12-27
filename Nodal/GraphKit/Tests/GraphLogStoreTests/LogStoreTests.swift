@@ -1326,6 +1326,37 @@ import Testing
         #expect(commits.withLock { $0 } == 6)
     }
 
+    /// Segments that arrive together share transactions only up to the limits, by their size
+    /// and by the number of their changes, though none reaches a limit alone.
+    @Test(arguments: [
+        (segments: 6, changes: 3, bytes: 100_000),
+        (segments: 3, changes: LogStore.batchCount * 2 / 5, bytes: 0),
+    ])
+    func manySmallSegments(segments: Int, changes: Int, bytes: Int) async throws {
+        let commits = Mutex(0)
+        var options = scratch.options
+        options.didCommit = { commits.withLock { $0 += 1 } }
+        let store = try LogStore.create(
+            at: scratch.root.appending(path: "g"), mode: .synced, graph: testGraph,
+            options: options)
+        let actions: [LogAction] =
+            bytes == 0 ? [] : [.setData(node(1), .inline(Data(count: bytes)), replaces: [])]
+        let opened = try (0..<segments).map { index in
+            let first = UInt64(index * changes + 1)
+            let positions = first...(first + UInt64(changes) - 1)
+            let segment = LogSegment.encode(
+                graph: testGraph, device: otherDevice, positions: positions,
+                operations: try (0..<changes).map { _ in try operation(actions) })
+            #expect(changes < LogStore.batchCount && segment.count < LogStore.batchSize)
+            return LogStore.OpenedSegment(
+                ByteSource(segment), of: otherDevice, positions: positions, tag: testTag(segment))
+        }
+        _ = try await store.receive(opened)
+        #expect(commits.withLock { $0 } == 2)
+        #expect(try await store.count("segment") == segments)
+        #expect(try await store.count("change WHERE state = 3") == segments * changes)
+    }
+
     /// What an invalid change names as its previous one doesn't count.
     @Test func lastIDsWithAnInvalidChange() async throws {
         let store = try scratch.store("g", mode: .synced)
