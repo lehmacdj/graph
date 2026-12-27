@@ -112,7 +112,7 @@ public struct GraphActions: Sendable {
             var last = ContinuousClock.now - .seconds(60)
             return try await LogStore.waitForEngine(of: store, patience: context.patience) {
                 let state = try await store.syncState()
-                guard let text = try await progress(state) else { return .ended(()) }
+                guard let text = try await progress(state) else { return (.ended(()), "") }
                 if text != shown, ContinuousClock.now - last > .seconds(2) {
                     self.progress(text)
                     (shown, last) = (text, .now)
@@ -121,15 +121,13 @@ public struct GraphActions: Sendable {
                     warn(error)
                 }
                 problem = state.lastError
-                return .waiting(problem: problem)
+                return (.waiting(problem: problem), text)
             }
         }
         switch end {
         case .ended: return true
         case .tooLong(let problem): throw ServiceError.stoppedWaiting(problem: problem)
         case .noEngine:
-            // The last look can have been before the engine's last words.
-            if try await progress(try await store.syncState()) == nil { return true }
             let entry = try context.configuration.load().graph(directory: path)
             if let entry, entry.graph.isStopped {
                 show(entry.graph.stops(of: store.directory))

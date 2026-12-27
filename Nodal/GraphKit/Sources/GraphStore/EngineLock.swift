@@ -108,11 +108,12 @@ public final class EngineLock: Sendable {
         }
     }
 
-    /// The same, giving up after `timeout`: nil then.
+    /// The same, giving up after `timeout`: nil then. The news that the lock is free
+    /// can be late, so it tries once more before that.
     public static func acquire(
         graph directory: URL, timeout: Duration
     ) async throws -> EngineLock? {
-        try await withThrowingTaskGroup(of: EngineLock?.self) { group in
+        let lock = try await withThrowingTaskGroup(of: EngineLock?.self) { group in
             group.addTask { try await acquireCancellably(graph: directory) }
             group.addTask {
                 try await Task.sleep(for: timeout)
@@ -121,6 +122,8 @@ public final class EngineLock: Sendable {
             defer { group.cancelAll() }
             return try await group.next() ?? nil
         }
+        if let lock { return lock }
+        return try await tryAcquire(graph: directory)
     }
 
     /// Waits until no engine holds the lock (one may take it again at once),

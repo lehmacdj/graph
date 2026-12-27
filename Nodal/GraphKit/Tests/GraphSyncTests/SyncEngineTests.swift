@@ -87,6 +87,11 @@ extension LogStore {
     func unsentIDs() throws -> Set<Data> {
         Set(try db.rows("SELECT id FROM change WHERE not_sent = 1").map { $0.blob(0) })
     }
+
+    /// As an engine does whose news doesn't come.
+    fileprivate func markSentSilently() throws {
+        try db.execute("UPDATE change SET not_sent = 0")
+    }
 }
 
 @Suite struct SyncEngineTests {
@@ -820,11 +825,101 @@ extension LogStore {
     /// An engine that hangs without an error doesn't keep a command waiting.
     @Test(.timeLimit(.minutes(1))) func waitWithoutAProblem() async throws {
         let device = try await TestDevice(front, clock)
+        // It holds the lock of an engine.
+        defer { withExtendedLifetime(device) {} }
         let wait = try await LogStore.waitForEngine(of: device.store, patience: .milliseconds(50)) {
-            EngineProgress<Void>.waiting(problem: nil)
+            (EngineProgress<Void>.waiting(problem: nil), left: 1)
         }
         guard case .tooLong(let problem) = wait else { throw CancellationError() }
         #expect(problem.contains("doesn't say"))
+    }
+
+    /// Nothing tells the wait of a change here. It finds what the engine has done before
+    /// it gives up, goes on as long as each look finds something new, and otherwise says
+    /// what the last one found.
+    @Test(.timeLimit(.minutes(5))) func looksBeforeItGivesUp() async throws {
+        typealias Look = (EngineProgress<String>, left: Int)
+        let device = try await TestDevice(front, clock)
+        defer { withExtendedLifetime(device) {} }
+        func wait(for looks: [Look]) async throws -> (String, looks: Int) {
+            var count = 0
+            let wait = try await LogStore.waitForEngine(
+                of: device.store, patience: .milliseconds(1)
+            ) {
+                count += 1
+                return looks[min(count, looks.count) - 1]
+            }
+            return switch wait {
+            case .ended(let result): (result, count)
+            case .tooLong(let problem): (problem, count)
+            case .noEngine: ("no engine", count)
+            }
+        }
+        #expect(
+            try await wait(for: [(.waiting(problem: "offline"), 1), (.ended("done"), 0)])
+                == ("done", 2))
+        #expect(
+            try await wait(for: [
+                (.waiting(problem: "offline"), 2), (.waiting(problem: "offline"), 1),
+                (.waiting(problem: nil), 1), (.waiting(problem: "refused"), 1),
+            ]) == ("refused", 5))
+    }
+
+    /// A repair that gets on is no reason to give up, although the caller sees no
+    /// difference.
+    @Test(.timeLimit(.minutes(5))) func seesThatARepairGetsOn() async throws {
+        let device = try await TestDevice(front, clock)
+        defer { withExtendedLifetime(device) {} }
+        try await device.addNode()
+        try await device.store.requestRepair(of: testRemote)
+        var looks = 0
+        let wait = try await LogStore.waitForEngine(
+            of: device.store, patience: .milliseconds(1)
+        ) {
+            looks += 1
+            if looks == 2 { try await device.store.markSentSilently() }
+            return (looks < 3 ? .waiting(problem: "offline") : .ended("done"), left: 0)
+        }
+        guard case .ended("done") = wait else {
+            Issue.record("\(wait)")
+            return
+        }
+    }
+
+    /// An alarm that goes off during a long look doesn't end the wait right after it.
+    @Test(.timeLimit(.minutes(5))) func waitsAfterALongLook() async throws {
+        let device = try await TestDevice(front, clock)
+        defer { withExtendedLifetime(device) {} }
+        let patience = Duration.milliseconds(300)
+        var looks = 0
+        var end = ContinuousClock.now
+        let wait = try await LogStore.waitForEngine(of: device.store, patience: patience) {
+            looks += 1
+            // The news makes the second look begin before the alarm, except under heavy load.
+            // Then this tests nothing, and passes.
+            if looks == 1 { await device.store.announceChange() }
+            if looks == 2 {
+                try await Task.sleep(for: patience * 2)
+                end = .now
+            }
+            return (EngineProgress<Void>.waiting(problem: "offline"), left: looks < 2 ? 1 : 0)
+        }
+        guard case .tooLong = wait else { throw CancellationError() }
+        #expect(ContinuousClock.now - end >= patience)
+    }
+
+    /// What an engine did last counts also if it is gone when the wait hears of it.
+    @Test(.timeLimit(.minutes(5))) func looksOnceTheEngineIsGone() async throws {
+        let store = try UploaderTests().makeStore()
+        var looks = 0
+        let wait = try await LogStore.waitForEngine(of: store, patience: .seconds(3_600)) {
+            looks += 1
+            return (looks == 1 ? .waiting(problem: nil) : .ended("done"), left: 0)
+        }
+        guard case .ended("done") = wait else {
+            Issue.record("\(wait)")
+            return
+        }
     }
 
     /// A flush sends at once, although a discovery is waiting for the bucket.

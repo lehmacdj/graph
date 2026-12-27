@@ -11,6 +11,13 @@ public enum RepairStage: Int64, Sendable {
     case sending = 2
 }
 
+/// What shows that a repair is getting on.
+struct RepairProgress: Equatable {
+    var stage: RepairStage
+    var segmentsRead: Int64
+    var unsent: Int64
+}
+
 /// Asking for a repair of the bucket, and what the engine records of it
 /// (docs/storage-sync-next/rebuilding-and-recovery.md, The repair).
 extension LogStore {
@@ -161,6 +168,19 @@ extension LogStore {
                 SELECT count(*) FROM change WHERE not_sent = 1 AND n <= ?
                   AND n NOT IN (SELECT value FROM json_each(?))
                 """, [newest, numbers])!.int(0))
+        }
+    }
+
+    /// Nil if no repair is asked for or going on.
+    func repairProgress() throws -> RepairProgress? {
+        try read {
+            guard let stage = try tables.repairStage() else { return nil }
+            let row = try db.row(
+                """
+                SELECT (SELECT count(*) FROM main.segment),
+                  (SELECT count(*) FROM change WHERE not_sent = 1)
+                """)!
+            return RepairProgress(stage: stage, segmentsRead: row.int(0), unsent: row.int(1))
         }
     }
 

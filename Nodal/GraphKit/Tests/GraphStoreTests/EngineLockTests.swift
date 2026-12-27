@@ -56,4 +56,16 @@ import Testing
         // Free already: at once.
         try await EngineLock.waitUntilFree(graph: directory)
     }
+
+    /// However late it hears that the lock is free, it takes it before it gives up.
+    @Test func takesAFreeLockAfterTheTimeout() async throws {
+        let directory = temporaryGraphDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for _ in 0..<200 {
+            #expect(try await EngineLock.acquire(graph: directory, timeout: .zero) != nil)
+        }
+        let engine = try await EngineLock.tryAcquire(graph: directory)
+        #expect(try await EngineLock.acquire(graph: directory, timeout: .zero) == nil)
+        withExtendedLifetime(engine) {}
+    }
 }
