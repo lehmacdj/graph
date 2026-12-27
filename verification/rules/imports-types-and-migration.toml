@@ -867,7 +867,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "It refuses too if an edge from `system-nodes` has the name of a system node of the new graph and leads to another node (`system-name-in-use`)"
+text = "It refuses too if an edge from `system-nodes` has the name of a system node that is directly under it in the new graph, and leads to another node (`system-name-in-use`)"
 app = "-"
 gap = "Not built."
 
