@@ -87,15 +87,16 @@ resource "cloudflare_r2_bucket" "test" {
   force_destroy = true
 }
 
-data "cloudflare_account_api_token_permission_groups_list" "all" {
+data "cloudflare_account_api_token_permission_groups_list" "object_write" {
   account_id = var.account_id
+  scope      = "com.cloudflare.edge.r2.bucket"
 }
 
 locals {
   # Reads, lists, writes and also deletes: R2 has nothing between this and
   # read-only.
-  object_read_write = one([
-    for group in data.cloudflare_account_api_token_permission_groups_list.all.result :
+  object_write = one([
+    for group in data.cloudflare_account_api_token_permission_groups_list.object_write.result :
     group.id if group.name == "Workers R2 Storage Bucket Item Write"
   ])
 
@@ -113,7 +114,7 @@ resource "cloudflare_account_token" "device" {
   name       = "graph-sync-${each.key}"
   policies = [{
     effect            = "allow"
-    permission_groups = [{ id = local.object_read_write }]
+    permission_groups = [{ id = local.object_write }]
     resources = jsonencode({
       "com.cloudflare.edge.r2.bucket.${var.account_id}_default_${each.value}" = "*"
     })
@@ -130,7 +131,8 @@ output "credentials" {
       region   = "auto"
       bucket   = local.buckets[name]
       id       = token.id
-      secret   = sha256(token.value)
+      # Cloudflare gives the value only once, so an imported token has none.
+      secret = token.value == null ? null : sha256(token.value)
     }
   }
 }

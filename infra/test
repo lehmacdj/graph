@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests the configurations and the script, without any cloud or 1Password.
-# It needs OpenTofu, and the network once to download the providers.
+# It needs OpenTofu, jq and uv, and the network to download the providers and
+# moto, which pretends to be AWS.
 set -euo pipefail
 cd "$(dirname "$0")"
 here=$PWD
@@ -47,15 +48,57 @@ for provider in r2 s3 azure; do
   cd "$here"
 done
 
-echo "== the script, with programs that only pretend to be op, tofu and az"
-mkdir -p "$work/script/bin" "$work/script/items"
-cp buckets "$work/script"
-cd "$work/script"
-for provider in r2 s3 azure; do
-  mkdir -p "$provider/.terraform"
-  touch "$provider/.env.tpl"
+echo "== the script, with the real OpenTofu and providers, but pretended clouds"
+script=$work/script
+mkdir -p "$script/bin" "$script/items" "$script/archive"
+cp buckets "$script"
+export FAKE=$script REAL_TOFU
+REAL_TOFU=$(command -v tofu)
+for provider in r2 s3; do
+  mkdir "$script/$provider"
+  cp "$provider/main.tf" "$provider/.terraform.lock.hcl" "$script/$provider"
+  cp -R "$work/$provider/.terraform" "$script/$provider"
+  touch "$script/$provider/.env.tpl"
 done
-export FAKE=$work/script
+mkdir -p "$script/azure/.terraform"
+touch "$script/azure/.env.tpl" "$script/azure/terraform.tfstate"
+
+servers=()
+stop_servers() {
+  for server in "${servers[@]}"; do kill "$server" 2>/dev/null || true; done
+}
+trap stop_servers EXIT
+
+python3 fake-cloudflare.py "$script" &
+servers+=($!)
+aws_port=$((20000 + RANDOM % 20000))
+uvx --quiet --from 'moto[server]==5.2.7' moto_server -p "$aws_port" \
+  >"$script/moto" 2>&1 &
+servers+=($!)
+cd "$script"
+for _ in {1..300}; do
+  if [[ -s port ]] && curl -s -o none "http://127.0.0.1:$aws_port/moto-api/"; then
+    break
+  fi
+  sleep 0.2
+done
+
+cloudflare=http://127.0.0.1:$(cat port)
+aws=http://localhost:$aws_port
+export CLOUDFLARE_BASE_URL=$cloudflare AWS_ENDPOINT_URL=$aws
+export CLOUDFLARE_API_TOKEN=nonenonenonenonenonenonenonenonenonenone
+export TF_VAR_account_id=0123 TF_VAR_bucket=my-graphs TF_VAR_region=us-east-1
+export AWS_MAX_ATTEMPTS=2
+# moto has no subdomain for each bucket, and doesn't know all kinds of
+# credentials that force_destroy looks for.
+cat >s3/moto_override.tf <<'END'
+provider "aws" {
+  s3_use_path_style = true
+}
+resource "aws_iam_user" "device" {
+  force_destroy = false
+}
+END
 
 cat >bin/op <<'END'
 #!/usr/bin/env bash
@@ -65,26 +108,31 @@ case "$1 $2" in
   "run "*) while [[ $1 != -- ]]; do shift; done; shift; exec "$@" ;;
   "item list") find "$FAKE/items" -type f -exec cat {} + | jq -s . ;;
   "item create")
-    id=item$(find "$FAKE/items" "$FAKE/archive" -type f 2>/dev/null | grep -c . || true)
+    [[ ! -e $FAKE/op-fails ]] || exit 1
+    id=item$(find "$FAKE/items" "$FAKE/archive" -type f | grep -c . || true)
     jq --arg id "$id" '. + {id: $id}' >"$FAKE/items/$id"
     cat "$FAKE/items/$id"
     ;;
-  "item delete") mkdir -p "$FAKE/archive"; mv "$FAKE/items/$3" "$FAKE/archive" ;;
+  "item delete") mv "$FAKE/items/$3" "$FAKE/archive" ;;
 esac
 END
 
+# The provider of Azure can't be tried without Azure. This remembers only
+# whether there is a test.
 cat >bin/tofu <<'END'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "tofu $*" >>"$FAKE/arguments"
+if [[ $(basename "$PWD") != azure ]]; then exec "$REAL_TOFU" "$@"; fi
 case "$*" in
-  apply*) [[ ! -e $FAKE/declined ]] ;;
-  "output -json credentials")
-    jq '[(.devices // [])[], if .test_bucket then "test" else empty end]
-      | map({key: ., value: {endpoint: "https://e", region: "us-east-1",
-          bucket: "b", id: ("id-" + .), secret: ("SECRET-" + .)}})
-      | from_entries' devices.auto.tfvars.json
+  "state list") cat terraform.tfstate ;;
+  plan*test_bucket=true*) echo 'azurerm_storage_account.test[0]' >tofu.plan ;;
+  plan*) : >tofu.plan ;;
+  "show -json tofu.plan")
+    echo '{"resource_changes": [{"mode": "managed", "name": "test", "index": 0,
+      "change": {"actions": ["create"]}}]}'
     ;;
+  "apply tofu.plan") cp tofu.plan terraform.tfstate ;;
   "output -json containers")
     echo '{"graphs": {"subscription": "0000", "account": "a", "bucket": "graphs"},
       "test": {"subscription": "0000", "account": "atest", "bucket": "test"}}'
@@ -103,6 +151,7 @@ option() {
 name=--account-name
 file=$FAKE/policies-$(option "$@")
 [[ -f $file ]] || echo '{}' >"$file"
+if [[ -e $FAKE/az-fails && "$3 $4" == "$(cat "$FAKE/az-fails")" ]]; then exit 1; fi
 case "$3 $4" in
   "policy list") cat "$file" ;;
   "policy create" | "policy delete")
@@ -123,52 +172,157 @@ case "$3 $4" in
 esac
 END
 chmod +x bin/op bin/tofu bin/az
-PATH=$work/script/bin:$PATH
+PATH=$script/bin:$PATH
 
-titles() {
-  find items -type f -exec cat {} + | jq -r .title | sort | tr '\n' ' '
+ok() { echo yes | ./buckets "$@" >out 2>&1 || { cat out; fail "buckets $*"; }; }
+# <answer> <what it should say> <command>...
+refuses() {
+  local answer=$1 text=$2
+  shift 2
+  if echo "$answer" | ./buckets "$@" >out 2>&1; then fail "it accepts $*"; fi
+  expect out "$text" "it doesn't say: $text"
 }
+item() {
+  find items -type f -exec cat {} + |
+    jq -r --arg t "graph-sync-$1" --arg f "$2" \
+      'select(.title == $t) | .fields[] | select(.id == $f) | .value'
+}
+devices() { ./buckets "$1" devices | tr '\n' ' '; }
 
 for provider in r2 s3; do
-  ./buckets "$provider" add mac >out
-  expect out "--access-key-id id-mac" "no command for ge sync"
-  ./buckets "$provider" add phone >out
-  if ./buckets "$provider" add mac >out 2>&1; then fail "mac is added twice"; fi
-  ./buckets "$provider" replace mac >out
-  expect arguments 'device["mac"]' "nothing is replaced"
-  ./buckets "$provider" revoke phone >out
-  [[ $(./buckets "$provider" devices) == mac ]] || fail "wrong devices"
-  touch declined
-  if ./buckets "$provider" revoke mac >out 2>&1; then
-    fail "it says that mac is cut off, and it isn't"
-  fi
-  expect out "NOT cut off" "nothing says that mac isn't cut off"
-  mv declined was-declined
-  if ./buckets "$provider" add 'x"y' >out 2>&1; then fail "a bad name"; fi
-done
-[[ $(titles) == "graph-sync-r2-mac graph-sync-s3-mac " ]] || fail "items: $(titles)"
+  refuses no "nothing was changed" "$provider" add mac
+  ok "$provider" add mac
+  expect out "--access-key-id $(item $provider-mac username)" "no command for ge sync"
+  mac=$(item $provider-mac username)
+  secret=$(item $provider-mac credential)
+  ok "$provider" add phone
+  ok "$provider" add phone
+  [[ $(devices $provider) == "mac phone " ]] || fail "devices: $(devices $provider)"
 
-for device in mac mac-2 phone pad old; do ./buckets azure add "$device" >out; done
+  # A question that is declined, and the same again.
+  refuses no "phone is NOT cut off" "$provider" revoke phone
+  [[ -n $(item $provider-phone username) ]] || fail "the item is gone too early"
+  refuses no "phone is NOT cut off" "$provider" revoke phone
+  ok "$provider" revoke phone
+  expect out "phone is cut off." "nothing says that phone is cut off"
+  [[ -z $(item $provider-phone username) ]] || fail "the item is still there"
+  refuses yes "there is no phone" "$provider" revoke phone
+  refuses yes "there is no phone" "$provider" replace phone
+  expect_not out "NOT cut off" "it is cut off"
+
+  # The others keep their credentials through all of that.
+  ok "$provider" save mac
+  [[ $(item $provider-mac username) == "$mac" ]] || fail "mac has another id"
+  [[ $(item $provider-mac credential) == "$secret" ]] || fail "mac has another secret"
+
+  # 1Password fails: the old item stays, and the same command goes on.
+  touch op-fails
+  refuses yes "isn't finished" "$provider" replace mac
+  [[ $(item $provider-mac username) == "$mac" ]] || fail "the old item is gone"
+  mv op-fails op-failed
+  ok "$provider" save mac
+  [[ $(item $provider-mac username) != "$mac" ]] || fail "nothing was replaced"
+
+  ok "$provider" add test
+  [[ $(devices $provider) == "mac test " ]] || fail "devices: $(devices $provider)"
+  refuses no "test is NOT cut off" "$provider" revoke test
+  ok "$provider" revoke test
+  [[ $(devices $provider) == "mac " ]] || fail "devices: $(devices $provider)"
+
+  ok "$provider" apply
+  refuses yes usage "$provider" output -json credentials
+  refuses yes "name one device" "$provider" add 'x"y'
+  if grep -q '"secret"\|access_key' $provider/terraform.tfstate; then
+    fail "the state isn't encrypted"
+  fi
+  echo "$provider passes"
+done
+
+# R2: the secret is still the one of the token that was made.
+mac=$(item r2-mac username)
+[[ $(item r2-mac credential) == \
+  $(printf 'value-of-%s' "$mac" | shasum -a 256 | cut -d' ' -f1) ]] ||
+  fail "a wrong secret"
+if grep -q '^PUT tokens' requests; then fail "a token is changed without need"; fi
+
+# R2: the API fails between the two halves of a replacement.
+echo "POST tokens" >fail
+refuses yes "isn't finished" r2 replace mac
+mv fail failed
+ok r2 replace mac
+echo "POST tokens" >fail
+refuses yes "isn't finished" r2 add phone
+mv fail failed
+ok r2 add phone
+
+# Deleted in the browser first. No other command makes it again.
+delete_in_browser() {
+  if [[ $1 == r2 ]]; then
+    curl -sf -o none -X DELETE \
+      "$cloudflare/accounts/0123/tokens/$(item r2-phone username)"
+  else
+    curl -sf -o none "$aws" \
+      -H "Authorization: AWS4-HMAC-SHA256 Credential=none/20261227/us-east-1/iam/aws4_request, SignedHeaders=host, Signature=0" \
+      -d "Action=DeleteAccessKey&Version=2010-05-08&UserName=graph-sync-phone&AccessKeyId=$(item s3-phone username)"
+  fi
+}
+ok s3 add phone
+for provider in r2 s3; do
+  delete_in_browser $provider
+  refuses yes "the credential of phone" "$provider" add pad
+  refuses yes "the credential of phone" "$provider" apply
+  ok "$provider" revoke phone
+  expect out "phone is cut off." "nothing says that phone is cut off"
+  [[ -z $(item $provider-phone username) ]] || fail "the item is still there"
+  ok "$provider" add pad
+  [[ $(devices $provider) == "mac pad " ]] || fail "devices: $(devices $provider)"
+done
+echo "Deleting in the browser passes"
+
+for device in mac mac-2 phone pad old; do ok azure add "$device"; done
 expect out "set-credentials --endpoint https://a.blob.core.windows.net --bucket graphs" \
   "no command for ge sync"
 expect_not out "--access-key-id" "ge sync takes the id from the SAS"
-if ./buckets azure add sixth >out 2>&1; then fail "a sixth policy"; fi
-expect out "at most five" "it fails for another reason"
-before=$(./buckets azure devices)
-./buckets azure replace mac >out
-after=$(./buckets azure devices)
-[[ $(comm -12 <(echo "$before") <(echo "$after") | grep -c .) == 4 ]] ||
+refuses yes "at most five" azure add sixth
+before=$(devices azure)
+ok azure add mac
+[[ $(devices azure) == "$before" ]] || fail "add twice changes a policy"
+ok azure replace mac
+after=$(devices azure)
+[[ $(comm -12 <(tr ' ' '\n' <<<"$before" | sort) \
+  <(tr ' ' '\n' <<<"$after" | sort) | grep -c .) == 4 ]] ||
   fail "replacing one policy changed others"
-[[ $(grep -c '^mac-2026\|^mac-2[0-9]' <<<"$after") == 1 ]] || fail "not one policy of mac"
-./buckets azure revoke mac >out
-./buckets azure add mac >out
-last=$(./buckets azure devices | grep '^mac-2[0-9]')
-if grep -qxF "$last" <<<"$before"$'\n'"$after"; then fail "a policy name is used again"; fi
-[[ $(jq -r '.[]' policies-a | sort -u) == rcwl ]] || fail "a device may delete"
-./buckets azure add test >out
-[[ $(jq -r '.[]' policies-atest) == rcwdl ]] || fail "the test can't clean up"
-./buckets azure revoke test >out
-[[ $(titles) != *test* ]] || fail "the item of the test is still there"
 
-expect_not arguments SECRET "a secret is in an argument"
+for step in "policy delete" "policy create"; do
+  echo "$step" >az-fails
+  refuses yes "isn't finished" azure replace mac
+  mv az-fails az-failed
+done
+ok azure replace mac
+echo "policy delete" >az-fails
+refuses yes "mac is NOT cut off" azure revoke mac
+mv az-fails az-failed
+ok azure revoke mac
+[[ -z $(item azure-mac username) ]] || fail "the item is still there"
+refuses yes "there is no mac" azure revoke mac
+ok azure add mac
+last=$(item azure-mac username)
+if [[ " $before$after" == *" $last "* ]]; then fail "a policy name is used again"; fi
+
+# Deleted in the portal first.
+jq --arg p "$last" 'del(.[$p])' policies-a >fewer
+mv fewer policies-a
+ok azure revoke mac
+[[ -z $(item azure-mac username) ]] || fail "the item is still there"
+[[ $(jq -r '.[]' policies-a | sort -u) == rcwl ]] || fail "a device may delete"
+
+ok azure add test
+[[ $(jq -r '.[]' policies-atest) == rcwdl ]] || fail "the test can't clean up"
+refuses no "test is NOT cut off" azure revoke test
+ok azure revoke test
+[[ -z $(item azure-test username) ]] || fail "the item of the test is still there"
+
+while IFS= read -r secret; do
+  expect_not arguments "$secret" "a secret is in an argument"
+done < <(cat items/* archive/* | jq -r '.fields[] | select(.id == "credential").value')
 echo "The script does what it should."

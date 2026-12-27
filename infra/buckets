@@ -3,6 +3,8 @@
 # says how to use it.
 # shellcheck disable=SC2016 # What is in single quotes is for jq.
 set -euo pipefail
+# With these, OpenTofu would log secrets.
+unset TF_LOG TF_LOG_CORE TF_LOG_PROVIDER TF_LOG_PATH
 
 usage() {
   cat <<'END'
@@ -16,7 +18,10 @@ usage: buckets <r2|s3|azure> <command>
   replace <device>  revoke a device's credential and make a new one
   save <device>     put a device's credential into 1Password again
   devices           list the devices
-  <anything else>   goes to tofu, such as plan, output or init -upgrade
+  plan              show what apply would do
+  init, import      go to tofu, with what follows
+
+A command that was stopped can be run again, and goes on where it was.
 END
 }
 
@@ -25,33 +30,74 @@ die() {
   exit 1
 }
 
-# OpenTofu shows no secrets, and hiding them here too would hold back its
-# question.
+# What to say if the script ends early, however that happens.
+unfinished=
+at_exit() {
+  rm -f tofu.plan
+  if [[ -n $unfinished ]]; then echo "buckets: $unfinished" >&2; fi
+}
+
 with_secrets() {
-  op run --env-file=.env.tpl --no-masking -- "$@"
+  op run --env-file=.env.tpl -- "$@"
 }
 
-apply() {
-  with_secrets tofu apply "$@"
+contains() {
+  grep -qxF -- "$2" <<<"$1"
 }
 
-# On R2 and S3, the list of devices is a setting of OpenTofu. On Azure, it is
-# the policies of the container, and only the test is a setting.
-settings=devices.auto.tfvars.json
-
-change_settings() {
-  local new
-  new=$(jq --arg d "$device" "$1" "$settings")
-  printf '%s\n' "$new" >"$settings"
+# What there is, by the state of OpenTofu. It is the only list of the devices on
+# R2 and S3. On Azure, the policies of the container are, and here is only
+# whether there is a test.
+find_devices() {
+  resources=
+  if [[ -f terraform.tfstate ]]; then
+    resources=$(with_secrets tofu state list)
+  fi
+  devices=$(sed -n -e 's/.*\.device\["\(.*\)"\]$/\1/p' \
+    -e 's/.*\.test\[0\]$/test/p' <<<"$resources" | sort -u)
 }
 
-devices_in_settings() {
-  jq -r '(.devices // [])[], if .test_bucket then "test" else empty end' \
-    "$settings"
+# Sets the variables of OpenTofu for these devices.
+set_variables() {
+  local names test_bucket=false
+  if contains "$1" "test"; then test_bucket=true; fi
+  variables=(-var "test_bucket=$test_bucket")
+  if [[ $provider != azure ]]; then
+    names=$(jq -Rnc '[inputs | select(. != "" and . != "test")]' <<<"$1")
+    variables+=(-var "devices=$names")
+  fi
 }
 
-is_in_settings() {
-  grep -qxF -- "$device" <<<"$(devices_in_settings)"
+# Brings the cloud to these devices, after a question. The second argument says
+# what may happen to the credential of $device. Those of the others are never
+# made or deleted, whatever OpenTofu and its provider think is needed.
+change() {
+  local wanted=$1 allowed=$2 plan others answer
+  shift 2
+  set_variables "$wanted"
+  with_secrets tofu plan "${variables[@]}" -out=tofu.plan "$@"
+  plan=$(with_secrets tofu show -json tofu.plan |
+    jq -c --arg d "$device" --argjson allowed "$allowed" '
+      [.resource_changes[]? | select(.mode == "managed") |
+        {name, index, actions: (.change.actions - ["no-op", "read"])} |
+        select(.actions != [])] |
+      {
+        changes: length,
+        refused: [.[] | select(.name == "device") |
+          select(.actions - ["update"] -
+            (if .index == $d then $allowed else [] end) != []) | .index] | unique
+      }')
+  others=$(jq -r '.refused | join(", ")' <<<"$plan")
+  if [[ -n $others ]]; then
+    die "nothing was changed, since this would also make or delete the credential of $others. If it was deleted in the browser, revoke $others first. If an earlier command for it was stopped, run that again"
+  fi
+  if [[ $(jq .changes <<<"$plan") != 0 ]]; then
+    printf '\nType yes to do this: '
+    read -r answer || true
+    if [[ $answer != yes ]]; then die "nothing was changed"; fi
+  fi
+  with_secrets tofu apply tofu.plan
+  find_devices
 }
 
 # Azure: finds the container that the device uses.
@@ -59,9 +105,9 @@ find_container() {
   local containers name=graphs
   if [[ $device == test ]]; then name="test"; fi
   containers=$(with_secrets tofu output -json containers)
-  az_subscription=$(jq -r --arg n "$name" '.[$n].subscription' <<<"$containers")
   az_account=$(jq -r --arg n "$name" '.[$n].account' <<<"$containers")
   az_bucket=$(jq -r --arg n "$name" '.[$n].bucket' <<<"$containers")
+  az_subscription=$(jq -r --arg n "$name" '.[$n].subscription' <<<"$containers")
   if [[ $az_account == null ]]; then die "there is no $name container"; fi
 }
 
@@ -70,23 +116,20 @@ az_container() {
     --subscription "$az_subscription" --auth-mode key --only-show-errors
 }
 
-policies() {
-  az_container policy list --container-name "$az_bucket" --output json |
-    jq -r '. // {} | keys[]'
-}
-
-# A policy is named <device>-<date>-<random>.
-policies_of_device() {
-  policies | jq -rR --arg d "$device" \
-    'select(test("^" + $d + "-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$"))'
+find_policies() {
+  policies=$(az_container policy list --container-name "$az_bucket" \
+    --output json | jq -r '. // {} | keys[]')
+  # A policy is named <device>-<date>-<random>.
+  policy=$(jq -rR --arg d "$device" \
+    'select(test("^" + $d + "-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$"))' \
+    <<<"$policies")
 }
 
 # The name is never the user's choice, and always new: a policy with the name
 # of a deleted one would let the old SAS in again.
 create_policy() {
-  local permissions=rcwl random all
-  all=$(policies)
-  if [[ $(grep -c . <<<"$all") -ge 5 ]]; then
+  local permissions=rcwl random
+  if [[ $(grep -c . <<<"$policies") -ge 5 ]]; then
     die "a container on Azure has at most five policies: revoke a device first"
   fi
   if [[ $device == test ]]; then permissions=rcwdl; fi
@@ -95,41 +138,41 @@ create_policy() {
     --name "$device-$(date -u +%Y-%m-%d)-$random" \
     --permissions "$permissions" \
     --expiry "$(($(date -u +%Y) + 10))-01-01T00:00:00Z" --output none
+  find_policies
 }
 
-delete_policies() {
-  local old name
-  old=$(policies_of_device)
-  if [[ -z $old ]]; then die "$device has no policy"; fi
+delete_policy() {
+  local name
   while IFS= read -r name; do
-    az_container policy delete --container-name "$az_bucket" --name "$name" \
-      --output none </dev/null
-  done <<<"$old"
-  old=$(policies_of_device)
-  if [[ -n $old ]]; then die "still there, so $device is NOT cut off: $old"; fi
+    if [[ -n $name ]]; then
+      az_container policy delete --container-name "$az_bucket" --name "$name" \
+        --output none </dev/null
+    fi
+  done <<<"$policy"
+  find_policies
+  if [[ -n $policy ]]; then die "Azure still has the policy $policy"; fi
 }
 
 # The credential as JSON, with where it belongs.
 credential() {
   if [[ $provider != azure ]]; then
-    with_secrets tofu output -json credentials |
-      jq -ce --arg d "$device" '.[$d] // error("no credential for " + $d)'
-    return
+    with_secrets tofu output -json credentials | jq -c --arg d "$device" '.[$d]'
+  elif [[ -n $policy ]]; then
+    az_container generate-sas --name "$az_bucket" --policy-name "$policy" \
+      --https-only --output tsv |
+      jq -cR --arg id "$policy" --arg bucket "$az_bucket" \
+        --arg endpoint "https://$az_account.blob.core.windows.net" \
+        '{endpoint: $endpoint, region: "auto", bucket: $bucket, id: $id, secret: .}'
   fi
-  local policy
-  policy=$(policies_of_device) || return
-  if [[ -z $policy ]]; then die "$device has no policy"; fi
-  az_container generate-sas --name "$az_bucket" --policy-name "$policy" \
-    --https-only --output tsv |
-    jq -cR --arg id "$policy" --arg bucket "$az_bucket" \
-      --arg endpoint "https://$az_account.blob.core.windows.net" \
-      '{endpoint: $endpoint, region: "auto", bucket: $bucket, id: $id, secret: .}'
 }
 
-archive_item() {
-  local items item
+find_items() {
   items=$(op item list --vault Personal --format json |
     jq -r --arg t "$title" '.[] | select(.title == $t) | .id')
+}
+
+archive_items() {
+  local item
   while IFS= read -r item; do
     if [[ -n $item ]]; then
       op item delete "$item" --vault Personal --archive </dev/null
@@ -142,7 +185,10 @@ save() {
   # A secret goes only through pipes and variables of this shell, never into an
   # argument, which other programs could see.
   credential=$(credential)
-  archive_item
+  if ! jq -e '.secret' >/dev/null 2>&1 <<<"$credential"; then
+    die "there is no credential of $device to save: add or replace makes one"
+  fi
+  find_items
   item=$(printf '%s' "$credential" |
     jq --arg title "$title" '{
       title: $title,
@@ -153,11 +199,13 @@ save() {
         {id: "hostname", type: "STRING", label: "hostname", value: .endpoint}
       ]
     }' |
-    op item create --vault Personal --format json - | jq -r .id)
-  endpoint=$(printf '%s' "$credential" | jq -r .endpoint)
-  region=$(printf '%s' "$credential" | jq -r .region)
-  bucket=$(printf '%s' "$credential" | jq -r .bucket)
-  id=$(printf '%s' "$credential" | jq -r .id)
+    op item create - --vault Personal --format json | jq -er .id)
+  # Those from before.
+  archive_items
+  endpoint=$(jq -r .endpoint <<<"$credential")
+  region=$(jq -r .region <<<"$credential")
+  bucket=$(jq -r .bucket <<<"$credential")
+  id=$(jq -r .id <<<"$credential")
 
   cat <<END
 
@@ -191,56 +239,74 @@ END
 }
 
 add() {
-  if [[ $device != test ]] && is_in_settings; then
-    die "$device is there already: use replace for a new credential, or save"
-  fi
+  local allowed='["create"]'
   if [[ $provider != azure || $device == test ]]; then
-    if [[ $device == test ]]; then
-      change_settings '.test_bucket = true'
-    else
-      change_settings '.devices = (.devices // [] | . + [$d] | unique)'
-    fi
-    apply || {
-      echo "To finish: buckets $provider apply, then save $device. To undo: revoke $device." >&2
-      die "$device has no credential yet"
-    }
+    # What a stopped command left half made can be replaced, since no device has
+    # its credential yet.
+    find_items
+    if [[ -z $items ]]; then allowed='["create", "delete"]'; fi
+    change "$devices"$'\n'"$device" "$allowed"
   fi
   if [[ $provider == azure ]]; then
     find_container
-    if [[ -n $(policies_of_device) ]]; then
-      die "$device has a policy already: use replace for a new credential, or save"
-    fi
-    create_policy
+    find_policies
+    if [[ -z $policy ]]; then create_policy; fi
   fi
   save
 }
 
 revoke() {
+  local was_there=false
+  find_items
   if [[ $provider == azure && $device != test ]]; then
-    delete_policies
-  else
-    is_in_settings || die "there is no $device"
-    if [[ $device == test ]]; then
-      change_settings '.test_bucket = false'
-    else
-      change_settings '.devices -= [$d]'
-    fi
-    apply || die "$device is NOT cut off yet: buckets $provider apply finishes it"
+    find_container
+    find_policies
+    if [[ -n $policy ]]; then was_there=true; fi
+    delete_policy
+  elif contains "$devices" "$device"; then
+    was_there=true
+    change "$(grep -vxF -- "$device" <<<"$devices" || true)" '["delete"]'
+    if contains "$devices" "$device"; then die "OpenTofu still has $device"; fi
   fi
-  echo "$device is cut off."
-  archive_item
+  if [[ $was_there == false && -z $items ]]; then
+    unfinished=
+    die "there is no $device here, so nothing was cut off: see buckets $provider devices"
+  fi
+  if [[ $was_there == true || ($provider == azure && $device != test) ]]; then
+    echo "$device is cut off."
+  else
+    echo "OpenTofu has no credential of $device any more. If you didn't revoke it before, look for graph-sync-$device in the browser."
+  fi
+  archive_items
 }
 
 replace() {
+  local address
+  find_items
   if [[ $provider == azure ]]; then
-    delete_policies
+    find_container
+    find_policies
+  else
+    policy=
+  fi
+  if [[ -z $items && -z $policy ]] && ! contains "$devices" "$device"; then
+    unfinished=
+    die "there is no $device: see buckets $provider devices"
+  fi
+  if [[ $provider == azure ]]; then
+    delete_policy
     create_policy
   else
-    is_in_settings || die "there is no $device"
     case $provider in
-      r2) apply -replace="cloudflare_account_token.device[\"$device\"]" ;;
-      s3) apply -replace="aws_iam_access_key.device[\"$device\"]" ;;
+      r2) address="cloudflare_account_token.device[\"$device\"]" ;;
+      s3) address="aws_iam_access_key.device[\"$device\"]" ;;
     esac
+    # An earlier try may have deleted it already.
+    if contains "$resources" "$address"; then
+      change "$devices" '["create", "delete"]' -replace="$address"
+    else
+      change "$devices"$'\n'"$device" '["create"]'
+    fi
   fi
   save
 }
@@ -256,11 +322,12 @@ shift 2
 
 cd "$(dirname "$0")/$provider"
 [[ -f .env.tpl ]] || die "copy example.env.tpl in $provider to .env.tpl, and fill it in"
-[[ -f $settings ]] || echo '{}' >"$settings"
+trap at_exit EXIT
 if [[ ! -d .terraform && $command != init ]]; then
   with_secrets tofu init -lockfile=readonly
 fi
 
+device=
 case $command in
   add | revoke | replace | save)
     device=${1:-}
@@ -268,21 +335,38 @@ case $command in
       die "name one device, with 1 to 31 of a-z, 0-9 and -, a letter first"
     fi
     title=graph-sync-$provider-$device
-    # The container of the test comes and goes with add and revoke.
-    if [[ $provider == azure && "$command $device" != "add test" &&
-      "$command $device" != "revoke test" ]]; then
-      find_container
-    fi
+    find_devices
+    case $command in
+      save)
+        if [[ $provider == azure ]]; then
+          find_container
+          find_policies
+        fi
+        ;;
+      revoke) unfinished="$device is NOT cut off yet, or not known to be. Run this again." ;;
+      *) unfinished="this isn't finished. Run it again." ;;
+    esac
     "$command"
+    unfinished=
     ;;
   devices)
-    device=
-    devices_in_settings
+    find_devices
+    if [[ -n $devices ]]; then echo "$devices"; fi
     if [[ $provider == azure ]]; then
       find_container
-      policies
+      find_policies
+      echo "$policies"
     fi
     ;;
-  apply) apply "$@" ;;
-  *) with_secrets tofu "$command" "$@" ;;
+  apply | plan | import)
+    find_devices
+    if [[ $command == apply ]]; then
+      change "$devices" '[]'
+    else
+      set_variables "$devices"
+      with_secrets tofu "$command" "${variables[@]}" "$@"
+    fi
+    ;;
+  init) with_secrets tofu init "$@" ;;
+  *) usage >&2; exit 64 ;;
 esac

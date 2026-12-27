@@ -1,8 +1,11 @@
-# The state, which is encrypted, but belongs in no repository
+# The state, and plans. Both are encrypted, but belong in no repository.
 *.tfstate
 *.tfstate.*
-# Plugins
+tofu.plan
+# Plugins, and what a crash leaves
 .terraform/
+crash.log
+crash.*.log
 # Settings of your own
 .env.tpl
 *.tfvars

@@ -5,7 +5,7 @@ This makes object storage for syncing graphs, on Cloudflare R2, Amazon S3 or Azu
 ## From nothing to a synced graph, on R2
 
 1. Install the tools: `brew install opentofu jq 1password-cli`. Turn on "Integrate with 1Password CLI" in the settings of the 1Password app, under Developer.
-2. Make a passphrase in 1Password. It encrypts what OpenTofu remembers, for all providers:
+2. Make a passphrase in 1Password, unless there is an item `graph-sync-state` already. It encrypts what OpenTofu remembers, for all providers:
 
    ```
    op item create --category password --title graph-sync-state --vault Personal \
@@ -13,10 +13,10 @@ This makes object storage for syncing graphs, on Cloudflare R2, Amazon S3 or Azu
    ```
 
 3. In the [Cloudflare dashboard](https://dash.cloudflare.com), open R2 and turn it on. It asks for a way to pay, also for the free tier.
-4. In your profile there, under API Tokens, create a custom token with two permissions: Account, Workers R2 Storage, Edit, and Account, Account API Tokens, Edit. Limit it to your account. You have to be a Super Administrator of the account.
+4. Create the token that makes the others. You have to be a Super Administrator of the account. In your profile, under API Tokens, choose Create Token and then a custom token. Give it two permissions, and limit it to your account: Account, Workers R2 Storage, Edit; and Account, Account API Tokens, Edit. If the second one isn't offered there, make an account token with the same two instead: Manage account, Account API tokens, Create token. Cloudflare's pages name the permission, but don't say which of the two lists has it. **This token can make tokens with other rights in the account,** so keep it only in 1Password.
 5. In the 1Password app, make an item of the type API Credential in the vault Personal, with the title `graph-sync-admin-r2`. Put the token into its field `credential`.
 6. Copy `r2/example.env.tpl` to `r2/.env.tpl`, and fill in the account id, which the R2 page shows.
-7. Make the bucket and the credential of this Mac. OpenTofu shows what it will do and asks first:
+7. Make the bucket and the credential of this Mac. The script shows what it will do and asks first:
 
    ```
    ./buckets r2 add mac
@@ -44,6 +44,10 @@ These work the same for `r2`, `s3` and `azure`:
 | see the commands for a device again | `./buckets r2 save phone` |
 | list the devices | `./buckets r2 devices` |
 
+If a command stops halfway, for whatever reason, run the same command again. It looks at what there is and does the rest. `revoke` says "is cut off" only once OpenTofu has deleted the credential, or Azure's list no longer has it.
+
+No command makes or deletes the credential of a device that you didn't name. If OpenTofu wants to, the script refuses and says which device it is about.
+
 Revoking one device touches no other. It is only the first step for a [lost or stolen device](../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device). AWS says that a change of IAM can take a while to reach all its servers.
 
 After `replace`, the device can't sync until it has the new credential. It keeps its edits and sends them then.
@@ -65,13 +69,13 @@ After `replace`, the device can't sync until it has the new credential. It keeps
 ## Azure Blob Storage
 
 1. Do steps 1 and 2 above, and `brew install azure-cli`.
-2. Copy `azure/example.env.tpl` to `azure/.env.tpl` and fill it in. The location needs availability zones.
-3. Run `az login` as an Owner of the subscription.
+2. Run `az login` as an Owner of the subscription. `az account list --output table` shows the id of each subscription.
+3. Copy `azure/example.env.tpl` to `azure/.env.tpl` and fill it in. The location needs availability zones.
 4. `./buckets azure apply`, which makes the storage account and the container.
 5. `./buckets azure add mac`. A new credential can take 30 seconds to work.
 6. `az logout`
 
-Do steps 3 and 6 around every use of `./buckets azure`.
+Do steps 2 and 6 around every use of `./buckets azure`.
 
 **At most five devices** can use one container. The script refuses a sixth.
 
@@ -88,8 +92,10 @@ The credentials work for about ten years. Changing the key of the storage accoun
 | `tofu destroy`, or a setting that would replace the bucket | refused | refused | refused |
 | Deleting the bucket elsewhere | refused unless it is empty | refused unless it is empty | the account has a lock, and a deleted container can be restored for 365 days |
 
+- **If a stolen device is a worry, choose S3 or Azure.** On R2, it can delete what is in the bucket until you revoke it. On the others it can't.
 - R2 has no permission between "read only" and "read, write and delete", and keeps no old versions. Until you revoke it, a stolen credential can empty the bucket. `ge sync repair` then puts back what your devices hold.
 - R2 has bucket locks, which could stop this for some names. They aren't used, since they also refuse to write an object again that is there already, and `ge sync` does that when it tries an upload again.
+- On Azure, blobs have no soft delete, since versions protect them already. It would only help against an administrator who deletes single versions.
 - No setting here deletes or expires data. So old versions stay on S3 and Azure, and cost storage. They are mostly the small status objects of the devices.
 - A device may still overwrite on S3 and Azure. The old version stays, and an administrator can restore it.
 
@@ -105,11 +111,11 @@ The credentials work for about ten years. Changing the key of the storage accoun
 | Credential of a device | 1Password, item `graph-sync-<provider>-<device>`, and the Keychain of the device. For R2 and S3 also in the state |
 | Keys of the Azure storage account | the state, and Azure |
 
-The state is `<provider>/terraform.tfstate`. OpenTofu writes it only encrypted (AES-GCM, with a key from the passphrase), and git ignores it. The script passes secrets through pipes, never as arguments, and prints none. `./buckets r2 output credentials` or `-json` would print them, so don't run that.
+The state is `<provider>/terraform.tfstate`. OpenTofu writes it only encrypted (AES-GCM, with a key from the passphrase), and git ignores it. The script passes secrets through pipes, never as arguments, and prints none. It runs only those commands of OpenTofu that show none. `tofu output -json` and `tofu state pull` would print them, so don't run those by hand.
 
 `.env.tpl` names the items of 1Password and has no secret in it. git ignores it too.
 
-**If the state or the passphrase is lost,** the buckets and all devices go on working. You can still revoke devices in the browser. To manage the bucket from here again, move the old state away and use `./buckets r2 import`, or make a new bucket and move the graphs with `ge sync repair`. So keep this directory in your backups, and don't run `git clean -x` here.
+**If the state or the passphrase is lost,** the buckets and all devices go on working. You can still revoke devices in the browser. To manage the bucket from here again, move the old state away and import the bucket (`./buckets r2 import cloudflare_r2_bucket.graphs <account id>/graphs/default`), or make a new bucket and move the graphs with `ge sync repair`. So keep this directory in your backups, and don't run `git clean -x` here.
 
 ## A test bucket
 
@@ -138,8 +144,8 @@ Azure uses ZRS, with copies in three data centers. LRS would keep them in one, f
 
 ## Changing this
 
-- `./test` checks everything without a cloud or 1Password: who may do what, that the bucket can't be destroyed, and the script. It needs `tofu` and downloads the providers.
-- Any other command goes to OpenTofu, such as `./buckets r2 plan`.
+- `./test` checks everything without a cloud or 1Password, in about ten minutes: who may do what, that the bucket can't be destroyed, and the script. For R2 and S3 it uses the real providers with pretended servers. It needs `tofu`, `jq` and `uv`.
+- `./buckets r2 plan` shows what `apply` would do.
 - To update a provider, run `./buckets r2 init -upgrade`, then `tofu providers lock -platform=darwin_arm64 -platform=linux_amd64` in its directory, `./test`, and `./buckets r2 plan`. Commit `.terraform.lock.hcl`.
 
-Each provider is a configuration of its own, so using one needs no account at the others. The access policies of Azure aren't in OpenTofu, because no provider for it can make them. The script makes them with the Azure CLI, and the container itself is the list of devices.
+Each provider is a configuration of its own, so using one needs no account at the others. The access policies of Azure aren't in OpenTofu, because no provider for it can make them. The script makes them with the Azure CLI, and the container itself is the list of devices. On R2 and S3, that list is the state.
