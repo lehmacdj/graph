@@ -87,13 +87,13 @@ public struct ContentStore: Sendable {
     /// durable: whoever stored it may have been killed before doing that.
     public func isStored(_ hash: ContentHash) throws -> Bool {
         guard try isIntact(hash) else { return false }
-        try flushFolder(of: hash, isNew: true)
+        try flushFolders(of: hash)
         return true
     }
 
-    private func flushFolder(of hash: ContentHash, isNew: Bool) throws {
-        let folder = url(for: hash).deletingLastPathComponent()
-        for folder in isNew ? [folder, root] : [folder] {
+    /// Both, also if the inner one was there before: another program can have made it a moment ago.
+    private func flushFolders(of hash: ContentHash) throws {
+        for folder in [url(for: hash).deletingLastPathComponent(), root] {
             try LocalFile(folder.path, O_RDONLY).flush()
         }
     }
@@ -173,25 +173,21 @@ public struct ContentStore: Sendable {
             if try store.isStored(hash) { return content }
             let destination = store.url(for: hash)
             let directory = destination.deletingLastPathComponent()
-            let isNew = try ContentStore.makeDirectory(directory)
+            try ContentStore.makeDirectory(directory)
             guard rename(temporary.path, destination.path) == 0 else {
                 throw GraphStoreError.fileSystem(path: destination.path, errno: errno)
             }
             isStored = true
-            try store.flushFolder(of: hash, isNew: isNew)
+            try store.flushFolders(of: hash)
             return content
         }
     }
 
     // MARK: Files
 
-    /// Whether the directory is new.
-    @discardableResult
-    private static func makeDirectory(_ url: URL) throws -> Bool {
-        if mkdir(url.path, 0o755) == 0 { return true }
-        guard errno == EEXIST else {
+    private static func makeDirectory(_ url: URL) throws {
+        guard mkdir(url.path, 0o755) == 0 || errno == EEXIST else {
             throw GraphStoreError.fileSystem(path: url.path, errno: errno)
         }
-        return false
     }
 }
