@@ -150,7 +150,7 @@ def signs(lines):
         elif re.match(r" {0,3}```\s*\Z", line):
             found.add("fence")
             open_ = None
-            text.append("")
+            text.append("-")        # fenced code ends a list
     if open_ is not None:
         text += lines[open_:]
     last, items = None, 0
@@ -400,7 +400,8 @@ class Expected:
         self.system()
         self.tags = {o for s, _, o in self.kept if s == TAGS}
         self.lists = {o for _, t, o in self.kept if t in LISTS}
-        kinds = {o for s, _, o in self.kept if s == MIME}
+        # An edge without a text names no type
+        kinds = {o for s, t, o in self.kept if s == MIME and t}
         members = self.tags | self.lists | {
             o for s, t, o in self.kept
             if s in kinds or s == EXTENSIONS and t}     # "" is no extension

@@ -188,6 +188,8 @@ def check_reading(want, got, folder, said):
         if o not in shows:
             continue
         for tag in tags - shows[o][0]:
+            if not tag and "(tags-without-name)" in said:
+                continue
             # The edges from the nodes of this tag
             edges = [c for c in want.said if len(c.parts) == 3
                      and c.parts[2][0] == "@" + o and any(
