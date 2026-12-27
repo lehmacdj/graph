@@ -23,21 +23,23 @@ import System.Mem (getAllocationCounter)
 import Utils.Testing
 import Utils.Testing.TextLabels ()
 
--- | Every witness of a pattern, by exhaustive search.
+-- | Every witness of a pattern, by exhaustive search: every assignment of
+-- nodes, and for each every label that each edge can have with it.
 bruteForce :: Graph Text () -> NID -> PatternPath -> Set Witness
 bruteForce g cur p =
   setFromList
     [ Witness (mapFromList nodes) (mapFromList labels)
     | boundOk,
       nodes <- assignments (patternVars p) allNodes,
-      labels <- assignments (keys specs) (map textLabel allLabels),
-      let w = Witness (mapFromList nodes) (mapFromList labels)
+      let nodeOf = mapFromList nodes :: Map VarId NID
           value = \case
             Current -> cur
             Fixed n -> n
-            Var v -> fromJustEx (lookup v w.nodes),
+            Var v -> fromJustEx (lookup v nodeOf),
       all (\v -> testAccepts (vertexTest p v) (value v)) (patternVertices p),
-      all (edgeHolds value w) (mapToList specs)
+      labels <-
+        for (mapToList specs) \(e, spec) ->
+          [(e, textLabel l) | l <- allLabels, edgeHolds value spec l]
     ]
   where
     specs = patternEdges p
@@ -52,8 +54,8 @@ bruteForce g cur p =
       Current -> Just cur
       Fixed n -> Just n
       Var _ -> Nothing
-    edgeHolds value w (e, spec) =
-      let l = labelAsTyped (fromJustEx (lookup e w.labels))
+    edgeHolds value spec label =
+      let l = labelAsTyped (textLabel label)
           s = value spec.source
           t = value spec.target
        in matcherAccepts spec.matcher l
