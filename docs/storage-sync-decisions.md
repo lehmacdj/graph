@@ -417,6 +417,8 @@ From the [change hierarchy note](storage-sync-drafts/change-hierarchy-2026-12.md
 
 Answers 2026-10-25 to the setup draft's section 10; built 2026-10-29. Rule for all of them: [Commands and configuration](storage-sync-next/commands-and-configuration.md); [Processes on one device](storage-sync-next/processes-on-one-device.md): The macOS service.
 
+- **`ge sync add` asks if the directory holds another graph than its entry names** (owner, 2026-12-27: "Ask, with no as the default"). *Why:* that is nearly always a backup from before a merge, whose edits would go to a graph that no other device reads any more. Rejected: always refusing, and doing it with a warning. Rule: [Commands and configuration](storage-sync-next/commands-and-configuration.md).
+- **`ge backup` refuses a network drive** (owner, 2026-12-27: "No, refusing is fine"). A backup for such a place is made on a local disk and copied. *Why:* SQLite's locks can't be relied on over a network. Accepted: room for a second copy on a local disk. Rejected: `ge` making the database locally and copying it with the files, and writing there with a warning. Rule: [Local database](storage-sync-next/local-database.md).
 - **1. One namespace:** every setup action on a Mac is a `ge sync <command>`, handed to graph-syncd so the logic stays in one Swift implementation shared with the app. The draft's list was install, uninstall, set-credentials, add, remove, join, status, dismiss, rebuild, reseed; since then install and uninstall went (answer 8), `remove` went (2026-11-04, replaced by `retire [--force]`, `pause`, `resume`), `reseed` went with seeding, and `rejoin`, `repair` and `ge blob gc` came.
 - **2. `ge --enable-sync` is removed;** the tests and fixture generators that use it change.
 - **3. `join --merge` of a local graph is allowed** (now a union of logs).
@@ -521,6 +523,8 @@ Each slug was an open question or an agent choice in the specification. When a q
 
 | Slug | Where the answer is |
 |---|---|
+| `add-another-graph-at-a-path` | Part 1, Setting up sync from `ge` |
+| `backup-to-a-network-drive` | Part 1, Setting up sync from `ge` |
 | `remove-graph-from-device` | Asked on a page only: Part 1, App |
 | `key-code-in-the-app` | Asked in the conversation only: Part 1, App |
 | `finder-tags` | Asked on a page only: Part 1, Labels as nodes: Migration and node-file graphs |
