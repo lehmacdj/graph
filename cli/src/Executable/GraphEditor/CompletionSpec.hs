@@ -26,6 +26,7 @@ import Models.Connect
 import Models.NID
 import Models.Node
 import Models.Path (Path' (..), TypedLabel' (..))
+import Models.Path.Here
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
 import System.Console.Haskeline (Completion (..), defaultSettings)
@@ -142,7 +143,7 @@ spec_completionInLines = do
   let parses = isRight . parseCommandLine
       labels = map ByText ["", "a", "ab", "a b", "c\"", ".", "--keep", "%last", "x"]
       at labelsAfter before after = do
-        let c = runIdentity (complete withoutGraph {labelsAfter = pure . labelsAfter} before after)
+        let c = runIdentity (complete withoutGraph {labelsAt = pure . labelsAfter . walked} before after)
         [dropEnd c.replaced before <> x.text | x <- c.candidates]
       cuts l = [T.splitAt i l | i <- [0 .. length l]]
       -- each place where a word or an operator begins
@@ -198,7 +199,7 @@ spec_completionProperties = do
               ==> test label typed (completed labels)
       completed labels line =
         let steps _ = pure (map ByText labels)
-            c = runIdentity (complete withoutGraph {labelsAfter = steps} line "")
+            c = runIdentity (complete withoutGraph {labelsAt = steps . walked} line "")
          in ( dropEnd c.replaced line,
               [Completion (unpack x.text) (unpack x.listed) x.finished | x <- c.candidates]
             )

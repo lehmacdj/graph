@@ -13,6 +13,7 @@ import Data.Functor
 import Graph.SystemNodes (tagsNID)
 import Models.Command
 import Models.NID (nidDigits, unsafeNID)
+import Models.Path.Here
 import Models.Path.Parse
 import Models.Path.ParsedPath
 import MyPrelude hiding (some, try)
@@ -184,11 +185,32 @@ pRemoveNode :: Parser Command
 pRemoveNode = RemoveNode <$> pRemoveMode <*> path
 
 pAt :: Parser Command
-pAt = At <$> path <*> elsewhere pCommandTerm
+pAt = path >>= \p -> At p <$> local (\o -> o {inAt = True}) (moving p pCommandTerm)
 
--- | Read what is run at a node that can't be told from the line
-elsewhere :: Parser a -> Parser a
-elsewhere = local \o -> o {here = Nothing}
+-- | Read what runs at the nodes that the path leads to
+moving :: ParsedPath -> Parser a -> Parser a
+moving p = local \o -> o {here = (\h -> h {moves = h.moves <> [p]}) <$> o.here}
+
+-- | Read what runs after a command, at the node where that leaves the REPL
+movedBy :: Command -> Parser a -> Parser a
+movedBy = \case
+  ChangeNode p -> unlessInAt (moving p)
+  Seq cs -> foldr ((.) . movedBy) id cs
+  Back _ -> unlessInAt elsewhere
+  Merge _ _ -> elsewhere
+  Import _ -> elsewhere
+  c | reverses c -> elsewhere
+  _ -> id
+  where
+    unlessInAt f p = asks (.inAt) >>= bool (f p) p
+    -- can't be told from the line, or all edges are reversed
+    elsewhere = local \o -> o {here = Nothing}
+    -- which `at` doesn't undo
+    reverses = \case
+      Dualize -> True
+      At _ c -> reverses c
+      Seq cs -> any reverses cs
+      _ -> False
 
 pNodeId :: Parser Command
 pNodeId = pure NodeId
@@ -386,26 +408,12 @@ pCommand =
   where
     terms = do
       c <- pCommandTerm
-      (c :) <$> bool id elsewhere (moves c) moreTerms
+      (c :) <$> movedBy c moreTerms
     moreTerms =
       (symbol ";" *> newlines *> terms)
         <|> (some lineBreak *> aCommand (ended $> [] <|> terms))
         <|> pure []
     ended = lookAhead (eof <|> void (char '}'))
-    -- whether the next command runs at another node, or with the edges
-    -- reversed, which `at` doesn't undo
-    moves = \case
-      ChangeNode _ -> True
-      Back _ -> True
-      Merge _ _ -> True
-      Import _ -> True
-      Seq cs -> any moves cs
-      c -> reverses c
-    reverses = \case
-      Dualize -> True
-      At _ c -> reverses c
-      Seq cs -> any reverses cs
-      _ -> False
 
 -- | A line break and the space after it.
 lineBreak :: Parser ()

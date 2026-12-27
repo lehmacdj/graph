@@ -7,6 +7,7 @@ import Data.Char (isDigit, isPrint, ord)
 import Data.Functor
 import Graph.SystemNodes (memberLabelNID, originNID, systemNodeNID, tagsNID)
 import Models.NID
+import Models.Path.Here
 import Models.Path.ParsedPath (ParsedPath)
 import Models.Path.ParsedPath qualified as Parsed
 import Models.Path.PartialPath
@@ -19,20 +20,17 @@ import Utils.Testing
 
 -- | The text of a label
 pTransition :: Parser Text
-pTransition = expectingLabel (lexeme pLabelText) <?> "<transition>"
+pTransition = expectingLabel TextOnly (lexeme pLabelText) <?> "<transition>"
 
--- | A label that goes on from here
-expectingLabel :: Parser a -> Parser a
-expectingLabel p = asks (.here) >>= \h -> expecting (ALabel h) p
+-- | A label that stands here
+expectingLabel :: LabelForm -> Parser a -> Parser a
+expectingLabel form p = asks (.here) >>= \h -> expecting (ALabel form h) p
 
--- | Read what this path leads to from here, or what can't be told how to get
--- to
-continuing :: Maybe ParsedPath -> Parser a -> Parser a
-continuing p = local \o -> o {here = after <$> o.here <*> p}
+-- | Read what stands in this too. Nothing if that can't be told.
+standing :: Maybe (Around ParsedPath) -> Parser a -> Parser a
+standing a = local \o -> o {here = inner <$> o.here <*> a}
   where
-    after = \case
-      Parsed.One -> id
-      h -> (h Parsed.:/)
+    inner h x = h {around = h.around <> [x]}
 
 pLabelText :: Parser Text
 pLabelText = try pWord <|> unlexedStringLiteral
@@ -46,8 +44,13 @@ pLabelText = try pWord <|> unlexedStringLiteral
 -- | A label as a path writes it ('TypedLabel'''). No space separates its text
 -- from its id, since @a \@N@ can be two arguments of a command.
 pTypedLabel :: Parser nid -> (NID -> nid) -> Parser (TypedLabel' nid)
-pTypedLabel pNID known =
-  expectingLabel (lexeme member <|> withText) <?> "<transition>"
+pTypedLabel = pTypedLabelAs TextOrId
+
+-- | 'pTypedLabel' where a parser beside it reads the other labels
+pTypedLabelAs ::
+  LabelForm -> Parser nid -> (NID -> nid) -> Parser (TypedLabel' nid)
+pTypedLabelAs form pNID known =
+  expectingLabel form (lexeme member <|> withText) <?> "<transition>"
   where
     member =
       ById Nothing (known memberLabelNID)
@@ -178,14 +181,13 @@ partialPathTerm' pNID =
       (ExcludingNIDs . setFromList <$> pNID `sepEndBy1` symbol ",")
     <|> (RegexMatch <$> try pRegex)
     <|> (uncurry Directive <$> withSourceRange pDirective)
-    <|> (Literal <$> pLabel)
+    <|> (Literal <$> pTypedLabelAs AnyLabel pNID Right)
     <|> parens (endingAt ")" (pPartialPath' pNID))
   where
     pTag :: Parser PartialPath
     pTag =
       (Absolute (Right tagsNID) :/) . Literal
-        <$> (char '#' *> continuing (Just (Parsed.Absolute tagsNID)) pLabel)
-    pLabel = pTypedLabel pNID Right
+        <$> (char '#' *> standing (Just (After (Parsed.Absolute tagsNID))) (pTypedLabel pNID Right))
 
 pDirective :: Parser (Directive 'Partial)
 pDirective =
@@ -206,10 +208,14 @@ namedDirectives :: [(Text, DirectiveForm)]
 namedDirectives =
   [ ("history", DirectiveArguments (LocationFromHistory <$> number)),
     ("last", BareDirective (LocationFromHistory 1)),
-    ("targets", DirectiveArguments (Targets <$> pPartialPath)),
+    ("targets", DirectiveArguments (Targets <$> fromStart pPartialPath)),
     ("all", DirectiveArguments (AllOf <$> pPartialPath)),
     ("override", DirectiveArguments pOverride)
   ]
+
+-- | Read a path that starts where the command runs, wherever it is written
+fromStart :: Parser a -> Parser a
+fromStart = local \o -> o {here = (\h -> h {around = []}) <$> o.here}
 
 pNamedDirective :: Text -> DirectiveForm -> Parser (Directive 'Partial)
 pNamedDirective name = \case
@@ -302,7 +308,7 @@ pOverride = do
 pDirectiveNamed :: Text -> Parser a -> Parser a
 pDirectiveNamed name p =
   between (symbol ("%" <> name <> "(")) (symbol ")") $
-    continuing Nothing (endingAt ")" p)
+    endingAt ")" p
 
 partialPathTerm :: Parser PartialPath
 partialPathTerm = partialPathTerm' pFullNID
@@ -316,10 +322,10 @@ pIntersection :: Parser (NIDVal Partial) -> Parser PartialPath
 pIntersection pNID = chain (:&) (symbol "&") (const id) steps
   where
     steps = chain (:/) (expecting (AWord Operator ["/"]) (symbol "/")) after step
-    after = continuing . either (const Nothing) Just . parsedFromPartial
+    after = standing . either (const Nothing) (Just . After) . parsedFromPartial
     step =
       option False (True <$ symbol "~") >>= \case
-        True -> Backwards <$> continuing Nothing term
+        True -> Backwards <$> standing (Just InReverse) term
         False -> term
     term = recovering unknownStep (partialPathTerm' pNID)
     -- the reading of an operand is told the ones before it
@@ -352,7 +358,7 @@ endingAt ends p =
 misplaced :: Parser () -> Parser ()
 misplaced p = do
   rest <- getInput
-  if any (`begins` rest) [ALabel Nothing, ANodeId, AWord Signed percentNames]
+  if any (`begins` rest) [ALabel AnyLabel Nothing, ANodeId, AWord Signed percentNames]
     then takeWhile1P Nothing (const True) *> expecting MoreOfIt (pure ())
     else p
 

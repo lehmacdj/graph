@@ -10,8 +10,8 @@ history) is in [archive/wasm-plan.md](archive/wasm-plan.md).
 ## What is in the module
 
 The module exports two functions: `parsePath` (does a path parse, and
-where are its problems) and `complete` (completion of the text before the
-cursor, without a graph). They are built from `Models.Path.Parse`,
+where are its problems) and `complete` (completion at the cursor,
+without a graph). They are built from `Models.Path.Parse`,
 `Utils.Parsing.Problems` and `Models.Completion`, and the modules those
 import: about 45 local modules, listed in `wasm/graph-wasm.cabal`.
 
@@ -87,11 +87,13 @@ Completion (`Models.Completion`):
   Completions`, of the text before and after the cursor, with `Completions {replaced :: Int, candidates :: [Candidate]}` and
   `Candidate {text :: Text, finished :: Bool, listed :: Text}`
   (`candidate` makes one listed as its text); `replaced` in code points.
-- `CompletionLookups m {nodesWithPrefix :: Text -> m [NID], labelsAfter
-  :: Path -> m [TypedLabel], labelTextAsStored :: Text -> Text,
+- `CompletionLookups m {nodesWithPrefix :: Text -> m [NID], labelsAt ::
+  Here Path -> m [TypedLabel], labelTextAsStored :: Text -> Text,
   filePathsWithPrefix :: Text -> m [Text]}` is all
   completion asks of a graph and of the files that `:import` can name.
-  `withoutGraph` has nothing.
+  `withoutGraph` has nothing. A `Here` is where a label stands
+  (`Models.Path.Here`): the moves of `at` and `cd` before it, and the path
+  around it.
 - What can come at the cursor is marked in the parsers themselves
   (`Utils.Parsing.Marks`): `Models.Command.Parse.expectedAtEnd` runs the
   parser of command lines on the text before the cursor and gives the marks
@@ -250,8 +252,10 @@ writes it (`renderLabel`): a plain word as it is, anything else quoted
 typed, so they share it. In an open quote the label is completed and
 closed (`ls "he` to `"hello world"`, `replaced` covering the quote). A
 group continues the path that leads to it (`ls a/(x | b` completes labels
-after `a`). A path with a directive, or one no command runs, gets no
-labels. A text that is wrong before its end is read on after what is wrong
+after `a`), and so does one after `at a` or `cd a;`. After a `~`, labels
+are those of the edges that lead there. A path with a directive before the
+label (other than `%override`), or one no command runs, gets no labels. A text
+that is wrong before its end is read on after what is wrong
 (`ls b/) & a/` completes the labels after `a`).
 
 With a text after the cursor, a candidate is one that ends as the word

@@ -156,7 +156,7 @@ spec_completions = do
     -- starts with a letter outside the BMP and has a space in it
     let lookups =
           withoutGraph
-            { labelsAfter = \_ ->
+            { labelsAt = \_ ->
                 Identity (map ByText [emoji <> " smile", letter <> " x", letter])
             }
         completing before = runIdentity (completionsWith lookups before "")

@@ -24,6 +24,7 @@ import Graph.SystemNodes (originNID, systemNodeNID, tagsNID)
 import Models.Command.Parse (commandNames, expectedAtEnd, parseCommandLine)
 import Models.NID
 import Models.Path hiding (PartialPath)
+import Models.Path.Here
 import Models.Path.Parse
 import Models.Path.ParsedPath (ParsedPath)
 import Models.Path.Simple
@@ -64,9 +65,9 @@ data Completions = Completions
 data CompletionLookups m = CompletionLookups
   { -- | The nodes whose id begins with these base62 characters.
     nodesWithPrefix :: Text -> m [NID],
-    -- | The labels that continue this path from the current node to at
-    -- least one match. The path is one that commands run ('checkCopies').
-    labelsAfter :: Path -> m [TypedLabel],
+    -- | The labels that a path can have here so that it matches something. The
+    -- paths are ones that commands run ('checkCopies').
+    labelsAt :: Here Path -> m [TypedLabel],
     -- | The text of a label that is typed, in the form that the graph
     -- compares and stores texts in.
     labelTextAsStored :: Text -> Text,
@@ -83,7 +84,7 @@ withoutGraph :: (Applicative m) => CompletionLookups m
 withoutGraph =
   CompletionLookups
     { nodesWithPrefix = \_ -> pure [],
-      labelsAfter = \_ -> pure [],
+      labelsAt = \_ -> pure [],
       labelTextAsStored = id,
       filePathsWithPrefix = \_ -> pure []
     }
@@ -117,7 +118,7 @@ complete lookups before afterwards =
         || maybe True (\c -> isSpace c || c `elem` ("({;/&|+~,=#" :: String)) (lastMay before)
     -- whether the text ends in a word that an operator would end
     goesOn e = case e.wanted of
-      ALabel _ -> not (null e.typed)
+      ALabel _ _ -> not (null e.typed)
       ANodeId -> length e.typed > 1 && length e.typed <= nidDigits
       MoreOfIt -> True
       _ -> False
@@ -130,14 +131,15 @@ complete lookups before afterwards =
         Completions
           { replaced = length e.typed,
             candidates =
-              filter (fits e.typed) . ordNub $
+              filter (fits e) . ordNub $
                 mapMaybe (withoutEnd e) cs
           }
 
-    candidates Expected {typed, wanted} = case wanted of
-      ALabel from
-        | Just p <- plainPath =<< from ->
-            labelCandidates lookups.labelTextAsStored typed <$> lookups.labelsAfter p
+    candidates e@Expected {typed, wanted} = case wanted of
+      ALabel form here
+        | Just h <- plain =<< here ->
+            labelCandidates lookups.labelTextAsStored typed (null (restOfWord e afterwards)) . filter (takes form)
+              <$> lookups.labelsAt h
         | otherwise -> pure []
       ANodeId ->
         map (\n -> candidate (tshow n) False) <$> lookups.nodesWithPrefix (drop 1 typed)
@@ -155,26 +157,35 @@ complete lookups before afterwards =
         end = restOfWord e afterwards
         startsWithSpace = maybe False (isSpace . fst) . uncons
 
-    -- what is after the cursor is still read as far as it was
-    fits typed c =
-      T.all isSpace afterwards
-        || unread (dropEnd (length typed) before <> c.text <> afterwards)
-          <= unread (before <> afterwards)
+    -- What is after the cursor is still read as far as it was, also after the
+    -- space that may be added. Where the line is wrong before the word, that
+    -- can't be told.
+    fits e c = T.all isSpace afterwards || all asFar ("" : [" " | c.finished])
+      where
+        kept = dropEnd (length e.typed) before
+        asFar space =
+          let line = kept <> c.text <> space <> afterwards
+           in case wrongAt line of
+                Nothing -> True
+                Just at -> any (\u -> at < length kept || length line - at <= u) unread
+        -- how much is left where the line is wrong now, if it is
+        unread =
+          (length before + length afterwards -) <$> wrongAt (before <> afterwards)
 
--- | A path that a command would look up as it is written: one without a
--- directive that 'checkCopies' allows.
-plainPath :: ParsedPath -> Maybe Path
-plainPath p = do
+-- | What a command would look up as it is written: paths without a directive
+-- that 'checkCopies' allows
+plain :: Here ParsedPath -> Maybe (Here Path)
+plain here = do
   -- only looked up, so + is a query's union
-  plain <- handleDirectivesWith (pure Relational) (\_ _ -> Nothing) p
-  either (const Nothing) (const (Just plain)) (checkCopies plain)
+  h <- traverse (handleDirectivesWith (pure Relational) (\_ _ -> Nothing)) here
+  guard (all (isRight . checkCopies) (filled h Wild : h.moves))
+  pure h
 
--- | How much of a line is left where it is wrong; less than nothing for one
--- that is right.
-unread :: Text -> Int
-unread line = case parseCommandLine line of
-  Right _ -> -1
-  Left e -> length line - minimumEx (map errorOffset (toList (bundleErrors e)))
+-- | Where a line is wrong, if it is
+wrongAt :: Text -> Maybe Int
+wrongAt line = case parseCommandLine line of
+  Right _ -> Nothing
+  Left e -> Just (minimumEx (map errorOffset (toList (bundleErrors e))))
 
 -- | The part of a word that is after the cursor, given the part before it
 restOfWord :: Expected -> Text -> Text
@@ -197,28 +208,39 @@ fileCandidate p = Candidate p False (snd (T.breakOnEnd "/" name) <> slash)
 
 -- | The labels that begin with what is typed. All are in quotes when one of
 -- them has to be, so that they share what is typed (haskeline puts what they
--- share in place of it).
-labelCandidates :: (Text -> Text) -> Text -> [TypedLabel] -> [Candidate]
-labelCandidates asStored typed labels =
+-- share in place of it), unless the word goes on after the cursor.
+labelCandidates ::
+  (Text -> Text) -> Text -> Bool -> [TypedLabel] -> [Candidate]
+labelCandidates asStored typed isWhole labels =
   [candidate (renderTypedLabelWith written l) False | l <- matching]
   where
     -- a label without a text is offered where nothing is typed yet
     matching = filter (maybe (null typed) begun . textOf) labels
-    begun t = case openQuote typed of
-      Just said -> (endsWhole && asStored said `isPrefixOf` t) || typed `isPrefixOf` quoteLabel t
-      Nothing -> asStored typed `isPrefixOf` t
+    begun = case openQuote typed of
+      Just said -> \t ->
+        (endsWhole && asStored said `isPrefixOf` t) || typed `isPrefixOf` quoteLabel t
+      Nothing -> (asStored typed `isPrefixOf`)
     -- not in an escape that goes on
     endsWhole = isRight (runParser unlexedStringLiteral "" (typed <> "\""))
     written t
-      | needsQuotes t || not (null typed) && any needsQuotes (mapMaybe textOf matching) = quoteLabel t
+      | needsQuotes t || quotesAll = quoteLabel t
       | otherwise = t
+    quotesAll = isWhole && not (null typed) && any needsQuotes (mapMaybe textOf matching)
     -- a label that a command may read as an option (@--dry-run@) is one in
     -- quotes only
     needsQuotes t =
-      isJust (openQuote typed) || not (isPlainLabel t) || "--" `isPrefixOf` t
+      isQuoted || not (isPlainLabel t) || "--" `isPrefixOf` t
+    isQuoted = isJust (openQuote typed)
     textOf = \case
       ByText t -> Just t
       ById t _ -> t
+
+-- | Whether a label can be read where labels of this form are
+takes :: LabelForm -> TypedLabel -> Bool
+takes form = \case
+  ByText _ -> True
+  ById t _ | isJust t -> form /= TextOnly
+  l -> form == AnyLabel || form == TextOrId && l == memberLabel
 
 spec_complete :: Spec
 spec_complete = do
@@ -234,9 +256,9 @@ spec_complete = do
           { nodesWithPrefix = \prefix -> do
               S.modify (<> ["nodes " <> prefix])
               pure (filter ((prefix `isPrefixOf`) . nidRepresentation) nids),
-            labelsAfter = \p -> do
-              S.modify (<> ["labels " <> tshow p])
-              pure (labels p),
+            labelsAt = \h -> do
+              S.modify (<> ["labels " <> tshow (walked h)])
+              pure (labels (walked h)),
             labelTextAsStored = id,
             filePathsWithPrefix = \typed -> do
               S.modify (<> ["files " <> typed])
@@ -303,6 +325,10 @@ spec_complete = do
     -- a group that starts an argument after another
     offers "mv a (q" 1 ["qux"]
     offers "mv a (b & q" 1 ["qux"]
+    -- the argument of a directive: %targets starts where the command runs
+    offers "ls a/%targets(a & b" 1 ["bar", "baz"]
+    offers "ls a/%all(" 0 ["c"]
+    offers "ls %override({plus = shared}, a & b" 1 ["bar", "baz"]
     -- a closed group before is part of the path
     it "looks up the path through a closed group" $
       snd (completing [] "ls (a & b)/(x | c")
@@ -325,12 +351,8 @@ spec_complete = do
           let (completions, looked) = completing [] before
           completions `shouldBe` noCompletions
           looked `shouldBe` []
-    -- two paths side by side in a group, or in a reversed group
+    -- two paths side by side in a group
     nothingIn "ls (a b"
-    nothingIn "ls ~(a/"
-    -- a directive's arguments
-    nothingIn "ls %targets(a & b"
-    nothingIn "ls %override({plus = shared}, a & b"
     -- what is in a quote or a regex is no operator or parenthesis
     it "reads no operator in a quote or a regex" do
       snd (completing [] "ls \"(x & y\"/b")
@@ -361,7 +383,7 @@ spec_complete = do
             ""
           ]
         quoting =
-          withoutGraph {labelsAfter = pure . quotingLabels}
+          withoutGraph {labelsAt = pure . quotingLabels . walked}
         quotes before replaced texts =
           it (show before) $
             runIdentity (complete quoting before "")
@@ -454,16 +476,26 @@ spec_complete = do
     it "offers a label by its id, and one without a text before a text is typed" do
       let labels =
             withoutGraph
-              { labelsAfter = \_ ->
+              { labelsAt = \_ ->
                   Identity [ById (Just "a b") (smallNID 1), ById Nothing (smallNID 2), memberLabel]
               }
           offered before = map (.text) (runIdentity (complete labels before "")).candidates
           at i = tshow (smallNID i)
       offered "ls " `shouldBe` ["\"a b\"" <> at 1, "*" <> at 2, "."]
       offered "ls a" `shouldBe` ["\"a b\"" <> at 1]
+      -- which not every place for a label reads
+      offered "ls #" `shouldBe` ["\"a b\"" <> at 1, "."]
+      offered "text " `shouldBe` ["\"a b\"" <> at 1, "."]
+      offered "dd " `shouldBe` []
+    it "completes a word up to the cursor as it is written, though others need quotes" do
+      let labels = withoutGraph {labelsAt = \_ -> Identity ["ab", "a b"]}
+          offered before = map (.text) . (.candidates) . runIdentity . complete labels before
+      offered "ls a" "b/c" `shouldBe` ["a"]
+      for_ ["", "/c", " & b"] \rest ->
+        offered "ls a" rest `shouldBe` ["\"ab\"", "\"a b\""]
     it "quotes a label that a command would read as an option" do
       let options =
-            withoutGraph {labelsAfter = \_ -> Identity ["--dry-run", "-x"]}
+            withoutGraph {labelsAt = \_ -> Identity ["--dry-run", "-x"]}
           offered before = map (.text) (runIdentity (complete options before "")).candidates
       offered "rm " `shouldBe` ["\"--dry-run\"", "-x"]
       offered "rm --d" `shouldBe` ["\"--dry-run\""]
@@ -471,7 +503,7 @@ spec_complete = do
       offered "rm -" `shouldBe` ["\"--dry-run\"", "\"-x\""]
     it "offers a label that parses back, quoted or not" $
       property \(pack -> l) ->
-        let single = withoutGraph {labelsAfter = \_ -> Identity [ByText l]}
+        let single = withoutGraph {labelsAt = \_ -> Identity [ByText l]}
             parsed before =
               [ either (const Nothing) Just (parsePath x.text)
               | x <- (runIdentity (complete single before "")).candidates

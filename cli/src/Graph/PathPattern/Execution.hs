@@ -42,6 +42,7 @@ import Models.Edge
 import Models.Label
 import Models.NID
 import Models.Node
+import Models.Path.Here
 import Models.Path.Simple qualified as P
 import Models.PathPattern
 import Models.PathPattern.Admit (Shrinking (..), checkExpansion, expansionLimit, refusalCode, refusals, shrinking)
@@ -1153,44 +1154,65 @@ removeSelectedEdges cur p = do
 
 -- | How many nodes completing a path reads: what takes about half a second at
 -- most, also from node files. The steps of the path share them, so that each
--- can go on from some of the nodes that it gets to. Of the labels that need a
--- query each it tries a tenth as many, and offers the others untried.
+-- can go on from some of the nodes that it gets to: at least one for each, so
+-- a path of more steps reads more. Of the labels that need a query each it tries
+-- a tenth as many, and no more once twice as many nodes are read.
 completionReads :: Int
 completionReads = 1000
 
--- | Labels that continue a query prefix to at least one match: all of them
--- unless it reaches more nodes than are read, given how many that are.
+-- | The labels that a path can have here so that it matches something: all of
+-- them unless it reaches more nodes than are read, given how many that are.
 completionTransitions ::
-  (PathReading r) => Int -> NID -> P.Path -> Eff r [P.TypedLabel]
-completionTransitions reads cur prefix = flip S.evalStateT mempty do
-  let start = compilePath prefix
-  ends <- foldMap targets <$> resolve start
-  nodes <- catMaybes <$> traverse readingOnce.readNode (toList ends)
-  let labels =
-        sortOn listingOrder . ordNub $
-          concatMap (map (.transition) . toList . (.outgoing)) nodes
+  (PathReading r) => Int -> NID -> Here P.Path -> Eff r [P.TypedLabel]
+completionTransitions reads cur here = flip S.evalStateT mempty do
+  let resolve count q n =
+        resolveQueryWith readingOnce {atMost = Just (max 1 (count `div` steps))} n q
+        where
+          steps = 1 + sum (map (length . patternEdges) (toList q.alternatives))
+      -- those of the moves and those from where they lead
+      part = reads `div` (1 + length here.moves)
+      move ns p =
+        foldMap (foldMap targets) <$> traverse (resolve (part `div` length ns) (queryPath p)) (toList ns)
+      edgesHere = if isReversed here then (.incoming) else (.outgoing)
+  starts <- toList <$> foldM move (singletonSet cur) here.moves
+  let count = part `div` max 1 (length starts)
+      start = compilePath (walked here)
+  found <- for starts \n -> do
+    ends <- foldMap targets <$> resolve count start n
+    nodes <- catMaybes <$> traverse readingOnce.readNode (toList ends)
+    pure (n, concatMap (map (.transition) . toList . edgesHere) nodes)
+  let labels = sortOn listingOrder (ordNub (concatMap snd found))
       -- twins are written alike
-      written = ordNub (map (typedIn labels) labels)
-      -- a query for each label takes long after a prefix that matches much, and
+      written = ordNub . map (typedIn labels)
+      -- after a single route each label matches
+      isSure = isLast here && all ((== 1) . length . (.routes)) start.alternatives
+      matching n ls
+        | isSure = pure ls
+        | otherwise = do
+            (sure, possible) <-
+              if isLast here
+                then foldMap lastLabels <$> resolve count (queryPath (filled here P.Wild)) n
+                else pure (mempty, setFromList ls)
+            let matchesOne l =
+                  S.gets ((<= 2 * reads) . length)
+                    >>= bool
+                      (pure False)
+                      (any (not . null . targets) <$> resolve count (queryPath (filled here (P.Literal l))) n)
+            (toList sure <>)
+              <$> filterM matchesOne (take (max 1 (count `div` 10)) (toList (possible \\ sure)))
+      -- A query for each label takes long after a path that matches much, and
       -- one for all of them finds what ends in one edge. Where several edges
-      -- are last, each could have another label, which no literal matches.
-      endingInOne =
-        PathQuery . filterSet hasOneLastEdge . (.alternatives) $
-          queryPath (prefix P.:/ P.Wild)
-      matches l = any (not . null . targets) <$> resolve (queryPath (prefix P.:/ P.Literal l))
-  -- after a single route each label matches
-  if all ((== 1) . length . (.routes)) start.alternatives
-    then pure written
-    else do
-      matching <- foldMap (fold . routeLastEdges) <$> resolve endingInOne
-      let known = setFromList (map (typedIn labels . (.transition)) (toList (asSet matching))) :: Set P.TypedLabel
-          untried = drop (reads `div` 10) (filter (`notMember` known) written)
-          offered = known <> setFromList untried
-      filterM (\l -> if l `member` offered then pure True else matches l) written
+      -- are last, each could have another label: those that all of them have
+      -- are possible.
+      lastLabels :: Resolution -> (Set P.TypedLabel, Set P.TypedLabel)
+      lastLabels r = case map (setFromList . map (typedIn labels . (.transition)) . toList) (toList (routeLastEdges r)) of
+        s : ss
+          | hasOneLastEdge r.patternPath -> (s, mempty)
+          | otherwise -> (mempty, foldl' intersection s ss)
+        [] -> mempty
+  offered <- asSet . setFromList . concat <$> for found \(n, ls) -> matching n (written ls)
+  pure (filter (`member` offered) (written labels))
   where
-    resolve q = resolveQueryWith readingOnce {atMost = Just (share q)} cur q
-    share q =
-      max 1 (reads `div` (1 + sum (map (length . patternEdges) (toList q.alternatives))))
     hasOneLastEdge p = case ordNub (map (fmap (.edge) . lastMay . (.hops)) (toList p.routes)) of
       [Just _] -> True
       _ -> False

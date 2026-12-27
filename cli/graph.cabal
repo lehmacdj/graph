@@ -170,6 +170,7 @@ library
       Models.NIDSpec
       Models.Node
       Models.Path
+      Models.Path.Here
       Models.Path.Parse
       Models.Path.ParsedPath
       Models.Path.PartialPath

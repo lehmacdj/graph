@@ -11,6 +11,7 @@ import Graph.TextLabels
 import Models.Graph (Graph)
 import Models.Label (LabelRef)
 import Models.NID
+import Models.Path.Here
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
 import Models.PathPattern.Admit (checkExpansion)
@@ -109,7 +110,8 @@ spec_constructPathReads = describe "mk reads each node once to plan" do
 -- each would find the same.
 spec_completionTransitions :: Spec
 spec_completionTransitions = do
-  let offers g p =
+  let offers g p = offersAt g (Here [] [After p])
+      offersAt g here =
         first (either show show)
           . runPureEff
           . evalStateLocal g
@@ -118,7 +120,7 @@ spec_completionTransitions = do
           . runStateLocal (mempty :: Map NID Int)
           . countingReads
           . runErrorNoCallStack @UserError
-          $ completionTransitions completionReads (smallNID 0) p
+          $ completionTransitions completionReads (smallNID 0) here
       labels = map tshow [100 .. 199 :: Int]
       star = [edge' 0 "a" 1, edge' 0 "b" 2] <> [edge' n l 9 | n <- [1, 2], l <- labels]
       readsOf p = maximumMay (toList (snd (offers (graphWithEdges star) p)))
@@ -135,6 +137,21 @@ spec_completionTransitions = do
       let (offered, counts) = offers wide p
       (shown p, offered) `shouldBe` (shown p, show [P.ByText l :: P.TypedLabel])
       (shown p, sum (toList counts)) `shouldSatisfy` ((<= completionReads) . snd)
+  it "reads some of the nodes also when each label leads to many others" do
+    -- 100 labels lead to the origin, each from 300 nodes
+    let sources = [(l, l * 1000 + n) | l <- [1 .. 100], n <- [1 .. 300]]
+        many' =
+          graphWithEdges $
+            concat [[edge' n (tshow l) 0, edge' (n + 500) "a" n] | (l, n) <- sources]
+        (offered, counts) = offersAt many' (Here [] [InReverse, After [path| a |]])
+    offered `shouldNotBe` "[]"
+    sum (toList counts) `shouldSatisfy` (<= 3 * completionReads)
+  it "tries a label at each of many nodes" do
+    let starts =
+          graphWithEdges $
+            concat [[edge' 0 ("s" :: Text) n, edge' n "b" (n + 100), edge' n "c" (n + 100), edge' (n + 100) "d" 9] | n <- [10 .. 90]]
+    fst (offersAt starts (Here [[path| s |]] [After [path| b & c |]]))
+      `shouldBe` show [P.ByText "d" :: P.TypedLabel]
   it "completes a path with the labels with which it matches something" do
     let paths =
           filter runs . filter (fewAlternatives 100 . (P.:/ P.Wild)) $
@@ -148,6 +165,27 @@ spec_completionTransitions = do
     length paths `shouldSatisfy` (> 300)
     for_ (zip [0 ..] paths) \(i, p) -> for_ (worldsFor i) \w ->
       (shown p, shownWorld w, fst (offers w.graph p)) `shouldBe` (shown p, shownWorld w, show (found w p))
+  it "completes a label inside a ~ and at the nodes to which the command moves" do
+    let paths = filter runs (drawn 20261228 200 (choose (1, 3) >>= genPath anything))
+        places p q =
+          [ Here [] [After p, InReverse],
+            Here [] [After p, InReverse, After q],
+            Here [] [InReverse, After p, InReverse, After q],
+            Here [p] [],
+            Here [p, q] [],
+            Here [p] [InReverse, After q]
+          ]
+        nodes w p n = [m | m <- [0 .. 3], smallNID m `member` finds w n (asQuery p)]
+        found w here =
+          [ P.ByText l
+          | let starts = foldl' (\ns p -> concatMap (nodes w p) ns) [0] here.moves,
+            l <- worldLabels,
+            any (\n -> not (null (finds w n (asQuery (filled here (P.Literal (P.ByText l))))))) starts
+          ] ::
+            [P.TypedLabel]
+    for_ (zip3 [0 ..] paths (drop 1 paths)) \(i, p, q) -> for_ (worldsFor i) \w ->
+      for_ (filter (\h -> runs (filled h P.Wild)) (places p q)) \h ->
+        (show h, shownWorld w, fst (offersAt w.graph h)) `shouldBe` (show h, shownWorld w, show (found w h))
 
 -- | What a construction command says when it fails at node 0 of a graph.
 failure ::

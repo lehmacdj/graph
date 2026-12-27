@@ -45,7 +45,7 @@
 {"before":"{ls b","after":"","becomes":"{ls bb","offers":["bb"]}
 {"before":"nid\nls b","after":"","becomes":"nid\nls bb","offers":["bb"]}
 {"before":"ls x; ls x/c","after":"","becomes":"ls x; ls x/cat","offers":["cat"]}
-{"before":"at x ls c","after":"","becomes":"at x ls cat","offers":["cat"],"fails":"only the first command"}
+{"before":"at x ls c","after":"","becomes":"at x ls cat","offers":["cat"]}
 {"before":"ls %la","after":"st","becomes":"ls %last","offers":["%last"]}
 {"before":"ls \"b","after":"\"","becomes":"ls \"bb\"","offers":["\"bb\""]}
 {"before":"fs","after":"ck","becomes":"fsck","offers":["fsck"]}
@@ -80,3 +80,20 @@
 {"before":"ls %override({plus = }, x/","after":"","becomes":"ls %override({plus = }, x/","offers":["ab","cat","up"]}
 {"before":"ls bb) x; ls x/","after":"","becomes":"ls bb) x; ls x/","offers":["ab","cat","up"]}
 {"before":"at bb {ls b)}; ls x/","after":"","becomes":"at bb {ls b)}; ls x/","offers":["ab","cat","up"]}
+{"before":"cd x; ls c","after":"","becomes":"cd x; ls cat","offers":["cat"]}
+{"before":"{cd x; nid}; ls c","after":"","becomes":"{cd x; nid}; ls cat","offers":["cat"]}
+{"before":"at x {cd ab; ls c","after":"}","becomes":"at x {cd ab; ls cat}","offers":["cat"]}
+{"before":"at bb nid; ls x/c","after":"","becomes":"at bb nid; ls x/cat","offers":["cat"]}
+{"before":"at bb ls @000000000001/c","after":"","becomes":"at bb ls @000000000001/cat","offers":["cat"]}
+{"before":"mg x bb; ls c","after":"","becomes":"mg x bb; ls c","offers":[]}
+{"before":"d; ls c","after":"","becomes":"d; ls c","offers":[]}
+{"before":"ls x/~","after":"","becomes":"ls x/~","offers":["up","x"]}
+{"before":"ls x/~u","after":"","becomes":"ls x/~up","offers":["up"]}
+{"before":"ls x/ab/~(up/","after":"","becomes":"ls x/ab/~(up/ab","offers":["ab"]}
+{"before":"ls x/%targets(b","after":"","becomes":"ls x/%targets(bb","offers":["bb"]}
+{"before":"ls x/%all(c","after":"","becomes":"ls x/%all(cat","offers":["cat"]}
+{"before":"at x ls %targets(c","after":"","becomes":"at x ls %targets(cat","offers":["cat"]}
+{"before":"ls bb) & x/c","after":" & bb","becomes":"ls bb) & x/cat & bb","offers":["cat"]}
+{"before":"mk --m","after":"/x","becomes":"mk --m/x","offers":[]}
+{"before":"ls bb/\"","after":"\"","becomes":"ls bb/\"\"","offers":["\"\\t\"","\"\\n\""]}
+{"before":"ls (bb & c","after":")/x","becomes":"ls (bb & c)/x","offers":[]}

@@ -17,6 +17,7 @@ import Control.Monad.State.Strict qualified as S
 import Data.Char (isAlphaNum)
 import Models.NID (nidDigits)
 import Models.Path
+import Models.Path.Here
 import MyPrelude hiding (many, try)
 import Text.Megaparsec (try)
 import Text.Megaparsec qualified as Megaparsec
@@ -30,10 +31,10 @@ type Parser =
 
 data ParserOptions = ParserOptions
   { useFakeSourceRanges :: Bool,
-    -- | The path that leads from the current node to where a path read next
-    -- starts: '@' at the start of a command's argument. Nothing where that
-    -- can't be told.
-    here :: ~(Maybe (Path' 'WithDirectives)),
+    -- | Where a label read next stands. Nothing where that can't be told.
+    here :: ~(Maybe (Here (Path' 'WithDirectives))),
+    -- | Whether this is run by an @at@, whose node no @cd@ or @back@ changes
+    inAt :: Bool,
     -- | Whether to read on after an error. Then only the marks mean something,
     -- not the result.
     readsOn :: Bool,
@@ -46,7 +47,8 @@ defaultParserOptions :: ParserOptions
 defaultParserOptions =
   ParserOptions
     { useFakeSourceRanges = False,
-      here = Just One,
+      here = Just atStart,
+      inAt = False,
       readsOn = False,
       ends = []
     }
@@ -60,14 +62,24 @@ data Expected = Expected
   deriving stock (Eq, Ord, Show)
 
 data Wanted
-  = -- | A label that goes on from this path, if that can be told
-    ALabel ~(Maybe (Path' 'WithDirectives))
+  = -- | A label that stands here, if that can be told
+    ALabel LabelForm ~(Maybe (Here (Path' 'WithDirectives)))
   | -- | A node's id with its @\@@
     ANodeId
   | AFilePath
   | AWord WordKind [Text]
   | -- | More of a word of which completion knows nothing, such as a URL
     MoreOfIt
+  deriving stock (Eq, Ord, Show)
+
+-- | Which labels are read
+data LabelForm
+  = -- | Those that only have a text
+    TextOnly
+  | -- | Also those with an id after the text, and the member label
+    TextOrId
+  | -- | Also those with only an id
+    AnyLabel
   deriving stock (Eq, Ord, Show)
 
 data WordKind
@@ -110,7 +122,7 @@ recovering instead p =
 -- | Whether a text, as far as it goes, can be the beginning of what is wanted
 begins :: Wanted -> Text -> Bool
 begins = \case
-  ALabel _ -> \t -> all isIdentChar t || isJust (openQuote t)
+  ALabel _ _ -> \t -> all isIdentChar t || isJust (openQuote t)
   ANodeId ->
     maybe False (\t -> all isBase62Char t && length t <= nidDigits)
       . stripPrefix "@"
