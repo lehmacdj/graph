@@ -117,6 +117,7 @@
 		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
 		03F38392308A00000000A7F1 /* WriteNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A7F0 /* WriteNotices.swift */; };
 		03F38392308A00000000A9F1 /* GraphSyncStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000A9F0 /* GraphSyncStatus.swift */; };
+		03F38392308A00000000AEF1 /* SyncStatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000AEF0 /* SyncStatusBar.swift */; };
 		03F38392308A00000000ADF1 /* DataDownload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ADF0 /* DataDownload.swift */; };
 		03F38392308A00000000ABF1 /* EmbeddedSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ABF0 /* EmbeddedSync.swift */; };
 		03F383983088A71800DBCBA9 /* AppGraphs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383973088A71800DBCBA9 /* AppGraphs.swift */; };
@@ -269,6 +270,7 @@
 		03F383953088A6F600DBCBA9 /* GraphSessions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSessions.swift; sourceTree = "<group>"; };
 		03F38392308A00000000A7F0 /* WriteNotices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WriteNotices.swift; sourceTree = "<group>"; };
 		03F38392308A00000000A9F0 /* GraphSyncStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSyncStatus.swift; sourceTree = "<group>"; };
+		03F38392308A00000000AEF0 /* SyncStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatusBar.swift; sourceTree = "<group>"; };
 		03F38392308A00000000ADF0 /* DataDownload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataDownload.swift; sourceTree = "<group>"; };
 		03F38392308A00000000ABF0 /* EmbeddedSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedSync.swift; sourceTree = "<group>"; };
 		03F383973088A71800DBCBA9 /* AppGraphs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGraphs.swift; sourceTree = "<group>"; };
@@ -595,6 +597,7 @@
 				03F383953088A6F600DBCBA9 /* GraphSessions.swift */,
 				03F38392308A00000000A7F0 /* WriteNotices.swift */,
 				03F38392308A00000000A9F0 /* GraphSyncStatus.swift */,
+				03F38392308A00000000AEF0 /* SyncStatusBar.swift */,
 				03F38392308A00000000ADF0 /* DataDownload.swift */,
 				03F38392308A00000000ABF0 /* EmbeddedSync.swift */,
 				03F383973088A71800DBCBA9 /* AppGraphs.swift */,
@@ -864,6 +867,7 @@
 				03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */,
 				03F38392308A00000000A7F1 /* WriteNotices.swift in Sources */,
 				03F38392308A00000000A9F1 /* GraphSyncStatus.swift in Sources */,
+				03F38392308A00000000AEF1 /* SyncStatusBar.swift in Sources */,
 				03F38392308A00000000ADF1 /* DataDownload.swift in Sources */,
 				03F38392308A00000000ABF1 /* EmbeddedSync.swift in Sources */,
 				03E36F3B2D46F32800496D7F /* FlowLayout.swift in Sources */,

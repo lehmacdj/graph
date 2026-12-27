@@ -42,6 +42,11 @@ struct RootScreen: View {
                 NodeScreen(of: nav.vm)
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if case .loaded(let repository) = graphRepository, let graph = repository as? LogGraphRepository {
+                SyncStatusBar(store: graph.store).id(ObjectIdentifier(graph))
+            }
+        }
         .task(id: location) {
             graphRepository = .loading
             do {

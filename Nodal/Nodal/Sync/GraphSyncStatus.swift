@@ -22,10 +22,13 @@ final class GraphSyncStatus {
     private(set) var problem: String?
 
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private let news: AsyncStream<Void>.Continuation
 
-    init(store: LogStore, configuration: ConfigurationFile) {
+    /// - Parameter patience: how long an engine may take to start before the state says that none runs.
+    init(store: LogStore, configuration: ConfigurationFile, patience: Duration = .seconds(2)) {
         // whatever comes while the state is read is one reason to read it again
         let (news, new) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        self.news = new
         // both streams are subscribed before the first read, so that no change is missed
         let configurationChanges = DarwinNotification.observe(ConfigurationFile.changedNotification)
         tasks = [
@@ -36,11 +39,31 @@ final class GraphSyncStatus {
             },
             Task { for await _ in configurationChanges { new.yield() } },
             Task { [weak self] in
+                func read() async throws -> GraphSyncState {
+                    let entry = try configuration.load().graph(directory: store.directory.path)
+                    return try await GraphSyncState(of: store, entry?.graph)
+                }
+                // an engine that stops writes nothing
+                var engine: Task<Void, Never>?
+                defer { engine?.cancel() }
                 for await _ in news {
                     let result: Result<GraphSyncState, any Error>
                     do {
-                        let entry = try configuration.load().graph(directory: store.directory.path)
-                        result = .success(try await GraphSyncState(of: store, entry?.graph))
+                        var state = try await read()
+                        if state.awaitsEngine, self?.state?.awaitsEngine != true {
+                            try await Task.sleep(for: patience)
+                            state = try await read()
+                        }
+                        if state.isRunning {
+                            engine?.cancel()
+                            engine = Task {
+                                try? await EngineLock.waitUntilFree(graph: store.directory)
+                                if !Task.isCancelled { new.yield() }
+                            }
+                        }
+                        result = .success(state)
+                    } catch is CancellationError {
+                        return
                     } catch {
                         result = .failure(error)
                     }
@@ -50,6 +73,9 @@ final class GraphSyncStatus {
             },
         ]
     }
+
+    /// Reads the state again, as when the app comes back to the front.
+    func check() { news.yield() }
 
     deinit {
         for task in tasks { task.cancel() }
@@ -63,5 +89,13 @@ final class GraphSyncStatus {
         case .failure(let error):
             problem = describe(error)
         }
+    }
+}
+
+extension GraphSyncState {
+    /// Whether an engine should sync the graph, and none does.
+    fileprivate var awaitsEngine: Bool {
+        isSynced && isConfigured && !isRunning && !isRetired && !isMerging && pausedSince == nil
+            && recoveries.isEmpty
     }
 }

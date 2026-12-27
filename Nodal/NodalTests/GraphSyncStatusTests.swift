@@ -55,6 +55,27 @@ import Testing
         try await eventually(status, "the pause") { $0.state?.pausedSince == since }
     }
 
+    /// An engine that stops writes nothing.
+    @Test func noticesThatTheEngineStops() async throws {
+        let remote = RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p")
+        _ = try await SyncSetup(remote: remote.remote, keys: InMemoryGraphKeyStore())
+            .add(store, to: InMemoryObjectStore())
+        try configuration.change {
+            $0.set(GraphConfiguration(
+                directory: store.directory.path, ConfiguredGraph(remote: remote)))
+        }
+        var engine: EngineLock? = try await .acquire(graph: store.directory)
+        let status = GraphSyncStatus(
+            store: store, configuration: configuration, patience: .milliseconds(50))
+        try await eventually(status, "it runs") { $0.state?.isRunning == true }
+        #expect(status.state?.problems(of: store.directory, advice: .app) == [])
+        withExtendedLifetime(engine) {}
+        engine = nil
+        try await eventually(status, "it stopped") { $0.state?.isRunning == false }
+        #expect(status.state?.problems(of: store.directory, advice: .app).map(\.code)
+            == ["sync-service-not-running"])
+    }
+
     @Test func keepsTheLastStateIfItCantBeRead() async throws {
         let status = GraphSyncStatus(store: store, configuration: configuration)
         try await eventually(status, "the state") { $0.state != nil }
