@@ -43,7 +43,8 @@ data Plan = Plan
     edges :: Set (Edge PlannedLabel),
     -- | the domains and the rest of the imported URLs, and what they lead to
     urls :: Set (Text, Text, NID),
-    -- | the labels of the edges into a node, in which a file's name may be
+    -- | the labels of the edges into a node, in NFC, in which a file's name may
+    -- be
     names :: Map NID (Set Text),
     -- | the nodes of dates that lead to no time of a node, which are left out
     -- like the others
@@ -231,7 +232,7 @@ planImport graph withData latest
           times,
           edges,
           urls,
-          names = Map.fromListWith (<>) [(e.sink, singletonSet e.transition) | e <- kept],
+          names = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept],
           emptyDates = Map.keysSet dates `difference` (usedDays <> usedMonths <> usedYears),
           typed = setFromList [e.sink | e <- others, e.transition == "", any (e.source `member`) [types, extensions]],
           ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],

@@ -315,12 +315,34 @@ spec_importNodeFiles = do
       ]
       [(n 5, "hello"), (n 6, "words")]
     importNodeFiles "ge test" False source target
-    into <- withLogGraph "ge test" (pure ()) target \g -> withTransaction g Reading id \tx ->
-      concat <$> traverse (edgesOf (connection tx) AsSink) [n 5, n 6]
-    [(e.source, e.sink) | e <- into, e.source /= nilNID]
-      `shouldMatchList` [(n 4, n 5), (n 3, n 6)]
+    typesIn target [n 5, n 6] `shouldReturn` [(n 4, n 5), (n 3, n 6)]
+  it "finds the extension of a name after NFC" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        separate = "e\x301"
+    write
+      source
+      [ Edge mimeTypesNID "text" (n 1),
+        Edge (n 1) "plain" (n 2),
+        Edge (n 1) "markdown" (n 3),
+        Edge (n 1) "x-custom" (n 4),
+        Edge fileExtensionsNID "txt" (n 2),
+        Edge fileExtensionsNID "md" (n 3),
+        Edge fileExtensionsNID separate (n 4),
+        -- the first in code point order is f.txt only after NFC
+        Edge nilNID (separate <> ".md") (n 5),
+        Edge nilNID "f.txt" (n 5),
+        Edge nilNID ("doc." <> separate) (n 6)
+      ]
+      [(n 5, "words"), (n 6, "words")]
+    importNodeFiles "ge test" False source target
+    typesIn target [n 5, n 6] `shouldReturn` [(n 2, n 5), (n 4, n 6)]
   where
     n = smallNID
+    -- the nodes that the files are members of, by file
+    typesIn target files =
+      withLogGraph "ge test" (pure ()) target \g -> withTransaction g Reading id \tx -> do
+        into <- traverse (edgesOf (connection tx) AsSink) files
+        pure [(e.source, e.sink) | e <- concat into, e.transition == memberLabelNID]
     inDirectory = withSystemTempDirectory "import-node-files"
     digits = unpack . nidRepresentation
     -- a refusal with all of this in it
