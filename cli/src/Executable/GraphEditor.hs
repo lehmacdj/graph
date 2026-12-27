@@ -79,11 +79,13 @@ import System.Directory
     doesFileExist,
     doesPathExist,
     listDirectory,
+    removePathForcibly,
   )
 import System.Environment (getEnvironment)
 import System.Environment qualified as Environment
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.Exit (ExitCode (..), exitWith)
+import System.Mem (performMajorGC)
 import System.Posix.Files (ownerModes, setFileMode)
 import System.Posix.IO
   ( FdOption (CloseOnExec, NonBlockingRead),
@@ -99,6 +101,7 @@ import System.Posix.Process
   ( ProcessStatus (Exited, Terminated),
     createSession,
     executeFile,
+    exitImmediately,
     forkProcess,
     getProcessStatus,
   )
@@ -447,6 +450,10 @@ graphDirInitialization program graphDir options = do
 -- | Run the action so that SIGINT (Ctrl-C), SIGTERM and SIGHUP end the process
 -- only after what the action does when it is stopped, however many arrive. One
 -- that the action no longer notices ends the process after it.
+--
+-- They are handled when they arrive, also during a garbage collection, which
+-- would hold them for a main thread that waits for others to copy files: the
+-- copy then went on to its end.
 cleaningUpAtSignal :: IO a -> IO a
 cleaningUpAtSignal action = do
   main <- myThreadId
@@ -457,7 +464,7 @@ cleaningUpAtSignal action = do
         Done -> (Done, endNowBy s)
   handled <- filterM (fmap not . startedIgnoring) [Signals.sigINT, Signals.sigTERM, Signals.sigHUP]
   E.mask \restore -> do
-    old <- for handled \s -> (s,) <$> Signals.installHandler s (Signals.Catch (handler s)) Nothing
+    old <- for handled \s -> (s,) <$> installHandlerUnheld s (Signals.Catch (handler s))
     result <- E.try @SomeException (restore action)
     E.uninterruptibleMask_ do
       for_ old \(s, h) -> Signals.installHandler s h Nothing
@@ -942,6 +949,34 @@ spec_repl = do
             else pure (Just (signal, outcome))
     firstNotEnded [s | _ <- [1 :: Int .. 15], s <- [Signals.sigTERM, Signals.sigHUP]]
       `shouldReturn` Nothing
+  it "cleans up and ends at a signal also while the runtime collects garbage" $
+    -- the signal is sent while an import or a backup copies in other threads.
+    -- Were it held for the main thread, nothing would end the child, so once
+    -- the child is told that the signal was sent, it gives up after so many
+    -- more collections.
+    for_ [(n, s) | n <- [1 :: Int .. 5], s <- [Signals.sigINT, Signals.sigTERM, Signals.sigHUP]] \(n, signal) ->
+      withSystemTempDirectory "signal" \dir ->
+        bracket createPipe (\(sent, tell) -> closeFd sent >> closeFd tell) \(sent, tell) -> do
+          let made = dir </> "made"
+          outcome <-
+            inACollectingChild
+              ( \isReady -> do
+                  for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \s ->
+                    Signals.installHandler s Signals.Default Nothing
+                  _ <- forkIO do
+                    _ <- fdRead sent 1
+                    replicateM_ 1000 performMajorGC
+                    exitImmediately (ExitFailure 3)
+                  cleaningUpAtSignal $
+                    bracket_ (createDirectoryIfMissing False made) (removePathForcibly made) (isReady >> asleep)
+              )
+              \pid _ -> do
+                threadDelay (pacing n)
+                Signals.signalProcess signal pid
+                _ <- fdWrite tell "s"
+                getProcessStatus True False pid
+          isLeft <- doesPathExist made
+          (outcome, isLeft) `shouldBe` (Just (Terminated signal False), False)
   it "runs the handler of an interrupt as unmasked as what was interrupted" do
     -- with the interpreter of the REPL: under a handler that ran masked, a
     -- command would not see the next Ctrl-C

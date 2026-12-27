@@ -1725,6 +1725,8 @@ user sees is in [commands.md](commands.md#51-what-a-path-compiles-to)):
   the tests), after `noMoreGraphChanges` has waited for the change in
   progress; `startedIgnoring` asks, without changing anything, whether
   a signal was ignored when `ge` started (`nohup`);
+  `cleaningUpAtSignal` has an import of node files and a backup remove
+  what they made before a signal ends `ge`;
   `sayingThatOutputFailed` reports output that cannot be written.
 - `System.ControllingTerminal` (`awaitTerminalOutput`,
   `discardTerminalOutput`): what `ge` does when it leads its session
