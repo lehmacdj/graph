@@ -120,7 +120,7 @@ class Result:
         for s, l, o in edges:
             if s == rules.HTTPS:
                 call(o, ("domain", text(l)))
-            if s == rules.MIME:
+            if s == rules.MIME and l != rules.MEMBER:
                 call(o, ("kind", text(l)))
                 kinds.setdefault(o, text(l))
         for s, l, o in edges:

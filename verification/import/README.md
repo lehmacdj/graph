@@ -8,7 +8,7 @@
     ./check.py cases            # targets, changes meanwhile, interruptions
     ./check.py big 50000        # one large graph, with the time it takes
 
-It needs Python 3.9 or later and `file`, and exits with 1 if anything differs. Run it outside a sandbox, since `ge` opens node files through macOS's file coordination. It writes only to temporary directories, and gives `ge` one for its history.
+It needs Python 3.9 or later and `file`, and exits with 1 if anything differs. Run it outside a sandbox, since `ge` opens node files through macOS's file coordination. Inside one, `ge` can't open any: every graph is "refused" with `REFUSED WRONGLY file-coordination-error`, which says nothing about the import. A pipe such as `./check.py 0 3000 | tail` gives the exit code of `tail`, so a difference looks like a success there: use `set -o pipefail`, or write the output to a file. `check.py` writes only to temporary directories, and gives `ge` one for its history.
 
 - `source.py` reads node files, `rules.py` works out what the import has to give, and `result.py` reads the SQLite graph with `verification/graph_log.py` and compares.
 - For each graph, it checks what is refused and named, in both directions, or else every node, edge, data value, time and count, and that the source is unchanged. For every third graph, it also compares what `ge` lists at each node in both graphs, imports it twice, and plants differences to see that they are noticed.
