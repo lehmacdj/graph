@@ -303,6 +303,15 @@ import Testing
         #expect(try await notices(.invalidSegment) == ["invalid segment: another object"])
     }
 
+    /// Only the table of what is listed does without a journal in a file.
+    @Test func journals() async throws {
+        let before = try await store.pragmas()
+        #expect(before["main.journal_mode"] == .text("wal"))
+        try await store.prepareListings()
+        #expect(try await store.pragmas() == before)
+        #expect(try await store.pragma("temp.journal_mode") == .text("memory"))
+    }
+
     /// Names that nothing should have are all reported in the end, and once.
     @Test func manyStrangeNames() async throws {
         // All in one page.
@@ -817,4 +826,18 @@ extension LogStore {
     }
 
     func syncText(_ key: String) throws -> String? { try tables.syncState(key)?.text }
+
+    fileprivate func pragma(_ name: String) throws -> SQLValue {
+        try db.row("PRAGMA \(name)")!.values[0]
+    }
+
+    /// What decides how a commit reaches the disk.
+    fileprivate func pragmas() throws -> [String: SQLValue] {
+        var values: [String: SQLValue] = [:]
+        for name in [
+            "main.journal_mode", "main.synchronous", "fullfsync", "checkpoint_fullfsync",
+            "wal_autocheckpoint", "main.journal_size_limit",
+        ] { values[name] = try pragma(name) }
+        return values
+    }
 }

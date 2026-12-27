@@ -120,8 +120,11 @@ extension LogStore {
 extension LogStore {
     /// To call once before the others.
     public func prepareListings() throws {
+        // Each segment changes a row a few times, and a journal in a file would be written for
+        // each of them. A temporary table never outlives the connection.
         try db.execute(
             """
+            PRAGMA temp.journal_mode = MEMORY;
             CREATE TEMP TABLE IF NOT EXISTS listed (
               device BLOB NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL,
               tag BLOB NOT NULL,
