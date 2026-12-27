@@ -208,6 +208,7 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 | a text of the hierarchy | the hierarchy's plain label, which the import writes first |
 | `favorites`, `worse` and `description` edges | the same edges with the system labels |
 | `""` edges out of tag nodes, type nodes, extension nodes, and favorites and worse list nodes | the same edges with the member label |
+| other edges out of tag nodes and favorites and worse list nodes | the same edges with their labels, and a member edge beside them (see below) |
 | other `""` edges | edges with the plain label of the empty text |
 | edges under `import-urls` | the new shape (see Where imported URLs are stored). http and https URLs go under `https`, so links to the same address become one |
 | `file-hashes` and its edges | not imported |
@@ -225,11 +226,13 @@ The import converts the date tree before it creates plain labels, so its time te
 **What the import says at the end.** Beside the counts, it names what looks different in the new graph, with the ids: [AGENT CHOICE: import-report]
 
 - the data files that have Finder tags or other extended attributes that a user sets, with their number: these aren't imported, and stay with the old files;
-- each edge with a label of its own that leads from a tag node or a favorites or worse list to a node. The old `ge` showed that node with the tag, and the new graph doesn't, since only the member label counts. The edge is kept. If another edge still gives the node the tag, nothing is named. Nor is an edge out of `import-urls`, also if that node is such a list as well, since its edges are addresses;
+- how many member edges it added for edges with labels of their own (next paragraph).
 - how many links became one with another, and how many links from `system-nodes` and `sequence-ids` to nodes of the date tree, to `import-dates` and to `file-hashes` were left out;
 - how many times of nodes that aren't imported themselves were left out, such as the time at which the old `ge` created the node of a day.
 
 **Refusals come together.** A damaged source stops the import first, since the rest can't be read reliably. After that, the import makes every check that needs no content of data files, and lists all cases of all kinds at once, each with its nodes and labels as `ge` prints them. So one run of tidying up is enough. A field in a node file that `ge` doesn't know is such a case too (`unknown-fields`). [AGENT CHOICE: import-report]
+
+**Tags through a named edge.** In a node-file graph, any edge from a tag gives the node the tag, and only the member label does in the new graph. So where a tag node leads to a node only by edges with labels of their own, the import adds a member edge, and keeps the named ones. The same goes for favorites and worse lists. No node loses a tag or its place in a list. It adds none for an edge that gets a system label, such as `description`, none out of `import-urls`, whose edges are addresses, and none out of `tags` itself, also if that node is a tag or a list, since the new graph would show a tag without a name. [AGENT CHOICE: import-edge-cases] The added edge has the import flag, like the others.
 
 **Types.** The import writes a type for every data file that has none yet (see Who writes types), as a member edge like the user's own. Since it has the import flag, no file shows as modified for it. Any label of an edge into a file counts as a name that it came with, since node files don't say which edges came from an import. If their extensions give several types, the first label in code point order counts. If the type of a file can't be found (`no-file-type`) or its data can't be read (`data-not-imported`), the import stops. A data file whose node has no node file isn't imported. A warning names it (`data-without-node`), and it stays in the old graph's directory. If its name differs only in capitals from that of a node without data, the import stops instead and names both, since the old `ge` shows that data on a file system that ignores capitals. The user renames the file, or moves it away. The import also stops if a node of the old graph has one of the fixed ids that it doesn't use itself, and names the node (`fixed-ids-in-use`), since the node would otherwise become a system node. An edge without a text that leads out of `file-extensions` names no extension, and is imported like any other edge. [AGENT CHOICE: import-edge-cases]
 

@@ -969,9 +969,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## import-report
 
-- **Chosen:** After an import, `ge` names the nodes that lose a tag because the edge from the tag has a label of its own. It counts links that became one or were left out. Everything that stops the import, unknown fields included, is listed at once.
-- **Instead of:** (a) Saying nothing, as the rules are kept. The user would notice a missing tag much later. (b) Adding a member edge beside such an edge, which would also tag nodes that are sub-tags. (c) Stopping, although the edge is kept and can be corrected in the new graph.
-- **Why:** What the user meant by such an edge can't be known. The trial import shows whether the owner's graph has any. If so, the owner is asked before the migration.
+- **Chosen:** After an import, `ge` says how many member edges it added for edges with labels of their own. It counts links that became one or were left out. Everything that stops the import, unknown fields included, is listed at once.
+- **Instead of:** (a) Saying nothing, as the rules are kept. The user would notice a surprise much later. (b) Naming each added edge, although nothing about it needs a decision. (c) Stopping at links that become one, although nothing is lost.
+- **Why:** The owner decided that the import adds the edges. The numbers show whether they are as many as expected.
 - **To change it later:** Change the import, before the migration.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
 
