@@ -17,6 +17,9 @@ public struct SyncStatus: Sendable, Equatable {
     /// Until it has ended, the bucket can lack changes and files that nothing else counts.
     public var repair: RepairStage?
     public var isEverythingSent: Bool { unsent == 0 && returnedFiles == 0 && repair == nil }
+    /// How many received changes aren't applied yet, for lack of space or since their bytes are
+    /// damaged, as the errors say, or since that goes on now.
+    public var pending = 0
     public var waitingForUpdate = 0
     public var invalid = 0
     /// What the last complete listing showed as missing in the bucket.
@@ -90,6 +93,7 @@ extension LogStore {
                 unsent: unsent,
                 unsentWithFiles: try unsentWithFiles(),
                 returnedFiles: try returnedFiles().count, repair: try tables.repairStage(),
+                pending: try count("change WHERE state = 1 AND state IN (1, 2)"),
                 waitingForUpdate: try count("change WHERE state = 2 AND state IN (1, 2)"),
                 invalid: try count(.invalid), missing: try recordedMissingChanges(),
                 segmentsRead: try count("main.segment"),

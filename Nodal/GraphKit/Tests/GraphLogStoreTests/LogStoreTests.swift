@@ -964,12 +964,14 @@ import Testing
             try operation([.addNode(node(4), created: nil)]),
         ])
         #expect(try await store.states() == [3, 1, 3])
+        #expect(try await store.syncStatus().pending == 1)
         let settled = await store.applyPendingChanges()
         #expect(settled.errors.map { $0 as? LogStoreError } == [.notEnoughSpace(
             change: Int64(large.count), needed: 12 * Int64(large.count), available: 1_000)])
         space.withLock { $0 = 1_000_000 }
         #expect(await store.applyPendingChanges().errors.isEmpty)
         #expect(try await store.states() == [3, 3, 3])
+        #expect(try await store.syncStatus().pending == 0)
 
         // It runs out after a rebuild has made its checks. The graph can't be
         // written until every change is there again.

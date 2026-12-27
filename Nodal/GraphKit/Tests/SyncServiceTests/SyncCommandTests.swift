@@ -1,6 +1,6 @@
 import Foundation
 import GraphEncryption
-import GraphLogStore
+@testable import GraphLogStore
 import GraphStore
 import GraphSync
 import Security
@@ -10,6 +10,14 @@ import Testing
 
 extension LogStore.Options {
     static let test = LogStore.Options(program: "test")
+}
+
+extension LogStore {
+    fileprivate func setState(of change: Int, _ state: Int) async throws {
+        try await transaction(by: .engine) {
+            try db.run("UPDATE change SET state = ? WHERE n = ?", [Int64(state), Int64(change)])
+        }
+    }
 }
 
 /// A Mac with a configuration, keys and credentials of its own. Several share a bucket.
@@ -1357,6 +1365,25 @@ func eventually(
         let broken = try await mac.run(["status"])
         #expect(broken.status == 1)
         #expect(broken.text.contains("  error: There is nothing at "))
+    }
+
+    /// By their reasons: an update, or what the error says.
+    @Test func changesThatWait() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        for _ in 0..<4 { try await store.write { _ = try $0.createNode() } }
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        for (change, state) in [(1, 1), (2, 1), (3, 2), (4, 4)] {
+            try await store.setState(of: change, state)
+        }
+        let text = try await mac.run(["status", "g"]).text
+        #expect(text.contains("  2 changes aren't applied yet\n"))
+        #expect(text.contains("  1 change waits for an update\n"))
+        #expect(text.contains("  invalid: 1 change\n"))
+        try await store.setState(of: 2, 3)
+        try await store.setLastErrors(["no space (x)"])
+        #expect(try await mac.run(["status", "g"]).text
+            .contains("  1 change isn't applied yet, and the problem above says why\n"))
     }
 
     @Test func dismisses() async throws {

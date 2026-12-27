@@ -86,6 +86,11 @@ public enum GraphStatus {
         if isWhole, !status.isEverythingSent {
             lines.append("not sent: \(unsent(status))")
         }
+        if status.pending > 0 {
+            let verb = status.pending == 1 ? "isn't" : "aren't"
+            lines.append("\(count(status.pending, "change")) \(verb) applied yet"
+                + (state.lastErrors.isEmpty ? "" : ", and the problem above says why"))
+        }
         if status.waitingForUpdate > 0 {
             let verb = status.waitingForUpdate == 1 ? "waits" : "wait"
             lines.append("\(count(status.waitingForUpdate, "change")) \(verb) for an update")
