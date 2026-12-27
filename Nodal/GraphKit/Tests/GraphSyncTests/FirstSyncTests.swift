@@ -661,14 +661,22 @@ extension LogStore {
         guard case .switched(let reason?) = try await setup(keys).add(b.store, to: front)
         else { throw Stopped() }
         #expect(reason.contains("NSURLErrorDomain"))
+        // Who wants a file isn't to wait in vain.
+        let wanted = ContentHash(of: Data("wanted".utf8))
+        try await b.store.want(wanted)
         for wait in [30, 60, 120] {
             let cycle = await b.engine.cycle(.due)
             #expect(cycle.state == .firstSyncPending)
             #expect(cycle.next == clock.now + .seconds(wait))
             clock.advance(by: .seconds(wait))
+            #expect(try await b.engine.serveWants() == nil)
+            #expect(try await b.store.want(for: wanted)?.error == cycle.error)
         }
         front.before(nil)
         #expect(await b.engine.cycle().error?.contains("graph-already-exists") == true)
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(
+            try await b.store.want(for: wanted)?.error?.contains("graph-already-exists") == true)
         try await expectStopped(b, keys)
     }
 

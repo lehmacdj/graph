@@ -710,9 +710,9 @@ public actor SyncEngine {
                 try await store.refuseWants("\(DeviceIsRetired())")
                 return nil
             }
-            guard try await maySync() else { return nil }
-            guard let parts, wrongKey == nil else {
-                // No key, or no connection to find it with. Who waits is to know at once.
+            guard try await maySync(), let parts, wrongKey == nil else {
+                // Such as no key, or no connection to find it with, also before the first sync.
+                // Who waits is to know at once.
                 if let problem = wrongKey ?? problems[.discovery]?.first {
                     try await store.refuseWants("\(problem)", ofClients: true)
                 }
