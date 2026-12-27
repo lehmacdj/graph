@@ -51,6 +51,8 @@ final class SyncSettings: Identifiable {
 
     /// Called when the graph has become another one, so that it has to be opened again.
     @ObservationIgnored private let onNewGraph: @MainActor (URL) -> Void
+    /// The graph that `store` was when it was read first.
+    @ObservationIgnored private var graph: GraphID?
     @ObservationIgnored private let startService: @MainActor () async -> String?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var mustLoadAgain = false
@@ -71,6 +73,7 @@ final class SyncSettings: Identifiable {
     func use(_ store: LogStore) {
         if store === self.store { return }
         self.store = store
+        graph = nil
         let isInBackground = status.isInBackground
         status = GraphSyncStatus(store: store, configuration: context.configuration)
         status.isInBackground = isInBackground
@@ -101,7 +104,11 @@ final class SyncSettings: Identifiable {
             repeat {
                 mustLoadAgain = false
                 do {
-                    details = .loaded(try await Self.read(store, context))
+                    let new = try await Self.read(store, context)
+                    details = .loaded(new)
+                    // a merge, also one by another program
+                    if let graph, graph != new.state.graph { onNewGraph(store.directory) }
+                    graph = new.state.graph
                 } catch {
                     details = .failed(error)
                 }
@@ -135,25 +142,19 @@ final class SyncSettings: Identifiable {
 
     // MARK: Actions
 
-    /// Shows an action, and begins with it unless something is explained first.
+    /// Shows an action, and begins with it unless something is explained first. Nothing happens while
+    /// another one goes on.
     @discardableResult
     func begin(
         _ title: String, explanation: String? = nil, offersKeyCode: Bool = false,
         _ choices: SyncAction.Choice...
     ) -> SyncAction {
+        if let action, !action.phase.isEnd { return action }
         let action = SyncAction(
             title, in: self, explanation: explanation, offersKeyCode: offersKeyCode, choices: choices)
         self.action = action
         if explanation == nil { action.start(choices[0]) }
         return action
-    }
-
-    func actionEnded() async {
-        let before = details.loaded?.state.graph
-        await load().value
-        if let before, let now = details.loaded?.state.graph, now != before {
-            onNewGraph(store.directory)
-        }
     }
 
     /// Enables sync, or changes the bucket.

@@ -119,7 +119,7 @@ final class SyncAction: Identifiable {
             event.finish()
             await listening.value
             progress = nil
-            await settings.actionEnded()
+            await settings.load().value
             phase = end
         }
     }

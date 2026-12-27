@@ -260,6 +260,49 @@ import Testing
         }
     }
 
+    /// The settings are read as soon as the merge is in the database, before the action ends, or while
+    /// another program merges the graph.
+    @Test func opensAgainOnceTheGraphIsAnother() async throws {
+        let target = try await graph("target"), source = try await graph("source")
+        let first = await settings(target)
+        first.configure(remote)
+        #expect(try await end(first) == .done)
+        try await whileSyncing {
+            try await eventually("the first sync") { try await !target.syncState().isFirstSyncPending }
+        }
+        var opened: [URL] = []
+        let settings = await settings(source) { opened.append($0) }
+        var agreeing = context
+        agreeing.confirm = { _ in true }
+        try await GraphActions(source, agreeing).merge(into: try await target.graphID(), remote: remote)
+        #expect(opened == [])
+        await settings.load().value
+        #expect(opened == [source.directory])
+        settings.use(try LogStore(at: source.directory, options: .app))
+        await settings.load().value
+        #expect(opened == [source.directory])
+    }
+
+    /// Such as with two taps before the screen of the first one is there.
+    @Test func beginsOneActionAtATime() async throws {
+        let settings = await settings(try await graph("g"))
+        settings.configure(remote)
+        _ = try await end(settings)
+        settings.keepAllFiles(true)
+        let first = try #require(settings.action)
+        settings.pause()
+        #expect(settings.action === first)
+        try await eventually("the question") { first.phase != .running }
+        settings.keepAllFiles(false)
+        #expect(settings.action === first)
+        first.reply(false)
+        #expect(try await end(settings) == .declined)
+        #expect(settings.details.loaded?.isStopped == false)
+        settings.pause()
+        #expect(settings.action !== first)
+        #expect(try await end(settings) == .done)
+    }
+
     @Test func opensAGraphAgain() async throws {
         let store = try await graph("g")
         let sessions = GraphSessions()
