@@ -143,13 +143,13 @@ The remote options are required unless the graph is configured already; `add` wi
 - a folder macOS protects from background programs: warns as today.
 
 ```
-$ ge sync add ~/Graphs/main --endpoint https://0123abcd.r2.cloudflarestorage.com --bucket graphs --prefix main
-Switched /Users/devin/Graphs/main from local to synced
+$ ge sync add ~/Graphs/notes --endpoint https://0123abcd.r2.cloudflarestorage.com --bucket graphs --prefix main
+Switched ~/Graphs/notes from local to synced
 No object storage credentials are stored on this Mac yet.
 Access key id: 3c1f…
 Secret access key:
 Stored the credentials for 3c1f… in the Keychain
-Syncing /Users/devin/Graphs/main (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with https://0123abcd.r2.cloudflarestorage.com bucket graphs prefix main
+Syncing ~/Graphs/notes (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with https://0123abcd.r2.cloudflarestorage.com bucket graphs prefix main
 On another device: ge sync join <dir> 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```
 
@@ -183,11 +183,11 @@ A synced, configured graph. It checks that the remote can be listed, then runs t
 A synced, configured graph. It runs the recovery procedure with `reseed`: a new graph id, a new device id, and seed operations for every live fact. With remote options, the entry gets the new remote in the same step, for when the bucket itself was lost. It waits until every seed operation is uploaded, and only then prints the new id:
 
 ```
-$ ge sync reseed ~/Graphs/main
-Re-seeding /Users/devin/Graphs/main under a new graph id; history before now is not kept
-Waiting for the sync service to stop syncing /Users/devin/Graphs/main…
+$ ge sync reseed ~/Graphs/notes
+Re-seeding ~/Graphs/notes under a new graph id; history before now is not kept
+Waiting for the sync service to stop syncing ~/Graphs/notes…
 Uploading: 3 of 12 operations…
-Re-seeded /Users/devin/Graphs/main as graph 9a8b7c6d5e4f30211203f4e5d6c7b8a9
+Re-seeded ~/Graphs/notes as graph 9a8b7c6d5e4f30211203f4e5d6c7b8a9
 On each other device: ge sync join --merge <dir> 9a8b7c6d5e4f30211203f4e5d6c7b8a9
 ```
 
