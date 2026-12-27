@@ -101,7 +101,7 @@ Completion (`Models.Completion`):
   `parsePathJson` and `completeJson` are what `Main` exports.
 
 A graph-aware layer plugs in by giving `CompletionLookups`. The REPL's are
-`graphLookups` in `Executable.GraphEditor.Completion`: it globs the node
+`graphLookups` in `Executable.GraphEditor.Completion`: it lists the node
 files for ids and runs `Graph.PathPattern.Execution.completionTransitions`
 (over `PathReading`, i.e. `GraphMetadataReading`) for labels. The effects
 (`Graph.GraphMetadataEditing`, `Graph.GraphDataEditing`,

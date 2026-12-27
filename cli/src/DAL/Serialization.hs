@@ -21,6 +21,7 @@ module DAL.Serialization
     readGraph,
     initializeGraph,
     nodesWithPrefix,
+    spec_nodesWithPrefix,
   )
 where
 
@@ -38,9 +39,8 @@ import Models.NID
 import Models.Node
 import MyPrelude
 import System.Directory
-import System.FilePath (dropExtension, takeFileName)
-import System.FilePath.Glob qualified as Glob
-import Utils.Base62 (isBase62Char)
+import System.FilePath (dropExtension)
+import Utils.Testing
 
 -- | all of the nodes accessible under a given path
 getAllNodeIds :: (MonadIO m) => FilePath -> m [NID]
@@ -165,15 +165,35 @@ readGraph base = do
   nodes <- traverse (deserializeNode base) nids
   pure $ insertNodes <$> sequence nodes <*> pure emptyGraph
 
--- | takes a base 62 prefix & returns all NIDs in the graph that start with
--- that prefix
-nodesWithPrefix :: (HasCallStack) => FilePath -> String -> IO [NID]
-nodesWithPrefix base base62Prefix
-  | not $ all isBase62Char base62Prefix =
-      error "not a base62 character but it should be"
-  | otherwise = do
-      results <- Glob.globDir1 (Glob.compile (base62Prefix ++ "*.json")) base
-      pure $ unsafeNID . pack . takeWhile isBase62Char . takeFileName <$> results
+-- | The nodes whose id begins with these characters
+nodesWithPrefix :: FilePath -> Text -> IO [NID]
+nodesWithPrefix base prefix =
+  filter ((prefix `isPrefixOf`) . nidRepresentation) <$> getAllNodeIds base
+
+spec_nodesWithPrefix :: Spec
+spec_nodesWithPrefix =
+  it "takes only files named after a whole id for nodes" $
+    withSystemTempDirectory "listing" \dir -> do
+      for_
+        [ "000000000001.json",
+          "0000000000Az.json",
+          "n.json",
+          ".json",
+          "000000000002.data",
+          "000000000003.old.json",
+          "000000000004.json.unparsable",
+          "000000000005 copy.json",
+          "0000000000006.json"
+        ]
+        \name -> writeFile (dir </> name) "{}"
+      let one = unsafeNID "000000000001"
+          other = unsafeNID "0000000000Az"
+          listed = fmap sort . nodesWithPrefix dir
+      sort <$> getAllNodeIds dir `shouldReturn` [one, other]
+      listed "" `shouldReturn` [one, other]
+      listed "0000000000" `shouldReturn` [one, other]
+      listed "0000000000A" `shouldReturn` [other]
+      listed "n" `shouldReturn` []
 
 tryGetBinaryData :: FilePath -> NID -> IO (Maybe ByteString)
 tryGetBinaryData = (ioErrorToMaybe .) . (B.readFile .) . legacyNodeDataFile

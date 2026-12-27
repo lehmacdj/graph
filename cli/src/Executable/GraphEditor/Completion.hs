@@ -125,13 +125,15 @@ spec_completeWith = do
 graphLookups :: ErrorHandlingBehavior [TypedLabel] -> Env -> CompletionLookups IO
 graphLookups handling env =
   CompletionLookups
-    { nodesWithPrefix = \prefix -> case env.store of
-        NodeFiles -> do
-          base <- readIORef $ env ^. #filePath
-          nodesWithPrefix base (unpack prefix)
-        SQLiteStore g ->
-          readingSQLiteGraph g ((`Store.nodesWithPrefix` prefix) . connection)
-            `catch` \(_ :: SomeException) -> pure [],
+    { nodesWithPrefix = \prefix ->
+        ( case env.store of
+            NodeFiles -> do
+              base <- readIORef $ env ^. #filePath
+              nodesWithPrefix base prefix
+            SQLiteStore g ->
+              readingSQLiteGraph g ((`Store.nodesWithPrefix` prefix) . connection)
+        )
+          `catch` \(_ :: SomeException) -> pure [],
       labelsAfter = \p ->
         runAppEffects
           runReadlineNonInteractive
@@ -263,6 +265,21 @@ spec_graphLookups = do
         completeWith (graphLookups recording env) (reverse "ls b/", "")
       map replacement completions `shouldBe` ["d"]
       readIORef said `shouldReturn` []
+  it "offers no node for a file that is not named after one" $
+    withEmptyTempGraph \dir -> do
+      writeFile (dir </> "n.json") "{}"
+      env <- initEnv dir NodeFiles (mkStdGen 0) defaultSettings
+      offeredBy env "ls @" `shouldReturn` [show nilNID]
+      offeredBy env "ls @n" `shouldReturn` []
+  it "offers no node when the graph's directory can't be listed" $
+    withSystemTempDirectory "completion" \dir -> do
+      env <- initEnv (dir </> "gone") NodeFiles (mkStdGen 0) defaultSettings
+      -- the / that can follow the @
+      offeredBy env "ls @" `shouldReturn` ["/"]
+  where
+    offeredBy env line =
+      map replacement . snd
+        <$> completeWith (graphLookups noCandidatesOnError env) (reverse line, "")
 
 -- | How long TAB may hold the prompt, in microseconds: about half a second.
 completionAllowance :: Int
