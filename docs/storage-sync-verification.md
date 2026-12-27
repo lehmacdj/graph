@@ -350,31 +350,35 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 
 - **Only `resume` ends the user's pause,** and no engine begins to sync after `pause` has said that the graph is paused.
 - **The service must look again after an engine that it stopped has ended,** and after one that let go because of a pause. Otherwise a single rebuild that gives up while the engine still flushes leaves the graph stopped, and nothing says so.
-- **An engine that finds an unfinished merge must stop counting as the graph's engine before it lets go of the lock.** Otherwise the service can hear of the `resume` that finishes the merge while that engine is still ending. It then starts none, and the graph stays stopped.- **A request for a repair must name the bucket that was checked or shown.** If it names what the entry holds at that moment, a merge beside `ge sync add` can move the graph to a bucket that nobody agreed to.
+- **An engine that finds an unfinished merge must stop counting as the graph's engine before it lets go of the lock.** Otherwise the service can hear of the `resume` that finishes the merge while that engine is still ending. It then starts none, and the graph stays stopped.
+- **A request for a repair must name the bucket that was checked or shown.** If it names what the entry holds at that moment, a merge beside `ge sync add` can move the graph to a bucket that nobody agreed to.
 - **One flag for the pause and the recoveries isn't enough.** A rebuild that waits then takes the user's pause for its own and ends it. The [separate processes](#the-sync-service-as-separate-processes) did this too.
 
 Three cases remain, and are accepted. If a merge and a `resume` are both killed, the graph can stay stopped until the next `resume`, change of the configuration or start of the service. A request that a merge or move records late can lead to `remote-changed`, which a repair cures. A `resume` that began just before a pause can end it.
 
-**Limits.** Power loss, a full disk, edits of the configuration by hand, iOS, `join` and `retire` aren't modelled. The rules aren't built yet.
+**Limits.** Power loss, a full disk, edits of the configuration by hand, iOS, `join` and `retire` aren't modelled. The [real programs](#the-sync-service-as-separate-processes) and the [engine's random runs](#the-swift-engine-with-random-faults) follow the same rules.
 
 ## The sync service as separate processes
 
-The real service and the real commands ran as separate programs at `765d80ea`, with buckets in a directory, or behind a small S3 server on the same Mac. Edits went on all the time. The scripts aren't in the repository yet.
+The real service and the real commands ran as separate programs at `3057942f`, with buckets in a directory, or behind a small S3 server on the same Mac. Edits went on all the time. The scripts aren't in the repository.
 
 | What happens | Runs | Result |
 |---|---|---|
-| Two devices; `add`, `join`, `pause`, `resume`, `repair`, `rebuild`, merges and moves; 112 commands and 129 services killed at random moments | 37 rounds | No edit lost, nothing stuck |
-| Two of these commands at once on one graph, each ordered pair twice | 128 | One fault, the first one below |
-| A pause directly followed by `cp -R` | 500 copies | None damaged. 4 were half rebuilt, by the same fault |
-| A merge or move that gives up with `sync-service-busy` | 10 | Database and entry unchanged |
+| Two devices; `add`, `join`, `pause`, `resume`, `repair`, `rebuild`, merges and moves, with commands and services killed at random moments | 4 long rounds, after 37 at `765d80ea` | No edit lost, nothing stuck |
+| Two of these commands at once on one graph | 127 pairs, and 128 at `765d80ea` | Each ends as [the rules](storage-sync-next/rebuilding-and-recovery.md#running-a-recovery) say |
+| A pause while a rebuild, merge or move runs or waits, some of them interrupted | 66 | After `pause` has ended, no engine runs, and only `resume` ends the pause |
+| A pause while this device or another one retires it, or while it rejoins | 45 | A device retires or rejoins only if the command says so |
+| A pause directly followed by `cp -R` | 50 copies, and 500 at `765d80ea` | None damaged, but 4 of the 500 were half rebuilt, by a fault that is gone |
+| Three devices move to a bucket with other credentials, with missing and wrong ones first, a move that is killed, and old credentials that no longer work | 3 rounds, 8,950 edits | No edit lost, and nothing is sent to the old bucket after the last move |
+| All devices get [another key](storage-sync-next/encryption.md) through a new graph, also with one or two devices lost | 4 rounds | Nothing lost, and nothing is written under the old key |
 
-- **`pause` could say "is paused" although a waiting rebuild, merge or move then changed the graph** and ended the pause. This led to the [marks of recoveries](#pausing-and-recoveries) and to [`ge backup`](#backups-with-a-command).
-- **The service let go of its lock before it had closed the database.** Only when it was held up on purpose at that point, and the copying was slow, was a copy damaged.
-- **Smaller faults:** a rebuild said "still paused, as before" about the pause of a merge, and `status` said that the engine runs during parts of a rebuild.
+- **`pause` stops syncing, and nothing else.** The database can still be written for up to 30 ms after `pause` has ended, when the last program closes it. A copy by hand isn't safe because of that. [`ge backup`](#backups-with-a-command) is.
+- **Beside a merge of a local graph, `ge sync add` with another bucket** can leave a graph whose configuration names the other bucket. Nothing is sent then, and both the command and the status say so.
+- **A bucket that doesn't answer** holds up commands about every graph, since `add` and `join` keep the configuration to themselves while they ask it. A `pause` of another graph then waited for 60 seconds.
 
 As a control, an edit that was deleted from one database was reported.
 
-**Limits.** Not covered: three devices with a service each, real object storage, power loss, a full disk, kills in a merge or move with a slow bucket, retiring and rejoining, and moves between two sets of credentials.
+**Limits.** Not covered: real object storage, power loss, a full disk, and kills in a merge or move with a slow bucket.
 
 ## Backups with a command
 
@@ -516,6 +520,21 @@ In all rows, other devices act between two requests. Of seven mistakes in this p
 
 **A backup from before a move** (at `7d318ccc`, a direct test). A device adds a file and removes a node, sends both to the old bucket, moves, and is replaced by an older copy before it syncs with the new one. If the copy first syncs with the old bucket and then moves, every device has the edit, its file and the removal. If its configuration is changed by hand and the old bucket is never read, both are missing without a notice, as [the text](storage-sync-next/rebuilding-and-recovery.md#backups) says.
 
+**Merged segments** (at `3057942f`). A [later program](storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open) writes segments that hold the changes of several others, also in another order, and puts objects under `merged/`. It deletes some or all of the others, now or later, also between two requests of a device. The rows start at the seeds 81000 to 86000.
+
+| Faults beside that | Runs | Runs that fail |
+|---|---|---|
+| Other devices act between two requests | 200 | 0 |
+| Failed requests, crashes, other devices between two requests, copies | 300 | 0 |
+| The same, and databases that go back | 300 | 0 |
+| The bucket loses segments, statuses and the directory, with repairs, failed requests and crashes | 200 | 0 |
+| Repairs at any time and rebuilds, with failed requests, crashes and copies | 200 | 0 |
+| Retirements, rejoins and pauses, with failed requests and crashes | 200 | 0 |
+
+No device reports a loss or asks for an update because of them. If a merged segment lacks one of the changes, devices report it, in 41 of 60 runs. In the others every edit was still there. If the engine doesn't know the directory `merged/`, it asks for an update. A mistake that isn't found: an engine that doesn't list a log again at once when a listed segment is gone. The next cycles read the merged one.
+
+**Again at `3057942f`:** 2,200 runs with the faults of the first two tables, and 2,000 with [marks of recoveries](#pausing-and-recoveries), in which devices pause, retire, move or merge. None fails.
+
 **Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
 
 ## Commands on two devices at once
@@ -616,13 +635,13 @@ As a control, 14 mistakes were put into the model one at a time, such as countin
 
 As a control, differences are planted in every third graph and have to be noticed.
 
-**Types.** The second implementation then got [the present rules for types](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), again from the text. `ge` at `411ff0f0` agrees with it in 4,300 random graphs and in one of 51,458 nodes. Many of them have types and extensions made by hand, also above types that have no node, texts of up to 200 kB whose end decides, fixed ids in use, ids that differ in capitals, system nodes used as dates, and days with two parents. About half are refused, each for the reasons that the rules give. Interruptions, changing sources and odd targets came out as before. In one import of 7,238 real files (610 MB, at `dc62f196`), every type is as the rules say, and `check-types` lists none.
+**Types.** The second implementation then got [the present rules for types](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), again from the text. `ge` at `411ff0f0` agrees with it in 4,300 random graphs and in one of 51,458 nodes. Many of them have types and extensions made by hand, also above types that have no node, texts of up to 200 kB whose end decides, fixed ids in use, ids that differ in capitals, system nodes used as dates, and days with two parents. About half are refused, each for the reasons that the rules give. Interruptions, changing sources and odd targets came out as before. At `c243eab6`, 700 more graphs agree. In one import of 7,238 real files (610 MB, at `dc62f196`), every type is as the rules say, and `check-types` lists none.
 
 Of 13 mistakes planted in the rules at `776e91ee`, 11 were noticed. The other two matter only for a type without a node whose more general type the user made by hand, which the graphs had too rarely then. About 1,200 random commands (`tag`, `mv`, `cp` and `--dry-run`) that name a type in a path chose, made and refused types as the rules say.
 
 **Correcting types.** About 2,100 random commands at `dc62f196` (`sd`, `swd`, `vi`, tags, `check-types` and the commands that it prints, also with files that aren't on the device) left the types that a model of [the rules](storage-sync-next/imports-types-and-migration.md#who-writes-types) gives. Two devices that changed the same 70 files at once, in four rounds, ended with the same types, and `check-types` listed the right files on both. After a conflict was solved, no type was changed, and a type that didn't fit was named.
 
-**A fault:** at `411ff0f0`, the time to find the type of data that isn't UTF-8 grows with the square of its size in `:import`, `sd`, `vi` and `check-types`: 17 s for a JPEG of 0.8 MB. `--import-node-files` isn't affected.
+**Large files.** At `c243eab6`, `:import`, `sd`, `swd` and `vi` take less than two seconds for photos of 8 to 20 MB and a film of 56 MB, and up to 4.3 seconds for 13 MB of text that isn't UTF-8. Characters that lie across a border of the 4 KiB pieces in which a text is read don't change its type (108 files).
 
 **Limits.** Targets in iCloud Drive, a full disk, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for correcting types aren't in the repository.
 
@@ -643,7 +662,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | The sync service and `ge sync` keep the rules as separate processes | Repeat the [runs](#the-sync-service-as-separate-processes) once the marks of recoveries and `ge backup` are built. Then add retiring and rejoining, moves between two sets of credentials, and three devices. |
+| 1 | The sync service and `ge sync` keep the rules as separate processes | Repeat the [runs](#the-sync-service-as-separate-processes) with real object storage, and with kills while the bucket is slow. |
 | 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
