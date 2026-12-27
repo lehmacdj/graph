@@ -47,6 +47,10 @@ class Handler(BaseHTTPRequestHandler):
         method = self.command
         if parts == ["tokens", "permission_groups"]:
             return [g for g in GROUPS if query["scope"] in g["scopes"]]
+        if parts == ["tokens"] and method == "GET":
+            page, size = int(query.get("page", 1)), int(query.get("per_page", 20))
+            listed = [t for t in tokens.values() if t]
+            return listed[(page - 1) * size:page * size]
         if parts == ["tokens"]:
             id = f"token{len(tokens) + 1:04}"
             tokens[id] = {"id": id, "status": "active", **body}
@@ -63,6 +67,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts[-1] == "managed":
             return {"bucketId": "id", "domain": "pub.r2.dev",
                     "enabled": body.get("enabled", False)}
+        if parts == ["r2", "buckets"] and method == "GET":
+            return {"buckets": [b for name, b in buckets.items()
+                                if query["name_contains"] in name]}
         if parts == ["r2", "buckets"]:
             buckets[body["name"]] = {
                 "name": body["name"], "jurisdiction": "default",

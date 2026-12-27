@@ -1,7 +1,6 @@
 # Object storage for ge sync on Azure Blob Storage. See ../README.md.
 #
-# The devices aren't here: no provider can make a stored access policy, so
-# ../buckets does that with the Azure CLI.
+# The credentials of the devices aren't here: ../buckets makes them.
 terraform {
   required_version = "~> 1.13"
 
@@ -160,19 +159,4 @@ resource "azurerm_storage_container" "test" {
   name                  = "test"
   storage_account_id    = azurerm_storage_account.test[0].id
   container_access_type = "private"
-}
-
-# What ../buckets needs to make the policies.
-output "containers" {
-  value = {
-    for name, container in merge(
-      { graphs = azurerm_storage_container.graphs },
-      { for container in azurerm_storage_container.test : "test" => container },
-    ) :
-    name => {
-      subscription = split("/", container.storage_account_id)[2]
-      account      = split("/", container.storage_account_id)[8]
-      bucket       = container.name
-    }
-  }
 }

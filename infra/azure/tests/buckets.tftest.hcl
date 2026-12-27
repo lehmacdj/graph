@@ -25,10 +25,6 @@ run "the_account_is_what_ge_sync_needs" {
     )
     error_message = "a setting is wrong"
   }
-  assert {
-    condition     = output.containers == { graphs = { subscription = "0000", account = "mygraphs", bucket = "graphs" } }
-    error_message = "the script gets something else"
-  }
 }
 
 run "the_test_has_an_account_of_its_own" {
@@ -36,7 +32,7 @@ run "the_test_has_an_account_of_its_own" {
     test_bucket = true
   }
   assert {
-    condition     = azurerm_storage_account.test[0].name == "mygraphstest" && azurerm_storage_container.test[0].container_access_type == "private"
+    condition     = azurerm_storage_account.test[0].name == "mygraphstest" && azurerm_storage_container.test[0].name == "test" && azurerm_storage_container.test[0].container_access_type == "private"
     error_message = "the test shares something"
   }
 }

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Makes the buckets for ge sync, and a credential for each device. README.md
 # says how to use it.
+#
+# OpenTofu makes the buckets. The credentials are made here, with the API of the
+# provider, and the provider's own list of them is the only one: so a device can
+# be cut off from any computer, also if the state of OpenTofu is lost.
 # shellcheck disable=SC2016 # What is in single quotes is for jq.
 set -euo pipefail
 # With these, OpenTofu would log secrets.
@@ -12,14 +16,18 @@ usage: buckets <r2|s3|azure> <command>
 
   apply             make the bucket, or bring it in line with the configuration
   add <device>      make a credential for a device, put it into 1Password and
-                    print the ge sync commands; the device "test" stands for the
-                    separate bucket of the tests
+                    print the ge sync commands. For a device that has one, only
+                    print them. The device "test" stands for the separate bucket
+                    of the tests
   revoke <device>   cut a device off; "test" removes the test bucket
-  replace <device>  revoke a device's credential and make a new one
-  save <device>     put a device's credential into 1Password again
-  devices           list the devices
+  replace <device>  cut a device off, and make it a new credential
+  devices           list the devices, with the ids of their credentials
   plan              show what apply would do
-  init, import      go to tofu, with what follows
+  import            tell OpenTofu about a bucket that exists, if its state is lost
+  init              go to tofu init, with what follows
+
+Only on Azure:
+  unlock            end all leases, which a stolen device can leave behind
 
 A command that was stopped can be run again, and goes on where it was.
 END
@@ -45,125 +53,265 @@ contains() {
   grep -qxF -- "$2" <<<"$1"
 }
 
-# What there is, by the state of OpenTofu. It is the only list of the devices on
-# R2 and S3. On Azure, the policies of the container are, and here is only
-# whether there is a test.
-find_devices() {
-  resources=
-  if [[ -f terraform.tfstate ]]; then
-    resources=$(with_secrets tofu state list)
+# The API of each provider. find_buckets sets buckets, and find_credentials sets
+# credentials: lines with a device and an id, for all devices or only $device.
+# create_credential prints {id, secret} as JSON. Secrets go only through pipes
+# and variables of this shell, never into an argument, which other programs
+# could see, or a here-string, which old versions of bash write to a file.
+
+# <method> <path in the account> [body]: prints the result.
+cloudflare() {
+  local reply
+  reply=$(with_secrets bash -c '
+    printf "Authorization: Bearer %s\n" "$CLOUDFLARE_API_TOKEN" |
+      curl --silent --show-error --max-time 60 --header @- \
+        --header "Content-Type: application/json" \
+        --request "$1" ${3:+--data "$3"} "$2"' \
+    curl "$1" "$cloudflare_api/$2" "${3:-}") || return 1
+  if ! printf '%s' "$reply" | jq -e '.success == true' >/dev/null 2>&1; then
+    echo "buckets: Cloudflare refused $1 $2: $(printf '%s' "$reply" |
+      jq -r '[.errors[]? | "\(.message) (\(.code))"] | join(", ")' 2>/dev/null ||
+      echo "no readable answer")" >&2
+    return 1
   fi
-  devices=$(sed -n -e 's/.*\.device\["\(.*\)"\]$/\1/p' \
-    -e 's/.*\.test\[0\]$/test/p' <<<"$resources" | sort -u)
+  printf '%s' "$reply" | jq -c .result
 }
 
-# Sets the variables of OpenTofu for these devices.
-set_variables() {
-  local names test_bucket=false
-  if contains "$1" "test"; then test_bucket=true; fi
-  variables=(-var "test_bucket=$test_bucket")
-  if [[ $provider != azure ]]; then
-    names=$(jq -Rnc '[inputs | select(. != "" and . != "test")]' <<<"$1")
-    variables+=(-var "devices=$names")
-  fi
+find_buckets_r2() {
+  buckets=$(cloudflare GET "r2/buckets?per_page=1000&name_contains=$main_bucket" |
+    jq -r '.buckets[].name')
 }
 
-# Brings the cloud to these devices, after a question. The second argument says
-# what may happen to the credential of $device. Those of the others are never
-# made or deleted, whatever OpenTofu and its provider think is needed.
-change() {
-  local wanted=$1 allowed=$2 plan others answer
-  shift 2
-  set_variables "$wanted"
-  with_secrets tofu plan "${variables[@]}" -out=tofu.plan "$@"
-  plan=$(with_secrets tofu show -json tofu.plan |
-    jq -c --arg d "$device" --argjson allowed "$allowed" '
-      [.resource_changes[]? | select(.mode == "managed") |
-        {name, index, actions: (.change.actions - ["no-op", "read"])} |
-        select(.actions != [])] |
+find_credentials_r2() {
+  local page=0 tokens count=50
+  credentials=
+  while [[ $count -ge 50 ]]; do
+    page=$((page + 1))
+    # This includes disabled tokens too.
+    tokens=$(cloudflare GET "tokens?include_expired=true&per_page=50&page=$page")
+    count=$(jq length <<<"$tokens")
+    credentials+=$(jq -r --arg names "$user_names" \
+      '.[] | .id as $id | .name | capture($names) | "\(.device) \($id)"' \
+      <<<"$tokens")$'\n'
+  done
+}
+
+create_credential_r2() {
+  local group token
+  # Reads, lists, writes and also deletes: R2 has nothing between this and
+  # read-only.
+  group=$(cloudflare GET \
+    "tokens/permission_groups?scope=com.cloudflare.edge.r2.bucket" |
+    jq -er '.[] | select(.name == "Workers R2 Storage Bucket Item Write").id') &&
+    token=$(cloudflare POST tokens "$(jq -nc --arg name "graph-sync-$device" \
+      --arg group "$group" \
+      --arg bucket "com.cloudflare.edge.r2.bucket.${account}_default_$bucket" \
+      '{name: $name, policies: [{
+        effect: "allow",
+        permission_groups: [{id: $group}],
+        resources: {($bucket): "*"}
+      }]}')") &&
+    # https://developers.cloudflare.com/r2/api/tokens/ says that the secret is
+    # the hash of the token.
+    printf '%s' "$token" | jq -j .value | shasum -a 256 | cut -d ' ' -f 1 |
+    jq -cR --arg id "$(printf '%s' "$token" | jq -r .id)" \
+      '{id: $id, secret: .}'
+}
+
+delete_credential_r2() {
+  local owner id
+  while read -r owner id; do
+    if [[ $owner == "$device" ]]; then
+      cloudflare DELETE "tokens/$id" </dev/null >/dev/null
+    fi
+  done <<<"$credentials"
+}
+
+amazon() {
+  with_secrets aws "$@" --output json </dev/null
+}
+
+find_buckets_s3() {
+  buckets=$(amazon s3api list-buckets | jq -r '.Buckets[].Name')
+}
+
+find_credentials_s3() {
+  local users owner keys
+  credentials=
+  users=$(amazon iam list-users | jq -r --arg names "$user_names" \
+    '.Users[].UserName | capture($names).device')
+  while read -r owner; do
+    if [[ -z $owner || $owner != "${device:-$owner}" ]]; then continue; fi
+    keys=$(amazon iam list-access-keys --user-name "graph-sync-$owner" |
+      jq -r --arg owner "$owner" '[.AccessKeyMetadata[].AccessKeyId] |
+        if . == [] then ["no-key"] else . end | .[] | "\($owner) \(.)"')
+    credentials+=$keys$'\n'
+  done <<<"$users"
+}
+
+# Each device is a user of its own. It has no delete, and only the ordinary
+# storage class: an object in one of the archives can't be read.
+create_credential_s3() {
+  local user=graph-sync-$device policy
+  policy=$(jq -nc --arg bucket "arn:aws:s3:::$bucket" --arg device "$device" '{
+    Version: "2012-10-17",
+    Statement: [
+      {Effect: "Allow", Action: "s3:ListBucket", Resource: $bucket},
       {
-        changes: length,
-        refused: [.[] | select(.name == "device") |
-          select(.actions - ["update"] -
-            (if .index == $d then $allowed else [] end) != []) | .index] | unique
-      }')
-  others=$(jq -r '.refused | join(", ")' <<<"$plan")
-  if [[ -n $others ]]; then
-    die "nothing was changed, since this would also make or delete the credential of $others. If it was deleted in the browser, revoke $others first. If an earlier command for it was stopped, run that again"
+        Effect: "Allow",
+        Action: (["s3:GetObject"] +
+          if $device == "test" then ["s3:DeleteObject"] else [] end),
+        Resource: "\($bucket)/*"
+      },
+      {
+        Effect: "Allow",
+        Action: "s3:PutObject",
+        Resource: "\($bucket)/*",
+        Condition: {
+          StringEqualsIfExists: {"s3:x-amz-storage-class": "STANDARD"}
+        }
+      }
+    ]
+  }') &&
+    amazon iam create-user --user-name "$user" >/dev/null &&
+    amazon iam put-user-policy --user-name "$user" --policy-name sync \
+      --policy-document "$policy" >/dev/null &&
+    amazon iam create-access-key --user-name "$user" |
+    jq -c '.AccessKey | {id: .AccessKeyId, secret: .SecretAccessKey}'
+}
+
+# The user goes too, since temporary credentials can outlive the key that they
+# were made with.
+delete_credential_s3() {
+  local user=graph-sync-$device owner id policies policy
+  while read -r owner id; do
+    if [[ $owner == "$device" && $id != no-key ]]; then
+      amazon iam delete-access-key --user-name "$user" --access-key-id "$id"
+    fi
+  done <<<"$credentials"
+  policies=$(amazon iam list-user-policies --user-name "$user" |
+    jq -r '.PolicyNames[]')
+  while read -r policy; do
+    if [[ -n $policy ]]; then
+      amazon iam delete-user-policy --user-name "$user" --policy-name "$policy"
+    fi
+  done <<<"$policies"
+  amazon iam delete-user --user-name "$user"
+}
+
+azure() {
+  az storage "$@" --account-name "$account" --subscription "$ARM_SUBSCRIPTION_ID" \
+    --auth-mode key --only-show-errors </dev/null
+}
+
+find_buckets_azure() {
+  buckets=$(az storage account list --subscription "$ARM_SUBSCRIPTION_ID" \
+    --only-show-errors --output json </dev/null | jq -r '.[].name')
+}
+
+# A device has a stored access policy, named <device>-<date>-<random>. Without
+# it, its SAS is worth nothing.
+find_credentials_azure() {
+  policies=
+  credentials=
+  if [[ $device == test ]]; then
+    # The account of the test may be gone already.
+    find_buckets_azure
+    if ! contains "$buckets" "$account"; then return; fi
   fi
-  if [[ $(jq .changes <<<"$plan") != 0 ]]; then
-    printf '\nType yes to do this: '
-    read -r answer || true
-    if [[ $answer != yes ]]; then die "nothing was changed"; fi
-  fi
-  with_secrets tofu apply tofu.plan
-  find_devices
-}
-
-# Azure: finds the container that the device uses.
-find_container() {
-  local containers name=graphs
-  if [[ $device == test ]]; then name="test"; fi
-  containers=$(with_secrets tofu output -json containers)
-  az_account=$(jq -r --arg n "$name" '.[$n].account' <<<"$containers")
-  az_bucket=$(jq -r --arg n "$name" '.[$n].bucket' <<<"$containers")
-  az_subscription=$(jq -r --arg n "$name" '.[$n].subscription' <<<"$containers")
-  if [[ $az_account == null ]]; then die "there is no $name container"; fi
-}
-
-az_container() {
-  az storage container "$@" --account-name "$az_account" \
-    --subscription "$az_subscription" --auth-mode key --only-show-errors
-}
-
-find_policies() {
-  policies=$(az_container policy list --container-name "$az_bucket" \
+  policies=$(azure container policy list --container-name "$bucket" \
     --output json | jq -r '. // {} | keys[]')
-  # A policy is named <device>-<date>-<random>.
-  policy=$(jq -rR --arg d "$device" \
-    'select(test("^" + $d + "-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$"))' \
-    <<<"$policies")
+  credentials=$(jq -rR '. as $id |
+    capture("^(?<device>.+)-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$") |
+    "\(.device) \($id)"' <<<"$policies")
 }
 
 # The name is never the user's choice, and always new: a policy with the name
 # of a deleted one would let the old SAS in again.
-create_policy() {
-  local permissions=rcwl random
-  if [[ $(grep -c . <<<"$policies") -ge 5 ]]; then
-    die "a container on Azure has at most five policies: revoke a device first"
-  fi
+create_credential_azure() {
+  local permissions=rcwl name
   if [[ $device == test ]]; then permissions=rcwdl; fi
-  random=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
-  az_container policy create --container-name "$az_bucket" \
-    --name "$device-$(date -u +%Y-%m-%d)-$random" \
-    --permissions "$permissions" \
-    --expiry "$(($(date -u +%Y) + 10))-01-01T00:00:00Z" --output none
-  find_policies
-}
-
-delete_policy() {
-  local name
-  while IFS= read -r name; do
-    if [[ -n $name ]]; then
-      az_container policy delete --container-name "$az_bucket" --name "$name" \
-        --output none </dev/null
-    fi
-  done <<<"$policy"
-  find_policies
-  if [[ -n $policy ]]; then die "Azure still has the policy $policy"; fi
-}
-
-# The credential as JSON, with where it belongs.
-credential() {
-  if [[ $provider != azure ]]; then
-    with_secrets tofu output -json credentials | jq -c --arg d "$device" '.[$d]'
-  elif [[ -n $policy ]]; then
-    az_container generate-sas --name "$az_bucket" --policy-name "$policy" \
+  name=$device-$(date -u +%Y-%m-%d)-$(od -An -N4 -tx1 /dev/urandom |
+    tr -d ' \n') &&
+    azure container policy create --container-name "$bucket" --name "$name" \
+      --permissions "$permissions" \
+      --expiry "$(($(date -u +%Y) + 10))-01-01T00:00:00Z" --output none &&
+    azure container generate-sas --name "$bucket" --policy-name "$name" \
       --https-only --output tsv |
-      jq -cR --arg id "$policy" --arg bucket "$az_bucket" \
-        --arg endpoint "https://$az_account.blob.core.windows.net" \
-        '{endpoint: $endpoint, region: "auto", bucket: $bucket, id: $id, secret: .}'
+    jq -cR --arg id "$name" '{id: $id, secret: .}'
+}
+
+delete_credential_azure() {
+  local owner id
+  while read -r owner id; do
+    if [[ $owner == "$device" ]]; then
+      azure container policy delete --container-name "$bucket" --name "$id" \
+        --output none
+    fi
+  done <<<"$credentials"
+}
+
+# What OpenTofu knows. It is only used for the buckets.
+find_resources() {
+  if [[ ! -d .terraform ]]; then with_secrets tofu init -lockfile=readonly; fi
+  resources=
+  if [[ -f terraform.tfstate ]]; then
+    resources=$(with_secrets tofu state list)
   fi
+  # Whether there is a bucket for the tests.
+  test_bucket=false
+  if grep -qF '.test[0]' <<<"$resources"; then test_bucket=true; fi
+}
+
+# Writes tofu.plan, and sets changes to 0 if there is nothing to do.
+plan() {
+  "find_buckets_$provider"
+  if ! contains "$resources" "$main_resource" &&
+    contains "$buckets" "$main_bucket"; then
+    unfinished=
+    die "$main_bucket exists already, but OpenTofu here doesn't know it. If you made it on another computer, copy the file infra/$provider/terraform.tfstate from there. If that is lost, run: buckets $provider import"
+  fi
+  changes=0
+  with_secrets tofu plan -var "test_bucket=$test_bucket" -out=tofu.plan \
+    -detailed-exitcode || changes=$?
+  # 2 stands for changes, and anything else for an error.
+  if [[ $changes != 0 && $changes != 2 ]]; then return 1; fi
+}
+
+apply() {
+  local answer=
+  plan
+  if [[ $changes == 0 ]]; then return; fi
+  printf '\nType yes to do this: '
+  read -r answer || true
+  if [[ $answer != yes ]]; then die "nothing was changed"; fi
+  with_secrets tofu apply tofu.plan
+}
+
+# Prints each resource that holds data, or is around it, with its id.
+existing() {
+  local group=/subscriptions/${ARM_SUBSCRIPTION_ID:-}/resourceGroups/graph-sync
+  local storage=$group/providers/Microsoft.Storage/storageAccounts/$account
+  case $provider in
+    r2) echo "$main_resource $account/$main_bucket/default" ;;
+    s3) echo "$main_resource $main_bucket" ;;
+    azure)
+      echo "azurerm_resource_group.graphs $group"
+      echo "$main_resource $storage"
+      echo "azurerm_storage_container.graphs $storage/blobServices/default/containers/$bucket"
+      echo "azurerm_management_lock.graphs $storage/providers/Microsoft.Authorization/locks/holds-graphs"
+      ;;
+  esac
+}
+
+import() {
+  local resource id
+  while read -r resource id; do
+    if ! contains "$resources" "$resource"; then
+      with_secrets tofu import "$resource" "$id" </dev/null
+    fi
+  done <<<"$(existing)"
+  echo "Now run: buckets $provider apply"
 }
 
 find_items() {
@@ -173,40 +321,50 @@ find_items() {
 
 archive_items() {
   local item
-  while IFS= read -r item; do
+  while read -r item; do
     if [[ -n $item ]]; then
       op item delete "$item" --vault Personal --archive </dev/null
     fi
   done <<<"$items"
 }
 
-save() {
-  local credential item endpoint region bucket id options
-  # A secret goes only through pipes and variables of this shell, never into an
-  # argument, which other programs could see.
-  credential=$(credential)
-  if ! jq -e '.secret' >/dev/null 2>&1 <<<"$credential"; then
-    die "there is no credential of $device to save: add or replace makes one"
+has_credential() {
+  grep -q "^$device " <<<"$credentials"
+}
+
+# Deletes the credentials of $device, and asks the provider if they are gone.
+delete_credential() {
+  if has_credential; then "delete_credential_$provider"; fi
+  "find_credentials_$provider"
+  if has_credential; then die "$cloud still has a credential of $device"; fi
+}
+
+make_credential() {
+  local credential item
+  if [[ $provider == azure && $(grep -c . <<<"$policies") -ge 5 ]]; then
+    unfinished=
+    die "a container on Azure has at most five access policies, and it has: $(tr '\n' ' ' <<<"$policies"). Revoke a device first"
   fi
-  find_items
+  credential=$("create_credential_$provider")
   item=$(printf '%s' "$credential" |
-    jq --arg title "$title" '{
+    jq --arg title "$title" --arg endpoint "$endpoint" '{
       title: $title,
       category: "API_CREDENTIAL",
       fields: [
         {id: "username", type: "STRING", label: "username", value: .id},
         {id: "credential", type: "CONCEALED", label: "credential", value: .secret},
-        {id: "hostname", type: "STRING", label: "hostname", value: .endpoint}
+        {id: "hostname", type: "STRING", label: "hostname", value: $endpoint}
       ]
     }' |
     op item create - --vault Personal --format json | jq -er .id)
   # Those from before.
   archive_items
-  endpoint=$(jq -r .endpoint <<<"$credential")
-  region=$(jq -r .region <<<"$credential")
-  bucket=$(jq -r .bucket <<<"$credential")
-  id=$(jq -r .id <<<"$credential")
+  show "$item" "$(printf '%s' "$credential" | jq -r .id)"
+}
 
+# <item in 1Password> <id of the credential>: how to use it.
+show() {
+  local item=$1 id=$2 options
   cat <<END
 
 $title is in 1Password, in the vault Personal.
@@ -239,76 +397,82 @@ END
 }
 
 add() {
-  local allowed='["create"]'
-  if [[ $provider != azure || $device == test ]]; then
-    # What a stopped command left half made can be replaced, since no device has
-    # its credential yet.
-    find_items
-    if [[ -z $items ]]; then allowed='["create", "delete"]'; fi
-    change "$devices"$'\n'"$device" "$allowed"
+  local item id
+  if [[ $device == test ]]; then
+    find_resources
+    test_bucket=true
+    apply
+  else
+    "find_buckets_$provider"
+    if ! contains "$buckets" "$main_bucket"; then
+      unfinished=
+      die "$main_bucket doesn't exist yet. Run this first: buckets $provider apply"
+    fi
   fi
-  if [[ $provider == azure ]]; then
-    find_container
-    find_policies
-    if [[ -z $policy ]]; then create_policy; fi
+  find_items
+  "find_credentials_$provider"
+  if has_credential; then
+    while read -r item; do
+      if [[ -z $item ]]; then continue; fi
+      id=$(op read "op://Personal/$item/username" </dev/null)
+      if contains "$credentials" "$device $id"; then
+        show "$item" "$id"
+        return
+      fi
+    done <<<"$items"
+    unfinished=
+    die "$device has a credential already, but 1Password doesn't have it. To end it and make a new one, run: buckets $provider replace $device"
   fi
-  save
+  make_credential
 }
 
 revoke() {
-  local was_there=false
   find_items
-  if [[ $provider == azure && $device != test ]]; then
-    find_container
-    find_policies
-    if [[ -n $policy ]]; then was_there=true; fi
-    delete_policy
-  elif contains "$devices" "$device"; then
-    was_there=true
-    change "$(grep -vxF -- "$device" <<<"$devices" || true)" '["delete"]'
-    if contains "$devices" "$device"; then die "OpenTofu still has $device"; fi
-  fi
-  if [[ $was_there == false && -z $items ]]; then
+  "find_credentials_$provider"
+  if [[ -z $items && $device != test ]] && ! has_credential; then
     unfinished=
-    die "there is no $device here, so nothing was cut off: see buckets $provider devices"
+    die "nothing was cut off: $cloud has no credential of $device, and 1Password no $title. See buckets $provider devices"
   fi
-  if [[ $was_there == true || ($provider == azure && $device != test) ]]; then
-    echo "$device is cut off."
-  else
-    echo "OpenTofu has no credential of $device any more. If you didn't revoke it before, look for graph-sync-$device in the browser."
+  delete_credential
+  echo "$device is cut off: $cloud has no credential of it."
+  if [[ $device == test ]]; then
+    unfinished="test is cut off, but its bucket is not known to be gone. Run this again."
+    find_resources
+    if [[ $test_bucket == true ]]; then
+      test_bucket=false
+      apply
+    else
+      echo "OpenTofu here knows no test bucket. If you made one on another computer, run this there too, or delete it in the browser."
+    fi
   fi
+  unfinished="$device is cut off, but its item in 1Password is not known to be archived. Run this again."
   archive_items
 }
 
 replace() {
-  local address
   find_items
-  if [[ $provider == azure ]]; then
-    find_container
-    find_policies
-  else
-    policy=
-  fi
-  if [[ -z $items && -z $policy ]] && ! contains "$devices" "$device"; then
+  "find_credentials_$provider"
+  if ! has_credential; then
     unfinished=
-    die "there is no $device: see buckets $provider devices"
+    die "$cloud has no credential of $device. To make one, run: buckets $provider add $device"
   fi
-  if [[ $provider == azure ]]; then
-    delete_policy
-    create_policy
-  else
-    case $provider in
-      r2) address="cloudflare_account_token.device[\"$device\"]" ;;
-      s3) address="aws_iam_access_key.device[\"$device\"]" ;;
-    esac
-    # An earlier try may have deleted it already.
-    if contains "$resources" "$address"; then
-      change "$devices" '["create", "delete"]' -replace="$address"
-    else
-      change "$devices"$'\n'"$device" '["create"]'
+  delete_credential
+  make_credential
+}
+
+unlock() {
+  local leased blob
+  [[ $provider == azure ]] || die "only Azure has leases"
+  leased=$(azure blob list --container-name "$bucket" --num-results '*' \
+    --output json |
+    jq -r '.[] | select(.properties.lease.state == "leased").name')
+  while IFS= read -r blob; do
+    if [[ -n $blob ]]; then
+      azure blob lease break --container-name "$bucket" --blob-name="$blob" \
+        --output none
+      echo "unlocked $blob"
     fi
-  fi
-  save
+  done <<<"$leased"
 }
 
 provider=${1:-}
@@ -323,50 +487,74 @@ shift 2
 cd "$(dirname "$0")/$provider"
 [[ -f .env.tpl ]] || die "copy example.env.tpl in $provider to .env.tpl, and fill it in"
 trap at_exit EXIT
-if [[ ! -d .terraform && $command != init ]]; then
-  with_secrets tofu init -lockfile=readonly
-fi
 
 device=
 case $command in
-  add | revoke | replace | save)
+  add | revoke | replace)
     device=${1:-}
     if [[ $# != 1 || ! $device =~ ^[a-z][a-z0-9-]{0,30}$ ]]; then
       die "name one device, with 1 to 31 of a-z, 0-9 and -, a letter first"
     fi
     title=graph-sync-$provider-$device
-    find_devices
-    case $command in
-      save)
-        if [[ $provider == azure ]]; then
-          find_container
-          find_policies
-        fi
-        ;;
-      revoke) unfinished="$device is NOT cut off yet, or not known to be. Run this again." ;;
-      *) unfinished="this isn't finished. Run it again." ;;
-    esac
-    "$command"
-    unfinished=
     ;;
-  devices)
-    find_devices
-    if [[ -n $devices ]]; then echo "$devices"; fi
-    if [[ $provider == azure ]]; then
-      find_container
-      find_policies
-      echo "$policies"
-    fi
+  apply | plan | import | devices | unlock)
+    if [[ $# != 0 ]]; then die "$command takes nothing more"; fi
     ;;
-  apply | plan | import)
-    find_devices
-    if [[ $command == apply ]]; then
-      change "$devices" '[]'
-    else
-      set_variables "$devices"
-      with_secrets tofu "$command" "${variables[@]}" "$@"
-    fi
-    ;;
-  init) with_secrets tofu init "$@" ;;
+  init) ;;
   *) usage >&2; exit 64 ;;
 esac
+
+# The settings. The secrets among them are only names of items in 1Password.
+# shellcheck source=/dev/null
+source ./.env.tpl
+user_names='^graph-sync-(?<device>[a-z][a-z0-9-]{0,30})$'
+main_bucket=${TF_VAR_bucket:-graphs}
+bucket=$main_bucket
+if [[ $device == test ]]; then bucket=$main_bucket-test; fi
+region=auto
+case $provider in
+  r2)
+    account=${TF_VAR_account_id:?}
+    cloud="account $account of Cloudflare"
+    cloudflare_api=${CLOUDFLARE_BASE_URL:-https://api.cloudflare.com/client/v4}
+    cloudflare_api+=/accounts/$account
+    endpoint=https://$account.r2.cloudflarestorage.com
+    main_resource=cloudflare_r2_bucket.graphs
+    ;;
+  s3)
+    account=
+    cloud="the AWS account of graph-sync-admin-s3"
+    region=${TF_VAR_region:?}
+    export AWS_DEFAULT_REGION=$region AWS_PAGER=
+    endpoint=https://s3.$region.amazonaws.com
+    main_resource=aws_s3_bucket.graphs
+    ;;
+  azure)
+    # What exists or not is the account, with the container in it.
+    main_bucket=${TF_VAR_account:?}
+    account=$TF_VAR_account
+    bucket=${TF_VAR_container:-graphs}
+    if [[ $device == test ]]; then
+      account+='test'
+      bucket="test"
+    fi
+    cloud="the container $bucket of the Azure account $account"
+    endpoint=https://$account.blob.core.windows.net
+    main_resource=azurerm_storage_account.graphs
+    ;;
+esac
+
+case $command in
+  add | replace) unfinished="this isn't finished. Run it again." ;;
+  revoke) unfinished="$device is NOT cut off yet, or not known to be. Run this again." ;;
+  apply | plan | import) find_resources ;;
+esac
+case $command in
+  init) with_secrets tofu init "$@" ;;
+  devices)
+    "find_credentials_$provider"
+    { grep . <<<"$credentials" || true; } | sort
+    ;;
+  *) "$command" ;;
+esac
+unfinished=
