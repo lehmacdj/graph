@@ -99,6 +99,8 @@ importNodeFilesWith clock reached program cutFutureTimes source target' = readab
       orChanged action =
         readably Import action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
   (plan, withData) <- orChanged (readSource clock reached cutFutureTimes source noted)
+  attributes <- orChanged . for (toList withData) $ \n ->
+    (n,) <$> userAttributes (legacyNodeDataFile source n)
   sayErr $
     "importing "
       <> counted (length plan.nodes) "node"
@@ -111,7 +113,7 @@ importNodeFilesWith clock reached program cutFutureTimes source target' = readab
         checkUnchanged
         pure types
   void . buildInPlace Import target buildUnchanged $ \types ->
-    sayErr (summary plan types (length withData))
+    sayErr (summary plan types attributes)
 
 failWith :: Text -> IO a
 failWith = throwIO . OtherError
@@ -370,15 +372,15 @@ writePlan tx plan contents = do
       if taken then freshNode else pure n
 
 -- | What was imported, and what looks different in the new graph
-summary :: Plan -> [(NID, NID)] -> Int -> Text
-summary plan types dataCount =
+summary :: Plan -> [(NID, NID)] -> [(NID, [Text])] -> Text
+summary plan types attributes =
   intercalate "\n" $
     ( "imported "
         <> counted (length plan.nodes) "node"
         <> ", "
         <> counted (length plan.edges + length plan.urls) "edge"
         <> " and "
-        <> counted dataCount "data value"
+        <> counted (length attributes) "data value"
     )
       : [ "left out " <> counted (length plan.emptyDates) "node" <> " of the tree of dates that led to no node any more"
         | not (null plan.emptyDates)
@@ -394,6 +396,14 @@ summary plan types dataCount =
           \of their own, so the new graph doesn't show the nodes that they lead to with the tag \
           \or in the list (edges-not-members)"
           (map shownEdge (notMembers plan types))
+        <> listing
+          ( counted (length (filter (not . null . snd) attributes)) "data file"
+              <> " with Finder tags or other extended attributes that a user sets, which aren't \
+                 \imported and stay with the old files (attributes-not-imported)"
+          )
+          [ name <> ": " <> intercalate ", " (map tshow nodes)
+          | (name, nodes) <- mapToList (Map.fromListWith (flip (<>)) [(name, [n]) | (n, names) <- attributes, name <- names])
+          ]
         <> listing
           "these nodes are tags without a name, and the node tags is itself a tag, a type or a list \
           \of favorites or worse nodes, whose edges without a label make members, so the new graph \

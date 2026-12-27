@@ -44,6 +44,7 @@ import Network.Socket qualified as Socket
 import Network.Socket.ByteString qualified as Socket
 import System.Directory
 import System.Directory.CreationDate (creationDate)
+import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
@@ -353,6 +354,27 @@ spec_sqliteGraph = againIfGeIsKilled do
         removeFile reached
         listDirectory scratch >>= (`shouldMatchList` ["s.g", "bin"])
     listDirectory source >>= (`shouldMatchList` before)
+  it "names the data files with attributes that a user set" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        dataFile n = source </> (unpack (drop 1 n) <> ".data")
+        set n name = runProcess_ (proc "/usr/bin/xattr" ["-w", name, "x", dataFile n])
+    _ <- geNew ["--new", source, "-e", "mk a; mk b; mk c"]
+    ids <- for ["a", "b", "c"] \name -> do
+      (_, out, _) <- geNew [source, "-e", "at " <> name <> " nid"]
+      let [n] = [w | w <- words (decodeUtf8 out), "@" `isPrefixOf` w] :: [Text]
+      writeFile (dataFile n) "text" $> n
+    let [a, b, c] = ids
+    for_ [a, b] (`set` "com.apple.metadata:_kMDItemUserTags")
+    set b "mine"
+    set c "com.apple.metadata:kMDItemWhereFroms"
+    before <- traverse (extendedAttributes . dataFile) ids
+    (code, _, err) <- geNew ["--import-node-files", source, scratch </> "g", "-e", "nid"]
+    code `shouldBe` 0
+    traverse (extendedAttributes . dataFile) ids `shouldReturn` before
+    let said = lines (decodeUtf8 err)
+    filter ("(attributes-not-imported)" `isInfixOf`) said `shouldSatisfy` all ("2 data files" `isPrefixOf`)
+    filter ("- " `isPrefixOf`) said
+      `shouldBe` ["- Finder tags: " <> intercalate ", " (sort [a, b]), "- mine: " <> b]
   it "names what a failed import can't remove" $ inScratch \scratch -> do
     let (source, bin, parent) = (scratch </> "s.g", scratch </> "bin", scratch </> "parent")
     _ <- geNew ["--new", source, "-e", "mk a"]

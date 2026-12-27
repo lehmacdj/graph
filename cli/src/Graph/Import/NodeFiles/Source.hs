@@ -13,6 +13,7 @@ module Graph.Import.NodeFiles.Source
     isDataFile,
     unknownFiles,
     describeUnknown,
+    userAttributes,
     spec_unknownFiles,
   )
 where
@@ -25,6 +26,7 @@ import Models.NID
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
 import System.Directory (listDirectory)
+import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.FilePath (takeFileName)
 import System.Posix.Files
   ( FileStatus,
@@ -136,6 +138,21 @@ describeUnknown name
         | word <- T.split (not . isBase62Char) (pack name),
           Just n <- [readMay ('@' : unpack word) :: Maybe NID]
         ]
+
+-- | The extended attributes of the file that a user sets: Finder's tags and
+-- comments, and all that aren't Apple's, which programs may have set too. The
+-- system sets the others. Named as the user knows them.
+userAttributes :: FilePath -> IO [Text]
+userAttributes = fmap (mapMaybe attributeOfUser) . extendedAttributes
+
+-- | What to call the attribute, if a user sets it
+attributeOfUser :: Text -> Maybe Text
+attributeOfUser = \case
+  "com.apple.metadata:_kMDItemUserTags" -> Just "Finder tags"
+  "com.apple.metadata:kMDItemFinderComment" -> Just "Finder comments"
+  name
+    | "com.apple." `isPrefixOf` name -> Nothing
+    | otherwise -> Just name
 
 spec_unknownFiles :: Spec
 spec_unknownFiles = do

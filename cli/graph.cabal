@@ -213,6 +213,7 @@ library
       System.ControllingTerminal
       System.Directory.Clone
       System.Directory.CreationDate
+      System.Directory.ExtendedAttributes
       System.FileCoordination
       System.Flock
       System.IO.Term.BinarySerialize
