@@ -296,6 +296,21 @@ import Testing
         #expect(try store.blobs.read(hash) == content)
     }
 
+    /// A wanted file that is there counts only once its name is durable.
+    @Test func flushesAFileThatIsThere() async throws {
+        let store = try makeStore()
+        let content = Data(repeating: 1, count: 2_000)
+        let hash = ContentHash(of: content)
+        _ = try store.blobs.store(content)
+        let folder = store.blobs.url(for: hash).deletingLastPathComponent().path
+        try await store.want(hash)
+        let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
+        #expect(chmod(folder, 0o300) == 0)
+        _ = try await transfers.serveWants()
+        #expect(chmod(folder, 0o755) == 0)
+        #expect(try await store.want(for: hash)?.error != nil)
+    }
+
     /// A file that changes each time between the look at it and its sealing
     /// counts as absent, so that it doesn't hold back the changes that name it.
     @Test func changesWhileItIsSealed() async throws {

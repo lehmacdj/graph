@@ -543,6 +543,21 @@ import Testing
         #expect(left == [String(hash.hex.prefix(2))])
     }
 
+    /// Whoever stored a file may have been killed before it flushed the folder. A folder that
+    /// can't be opened for that, but whose files can, shows that it is done.
+    @Test func filesThatAreThereAreFlushed() throws {
+        let store = try scratch.store("g")
+        let data = Data(repeating: 1, count: 2_000)
+        _ = try store.content(data)
+        let folder = store.blobs.url(for: ContentHash(of: data)).deletingLastPathComponent().path
+        #expect(chmod(folder, 0o300) == 0)
+        defer { chmod(folder, 0o755) }
+        #expect(try store.blobs.isIntact(ContentHash(of: data)))
+        #expect(throws: GraphStoreError.fileSystem(path: folder, errno: EACCES)) {
+            try store.content(data)
+        }
+    }
+
     // MARK: Times
 
     @Test func times() async throws {

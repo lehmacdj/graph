@@ -83,6 +83,21 @@ public struct ContentStore: Sendable {
         return Data(hasher.finalize()) == hash.bytes
     }
 
+    /// Whether an intact file is there, which a transaction may then refer to. Its name is made
+    /// durable: whoever stored it may have been killed before doing that.
+    public func isStored(_ hash: ContentHash) throws -> Bool {
+        guard try isIntact(hash) else { return false }
+        try flushFolder(of: hash, isNew: true)
+        return true
+    }
+
+    private func flushFolder(of hash: ContentHash, isNew: Bool) throws {
+        let folder = url(for: hash).deletingLastPathComponent()
+        for folder in isNew ? [folder, root] : [folder] {
+            try LocalFile(folder.path, O_RDONLY).flush()
+        }
+    }
+
     private func store(_ nextPiece: () throws -> Data) throws -> DataContent {
         let writer = try writer()
         while case let piece = try nextPiece(), !piece.isEmpty {
@@ -155,7 +170,7 @@ public struct ContentStore: Sendable {
             try temporary.flush()
             let hash = ContentHash(uncheckedBytes: Data(hasher.finalize()))
             let content = DataContent.content(hash: hash, size: size, inline: nil)
-            if try store.isIntact(hash) { return content }
+            if try store.isStored(hash) { return content }
             let destination = store.url(for: hash)
             let directory = destination.deletingLastPathComponent()
             let isNew = try ContentStore.makeDirectory(directory)
@@ -163,9 +178,7 @@ public struct ContentStore: Sendable {
                 throw GraphStoreError.fileSystem(path: destination.path, errno: errno)
             }
             isStored = true
-            for directory in isNew ? [directory, store.root] : [directory] {
-                try LocalFile(directory.path, O_RDONLY).flush()
-            }
+            try store.flushFolder(of: hash, isNew: isNew)
             return content
         }
     }
