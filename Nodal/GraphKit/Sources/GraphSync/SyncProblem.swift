@@ -43,6 +43,7 @@ extension SyncAdvice {
             replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)[\"`]?",
                 "“\(name)” in the sync settings")
         }
+        replace(": give --merge to do that\\b", ". Choose another name for the new one")
         replace("--force\\b", "“Retire without sending”")
         replace("\\bon this Mac\\b", "on this device")
         replace(path, NSRegularExpression.escapedTemplate(for: "“\(directory.lastPathComponent)”"))

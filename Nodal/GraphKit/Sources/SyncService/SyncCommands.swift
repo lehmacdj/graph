@@ -114,22 +114,10 @@ struct SyncCommands {
         let entry = try context.configuration.load().graph(directory: path)
         guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
         try remote.checkEndpoint()
-        let setup = SyncSetup(remote: remote.remote, keys: context.keys)
         guard try askForCredentials(remote) else {
             throw ServiceError.noCredentials(remote.bucketID)
         }
-        let bucket = try context.openBucket(remote)
-        // As in `add`, others see the graph and its entry, or neither.
-        let (store, isNew) = try await context.configuration.change { configuration in
-            let isNew = try LogStore.isFree(url)
-            let store = try await setup.join(graph, at: url, in: bucket, options: .service)
-            // An old entry can be of a graph that was here before.
-            var graph = (isNew ? nil : configuration.graph(directory: path)?.graph)
-                ?? ConfiguredGraph(remote: remote)
-            graph.remote = remote
-            configuration.set(GraphConfiguration(directory: path, graph))
-            return (store, isNew)
-        }
+        let (store, isNew) = try await GraphJoin(from: remote, context).join(graph, at: url)
         // An earlier join can have ended without its command.
         let isJoining = try await store.syncState().maintenance == .joining
         say((isNew ? "Created \(path) as a new device"

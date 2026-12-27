@@ -1,0 +1,248 @@
+import Foundation
+import GraphEncryption
+import GraphLogStore
+import GraphStore
+@testable import GraphSync
+@testable import SyncService
+import Synchronization
+import Testing
+
+/// What the app needs of a join. The rest is tested with `ge sync join`
+/// (SyncCommandTests.swift) and the engine (JoiningTests.swift).
+@Suite struct GraphJoinTests {
+    private func remote(_ mac: Mac, prefix: String = "p") -> RemoteOptions {
+        RemoteOptions(endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: prefix)
+    }
+
+    private func directory(_ name: String, _ mac: Mac) -> URL {
+        URL(filePath: mac.path(name), directoryHint: .isDirectory)
+    }
+
+    /// Creates graphs, and syncs them into one bucket.
+    private func sync(_ names: [String], _ mac: Mac) async throws -> [LogStore] {
+        var stores: [LogStore] = []
+        for name in names {
+            stores.append(try await mac.create(name))
+            #expect(try await mac.run(["add", name] + mac.remote).status == 0)
+        }
+        try await mac.whileServing {
+            try await eventually("everything is sent") {
+                for store in stores where try await store.unsentChanges().count > 0 { return false }
+                return true
+            }
+        }
+        return stores
+    }
+
+    private func expectNothing(_ name: String, _ mac: Mac) {
+        #expect(!FileManager.default.fileExists(atPath: mac.path(name)))
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+    }
+
+    // MARK: Finding graphs
+
+    @Test func findsTheGraphsUnderThePrefix() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        #expect(try await GraphJoin(from: remote(mac), other.context).graphs() == [])
+        let stores = try await sync(["g", "h"], mac)
+        var ids: [String] = []
+        for store in stores { ids.append(try await store.graphID().hex) }
+        #expect(try await GraphJoin(from: remote(mac), other.context).graphs().map(\.hex)
+            == ids.sorted())
+        #expect(try await GraphJoin(from: remote(mac, prefix: "q"), other.context).graphs() == [])
+    }
+
+    /// Others can keep something there too, and a page can be empty before the last one.
+    @Test(arguments: ["", "a/b"]) func takesOnlyGraphs(prefix: String) async throws {
+        let bucket = InMemoryObjectStore(pageSize: 1)
+        let (one, two) = (String(repeating: "0a", count: 16), String(repeating: "b1", count: 16))
+        let start = prefix.isEmpty ? "" : prefix + "/"
+        for name in [
+            "\(one)/devices/v1/directory", "\(one)/ops/v1/x", "\(two)/x", one.uppercased() + "/x",
+            "\(one)00/x", "photos/\(one)/x", String(repeating: "c", count: 32), "x",
+        ] { try await bucket.put(start + name, .data(Data([1]))) }
+        try await bucket.put("other/\(String(repeating: "dd", count: 16))/x", .data(Data([1])))
+        let setup = SyncSetup(
+            remote: SyncRemote(endpoint: "https://e", bucket: "b", prefix: prefix),
+            keys: InMemoryGraphKeyStore())
+        let front = AwkwardStore(bucket: bucket, holds: { _ in false })
+        #expect(try await setup.graphs(in: front).map(\.hex) == [one, two])
+    }
+
+    @Test func needsCredentials() {
+        let mac = Mac()
+        let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
+        #expect(throws: ServiceError.noCredentials(remote.bucketID)) {
+            try GraphJoin(from: remote, mac.context)
+        }
+    }
+
+    // MARK: Joining
+
+    @Test func joinsWithTheKeyThatIsHere() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let store = try await sync(["g"], mac)[0]
+        let graph = try await store.graphID()
+        let join = try GraphJoin(from: remote(mac), other.context)
+        let (copy, isNew) = try await join.join(graph, at: directory("new", other))
+        #expect(isNew)
+        #expect(try await copy.historyProgress() != nil)
+        #expect(try other.configuration.load().graph(directory: other.path("new"))?.remote
+            == remote(mac))
+        // It goes on with whatever engine comes next.
+        try await other.whileServing {
+            try await eventually("the history") { try await copy.historyProgress() == nil }
+        }
+        #expect(try await copy.nodes() == store.nodes())
+        #expect(try await !join.join(graph, at: directory("new", other)).isNew)
+    }
+
+    @Test func takesTheKeyCode() async throws {
+        let mac = Mac(), keys = InMemoryGraphKeyStore(), other = Mac(bucketOf: mac, keys: keys)
+        let stores = try await sync(["g", "h"], mac)
+        let graph = try await stores[0].graphID()
+        let join = try GraphJoin(from: remote(mac), other.context)
+        func error(_ code: String?) async throws -> String {
+            do {
+                try await join.join(graph, at: directory("new", other), code: code)
+                return ""
+            } catch { return describe(error) }
+        }
+        #expect(try await error(nil).contains("(key-not-here)"))
+        #expect(try await error("gk1-x").contains("(invalid-key-code)"))
+        let wrong = try await GraphActions(stores[1], mac.context).keyCode()
+        let refusal = try await error(wrong)
+        #expect(refusal.contains("(wrong-graph-key)") && !refusal.contains(wrong))
+        expectNothing("new", other)
+        #expect(await keys.items(of: graph).isEmpty)
+
+        #expect(try await error(try await GraphActions(stores[0], mac.context).keyCode()) == "")
+        #expect(await keys.items(of: graph).count == 1)
+        #expect(try await join.join(graph, at: directory("again", other)).isNew)
+    }
+
+    @Test func leavesWhatIsThere() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let graph = try await sync(["g"], mac)[0].graphID()
+        let join = try GraphJoin(from: remote(mac), other.context)
+        let local = try await other.create("local")
+        let error = await #expect(throws: SyncSetupError.self) {
+            try await join.join(graph, at: directory("local", other))
+        }
+        #expect(SyncAdvice.app.adapted("\(try #require(error))", of: directory("local", other))
+            .hasSuffix("which can't be undone. Choose another name for the new one (merge-needed)"))
+        #expect(try await local.mode() == .local)
+        try FileManager.default.createDirectory(
+            at: directory("files", other), withIntermediateDirectories: false)
+        try Data().write(to: directory("files", other).appending(path: "x"))
+        await #expect(throws: SyncSetupError.directoryNotEmpty(directory("files", other))) {
+            try await join.join(graph, at: directory("files", other))
+        }
+        #expect(!FileManager.default.fileExists(atPath: other.configuration.url.path))
+    }
+
+    // MARK: Interruptions
+
+    /// While it lists, while it reads the directory, and when that has just come.
+    @Test func givenUp() async throws {
+        let mac = Mac()
+        let graph = try await sync(["g"], mac)[0].graphID()
+        for (isLate, isListing) in [(false, true), (false, false), (true, false)] {
+            let held = Mutex(false)
+            let other = Mac(bucketOf: mac) {
+                $0.bucket = { remote, credentials in
+                    AwkwardStore(
+                        bucket: try remote.objectStore(credentials: credentials),
+                        holds: { _ in
+                            held.withLock { $0 = true }
+                            return true
+                        },
+                        isLate: isLate)
+                }
+            }
+            let join = try GraphJoin(from: remote(mac), other.context)
+            let task = Task {
+                if isListing { return try await join.graphs().count }
+                return try await join.join(graph, at: directory("new", other)).isNew ? 1 : 0
+            }
+            try await eventually("the request") { held.withLock { $0 } }
+            task.cancel()
+            await #expect(throws: CancellationError.self) { try await task.value }
+            expectNothing("new", other)
+        }
+    }
+
+    /// The program ends while it creates the graph, or before the graph is configured.
+    @Test(arguments: [false, true]) func goesOnAfterACrash(isCreated: Bool) async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let store = try await sync(["g"], mac)[0]
+        let graph = try await store.graphID()
+        let new = directory("new", other)
+        if isCreated {
+            _ = try LogStore.create(
+                at: new, mode: .synced, graph: graph, remote: other.place,
+                key: try await store.syncState().key, isJoining: true, options: .test)
+        } else {
+            try FileManager.default.createDirectory(
+                at: new.appending(path: "blobs"), withIntermediateDirectories: true)
+            try Data().write(to: new.appending(path: "graph.sqlite3"))
+            #expect(try LogStore.isFree(new))
+        }
+        let (copy, isNew) = try await GraphJoin(from: remote(mac), other.context).join(graph, at: new)
+        #expect(isNew != isCreated)
+        try await other.whileServing {
+            try await eventually("the history") { try await copy.historyProgress() == nil }
+        }
+        #expect(try await copy.nodes() == store.nodes())
+    }
+}
+
+/// A bucket whose listings have an empty page before each one, and which can hold a request until
+/// the caller gives up.
+private struct AwkwardStore: ObjectStore {
+    let bucket: any ObjectStore
+    let holds: @Sendable (String) -> Bool
+    /// The answer comes all the same.
+    var isLate = false
+
+    private func hold(_ key: String) async throws {
+        guard holds(key) else { return }
+        do {
+            try await Task.sleep(for: .seconds(60))
+        } catch {
+            if !isLate { throw error }
+        }
+    }
+
+    func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
+    ) async throws -> WriteResult {
+        try await bucket.put(key, content, if: condition, onProgress: onProgress)
+    }
+    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
+        try await hold(key)
+        return try await bucket.get(key, unless: known, limit: limit)
+    }
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        try await bucket.get(key, range: range, of: etag)
+    }
+    func head(_ key: String) async throws -> ObjectInfo? { try await bucket.head(key) }
+    func delete(_ key: String) async throws { try await bucket.delete(key) }
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
+        maxKeys: Int?
+    ) async throws -> ListPage {
+        try await hold(prefix)
+        let isReal = continuationToken?.hasPrefix("real ") == true
+        guard isReal else {
+            return ListPage(
+                objects: [], commonPrefixes: [],
+                nextContinuationToken: "real \(continuationToken ?? "")")
+        }
+        let token = String(continuationToken!.dropFirst(5))
+        return try await bucket.list(
+            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+            continuationToken: token.isEmpty ? nil : token, maxKeys: maxKeys)
+    }
+}

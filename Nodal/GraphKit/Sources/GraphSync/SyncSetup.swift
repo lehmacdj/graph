@@ -100,6 +100,17 @@ public struct SyncSetup: Sendable {
 
     // MARK: Joining a graph
 
+    /// The ids of the graphs that the bucket has under the prefix, as the names of the objects
+    /// say. Whether one can be joined is for `find`.
+    public func graphs(in bucket: any ObjectStore) async throws -> [GraphID] {
+        let start = remote.prefix.isEmpty ? "" : remote.prefix + "/"
+        return try await bucket.listAll(prefix: start, delimiter: "/").commonPrefixes.compactMap {
+            let name = $0.dropFirst(start.count).dropLast()
+            guard let graph = GraphID(hex: String(name)), graph.hex == name else { return nil }
+            return graph
+        }
+    }
+
     /// Creates a new device of a graph that is in the bucket. The engine then reads
     /// the history. Until `LogStore.historyProgress` is nil, the graph is
     /// incomplete, and can't be written.
@@ -115,6 +126,7 @@ public struct SyncSetup: Sendable {
             return store
         }
         let key = try await find(graph, in: bucket, code: code)
+        try Task.checkCancellation()
         do {
             return try LogStore.create(
                 at: directory, mode: .synced, graph: graph, remote: remote, key: key,
