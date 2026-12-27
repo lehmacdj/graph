@@ -74,27 +74,16 @@ ge sync run "${options[@]}"
 
 A second device is another configuration file with the same file of keys. These files hold the keys unprotected, so use them only for graphs made for the trial.
 
-## Azure Blob Storage
+## Buckets
 
-A graph can sync through a container of an Azure storage account. Each device signs in with a shared access signature (SAS) of its own, bound to a stored access policy of the container, so that deleting the policy cuts off that device. A container has at most five policies. The storage account must have no hierarchical namespace (Data Lake Storage), and must allow access with its key ("Allow storage account key access"), since a SAS with a policy works only then. Microsoft recommends to turn that off where nothing needs it, so use a storage account of its own for this.
+[infra/buckets](../../infra/README.md) makes a bucket on Cloudflare R2, Amazon S3 or Azure Blob Storage, with a credential for each device that can be revoked by itself. Somebody who does it without that script must see to this:
 
-In the [portal](https://learn.microsoft.com/en-us/azure/storage/blobs/blob-containers-portal), in the storage account under Containers:
+- Each device gets a credential of its own, with rights to read, write and list, but not to delete. R2 has no such permission.
+- On Azure, the endpoint is `https://<account>.blob.core.windows.net`, the bucket is a container, and the credential is a shared access signature (SAS) from a [stored access policy](https://learn.microsoft.com/en-us/azure/storage/blobs/blob-containers-portal) of the container, so that deleting the policy cuts off that device. A container has at most five policies.
+- The policy's permissions are read, create, write and list. Never use the name of a deleted policy again: that would make the old SAS valid again, also on a stolen device.
+- The storage account has no hierarchical namespace (Data Lake Storage), and allows access with its key ("Allow storage account key access"), since a SAS with a policy works only then. Changing that key ends every SAS that it signed.
 
-1. Create the container, with private access.
-2. In the container's menu (...), under Access policy, add a stored access policy. Its identifier names the device and the date, such as `mac-2026-12`. Give it the permissions read, create, write and list, and an expiry time. Then save. Don't use the name of a deleted policy again: that would make the old SAS valid again, also on a stolen device.
-3. In the same menu, under Generate SAS, choose the signing method Account key and the policy, and leave the permissions and times to the policy. Copy the token or the URL. The portal shows them only once.
-
-Or with [`az`](https://learn.microsoft.com/en-us/cli/azure/storage/container), after `az login` as someone who may read the key of the storage account:
-
-```
-az storage container create --account-name <account> --name <container>
-az storage container policy create --account-name <account> --container-name <container> \
-  --name mac-2026-12 --permissions rcwl --expiry 2027-12-31T00:00:00Z
-az storage container generate-sas --account-name <account> --name <container> \
-  --policy-name mac-2026-12 --https-only --output tsv
-```
-
-Then `ge sync add <dir> --endpoint https://<account>.blob.core.windows.net --bucket <container> --prefix <prefix>` asks for the SAS, and `ge sync set-credentials` with the same endpoint and bucket stores a new one. A new policy can take up to 30 seconds to work. Changing the key of the storage account ends every SAS that it signed.
+Then `ge sync add <dir> --endpoint … --bucket … --prefix …` asks for the credential, and `ge sync set-credentials` with the same endpoint and bucket stores a new one. A new policy of Azure can take up to 30 seconds to work.
 
 ## Testing
 
