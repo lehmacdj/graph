@@ -147,7 +147,7 @@ An extension is what follows the last dot of a file's name or of the last part o
 - A node's types are the type nodes that it is a member of, united over twins. Its extensions are those that lead to its types.
 - A program that needs one type uses the first that it can show, in its own order of preference, and then the first in code point order. No preferred type is stored. For the extension, it uses the type's usual one from the programs' table if the graph still has it, and otherwise the first in code point order. An extension from the graph that isn't only letters and digits, up to 20 of them, isn't used for a file name. [AGENT CHOICE: choosing-among-types]
 - If no type is stated and the content is on the device, the program inspects the content: `ge` as above, and the app by what it can show. [AGENT CHOICE: type-detection-on-two-platforms]
-- If the content isn't on the device either, the program shows the data as of unknown kind, with its size, and downloads it only when asked. Inline content is always on the device.
+- If the content isn't on the device either, the program shows the data as of unknown kind, with its size, and downloads it only when asked. In the app, opening the node asks for data of up to 20 MB. Larger data has a button that names its size, on every kind of connection. [AGENT CHOICE: downloads-on-opening] Inline content is always on the device.
 - If the stated type contradicts the content, and the content is on the device, the program shows what the content is. The stated type is used for what the content can't tell yet, such as data that has not been downloaded. A reader corrects nothing.
 
 In a data conflict, the node has the types it had. `split` copies them to every new node.

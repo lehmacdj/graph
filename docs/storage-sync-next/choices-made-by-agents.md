@@ -414,6 +414,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Add service principals beside it. Neither the format nor stored data changes.
 - **Details:** [What a provider must offer](object-storage.md#what-a-provider-must-offer)
 
+## downloads-on-opening
+
+- **Chosen:** Opening a node in the app downloads its data if it has at most 20 MB. Above that, the node shows the kind and the size, and a button downloads it, on every kind of connection.
+- **Instead of:** Downloading any size, so that a tap on a video of 2 GB fetches all of it over mobile data. Or a limit only for mobile data, which needs a second rule and depends on what the system calls expensive.
+- **Why:** One rule is easy to explain and to test, and most photos and notes are below the limit.
+- **Checked:** The code before this rule was read: it looked neither at the size nor at the connection. The limit is an estimate, not a measurement.
+- **To change it later:** Change the app.
+- **Details:** [Reading types](imports-types-and-migration.md#reading-types)
+
 ## join-in-the-app
 
 - **Chosen:** The app offers "Join a synced graph" where it opens and creates graphs, and lists the graphs that it finds under the prefix. It takes the key code there, and in the sync settings of a graph whose key is missing.
