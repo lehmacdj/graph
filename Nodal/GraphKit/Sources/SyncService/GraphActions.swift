@@ -175,28 +175,28 @@ public struct GraphActions: Sendable {
     /// - Parameter given: nil for the one that is configured already.
     public func add(_ given: RemoteOptions?) async throws {
         try context.places.checkNotInICloudDrive(store.directory)
-        // Another program that adds the graph meanwhile waits, and then sees what this did.
-        let (graph, state) = try await changeConfiguration { configuration in
-            let entry = configuration.graph(directory: path)
-            let state = try await store.syncState()
-            let recorded = state.mode == .synced ? state.repairRemote ?? state.remote : nil
-            guard let remote = given ?? entry?.remote ?? recorded.map({ configuration.remote($0) })
-            else { throw ServiceError.needsRemote(path) }
-            try remote.checkEndpoint()
-            if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
-            if state.mode == .local { try await switchToSynced(remote) }
-            // What stops the graph isn't for this command to end.
-            var graph = entry?.graph ?? ConfiguredGraph(remote: remote)
-            graph.remote = remote
-            configuration.set(GraphConfiguration(directory: path, graph))
-            return (graph, state)
+        var (graph, state) = try await whatToAdd(given, context.configuration.load())
+        var (hasCredentials, isAdded) = (false, false)
+        while !isAdded {
+            let asked = graph.remote.bucketID
+            // Nobody waits for the user's answer, and the switch looks into the bucket with it.
+            hasCredentials = try askForCredentials(graph.remote)
+            // Another program that adds the graph meanwhile waits, and then sees what this did.
+            (graph, state, isAdded) = try await changeConfiguration { configuration in
+                let (graph, state) = try await whatToAdd(given, configuration)
+                // One that was faster can have named another bucket, for which nobody was asked.
+                guard graph.remote.bucketID == asked else { return (graph, state, false) }
+                if state.mode == .local { try await switchToSynced(graph.remote) }
+                configuration.set(GraphConfiguration(directory: path, graph))
+                return (graph, state, true)
+            }
         }
         let remote = graph.remote
         // The engine sends nothing to another bucket by itself.
         let isElsewhere = state.mode == .synced && state.remote != remote.remote
             && state.repairRemote != remote.remote
         warnOfPlace()
-        if try !askForCredentials(remote) {
+        if !hasCredentials {
             warn(ServiceError.noCredentials(remote.bucketID).description)
         }
         if isElsewhere, given == nil {
@@ -228,6 +228,27 @@ public struct GraphActions: Sendable {
                 ? "“Join a synced graph…” with \(remote.remote) and the graph id \(state.graph.hex)"
                 : "ge sync join <dir> \(state.graph.hex) \(remote.arguments)"))
         }
+    }
+
+    /// The entry that the graph gets with this configuration, and what the graph is now. Throws
+    /// if it can't be added.
+    private func whatToAdd(
+        _ given: RemoteOptions?, _ configuration: ServiceConfiguration
+    ) async throws -> (graph: ConfiguredGraph, state: SyncState) {
+        let entry = configuration.graph(directory: path)
+        let state = try await store.syncState()
+        let recorded = state.mode == .synced ? state.repairRemote ?? state.remote : nil
+        guard let remote = given ?? entry?.remote ?? recorded.map({ configuration.remote($0) })
+        else { throw ServiceError.needsRemote(path) }
+        try remote.checkEndpoint()
+        if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
+        if state.mode == .local, let maintenance = state.maintenance {
+            throw GraphStoreError.inMaintenance(maintenance)
+        }
+        // What stops the graph isn't for this command to end.
+        var graph = entry?.graph ?? ConfiguredGraph(remote: remote)
+        graph.remote = remote
+        return (graph, state)
     }
 
     /// Copies of a graph on this device exchange their edits only through one bucket.

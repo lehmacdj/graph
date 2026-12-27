@@ -353,11 +353,12 @@ func eventually(
         #expect(first.text.contains("(no-credentials)"))
         let second = try await mac.run(["add", "two"] + remote, answers: ["AK", "s3cr3t"])
         #expect(second.status == 0)
-        #expect(second.text.contains("""
+        #expect(second.text.hasPrefix("""
             No credentials for bucket b are stored on this Mac yet.
             Stored the credentials AK for bucket b in the Keychain
+            Switched \(mac.path("two")) from local to synced
 
-            """))
+            """), "\(second.text)")
         #expect(mac.credentials.load(for: BucketID(endpoint: "https://e.example", bucket: "b"))
             == S3Credentials(accessKeyID: "AK", secretAccessKey: "s3cr3t"))
         #expect(!second.text.contains("s3cr3t"))
@@ -576,6 +577,63 @@ func eventually(
         #expect(status.contains("Credentials for bucket b at https://e: stored for ONE\n"))
         #expect(status.contains("Credentials for bucket c at https://e: stored for TWO\n"))
         #expect(status.contains("Credentials for bucket b at https://f: stored for THREE\n"))
+    }
+
+    /// The look into the bucket needs them, and finds what an earlier copy has put there.
+    @Test func addAsksBeforeItChangesAnything() async throws {
+        let bucket = InMemoryObjectStore()
+        let mac = Mac { $0.bucket = { _, credentials in
+            _ = try credentials()
+            return bucket
+        } }
+        let store = try await mac.create("g")
+        let graph = try await store.graphID()
+        let words = ["add", "g"] + words("https://e", "b")
+        for (answers, code) in [(["", ""], "(empty-access-key-id)"), (["AK", ""], "(empty-secret)")] {
+            let refused = try await mac.run(words, answers: answers)
+            #expect(refused.status == 1)
+            #expect(refused.text.contains(code), "\(refused.text)")
+        }
+        try await bucket.put("p/\(graph.hex)/x", .data(Data([1])))
+        let refused = try await mac.run(words, answers: ["AK", "secret"])
+        #expect(refused.status == 1)
+        #expect(refused.text.contains("(graph-already-exists)"), "\(refused.text)")
+        #expect(try await store.mode() == .local)
+        #expect(await mac.keys.items(of: graph).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+    }
+
+    /// Other programs can change the configuration while the user is asked. If it names another
+    /// bucket then, that one's credentials are asked for too.
+    @Test func addLooksAgainAfterItsQuestion() async throws {
+        let asked = Mutex(0)
+        let mac = Mac {
+            $0.bucket = { _, credentials in
+                _ = try credentials()
+                return InMemoryObjectStore()
+            }
+            let configuration = $0.configuration
+            $0.readSecret = { _ in
+                if asked.withLock({ $0 += 1; return $0 }) == 1 {
+                    // (waits for good if the command holds the lock)
+                    try! configuration.change { $0.graphs[0].bucket = "c" }
+                }
+                return "secret"
+            }
+        }
+        let store = try await mac.create("g")
+        let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
+        try mac.configuration.change {
+            $0.set(GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(remote: remote)))
+        }
+        let (status, text) = try await mac.run(["add", "g"], answers: ["ONE", "TWO"])
+        #expect(status == 0, "\(text)")
+        for (bucket, id) in [("b", "ONE"), ("c", "TWO")] {
+            #expect(mac.credentials.accessKeyID(for: BucketID(endpoint: "https://e", bucket: bucket)) == id)
+        }
+        #expect(text.components(separatedBy: "Switched ").count == 2)
+        #expect(try await store.syncState().remote?.bucket == "c")
+        #expect(try mac.configuration.load().graphs.map(\.bucket) == ["c"])
     }
 
     /// The look at the old bucket has the old credentials, and the rest the new ones. What the
