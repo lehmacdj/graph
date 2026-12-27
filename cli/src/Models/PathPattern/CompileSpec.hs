@@ -571,7 +571,7 @@ spec_compileSubUnions = describe "leaving out a side of a union" do
     length checked `shouldSatisfy` (> 200)
     forM_ checked \(fewer, full) ->
       ( show (fewer, full),
-        alternativesUpToOrder fewer `difference` alternativesUpToOrder full
+        missingUpToOrder (compilePath fewer) (compilePath full)
       )
         `shouldBe` (show (fewer, full), mempty)
     -- the sides written the other way around are the same union
@@ -709,9 +709,7 @@ spec_compileSharedWalks = describe "a joined side is one walk" do
             withinLimit whole && withinLimit written
           ]
     length checked `shouldSatisfy` (> 100)
-    forM_ checked \(whole, written) ->
-      (show whole, alternativesUpToOrder whole)
-        `shouldBe` (show whole, alternativesUpToOrder written)
+    forM_ checked (uncurry sameUpToOrder)
   where
     segment :: Gen P.Path
     segment =
@@ -923,11 +921,11 @@ spec_compileInterchangeablePrefixes =
                 let first' :| _ = a.routes
               ] ::
               Set PatternPath
-          compared q = (alternativesUpToOrder q, firstRoutes (compilePath q))
       length checked `shouldSatisfy` (> 150)
-      forM_ checked \(p, p', c) ->
-        (show (p, p', c), compared (p P.:/ c))
-          `shouldBe` (show (p, p', c), compared (p' P.:/ c))
+      forM_ checked \(p, p', c) -> do
+        (p P.:/ c) `sameUpToOrder` (p' P.:/ c)
+        (show (p, p', c), firstRoutes (compilePath (p P.:/ c)))
+          `shouldBe` (show (p, p', c), firstRoutes (compilePath (p' P.:/ c)))
     it "a lone @ conjunct is no exception any more" do
       -- before chain-scoped joins the second was a root, the first a test
       compilePath [path| @/(c & @) |] `shouldBe` compilePath [path| c & @ |]
@@ -1018,6 +1016,27 @@ spec_compileInterchangeablePrefixes =
 alternativesUpToOrder :: P.Path -> Set PatternPath
 alternativesUpToOrder surface =
   mapSet upToOrder (compilePath surface).alternatives
+
+-- | The alternatives of the first query that the second has not, not even
+-- with the routes in another order: the difference of the two as
+-- 'alternativesUpToOrder' gives them. Only the alternatives that are not
+-- the same as they are have to be put in order, which costs many times
+-- what compiling does; mostly there are none.
+missingUpToOrder :: PathQuery -> PathQuery -> Set PatternPath
+missingUpToOrder (PathQuery a) (PathQuery b)
+  | null onlyA = mempty
+  | otherwise = mapSet upToOrder onlyA `difference` mapSet upToOrder b
+  where
+    onlyA = a `difference` b
+
+-- | That two paths compile to the same alternatives up to the order of
+-- their routes ('alternativesUpToOrder').
+sameUpToOrder :: P.Path -> P.Path -> Expectation
+sameUpToOrder p q =
+  (show (p, q), missingUpToOrder a b, missingUpToOrder b a)
+    `shouldBe` (show (p, q), mempty, mempty)
+  where
+    (a, b) = (compilePath p, compilePath q)
 
 -- | A pattern with its routes in an order that does not depend on the
 -- order they were in, and its variables and edges renamed for it.
@@ -1289,7 +1308,9 @@ spec_compileUnionMonotoneRandom =
         `shouldBe` (show (p, ctx, c, d), compilePath (plug ctx c d p))
     forM_ twice \(p, _, c, d, ctx) ->
       ( show (p, ctx, c, d),
-        alternativesOf (plug ctx c d p) `difference` alternativesOf (plug ctx c d (p P.:|| p))
+        missingUpToOrder
+          (compilePath (plug ctx c d p))
+          (compilePath (plug ctx c d (p P.:|| p)))
       )
         `shouldBe` (show (p, ctx, c, d), mempty)
     -- The sides of a union in another order, or grouped another way,
@@ -1314,7 +1335,7 @@ spec_compileUnionMonotoneRandom =
     forM_ checked \(base, bigger) -> do
       -- no alternative is lost (up to the order of its routes)...
       ( show (base, bigger),
-        alternativesOf base `difference` alternativesOf bigger
+        missingUpToOrder (compilePath base) (compilePath bigger)
         )
         `shouldBe` (show (base, bigger), mempty)
       -- ...so no target is
@@ -1352,7 +1373,6 @@ spec_compileUnionMonotoneRandom =
       l P.:& r -> hasShared l || hasShared r
       P.Backwards x -> hasShared x
       _ -> False
-    alternativesOf = alternativesUpToOrder
     plug :: Int -> P.Path -> P.Path -> P.Path -> P.Path
     plug ctx c d x = case ctx of
       0 -> x
@@ -2202,9 +2222,7 @@ spec_compileProduct = describe "adjacent conjunctions are their product" do
     length checked `shouldSatisfy` (> 400)
     length (filter (\(plain, _, _) -> not plain) checked)
       `shouldSatisfy` (> 200)
-    forM_ checked \(_, whole, product') ->
-      (show whole, alternativesUpToOrder whole)
-        `shouldBe` (show whole, alternativesUpToOrder product')
+    forM_ checked \(_, whole, product') -> whole `sameUpToOrder` product'
   it "with the routes in the same order when no conjunct forks or chooses" $
     forM_ checked \(plain, whole, product') ->
       when plain $
@@ -2923,9 +2941,7 @@ spec_compileCopies = describe "the copies of a union choose on their own" do
             withinLimit whole && withinLimit apart
           ]
     length checked `shouldSatisfy` (> 100)
-    forM_ checked \(whole, apart) ->
-      (show whole, alternativesUpToOrder whole)
-        `shouldBe` (show whole, alternativesUpToOrder apart)
+    forM_ checked (uncurry sameUpToOrder)
   it "a copy is chosen once only when no other union can tell its routes apart" do
     -- After the join the union (u | v) has one copy for c and d, but a
     -- route that chose m & n is two routes, which choose u or v apart:

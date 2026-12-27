@@ -53,6 +53,7 @@ import Models.PathPattern.Compile
 import Models.PathPattern.CompileSpec
   ( alternativesUpToOrder,
     graphOf,
+    missingUpToOrder,
     resolveFrom,
     runs,
   )
@@ -397,7 +398,9 @@ compiledAlike :: (P.Path, P.Path) -> Bool
 compiledAlike (l, r) = compilePath l == compilePath r
 
 upToRouteOrder :: (P.Path, P.Path) -> Bool
-upToRouteOrder (l, r) = alternativesUpToOrder l == alternativesUpToOrder r
+upToRouteOrder (l, r) = null (missingUpToOrder a b) && null (missingUpToOrder b a)
+  where
+    (a, b) = (compilePath l, compilePath r)
 
 -- | Small enough to compile many times ('fewAlternatives').
 small :: Int -> P.Path -> Bool
