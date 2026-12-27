@@ -406,6 +406,14 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
 
+## small-status-colors
+
+- **Chosen:** The small status in the app is red for what someone has to do something about, and grey for what passes by itself or what the user chose, such as a pause. No engine for more than a few seconds, and syncing that isn't set up, are red. It says a problem in a few words, without codes.
+- **Instead of:** Grey for everything that isn't an error. Edits that reach no other device would then look harmless.
+- **Why:** The owner wanted the status so that nobody goes on editing without noticing that nothing syncs.
+- **To change it later:** Change the app.
+- **Details:** [Settings in the app](commands-and-configuration.md#settings-in-the-app)
+
 ## ios-configuration-file
 
 - **Chosen:** The iOS app keeps the same configuration file as the service on a Mac, in its own Application Support directory, and runs the service's code inside the app. Entries name graphs relative to that directory. When the app starts, it finishes interrupted recoveries by itself, since no other program could still be running one.
