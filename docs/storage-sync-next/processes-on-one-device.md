@@ -69,6 +69,6 @@ The service creates nothing in a directory that holds no graph, not even the loc
 
 ## The iOS app
 
-On iOS, each graph directory is in the app's own Application Support directory, never in iCloud Drive. The embedded engine runs while the app runs.
+On iOS, each graph directory is in the app's own Application Support directory, never in iCloud Drive. The embedded engine runs while the app runs, started by the same code as in the service (see Commands and configuration: Sync configuration).
 
 When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`. Later, a `BGAppRefreshTask` uploads anything still pending and looks for remote changes. Each such upload must end with the status write. Without it, other devices may find the uploaded segments up to a day later. A segment of a large change is sent in one request, and sent again whole if the session ends first (see Object storage: Segments). Applying large changes has no separate rule (see Writing and applying changes: Long transactions). [AGENT CHOICE: ios-large-changes]

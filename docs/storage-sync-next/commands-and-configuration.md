@@ -200,7 +200,9 @@ An entry of a graph that isn't used any more can stay paused. No command removes
 
 A program that rewrites the file keeps every field that it doesn't know, in an entry and outside of them, so an older program doesn't undo what a newer one wrote. An entry that is replaced, also by a move or a merge, passes them on. If several entries for one directory become one, the first wins where they differ.
 
-An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network. On iOS, the app keeps its object storage settings in its user defaults.
+An endpoint may also be a `file:` URL of a local directory that holds buckets. It behaves like object storage, conditional writes included. Tests use it to sync processes on one machine without a network.
+
+**On iOS,** the app keeps the same file in its own Application Support directory, and runs the service's code itself while it runs. An entry there names its graph relative to that directory, since the path of the app's container can change. No other program uses these graphs. So a mark that is there when the app starts belongs to a recovery that was interrupted: the app finishes a merge's change of the configuration and removes the marks by itself, and a pause of the user's stays. [AGENT CHOICE: ios-configuration-file]
 
 Before `ge sync resume` removes the marks and clears the flag, it writes a merge's pending `merge_remote` into the entry, creating the entry if there is none, and then deletes `merge_remote` (see Rebuilding and recovery: Merging graphs). [AGENT CHOICE: merge-configuration-crash] It looks for `merge_remote` again after it has removed the marks, and finishes a merge that was killed in between.
 

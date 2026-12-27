@@ -406,6 +406,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the engine. Nothing in the format changes.
 - **Details:** [Moving a graph](rebuilding-and-recovery.md#moving-a-graph), [Merging graphs](rebuilding-and-recovery.md#merging-graphs), [the runs](../storage-sync-verification.md#leaving-a-bucket-exports-and-lost-changes)
 
+## ios-configuration-file
+
+- **Chosen:** The iOS app keeps the same configuration file as the service on a Mac, in its own Application Support directory, and runs the service's code inside the app. Entries name graphs relative to that directory. When the app starts, it finishes interrupted recoveries by itself, since no other program could still be running one.
+- **Instead of:** Object storage settings in the app's user defaults. Pausing, marks, locks and new tries after an error would then need a second version for iOS.
+- **Why:** One tested version of these rules serves both platforms.
+- **To change it later:** Change the app. Only its own file on this device is affected.
+- **Checked:** The implementation session proposed it, and the session that keeps the specification agreed. It isn't built yet.
+- **Details:** [Sync configuration](commands-and-configuration.md#sync-configuration)
+
 ## recovery-marks
 
 - **Chosen:** The user's pause and a recovery's are kept apart. Each recovery adds a mark of its own to the configuration entry and removes only that one. Whoever gets the engine lock looks again: the engine for a pause and an unfinished merge, a recovery for an unfinished merge and the bucket. A recovery that was waiting when the user paused the graph still does its step, and the pause stays.
