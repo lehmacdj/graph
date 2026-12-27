@@ -554,7 +554,7 @@ In all rows, other devices act between two requests. Of seven mistakes in this p
 
 No device reports a loss or asks for an update because of them. If a merged segment lacks one of the changes, devices report it, in 41 of 60 runs. In the others every edit was still there. If the engine doesn't know the directory `merged/`, it asks for an update. A mistake that isn't found: an engine that doesn't list a log again at once when a listed segment is gone. The next cycles read the merged one.
 
-**Again at `3057942f`:** 2,200 runs with the faults of the first two tables, and 2,000 with [marks of recoveries](#pausing-and-recoveries), in which devices pause, retire, move or merge. None fails.
+**Again at `00703aaf` and `9fc36a59`,** with new seeds from 901000 and 1001000: 5,600 and 1,852 runs in 29 rows, with the faults of the tables above, [marks of recoveries](#pausing-and-recoveries), clocks that are off and files that are away for a while. The engine fails none. Six runs at `00703aaf` were reported because of two mistakes in the checks. A refusal of one copy ended the wait of another with the same device id, and a graph that went back to before it was added counted as one that had sent nothing. With both corrected, the six pass, and all runs at `9fc36a59` do.
 
 **Limits.** Cycles of two devices interleave at requests, one inside the other. One segment is fetched and one file uploaded at a time. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
 
