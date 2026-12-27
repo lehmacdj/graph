@@ -1006,7 +1006,8 @@ func eventually(
     @Test func serviceFollowsMarks() async throws {
         let (mac, store) = try await configured()
         try await mac.whileServing {
-            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            // It has the lock a moment before, and then reads the configuration again.
+            try await eventually { mac.log.contains("Syncing \(mac.path("g"))\n") }
             try mac.configuration.change { $0.graphs[0].recoveries = [RecoveryMark(.rebuild)] }
             try await eventually { try !EngineLock.isHeld(graph: store.directory) }
             // The engine of this one says when the service has read the mark.
@@ -1790,7 +1791,8 @@ func eventually(
         }
         try await mac.whileServing {
             _ = try await mac.run(["add", "g"] + mac.remote)
-            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            // It has the lock a moment before, and then reads the configuration again.
+            try await eventually { mac.log.contains("Syncing \(mac.path("g"))\n") }
             #expect(!mac.log.contains("gone"))
             let good = try Data(contentsOf: mac.configuration.url)
             try Data("{".utf8).write(to: mac.configuration.url)
@@ -2030,7 +2032,10 @@ func eventually(
             #expect(try mac.configuration.load().graphs.first?.remote == target)
             try await eventually { try EngineLock.isHeld(graph: store.directory) }
         }
-        #expect(sleeps.withLock { $0 } == 0)
+        // If it looks between the change of the entry and the news of that, it waits for the news.
+        let isOutOfDate = "Another program has changed \(mac.path("g"))"
+        #expect(
+            sleeps.withLock { $0 } < mac.log.components(separatedBy: isOutOfDate).count)
     }
 
     /// Without an entry too, `status` names the way out, and `resume` makes the entry.
