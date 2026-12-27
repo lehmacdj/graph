@@ -37,6 +37,17 @@ struct NodeScreen: View {
                     ProgressView()
                 }
             }
+        case .offered(_, let size):
+            Section("Data") {
+                if let dataDescription {
+                    Text(dataDescription.text)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Button("Download \(DataDescription.text(ofSize: size))", systemImage: "icloud.and.arrow.down") {
+                    Task { await vm.retryData() }
+                }
+            }
         case .unavailable(_, let problem):
             Section("Data") {
                 Text(problem.description)

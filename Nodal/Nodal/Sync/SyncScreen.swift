@@ -300,9 +300,9 @@ private struct FilesSection: View {
                 isOn: Binding(get: { details.keepsAllFiles }, set: settings.keepAllFiles))
         } footer: {
             Text("""
-                Otherwise the data of a node is downloaded when it is shown first. All files include those \
-                of replaced versions, so that a backup of this device is complete. Turning it off deletes \
-                nothing.
+                Otherwise the data of a node is downloaded when it is shown first, or if it is larger than \
+                20 MB, when you ask for it there. All files include those of replaced versions, so that a \
+                backup of this device is complete. Turning it off deletes nothing.
                 """)
         }
     }

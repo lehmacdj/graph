@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
@@ -184,6 +185,58 @@ import Testing
         _ = try await missing.value("the data") { [contents] in $0.loaded?.data == contents[1] }
 
         await second.stop().value
+    }
+
+    /// Above the limit, looking at a node downloads nothing until the user asks, and then goes on also
+    /// when the user has left the node.
+    @MainActor @Test func largeDataWaitsForTheUser() async throws {
+        let (_, file, graph) = service("only")
+        let store = try await LogGraphRepository.createGraph(at: graph, options: .app)
+        _ = try await SyncSetup(remote: remote.remote, keys: keys)
+            .add(store, to: try remote.objectStore { throw CancellationError() })
+        let (small, large) = (Nodal.NID.random(), Nodal.NID.random())
+        var hashes: [ContentHash] = []
+        for (nid, size) in [(small, 3_000), (large, 3_001)] {
+            let content = try store.content(Data(repeating: 1, count: size))
+            try await store.edit { try $0.setData(content, of: NodeID(nid.representation)!) }
+            hashes.append(try #require(content.hash))
+            try FileManager.default.removeItem(at: store.blobs.url(for: hashes.last!))
+        }
+        let repository = await LogGraphRepository(
+            store: store, configuration: file, automaticDownloadLimit: 3_000)
+        func follow(_ nid: Nodal.NID) async -> Recorder<NeededData> {
+            await Recorder(repository) { try $0.fetch(nid: nid, dataNeed: .needDataEvenIfRemote).data }
+        }
+        let isAskedFor: @Sendable (NeededData) -> Bool = {
+            if case .unavailable(_, let problem) = $0 { problem.description.contains("(not-configured)") } else { false }
+        }
+        _ = try await follow(small).value("the small data asked for", where: isAskedFor)
+        #expect(try await store.want(for: hashes[0]) != nil)
+
+        // a tap on its row doesn't ask for it either
+        let row = GraphRepositoryTransitionVM(
+            graphRepository: repository, sourceNid: small, transition: NodeTransition(transition: "", nid: large),
+            timestamp: .loaded(nil), configuredForSection: .other)
+        let subscription = Task { await row.subscribe() }
+        try await eventually("the row's cloud") { row.thumbnail.loaded == .cloudFile }
+        row.fetchThumbnail()
+        try await eventually("the row's size") { row.thumbnail.loaded == .largeCloudFile(size: 3_001) }
+        subscription.cancel()
+        await subscription.value
+
+        do {
+            let data = await follow(large)
+            _ = try await data.value("the offer") { if case .offered(_, 3_001) = $0 { true } else { false } }
+            #expect(try await store.want(for: hashes[1]) == nil)
+            await repository.retryData(of: large)
+            _ = try await data.value("the large data asked for", where: isAskedFor)
+        }
+        // the user left, and comes back, also after the app was started again
+        #expect(try await store.want(for: hashes[1])?.reasons == .client)
+        let again = await LogGraphRepository(store: store, configuration: file, automaticDownloadLimit: 3_000)
+        let first = try await Recorder(again) { try $0.fetch(nid: large, dataNeed: .needDataEvenIfRemote).data }
+            .value("the download") { _ in true }
+        if case .offered = first { Issue.record("offered again") }
     }
 
     /// Of a graph that only this device has, no file can come.

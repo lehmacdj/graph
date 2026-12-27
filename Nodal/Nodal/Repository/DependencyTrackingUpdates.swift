@@ -325,6 +325,8 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
                     return mostRecentValue.withAugmentation(.data(.unavailable(url, problem)))
                 case .pending:
                     return mostRecentValue.withAugmentation(.data(.pending(url)))
+                case .offered(_, let size):
+                    return mostRecentValue.withAugmentation(.data(.offered(url, size: size)))
                 case nil:
                     // reading local data is quick
                     throw IncompleteValueReason.needData
@@ -336,6 +338,8 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
                     return mostRecentValue.withAugmentation(.data(.loaded(DataWithURL(data: data, url: url))))
                 case .unavailable(_, let problem):
                     return mostRecentValue.withAugmentation(.data(.unavailable(url, problem)))
+                case .offered(_, let size):
+                    return mostRecentValue.withAugmentation(.data(.offered(url, size: size)))
                 case .pending, nil:
                     // complete, so that what depends on more than the data can be shown meanwhile
                     return mostRecentValue.withAugmentation(.data(.pending(url)))

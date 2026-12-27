@@ -96,7 +96,7 @@ protocol NodeVM: Observable {
     /// Tags the node, as the CLI's `tag #tag node` does. Throws if the graph refused it or it failed.
     func addTag(_ tag: String) async throws
 
-    /// Asks again for the node's data after it was unavailable.
+    /// Asks for the node's data that is offered, or again after it was unavailable.
     func retryData() async
 
     /// A file with the node's data for other programs (``GraphRepository/dataFile(of:)``).

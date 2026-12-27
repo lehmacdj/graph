@@ -26,6 +26,9 @@ import SyncService
 actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     nonisolated let store: LogStore
     private let downloads: DataDownloads
+    /// The most that opening a node downloads by itself, in bytes
+    /// (docs/storage-sync-next/imports-types-and-migration.md, Reading types).
+    private let automaticDownloadLimit: UInt64
 
     private var changesTask: Task<Void, Never>?
 
@@ -35,8 +38,11 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     /// The files of label texts that this repository has asked for.
     private var askedTexts: Set<ContentHash> = []
 
-    init(store: LogStore, configuration: ConfigurationFile = .app) async {
+    init(
+        store: LogStore, configuration: ConfigurationFile = .app, automaticDownloadLimit: UInt64 = 20_000_000
+    ) async {
         self.store = store
+        self.automaticDownloadLimit = automaticDownloadLimit
         downloads = DataDownloads(store: store, configuration: configuration)
         // subscribed before anything is read, so that no change is missed
         let changes = await store.changes()
@@ -119,11 +125,13 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.edit { try $0.addTag(tag, to: nid.node) }
     }
 
-    /// Checks the blob's file again, and reads it if it is there now, or asks for it again.
+    /// Checks the blob's file again, and reads it if it is there now, or asks for it again, however
+    /// large it is.
     func retryData(of nid: NID) async {
         guard let watch = watches[nid] else { return }
         watch.checked = nil
         watch.download = nil
+        watch.isAskedFor = true
         await refresh(nid)
     }
 
@@ -299,10 +307,11 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             // where a file would be: it only tells this data from other data
             let url = store.blobs.url(for: hash)
             return (.availableLocally(url), .content(inline, url: url))
-        case .content(let hash, _, nil):
+        case .content(let hash, let size, nil):
             let url = store.blobs.url(for: hash)
             if await isIntact(hash, watch) {
                 watch.download = nil
+                watch.isAskedFor = false
                 if watch.data.isEmpty { return (.availableLocally(url), nil) }
                 if case .content(_, url)? = watch.data.latest {
                     return (.availableLocally(url), watch.data.latest)
@@ -317,10 +326,13 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
                     return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
                 }
             }
+            let mayDownload = try await mayDownload(hash, size, watch)
             // a refresh that isn't the latest may have read earlier data
             if watch.data.isEmpty || watch.generation != generation { return (.availableRemotely(url), nil) }
+            if !mayDownload { return (.availableRemotely(url), .offered(url: url, size: size)) }
             let download = watch.download ?? self.download(hash, for: nid)
             watch.download = download
+            watch.isAskedFor = false
             switch download.state {
             case .coming: return (.availableRemotely(url), .pending(url: url))
             case .failed(let problem): return (.availableRemotely(url), .unavailable(url: url, problem))
@@ -338,6 +350,14 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             )
             return (.availableRemotely(url), .unavailable(url: url, problem))
         }
+    }
+
+    /// Large data waits for the user, unless it was asked for before, also in an earlier run of the app.
+    private func mayDownload(_ hash: ContentHash, _ size: UInt64, _ watch: NodeWatch) async throws -> Bool {
+        if size <= automaticDownloadLimit || watch.isAskedFor || watch.download != nil { return true }
+        // of a graph that isn't synced, the download says at once that the file is lost
+        if try await store.mode() == .local { return true }
+        return try await store.want(for: hash)?.reasons.contains(.client) == true
     }
 
     /// Asks for the blob, and refreshes the node whenever something is new about that.
@@ -385,6 +405,8 @@ private final class NodeWatch {
 
     /// Of the data's blob, while it is needed and isn't here.
     var download: Download?
+    /// Whether the user has asked for the data, whatever its size, and no download has begun since.
+    var isAskedFor = false
 
     var isUnused: Bool { metadata.isEmpty && availability.isEmpty && data.isEmpty }
 

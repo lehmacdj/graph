@@ -47,6 +47,10 @@ struct DataDescription: Equatable, Sendable {
     /// Such as "PDF document, 2 MB".
     var text: String {
         let kind = type.map { UTType(mimeType: $0.description)?.localizedDescription ?? $0.description }
-        return "\(kind ?? "Unknown kind"), \(Int64(size).formatted(.byteCount(style: .file)))"
+        return "\(kind ?? "Unknown kind"), \(Self.text(ofSize: size))"
+    }
+
+    static func text(ofSize size: UInt64) -> String {
+        Int64(size).formatted(.byteCount(style: .file))
     }
 }

@@ -76,7 +76,8 @@ protocol GraphRepository: Actor {
     func addTag(_ tag: String, to nid: NID) async throws
 
     /// Asks again for the node's data after it was unavailable (``DataUpdate/unavailable(url:_:)``),
-    /// for example after a download failed.
+    /// for example after a download failed, or for data that is ``DataUpdate/offered(url:size:)``. A
+    /// download goes on when nobody looks at the node any more.
     func retryData(of nid: NID) async
 
     /// A file with the node's data that other programs may read, and also write if the graph can't be

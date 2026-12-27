@@ -20,6 +20,8 @@ enum ThumbnailValue: Equatable {
             true
         case (.cloudFile, .cloudFile):
             true
+        case (.largeCloudFile(let lhs), .largeCloudFile(let rhs)):
+            lhs == rhs
         case (.thumbnail(let lhs), .thumbnail(let rhs)):
             Loading.equalityCheck(
                 loadedCheck: { $0.isEqual($1) },
@@ -33,6 +35,9 @@ enum ThumbnailValue: Equatable {
 
     /// File isn't on device so we won't attempt to generate a thumbnail
     case cloudFile
+
+    /// Too large to be downloaded for a thumbnail: the node itself offers that.
+    case largeCloudFile(size: UInt64)
 
     case thumbnail(Loading<UIImage>)
 }

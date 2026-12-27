@@ -157,7 +157,7 @@ private struct VersionContent: View {
 extension DataConflict.Version {
     var size: String {
         guard case .content(_, let size, _) = content else { return "no data" }
-        return Int64(size).formatted(.byteCount(style: .file))
+        return DataDescription.text(ofSize: size)
     }
 }
 

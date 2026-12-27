@@ -21,12 +21,14 @@ enum DataUpdate: Equatable, Sendable {
     case content(Data, url: URL)
     /// Asked for, not here yet.
     case pending(url: URL)
+    /// Too large to be downloaded before the user asks for it (``GraphRepository/retryData(of:)``).
+    case offered(url: URL, size: UInt64)
     /// Can't be shown for now. Asking again (``GraphRepository/retryData(of:)``) retries.
     case unavailable(url: URL, DataProblem)
 
     var url: URL {
         switch self {
-        case .content(_, let url), .pending(let url), .unavailable(let url, _): url
+        case .content(_, let url), .pending(let url), .offered(let url, _), .unavailable(let url, _): url
         }
     }
 }
@@ -59,13 +61,14 @@ enum NeededData: Equatable, Sendable {
     case noData
     case loaded(DataWithURL)
     case pending(URL)
+    case offered(URL, size: UInt64)
     case unavailable(URL, DataProblem)
 
     var url: URL? {
         switch self {
         case .noData: nil
         case .loaded(let data): data.url
-        case .pending(let url), .unavailable(let url, _): url
+        case .pending(let url), .offered(let url, _), .unavailable(let url, _): url
         }
     }
 

@@ -134,6 +134,10 @@ struct TransitionCell: View {
                 EmptyView()
             case .cloudFile:
                 if isRemote { Image(systemName: "cloud") }
+            case .largeCloudFile(let size):
+                Label(DataDescription.text(ofSize: size), systemImage: "cloud")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             case .thumbnail(let loadingThumbnail):
                 Suspense(loadingThumbnail) { thumbnail in
                     Image(uiImage: thumbnail)
