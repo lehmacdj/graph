@@ -139,7 +139,14 @@ import Testing
         let hash = try #require(try one.content(contents[2]).hash)
         let version = DataConflict.Version(
             content: .content(hash: hash, size: 3_000, inline: nil), device: "first", written: .now)
-        let versionUpdates = await repository.dataUpdates(of: version)
+        // looking at the conflict downloads nothing
+        var isIdle = false
+        for await update in await repository.dataUpdates(of: version, downloading: false) {
+            if case .idle = update { isIdle = true } else { Issue.record("not idle") }
+        }
+        #expect(isIdle)
+        #expect(try await two.want(for: hash) == nil)
+        let versionUpdates = await repository.dataUpdates(of: version, downloading: true)
         try await waitForProblem("not-configured", data)
         try configure(pausedSince: .now)
         try await waitForProblem("graph-paused", data)

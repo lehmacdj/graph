@@ -174,7 +174,7 @@ private typealias NID = Nodal.NID
         let recorder = await recorder(a)
         let shown = try await conflict(recorder, 2)
         #expect(shown.versions.map(\.device) == ["this device", "this device"])
-        var updates = await repository.dataUpdates(of: shown.versions[1]).makeAsyncIterator()
+        var updates = await repository.dataUpdates(of: shown.versions[1], downloading: false).makeAsyncIterator()
         #expect(await updates.next()?.loaded == Data("two".utf8))
         try await write("three", a)
         try await repository.keep(shown.versions[1], in: shown)

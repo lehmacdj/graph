@@ -162,8 +162,10 @@ final class GraphRepositoryNodeVM: NodeVM {
         try await graphRepository.keepAll(in: conflict)
     }
 
-    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>> {
-        await graphRepository.dataUpdates(of: version)
+    func dataUpdates(
+        of version: DataConflict.Version, downloading: Bool
+    ) async -> AsyncStream<Loading<Data>> {
+        await graphRepository.dataUpdates(of: version, downloading: downloading)
     }
 
     /// Deletes the node with all of its edges and its data.

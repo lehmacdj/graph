@@ -53,6 +53,7 @@ private struct VersionRow: View {
 
     @State private var data: Loading<Data> = .loading
     @State private var showingAll = false
+    /// How often the user has asked for data that isn't on this device.
     @State private var attempt = 0
 
     var body: some View {
@@ -60,7 +61,10 @@ private struct VersionRow: View {
             if version.isDeletion {
                 Text("Deleted on \(version.device), \(time)")
             } else {
-                Button { showingAll = true } label: {
+                Button {
+                    if data.loaded == nil { attempt += 1 }
+                    showingAll = true
+                } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         VersionContent(data: data, isPreview: true)
                         Text("\(version.device), \(time), \(version.size)")
@@ -87,7 +91,9 @@ private struct VersionRow: View {
         .task(id: [AnyHashable(version), AnyHashable(attempt)]) {
             if version.isDeletion { return }
             data = .loading
-            for await update in await vm.dataUpdates(of: version) { data = update }
+            for await update in await vm.dataUpdates(of: version, downloading: attempt > 0) {
+                data = update
+            }
         }
         .sheet(isPresented: $showingAll) {
             NavigationStack {
@@ -117,7 +123,11 @@ private struct VersionContent: View {
 
     var body: some View {
         switch data {
-        case .idle, .loading:
+        case .idle:
+            Label("Not on this device. Tap to download.", systemImage: "icloud.and.arrow.down")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        case .loading:
             ProgressView()
         case .failed(let error):
             Text(describe(error))

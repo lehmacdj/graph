@@ -60,8 +60,10 @@ import Foundation
         try await underlying.keepAll(in: conflict)
     }
 
-    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>> {
-        await underlying.dataUpdates(of: version)
+    func dataUpdates(
+        of version: DataConflict.Version, downloading: Bool
+    ) async -> AsyncStream<Loading<Data>> {
+        await underlying.dataUpdates(of: version, downloading: downloading)
     }
 
     func forceRemove() async throws {

@@ -95,7 +95,8 @@ protocol GraphRepository: Actor {
     func keepAll(in conflict: DataConflict) async throws
 
     /// The version's data, or where getting it stands each time that changes, until it is here.
-    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>>
+    /// Without `downloading`, data that isn't on this device is `idle`, and nothing asks for it.
+    func dataUpdates(of version: DataConflict.Version, downloading: Bool) async -> AsyncStream<Loading<Data>>
 }
 
 /// Only graphs whose labels are nodes keep versions, so nothing asks other graphs for them.
@@ -124,7 +125,9 @@ extension GraphRepository {
 
     func keepAll(in conflict: DataConflict) async throws { throw NoVersions() }
 
-    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>> { .noVersions }
+    func dataUpdates(
+        of version: DataConflict.Version, downloading: Bool
+    ) async -> AsyncStream<Loading<Data>> { .noVersions }
 }
 
 /// A list that sets some of a node's children apart. The node links to a list node with the

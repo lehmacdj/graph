@@ -50,7 +50,9 @@ class MockNodeVM: NodeVM {
     func dataDescription() async -> DataDescription? { nil }
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {}
     func keepAll(in conflict: DataConflict) async throws {}
-    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>> { .noVersions }
+    func dataUpdates(
+        of version: DataConflict.Version, downloading: Bool
+    ) async -> AsyncStream<Loading<Data>> { .noVersions }
     func forceRemove() async throws {}
 }
 

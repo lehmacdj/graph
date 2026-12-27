@@ -109,8 +109,8 @@ protocol NodeVM: Observable {
     /// Gives each version of data in conflict a node of its own.
     func keepAll(in conflict: DataConflict) async throws
 
-    /// The version's data, or where getting it stands each time that changes, until it is here.
-    func dataUpdates(of version: DataConflict.Version) async -> AsyncStream<Loading<Data>>
+    /// See ``GraphRepository/dataUpdates(of:downloading:)``.
+    func dataUpdates(of version: DataConflict.Version, downloading: Bool) async -> AsyncStream<Loading<Data>>
 
     /// Throws if the graph refused the deletion or it failed.
     func forceRemove() async throws
