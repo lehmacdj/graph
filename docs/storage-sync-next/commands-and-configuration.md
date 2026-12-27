@@ -99,7 +99,7 @@ Errors are readable sentences with their code in parentheses, and Keychain error
 
 ```
 ge sync: the bucket already holds graph 5e0c…, so another copy of it was added before (graph-already-exists). To merge this copy into it, which can't be undone, run:
-  ge sync join --merge ~/Graphs/notes 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
+  ge sync join --merge ~/graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```
 
 `add` looks with one listing of `<prefix>/<graph id hex>/`. If there are no credentials for the bucket yet, it asks for them first on a terminal. If it can't look, because the bucket can't be reached, there are still no credentials, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
@@ -113,10 +113,10 @@ A graph that is synced already isn't refused, for example a backup, or the same 
 **If the directory holds another graph than its entry names,** a backup from before a merge was probably put here. `add` names both graphs and the merge, and asks whether to sync this one as a graph of its own. The default is no, which changes nothing, and `--yes` answers yes, for scripts. [OPEN: add-another-graph-at-a-path]
 
 ```
-$ ge sync add ~/Graphs/notes
-~/Graphs/notes holds graph 5e0c…, but its configuration names graph 91d2…
+$ ge sync add ~/graph
+~/graph holds graph 5e0c…, but its configuration names graph 91d2…
 If 5e0c… was merged into 91d2…, answer no and run this, or its edits reach no device that has merged:
-  ge sync join --merge ~/Graphs/notes 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint … --bucket graphs --prefix main
+  ge sync join --merge ~/graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint … --bucket graphs --prefix main
 Sync 5e0c… as a graph of its own instead? [y/N]
 ```
 
@@ -130,13 +130,13 @@ It refuses these:
 It warns about a folder that macOS protects from background programs. On a Mac, graphs belong outside such folders, for example in `~/Graphs` (see Processes on one device).
 
 ```
-$ ge sync add ~/Graphs/notes --endpoint https://0123abcd.r2.cloudflarestorage.com --bucket graphs --prefix main
+$ ge sync add ~/graph --endpoint https://0123abcd.r2.cloudflarestorage.com --bucket graphs --prefix main
 No credentials for bucket graphs are stored on this Mac yet.
 Access key id: 3c1f…
 Secret access key:
 Stored the credentials 3c1f… for bucket graphs in the Keychain
-Switched ~/Graphs/notes from local to synced
-Syncing ~/Graphs/notes (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with https://0123abcd.r2.cloudflarestorage.com bucket graphs prefix main
+Switched ~/graph from local to synced
+Syncing ~/graph (graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60) with https://0123abcd.r2.cloudflarestorage.com bucket graphs prefix main
 On another device: ge sync join <dir> 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
 ```
 
