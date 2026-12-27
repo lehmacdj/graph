@@ -958,7 +958,7 @@ spec_writeFailures = againIfGeIsKilled do
                          "- 000000000001.json can't be written: there is no"
                            <> " permission to write it ("
                            <> file
-                           <> ": access: permission denied (Permission denied))"
+                           <> ": errno 13)"
                        ]
                      )
         directoryAsItIs directory `shouldReturn` before
@@ -983,7 +983,7 @@ spec_writeFailures = againIfGeIsKilled do
             finding
               `shouldEndWith` ( ": there is no permission to write it ("
                                   <> directory
-                                  <> ": access: permission denied (Permission denied))"
+                                  <> ": errno 13)"
                               )
           _ -> expectationFailure ("said " <> err)
         directoryAsItIs directory `shouldReturn` before
@@ -1075,8 +1075,7 @@ spec_importUnreadable = againIfGeIsKilled do
                          <> " could not be read (unreadable-directory): it is"
                          <> " not there ("
                          <> missing
-                         <> ": getDirectoryContents:openDirStream: does not"
-                         <> " exist (No such file or directory))\n"
+                         <> ": errno 2)\n"
                      )
         directoryAsItIs graph `shouldReturn` before
   it "imports what it can read, and says readably what it skipped" $
@@ -1100,16 +1099,13 @@ spec_importUnreadable = againIfGeIsKilled do
             sort skipped
               `shouldBe` [ "- bad.txt: there is no permission to read it ("
                              <> (tree </> "bad.txt")
-                             <> ": withBinaryFile: permission denied"
-                             <> " (Permission denied))",
+                             <> ": errno 13)",
                            "- deep/inner: there is no permission to read it ("
                              <> (tree </> "deep" </> "inner")
-                             <> ": getDirectoryContents:openDirStream:"
-                             <> " permission denied (Permission denied))",
+                             <> ": errno 13)",
                            "- sub: there is no permission to read it ("
                              <> (tree </> "sub")
-                             <> ": getDirectoryContents:openDirStream:"
-                             <> " permission denied (Permission denied))"
+                             <> ": errno 13)"
                          ]
           [] -> expectationFailure "said nothing"
         (_, listed, _) <- ge graph "ls tree/* | tree/deep/*"

@@ -124,8 +124,9 @@ needingFiles source action =
           "the graph can't be read: unless another program has it open, its directory "
             <> pack source
             <> " has to be writable, and its disk needs some free space, since SQLite"
-            <> " makes files there (graph-not-readable): "
-            <> tshow e
+            <> " makes files there ("
+            <> databaseCode e
+            <> ") (graph-not-readable)"
       else throwIO e
 
 -- | The action, run once all is copied, throws if that was in part of another graph.
@@ -187,7 +188,7 @@ copyGraph source conn staysThere new = noticingFullDisk new do
 -- | What is wrong with the database, by SQLite's own check
 damageOf :: Connection -> IO [Text]
 damageOf copy =
-  handle (\(e :: SQLError) -> pure [tshow e]) $
+  handle (\(e :: SQLError) -> pure [tshow (databaseFailure e)]) $
     query copy "PRAGMA integrity_check(5)" [] <&> \case
       [[SQLText "ok"]] -> []
       rows -> [problem | [SQLText problem] <- rows]

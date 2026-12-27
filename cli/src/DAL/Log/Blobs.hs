@@ -36,6 +36,7 @@ import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
+import Error.SystemFailure (systemReason)
 import Error.UserError
 import Foreign.C.Error (eINTR, getErrno, throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
@@ -50,7 +51,6 @@ import System.Directory
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile, openBinaryTempFile)
-import System.IO.Error (ioeGetErrorString)
 import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode)
 import System.Posix.IO
   ( OpenFileFlags (..),
@@ -196,7 +196,7 @@ listBlobs graphDir = do
     list directory = (([],) <$> listDirectory directory) `catch` failed [] directory
     failed :: a -> FilePath -> IOException -> IO ([(FilePath, Text)], a)
     failed none directory e =
-      pure ([(directory, tshow e) | not (isDoesNotExistError e)], none)
+      pure ([(directory, systemReason e) | not (isDoesNotExistError e)], none)
     hashIn directory name = case convertFromBase Base16 (encodeUtf8 (pack name :: Text)) of
       Right digest
         | length digest == 32,
@@ -232,7 +232,7 @@ copyBlob graphDir newDir digest =
       isFile <- isRegularFile <$> getFileStatus from
       if isFile then Just <$> openBinaryFile from ReadMode else pure Nothing
     -- (what writing fails with is no fault of the blob)
-    reading action = either (\(e :: IOException) -> Left (tshow e)) Right <$> try action
+    reading action = either (\(e :: IOException) -> Left (systemReason e)) Right <$> try action
     copyChunks source target hashing =
       reading (B.hGetSome source 1048576) >>= \case
         Left why -> pure (Just why)
@@ -269,7 +269,7 @@ ifPresent path action =
   action `catch` \e ->
     if isDoesNotExistError e
       then pure Nothing
-      else throwIO . OtherError $ "can't read " <> pack path <> " (blob-not-readable): " <> pack (ioeGetErrorString e)
+      else throwIO . OtherError $ "can't read " <> pack path <> " (blob-not-readable): " <> systemReason e
 
 -- | The data of the node is a blob that is not on this device
 data BlobNotDownloaded = BlobNotDownloaded NID ByteString

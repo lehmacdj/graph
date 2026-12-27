@@ -84,6 +84,7 @@ library
       Error.FileCoordination
       Error.Interrupt
       Error.Missing
+      Error.SystemFailure
       Error.UserError
       Error.Warn
       Executable.GraphEditor

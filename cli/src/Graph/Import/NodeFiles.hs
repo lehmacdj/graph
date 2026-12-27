@@ -26,6 +26,8 @@ import Data.Set qualified as Set
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime, posixSecondsToUTCTime)
 import Effect.IOWrapper.FileTypeOracle (askForTypes, examineFile)
+import Error.Catching (exceptionAsUserError)
+import Error.SystemFailure (isFullDisk)
 import Error.UserError
 import Graph.Fsck
 import Graph.Import.NodeFiles.Plan
@@ -304,7 +306,7 @@ build reached program cutFutureTimes source new plan withData = do
         `catchAny` \e ->
           if maybe False isFullDisk (fromException e)
             then throwIO e
-            else failWith $ "the data of " <> tshow n <> " can't be imported (data-not-imported): " <> reasonOf e
+            else failWith $ "the data of " <> tshow n <> " can't be imported (data-not-imported): " <> tshow (exceptionAsUserError e)
       where
         file = legacyNodeDataFile source n
     needsType n = n `notMember` plan.typed && n `notMember` fixedNodes

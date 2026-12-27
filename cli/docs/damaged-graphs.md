@@ -41,7 +41,7 @@ A file that could not be read at all is described in words, followed once
 by what the system said, which has the whole path:
 
 ```
-000000000005.json cannot be read as a node: there is no permission to read it (/graph/000000000005.json: withBinaryFile: permission denied (Permission denied))
+000000000005.json cannot be read as a node: there is no permission to read it (/graph/000000000005.json: errno 13)
 ```
 
 ## Editing and reading next to damage

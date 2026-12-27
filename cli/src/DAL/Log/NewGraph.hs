@@ -11,8 +11,6 @@ module DAL.Log.NewGraph
     -- * Failures
     readably,
     noticingFullDisk,
-    isFullDisk,
-    reasonOf,
   )
 where
 
@@ -25,8 +23,8 @@ import DAL.SQLite.Database (databaseFailure)
 import Data.Char (isDigit)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
+import Error.SystemFailure
 import Error.UserError
-import Foreign.C.Error (Errno (..), eNOSPC)
 import GHC.IO.Exception (IOException (..))
 import MyPrelude
 import System.Directory
@@ -55,13 +53,13 @@ readably making action =
   action
     `catches` [ Handler \(e :: SQLError) ->
                   if e.sqlError == Direct.ErrorFull
-                    then fullDisk (tshow e)
+                    then fullDisk
                     else throwIO (databaseFailure e),
                 Handler \(e :: IOException) ->
                   if
                     -- the graph is there, but nobody hears of it
                     | ioe_handle e `elem` map Just [stdout, stderr] -> throwIO e
-                    | isFullDisk e -> fullDisk (tshow e)
+                    | isFullDisk e -> fullDisk
                     | otherwise ->
                         failWith $
                           "the "
@@ -69,16 +67,16 @@ readably making action =
                             <> " failed ("
                             <> name' making
                             <> "-failed): "
-                            <> tshow e
+                            <> systemFailure e
               ]
 
-fullDisk :: Text -> IO a
-fullDisk reason =
-  failWith $ "the disk with the new graph is full (disk-full): " <> reason
-
--- | Not 'isFullError', which is also true for too many open files
-isFullDisk :: IOException -> Bool
-isFullDisk e = (Errno <$> ioe_errno e) == Just eNOSPC
+-- | What found the disk full doesn't matter to the user: 'buildInPlace' removes
+-- all that was written
+fullDisk :: IO a
+fullDisk =
+  failWith
+    "the disk with the new graph is full, so no graph was made; free some space and try again\
+    \ (disk-full)"
 
 -- | Say so if the disk is full when writing the graph in this directory, which
 -- 'buildInPlace' gave, fails: SQLite often says only that writing failed. To be
@@ -89,11 +87,7 @@ noticingFullDisk new action =
     isFull <-
       (writeFile (takeDirectory new </> "room") (replicate 1048576 0) $> False)
         `catch` (pure . isFullDisk)
-    if isFull then fullDisk (reasonOf e) else throwIO e
-
--- | An exception without the call stack that 'displayException' adds
-reasonOf :: SomeException -> Text
-reasonOf (SomeException e) = pack (displayException e)
+    if isFull then fullDisk else throwIO e
 
 checkNothingAt :: Making -> FilePath -> IO ()
 checkNothingAt making target =
@@ -144,7 +138,7 @@ checkPlaces making source target = do
               "the graph can't be made at "
                 <> pack target
                 <> " (target-not-writable): "
-                <> pack (ioe_description e)
+                <> systemReason e
   for_ left \name ->
     sayErr $
       "warning: "

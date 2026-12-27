@@ -599,7 +599,7 @@ spec_fix = do
           `shouldBe` Left
             ( "fix stopped part way: "
                 <> what
-                <> ": there is no space left for it (/g/file: write: resource"
+                <> ": there is no space left for it (/g/file: resource"
                 <> " exhausted)"
                 <> after
                 <> ". What was written before it stays; run fix again for the"

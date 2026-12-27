@@ -8,6 +8,7 @@ where
 
 import Control.Lens
 import Error.FileCoordination (NSErrorException (..))
+import Error.SystemFailure (systemFailure, unexpectedFailure)
 import Models.Damage
 import Models.NID (NID)
 import MyPrelude
@@ -152,16 +153,19 @@ describeRecordMismatch = \case
 
 instance Show UserError where
   show (OtherError s) = unpack s
-  show (OtherException e) = show e
+  -- (the exception's own message: GHC 9.10's 'displayException' of a
+  -- 'SomeException' has a backtrace after it)
+  show (OtherException (SomeException e)) =
+    unpack (unexpectedFailure (pack (displayException e)))
   show (Multiple errs) = intercalate "\n" $ map show errs
   show OperationCancelled = "cancelled!"
-  show (IOFail e) = show e
+  show (IOFail e) = unpack (systemFailure e)
   show (MissingNode nid reason) =
     "node "
       ++ show nid
       ++ " is missing"
       ++ maybe "" ((" for reason " ++) . unpack) reason
-  show (WebError e) = show e
+  show (WebError _) = "a request to a server failed (web-request-failed)"
   show (FailedToDeserializeNode nid e) =
     "the graph is damaged (unparsable-node-file): "
       ++ describeDamage (UnparsableNodeFile nid e)

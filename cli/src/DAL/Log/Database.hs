@@ -667,7 +667,7 @@ startChange tx = do
       ]
       >>= \case
         [[SQLInteger n]] -> pure n
-        other -> throwIO . invalidDatabase $ "a new change has the number " <> tshow other
+        other -> throwIO . invalidDatabase $ "a new change has the number " <> intercalate ", " (map shownValue (concat other))
   let change = Change {number, header, actionsHash = noActionsHash}
   modifyIORef' tx.pending \p -> p {change = Just change}
   pure change

@@ -327,7 +327,7 @@ spec_runGraphEditingTransactionally = do
                              <> " kept of its file, could not be removed: there"
                              <> " is no permission to remove it ("
                              <> kept dir n1 ""
-                             <> ": removeLink: permission denied). It is left"
+                             <> ": permission denied). It is left"
                              <> " over, and fsck will report it."
                          ]
   it "writes nothing if the action fails" do
@@ -430,7 +430,7 @@ spec_runGraphEditingTransactionally = do
                            "- 000000000002.json could not be created: there is no"
                              <> " space left for it ("
                              <> metadataFile dir n2
-                             <> ": writing: resource exhausted)",
+                             <> ": resource exhausted)",
                            "- written as the change has them: 000000000000.json,"
                              <> " 000000000001.json",
                            "fsck lists all such damage; fix repairs it, or says"
@@ -455,11 +455,11 @@ spec_runGraphEditingTransactionally = do
                            "- 000000000000.json could not be written: there is no"
                              <> " space left for it ("
                              <> metadataFile dir nilNID
-                             <> ": writing: resource exhausted)",
+                             <> ": resource exhausted)",
                            "- 000000000001.json could not be deleted: there is no"
                              <> " space left for it ("
                              <> metadataFile dir n1
-                             <> ": writing: resource exhausted)"
+                             <> ": resource exhausted)"
                          ]
           _ -> expectationFailure ("failed with " <> show e)
         directoryContents dir `shouldReturn` before
@@ -873,15 +873,15 @@ spec_transactionOnDamagedGraph = do
         isUnusable = \case
           Left (DamagedGraph (UnparsableNodeFile nid _ :| [])) -> nid == n2
           _ -> False
-    it "writes nothing once one of its steps has read past a lone record" $
-      refusedWithoutWarning withOneSidedEdge [oneSided] False $
-        asOneDecision (readThenChange [nilNID, n1])
-    it "writes nothing in a dry run either" $
-      refusedWithoutWarning withOneSidedEdge [oneSided] True $
-        asOneDecision (readThenChange [nilNID, n1])
-    it "writes nothing once it has read past a node without a file" $
-      refusedWithoutWarning withMissingFile [toMissing] False $
-        asOneDecision (readThenChange [nilNID, n2])
+    it "writes nothing once one of its steps has read past a lone record"
+      $ refusedWithoutWarning withOneSidedEdge [oneSided] False
+      $ asOneDecision (readThenChange [nilNID, n1])
+    it "writes nothing in a dry run either"
+      $ refusedWithoutWarning withOneSidedEdge [oneSided] True
+      $ asOneDecision (readThenChange [nilNID, n1])
+    it "writes nothing once it has read past a node without a file"
+      $ refusedWithoutWarning withMissingFile [toMissing] False
+      $ asOneDecision (readThenChange [nilNID, n2])
     it "writes nothing once it has read past a file that can't be used" $
       withUnusableFile \dir -> do
         before <- directoryContents dir
@@ -929,10 +929,11 @@ spec_transactionOnDamagedGraph = do
         for_ [False, True] \dry ->
           refusedWithoutWarning withOneSidedEdge [oneSided] dry . asOneDecision $
             steps [reading [nilNID], reading [n1] >> touchNode @Text n3]
-      it "nor if writing is what reads the other file" $
+      it "nor if writing is what reads the other file"
+        $
         -- the origin is changed without having been read
-        refusedWithoutWarning withOneSidedEdge [oneSided] False . asOneDecision $
-          steps [reading [n1], insertEdge @Text (Edge nilNID "y" n3)]
+        refusedWithoutWarning withOneSidedEdge [oneSided] False . asOneDecision
+        $ steps [reading [n1], insertEdge @Text (Edge nilNID "y" n3)]
       it "nor if writing is what read the first of them, in a dry run either" $
         -- The first step changes the origin without reading it, so only
         -- writing reads its file, which has no record of the edge that the
@@ -1112,12 +1113,12 @@ spec_transactionOnDamagedGraph = do
       `shouldBe` [ "this change was not written: files of it can't be written"
                      <> " (unwritable-graph-file)",
                    "- 000000000001.json can't be written: there is no permission"
-                     <> " to write it (/g/000000000001.json: access: permission"
+                     <> " to write it (/g/000000000001.json: permission"
                      <> " denied)",
                    "- the graph's directory can't be written, so"
                      <> " 000000000002.json, 000000000004.json can't be created"
                      <> " and 000000000003.json can't be deleted: there is no"
-                     <> " permission to write it (/g: access: permission denied)"
+                     <> " permission to write it (/g: permission denied)"
                  ]
   it "says which record contradicts a change that was miscomputed" do
     let message =

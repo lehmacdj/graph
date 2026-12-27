@@ -36,6 +36,7 @@ import Data.Text.Normalize qualified as Normalize
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Effect.IOWrapper.Echo
 import Effectful.State.Dynamic (State, state)
+import Error.SystemFailure (systemReason)
 import Error.UserError
 import Error.Warn
 import Graph.GraphDataEditing
@@ -320,9 +321,8 @@ storingBlob what g content =
         what
           <> " can't be stored in "
           <> pack (blobsDirectory g.directory)
-          <> " (blob-write-failed: "
-          <> tshow e
-          <> ")"
+          <> " (blob-write-failed): "
+          <> systemReason e
 
 -- | What an action prints, kept until it ends, and then printed: also when
 -- it fails, but not when it fails for blobs, since it then runs again

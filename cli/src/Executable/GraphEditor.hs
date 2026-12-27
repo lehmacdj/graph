@@ -20,7 +20,8 @@ import DAL.Log.Places (warnOfProtectedFolder)
 import DAL.Log.SyncWarnings (syncWarnings)
 import DAL.RawGraph
 import DAL.SQLite.Database
-  ( catchingDatabaseErrors,
+  ( SQLError,
+    catchingDatabaseErrors,
     databaseFailure,
     graphMaintenance,
     isSQLiteGraph,
@@ -37,7 +38,9 @@ import Effect.IOWrapper.Web
 import Effectful.Provider.List
 import Effectful.Readline
 import Effectful.State.Dynamic
+import Error.Catching (exceptionAsUserError)
 import Error.Interrupt (EndedBySignal (..))
+import Error.SystemFailure (systemReason)
 import Error.UserError
 import Error.Warn
 import Executable.GraphEditor.Completion
@@ -181,13 +184,12 @@ reportingFailure report command =
       (Just H.Interrupt, _) -> throwIO e
       (_, Just failed)
         | readerHasGone failed -> throwIO e
-        | otherwise -> report (displayException (OutputFailed failed))
-      _ ->
-        report $
-          "the command failed unexpectedly (uncaught-exception): "
-            -- the exception's own message: GHC 9.10's 'displayException'
-            -- of a 'SomeException' has a backtrace after it
-            <> case e of SomeException inner -> displayException inner
+        | otherwise -> report (outputFailed failed)
+      _ -> report (show (exceptionAsUserError e))
+
+-- | What a failure to write the output is to the user
+outputFailed :: IOError -> String
+outputFailed e = "could not write the output (output-failed): " <> unpack (systemReason e)
 
 -- | Make the graph ready for commands: its origin must be there, and its
 -- system nodes and the edges to them are added if they aren't. Every command
@@ -581,10 +583,23 @@ foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 -- of the program: its name and version
 geMain :: Text -> IO ()
 geMain program =
-  Environment.getArgs >>= \case
-    "sync" : arguments -> runSync arguments
-    "backup" : arguments -> runBackup arguments
-    _ -> withOptions (geWith program)
+  sayingFailure $
+    Environment.getArgs >>= \case
+      "sync" : arguments -> runSync arguments
+      "backup" : arguments -> runBackup arguments
+      _ -> withOptions (geWith program)
+
+-- | Say what the system or the database failed with where no command runs that
+-- would say it ('reportingFailure'), as when the graph is created or opened
+sayingFailure :: IO () -> IO ()
+sayingFailure action =
+  action
+    `catches` [ Handler \(e :: UserError) -> failed e,
+                Handler \(e :: IOException) -> failed (IOFail e),
+                Handler \(e :: SQLError) -> failed (databaseFailure e)
+              ]
+  where
+    failed e = eputStr (show e) >> exitWith (ExitFailure 1)
 
 runBackup :: [String] -> IO ()
 runBackup arguments = do
@@ -704,7 +719,7 @@ geWithStore options store = do
 --   program in which nothing handles that failure with exit status 0: a
 --   line that was cut short there had seemed to succeed.)
 -- * Otherwise (its output is closed, say) it says so on standard error,
---   with the error of the system as it is, and fails.
+--   with what the error of the system means, and fails.
 --
 -- (The REPL ends here as well when the reader has gone, whether a command
 -- or the REPL itself was writing; a command's output that fails otherwise
@@ -716,7 +731,7 @@ sayingThatOutputFailed program =
     failed e
       | readerHasGone e = endNowBy Signals.sigPIPE
       | otherwise = do
-          eputStr ("ge: " <> displayException (OutputFailed e))
+          eputStr ("ge: " <> outputFailed e)
             `E.catch` \(_ :: IOError) -> pure ()
           pure (ExitFailure 1)
 
@@ -764,7 +779,7 @@ spec_reportingFailure = do
   it "reports an exception" $
     reports (throwIO (userError "disk on fire"))
       `shouldReturn` [ "the command failed unexpectedly (uncaught-exception): "
-                         <> "user error (disk on fire)"
+                         <> "disk on fire"
                      ]
   it "reports an error call" do
     [message] <- reports (error "broken invariant")
@@ -784,8 +799,8 @@ spec_reportingFailure = do
           (Just "<stdout>")
   it "reports output that could not be written as what it is" do
     let said =
-          "could not write the output (output-failed): <stdout>:"
-            <> " commitBuffer: resource exhausted (the reason)"
+          "could not write the output (output-failed): the system could not"
+            <> " do it: the reason (resource exhausted)"
     -- through the line editor, and straight to standard output (ls)
     reports (throwIO (OutputFailed (failedWriting ResourceExhausted)))
       `shouldReturn` [said]

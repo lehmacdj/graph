@@ -1,6 +1,6 @@
 -- | Catching the exceptions of IO actions as user errors. This is apart from
 -- "Error.UserError" because it knows the exceptions of the native
--- libraries (HTTP, file coordination) and leaves alone the interrupts of the
+-- libraries (HTTP, file coordination, SQLite) and leaves alone the interrupts of the
 -- REPL ("Error.Interrupt", which imports haskeline): so that the type of user
 -- errors, and what is built on it, imports none of them.
 module Error.Catching
@@ -8,17 +8,27 @@ module Error.Catching
     mapExceptionToUserError,
     exceptionAsUserError,
     spec_embedCatchingErrors,
+    spec_exceptionAsUserError,
   )
 where
 
 import Control.Concurrent (myThreadId, threadDelay)
 import Control.Exception qualified as E
+import DAL.SQLite.Database (databaseFailure)
+import Data.Text qualified as T
+import Data.Text.Encoding (decodeUtf8With)
+import Data.Text.Encoding.Error (lenientDecode)
+import Database.SQLite3 (SQLError (..))
+import Database.SQLite3 qualified as Direct
 import Error.FileCoordination (NSErrorException (..))
 import Error.Interrupt
 import Error.UserError
+import Foreign.C.Error (eACCES, errnoToIOError)
 import MyPrelude
 import Network.HTTP.Conduit (HttpException)
 import System.Console.Haskeline qualified as Haskeline
+import System.Exit (ExitCode (..))
+import System.Process.Typed (ExitCodeException (..), proc, readProcess_)
 import Utils.Testing.External
 
 -- | capture errors and convert them to an error
@@ -38,7 +48,24 @@ mapExceptionToUserError = \case
   (E.fromException @IOError -> Just e) -> IOFail e
   e@(E.fromException @HttpException -> Just _) -> WebError e
   (E.fromException @NSErrorException -> Just e) -> FileCoordinationError e
+  (E.fromException @SQLError -> Just e) -> databaseFailure e
+  (E.fromException @ExitCodeException -> Just e) -> processFailure e
   e -> OtherException e
+
+-- | What the failure of a program that was started is to the user: how it
+-- ended, and what it said of it
+processFailure :: ExitCodeException -> UserError
+processFailure e =
+  OtherError $
+    "a program that ge started failed (program-failed, exit status "
+      <> status
+      <> ")"
+      <> (if null said then "" else ": " <> said)
+  where
+    status = case eceExitCode e of
+      ExitFailure code -> tshow code
+      ExitSuccess -> "0"
+    said = T.strip (decodeUtf8With lenientDecode (toStrict (eceStderr e)))
 
 -- | Like 'mapExceptionToUserError', for an exception that may be a user
 -- error thrown as one (as an unlifted action throws it), which stays as it is
@@ -46,6 +73,31 @@ exceptionAsUserError :: SomeException -> UserError
 exceptionAsUserError = \case
   (E.fromException @UserError -> Just e) -> e
   e -> mapExceptionToUserError e
+
+spec_exceptionAsUserError :: Spec
+spec_exceptionAsUserError = do
+  let words' :: (Exception e) => e -> String
+      words' = show . exceptionAsUserError . toException
+      sqlite code details = SQLError code details "exec \"COMMIT\""
+  it "says what the codes of SQLite mean, without the statement" do
+    words' (sqlite Direct.ErrorFull "database or disk is full")
+      `shouldBe` "the disk with the graph's database is full, so nothing was saved; free some\
+                 \ space and try again (disk-full, sqlite-error 13: database or disk is full)"
+    words' (sqlite Direct.ErrorBusy "database is locked")
+      `shouldBe` "the graph's database was in use by another program for more than 5 seconds;\
+                 \ try again (sqlite-error 5: database is locked)"
+    -- one without words of its own
+    words' (sqlite Direct.ErrorError "no such table: edge")
+      `shouldBe` "the graph's database failed (sqlite-error 1: no such table: edge)"
+    for_ [Direct.ErrorReadOnly, Direct.ErrorPermission, Direct.ErrorCan'tOpen, Direct.ErrorIO, Direct.ErrorCorrupt, Direct.ErrorNotADatabase] \code ->
+      words' (sqlite code "x") `shouldNotContain` "COMMIT"
+  it "says what the codes of the system mean" $
+    words' (errnoToIOError "openFile" eACCES Nothing (Just "/g/a"))
+      `shouldBe` "can't use /g/a: there is no permission for it (errno 13)"
+  it "says how a program ended and what it said" do
+    Left e <- try (readProcess_ (proc "/bin/sh" ["-c", "echo no such device >&2; exit 3"]))
+    words' (e :: ExitCodeException)
+      `shouldBe` "a program that ge started failed (program-failed, exit status 3): no such device"
 
 spec_embedCatchingErrors :: Spec
 spec_embedCatchingErrors = do

@@ -3,6 +3,7 @@
 module Executable.GraphEditor.Sync (runSync) where
 
 import DAL.Log.SyncWarnings (serviceFile)
+import Error.SystemFailure (systemFailure)
 import Foreign (Ptr, withArray0, withMany)
 import Foreign.C (CInt (..), CString, eNOENT, eNOTDIR, errnoToIOError, getErrno, withCString)
 import Foreign.Ptr (nullPtr)
@@ -55,7 +56,7 @@ runSync arguments = do
           then notFound
           else
             "can't run graph-syncd (sync-service-not-started): "
-              <> show (errnoToIOError "execv" errno Nothing (Just path))
+              <> unpack (systemFailure (errnoToIOError "execv" errno Nothing (Just path)))
     failWith why = do
       eputStr ("ge sync: " <> why)
       exitWith (ExitFailure 1)

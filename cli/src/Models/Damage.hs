@@ -4,7 +4,8 @@
 module Models.Damage where
 
 import Data.Map.Strict qualified as Map
-import GHC.IO.Exception (IOErrorType (InappropriateType), IOException (ioe_type))
+import Error.SystemFailure (systemCode)
+import GHC.IO.Exception (IOErrorType (InappropriateType), IOException (ioe_filename, ioe_type))
 import Models.Connect
 import Models.Edge
 import Models.NID
@@ -125,8 +126,7 @@ readFailure e
   | otherwise = fileFailure "read" e
 
 -- | Why something could not be done to a file (to read it, to write it, to
--- remove it): first in words, then once as the system said it (which has the
--- whole path of the file).
+-- remove it): first in words, then with the whole path of the file and the code.
 fileFailure :: String -> IOError -> String
 fileFailure doing e = inWords <> asTheSystemSaid e
   where
@@ -139,7 +139,7 @@ fileFailure doing e = inWords <> asTheSystemSaid e
       | otherwise = "the system could not " <> doing <> " it"
 
 asTheSystemSaid :: IOError -> String
-asTheSystemSaid e = " (" <> show e <> ")"
+asTheSystemSaid e = " (" <> maybe "" (<> ": ") (ioe_filename e) <> unpack (systemCode e) <> ")"
 
 -- | What follows a description of damage to say what to do about it.
 repairHint :: String
@@ -332,8 +332,7 @@ spec_describeDamage = do
         (mkIOError permissionErrorType "openBinaryFile" Nothing (Just "/g/2.json"))
     )
     `describes` ( "000000000002.json cannot be read as a node: there is no"
-                    <> " permission to read it (/g/2.json: openBinaryFile:"
-                    <> " permission denied)"
+                    <> " permission to read it (/g/2.json: permission denied)"
                 )
   -- a label is shown as it is written
   OneSidedEdge OutgoingRecord (Edge (smallNID 0) "été 日本" (smallNID 2))

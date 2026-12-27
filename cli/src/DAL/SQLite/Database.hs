@@ -37,7 +37,10 @@ module DAL.SQLite.Database
     executeScript,
 
     -- * Errors
+    SQLError,
     databaseFailure,
+    databaseCode,
+    shownValue,
     invalidDatabase,
     catchingDatabaseErrors,
   )
@@ -50,10 +53,11 @@ import Database.SQLite3
     StepResult (..),
   )
 import Database.SQLite3 qualified as Direct
+import Database.SQLite3.Bindings.Types (CError (..), encodeError)
 import Error.Interrupt (fromExceptionVia)
 import Error.UserError
 import MyPrelude
-import System.Directory (doesFileExist)
+import System.Posix.Files (getFileStatus, isRegularFile)
 
 -- | The name of the database in the directory of a SQLite graph
 databaseFileName :: FilePath
@@ -61,8 +65,12 @@ databaseFileName = "graph.sqlite3"
 
 -- | Whether the directory is a SQLite graph: it has a database, though maybe an
 -- unfinished one ('isUnfinished'). Any other directory is a graph of node files.
+-- This fails if there is no permission to look, since the graph would seem to be
+-- a damaged one of node files.
 isSQLiteGraph :: FilePath -> IO Bool
-isSQLiteGraph dir = doesFileExist (dir </> databaseFileName)
+isSQLiteGraph dir =
+  (isRegularFile <$> getFileStatus (dir </> databaseFileName)) `catch` \e ->
+    if isPermissionError e then throwIO e else pure False
 
 -- | A connection to the database of the graph in this directory, with what
 -- every connection sets: every commit is on stable storage before the command
@@ -184,7 +192,7 @@ graphMode conn =
   metaValue conn "mode" >>= \case
     SQLText "local" -> pure Local
     SQLText "synced" -> pure Synced
-    other -> throwIO . invalidDatabase $ "its mode is " <> tshow other
+    other -> throwIO . invalidDatabase $ "its mode is " <> shownValue other
 
 -- | The maintenance in progress (@meta.maintenance@), if any: the sync
 -- engine rebuilds the database, migrates it or gives it a new identity. There
@@ -193,7 +201,7 @@ graphMaintenance :: Connection -> IO (Maybe Text)
 graphMaintenance conn =
   optionalMetaValue conn "maintenance" >>= traverse \case
     SQLText what -> pure what
-    other -> throwIO . invalidDatabase $ "its maintenance is " <> tshow other
+    other -> throwIO . invalidDatabase $ "its maintenance is " <> shownValue other
 
 -- | Refuse to write while the sync engine maintains the database
 checkNoMaintenance :: Connection -> IO ()
@@ -267,36 +275,46 @@ tagValues (Tag change position) = [SQLInteger change, SQLInteger position]
 tagFromValues :: [SQLData] -> IO Tag
 tagFromValues = \case
   [SQLInteger change, SQLInteger position] -> pure (Tag change position)
-  other -> throwIO . invalidDatabase $ "it has an invalid tag " <> tshow other
+  other -> throwIO . invalidDatabase $ "it has an invalid tag " <> unwords (map shownValue other)
 
--- | What a failure of SQLite is to the user: what it means, with SQLite's
--- own code and message.
+-- | What a failure of SQLite is to the user: what it means and what to do, with
+-- SQLite's own code and message. The statement is left out. GraphKit says the
+-- same (GraphStore/GraphStoreError.swift).
 databaseFailure :: SQLError -> UserError
-databaseFailure e =
-  OtherError $
-    meaning
-      <> " (sqlite-error "
-      <> tshow e.sqlError
-      <> ": "
-      <> e.sqlErrorDetails
-      <> (if null e.sqlErrorContext then "" else "; in " <> e.sqlErrorContext)
-      <> ")"
+databaseFailure e = OtherError $ meaning <> " (" <> databaseCode e <> ": " <> e.sqlErrorDetails <> ")"
   where
     meaning = case e.sqlError of
       Direct.ErrorBusy ->
         "the graph's database was in use by another program for more than"
           <> " 5 seconds; try again"
       Direct.ErrorLocked -> "the graph's database was in use; try again"
-      Direct.ErrorReadOnly -> "the graph's database can't be written"
+      Direct.ErrorReadOnly ->
+        "the graph's database can't be written: its disk, its directory or its file can only be read"
       Direct.ErrorPermission ->
         "there is no permission to use the graph's database"
-      Direct.ErrorCan'tOpen -> "the graph's database could not be opened"
-      Direct.ErrorIO -> "reading or writing the graph's database failed, as it does when the disk is full"
-      Direct.ErrorCorrupt -> "the graph's database is damaged"
+      Direct.ErrorCan'tOpen ->
+        "the graph's database could not be opened: its disk may be gone, or its"
+          <> " directory or file may not be read and written"
+      Direct.ErrorIO ->
+        "reading or writing the graph's database failed, as it does when the disk"
+          <> " is full, failing or gone"
+      Direct.ErrorCorrupt ->
+        "the graph's database is damaged; keep it, and use a backup if you have one"
       Direct.ErrorNotADatabase ->
-        "the graph's " <> pack databaseFileName <> " is not a database"
-      Direct.ErrorFull -> "the disk with the graph's database is full"
+        "the graph's "
+          <> pack databaseFileName
+          <> " is not a database; keep it, and use a backup if you have one"
+      Direct.ErrorFull ->
+        "the disk with the graph's database is full, so nothing was saved; free"
+          <> " some space and try again"
       _ -> "the graph's database failed"
+
+-- | SQLite's code of the error, for parentheses
+databaseCode :: SQLError -> Text
+databaseCode e =
+  (if e.sqlError == Direct.ErrorFull then "disk-full, " else "") <> "sqlite-error " <> tshow code
+  where
+    CError code = encodeError e.sqlError
 
 -- | A database that holds what no graph does
 invalidDatabase :: Text -> UserError
@@ -305,6 +323,15 @@ invalidDatabase what =
     "the graph's database can't be used: "
       <> what
       <> " (invalid-database)"
+
+-- | A value of the database in an error
+shownValue :: SQLData -> Text
+shownValue = \case
+  SQLInteger i -> tshow i
+  SQLFloat x -> tshow x
+  SQLText t -> tshow t
+  SQLBlob bytes -> tshow (length bytes) <> " bytes"
+  SQLNull -> "nothing"
 
 -- | Run an action on the database, making a user error of a failure of
 -- SQLite, and passing on the user errors that it throws itself.

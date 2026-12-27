@@ -29,7 +29,7 @@ import System.Directory
     renameDirectory,
     renameFile,
   )
-import System.Posix.Files (createNamedPipe, setFileMode)
+import System.Posix.Files (createNamedPipe, setFileMode, setFileSize)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (WriteOnly),
@@ -38,6 +38,7 @@ import System.Posix.IO
     fdWrite,
     openFd,
   )
+import System.Process.Typed (proc, readProcess_)
 import Utils.Testing
 
 spec_importNodeFiles :: Spec
@@ -312,6 +313,42 @@ spec_importNodeFiles = do
     importNodeFilesWith getPOSIXTime stage "ge test" False source target `shouldThrow` says ["target-exists"]
     listDirectory target `shouldReturn` []
     listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g"])
+  it "leaves nothing when the disk is full, at any point, and says so" $ inDirectory \dir -> do
+    let (source, disk, image) = (dir </> "source.g", dir </> "disk", dir </> "disk.dmg")
+        (ballast, target) = (disk </> "ballast", disk </> "new.g")
+        hdiutil arguments = readProcess_ (proc "hdiutil" arguments)
+    write
+      source
+      (Edge nilNID "" (n 1) : [Edge (n i) (tshow j) (n j) | i <- [1 .. 20], j <- [1 .. 20]])
+      [(n 1, "text"), (n 2, B.replicate 300000 7)]
+    createDirectory disk
+    void $ hdiutil ["create", "-size", "8m", "-fs", "HFS+", "-volname", "full", image]
+    let mounted =
+          bracket_
+            (hdiutil ["attach", "-nobrowse", "-mountpoint", disk, image])
+            (hdiutil ["detach", "-force", disk])
+    mounted do
+      -- all that is free, of which each import gets a little more back
+      size <-
+        bracket (openFd ballast WriteOnly defaultFileFlags {creat = Just 0o600}) closeFd \fd -> do
+          let fill written =
+                tryIO (fdWrite fd (replicate 4096 'x'))
+                  >>= either (const (pure written)) (fill . (+ written) . fromIntegral)
+          fill 0
+      before <- sort <$> listDirectory disk
+      let failuresFrom free = do
+            setFileSize ballast (size - free)
+            try (importNodeFiles "ge test" False source target) >>= \case
+              Right () -> pure 0
+              Left (e :: UserError) -> do
+                show e `shouldSatisfy` isInfixOf "free some space and try again (disk-full)"
+                (sort <$> listDirectory disk) `shouldReturn` before
+                (+ 1) <$> failuresFrom (free + 65536)
+      failures <- failuresFrom 0
+      -- the database alone needs more than this
+      failures `shouldSatisfy` (> (3 :: Int))
+      contents <- sqliteContents target
+      lookup (n 2) contents.nodeData `shouldBe` Just (B.replicate 300000 7)
   it "names what a killed import left, and leaves it alone" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         left = [".new.g.importing123", ".new.g.importing", ".new.g.importing1x"]

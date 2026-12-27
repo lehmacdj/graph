@@ -65,6 +65,7 @@ import DAL.SQLite.Database
     execute,
     invalidDatabase,
     query,
+    shownValue,
     tagFromValues,
     tagValues,
   )
@@ -124,7 +125,7 @@ edgeRow :: Edge NID -> [SQLData]
 edgeRow e = map nidValue [e.source, e.transition, e.sink]
 
 unexpected :: [SQLData] -> IO a
-unexpected row = throwIO . invalidDatabase $ "it has an invalid row " <> tshow row
+unexpected row = throwIO . invalidDatabase $ "it has an invalid row: " <> intercalate ", " (map shownValue row)
 
 -- * Reading
 
