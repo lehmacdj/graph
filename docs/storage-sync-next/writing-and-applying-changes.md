@@ -57,13 +57,15 @@ After an upgrade, the engine classifies the changes in state 2 again and applies
 
 ## Long transactions
 
-These transactions may hold the write lock for longer than about a second, because each writes or applies one change that must appear whole:
+These transactions may hold the write lock for longer than about a second, because each writes or applies one change that must appear whole, or prepares work that must not be seen half done:
 
 - a command or an app action that makes a large change;
 - applying another device's large change;
 - replaying a large change from the local log during a rebuild;
 - applying a large change that waited for an upgrade;
-- marking what has to be sent again or looked at, when a repair begins or a graph gets another bucket.
+- marking what has to be sent again or looked at, when a repair begins or a graph gets another bucket;
+- emptying the tables for a rebuild;
+- dropping the records of segments that are gone from the bucket.
 
 A **large** change is one that is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches of about a second, which are limited by the number of changes as well as by their size, so that thousands of tiny ones, or entries without an id, don't make one long transaction. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
 
@@ -80,7 +82,7 @@ A **large** change is one that is larger than the item cap. [AGENT CHOICE: large
 **Long writes are announced** through a lock file, `<graph>/long-write.lock`. [AGENT CHOICE: long-write-lock] A process that has begun its write transaction (after `BEGIN IMMEDIATE`) takes an exclusive `flock` on the file as soon as it knows that the transaction may be long. It keeps the lock until the transaction ends. It knows this:
 
 - before it applies a large change;
-- before it marks what has to be sent again or looked at;
+- before it marks what has to be sent again or looked at, empties the tables for a rebuild, or drops the records of segments that are gone;
 - when a change it writes grows beyond the item cap.
 
 Only the holder of the write lock asks for the file exclusively, and no process holds the file shared while it waits for the database. So taking it can't deadlock. [AGENT CHOICE: long-write-lock]

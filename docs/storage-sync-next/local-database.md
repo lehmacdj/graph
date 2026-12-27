@@ -199,7 +199,8 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `missing_changes` | TEXT: the changes that the last complete listing showed as missing, without those that a segment from the bucket has brought since, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent. Absent if there are none. `ge sync status` takes its numbers from it: this device holds those that aren't in state 0 |
 | `missing_files` | TEXT: the hashes of the files that the `file missing` notice covers, as a JSON array of lowercase hex. The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it, which it checks at each complete listing. At each discovery, and before this device retires, it looks whether it holds one of them by now, and uploads it. The notice is made from it [AGENT CHOICE: missing-file-notice] |
 | `missing_dismissed` | TEXT: the missing changes whose notice the user dismissed, in the same form. The client that dismisses the notice copies `missing_changes` here. After each complete listing, the engine takes out those that are no longer missing, and deletes the key when none is left [AGENT CHOICE: dismissing-loss-notices] |
-| `last_error` | TEXT: readable, with the raw code |
+| `last_error` | TEXT: one error per line, each readable and with its raw code |
+| `failing_since_ms` | INTEGER: when `last_error` was first set. It stays while any error lasts, and is deleted when `last_error` is |
 | `upload_progress_ms` | INTEGER: when the engine last got a part of an upload through, written at most every 30 seconds while an upload runs. A command that waits counts it as progress [AGENT CHOICE: files-beside-changes] |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `notices` | TEXT: see below |
