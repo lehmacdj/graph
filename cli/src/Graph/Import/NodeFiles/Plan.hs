@@ -18,10 +18,11 @@ module Graph.Import.NodeFiles.Plan
 where
 
 import DAL.Log.Labels (toNFC)
-import Data.Aeson (Value (..))
+import Data.Aeson.Decoding.ByteString (bsToTokens)
+import Data.Aeson.Decoding.Tokens (TkArray (..), TkRecord (..), Tokens (..))
 import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Char (isDigit, isHexDigit)
+import Data.List qualified as List
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as T
@@ -122,24 +123,62 @@ describeInUse u = case u.use of
 shownEdge :: Edge Text -> Text
 shownEdge e = tshow e.source <> " -" <> quoteLabel e.transition <> "-> " <> tshow e.sink
 
--- | The fields in a node's file that @ge@ doesn't know, each with where it is
+-- | The fields in a node's file that @ge@ doesn't know, or that are there twice,
+-- of which it reads only one, each with where it is
 unknownFields :: NID -> ByteString -> [Text]
-unknownFields n bytes = case eitherDecodeStrict bytes of
-  Right (Object file) ->
+unknownFields n bytes = case fst <$> readJSON (bsToTokens bytes) of
+  Just (Fields file) ->
     [tshow n <> " has the field " <> field | field <- besides ["id", "incoming", "outgoing"] file]
       <> [ shownEdge (edgeWith label other) <> " has the field " <> field <> " in the file of " <> tshow n
          | (side, edgeWith) <- [("incoming", \l s -> Edge s l n), ("outgoing", Edge n)],
-           Just (Array connects) <- [KeyMap.lookup side file],
-           Object c <- toList connects,
-           Just (String label) <- [KeyMap.lookup "t" c],
-           Just (String other') <- [KeyMap.lookup "n" c],
+           (side', Items connects) <- file,
+           side' == side,
+           Fields c <- connects,
+           Just (Text' label) <- [List.lookup "t" c],
+           Just (Text' other') <- [List.lookup "n" c],
            Just other <- [readMay ('@' : unpack other')],
            field <- besides ["t", "n"] c
          ]
   _ -> []
   where
     besides known object =
-      [quoteLabel (Key.toText k) | k <- KeyMap.keys object, k `notElem` (known :: [Key.Key])]
+      let names = map fst object
+       in [quoteLabel (Key.toText k) | k <- ordNub names, k `notElem` (known :: [Key.Key])]
+            <> [quoteLabel (Key.toText k) <> " twice" | k : _ : _ <- List.group (sort names)]
+
+-- | JSON with every field that an object has in the file. Aeson's own type keeps
+-- only one of those with the same name.
+data JSON
+  = Fields [(Key.Key, JSON)]
+  | Items [JSON]
+  | Text' Text
+  | OtherJSON
+
+-- | A value, and what comes after it
+readJSON :: Tokens k e -> Maybe (JSON, k)
+readJSON = \case
+  TkRecordOpen fields -> first Fields <$> readFields fields
+  TkArrayOpen items -> first Items <$> readItems items
+  TkText t rest -> Just (Text' t, rest)
+  TkNumber _ rest -> Just (OtherJSON, rest)
+  TkLit _ rest -> Just (OtherJSON, rest)
+  TkErr _ -> Nothing
+
+readFields :: TkRecord k e -> Maybe ([(Key.Key, JSON)], k)
+readFields = \case
+  TkPair key value -> do
+    (v, others) <- readJSON value
+    first ((key, v) :) <$> readFields others
+  TkRecordEnd rest -> Just ([], rest)
+  TkRecordErr _ -> Nothing
+
+readItems :: TkArray k e -> Maybe ([JSON], k)
+readItems = \case
+  TkItem value -> do
+    (v, others) <- readJSON value
+    first (v :) <$> readItems others
+  TkArrayEnd rest -> Just ([], rest)
+  TkArrayErr _ -> Nothing
 
 -- | Given every node of an undamaged graph, those that have data, and the
 -- latest time that a node may have, if there is one, in milliseconds
@@ -454,6 +493,13 @@ spec_planImport = do
                    "@000000000001 -\"x\"-> @000000000002 has the field \"note\" in the file of @000000000001"
                  ]
     unknownFields (n 1) "{\"id\":\"000000000001\",\"incoming\":[],\"outgoing\":[]}" `shouldBe` []
+  it "finds fields that are there twice, of which ge reads one" do
+    unknownFields
+      (n 1)
+      "{\"id\":\"000000000001\",\"incoming\":[],\"outgoing\":[{\"t\":\"x\",\"n\":\"000000000002\",\"\\u006e\":\"000000000002\"}],\"incoming\":[]}"
+      `shouldBe` [ "@000000000001 has the field \"incoming\" twice",
+                   "@000000000001 -\"x\"-> @000000000002 has the field \"n\" twice in the file of @000000000001"
+                 ]
   it "doesn't count sequence-ids as a tag, as ge doesn't" do
     let note = Edge (n 1) "note" (n 2)
     p <-

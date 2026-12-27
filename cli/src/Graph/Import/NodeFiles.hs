@@ -195,7 +195,8 @@ readSource reached cutFutureTimes source noted = do
   let problems =
         ofUnknown
           <> listing
-            "fields that ge doesn't know, which would be lost (unknown-fields)"
+            "fields that ge doesn't know, or that are there twice, of which ge reads only one, \
+            \so they would be lost (unknown-fields)"
             (concatMap (uncurry unknownFields) (mapToList scan.contents))
           <> listing
             "data on system nodes, which can't be changed in a SQLite graph \
