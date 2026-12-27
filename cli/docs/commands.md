@@ -133,7 +133,8 @@ usable again after that half second, and Ctrl-C during it gives a new
 prompt at once, on which a line typed runs. Completion prints no
 warning. A label is offered as a path writes it, between quotes when it
 is not a plain word
-([path-language.md](path-language.md#11-labels-quoting-and-regexes)), and
+([path-language.md](path-language.md#11-labels-quoting-and-regexes)) or
+begins with `--`, as options do (`rm --d` to `rm "--dry-run"`), and
 in a quote that is not closed the label is completed and its quote closed
 (`ls "he` to `ls "hello world"`). In a group that is not closed the label
 continues the path to the group (`ls a/(x & b` offers the labels after

@@ -39,7 +39,7 @@
 {"before":"text x b","after":"","becomes":"text x b","offers":[],"fails":"no path here"}
 {"before":"resolve --mode b","after":"","becomes":"resolve --mode b","offers":[],"fails":"no path here"}
 {"before":"mk --max-repairs b","after":"","becomes":"mk --max-repairs b","offers":[],"fails":"no path here"}
-{"before":"rm --d","after":"","becomes":"rm \"--dry-run\"","offers":["\"--dry-run\""],"fails":"label that reads as an option"}
+{"before":"rm --d","after":"","becomes":"rm \"--dry-run\"","offers":["\"--dry-run\""]}
 {"before":"nid;ls b","after":"","becomes":"nid;ls bb","offers":["bb"],"fails":"only the first command"}
 {"before":"{ls b","after":"","becomes":"{ls bb","offers":["bb"],"fails":"only the first command"}
 {"before":"nid\nls b","after":"","becomes":"nid\nls bb","offers":["bb"],"fails":"only the first command"}

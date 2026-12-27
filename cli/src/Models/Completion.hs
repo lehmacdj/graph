@@ -186,15 +186,21 @@ completeCommandLine names lookups before
               -- all quoted when one is, so that they share the prefix
               -- typed (haskeline puts what they share in place of it)
               Unquoted partial
-                | not (null partial) && not (all isPlainLabel (mapMaybe textOf matching)) ->
+                | not (null partial) && any needsQuotes (mapMaybe textOf matching) ->
                     quoteLabel
-                | otherwise -> renderLabel
+                | otherwise -> \t -> bool renderLabel quoteLabel (needsQuotes t) t
               InQuote {} -> quoteLabel
         pure
           Completions
             { replaced,
               candidates = [candidate (render l) False | l <- matching]
             }
+
+-- | Whether a label is offered in quotes: when it is not a plain word, and
+-- when it is one that a command may read as an option (@--dry-run@), which
+-- no command does in quotes.
+needsQuotes :: Text -> Bool
+needsQuotes t = not (isPlainLabel t) || "--" `isPrefixOf` t
 
 noCompletions :: Completions
 noCompletions = Completions 0 []
@@ -590,6 +596,14 @@ spec_complete = do
           at i = tshow (smallNID i)
       offered "ls " `shouldBe` ["\"a b\"" <> at 1, "*" <> at 2, "."]
       offered "ls a" `shouldBe` ["\"a b\"" <> at 1]
+    it "quotes a label that a command would read as an option" do
+      let options =
+            withoutGraph {labelsAfter = \_ -> Identity ["--dry-run", "-x"]}
+          offered = map (.text) . (.candidates) . runIdentity . complete options
+      offered "rm " `shouldBe` ["\"--dry-run\"", "-x"]
+      offered "rm --d" `shouldBe` ["\"--dry-run\""]
+      offered "rm \"--d" `shouldBe` ["\"--dry-run\""]
+      offered "rm -" `shouldBe` ["\"--dry-run\"", "\"-x\""]
     it "offers a label that parses back, quoted or not" $
       property \(pack -> l) ->
         let single = withoutGraph {labelsAfter = \_ -> Identity [ByText l]}

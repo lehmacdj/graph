@@ -679,6 +679,10 @@ test_parseCommand =
       -- the option goes before the path; a quoted label is still a label
       parseFails "rm a --dry-run",
       "rm \"--dry-run\"" `parsesTo` Remove DeleteSelected (Literal "--dry-run"),
+      "mg \"--yes\" \"--keep\""
+        `parsesTo` Merge
+          AskIfLarge
+          (Merged (Literal "--yes") :| [Merged (Literal "--keep")]),
       "cp %last/x %targets(a)"
         `parsesTo` Copy
           (directive (LocationFromHistory 1) :/ Literal "x")
