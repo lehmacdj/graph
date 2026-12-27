@@ -155,5 +155,6 @@ The questions that must be answered before the format is frozen, before real dat
   - `SMAppService` runs the service from `Contents/Helpers`.
   - `ge sync set-credentials` works over SSH, or fails readably.
   - On a provisioned build, `graph-syncd.app` can read synchronizable items in the shared group without a prompt, and in the background after the first unlock.
+  - Listing the items and reading their attributes, the access key id in `kSecAttrGeneric` included, needs no secret and shows no prompt.
   - A device that was removed from the Apple account no longer receives synchronizable items.
 - **Before the owner's graph is migrated:** the format is frozen and the owner is comfortable with it. The graph's data files must be on the device, because every blob is stored.
