@@ -24,6 +24,16 @@ private struct InterruptingEntry: GraphEntry {
     ) async throws -> T { try await machine.change(body) }
 }
 
+/// The entry of a machine whose configuration file can't be written.
+private struct EntryThatCantChange: GraphEntry {
+    let entry: any GraphEntry
+
+    func read() async throws -> ConfiguredGraph? { try await entry.read() }
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+    ) async throws -> T { throw POSIXError(.ENOSPC) }
+}
+
 /// Several recoveries, pauses and `ge sync resume` at once
 /// (docs/storage-sync-next/rebuilding-and-recovery.md, Running a recovery).
 /// `verification/test_recovery_marks.py` has a model of these rules.
@@ -146,10 +156,18 @@ private struct InterruptingEntry: GraphEntry {
         world.clock.advance(by: .seconds(86_400))
         try await source.recovery.resume()
         #expect(try await since() == start + 86_400_000)
+        // One that fails before the end leaves nothing out, so the next one leaves it out once.
+        await source.set(ConfiguredGraph(remote: oldOptions, pausedSince: stop + 86_400))
+        world.clock.advance(by: .seconds(100))
+        let failing = GraphRecovery(source.store, entry: EntryThatCantChange(entry: source))
+        await #expect(throws: POSIXError.self) { try await failing.resume() }
+        #expect(try await since() == start + 86_400_000)
+        try await source.recovery.resume()
+        #expect(try await since() == start + 86_500_000)
         // The graph wasn't stopped.
         world.clock.advance(by: .seconds(100))
         try await source.recovery.resume()
-        #expect(try await since() == start + 86_400_000)
+        #expect(try await since() == start + 86_500_000)
     }
 
     // MARK: Marks
