@@ -236,6 +236,7 @@ Raised by the owner 2026-10-26, for its own sake (multilingual labels, labels wi
 - **Q10, node-file graphs become import only once the owner has migrated `~/iCloud Drive/pictures`** (owner, 2026-11-03), after the format is frozen and the owner is comfortable with it; until then features without a node-file answer refuse there (answers question 10 of the labels list). Rule: [Imports, types and migration](storage-sync-next/imports-types-and-migration.md): Node-file graphs until the migration; [Implementation plan](storage-sync-next/implementation-plan.md): Gates.
 - **Q5, node files and system labels; Q3, virtual ids** (owner, 2026-11-03). Rule: [Imports, types and migration](storage-sync-next/imports-types-and-migration.md): Node-file graphs until the migration.
 - **The migration refuses if a node that it leaves out is used for something else** (settled by agents, 2026-12-23), and lists every case, for the user to tidy up in the old graph. Rejected: keeping such a day as an ordinary node, keeping it under `import-dates` (which T8 removes), and dropping its links with a warning. Agent choice `left-out-nodes-in-use`. Rule: [Imports, types and migration](storage-sync-next/imports-types-and-migration.md): Importing node files.
+- **Finder tags aren't imported** (owner, 2026-12-27: "Leave them behind. I don't use finder tags"). The import still names how many files have some. Rejected: turning them into tags of the graph. Rule: [Imports, types and migration](storage-sync-next/imports-types-and-migration.md): Importing node files.
 - **Measured on the owner's graph before the migration** (2026-12-23, by the owner with an agent's scripts, read only): 31,074 nodes, 25,858 data files, 183,658 edges.
   - *Nodes left out:* 805 days, 78 months, 8 years and the two hubs, none with data. 30 edges at 6 of them refuse the import: 13 from days and 7 from months to ordinary nodes, 4 to days, 1 to a month, 3 to `import-dates` and 2 to `file-hashes`. 564 edges from `sequence-ids` are dropped.
   - *Dates:* 23,991 nodes have a time and 6,185 have none, 3,309 of them with data. Of the 22,549 data files whose node has a time, 16,982 were created within a day of the first one, 865 within 30 days, 4,701 later, and 1 at least 30 days earlier. The 3,309 were created on 331 days, 1,124 of them on one. Of the 23,991 node files, 18,993 were modified at least 30 days after the node's last time. An agent also counted 38,629 times in all, 11,054 nodes with more than one, and among those 2,568 whose first and last are at least a day apart, 930 a year.
@@ -441,6 +442,7 @@ Built 2026-10-22; answered 2026-10-25 (the owner prefers "list node" to "note").
 - **4.** Tag names are trimmed of leading and trailing white space in the app (built).
 - **5.** No dedicated flow for removing a tag; deleting the edge from the tag node is enough.
 - **The app shows a small sync status before real data syncs** (owner, 2026-12-26: "Yes, insofar as possible this should be shared with whatever sync statuses the CLI can output"). It shows when this device last synced and any problem. *Why:* otherwise the user could go on editing in the app without noticing that nothing reaches the other devices. The full sync page can come later. Rule: [Commands and configuration](storage-sync-next/commands-and-configuration.md#settings-in-the-app): Settings in the app.
+- **The app can remove any graph from a device** (owner, 2026-12-27: "Yes, for every graph"). A synced graph is deleted once everything is sent, or after a second question that says how many edits exist only here. For a graph that isn't synced, the user types its name. *Why:* on an iPhone the folder isn't reachable, so a graph that was joined could only go with the whole app. Accepted: one more action that can destroy data. Rejected: only graphs of which everything is sent, and nothing in version 1. How it deletes is the agent choice `removing-a-graph`. Rule: [Commands and configuration](storage-sync-next/commands-and-configuration.md#settings-in-the-app): Settings in the app.
 - **6.** The node-file loading hang is fixed (built): a node whose file can't be read counts as unavailable, so a screen that can do without it is shown, and a missing child has no timestamp instead of one that never loads. This node-file behaviour is stated only here.
 
 ## Reviews of the decided entries
@@ -518,6 +520,8 @@ Each slug was an open question or an agent choice in the specification. When a q
 
 | Slug | Where the answer is |
 |---|---|
+| `remove-graph-from-device` | Asked on a page only: Part 1, App |
+| `finder-tags` | Asked on a page only: Part 1, Labels as nodes: Migration and node-file graphs |
 | `label-data-not-text` | Part 1, Labels as nodes: Typing and matching labels |
 | `integer-and-segment-limits` | Not answered: split into `integer-range` and `segment-target-size` |
 | `restore-requirements` | Moot: changes are named by a hash (Part 1, Foundations of the format) |

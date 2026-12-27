@@ -414,6 +414,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Add service principals beside it. Neither the format nor stored data changes.
 - **Details:** [What a provider must offer](object-storage.md#what-a-provider-must-offer)
 
+## removing-a-graph
+
+- **Chosen:** Before the app deletes a graph from the device, it looks again for new changes under the engine lock, and moves the directory away with one rename. An interrupted deletion is finished at the next start. Files that don't belong to the graph stay. So do the graph's key and the credentials. It refuses during a merge or a recovery.
+- **Instead of:** Deleting the directory in place, which can leave half a graph that looks damaged. Or deleting the key too, which iCloud would then take from every other device.
+- **Why:** The owner decided that the action exists and what it asks. These rules keep an edit that arrives during the question, and the other devices' access.
+- **Checked:** Not yet, since it isn't built.
+- **To change it later:** Change the app.
+- **Details:** [Settings in the app](commands-and-configuration.md#settings-in-the-app), [Retiring this device](retiring-pausing-and-rejoining.md#retiring-this-device)
+
 ## downloads-on-opening
 
 - **Chosen:** Opening a node in the app downloads its data if it has at most 20 MB. Above that, the node shows the kind and the size, and a button downloads it, on every kind of connection.
