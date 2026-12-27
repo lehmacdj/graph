@@ -43,7 +43,7 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
             "the graph's graph.sqlite3 is not a database; keep it, and use a backup if you have "
                 + "one"
         case SQLITE_FULL:
-            "the disk with the graph's database is full, so nothing was saved; free some space "
+            "the disk with the graph's database is full, so this wasn't saved; free some space "
                 + "and try again"
         default: "the graph's database failed"
         }

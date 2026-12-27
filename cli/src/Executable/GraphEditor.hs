@@ -406,7 +406,9 @@ graphDirInitialization program graphDir options = do
       "a graph directory called backup is written ./backup, since ge backup\
       \ <graph> <new directory> copies a graph (graph-named-backup)"
   graphDirExists <- doesDirectoryExist graphDir
-  isSQLite <- isSQLiteGraph graphDir
+  let makesSQLiteGraph = isJust options.importNodeFiles || options.createNew && options.sqlite
+  -- these say themselves what is wrong with the place
+  isSQLite <- if makesSQLiteGraph then pure False else isSQLiteGraph graphDir
   if
     | Just source <- options.importNodeFiles ->
         cleaningUpAtSignal (importNodeFiles program options.cutFutureTimes source graphDir)

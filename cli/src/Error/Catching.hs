@@ -81,7 +81,7 @@ spec_exceptionAsUserError = do
       sqlite code details = SQLError code details "exec \"COMMIT\""
   it "says what the codes of SQLite mean, without the statement" do
     words' (sqlite Direct.ErrorFull "database or disk is full")
-      `shouldBe` "the disk with the graph's database is full, so nothing was saved; free some\
+      `shouldBe` "the disk with the graph's database is full, so this wasn't saved; free some\
                  \ space and try again (disk-full, sqlite-error 13: database or disk is full)"
     words' (sqlite Direct.ErrorBusy "database is locked")
       `shouldBe` "the graph's database was in use by another program for more than 5 seconds;\

@@ -56,6 +56,7 @@ import Database.SQLite3 qualified as Direct
 import Database.SQLite3.Bindings.Types (CError (..), encodeError)
 import Error.Interrupt (fromExceptionVia)
 import Error.UserError
+import GHC.IO.Exception (IOException (ioe_filename))
 import MyPrelude
 import System.Posix.Files (getFileStatus, isRegularFile)
 
@@ -70,7 +71,7 @@ databaseFileName = "graph.sqlite3"
 isSQLiteGraph :: FilePath -> IO Bool
 isSQLiteGraph dir =
   (isRegularFile <$> getFileStatus (dir </> databaseFileName)) `catch` \e ->
-    if isPermissionError e then throwIO e else pure False
+    if isPermissionError e then throwIO e {ioe_filename = Just dir} else pure False
 
 -- | A connection to the database of the graph in this directory, with what
 -- every connection sets: every commit is on stable storage before the command
@@ -305,7 +306,7 @@ databaseFailure e = OtherError $ meaning <> " (" <> databaseCode e <> ": " <> e.
           <> pack databaseFileName
           <> " is not a database; keep it, and use a backup if you have one"
       Direct.ErrorFull ->
-        "the disk with the graph's database is full, so nothing was saved; free"
+        "the disk with the graph's database is full, so this wasn't saved; free"
           <> " some space and try again"
       _ -> "the graph's database failed"
 

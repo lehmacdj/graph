@@ -73,21 +73,28 @@ readably making action =
 -- | What found the disk full doesn't matter to the user: 'buildInPlace' removes
 -- all that was written
 fullDisk :: IO a
-fullDisk =
-  failWith
-    "the disk with the new graph is full, so no graph was made; free some space and try again\
-    \ (disk-full)"
+fullDisk = failWith fullDiskText
+
+fullDiskText :: Text
+fullDiskText =
+  "the disk with the new graph is full, so no graph was made; free some space and try again\
+  \ (disk-full)"
 
 -- | Say so if the disk is full when writing the graph in this directory, which
--- 'buildInPlace' gave, fails: SQLite often says only that writing failed. To be
--- used inside 'buildInPlace', which removes what was written.
+-- 'buildInPlace' gave, fails: SQLite often says only that writing failed. What
+-- has words already can be something else, so it is said too. To be used inside
+-- 'buildInPlace', which removes what was written.
 noticingFullDisk :: FilePath -> IO a -> IO a
 noticingFullDisk new action =
   action `catchAny` \e -> do
     isFull <-
       (writeFile (takeDirectory new </> "room") (replicate 1048576 0) $> False)
         `catch` (pure . isFullDisk)
-    if isFull then fullDisk else throwIO e
+    if
+      | not isFull -> throwIO e
+      | Just (reason :: UserError) <- E.fromException e ->
+          failWith (fullDiskText <> ". What failed: " <> tshow reason)
+      | otherwise -> fullDisk
 
 checkNothingAt :: Making -> FilePath -> IO ()
 checkNothingAt making target =

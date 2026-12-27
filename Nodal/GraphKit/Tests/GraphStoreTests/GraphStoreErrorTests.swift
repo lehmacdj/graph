@@ -10,7 +10,7 @@ import Testing
             + "the disk is full, failing or gone (sqlite-error 4618: disk I/O error)")
         let full = GraphStoreError.sqlite(
             code: 13, message: "database or disk is full", context: "COMMIT")
-        #expect(full.description == "the disk with the graph's database is full, so nothing was saved; "
+        #expect(full.description == "the disk with the graph's database is full, so this wasn't saved; "
             + "free some space and try again (disk-full, sqlite-error 13: database or disk is full)")
         let busy = GraphStoreError.sqlite(code: 5, message: "database is locked", context: "COMMIT")
         #expect(busy.description == "the graph's database was in use by another program for more than "
@@ -44,6 +44,11 @@ import Testing
             == "the disk is full; free some space and try again (disk-full, errno 28)")
         let network = describe(URLError(.notConnectedToInternet))
         #expect(network.hasSuffix("(NSURLErrorDomain -1009)"))
+        // The code stays at the end, where GraphSyncState reads it.
+        let refused = URLError(.cannotConnectToHost, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNREFUSED)),
+        ])
+        #expect(describe(refused).hasSuffix("(NSURLErrorDomain -1004)"))
     }
 
     @Test func describesJSONWithoutTheTypesOfTheProgram() throws {

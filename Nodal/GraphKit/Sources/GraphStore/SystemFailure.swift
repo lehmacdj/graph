@@ -39,7 +39,8 @@ public func describe(_ error: any Error) -> String {
     }
     if ns.domain == NSPOSIXErrorDomain { return named(ns, systemReason(Int32(ns.code))) }
     let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError
-    if let underlying, underlying.domain == NSPOSIXErrorDomain {
+    // Of a file. What a connection failed with has words, and GraphSyncState reads its code.
+    if let underlying, underlying.domain == NSPOSIXErrorDomain, ns.domain == NSCocoaErrorDomain {
         return named(
             ns, systemReason(Int32(underlying.code), codes: ", \(ns.domain) \(ns.code)"))
     }

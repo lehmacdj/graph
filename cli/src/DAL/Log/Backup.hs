@@ -185,10 +185,10 @@ copyGraph source conn staysThere new = noticingFullDisk new do
         ..
       }
 
--- | What is wrong with the database, by SQLite's own check
+-- | What is wrong with the database, by SQLite's own check. A full disk isn't.
 damageOf :: Connection -> IO [Text]
 damageOf copy =
-  handle (\(e :: SQLError) -> pure [tshow (databaseFailure e)]) $
+  handleJust (\e -> databaseFailure e <$ guard (e.sqlError /= Direct.ErrorFull)) (pure . pure . tshow) $
     query copy "PRAGMA integrity_check(5)" [] <&> \case
       [[SQLText "ok"]] -> []
       rows -> [problem | [SQLText problem] <- rows]
