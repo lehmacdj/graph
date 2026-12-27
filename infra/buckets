@@ -83,9 +83,10 @@ find_buckets_r2() {
 }
 
 find_credentials_r2() {
-  local page=0 tokens count=50
+  local page=0 tokens count=1
   credentials=
-  while [[ $count -ge 50 ]]; do
+  # Until a page is empty, since Cloudflare may give fewer than asked.
+  while [[ $count != 0 ]]; do
     page=$((page + 1))
     # This includes disabled tokens too.
     tokens=$(cloudflare GET "tokens?include_expired=true&per_page=50&page=$page")
@@ -433,8 +434,12 @@ revoke() {
     unfinished=
     die "nothing was cut off: $cloud has no credential of $device, and 1Password no $title. See buckets $provider devices"
   fi
-  delete_credential
-  echo "$device is cut off: $cloud has no credential of it."
+  if has_credential; then
+    delete_credential
+    echo "$device is cut off: $cloud has no credential of it any more."
+  else
+    echo "$cloud had no credential of $device already. If the device uses another account, revoke it there."
+  fi
   if [[ $device == test ]]; then
     unfinished="test is cut off, but its bucket is not known to be gone. Run this again."
     find_resources
