@@ -81,7 +81,7 @@ public enum GraphStatus {
                     + "\(count(status.segmentsRead, "segment")) so far"
                 : "repair: sending what the bucket lacks")
         }
-        if isWhole, state.repair != nil || status.unsent > 0 {
+        if isWhole, !status.isEverythingSent {
             lines.append("not sent: \(unsent(status))")
         }
         if status.waitingForUpdate > 0 {
@@ -119,9 +119,12 @@ public enum GraphStatus {
 
     private static func unsent(_ status: SyncStatus) -> String {
         let atMost = status.unsent == LogStore.mostUnsentCounted ? "at least " : ""
-        return atMost + count(status.unsent, "change")
+        let changes = atMost + count(status.unsent, "change")
             + (status.unsentWithFiles == 0
                 ? "" : ", of which \(shownNumber(status.unsentWithFiles)) with files to send first")
+        if status.returnedFiles == 0 { return changes }
+        let files = count(status.returnedFiles, "file") + " that the bucket lacked"
+        return status.unsent == 0 ? files : "\(files), and \(changes)"
     }
 
     /// Longer than that without a sign, a device shows as inactive.
@@ -133,9 +136,10 @@ public enum GraphStatus {
         if device.record.retired != nil { return "\(label): \(retirement(device))" }
         let seen = Date(timeIntervalSince1970: Double(device.record.seen) / 1_000)
         let ago = GraphSyncState.ago(seen)
-        let state = device.isOwn
-            ? status.unsent == 0 ? ", everything is sent" : ", \(unsent(status)) not sent"
-            : device.isBehind ? ", behind" : ""
+        let state = !device.isOwn ? device.isBehind ? ", behind" : ""
+            : status.isEverythingSent ? ", everything is sent"
+            : status.repair != nil ? ", the repair of the bucket hasn't ended"
+            : ", \(unsent(status)) not sent"
         return "\(label): synced \(ago)\(state)" + (-seen.timeIntervalSinceNow > silence ? ", inactive" : "")
     }
 

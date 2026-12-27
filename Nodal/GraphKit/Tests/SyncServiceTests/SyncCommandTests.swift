@@ -748,6 +748,34 @@ func eventually(
         #expect(status.contains("engine: not running"))
         #expect(try await mac.run(["repair", "g"]).status == 0)
         #expect(try await store.syncState().repair != nil)
+        // Of a repair without an engine, nobody knows yet whether the bucket has everything.
+        let repairing = try await mac.run(["status", "g"]).text
+        #expect(!repairing.contains("everything is sent"), "\(repairing)")
+        #expect(repairing.contains("(this device): synced"))
+    }
+
+    /// The bucket and this device lacked a file, which is here again. Until it is uploaded, this
+    /// can be its only copy, and no change is marked as not sent for it.
+    @Test func statusOfAFileThatTurnedUp() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let content = try store.content(Data(repeating: 7, count: 60_000))
+        try await store.write { _ = try $0.setData(content, of: try $0.createNode()) }
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually {
+                let isRepaired = try await store.syncState().repair == nil
+                return try await store.unsentChanges().count == 0 && isRepaired
+            }
+        }
+        #expect(try await mac.run(["status", "g"]).text.contains("everything is sent"))
+        let own = try #require(try await store.devices().first)
+        try await store.recordSent(
+            [], in: own, after: own.count, missing: [try #require(content.hash)])
+        let status = try await mac.run(["status", "g"]).text
+        #expect(!status.contains("everything is sent"), "\(status)")
+        #expect(status.contains(", 1 file that the bucket lacked not sent"), "\(status)")
+        #expect(status.contains("not sent: 1 file that the bucket lacked\n"), "\(status)")
     }
 
     private func pauseAndRebuild(_ mac: Mac, _ store: LogStore) async throws {

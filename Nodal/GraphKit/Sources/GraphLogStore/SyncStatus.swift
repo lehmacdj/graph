@@ -11,6 +11,12 @@ public struct SyncStatus: Sendable, Equatable {
     /// How many of them name a file, which is sent before the change. It may be one of a
     /// version that isn't current any more.
     public var unsentWithFiles = 0
+    /// Files that this device and the bucket lacked, and that are here again. No change is
+    /// marked as not sent for them.
+    public var returnedFiles = 0
+    /// Until it has ended, the bucket can lack changes and files that nothing else counts.
+    public var repair: RepairStage?
+    public var isEverythingSent: Bool { unsent == 0 && returnedFiles == 0 && repair == nil }
     public var waitingForUpdate = 0
     public var invalid = 0
     /// What the last complete listing showed as missing in the bucket.
@@ -83,6 +89,7 @@ extension LogStore {
             return SyncStatus(
                 unsent: unsent,
                 unsentWithFiles: try unsentWithFiles(),
+                returnedFiles: try returnedFiles().count, repair: try tables.repairStage(),
                 waitingForUpdate: try count("change WHERE state = 2 AND state IN (1, 2)"),
                 invalid: try count(.invalid), missing: try recordedMissingChanges(),
                 segmentsRead: try count("main.segment"),
