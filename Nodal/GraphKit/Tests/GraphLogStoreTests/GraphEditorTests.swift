@@ -202,6 +202,20 @@ import Testing
                 == [node(1): [MediaType("text", "x-mine")]])
     }
 
+    /// As in `ge`, where the import of node files can leave such edges.
+    @Test func edgesWithoutATextNameNoType() async throws {
+        try await store.edit { graph in
+            try graph.insertEdge(from: SystemNodes.mimeTypes, .text("text"), to: node(5))
+            try graph.insertEdge(from: node(5), .text(""), to: node(6))
+            try graph.insertEdge(from: SystemNodes.fileExtensions, .text(""), to: node(7))
+            try graph.insertEdge(from: node(6), .node(SystemNodes.member), to: node(1))
+            try graph.insertEdge(from: node(7), .node(SystemNodes.member), to: node(1))
+        }
+        #expect(try await store.types(of: [node(1)]) == [:])
+        try await store.edit { try $0.write("hello", to: node(1)) }
+        #expect(try await store.types(of: [node(1)]) == [node(1): [MediaType("text", "plain")]])
+    }
+
     // MARK: Labels
 
     @Test func createsAPlainLabelOnce() async throws {

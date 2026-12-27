@@ -36,7 +36,9 @@ extension LabelReader {
         var types: [NodeID: Set<MediaType>] = [:]
         for row in rows {
             guard let type = try text(NodeID(row.text(1))!),
-                let subtype = try text(NodeID(row.text(2))!)
+                let subtype = try text(NodeID(row.text(2))!),
+                // an edge without a text names nothing
+                !type.isEmpty, !subtype.isEmpty
             else { continue }
             types[NodeID(row.text(0))!, default: []].insert(MediaType(type, subtype))
         }
@@ -76,7 +78,9 @@ extension GraphEditor {
         return try change.edges(.sink, node).contains { edge in
             try edge.label == SystemNodes.member
                 && change.edges(.sink, edge.source).contains {
-                    try $0.source == SystemNodes.fileExtensions && reader.isPlain($0.label)
+                    guard $0.source == SystemNodes.fileExtensions else { return false }
+                    let label = try reader.label($0.label)
+                    return label.isPlain && label.shownText != ""
                 }
         }
     }
