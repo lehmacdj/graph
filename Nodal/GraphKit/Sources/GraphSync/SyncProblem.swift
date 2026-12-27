@@ -163,15 +163,15 @@ extension GraphSyncState {
         problems.first { $0.kind == .repair } ?? problems.first
     }
 
-    /// What waits, and when this device last synced, such as "2 changes to send, synced 5 minutes
-    /// ago". For a graph that is paused only what waits, and nil if nothing does. For a new device
+    /// What goes on or waits, and when this device last synced, such as "2 changes to send, synced
+    /// 5 minutes ago". For a graph that is paused only what waits, and nil if nothing does. For a new device
     /// how far it has read the history.
     public func summary(now: Date = .now) -> String? {
         if let history { return history.description }
         let waiting = unsent.flatMap { $0 > 0 ? "\(Self.changes($0)) to send" : nil }
         if pausedSince != nil, !isRunning { return waiting?.capitalizedFirst }
         let synced = lastSynced.map { "synced \(Self.ago($0, now: now))" } ?? "not synced yet"
-        return [waiting, synced].compactMap(\.self).joined(separator: ", ").capitalizedFirst
+        return [isRepairing ? "repairing the bucket" : nil, waiting, synced].compactMap(\.self).joined(separator: ", ").capitalizedFirst
     }
 
     /// Such as "yesterday, 23:10".

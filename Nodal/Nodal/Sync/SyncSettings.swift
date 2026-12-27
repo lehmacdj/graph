@@ -91,6 +91,12 @@ final class SyncSettings: Identifiable {
         status.state?.problems(of: store.directory, advice: .app) ?? []
     }
 
+    /// Whether to rejoin helps: a retired device, and one whose problem is that it needs a new id.
+    var offersRejoining: Bool {
+        details.loaded?.state.isRetired == true
+            || problems.contains { $0.text.contains("“Rejoin as a new device”") }
+    }
+
     // MARK: Reading
 
     /// Reads everything again. What comes while it reads makes it read once more.

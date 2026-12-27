@@ -98,6 +98,16 @@ import Testing
         #expect(try await end(settings) == .done)
     }
 
+    @Test func offersToRejoinWhereAnErrorNamesIt() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        #expect(!settings.offersRejoining)
+        try await store.setLastError("\(LogStoreError.positionsUsedUp)")
+        try await eventually("it is offered") { settings.offersRejoining }
+    }
+
     /// Only when the graph begins to sync, and only if it does.
     @Test func turnsOnTheServiceToo() async throws {
         var starts = 0

@@ -239,7 +239,8 @@ private struct DevicesSection: View {
             }
             if !details.state.isRetired {
                 Button("Retire this device", role: .destructive) { settings.retireThisDevice() }
-            } else {
+            }
+            if settings.offersRejoining {
                 Button("Rejoin as a new device") { settings.rejoin() }
             }
         } header: {

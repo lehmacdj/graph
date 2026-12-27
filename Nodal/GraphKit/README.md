@@ -136,4 +136,11 @@ With `GRAPHS_TO_KEEP=<directory>`, `ConvergenceTests` and `CompareWithGeTests` l
 
 `CompareWithGeTests` makes the same random edits with `ge` and with `GraphEditor` and compares the graphs, on databases that both programs write. It runs only if `GE` names a `ge`, and outside the sandbox: `GE=$(cd ../../cli && stack exec which ge) swift test --filter CompareWithGe` (`GE_SEEDS=100` for more than the usual 4 sequences).
 
+**By hand, with a signed build,** remain to be tried, since no test may touch them:
+
+- the real Keychain and iCloud Keychain: a key that arrives on a second device, and one that was synced and is entered as a code;
+- the Mac's sync service: "Turn on" and "Turn off" in the sync settings, macOS's question about Login Items and its refusal, and syncing while Nodal is closed and after logging in again;
+- on a Mac, closing the window while an action waits: turn the sync service off, choose "Retire this device" in the sync settings of a trial graph, close the window with Command-W while it waits, and turn the service on again. The device must not be retired a minute later;
+- on an iPhone, syncing in the background, and the key code, which must not show in the app switcher.
+
 `SyncCommandTests` runs every command, and the service, inside the test's process. The test of the built `graph-syncd`, with the service and the commands in processes of their own, is in `Nodal.xcodeproj` (target `graph-syncdTests`). Run it with `xcodebuild -project ../Nodal.xcodeproj -scheme graph-syncd -destination 'platform=macOS' test` (outside the sandbox; add `CODE_SIGNING_ALLOWED=NO` where no provisioning profile is available).

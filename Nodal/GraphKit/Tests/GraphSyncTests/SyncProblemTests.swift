@@ -75,6 +75,10 @@ import Testing
         state.lastSynced = now - 300
         state.unsent = 1
         #expect(state.summary(now: now) == "1 change to send, synced 5 minutes ago")
+        state.isRepairing = true
+        #expect(state.summary(now: now)
+            == "Repairing the bucket, 1 change to send, synced 5 minutes ago")
+        state.isRepairing = false
         state.unsent = 100_000
         #expect(state.summary(now: now) == "At least 100000 changes to send, synced 5 minutes ago")
 

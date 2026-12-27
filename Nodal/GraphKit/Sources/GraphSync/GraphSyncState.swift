@@ -16,6 +16,9 @@ public struct GraphSyncState: Sendable, Equatable {
     public var history: HistoryProgress?
     /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`. Nil if nobody can tell.
     public var unsent: Int?
+    /// Whether the bucket is being repaired. The upload of a first sync, which works like that,
+    /// doesn't count.
+    public var isRepairing = false
     public var isConfigured = false
     /// Since when the user has paused the graph.
     public var pausedSince: Date?
@@ -53,6 +56,7 @@ public struct GraphSyncState: Sendable, Equatable {
         lastSynced = try await store.devices().first { $0.device == state.device }.map {
             Date(timeIntervalSince1970: Double($0.seen) / 1_000)
         }
+        isRepairing = state.repair != nil && lastSynced != nil
         history = try await store.historyProgress()
         unsent = try await store.unsentChanges().count
         clockOffset = try await store.clockOffset()
