@@ -440,6 +440,7 @@ public actor LogStore {
             isLast = rest.isAtEnd
             (changes, skipped) = try await transaction(by: .engine) { [changes, skipped, isLast] in
                 var (changes, skipped) = (changes, skipped)
+                let earlier = changes.count
                 for (verdict, bytes) in batch {
                     if let id = verdict.id {
                         changes.append(try receive(bytes, verdict, id))
@@ -448,6 +449,8 @@ public actor LogStore {
                         skipped.count += 1
                     }
                 }
+                // Also before the last batch, so that the notice is never behind.
+                try noLongerMissing(changes[earlier...])
                 if isLast {
                     let name = ObjectName.segment(device: device, positions: positions, tag: tag)
                     try addNotice(ofSkipped: skipped.count, in: name.path, because: skipped.reason)

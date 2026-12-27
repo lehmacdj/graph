@@ -137,6 +137,25 @@ extension LogStore {
         let dismissed = try tables.ranges(SyncStateKey.missingDismissed)
             .intersection(missing.changes)
         try tables.setRanges(SyncStateKey.missingDismissed, dismissed)
+        try setNotice(of: missing)
+    }
+
+    /// Takes changes that a segment from the bucket brought out of the missing
+    /// ones, as part of the transaction that stores them.
+    func noLongerMissing(_ changes: some Sequence<Int64>) throws {
+        var missing = try tables.ranges(SyncStateKey.missingChanges)
+        if missing.isEmpty { return }
+        let before = missing
+        for change in changes { missing.remove(contentsOf: change..<(change + 1)) }
+        if missing == before { return }
+        try tables.setRanges(SyncStateKey.missingChanges, missing)
+        try setNotice(of: recordedMissingChanges())
+    }
+
+    /// Writes the notice anew, or drops it if nothing is missing that the user
+    /// hasn't dismissed.
+    private func setNotice(of missing: MissingChanges) throws {
+        let dismissed = try tables.ranges(SyncStateKey.missingDismissed)
         let isNew = !missing.changes.subtracting(dismissed).isEmpty
         try tables.setNotices(.changesMissing, isNew ? [try text(missing)] : [])
     }

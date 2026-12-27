@@ -713,6 +713,35 @@ import Testing
         #expect(try await store.syncText("missing_dismissed") == nil)
     }
 
+    /// Changes that were reported as missing were only late.
+    @Test(arguments: [false, true]) func lateChanges(isDismissed: Bool) async throws {
+        let all = try changes(1, 1...2)
+        var status = testStatus(1, count: 0)
+        status.lastIDs = Set(try all.map { try LogOperation.read(ByteSource($0)).id! })
+        try await announce(status)
+        #expect(try await discovery.run() == .init())
+        #expect(try await store.syncStatus().missing.count == 2)
+        #expect(try await notices(.changesMissing)[0].contains("lacks 2 changes"))
+        if isDismissed { _ = try await store.dismissNotices() }
+
+        try await remote.putSegment(1, from: 1, [all[0]])
+        status.count = 1
+        try await announce(status)
+        #expect(try await discovery.run() == .init())
+        #expect(try await store.syncStatus().missing.count == 1)
+        let left = try await notices(.changesMissing)
+        #expect(left.count == (isDismissed ? 0 : 1))
+        #expect(left.allSatisfy { $0.contains("lacks 1 change (") })
+
+        try await remote.putSegment(1, from: 2, [all[1]])
+        status.count = 2
+        try await announce(status)
+        #expect(try await discovery.run() == .init())
+        #expect(try await store.syncStatus().missing.isEmpty)
+        #expect(try await notices(.changesMissing) == [])
+        #expect(try await store.syncText("missing_changes") == nil)
+    }
+
     /// The change is uploaded between the listing and the comparison.
     @Test func uploadInProgress() async throws {
         let all = try changes(1, 1...1)
