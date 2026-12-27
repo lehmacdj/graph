@@ -164,6 +164,10 @@ import Testing
             == "Paused “my notes” at “my notes”; “Retire without sending” does it")
         #expect(SyncAdvice.app.adapted("It waits until ge sync resume '/graphs/my notes'", of: directory)
             == "It waits until you choose “Resume” in the sync settings")
+        #expect(SyncAdvice.app.adapted(
+            "ge sync join --merge '/graphs/my notes' <graph id> --endpoint https://e --bucket b "
+                + "--prefix p merges it", of: directory)
+            == "“Merge into another graph” in the sync settings merges it")
         let command = "ge sync resume '/graphs/my notes' does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }

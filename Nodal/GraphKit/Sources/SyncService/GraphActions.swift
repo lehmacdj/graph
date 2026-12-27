@@ -159,9 +159,8 @@ public struct GraphActions: Sendable {
         let (graph, state) = try await context.configuration.change { configuration in
             let entry = configuration.graph(directory: path)
             let state = try await store.syncState()
-            // The entry can be of another copy that was in this place, with another bucket.
             let recorded = state.mode == .synced ? state.repairRemote ?? state.remote : nil
-            guard let remote = given ?? recorded.map({ configuration.remote($0) }) ?? entry?.remote
+            guard let remote = given ?? entry?.remote ?? recorded.map({ configuration.remote($0) })
             else { throw ServiceError.needsRemote(path) }
             try remote.checkEndpoint()
             if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
@@ -184,7 +183,15 @@ public struct GraphActions: Sendable {
         if try !askForCredentials(remote) {
             warn(ServiceError.noCredentials(remote.bucketID).description)
         }
-        if isElsewhere {
+        if isElsewhere, given == nil {
+            let recorded = state.remote.map { "\($0)" } ?? "no bucket that it names"
+            warn("The database of \(path) syncs with \(recorded), and its configuration names "
+                + "\(remote.remote). Nothing was changed, and nothing is sent or received. The "
+                + "database is probably a backup from before the graph was moved or merged. If it was "
+                + "moved, ge sync repair \(shellQuoted(path)) moves this copy too. If it was merged, "
+                + "ge sync join --merge \(shellQuoted(path)) <graph id> \(remote.arguments) merges "
+                + "this copy into that graph (remote-changed)")
+        } else if isElsewhere {
             let old = state.remote.map { "syncs with \($0)" }
                 ?? "doesn't say which bucket it syncs with"
             warn("The graph \(old), and is configured for \(remote.remote) now. Nothing is sent or "
@@ -194,8 +201,22 @@ public struct GraphActions: Sendable {
         } else {
             say("Syncing \(path) (graph \(state.graph.hex)) with \(remote.remote)")
         }
+        await warnOfCopies(of: state.graph, elsewhereThan: remote.remote)
         for stop in graph.stops(of: store.directory) { warn("\(stop)") }
         say("On another device: ge sync join <dir> \(state.graph.hex) \(remote.arguments)")
+    }
+
+    /// Copies of a graph on this device exchange their edits only through one bucket.
+    private func warnOfCopies(of graph: GraphID, elsewhereThan remote: SyncRemote) async {
+        for entry in (try? context.configuration.load().graphs) ?? [] where entry.directory != path {
+            let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
+            // What is wrong with another graph is not for here.
+            guard let other = try? await LogStore(at: url, options: .service).syncState(),
+                other.graph == graph, let theirs = other.remote, theirs != remote
+            else { continue }
+            warn("\(entry.directory) is a copy of the same graph and syncs with another bucket, "
+                + "\(theirs), so the two don't exchange their edits (copy-in-another-bucket)")
+        }
     }
 
     private func switchToSynced(_ remote: RemoteOptions) async throws {

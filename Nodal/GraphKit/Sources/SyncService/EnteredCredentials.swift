@@ -10,12 +10,15 @@ extension ServiceContext {
     }
 
     /// Stores what a user has entered for the bucket, and tells the service.
+    /// - Returns: the id of the credentials.
+    @discardableResult
     public func saveCredentials(
         for remote: RemoteOptions, accessKeyID: String?, secret: String
-    ) throws {
+    ) throws -> String {
         try remote.checkEndpoint()
         let entered = try remote.credentials(accessKeyID: accessKeyID, secret: secret)
         try credentials.save(entered, for: remote.bucketID)
         DarwinNotification.post(ConfigurationFile.changedNotification)
+        return entered.accessKeyID
     }
 }

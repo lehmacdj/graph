@@ -150,8 +150,8 @@ func eventually(
         #expect(try mac.configuration.load().graphs.first?.isPaused == true)
     }
 
-    /// A graph that is synced already goes on with the bucket that its database names, whatever
-    /// the entry says that was for another directory in its place.
+    /// A graph that is synced already goes on with the bucket that its database names. An entry
+    /// with another one stays, since the database can be an old backup in its place.
     @Test func addsWithTheRecordedBucket() async throws {
         let mac = Mac()
         let store = try await mac.create("g")
@@ -166,15 +166,23 @@ func eventually(
         let elsewhere = try await mac.run(["add", "g", "--endpoint", mac.bucketURL.absoluteString,
             "--bucket", "c", "--prefix", "p"])
         #expect(elsewhere.text.contains("(remote-changed)"))
-        let back = try await mac.run(["add", "g"])
-        #expect(back.status == 0)
-        #expect(!back.text.contains("(remote-changed)"))
+        // The copy "old" still syncs with the first bucket.
+        #expect(elsewhere.text.contains("\(mac.path("old")) is a copy of the same graph"))
+        #expect(elsewhere.text.contains("(copy-in-another-bucket)"))
+        let again = try await mac.run(["add", "g"])
+        #expect(again.status == 0)
+        for part in [
+            "(remote-changed)", "\(mac.place)", "Nothing was changed", "ge sync repair \(mac.path("g"))",
+            "ge sync join --merge \(mac.path("g")) <graph id> --endpoint",
+        ] { #expect(again.text.contains(part)) }
         graphs = try mac.configuration.load().graphs
-        #expect(graphs[0].remote == graphs[1].remote)
+        #expect(graphs.first { $0.directory == mac.path("g") }?.bucket == "c")
+        #expect(try await mac.run(["add", "old"]).text.contains("(remote-changed)") == false)
 
-        // During a move, the new bucket is the one.
+        // During a move, the new bucket is the one, also without an entry.
         let new = SyncRemote(endpoint: mac.bucketURL.absoluteString, bucket: "d", prefix: "p")
         try await store.requestRepair(of: new)
+        _ = try mac.configuration.change { $0.graphs.removeAll { $0.directory == mac.path("g") } }
         #expect(try await mac.run(["add", "g"]).status == 0)
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.bucket == "d")
     }

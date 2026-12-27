@@ -100,10 +100,8 @@ struct SyncCommands {
         }
         let secret = context.readSecret(
             remote.asksForAccessKeyID ? "Secret access key: " : "Shared access signature (SAS): ")
-        let credentials = try remote.credentials(accessKeyID: id, secret: secret)
-        try context.credentials.save(credentials, for: bucket)
-        DarwinNotification.post(ConfigurationFile.changedNotification)
-        say("Stored the credentials \(credentials.accessKeyID) for bucket \(bucket.bucket) in \(context.credentialsPlace)")
+        let stored = try context.saveCredentials(for: remote, accessKeyID: id, secret: secret)
+        say("Stored the credentials \(stored) for bucket \(bucket.bucket) in \(context.credentialsPlace)")
     }
 
     // MARK: Joining
