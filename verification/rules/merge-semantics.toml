@@ -92,7 +92,7 @@ gap = "That a program lists every tag that it saw, when the edge has several, is
 [[rule]]
 section = "edges"
 text = "Concurrent renames of one edge, or concurrent moves, therefore leave both new edges."
-gap = "It follows from the proof, but no history has it."
+formal = ["merge.json#concurrent-renames", "merge.json#concurrent-moves"]
 
 [[rule]]
 section = "explicit-adds-and-ensure-writes"
@@ -184,7 +184,7 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDa
 [[rule]]
 section = "deleting-a-node"
 text = "it comes back when the missing change arrives, with what that change added"
-gap = "No history has it by itself. The random runs reach it."
+formal = ["merge.json#deleted-before-all-arrived"]
 
 [[rule]]
 section = "node-data"
@@ -209,6 +209,7 @@ text = "So two devices that concurrently write the same content, or that both de
 formal = [
   "lean/Graph.lean#Holds.contents",
   "merge.json#equal-contents",
+  "merge.json#equal-contents-of-other-sizes",
   "merge.json#equal-deletions",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalContentsAreOneValue"]

@@ -262,6 +262,16 @@ def edges():
            "action needs no tombstone once the change is there.", [
                ("add", [edge(*e)], {}),
                ("remove", [unedge(*e, ("add", 7))], {})], [e], ends)
+    vector("concurrent-renames", "Both new edges stay.", [
+        ("add", [edge(*e)], {}),
+        ("one", [unedge(*e, ("add", 0)), edge(N, K, M)], {}),
+        ("two", [unedge(*e, ("add", 0)), edge(N, P, M)], {"device": "B"})],
+        [(N, K, M), (N, P, M)], {N, M, K, P})
+    vector("concurrent-moves", "The same for its ends.", [
+        ("add", [edge(*e)], {}),
+        ("one", [unedge(*e, ("add", 0)), edge(P, L, M)], {}),
+        ("two", [unedge(*e, ("add", 0)), edge(N, L, K)], {"device": "B"})],
+        [(P, L, M), (N, L, K)], {N, M, L, P, K})
     vector("loop", "An edge whose source, label and sink are one node.",
            [("add", [edge(N, N, N)], {})], [(N, N, N)], {N})
 
@@ -283,6 +293,14 @@ def nodes():
                            data(N, None, ("add", 3))], {}),
                ("edge", [edge(M, K, N)], {"device": "B"})],
            [(M, K, N)], {N, M, K})
+    vector("deleted-before-all-arrived", "The deleting device lacked an "
+           "earlier change, which brings the node back.", [
+               ("add", [node(N), node(M)], {}),
+               ("edge", [node(N), edge(N, L, M), data(N, "a")], {}),
+               ("later", [edge(N, K, M)], {}),
+               ("delete", [unedge(N, K, M, ("later", 0)),
+                           unnode(N, ("add", 0))], {"device": "B"})],
+           [(N, L, M)], {N, M, L}, {N: ["a"]})
     vector("deleted-label", "A node that is only a label exists while an edge "
            "has it.", [
                ("add", [edge(N, L, M), edge(N, K, M)], {}),
