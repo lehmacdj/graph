@@ -18,6 +18,7 @@ formal = [
 [[rule]]
 section = "blobs"
 text = "The same content on two nodes is thus one blob."
+ge = ["cli/src/DAL/Log/Blobs.hs#stores several, also the same one twice, or none if one can't be written"]
 
 [[rule]]
 section = "blobs"
@@ -115,6 +116,9 @@ text = "To edit data, for example with `vi`, a program edits a copy and stores t
 [[rule]]
 section = "the-local-store"
 text = "If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#wrongSizes",
+]
 
 [[rule]]
 section = "the-local-store"

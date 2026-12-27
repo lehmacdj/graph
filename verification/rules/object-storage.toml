@@ -8,7 +8,10 @@ gap = "The model compares surviving edits across devices without inspecting ever
 [[rule]]
 section = "object-storage"
 text = "Every object is encrypted"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#expectNothingInTheClear",
+]
 
 [[rule]]
 section = "layout"
@@ -287,10 +290,6 @@ ge = "-"
 [[rule]]
 section = "what-a-provider-must-offer"
 text = "Nothing in the protocol depends on whether a listing's start position is inclusive."
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#listsLikeTheOtherStores",
-  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#listsPageByPage",
-]
 ge = "-"
 
 [[rule]]
@@ -506,11 +505,15 @@ ge = "-"
 section = "what-a-provider-must-offer"
 text = "the engine tries again with backoff"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#backoff"]
 
 [[rule]]
 section = "what-a-provider-must-offer"
 text = "What waits is sent once the SAS works."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#refusedCredentials",
+]
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -585,6 +588,9 @@ ge = "-"
 section = "conditional-writes"
 text = "After a successful write the writer records the new ETag."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#uploadsChangesAndTheirBlobs",
+]
 
 [[rule]]
 section = "conditional-writes"
@@ -644,7 +650,7 @@ ge = "-"
 [[rule]]
 section = "conditional-writes"
 text = "if that write is still allowed"
-formal = ["tla/StatusRetry.tla#RetryOrRead"]
+formal = ["tla/StatusRetry.tla#Retired"]
 ge = "-"
 gap = "The model covers retirement but no local permission changes."
 
@@ -790,6 +796,9 @@ ge = "-"
 section = "segments"
 text = "an interrupted upload is sent again whole"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#stopsAfterEachRequest",
+]
 
 [[rule]]
 section = "segments"
@@ -816,6 +825,9 @@ gap = "Envelope rejection and database exclusion are exercised separately."
 section = "segments"
 text = "An abandoned fetch leaves only a cache file."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#temporaryFiles",
+]
 
 [[rule]]
 section = "how-readers-check-a-segment"
@@ -974,11 +986,11 @@ ge = "-"
 [[rule]]
 section = "how-readers-check-a-segment"
 text = "It counts as a listed segment that holds nothing, so its changes count as missing"
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
   "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#lostSegment",
 ]
-ge = "-"
 
 [[rule]]
 section = "how-readers-check-a-segment"
@@ -1084,3 +1096,6 @@ ge = "-"
 section = "how-readers-check-a-segment"
 text = "when a complete listing no longer holds it"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#noticesGoWithTheirCause",
+]

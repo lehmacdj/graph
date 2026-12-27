@@ -313,11 +313,9 @@ gap = "Lean finishes before updating times and the Python reference updates time
 [[rule]]
 section = "the-steps"
 text = "Advance the clock once, by the receive rule"
-formal = [
-  "merge.json#two-in-a-row",
-  "merge.json#valid",
-]
+formal = ["merge.json#two-in-a-row", "merge.json#valid"]
 ge = "-"
+app = ["verification/stores/compare.py#receive_run"]
 gap = "The Python store model advances the clock before applying actions."
 
 [[rule]]
@@ -417,6 +415,9 @@ ge = "-"
 section = "the-steps"
 text = "A larger change gets a transaction of its own, announced as a long write"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#readersSeeTheGraphBefore",
+]
 
 [[rule]]
 section = "the-steps"
@@ -466,6 +467,9 @@ gap = "The exact boundary is not tested."
 [[rule]]
 section = "long-transactions"
 text = "All other long work is split."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#manyTinyChanges",
+]
 
 [[rule]]
 section = "long-transactions"
@@ -554,11 +558,17 @@ text = "Large changes need no confirmation beyond the one that `mg` asks for"
 section = "long-transactions"
 text = "If the session ends before the transaction commits, the change rolls back"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAnywhere",
+]
 
 [[rule]]
 section = "long-transactions"
 text = "the engine applies it again from the start in a later session"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace",
+]
 
 [[rule]]
 section = "long-transactions"
@@ -569,6 +579,9 @@ ge = "-"
 section = "long-transactions"
 text = "reads through a connection other than the engine's"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#readersSeeTheGraphBefore",
+]
 
 [[rule]]
 section = "long-transactions"
@@ -662,6 +675,9 @@ gap = "Retry succeeds without directly checking unlock order."
 [[rule]]
 section = "waiting-writers"
 text = "Readers never wait."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#readersSeeTheGraphBefore",
+]
 
 [[rule]]
 section = "waiting-writers"
