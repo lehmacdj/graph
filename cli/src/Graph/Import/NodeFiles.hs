@@ -376,3 +376,8 @@ summary plan types dataCount =
           \of their own, so the new graph doesn't show the nodes that they lead to with the tag \
           \or in the list (edges-not-members)"
           (map shownEdge (notMembers plan types))
+        <> listing
+          "these nodes are tags without a name, and the node tags is itself a tag, a type or a list \
+          \of favorites or worse nodes, whose edges without a label make members, so the new graph \
+          \shows the name of these tags as \".\" (tags-without-name)"
+          (map tshow (toList plan.namelessTags))

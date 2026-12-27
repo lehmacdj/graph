@@ -62,6 +62,9 @@ data Plan = Plan
     -- | the tags that each tag node stands for, but for nodes that ge doesn't
     -- count as tags
     tags :: Map NID (Set Text),
+    -- | the tags without a name, if @tags@ is also a tag, a type or a list: the
+    -- edges to them get the member label then
+    namelessTags :: Set NID,
     -- | how many edges are the same as another in a SQLite graph
     linksInOne :: Int,
     -- | how many edges from @system-nodes@ and @sequence-ids@ lead to nodes of
@@ -285,6 +288,7 @@ planImport graph withData latest
           typed = setFromList [e.sink | e <- others, e.transition == "", e.source `member` allTypes types],
           ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
           tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID, e.sink `notMember` excludedLargeSystemNodeNIDs],
+          namelessTags = setFromList [e.sink | e <- others, e.source == tagsNID, e.transition == "", planned e == SystemLabel memberLabelNID],
           linksInOne = length kept - length edges - length urls,
           linksLeftOut =
             length [() | e <- allEdges, e.source `elem` [systemNodeNID, sequenceIDsNID], e.sink `member` leftOut]
@@ -511,6 +515,14 @@ spec_planImport = do
           Edge sequenceIDsNID "7" (n 3)
         ]
     notMembers p [] `shouldBe` [note]
+  it "finds tags whose empty name becomes the member label" do
+    let nameless = Edge tagsNID "" (n 1)
+        listed = Edge (n 4) "favorites" tagsNID
+    alone <- planned [nameless]
+    alone.namelessTags `shouldBe` mempty
+    alone.edges `shouldBe` singletonSet (Edge tagsNID (PlainText "") (n 1))
+    p <- planned [nameless, listed]
+    p.namelessTags `shouldBe` singletonSet (n 1)
   it "keeps the times of a system node that is used as a date" do
     p <-
       planned
