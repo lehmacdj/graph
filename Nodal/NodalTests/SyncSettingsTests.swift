@@ -286,6 +286,29 @@ import Testing
         #expect(key.code == nil)
     }
 
+    /// The app can leave the foreground while the code is read.
+    @Test func showsNoKeyCodeThatWasHidden() async {
+        let (hidden, hide) = AsyncStream.makeStream(of: Void.self)
+        let (reads, read) = AsyncStream.makeStream(of: Void.self)
+        let key = KeyCode {
+            read.yield()
+            for await _ in hidden { break }
+            return "the code"
+        } authenticate: {}
+        let showing = Task { await key.show() }
+        for await _ in reads { break }
+        key.hide()
+        hide.yield()
+        await showing.value
+        #expect(key.code == nil)
+
+        // asking the user hides it too
+        let asked = KeyCode { "the code" } authenticate: {}
+        asked.hide()
+        await asked.show()
+        #expect(asked.code == "the code")
+    }
+
     // MARK: Forms
 
     @Test func cleansWhatIsEntered() {

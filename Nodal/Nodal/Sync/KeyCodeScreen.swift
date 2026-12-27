@@ -20,6 +20,7 @@ final class KeyCode {
     @ObservationIgnored private let read: () async throws -> String
     @ObservationIgnored private let authenticate: () async throws -> Void
     @ObservationIgnored private var isAsking = false
+    @ObservationIgnored private var isHidden = false
 
     init(
         read: @escaping () async throws -> String,
@@ -36,7 +37,10 @@ final class KeyCode {
         problem = nil
         do {
             try await authenticate()
-            code = try await read()
+            // asking the user makes the app inactive, which hides the code too
+            isHidden = false
+            let code = try await read()
+            if !isHidden { self.code = code }
         } catch let error as LAError where [.userCancel, .appCancel, .systemCancel].contains(error.code) {
             // it can be asked for again
         } catch {
@@ -44,7 +48,10 @@ final class KeyCode {
         }
     }
 
-    func hide() { code = nil }
+    func hide() {
+        code = nil
+        isHidden = true
+    }
 
     /// With Face ID, Touch ID or the device's passcode.
     static func authenticateOwner() async throws {
