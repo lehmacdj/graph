@@ -2,22 +2,38 @@ module Graph.Import.NodeFilesSpec where
 
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
+import DAL.Interpreters.GraphEditingSpec (runOnDisk)
+import DAL.Interpreters.SQLiteGraphEditingSpec (runWithAccess)
 import DAL.Log.Database
+import DAL.Log.Labels (toNFC)
 import DAL.Log.Operation (Header (..), Verdict (..), checkOperation)
 import DAL.Log.Store
 import DAL.SQLite.Database (Hlc (..), query)
 import DAL.Serialization (initializeGraph, serializeNodeEx)
 import Data.ByteString qualified as B
+import Data.Map.Strict qualified as Map
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Error.UserError
 import Graph.Import.NodeFiles
+import Graph.Labels (LabelledReading)
+import Graph.PathPattern.Resolve
+import Graph.Paths (excludedLargeSystemNodeNIDs)
 import Graph.SystemNodes
+import Graph.SystemNodes.Init (systemEdges)
 import Graph.SystemNodes.Shared (hierarchyLabels)
+import Graph.TextLabels (textLabels)
+import Graph.TypeTree
+import Models.Augmentation.Fetcher (fetchAll)
+import Models.Augmentation.Tags
 import Models.Connect
 import Models.Edge
+import Models.MimeType
 import Models.NID
 import Models.Node
+import Models.Path.Simple (Path)
+import Models.Path.TH
+import Models.PathPattern.Match (targets)
 import MyPrelude
 import System.Directory
   ( createDirectory,
@@ -406,12 +422,8 @@ spec_importNodeFiles = do
     typesIn target [n 5, n 6] `shouldReturn` [(n 2, n 5), (n 4, n 6)]
   where
     n = smallNID
-    -- the nodes that the files are members of, by file
-    typesIn target files =
-      withLogGraph "ge test" (pure ()) target \g -> withTransaction g Reading id \tx -> do
-        into <- traverse (edgesOf (connection tx) AsSink) files
-        pure [(e.source, e.sink) | e <- concat into, e.transition == memberLabelNID]
-    inDirectory = withSystemTempDirectory "import-node-files"
+    -- by file
+    typesIn target files = sortOn snd . filter ((`elem` files) . snd) <$> membersIn target
     digits = unpack . nidRepresentation
     -- a refusal with all of this in it
     says parts (e :: UserError) = all (`isInfixOf` show e) (parts :: [String])
@@ -419,18 +431,151 @@ spec_importNodeFiles = do
     filesOf dir = do
       names <- sort <$> listDirectory dir
       for names \name -> (name,) <$> readFile (dir </> name)
-    write dir edges datas = do
-      initializeGraph dir
-      let ids = setFromList (nilNID : map fst datas <> concat [[e.source, e.sink] | e <- edges]) :: Set NID
-      for_ ids \m ->
-        serializeNodeEx
-          ( Node
-              { nid = m,
-                augmentation = Nothing :: Maybe ByteString,
-                incoming = setFromList [Connect e.transition e.source | e <- edges, e.sink == m],
-                outgoing = setFromList [Connect e.transition e.sink | e <- edges, e.source == m]
-              } ::
-              Node Text (Maybe ByteString)
-          )
-          dir
-      for_ datas \(m, bytes) -> writeFile (legacyNodeDataFile dir m) bytes
+
+inDirectory :: (FilePath -> IO a) -> IO a
+inDirectory = withSystemTempDirectory "import-node-files"
+
+-- | Make a graph of node files
+write :: FilePath -> [Edge Text] -> [(NID, ByteString)] -> IO ()
+write dir edges datas = do
+  initializeGraph dir
+  let ids = setFromList (nilNID : map fst datas <> concat [[e.source, e.sink] | e <- edges]) :: Set NID
+  for_ ids \m ->
+    serializeNodeEx
+      ( Node
+          { nid = m,
+            augmentation = Nothing :: Maybe ByteString,
+            incoming = setFromList [Connect e.transition e.source | e <- edges, e.sink == m],
+            outgoing = setFromList [Connect e.transition e.sink | e <- edges, e.source == m]
+          } ::
+          Node Text (Maybe ByteString)
+      )
+      dir
+  for_ datas \(m, bytes) -> writeFile (legacyNodeDataFile dir m) bytes
+
+-- | The member edges of a SQLite graph: what has the member, and the member
+membersIn :: FilePath -> IO [(NID, NID)]
+membersIn target =
+  withLogGraph "ge test" (pure ()) target \g -> withTransaction g Reading id \tx ->
+    map (\e -> (e.source, e.sink)) . filter ((== memberLabelNID) . (.transition)) . toList
+      <$> allEdges (connection tx)
+
+-- * What nodes show
+
+-- | What nodes show: the names of their tags, and the nodes in their lists of
+-- favorites and worse nodes, by the label of the list
+data Shown = Shown
+  { tags :: Map NID (Set Text),
+    lists :: Map (NID, Text) (Set NID)
+  }
+  deriving stock (Eq, Show)
+
+-- | Read with the reader of tags that `ge` has, and with these paths from a
+-- node to those in its lists
+readShown :: (LabelledReading r) => [(Text, Path)] -> [NID] -> Eff r Shown
+readShown listPaths ns = do
+  tags <- map (.tags) <$> fetchAll fetchTags (setFromList ns)
+  lists <- for [(m, l, p) | m <- ns, (l, p) <- listPaths] \(m, l, p) -> do
+    found <- resolvePath m p
+    pure ((m, l), foldMap targets found.resolutions)
+  pure Shown {tags, lists = mapFromList lists}
+
+-- | A small graph of node files: its edges, without those that every graph has,
+-- and its nodes with data
+genGraph :: Gen ([Edge Text], [NID])
+genGraph = do
+  edges <- resize 35 (listOf1 genEdge)
+  datas <- sublistOf nodes
+  pure (ordNub edges, datas)
+  where
+    nodes = map smallNID [1 .. 6]
+    -- so few that they often are several of these at once
+    special = elements (map smallNID [1 .. 3])
+    systemNode = elements [tagsNID, tagsNID, tagsNID, tagsNID, importUrlsNID, sequenceIDsNID, mimeTypesNID, fileExtensionsNID, systemNodeNID, nilNID]
+    node = elements nodes
+    label = frequency [(3, pure ""), (6, elements ["x", "y", "e\x301", "\xe9"]), (3, elements ["description", "favorites", "worse"])]
+    tag = frequency [(8, elements ["red", "blue", "green"]), (1, pure ""), (1, label)]
+    list = elements ["favorites", "worse"]
+    genEdge =
+      frequency
+        [ (5, Edge tagsNID <$> tag <*> special),
+          (1, Edge tagsNID <$> tag <*> systemNode),
+          (3, Edge <$> node <*> list <*> special),
+          (2, Edge <$> node <*> list <*> systemNode),
+          (10, Edge <$> special <*> label <*> node),
+          (3, Edge <$> node <*> label <*> node),
+          (1, Edge importUrlsNID <$> elements ["https://a.com/x", "http://b.com/y"] <*> node),
+          (1, Edge sequenceIDsNID <$> elements ["7", ""] <*> node),
+          (1, Edge mimeTypesNID <$> elements ["text", ""] <*> special),
+          (2, Edge <$> special <*> pure "plain" <*> special),
+          (2, Edge fileExtensionsNID <$> elements ["txt", "md", ""] <*> special)
+        ]
+
+test_importedTags :: TestTree
+test_importedTags =
+  testProperty "an import keeps every tag and every place in a list" . withMaxSuccess 50 $
+    forAllShrink genGraph (liftShrink2 (shrinkList (const [])) (shrinkList (const []))) \(own, datas) ->
+      let edges = systemEdges <> own
+          withLabel ls = [e.sink | e <- edges, e.source == tagsNID, e.transition `elem` (ls :: [Text])]
+          tagNodes = [e.sink | e <- edges, e.source == tagsNID]
+          out m = [e | e <- edges, e.source == m]
+          isNamed e = e.transition `notElem` ["", "description", "favorites", "worse"]
+          fromTags p = any (\m -> any p (out m)) tagNodes
+          often what = cover 5 what
+       in often (tagsNID `elem` tagNodes) "tags is a tag"
+            . often (any (`elem` tagNodes) [e.sink | m <- tagNodes, m /= tagsNID, e <- out m]) "a tag has a tag"
+            . often (length (ordNub (withLabel ["red", "blue"])) < length (withLabel ["red", "blue"])) "a tag has two names"
+            . often (tagsNID `elem` [e.sink | e <- own, e.transition `elem` ["favorites", "worse"]]) "tags is a list"
+            . often (fromTags \e -> isNamed e && any (\e' -> e'.sink == e.sink && e'.transition == "") (out e.source)) "a named edge beside a member edge"
+            . often (fromTags \e -> isNamed e && any (\e' -> e'.sink == e.sink && isNamed e' && e' /= e) (out e.source)) "two named edges"
+            . often (fromTags ((== "description") . (.transition))) "a tag has a description"
+            . often (any ((== importUrlsNID) . (.source)) own) "imported URLs"
+            . often (any ((== fileExtensionsNID) . (.source)) own) "extensions"
+            . often (fromTags \e -> isNamed e && e.sink `elem` datas) "a tag has a file by a named edge"
+            $ ioProperty (keepsShown edges datas)
+
+-- | Import a graph of node files with these edges and nodes with data. Every node
+-- has the tags and lists that it had, but for the exceptions of
+-- docs/storage-sync-next/imports-types-and-migration.md, "Tags through a named
+-- edge", and those of the type that the import gives to a file that has none.
+keepsShown :: [Edge Text] -> [NID] -> IO Property
+keepsShown edges datas = inDirectory \dir -> do
+  let (source, target) = (dir </> "source.g", dir </> "target.g")
+      nodes = filter (`notElem` [importDatesNID, fileHashesNID]) (ordNub (concat [[e.source, e.sink] | e <- edges] <> datas))
+  write source edges [(m, "words") | m <- datas]
+  old <- runOnDisk source . textLabels $ readShown [("favorites", [path|favorites/*|]), ("worse", [path|worse/*|])] nodes
+  importNodeFiles "ge test" False source target
+  new <-
+    withLogGraph "ge test" (pure ()) target \g ->
+      runWithAccess g Reading (readShown [("favorites", [path|favorites/.|]), ("worse", [path|worse/.|])] nodes)
+        >>= either (fail . show) pure
+  let isException e =
+        e.transition `elem` ["description", "favorites", "worse"]
+          || (e.source `elem` [tagsNID, importUrlsNID] && e.transition /= "")
+      tree = treeOf [Edge e.source (Named (toNFC e.transition)) e.sink | e <- edges, e.transition `notElem` ["description", "favorites", "worse"]]
+      typed = [e.sink | e <- edges, e.transition == "", e.source `member` allTypes tree]
+      -- what these lead to in the new graph, given what they led to in the old one
+      expected ms before =
+        setFromList
+          ( [e.sink | e <- edges, e.source `elem` ms, e.sink `member` before, e.sink `elem` nodes, not (isException e)]
+              <> [f | typeNamed tree (MimeType "text" "plain") `elem` map Right ms, f <- datas, f `notElem` typed]
+          ) ::
+          Set NID
+      tagNodes = Map.fromListWith (<>) [(toNFC e.transition, [e.sink]) | e <- edges, e.source == tagsNID]
+      having name shown = setFromList [n | (n, names) <- mapToList shown.tags, name `elem` map toNFC (toList names)] :: Set NID
+      -- the member label is shown as .
+      nameInNew name
+        | name == "" && (tagsNID `member` allTypes tree || tagsNID `elem` [e.sink | e <- edges, e.source == tagsNID || e.transition `elem` ["favorites", "worse"]]) = "."
+        | otherwise = name
+  pure . counterexample (show (old, new)) $
+    conjoin
+      [ counterexample ("the tag " <> show name) $
+          having (nameInNew name) new === expected (filter (`notMember` excludedLargeSystemNodeNIDs) ms) (having name old)
+      | (name, ms) <- mapToList tagNodes
+      ]
+      .&&. counterexample "names of tags" (filter (`notElem` map nameInNew (keys tagNodes)) (concatMap (map toNFC . toList) (toList new.tags)) === [])
+      .&&. new.lists
+      === mapFromList
+        [ (key, expected [e.sink | e <- edges, e.source == m, e.transition == l] before)
+        | (key@(m, l), before) <- mapToList old.lists
+        ]

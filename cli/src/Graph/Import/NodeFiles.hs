@@ -112,13 +112,12 @@ importNodeFilesWith clock reached program cutFutureTimes source target' = readab
       <> "; this can take minutes"
   let buildUnchanged new = do
         -- (not every failure to write says where)
-        types <- orChanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program cutFutureTimes source new plan withData
+        orChanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program cutFutureTimes source new plan withData
         reached GraphBuilt
         checkUnchanged
-        pure types
       naming path e = e {ioe_filename = ioe_filename e <|> Just path}
-  void . buildInPlace Import target buildUnchanged $ \types ->
-    sayErr (summary plan types attributes)
+  buildInPlace Import target buildUnchanged $ \() ->
+    sayErr (summary plan attributes)
 
 failWith :: Text -> IO a
 failWith = throwIO . OtherError
@@ -268,9 +267,8 @@ readSource clock reached cutFutureTimes source noted = do
     dataFile = takeFileName . legacyNodeDataFile source
     mayRead n = fileAccess (legacyNodeDataFile source n) True False False
 
--- | Make the graph in this directory. Returns the edges from types to files
--- that it added.
-build :: (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> Plan -> Set NID -> IO [(NID, NID)]
+-- | Make the graph in this directory
+build :: (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> Plan -> Set NID -> IO ()
 build reached program cutFutureTimes source new plan withData = do
   createLogGraph new
   types <-
@@ -321,7 +319,7 @@ build reached program cutFutureTimes source new plan withData = do
         examineFile answer (toList (findWithDefault mempty n plan.names)) (legacyNodeDataFile source n)
       Nothing -> failWith "its type can't be found, since file(1) gave no answer (no-file-type)"
 
-writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO [(NID, NID)]
+writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO ()
 writePlan tx plan contents = do
   for_ plan.nodes \n -> case toList (findWithDefault mempty n plan.times) of
     [] -> Store.addNode tx n Nothing
@@ -359,9 +357,9 @@ writePlan tx plan contents = do
           Named t -> label (PlainText t)
           KindOf -> pure kindOfNID
         Store.insertEdge tx (e $> l)
-  fmap catMaybes . for (mapToList contents) $ \(n, (content, found)) -> do
+  for_ (mapToList contents) $ \(n, (content, found)) -> do
     Store.setData tx n content
-    for found \evidence -> do
+    for_ found \evidence -> do
       tree <- readIORef types
       let (type', note) = findType tree evidence
       for_ note \text -> sayErr ("warning: " <> text)
@@ -370,7 +368,8 @@ writePlan tx plan contents = do
         Left mime -> do
           (tree', t) <- ensureType freshNode writeTypeEdge tree mime
           writeIORef types tree' $> t
-      Store.ensureEdge tx (Edge t memberLabelNID n) $> (t, n)
+      -- the plan may have it already, for an edge with a label of its own
+      Store.ensureEdge tx (Edge t memberLabelNID n)
   where
     freshNode = do
       n <- getStdRandom uniform
@@ -378,13 +377,13 @@ writePlan tx plan contents = do
       if taken then freshNode else pure n
 
 -- | What was imported, and what looks different in the new graph
-summary :: Plan -> [(NID, NID)] -> [(NID, [Text])] -> Text
-summary plan types attributes =
+summary :: Plan -> [(NID, [Text])] -> Text
+summary plan attributes =
   intercalate "\n" $
     ( "imported "
         <> counted (length plan.nodes) "node"
         <> ", "
-        <> counted (length plan.edges + length plan.urls) "edge"
+        <> counted (length plan.edges - plan.membersAdded + length plan.urls) "edge"
         <> " and "
         <> counted (length attributes) "data value"
     )
@@ -400,11 +399,12 @@ summary plan types attributes =
         <> [ counted plan.linksInOne "link" <> " became one with another between the same nodes"
            | plan.linksInOne > 0
            ]
-        <> listing
-          "these edges lead from a tag or a list of favorites or worse nodes and have a label \
-          \of their own, so the new graph doesn't show the nodes that they lead to with the tag \
-          \or in the list (edges-not-members)"
-          (map shownEdge (notMembers plan types))
+        <> [ "added "
+               <> counted plan.membersAdded "member edge"
+               <> " where a tag or a list of favorites or worse nodes led to a node only by edges \
+                  \with labels of their own, which don't give a tag or a place in a list in the new graph"
+           | plan.membersAdded > 0
+           ]
         <> listing
           ( counted (length (filter (not . null . snd) attributes)) "data file"
               <> " with Finder tags or other extended attributes that a user sets, which aren't \

@@ -281,14 +281,14 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, out, err) <-
       withSystemTempDirectory "ge-data" \dataHome ->
         readGeProcess $
-          proc "ge" ["--import-node-files=-s.g", "g", "-e", "nid"]
+          proc "ge" ["--import-node-files=-s.g", "g", "-e", "at (#book/first & #book/.) nid"]
             & setStdin (byteStringInput "")
             & setWorkingDir scratch
             & setEnv (geEnvironment dataHome environment)
     (code, null out) `shouldBe` (ExitSuccess, False)
     doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
-      all (`isInfixOf` said) ["(edges-not-members)", "-\"first\"-> ", ".g.importing1 is left", "(unfinished-import)" :: Text]
+      all (`isInfixOf` said) [", 10 edges and", "added 1 member edge where a tag", ".g.importing1 is left", "(unfinished-import)" :: Text]
     listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", ".g.importing1"])
   it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
@@ -436,8 +436,14 @@ spec_sqliteGraph = againIfGeIsKilled do
         removePathForcibly dir
   it "says all of a long summary that waits to be read when a signal arrives" $ inScratch \scratch -> do
     -- more than a pipe holds
-    let (source, dir, long) = (scratch </> "s.g", scratch </> "g", replicate 200000 'x')
-    _ <- geNew ["--new", source, "-e", "mk #book/" <> long <> "/y"]
+    let (source, dir) = (scratch </> "s.g", scratch </> "g")
+    _ <- geNew ["--new", source, "-e", intercalate "; " ["mk a" <> show i | i <- [1 .. 20 :: Int]]]
+    (_, ids, _) <- geNew [source, "-e", "at * nid"]
+    let datas = [source </> unpack (drop 1 w) <> ".data" | w <- words (decodeUtf8 ids), "@" `isPrefixOf` w]
+    length datas `shouldBe` 20
+    for_ datas (`writeFile` "text")
+    for_ [100 .. 299 :: Int] \i ->
+      runProcess_ (proc "/usr/bin/xattr" (["-w", "n" <> show i <> replicate 100 'x', "x"] <> datas))
     withSystemTempDirectory "ge-data" \dataHome -> do
       environment <- geEnvironment dataHome <$> getEnvironment
       let config =
@@ -460,7 +466,8 @@ spec_sqliteGraph = againIfGeIsKilled do
         threadDelay 200000
         said <- B.hGetContents (getStderr p)
         waitExitCode p `shouldReturn` ExitFailure (negate (fromIntegral Signals.sigINT))
-        decodeUtf8 said `shouldSatisfy` ((pack long <> "\"-> ") `isInfixOf`)
+        -- each attribute with its nodes
+        [length (words l) | l <- lines (decodeUtf8 said), "- n" `isPrefixOf` l] `shouldBe` replicate 200 22
   it "goes on with an interrupted creation, which is no graph" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         create = geNew ["--new", "--sqlite", dir, "-e", "mk a"]

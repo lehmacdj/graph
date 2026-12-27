@@ -10,7 +10,6 @@ module Graph.Import.NodeFiles.Plan
     InUse (..),
     Use (..),
     describeInUse,
-    notMembers,
     laterThan,
     shownEdge,
     unknownFields,
@@ -44,7 +43,12 @@ data Plan = Plan
   { nodes :: Set NID,
     -- | the times of nodes in the tree of dates, in milliseconds since 1970
     times :: Map NID (Set Int64),
+    -- | with a member edge beside those with labels of their own that lead from
+    -- a tag, or a list of favorites or worse nodes, to a node: node files count
+    -- them as membership too
     edges :: Set (Edge PlannedLabel),
+    -- | how many member edges that adds
+    membersAdded :: Int,
     -- | the domains and the rest of the imported URLs, and what they lead to
     urls :: Set (Text, Text, NID),
     -- | the labels of the edges into a node, in NFC, in which a file's name may
@@ -57,12 +61,6 @@ data Plan = Plan
     types :: TypeTree,
     -- | the nodes that have a type already, maybe one without a MIME type
     typed :: Set NID,
-    -- | the edges out of tag nodes and lists of favorites and worse nodes that
-    -- have a label of their own: node files count them as membership too
-    ownLabels :: Set (Edge Text),
-    -- | the tags that each tag node stands for, but for nodes that ge doesn't
-    -- count as tags
-    tags :: Map NID (Set Text),
     -- | the tags without a name, if @tags@ is also a tag, a type or a list: the
     -- edges to them get the member label then
     namelessTags :: Set NID,
@@ -276,24 +274,30 @@ planImport graph withData latest
       url <- httpUrl t
       guard (not (hasUserName url))
       pure (httpUrlParts url)
-    edges = setFromList [e $> planned e | e <- others]
+    carriedOver = setFromList [e $> planned e | e <- others] :: Set (Edge PlannedLabel)
+    membersAdded =
+      setFromList
+        [ e $> SystemLabel memberLabelNID
+        | e@(Edge source (PlainText _) _) <- toList carriedOver,
+          source `member` membersByAnyLabel
+        ]
+        `difference` carriedOver
     urls = setFromList [(toNFC domain, toNFC rest, e.sink) | (e, Just (domain, rest)) <- urlEdges]
 
     plan =
       Plan
         { nodes = Map.keysSet graph `difference` gone,
           times,
-          edges,
+          edges = carriedOver <> membersAdded,
+          membersAdded = length membersAdded,
           urls,
           names = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept],
           emptyDates = (Map.keysSet dates `Set.intersection` gone) `difference` (usedDays <> usedMonths <> usedYears),
           types,
           typed = setFromList [e.sink | e <- others, e.transition == "", e.source `member` allTypes types],
-          ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
-          tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID, e.sink `notMember` excludedLargeSystemNodeNIDs],
           namelessTags = setFromList [e.sink | e <- others, e.source == tagsNID, e.transition == "", planned e == SystemLabel memberLabelNID],
           timesLeftOut = Set.size (setFromList [(e.sink, t) | (e, t) <- moments, e.sink `member` gone]),
-          linksInOne = length kept - length edges - length urls,
+          linksInOne = length kept - length carriedOver - length urls,
           linksLeftOut =
             length [() | e <- allEdges, e.source `elem` [systemNodeNID, sequenceIDsNID], e.sink `member` leftOut]
         }
@@ -303,7 +307,7 @@ planImport graph withData latest
     leadingTo :: Set NID -> [(Edge Text, a, b)] -> Set NID
     leadingTo used below = setFromList [e.source | (e, _, _) <- below, e.sink `member` used]
     planned e
-      | e.transition == "", any (e.source `member`) [lists, allTypes types] = SystemLabel memberLabelNID
+      | e.transition == "", any (e.source `member`) [tags, lists, allTypes types] = SystemLabel memberLabelNID
       | otherwise = named e
     named e = maybe (PlainText (toNFC e.transition)) SystemLabel (lookup e.transition systemLabels)
     systemLabels :: Map Text NID
@@ -313,31 +317,13 @@ planImport graph withData latest
           ("worse", systemNodeNamed "worse"),
           ("description", descriptionLabelNID)
         ]
-    -- tags, and the lists of favorites and of worse nodes
-    lists =
-      setFromList [e.sink | e <- kept, e.source == tagsNID || e.transition `elem` ["favorites", "worse"]] ::
-        Set NID
+    tags = setFromList [e.sink | e <- kept, e.source == tagsNID] :: Set NID
+    -- of favorites and of worse nodes
+    lists = setFromList [e.sink | e <- kept, e.transition `elem` ["favorites", "worse"]] :: Set NID
+    -- not tags itself, whose edges have the names of the tags, and no node that
+    -- ge doesn't count as a tag
+    membersByAnyLabel = Set.delete tagsNID ((tags `difference` excludedLargeSystemNodeNIDs) <> lists)
     types = treeOf [Edge e.source (Named t) e.sink | e <- others, PlainText t <- [named e]]
-
--- | The edges with a label of their own whose nodes don't show the tag, or
--- aren't in the list, any more. Given are also the nodes of types that the
--- import gave files, which can be tags too.
-notMembers :: Plan -> [(NID, NID)] -> [Edge Text]
-notMembers plan types = filter isLost (toList plan.ownLabels)
-  where
-    members =
-      setFromList (types <> [(e.source, e.sink) | e <- toList plan.edges, e.transition == SystemLabel memberLabelNID]) ::
-        Set (NID, NID)
-    lists =
-      setFromList [e.sink | e <- toList plan.edges, e.transition `elem` map (SystemLabel . systemNodeNamed) ["favorites", "worse"]] ::
-        Set NID
-    -- several nodes can stand for a tag
-    tagged = setFromList [(tag, n) | (m, n) <- toList members, tag <- tagsOf m] :: Set (Text, NID)
-    tagsOf n = toList (findWithDefault mempty n plan.tags)
-    isLost e =
-      (e.source, e.sink)
-        `notMember` members
-        && (e.source `member` lists || any (\tag -> (tag, e.sink) `notMember` tagged) (tagsOf e.source))
 
 -- | The nodes with times later than this one, with those
 laterThan :: Int64 -> Map NID (Set Int64) -> Map NID (Set Int64)
@@ -464,35 +450,64 @@ spec_planImport = do
         ]
     p.typed `shouldBe` setFromList [n 7, n 9]
     setFromList [(e.source, e.sink) | e <- toList p.edges, e.transition == SystemLabel memberLabelNID]
-      `shouldBe` asSet (setFromList [(n 2, n 9), (n 3, n 9), (n 3, n 7), (n 4, n 8)])
+      `shouldBe` asSet (setFromList [(n 2, n 9), (n 3, n 9), (n 3, n 7), (n 4, n 8), (n 4, n 9)])
     p.linksLeftOut `shouldBe` 3
-  it "names edges with a label of their own unless another keeps the tag" do
+  it "adds one member edge where a tag or a list has only edges with labels of their own" do
+    let given =
+          [ Edge tagsNID "book" (n 1),
+            Edge tagsNID "book" (n 2),
+            Edge (n 1) "first" (n 5),
+            Edge (n 1) "e\x301" (n 5),
+            Edge (n 1) "\xe9" (n 5),
+            Edge (n 1) "second" (n 6),
+            Edge (n 1) "" (n 6),
+            -- another node of the tag has it as a member
+            Edge (n 1) "third" (n 7),
+            Edge (n 2) "" (n 7),
+            Edge (n 4) "favorites" (n 3),
+            Edge (n 3) "best" (n 8),
+            Edge (n 4) "worse" (n 9),
+            Edge (n 9) "worst" (n 8),
+            -- neither a tag nor a list
+            Edge (n 4) "x" (n 8)
+          ]
+    p <- planned given
+    membersOf p `shouldBe` [(n 1, n 5), (n 1, n 6), (n 1, n 7), (n 2, n 7), (n 3, n 8), (n 9, n 8)]
+    p.membersAdded `shouldBe` 4
+    -- the named edges stay, and only the two that are the same after NFC are one
+    [(e.source, t, e.sink) | e@(Edge _ (PlainText t) _) <- toList p.edges, e.source == n 1]
+      `shouldBe` [(n 1, "first", n 5), (n 1, "second", n 6), (n 1, "third", n 7), (n 1, "\xe9", n 5)]
+    p.linksInOne `shouldBe` 1
+  it "adds no member edge for an edge that gets a system label" do
     p <-
       planned
-        [ Edge tagsNID "book" (n 1),
+        ( Edge tagsNID "book" (n 1)
+            : [Edge (n 1) l (n i) | (l, i) <- [("description", 5), ("favorites", 6), ("worse", 7), ("description", 8), ("x", 8)]]
+        )
+    membersOf p `shouldBe` [(n 1, n 8)]
+  it "adds no member edge out of import-urls" do
+    p <-
+      planned
+        [ Edge tagsNID "url" importUrlsNID,
+          Edge (n 1) "favorites" importUrlsNID,
+          Edge importUrlsNID "https://a.com/x" (n 2)
+        ]
+    p.membersAdded `shouldBe` 0
+  it "adds no member edge out of tags, also if that is a tag or a list" do
+    p <-
+      planned
+        [ Edge tagsNID "tag" tagsNID,
+          Edge (n 1) "favorites" tagsNID,
           Edge tagsNID "book" (n 2),
-          Edge (n 1) "first" (n 5),
-          Edge (n 1) "second" (n 6),
-          Edge (n 1) "" (n 6),
-          Edge (n 1) "third" (n 7),
-          Edge (n 2) "" (n 7),
-          Edge (n 4) "favorites" (n 3),
-          Edge (n 3) "best" (n 8)
+          Edge (n 2) "first" (n 3)
         ]
-    notMembers p [] `shouldBe` [Edge (n 1) "first" (n 5), Edge (n 3) "best" (n 8)]
-    -- a node of a type that is a tag too
-    notMembers p [(n 2, n 5)] `shouldBe` [Edge (n 3) "best" (n 8)]
-  it "names a lost place in a list also if the node keeps the list's tag" do
-    let best = Edge (n 1) "best" (n 5)
-    p <-
-      planned
-        [ Edge tagsNID "red" (n 1),
-          Edge tagsNID "red" (n 2),
-          Edge (n 2) "" (n 5),
-          Edge (n 4) "favorites" (n 1),
-          best
-        ]
-    notMembers p [] `shouldBe` [best]
+    membersOf p `shouldBe` [(n 2, n 3)]
+  it "doesn't count sequence-ids as a tag, as ge doesn't, but as a list" do
+    let tag = [Edge tagsNID "red" sequenceIDsNID, Edge sequenceIDsNID "" (n 2), Edge sequenceIDsNID "7" (n 3)]
+    p <- planned tag
+    membersOf p `shouldBe` [(sequenceIDsNID, n 2)]
+    p' <- planned (Edge (n 1) "favorites" sequenceIDsNID : tag)
+    membersOf p' `shouldBe` [(sequenceIDsNID, n 2), (sequenceIDsNID, n 3)]
   it "finds times later than the latest that a node may have" do
     let late l = first (.tooLate) (planImport (graphOf dated) mempty l) $> ()
     late (Just 1740873600122) `shouldBe` Left (mapFromList [(n 9, singletonSet 1740873600123)])
@@ -512,17 +527,6 @@ spec_planImport = do
       `shouldBe` [ "@000000000001 has the field \"incoming\" twice",
                    "@000000000001 -\"x\"-> @000000000002 has the field \"n\" twice in the file of @000000000001"
                  ]
-  it "doesn't count sequence-ids as a tag, as ge doesn't" do
-    let note = Edge (n 1) "note" (n 2)
-    p <-
-      planned
-        [ Edge tagsNID "red" (n 1),
-          note,
-          Edge tagsNID "red" sequenceIDsNID,
-          Edge sequenceIDsNID "" (n 2),
-          Edge sequenceIDsNID "7" (n 3)
-        ]
-    notMembers p [] `shouldBe` [note]
   it "finds tags whose empty name becomes the member label" do
     let nameless = Edge tagsNID "" (n 1)
         listed = Edge (n 4) "favorites" tagsNID
@@ -605,6 +609,7 @@ spec_planImport = do
           )
         | m <- concat [[e.source, e.sink] | e <- es]
         ]
+    membersOf p = sort [(e.source, e.sink) | e <- toList p.edges, e.transition == SystemLabel memberLabelNID]
     planned es = either (fail . show) pure (planImport (graphOf es) mempty Nothing)
     dated =
       [ Edge importDatesNID "2025" (n 1),
