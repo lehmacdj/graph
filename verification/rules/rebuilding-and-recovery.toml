@@ -1680,7 +1680,42 @@ app = [
 
 [[rule]]
 section = "rebuilding"
-text = "Invalid changes keep state 4, and those that wait for an update keep state 2."
+text = "Judge every invalid change (state 4) anew, since an older program's check may have been wrong."
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "One that is valid gets state 1, and step 3 applies it as if it had just arrived."
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
+ge = "-"
+gap = "The model has no clock."
+
+[[rule]]
+section = "rebuilding"
+text = "One that this program doesn't fully know gets state 2."
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "One that is still invalid, or whose bytes don't give its id, keeps state 4. None of them stops the rebuild."
+formal = ["test_rebuild.py#test_as_if_it_had_never_been_wrong"]
+ge = "-"
+gap = "The model has no damaged changes."
+
+[[rule]]
+section = "rebuilding"
+text = "Changes that wait for an update keep state 2."
 app = ["verification/stores/compare.py#receive_run"]
 ge = "-"
 gap = "Only the final states are compared."

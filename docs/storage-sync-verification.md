@@ -273,6 +273,16 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 **Limits.** A merge is one step, and the directory's key can always still arrive. If the bucket loses the directory between its creation and the first status, both copies can go on.
 
+## A rebuild after wrong verdicts
+
+[test_rebuild.py](../verification/test_rebuild.py) asks whether a [rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding) corrects what an older program judged wrongly. That program has taken changes for valid, invalid or unknown that aren't, and they remove tags of each other in any order. The new program rebuilds, is stopped at any change, goes on, and applies what waited. In 20,000 random histories, it ends with the facts, tombstones, states and columns of a device that has always had the new program, or refuses since it can't read a change that was applied.
+
+- **All invalid changes must be judged before the first change is applied.** Otherwise a removal that is applied before the change it names leaves no tombstone, and the removed fact comes back.
+- A change that is valid after all needs its columns set, as when it arrives. Its device was the only one that was known.
+- One that the new program doesn't fully know must wait, and not stop the rebuild.
+
+**Limits.** At most 7 changes in one history. The clock, damaged changes, notices and lack of space are left out.
+
 ## The first step of a repair
 
 [test_repair.py](../verification/test_repair.py) follows the rules for [the repair](storage-sync-next/rebuilding-and-recovery.md#the-repair) and visits every state. Devices repair one bucket, up to two at once, or two copies that share a device id. They list segment by segment while others upload, segments are lost, engines crash, and users ask again. In every state of the four worlds, at most 390,412:
@@ -691,7 +701,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), a [rebuild after wrong verdicts](../verification/test_rebuild.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
