@@ -610,7 +610,7 @@ final class World: @unchecked Sendable {
         let store = try open(d)
         let own = try await store.deviceID()
         let target = if case .retire(let other) = kind { other } else { own }
-        let ask = Ask(by: own, of: target, isRejoin: kind == .rejoin)
+        let ask = Ask(from: d.name, by: own, of: target, isRejoin: kind == .rejoin)
         asks[ask, default: []].append(clock + d.offset)
         let request = try await DeviceRequest.begin(kind, store, entry: Entry(self, d))
         do {
@@ -626,6 +626,8 @@ final class World: @unchecked Sendable {
 
     /// When commands said that they wait for something
     struct Ask: Hashable {
+        // Copies have the same id, and a refusal ends the wait of only one.
+        var from = ""
         var by: DeviceID, of: DeviceID, isRejoin: Bool
     }
 
@@ -1757,7 +1759,8 @@ final class World: @unchecked Sendable {
         // It never reached another device, also if a copy removed it since.
         let left = Set(refused.map(\.name))
         let excused = added.filter { origins[$0]!.isSubset(of: left) }
-        if !excused.isDisjoint(with: shown.union(everShown)) {
+        // One that went back can have sent them before, and is refused now.
+        if !faults.contains("restore"), !excused.isDisjoint(with: shown.union(everShown)) {
             let reached = excused.intersection(shown.union(everShown))
             bad.append("excused edits reached others: \(list(reached))")
         }
@@ -1769,7 +1772,7 @@ final class World: @unchecked Sendable {
             let kept = new.filter { removers[$0, default: []].isDisjoint(with: left) }
             if !kept.isEmpty { bad.append("excused, though nobody removed it: \(list(kept))") }
         }
-        mayBeLost.formUnion(excused)
+        mayBeLost.formUnion(excused.subtracting(shown))
         // What only they removed is still there for the others.
         if !faults.contains("restore") {
             let names = Set(refused.map(\.name))
