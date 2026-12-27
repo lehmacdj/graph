@@ -68,7 +68,10 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
             var lock = try LocalFileLock(lockURL, waits: false)
             if lock == nil {
                 let notice = DispatchWorkItem(block: onWait)
-                DispatchQueue.global().asyncAfter(deadline: .now() + 1, execute: notice)
+                // Not a global queue, for the reason in `DarwinNotification`. It has the queue
+                // to itself, since showing the notice can take long.
+                DispatchSerialQueue(label: "LockedFile")
+                    .asyncAfter(deadline: .now() + 1, execute: notice)
                 defer { notice.cancel() }
                 lock = try LocalFileLock(lockURL, waits: true)
             }

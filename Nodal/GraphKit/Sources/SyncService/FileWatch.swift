@@ -8,6 +8,8 @@ import Synchronization
 final class FileWatch: Sendable {
     private typealias Source = any DispatchSourceFileSystemObject
 
+    /// Not a global queue, for the reason in `DarwinNotification`.
+    private let queue = DispatchSerialQueue(label: "FileWatch", qos: .utility)
     private let directory: Source
     /// Of the file that is there now. A file that replaces it needs a new one.
     private let file = Mutex<Source?>(nil)
@@ -24,7 +26,7 @@ final class FileWatch: Sendable {
 
     private init(_ url: URL, _ changed: @escaping @Sendable () -> Void) throws {
         // Its entry in the directory changes if the file is another one.
-        directory = try Self.source(url.deletingLastPathComponent(), .write)
+        directory = try Self.source(url.deletingLastPathComponent(), .write, queue)
         directory.setEventHandler { [weak self] in
             self?.watchFile(url, changed)
             changed()
@@ -34,7 +36,7 @@ final class FileWatch: Sendable {
     }
 
     private func watchFile(_ url: URL, _ changed: @escaping @Sendable () -> Void) {
-        let new = try? Self.source(url, [.write, .extend])
+        let new = try? Self.source(url, [.write, .extend], queue)
         new?.setEventHandler(handler: changed)
         new?.activate()
         file.withLock {
@@ -49,12 +51,12 @@ final class FileWatch: Sendable {
     }
 
     private static func source(
-        _ url: URL, _ events: DispatchSource.FileSystemEvent
+        _ url: URL, _ events: DispatchSource.FileSystemEvent, _ queue: DispatchQueue
     ) throws -> Source {
         let fd = open(url.path, O_EVTONLY | O_CLOEXEC)
         guard fd >= 0 else { throw GraphStoreError.fileSystem(path: url.path, errno: errno) }
         let source = DispatchSource.makeFileSystemObjectSource(
-            fileDescriptor: fd, eventMask: events, queue: .global(qos: .utility))
+            fileDescriptor: fd, eventMask: events, queue: queue)
         source.setCancelHandler { close(fd) }
         return source
     }

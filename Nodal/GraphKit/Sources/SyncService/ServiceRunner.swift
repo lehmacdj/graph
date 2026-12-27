@@ -371,9 +371,11 @@ final class SignalHandlers: Sendable {
 
     init(_ signals: [Int32], handler: @escaping @Sendable (Int32) -> Void) {
         self.signals = signals
+        // Not a global queue, for the reason in `DarwinNotification`.
+        let queue = DispatchSerialQueue(label: "SignalHandlers")
         sources = signals.map { number in
             signal(number, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            let source = DispatchSource.makeSignalSource(signal: number, queue: queue)
             source.setEventHandler { handler(number) }
             source.resume()
             return source
