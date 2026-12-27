@@ -7,7 +7,7 @@
 //              [gone] [status] [plant] [back] [older] [empty]
 //              [loss] [ends] [files] [repair] [first] [keys] [merge] [retire] [pause]
 //              [edges] [same] [move] [clocks] [rebuild]
-//              [drift] [hidden] [trace]
+//              [drift] [hidden] [merged] [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   outages   during some cycles, half of the requests fail
@@ -45,6 +45,9 @@
 //             device has read, except what is far ahead of its clock.
 //   hidden    with retire, without crash and copy: a file is away when its change
 //             is sent, and then there again, but at first it can't be read
+//   merged    a later program writes segments that hold the changes of several
+//             others, deletes some or all of those, now or later, and puts
+//             objects under merged/. Without loss, nobody may report one.
 //
 // At the end the faults stop. If the bucket lost something, every device is
 // asked for a repair. Then all sync, some start again, and a new device joins.
@@ -977,6 +980,7 @@ final class World: @unchecked Sendable {
             try await ask(d)
             count("second requests during a repair")
         }
+        if !isCalm, depth == 1, faults.contains("merged"), random.chance(0.03) { try await merge() }
         guard !isCalm, depth == 1, faults.contains("between"), random.chance(0.05) else { return }
         // An upload of a file can't wait for itself.
         if let engine = beside, !key.contains("/blobs/"), random.chance(0.3) {
@@ -1350,6 +1354,65 @@ final class World: @unchecked Sendable {
         count("planted names")
     }
 
+    /// Segments whose changes another one holds too, and that one
+    var merged: [(old: [String], new: String)] = []
+
+    /// What a later program may do with the segments of a log
+    func merge() async throws {
+        if random.chance(0.4), let k = merged.indices.randomElement(using: &random) {
+            let (old, new) = merged.remove(at: k)
+            let present = Set(await bucket.keys)
+            guard present.contains(new) else { return }
+            var left: [String] = []
+            for key in old where present.contains(key) {
+                if random.chance(0.8) { try await bucket.delete(key) } else { left.append(key) }
+            }
+            count("times that merged segments were deleted")
+            note("deletes \(old.count - left.count) of \(old.count) merged segments")
+            if !left.isEmpty { merged.append((left, new)) }
+            return
+        }
+        let start = "\(graph.hex)/", keys = World.keys(graph)
+        let logs = Dictionary(grouping: await bucket.keys.filter { $0.hasPrefix(start + "ops/") }) {
+            $0.prefix(through: $0.lastIndex(of: "/")!)
+        }.filter { $0.value.count > 1 }.sorted { $0.key < $1.key }
+        guard let log = logs.randomElement(using: &random)?.value.sorted() else { return }
+        let from = Int.random(in: 0..<log.count - 1, using: &random)
+        let chosen = log[from...Int.random(in: from + 1..<log.count, using: &random)]
+        var device: DeviceID?, first = UInt64.max, last: UInt64 = 0
+        var changes: [Data] = [], old: [String] = []
+        for key in chosen {
+            guard let name = ObjectName(path: String(key.dropFirst(start.count))),
+                case .segment(let of, let positions, _) = name,
+                let object = await bucket.object(key), let plain = try? keys.open(object, as: name)
+            else { continue }
+            var rest = try LogSegment.Changes(of: ByteSource(plain))
+            while let change = try rest.next() {
+                let bytes = try change.read(0..<change.count)
+                if !changes.contains(bytes) { changes.append(bytes) }
+            }
+            (device, first) = (of, min(first, positions.lowerBound))
+            last = max(last, positions.upperBound)
+            old.append(key)
+        }
+        guard let device, old.count > 1 else { return }
+        if random.chance(0.2) { changes.shuffle(using: &random) }
+        let plain = LogSegment.encode(
+            graph: graph, device: device, positions: first...last, operations: changes)
+        var tagger = keys.segmentTagger
+        tagger.update(plain)
+        let name = ObjectName.segment(
+            device: device, positions: first...last, tag: tagger.tagPrefix)
+        let object = try keys.seal(plain, as: name)
+        try await bucket.put(
+            "\(start)merged/v1/\(device.hex)/\(last)", .data(random.chance(0.5) ? object : plain))
+        guard random.chance(0.8) else { return }
+        try await bucket.put(start + name.path, .data(object))
+        merged.append((old.filter { $0 != start + name.path }, start + name.path))
+        note("merges \(old.count) segments of \(device.hex.prefix(4)), \(changes.count) changes")
+        count("merged segments")
+    }
+
     func lose() async throws {
         let kind = faults.contains("loss") && random.chance(0.7) ? "/ops/" : "/devices/"
         let keys = await faulty.keys.filter { $0.contains(kind) }
@@ -1463,6 +1526,7 @@ final class World: @unchecked Sendable {
                 (isOut, crashIn) = (false, nil)
                 continue
             }
+            if faults.contains("merged"), random.chance(0.08) { try await merge() }
             if faults.contains("pause"), random.chance(0.05) {
                 try await pause(d)
                 continue
@@ -1758,6 +1822,10 @@ for seed in first..<first + runs {
         let bad = try await world.run()
         if faults.contains("trace") {
             print(world.graph.hex, world.steps.joined(separator: "\n"))
+        }
+        if faults.contains("merged"), !world.stops.isEmpty, !world.losesSomething,
+            faults.isDisjoint(with: ["restore", "gone", "status", "plant", "back"]) {
+            print("seed \(seed): reports, though nothing was lost", world.stops)
         }
         if !world.stops.isEmpty { stopped += 1 }
         if !world.stops.isEmpty, world.mayBeLost.isEmpty {
