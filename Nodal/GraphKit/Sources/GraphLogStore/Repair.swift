@@ -43,7 +43,7 @@ extension LogStore {
             try tables.dropSyncState(SyncStateKey.repairReport)
             // It is about the bucket that the graph leaves, or says that it has to move.
             if try tables.remote(SyncStateKey.remote) != remote {
-                try tables.dropSyncState(SyncStateKey.lastError)
+                try tables.dropLastError()
             }
         }
         announceChange()
@@ -84,7 +84,7 @@ extension LogStore {
             try announceLongWrite()
             try tables.forgetBucket(for: remote)
             // It is about the old bucket.
-            try tables.dropSyncState(SyncStateKey.lastError)
+            try tables.dropLastError()
         }
         announceChange()
     }

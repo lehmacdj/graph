@@ -16,12 +16,13 @@ import DAL.Log.Wants (engineRuns)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (maxDrift)
 import Data.Text qualified as T
-import Data.Time (LocalTime, utcToLocalZonedTime, zonedTimeToLocalTime)
+import Data.Time (LocalTime, ZonedTime, getCurrentTime, nominalDay, utcToLocalZonedTime, zonedTimeToLocalTime, zonedTimeToUTC)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import MyPrelude
 import System.Directory (canonicalizePath, getHomeDirectory)
 
 syncWarnings :: LogGraph -> IO [Text]
-syncWarnings g = warningsOf (pack g.directory) <$> syncState g
+syncWarnings g = warningsOf (pack g.directory) <$> getCurrentTime <*> syncState g
 
 -- | What the warnings are about
 data SyncState = SyncState
@@ -40,6 +41,8 @@ data SyncState = SyncState
     -- | by how many ms this device's clock is ahead of the object storage's
     clockOffset :: Maybe Int64,
     lastErrors :: [Text],
+    -- | since when there has always been one
+    failingSince :: Maybe ZonedTime,
     notices :: [Text],
     -- | only counted if a notice is about one
     invalidChanges :: Int64
@@ -48,8 +51,8 @@ data SyncState = SyncState
 -- | The warnings of a graph in this directory. The app and `ge sync status`
 -- have the same (GraphSync/SyncProblem.swift), and shared/sync-problems.json
 -- checks both.
-warningsOf :: Text -> SyncState -> [Text]
-warningsOf dir s
+warningsOf :: Text -> UTCTime -> SyncState -> [Text]
+warningsOf dir now s
   | not s.isSynced = [merging | s.isMerging]
   | otherwise = concat [notRunning, clock, failed, map notice s.notices]
   where
@@ -107,9 +110,21 @@ warningsOf dir s
         abs ms > maxDrift `div` 2
       ]
     failed =
-      [ "syncing the graph failed: " <> intercalate "; " errors <> " (sync-error)"
+      [ maybe
+          "syncing the graph failed"
+          ("syncing the graph has failed for more than a day, since " <>)
+          failingForADay
+          <> ": "
+          <> intercalate "; " errors
+          <> " (sync-error)"
       | not (null errors)
       ]
+    -- an address with a mistake looks like a lost connection too, but doesn't
+    -- get better
+    failingForADay = do
+      since <- s.failingSince
+      guard (diffUTCTime now (zonedTimeToUTC since) >= nominalDay)
+      pure (day (zonedTimeToLocalTime since))
     -- the engine records the retirement too
     errors = filter (\e -> not (s.isRetired && "(device-retired)" `isSuffixOf` e)) s.lastErrors
     notice text =
@@ -155,6 +170,7 @@ syncState g = handle (throwIO . databaseFailure) do
   merging <- state "merge_remote"
   offset <- state "clock_offset_ms"
   failure <- state "last_error"
+  failingSince <- traverse (utcToLocalZonedTime . fromMilliseconds) . number =<< state "failing_since_ms"
   notices <- concatMap lines . text <$> state "notices"
   -- a scan of the log, so only for such a notice
   invalid <-
@@ -181,6 +197,7 @@ syncState g = handle (throwIO . databaseFailure) do
     number found = headMay [n | [SQLInteger n] <- found]
     text found = [t | [SQLText t] <- found]
     local = fmap zonedTimeToLocalTime . utcToLocalZonedTime
+    fromMilliseconds ms = posixSecondsToUTCTime (fromIntegral ms / 1000)
 
 -- | What the sync service's configuration has of a graph
 -- (docs/storage-sync-next/commands-and-configuration.md, Sync configuration)

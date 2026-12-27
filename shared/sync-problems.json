@@ -1,5 +1,6 @@
 {
   "directory": "/graphs/my notes",
+  "now": "2026-12-27T10:05:00Z",
   "cases": [
     {
       "name": "all is well",
@@ -286,6 +287,82 @@
         "lastErrors": [
           "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
         ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "waits",
+          "ge": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)",
+          "app": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "no connection for almost a day",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
+        "failingSince": "2026-12-26T10:05:01Z",
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "waits",
+          "ge": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)",
+          "app": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "no connection for a day",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
+        "failingSince": "2026-12-26T10:05:00Z",
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph has failed for more than a day, since 2026-12-26 10:05: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)",
+          "app": "syncing the graph has failed for more than a day, since 2026-12-26 10:05: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "another error for a day",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Object storage refused GET: Access Denied (HTTP 403, AccessDenied)"
+        ],
+        "failingSince": "2026-12-20T10:05:00Z",
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph has failed for more than a day, since 2026-12-20 10:05: Object storage refused GET: Access Denied (HTTP 403, AccessDenied) (sync-error)",
+          "app": "syncing the graph has failed for more than a day, since 2026-12-20 10:05: Object storage refused GET: Access Denied (HTTP 403, AccessDenied) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "an error since a time that is still to come",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
+        "failingSince": "2027-12-20T10:05:00Z",
         "unsent": 4
       },
       "warnings": [

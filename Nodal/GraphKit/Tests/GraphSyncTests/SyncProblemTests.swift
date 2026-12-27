@@ -2,12 +2,14 @@ import Foundation
 @testable import GraphLogStore
 import GraphStore
 @testable import GraphSync
+import Synchronization
 import Testing
 
 /// `ge` checks the same cases (DAL/Log/SyncWarnings.hs).
 @Suite struct SyncProblemTests {
     private struct Cases: Decodable {
         var directory: String
+        var now: Date
         var cases: [Case]
     }
     private struct Case: Decodable {
@@ -23,6 +25,7 @@ import Testing
         var unsent: Int
         var clockOffset: Int64?
         var lastErrors: [String]?
+        var failingSince: Date?
         var notices: [String]?
         var invalidChanges: Int?
     }
@@ -49,10 +52,10 @@ import Testing
             }
             (state.unsent, state.clockOffset) = (given.unsent, given.clockOffset)
             (state.lastErrors, state.notices) = (given.lastErrors ?? [], given.notices ?? [])
-            state.invalidChanges = given.invalidChanges ?? 0
+            (state.failingSince, state.invalidChanges) = (given.failingSince, given.invalidChanges ?? 0)
             for advice in [SyncAdvice.ge, .app] {
                 let problems = state.problems(
-                    of: URL(filePath: all.directory), advice: advice, timeZone: .gmt)
+                    of: URL(filePath: all.directory), advice: advice, now: all.now, timeZone: .gmt)
                 #expect(problems.map(\.text) == test.warnings.map { advice == .ge ? $0.ge : $0.app },
                     "\(test.name)")
                 #expect(problems.map(\.code) == test.warnings.map(\.code), "\(test.name)")
@@ -71,6 +74,31 @@ import Testing
         #expect(try await GraphSyncState(of: store, nil).lastError == "a (x); b c (y)")
         try await store.setLastErrors([])
         #expect(try await store.syncText("last_error") == nil)
+    }
+
+    /// The first error says since when, however it changes, until there is none.
+    @Test func failingSince() async throws {
+        let time = Mutex<Int64>(1_000)
+        let store = try LogStore.create(
+            at: temporaryGraphDirectory(), graph: testGraph,
+            options: .test(now: { time.withLock { $0 } }))
+        func since() async throws -> Int64? { try await store.syncState().failingSince }
+        try await store.setLastErrors(["a (x)"])
+        time.withLock { $0 = 2_000 }
+        try await store.setLastErrors(["a (x)"])
+        try await store.setLastErrors(["b (y)", "a (x)"])
+        #expect(try await since() == 1_000)
+        #expect(try await GraphSyncState(of: store, nil).failingSince
+            == Date(timeIntervalSince1970: 1))
+        try await store.setLastErrors([])
+        #expect(try await since() == nil)
+        try await store.setLastErrors(["a (x)"])
+        #expect(try await since() == 2_000)
+        // What an earlier version recorded has no time.
+        try await store.run("DELETE FROM sync_state WHERE key = 'failing_since_ms'")
+        time.withLock { $0 = 3_000 }
+        try await store.setLastErrors(["a (x)"])
+        #expect(try await since() == 3_000)
     }
 
     /// A local graph is incomplete meanwhile too.
@@ -131,6 +159,11 @@ import Testing
         state.lastErrors.append(
             "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)")
         #expect(problems().map(\.short) == ["No connection"])
+        state.failingSince = now - 86_400
+        #expect(problems().map(\.short) == ["No connection for more than a day"])
+        #expect(problems().map(\.kind) == [.repair])
+        state.failingSince = now - 86_399
+        #expect(problems().map(\.kind) == [.waits])
         state.notices = ["retired: x", "file missing: y"]
         #expect(problems().map(\.short) == ["No connection", "A device was retired", "File missing"])
         #expect(GraphSyncState.first(of: problems())?.short == "File missing")

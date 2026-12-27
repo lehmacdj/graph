@@ -20,6 +20,7 @@ An id never changes its meaning or its text. A new name gets a new id.
 Cases of what is wrong with syncing a graph, and how the programs say it ([Commands and configuration](../docs/storage-sync-next/commands-and-configuration.md)). `ge`'s warnings when it opens a graph, `ge sync status` and the app's status have the same words, and the tests of both implementations check them against these cases. The programs don't read this file.
 
 - `directory`: that of the graph in every case. Times are in UTC.
+- `now`: when the programs look, in every case.
 - `cases`: each with a `state` and the `warnings` that it gives, in this order. What a state leaves out is false, nothing or zero, but `isSynced` is true. An `unsent` of 100000 means that many or more, since the programs count no further.
   - `kind`: `repair` for what someone has to do something about, which the app shows in red; `waits` for what can end by itself; `notSyncing` for what the user chose, a pause or a recovery.
   - `ge` and `app`: the text on a Mac, which names commands, and on iOS.

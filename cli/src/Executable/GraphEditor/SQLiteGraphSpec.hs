@@ -2361,6 +2361,15 @@ spec_labelsInCommands = do
                                <> " dismisses the notices (sync-notice)"
                            ]
                          )
+        set "failing_since_ms" (SQLInteger 4102444800000)
+        opening >>= \(_, warnings) ->
+          take 1 (drop 2 warnings)
+            `shouldBe` [ "warning: syncing the graph failed: no network (offline); no space left (full) (sync-error)"
+                       ]
+        set "failing_since_ms" (SQLInteger 200000000)
+        opening >>= \(_, warnings) ->
+          take 1 (drop 2 warnings)
+            `shouldSatisfy` any ("warning: syncing the graph has failed for more than a day, since 1970-01-0" `isPrefixOf`)
         set "clock_offset_ms" (SQLInteger (-31000))
         opening >>= \(_, warnings) ->
           take 1 (drop 1 warnings)

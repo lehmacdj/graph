@@ -74,6 +74,8 @@ public struct SyncProblem: Sendable, Equatable {
 
 extension GraphSyncState {
     /// The first one is the most important.
+    /// - Parameter now: an error counts as one that ends by itself for a day. Nothing waits for
+    ///   that, so whoever shows the problems asks again.
     public func problems(
         of directory: URL, advice: SyncAdvice, now: Date = .now, timeZone: TimeZone = .current
     ) -> [SyncProblem] {
@@ -138,14 +140,20 @@ extension GraphSyncState {
         // The engine records the retirement too.
         let lastErrors = lastErrors.filter { !isRetired || !$0.hasSuffix("(device-retired)") }
         if let lastError = lastErrors.asOneText {
+            // An address with a mistake looks like a lost connection too, but doesn't get better.
+            let longSince = failingSince.flatMap { now.timeIntervalSince($0) >= 86_400 ? $0 : nil }
             let isPassing = lastErrors.allSatisfy(Self.isPassing)
             let isOffline = lastErrors.contains { $0.contains(/\(NSURLErrorDomain -\d+\)$/) }
-            add("sync-error", isPassing ? .waits : .repair,
-                !isPassing ? "Syncing failed"
+            add("sync-error", isPassing && longSince == nil ? .waits : .repair,
+                (!isPassing ? "Syncing failed"
                     : isOffline ? "No connection"
-                    : lastErrors.contains(where: NotAllSent.isOne) ? "Not everything is sent yet"
-                    : "Object storage isn't available now",
-                "syncing the graph failed: \(advice.adapted(lastError, of: directory))")
+                    : lastErrors.contains(where: NotAllSent.isOne)
+                    ? (longSince == nil ? "Not everything is sent yet" : "Not everything was sent")
+                    : "Object storage isn't available" + (longSince == nil ? " now" : ""))
+                    + (longSince == nil ? "" : " for more than a day"),
+                (longSince.map {
+                    "syncing the graph has failed for more than a day, since \($0.shown(in: timeZone))"
+                } ?? "syncing the graph failed") + ": \(advice.adapted(lastError, of: directory))")
         }
         for notice in notices {
             var text = advice.adapted(notice, of: directory)

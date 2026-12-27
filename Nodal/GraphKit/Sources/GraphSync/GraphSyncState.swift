@@ -35,6 +35,8 @@ public struct GraphSyncState: Sendable, Equatable {
     /// Why the engine doesn't get on. Each stays until the same work succeeds.
     public var lastErrors: [String] = []
     public var lastError: String? { lastErrors.asOneText }
+    /// Since when there has always been one.
+    public var failingSince: Date?
     public var notices: [String] = []
     /// How many changes are invalid. Only counted if a notice is about one.
     public var invalidChanges = 0
@@ -55,6 +57,7 @@ public struct GraphSyncState: Sendable, Equatable {
         isRebuilding = state.maintenance == .rebuilding
         isRetired = state.isRetired
         lastErrors = state.lastErrors
+        failingSince = state.failingSince.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
         notices = try await store.notices()
         guard isSynced else { return }
         isRunning = try EngineLock.isHeld(graph: store.directory)

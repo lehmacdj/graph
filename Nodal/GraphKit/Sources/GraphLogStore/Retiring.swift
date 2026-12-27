@@ -204,7 +204,7 @@ extension LogStore {
         }
         try await transaction(by: .request) {
             try tables.dropSyncState(SyncStateKey.rejoinRequested)
-            if let error { try tables.setSyncState(SyncStateKey.lastError, error) }
+            if let error { try tables.setLastError(error, at: options.now()) }
         }
         announceChange()
     }
@@ -324,6 +324,6 @@ extension LogTables {
     func takeNewID() throws {
         try setMeta("device_id", DeviceID.random())
         try dropNotices(.retired)
-        try dropSyncState(SyncStateKey.lastError)
+        try dropLastError()
     }
 }

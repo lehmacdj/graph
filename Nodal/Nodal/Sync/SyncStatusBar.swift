@@ -22,7 +22,7 @@ struct SyncStatusBar: View {
         VStack(spacing: 0) {
             if status.state?.summary() != nil || !problems.isEmpty || status.problem != nil {
                 Divider()
-                Button(action: showSettings) { label(problems) }
+                Button(action: showSettings) { label }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows the sync settings")
             }
@@ -30,10 +30,10 @@ struct SyncStatusBar: View {
         .onChange(of: scenePhase) { status.isInBackground = scenePhase == .background }
     }
 
-    private func label(_ problems: [SyncProblem]) -> some View {
-        // it says how long ago the last sync was
+    private var label: some View {
+        // it says how long ago the last sync was, and what has failed for a day isn't passing
         TimelineView(.everyMinute) { _ in
-            let problem = GraphSyncState.first(of: problems)
+            let problem = GraphSyncState.first(of: settings.problems)
             let summary = status.state?.summary()
             if status.problem != nil {
                 Text("Can't read the sync status").foregroundStyle(.red)

@@ -5,12 +5,12 @@ module DAL.Log.SyncWarningsSpec where
 import DAL.Log.SyncWarnings
 import Data.Aeson (Value, withObject, (.!=), (.:), (.:?))
 import Data.Aeson.Types (Parser, parseEither)
-import Data.Time (LocalTime, utc, utcToLocalTime)
+import Data.Time (LocalTime, utc, utcToLocalTime, utcToZonedTime)
 import MyPrelude
 import Utils.SharedFile (sharedFile)
 import Utils.Testing
 
-data Cases = Cases {directory :: Text, cases :: [Case]}
+data Cases = Cases {directory :: Text, now :: UTCTime, cases :: [Case]}
   deriving stock (Generic)
   deriving anyclass (FromJSON)
 
@@ -37,6 +37,7 @@ syncState = withObject "state" \o -> do
   unsent <- o .: "unsent"
   clockOffset <- o .:? "clockOffset"
   lastErrors <- o .:? "lastErrors" .!= []
+  failingSince <- fmap (utcToZonedTime utc) <$> o .:? "failingSince"
   notices <- o .:? "notices" .!= []
   invalidChanges <- o .:? "invalidChanges" .!= 0
   pure SyncState {..}
@@ -47,7 +48,7 @@ spec_syncWarnings :: Spec
 spec_syncWarnings = do
   let parsed = eitherDecodeStrict $ encodeUtf8 @Text $(sharedFile "sync-problems.json")
   it "has the shared cases" $ map (length . (.cases)) parsed `shouldSatisfy` either (const False) (> 10)
-  for_ parsed \Cases {directory, cases} -> for_ cases \Case {name, state, warnings} ->
+  for_ parsed \Cases {directory, now, cases} -> for_ cases \Case {name, state, warnings} ->
     it ("warns as in the shared case: " <> unpack name) $
-      map (warningsOf directory) (parseEither syncState state)
+      map (warningsOf directory now) (parseEither syncState state)
         `shouldBe` Right (map (.ge) warnings)

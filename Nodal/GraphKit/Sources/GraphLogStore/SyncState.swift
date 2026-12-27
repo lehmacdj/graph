@@ -33,6 +33,8 @@ public struct SyncState: Sendable {
     /// What the user is to know of the engine's last pass.
     public var lastErrors: [String]
     public var lastError: String? { lastErrors.asOneText }
+    /// Since when there has always been one, in milliseconds.
+    public var failingSince: Int64?
     /// When the last complete listing ended, in milliseconds.
     public var lastListing: Int64?
     /// By this device's clock, in milliseconds.
@@ -103,6 +105,7 @@ extension LogStore {
                     .flatMap(DeviceID.init(hex:)),
                 lastErrors: try tables.syncState(SyncStateKey.lastError)?.text?
                     .split(separator: "\n").map(String.init) ?? [],
+                failingSince: try tables.syncState(SyncStateKey.failingSince)?.int64,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 now: options.now(),
                 newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0,
@@ -127,14 +130,17 @@ extension LogStore {
     /// Each error is one line, so that its code can be told from the others'.
     public func setLastErrors(_ errors: [String]) async throws {
         let text = errors.isEmpty ? nil : errors.map(\.asOneLine).joined(separator: "\n")
-        guard try read({ try tables.syncState(SyncStateKey.lastError)?.text }) != text else {
-            return
+        let isSame = try read {
+            // An earlier version recorded an error without its time.
+            try tables.syncState(SyncStateKey.lastError)?.text == text
+                && (tables.syncState(SyncStateKey.failingSince) == nil) == (text == nil)
         }
+        if isSame { return }
         try await transaction(by: .engine) {
             if let text {
-                try tables.setSyncState(SyncStateKey.lastError, text)
+                try tables.setLastError(text, at: options.now())
             } else {
-                try tables.dropSyncState(SyncStateKey.lastError)
+                try tables.dropLastError()
             }
         }
         announceChange()
@@ -165,6 +171,19 @@ extension LogStore {
 extension LogTables {
     func isRetired(_ device: DeviceID) throws -> Bool {
         try db.row("SELECT retired_ms FROM device WHERE device = ?", [device])?[0].int64 != nil
+    }
+
+    /// - Parameter now: since when it goes wrong, unless something else did before it.
+    func setLastError(_ text: String, at now: Int64) throws {
+        try setSyncState(SyncStateKey.lastError, text)
+        if try syncState(SyncStateKey.failingSince) == nil {
+            try setSyncState(SyncStateKey.failingSince, now)
+        }
+    }
+
+    func dropLastError() throws {
+        try dropSyncState(SyncStateKey.lastError)
+        try dropSyncState(SyncStateKey.failingSince)
     }
 
     func dropSyncState(_ key: String) throws {
