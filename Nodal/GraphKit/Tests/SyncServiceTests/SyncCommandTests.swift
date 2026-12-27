@@ -113,6 +113,25 @@ final class Mac: Sendable {
     }
 }
 
+/// Like a Keychain that can't be read while the device is locked.
+private final class LockableCredentialStore: CredentialStore {
+    let stored = InMemoryCredentialStore()
+    let isLocked = Mutex(false)
+
+    func load(for bucket: BucketID) throws -> S3Credentials? {
+        if isLocked.withLock({ $0 }) {
+            throw ServiceError.keychain(
+                operation: "read the credentials", status: errSecInteractionNotAllowed)
+        }
+        return stored.load(for: bucket)
+    }
+    func accessKeyID(for bucket: BucketID) -> String? { stored.accessKeyID(for: bucket) }
+    func save(_ credentials: S3Credentials, for bucket: BucketID) {
+        stored.save(credentials, for: bucket)
+    }
+    func delete(for bucket: BucketID) { stored.delete(for: bucket) }
+}
+
 /// Waits until this holds. The engines look for changes of others when the configuration
 /// changes, so this says that it did.
 func eventually(
@@ -1789,6 +1808,70 @@ func eventually(
         }
         #expect(mac.log.components(separatedBy: "Can't sync").count == 2)
         #expect(mac.log.hasSuffix("Stopped\n"))
+    }
+
+    /// A recovery can take long, and edits of the other graphs would wait for it.
+    @Test func recoveryStopsOnlyItsGraph() async throws {
+        let mac = Mac()
+        let one = try await mac.create("one"), two = try await mac.create("two")
+        for name in ["one", "two"] { _ = try await mac.run(["add", name] + mac.remote) }
+        func starts(_ name: String) -> Int {
+            mac.log.components(separatedBy: "Syncing \(mac.path(name))\n").count - 1
+        }
+        try await mac.whileServing {
+            try await eventually { starts("one") == 1 && starts("two") == 1 }
+            // As a recovery does before it begins.
+            try mac.configuration.change { $0.graphs[0].recoveries = [RecoveryMark(.rebuild)] }
+            try await eventually { try !EngineLock.isHeld(graph: one.directory) }
+            #expect(try EngineLock.isHeld(graph: two.directory))
+            try await two.write { _ = try $0.createNode() }
+            try await eventually { try await two.unsentChanges().count == 0 }
+            #expect(try !EngineLock.isHeld(graph: one.directory))
+            try mac.configuration.change { $0.graphs[0].recoveries = [] }
+            try await eventually { starts("one") == 2 }
+
+            #expect(try await mac.run(["rebuild", "one"]).status == 0)
+            try await eventually { starts("one") == 3 }
+            #expect(!mac.log.contains("Stopped syncing \(mac.path("two"))"))
+        }
+        #expect(starts("two") == 1)
+    }
+
+    /// An engine that was stopped for this couldn't start again before somebody unlocks the
+    /// device, although it has the credentials that it needs.
+    @Test func credentialsThatCannotBeRead() async throws {
+        let bucket = InMemoryObjectStore(), credentials = LockableCredentialStore()
+        let mac = Mac {
+            $0.credentials = credentials
+            $0.bucket = { _, stored in
+                _ = try stored()
+                return bucket
+            }
+        }
+        let id = BucketID(endpoint: "https://e.example", bucket: "b")
+        credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "one"), for: id)
+        let store = try await mac.create("g")
+        _ = try await mac.run(
+            ["add", "g", "--endpoint", id.endpoint, "--bucket", id.bucket, "--prefix", "p"])
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+            credentials.isLocked.withLock { $0 = true }
+            try await eventually {
+                mac.log.contains("Can't read the credentials for bucket b: ")
+            }
+            #expect(mac.log.contains("(keychain-not-available, OSStatus -25308)"))
+            try await store.write { _ = try $0.createNode() }
+            try await eventually { try await store.unsentChanges().count == 0 }
+            #expect(!mac.log.contains("Stopped syncing"))
+
+            // New ones count as soon as they can be read.
+            credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "two"), for: id)
+            credentials.isLocked.withLock { $0 = false }
+            try await eventually {
+                mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == 3
+            }
+        }
+        #expect(!mac.log.contains("Can't sync"))
     }
 
     /// Nobody posts a notification: a program was killed before that, or an editor wrote the

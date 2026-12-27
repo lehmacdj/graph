@@ -25,7 +25,7 @@ text = "a remove-edge action that lists every live tag of that edge"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#removes an edge with every tag that it has",
 ]
-gap = "Only the random runs of verification/stores have edges with several tags that a program removes. The app's removal is unchecked."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removesEveryTagOfAnEdge"]
 
 [[rule]]
 section = "rules-for-every-command"
@@ -68,8 +68,8 @@ ge = [
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalDataIsWrittenOnlyInAConflict",
 ]
-gap = "No test of the app writes content that is there already."
 
 [[rule]]
 section = "rules-for-every-command"

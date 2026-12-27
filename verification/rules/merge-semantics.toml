@@ -91,6 +91,7 @@ ge = [
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removesEveryTagOfAnEdge",
 ]
 
 [[rule]]
@@ -248,8 +249,8 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#concurrentDataIsAConflict",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#equalDataIsWrittenOnlyInAConflict",
 ]
-gap = "No test of the app writes content that is there already."
 
 [[rule]]
 section = "node-data"

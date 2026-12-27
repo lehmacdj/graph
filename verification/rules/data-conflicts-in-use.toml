@@ -346,8 +346,8 @@ ge = "-"
 app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAllVersions",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#splitKeepsNoDeletion",
 ]
-gap = "An oldest version that is a deletion is untried."
 
 [[rule]]
 section = "the-app"

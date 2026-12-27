@@ -349,6 +349,37 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// One repair is enough only as long as every loss comes from outside.
+    @Test func deletesNothingInTheBucket() async throws {
+        let (a, b) = try await pair()
+        let bucket = world.old.bucket
+        func expectNoDeletion(
+            _ what: Comment, _ location: SourceLocation = #_sourceLocation
+        ) async {
+            #expect(await bucket.requestCounts[.delete] == nil, what, sourceLocation: location)
+            #expect(
+                await Set(bucket.keys) == Set(bucket.writeLog), what, sourceLocation: location)
+        }
+        let node = try await a.addFile(9)
+        try await world.settle([a, b])
+        try await a.store.write { _ = try $0.deleteNode(node) }
+        try await world.settle([a, b])
+        await expectNoDeletion("ordinary cycles")
+
+        try await a.store.requestRepair(of: testRemote)
+        try await world.settle([a, b])
+        #expect(try await a.store.repairReport()?.finished != nil)
+        await expectNoDeletion("a repair")
+
+        let id = try await b.id()
+        try await a.perform(.retire(id))
+        try await b.cycle()
+        #expect(try await b.store.syncState().isRetired)
+        try await b.perform(.rejoin)
+        #expect(try await b.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        await expectNoDeletion("retirements")
+    }
+
     // MARK: Retired
 
     /// The database remembers it, also if the bucket has lost the status.

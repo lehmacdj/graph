@@ -302,9 +302,11 @@ gap = "Provisioned policy contents are checked against mocked services."
 [[rule]]
 section = "what-a-provider-must-offer"
 text = "Version 1 deletes nothing in the bucket"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#deletesNothingInTheBucket",
+]
 ge = "-"
-gap = "Only selected objects during repair are checked."
 
 [[rule]]
 section = "what-a-provider-must-offer"

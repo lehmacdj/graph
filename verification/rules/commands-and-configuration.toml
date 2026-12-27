@@ -923,11 +923,13 @@ app = [
 section = "sync-configuration"
 text = "If it can't read them, it logs that, and the engines go on with those they have."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsThatCannotBeRead"]
 
 [[rule]]
 section = "sync-configuration"
 text = "stops the engine of only that graph, while the others go on syncing"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#recoveryStopsOnlyItsGraph"]
 
 [[rule]]
 section = "settings-in-the-app"

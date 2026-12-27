@@ -133,8 +133,8 @@ section = "plain-labels"
 text = "a refused or ambiguous construction creates nothing"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#refusedEditsLeaveNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#ambiguousTextsCreateNothing",
 ]
-gap = "An ambiguous text is untried in the app."
 
 [[rule]]
 section = "plain-labels"
@@ -163,6 +163,7 @@ gap = "No test looks for a label in conflict by a typed text."
 section = "plain-labels"
 text = "removing an edge there removes only edges whose labels have the same set of texts"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removalWithALabelInConflict"]
 
 [[rule]]
 section = "semantic-labels"
@@ -248,6 +249,7 @@ gap = "The indexes of two devices are not merged in the test."
 [[rule]]
 section = "the-label-index"
 text = "An entry whose key was deleted concurrently has no effect."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#keyDeletedConcurrently"]
 
 [[rule]]
 section = "system-nodes"
@@ -579,8 +581,8 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#lists",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#aListNodeIsUsedAgain",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#usesTheFirstOfSeveralLists",
 ]
-gap = "No test has several list nodes."
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"

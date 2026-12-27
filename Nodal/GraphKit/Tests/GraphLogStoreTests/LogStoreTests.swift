@@ -408,6 +408,78 @@ import Testing
         #expect(try await store.count("change") == 1)
     }
 
+    /// A write of the same content would undo a concurrent edit. In a conflict it is the user's
+    /// choice, and has to be written.
+    @Test func equalDataIsWrittenOnlyInAConflict() async throws {
+        let store = try scratch.store("g")
+        let (same, other) = (Data("same".utf8), Data("other".utf8))
+        let file = Data(repeating: 1, count: 3_000)
+        for (n, bytes) in [(1, same), (2, file)] {
+            let content = try store.content(bytes)
+            try await store.edit { try $0.setData(content, of: node(n)) }
+            let state = try await store.state()
+            let seen = SeenVersions(tags: try await store.dataVersions(of: node(n)).map(\.tag))
+            for replaced in [nil, seen] {
+                try await store.edit { try $0.setData(content, of: node(n), replacing: replaced) }
+            }
+            #expect(try await store.state() == state)
+
+            try await store.receive(
+                [try operation([.setData(node(n), .inline(other), replaces: [])])], at: UInt64(n))
+            #expect(try await store.dataVersions(of: node(n)).count == 2)
+            try await store.edit { try $0.setData(content, of: node(n)) }
+            #expect(try await store.dataVersions(of: node(n)).map(\.content) == [content])
+        }
+    }
+
+    /// A change that is gone from the log is gone for good, if no other device has it.
+    @Test func keepsEveryChange() async throws {
+        let store = try scratch.store("g", itemCap: 100)
+        func log() async throws -> [[SQLValue]] {
+            try await store.rows("SELECT n, id, state, length, bytes FROM change")
+                + store.rows("SELECT change, part, bytes FROM change_part")
+        }
+        func step(_ body: () async throws -> Void) async throws {
+            let before = try await log()
+            try await body()
+            let after = try await log()
+            #expect(before.allSatisfy(after.contains))
+        }
+        try await step {
+            try await store.write { change in
+                try change.insertEdge(edge(1, 2, 3))
+                try change.setData(.inline(Data(count: 300)), of: node(1))
+            }
+        }
+        #expect(try await store.count("change_part") > 0)
+        try await step {
+            try await store.receive([
+                try operation([.setData(node(3), .inline(Data("3".utf8)), replaces: [])]),
+                // invalid
+                rawOperation([3: .unsigned(1 << 62), 4: .unsigned(1 << 40)]),
+            ])
+        }
+        try await step { try await store.write { try $0.setData(.deleted, of: node(1)) } }
+        // nothing is left of what the first ones added
+        try await step {
+            try await store.write { change in
+                for n in 1...3 { try change.deleteNode(node(n)) }
+            }
+        }
+        struct Failure: Error {}
+        try await step {
+            await #expect(throws: Failure.self) {
+                try await store.write { change in
+                    try change.addNode(node(4))
+                    throw Failure()
+                }
+            }
+        }
+        try await step { try await store.write { try $0.addNode(node(4)) } }
+        try await step { try await store.rebuildFromLog() }
+        #expect(try await store.states() == [3, 3, 4, 3, 3, 3])
+    }
+
     /// Only an add that the user asks for is written again.
     @Test func explicitAddsSurviveRemovals() async throws {
         let (a, b) = (try scratch.store("a"), try scratch.store("b"))

@@ -44,7 +44,7 @@ text = "The complete history is kept."
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#keeps every change under its number, whatever is deleted or fails",
 ]
-gap = "The app's log is unchecked."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#keepsEveryChange"]
 
 [[rule]]
 section = "the-graph-and-its-log"
@@ -55,12 +55,15 @@ ge = [
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#explicitAddsSurviveRemovals",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removesEveryTagOfAnEdge",
 ]
-gap = "No test lists an edge with two live tags."
+gap = "No test of ge lists an edge with two live tags."
 
 [[rule]]
 section = "the-graph-and-its-log"
 text = "Such a violation is reported, and never used to refuse a write that came from another device."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#takesWhatAnEditRefuses"]
+gap = "Nothing reports such a violation, and that ge takes such writes is unchecked."
 
 [[rule]]
 section = "labels-are-nodes"

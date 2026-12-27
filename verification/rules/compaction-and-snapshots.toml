@@ -18,6 +18,7 @@ ge = "-"
 section = "compaction-and-snapshots"
 text = "Version 1 deletes nothing in the bucket."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#deletesNothingInTheBucket"]
 
 [[rule]]
 section = "compaction-and-snapshots"
