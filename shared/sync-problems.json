@@ -118,7 +118,7 @@
       "warnings": [
         {
           "code": "not-configured",
-          "kind": "notSyncing",
+          "kind": "repair",
           "ge": "this graph is synced, but syncing isn't set up for it on this device; 0 changes wait to be sent. `ge sync add '/graphs/my notes'` configures it (not-configured)",
           "app": "this graph is synced, but syncing isn't set up for it on this device; 0 changes wait to be sent. The app can't set it up yet (not-configured)"
         }
@@ -134,7 +134,7 @@
       "warnings": [
         {
           "code": "sync-service-not-running",
-          "kind": "waits",
+          "kind": "repair",
           "ge": "nothing syncs this graph now; 12345 changes wait to be sent. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
           "app": "nothing syncs this graph now; 12345 changes wait to be sent (sync-service-not-running)"
         }
@@ -150,7 +150,7 @@
       "warnings": [
         {
           "code": "sync-service-not-running",
-          "kind": "waits",
+          "kind": "repair",
           "ge": "nothing syncs this graph now; at least 100000 changes wait to be sent. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
           "app": "nothing syncs this graph now; at least 100000 changes wait to be sent (sync-service-not-running)"
         }
@@ -287,7 +287,7 @@
       "warnings": [
         {
           "code": "sync-service-not-running",
-          "kind": "waits",
+          "kind": "repair",
           "ge": "nothing syncs this graph now; 1 change waits to be sent. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
           "app": "nothing syncs this graph now; 1 change waits to be sent (sync-service-not-running)"
         },

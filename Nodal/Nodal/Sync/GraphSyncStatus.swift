@@ -25,7 +25,7 @@ final class GraphSyncStatus {
     @ObservationIgnored private let news: AsyncStream<Void>.Continuation
 
     /// - Parameter patience: how long an engine may take to start before the state says that none runs.
-    init(store: LogStore, configuration: ConfigurationFile, patience: Duration = .seconds(2)) {
+    init(store: LogStore, configuration: ConfigurationFile, patience: Duration = .seconds(3)) {
         // whatever comes while the state is read is one reason to read it again
         let (news, new) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         self.news = new
@@ -50,9 +50,12 @@ final class GraphSyncStatus {
                     let result: Result<GraphSyncState, any Error>
                     do {
                         var state = try await read()
+                        // the engine of an app in the background stops
+                        if self?.isInBackground == true { continue }
                         if state.awaitsEngine, self?.state?.awaitsEngine != true {
                             try await Task.sleep(for: patience)
                             state = try await read()
+                            if self?.isInBackground == true { continue }
                         }
                         if state.isRunning {
                             engine?.cancel()
@@ -74,8 +77,10 @@ final class GraphSyncStatus {
         ]
     }
 
-    /// Reads the state again, as when the app comes back to the front.
-    func check() { news.yield() }
+    /// While it is, the state stays as it was.
+    @ObservationIgnored var isInBackground = false {
+        didSet { if !isInBackground { news.yield() } }
+    }
 
     deinit {
         for task in tasks { task.cancel() }

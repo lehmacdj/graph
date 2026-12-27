@@ -21,7 +21,7 @@ Cases of what is wrong with syncing a graph, and how the programs say it ([Comma
 
 - `directory`: that of the graph in every case. Times are in UTC.
 - `cases`: each with a `state` and the `warnings` that it gives, in this order. What a state leaves out is false, nothing or zero, but `isSynced` is true. An `unsent` of 100000 means that many or more, since the programs count no further.
-  - `kind`: `repair` for what someone has to repair, which the app shows in red; `waits` for what can end by itself; `notSyncing` for what lasts until the user lets the graph sync.
+  - `kind`: `repair` for what someone has to do something about, which the app shows in red; `waits` for what can end by itself; `notSyncing` for what the user chose, a pause or a recovery.
   - `ge` and `app`: the text on a Mac, which names commands, and on iOS.
 
 ## `file-types.json`

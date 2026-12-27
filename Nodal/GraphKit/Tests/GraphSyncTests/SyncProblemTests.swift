@@ -62,15 +62,38 @@ import Testing
 
     @Test func inShort() {
         var state = GraphSyncState(nil)
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)  // 08:00 in UTC
         #expect(state.summary(now: now) == "Not synced yet")
         state.lastSynced = now - 30
         state.unsent = 0
         #expect(state.summary(now: now) == "Synced just now")
         state.lastSynced = now - 300
         state.unsent = 1
-        #expect(state.summary(now: now) == "Synced 5 minutes ago, 1 change to send")
+        #expect(state.summary(now: now) == "1 change to send, synced 5 minutes ago")
         state.unsent = 100_000
-        #expect(state.summary(now: now) == "Synced 5 minutes ago, at least 100000 changes to send")
+        #expect(state.summary(now: now) == "At least 100000 changes to send, synced 5 minutes ago")
+
+        func problems() -> [SyncProblem] {
+            state.problems(of: URL(filePath: "/g"), advice: .app, now: now, timeZone: .gmt)
+        }
+        #expect(problems().map(\.short) == ["Syncing isn't set up on this device"])
+        state.isConfigured = true
+        #expect(problems().map(\.short) == ["Nothing syncs this graph"])
+        for (hours, day) in [(1.0, "today, 07:00"), (9, "yesterday, 23:00"), (33, "2027-01-13, 23:00")] {
+            state.pausedSince = now - hours * 3600
+            #expect(problems().map(\.short) == ["Paused since \(day)"])
+        }
+        #expect(state.summary(now: now) == "At least 100000 changes to send")
+        state.unsent = 0
+        #expect(state.summary(now: now) == nil)
+        state.isRunning = true
+        state.lastError = "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        #expect(problems().map(\.short) == ["No connection"])
+        state.notices = ["retired: x", "file missing: y"]
+        #expect(problems().map(\.short) == ["No connection", "A device was retired", "File missing"])
+        #expect(GraphSyncState.first(of: problems())?.short == "File missing")
+        state.lastError = "something (x)"
+        state.clockOffset = -31_000
+        #expect(problems().prefix(2).map(\.short) == ["This device's clock is 31 s behind", "Syncing failed"])
     }
 }

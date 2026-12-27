@@ -54,7 +54,7 @@ public enum GraphStatus {
                 .byteCount(style: .file, spellsOutZero: false).locale(english)))
         guard state.mode == .synced else { return lines }
         let isKeyNeeded = short.notices.contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
-        say("key: \(state.key?.hex ?? "not known yet")"
+        say("key id: \(state.key?.hex ?? "not known yet")"
             + (isKeyNeeded ? ", which this device needs and doesn't have" : ""))
         say("devices:")
         for device in status.devices { say("  " + row(device, status)) }

@@ -50,22 +50,21 @@ struct SyncStatusBar: View {
                     .accessibilityHint("Shows the sync status")
             }
         }
-        .onChange(of: scenePhase) { if scenePhase == .active { status.check() } }
+        .onChange(of: scenePhase) { status.isInBackground = scenePhase == .background }
         .sheet(isPresented: $showsDetails) { SyncStatusScreen(store: store, status: status) }
     }
 
     private func label(_ problems: [SyncProblem]) -> some View {
-        VStack(spacing: 2) {
-            if let problem = status.problem {
-                Text("Can't read the sync status: \(problem)").foregroundStyle(.red).lineLimit(2)
-            } else if let problem = problems.first(where: { $0.kind == .repair }) ?? problems.first {
-                Text(problem.sentence).foregroundStyle(problem.color).lineLimit(2)
-            }
-            if let state = status.state, state.isSynced {
-                // it says how long ago that was
-                TimelineView(.everyMinute) { _ in
-                    Text(state.summary()).foregroundStyle(.secondary)
-                }
+        // it says how long ago the last sync was
+        TimelineView(.everyMinute) { _ in
+            let problem = GraphSyncState.first(of: problems)
+            let summary = status.state.flatMap { $0.isSynced ? $0.summary() : nil }
+            if status.problem != nil {
+                Text("Can't read the sync status").foregroundStyle(.red)
+            } else {
+                let short = Text(problem.map { $0.short + (summary == nil ? "" : ". ") } ?? "")
+                    .foregroundStyle(problem?.color ?? .secondary)
+                Text("\(short)\(Text(summary ?? ""))").foregroundStyle(.secondary)
             }
         }
         .font(.caption)
