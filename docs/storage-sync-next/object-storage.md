@@ -42,7 +42,7 @@ The default provider is Cloudflare R2, through its S3 API. Any S3-compatible sto
 
 Nothing in the protocol depends on whether a listing's start position is inclusive.
 
-Every engine's credential must allow reading, listing and writing objects. Version 1 deletes nothing in the bucket, so a credential without the right to delete works. S3 and Azure can withhold that right, and can keep what a device overwrites as an older version. R2 can do neither: its only permission that writes objects also deletes them. So a stolen R2 credential can empty the bucket until it is revoked, and a repair then puts back what the devices hold.
+Every engine's credential must allow reading, listing and writing objects. Version 1 deletes nothing in the bucket, so a credential without the right to delete works. S3 and Azure can withhold that right, and can keep what a device overwrites as an older version. R2 can do neither: its only permission that writes objects also deletes them. So a stolen R2 credential can empty the bucket until it is revoked, and a repair then puts back what the devices hold. The script `infra/buckets` creates buckets and credentials that meet these requirements, on R2, S3 and Azure.
 
 **Azure Blob Storage** has no S3 endpoint, so GraphKit has a native backend for it, not a gateway or a self-hosted S3 server. The endpoint is `https://<account>.blob.core.windows.net`, by which the programs know that it is Azure, and the bucket is the container. The objects and their names are the same as on S3, so a graph can move between the two like between any two buckets (see Rebuilding and recovery: Moving a graph). Its REST API has everything the protocol needs:
 
