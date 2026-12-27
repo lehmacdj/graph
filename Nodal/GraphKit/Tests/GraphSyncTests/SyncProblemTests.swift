@@ -101,6 +101,17 @@ import Testing
         time.withLock { $0 = 3_000 }
         try await store.setLastErrors(["a (x)"])
         #expect(try await since() == 3_000)
+        // The clock was wrong.
+        time.withLock { $0 = 500 }
+        try await store.setLastErrors(["a (x)"])
+        #expect(try await since() == 500)
+        // Being retired is no failure, but that the rejoin fails is.
+        time.withLock { $0 = 4_000 }
+        try await store.setLastErrors(["b (device-retired)"])
+        #expect(try await since() == nil)
+        time.withLock { $0 = 5_000 }
+        try await store.setLastErrors(["b (device-retired)", "c (z)"])
+        #expect(try await since() == 5_000)
     }
 
     /// A local graph is incomplete meanwhile too.

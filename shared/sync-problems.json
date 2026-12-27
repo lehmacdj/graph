@@ -382,6 +382,86 @@
       ]
     },
     {
+      "name": "paused since an old error",
+      "state": {
+        "runs": false,
+        "isConfigured": true,
+        "pausedSince": "2026-12-20T10:05:00Z",
+        "unsent": 2,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
+        "failingSince": "2026-12-20T10:00:00Z"
+      },
+      "warnings": [
+        {
+          "code": "graph-paused",
+          "kind": "notSyncing",
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. “Resume” in the sync settings starts it again (graph-paused)"
+        },
+        {
+          "code": "sync-error",
+          "kind": "waits",
+          "ge": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)",
+          "app": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a recovery since an old error",
+      "state": {
+        "runs": false,
+        "isConfigured": true,
+        "recoveries": [
+          {
+            "kind": "move",
+            "since": "2026-12-20T10:05:00Z"
+          }
+        ],
+        "unsent": 1,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
+        "failingSince": "2026-12-20T10:00:00Z"
+      },
+      "warnings": [
+        {
+          "code": "recovery-unfinished",
+          "kind": "notSyncing",
+          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
+        },
+        {
+          "code": "sync-error",
+          "kind": "waits",
+          "ge": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)",
+          "app": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "no connection for a day, while an engine ends after a pause",
+      "state": {
+        "runs": true,
+        "isConfigured": true,
+        "pausedSince": "2026-12-20T10:05:00Z",
+        "unsent": 2,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
+        "failingSince": "2026-12-26T10:05:00Z"
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph has failed for more than a day, since 2026-12-26 10:05: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)",
+          "app": "syncing the graph has failed for more than a day, since 2026-12-26 10:05: Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)"
+        }
+      ]
+    },
+    {
       "name": "another error for a day",
       "state": {
         "runs": true,

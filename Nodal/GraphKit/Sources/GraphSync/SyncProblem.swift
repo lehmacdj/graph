@@ -150,7 +150,11 @@ extension GraphSyncState {
         let lastErrors = lastErrors.filter { !isRetired || !$0.hasSuffix("(device-retired)") }
         if let lastError = lastErrors.asOneText {
             // An address with a mistake looks like a lost connection too, but doesn't get better.
-            let longSince = failingSince.flatMap { now.timeIntervalSince($0) >= 86_400 ? $0 : nil }
+            // While nothing tries, the time doesn't count.
+            let isStopped = !isRunning && (pausedSince != nil || !recoveries.isEmpty)
+            let longSince = failingSince.flatMap {
+                !isStopped && now.timeIntervalSince($0) >= 86_400 ? $0 : nil
+            }
             let isPassing = lastErrors.allSatisfy(Self.isPassing)
             let isOffline = lastErrors.contains { $0.contains(/\(NSURLErrorDomain -\d+\)$/) }
             add("sync-error", isPassing && longSince == nil ? .waits : .repair,

@@ -33,7 +33,7 @@ public struct SyncState: Sendable {
     /// What the user is to know of the engine's last pass.
     public var lastErrors: [String]
     public var lastError: String? { lastErrors.asOneText }
-    /// Since when there has always been one, in milliseconds.
+    /// Since when there has always been one, in milliseconds. That this device is retired is none.
     public var failingSince: Int64?
     /// When the last complete listing ended, in milliseconds.
     public var lastListing: Int64?
@@ -130,18 +130,34 @@ extension LogStore {
     /// Each error is one line, so that its code can be told from the others'.
     public func setLastErrors(_ errors: [String]) async throws {
         let text = errors.isEmpty ? nil : errors.map(\.asOneLine).joined(separator: "\n")
+        let now = options.now()
         let isSame = try read {
             // An earlier version recorded an error without its time.
             try tables.syncState(SyncStateKey.lastError)?.text == text
-                && (tables.syncState(SyncStateKey.failingSince) == nil) == (text == nil)
+                && tables.syncState(SyncStateKey.failingSince)?.int64
+                    == text.flatMap { try tables.failingSince(with: $0, at: now) }
         }
         if isSame { return }
         try await transaction(by: .engine) {
             if let text {
-                try tables.setLastError(text, at: options.now())
+                try tables.setLastError(text, at: now)
             } else {
                 try tables.dropLastError()
             }
+        }
+        announceChange()
+    }
+
+    /// Takes the time from then until now out of the one for which syncing has failed, since
+    /// nothing was tried in it.
+    public func leaveOutOfFailing(since stop: Date) async throws {
+        let stop = Int64(stop.timeIntervalSince1970 * 1_000)
+        guard try read({ try tables.syncState(SyncStateKey.failingSince) }) != nil else { return }
+        try await transaction(by: .request) {
+            guard let since = try tables.syncState(SyncStateKey.failingSince)?.int64 else { return }
+            let now = options.now()
+            try tables.setSyncState(
+                SyncStateKey.failingSince, min(now, since + max(0, now - max(stop, since))))
         }
         announceChange()
     }
@@ -175,10 +191,21 @@ extension LogTables {
 
     /// - Parameter now: since when it goes wrong, unless something else did before it.
     func setLastError(_ text: String, at now: Int64) throws {
+        let since = try failingSince(with: text, at: now)
         try setSyncState(SyncStateKey.lastError, text)
-        if try syncState(SyncStateKey.failingSince) == nil {
-            try setSyncState(SyncStateKey.failingSince, now)
+        if let since {
+            try setSyncState(SyncStateKey.failingSince, since)
+        } else {
+            try dropSyncState(SyncStateKey.failingSince)
         }
+    }
+
+    /// Since when syncing has failed if this is what goes wrong now. Nil if it only says that this
+    /// device is retired, which nobody tries to end.
+    fileprivate func failingSince(with text: String, at now: Int64) throws -> Int64? {
+        if text.split(separator: "\n").allSatisfy({ $0.hasSuffix("(device-retired)") }) { return nil }
+        // One that is still to come is from a clock that was wrong.
+        return min(try syncState(SyncStateKey.failingSince)?.int64 ?? now, now)
     }
 
     func dropLastError() throws {
@@ -230,7 +257,7 @@ extension NoticeKind {
 }
 
 extension String {
-    fileprivate var asOneLine: String {
+    package var asOneLine: String {
         split(whereSeparator: \.isNewline).joined(separator: " ")
     }
 }

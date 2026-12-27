@@ -252,6 +252,11 @@ public struct GraphRecovery: Sendable {
     /// - Returns: whether a merge was.
     @discardableResult
     public func resume(keepsPause: Bool = false) async throws -> Bool {
+        if let entry = try await entry.read(), !keepsPause || !entry.isPaused,
+            let stop = ([entry.pausedSince] + entry.recoveries.map(\.since)).compactMap(\.self).min()
+        {
+            try await store.leaveOutOfFailing(since: stop)
+        }
         var lock: EngineLock?
         defer { withExtendedLifetime(lock) {} }
         var hasFinished = false

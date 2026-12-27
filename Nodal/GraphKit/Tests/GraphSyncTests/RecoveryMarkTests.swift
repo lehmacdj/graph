@@ -132,6 +132,26 @@ private struct InterruptingEntry: GraphEntry {
         #expect(await source.entry == ConfiguredGraph(remote: oldOptions))
     }
 
+    /// Nothing was tried while the graph was stopped, so that isn't time for which syncing failed.
+    @Test(arguments: [false, true]) func timeWithoutTries(isMark: Bool) async throws {
+        let source = try await world.synced(testGraph, oldOptions)
+        func since() async throws -> Int64? { try await source.store.syncState().failingSince }
+        try await source.store.setLastErrors(["a (x)"])
+        let start = try #require(try await since())
+        world.clock.advance(by: .seconds(100))
+        let stop = Date(timeIntervalSince1970: Double(world.clock.wall) / 1_000)
+        await source.set(ConfiguredGraph(
+            remote: oldOptions, pausedSince: isMark ? nil : stop,
+            recoveries: isMark ? [RecoveryMark(.rebuild, since: stop)] : []))
+        world.clock.advance(by: .seconds(86_400))
+        try await source.recovery.resume()
+        #expect(try await since() == start + 86_400_000)
+        // The graph wasn't stopped.
+        world.clock.advance(by: .seconds(100))
+        try await source.recovery.resume()
+        #expect(try await since() == start + 86_400_000)
+    }
+
     // MARK: Marks
 
     /// Each recovery removes only its own mark.

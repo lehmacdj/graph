@@ -521,6 +521,48 @@ extension LogStore {
 
     /// This device's status is gone or damaged, and is there again after the
     /// next discovery, without a new change.
+    /// A new engine begins at least once a day on iOS. What went wrong before it goes once it has
+    /// tried the same work, so the time since when syncing fails goes on.
+    @Test func errorsOutliveTheEngine() async throws {
+        var device = try await TestDevice(front, clock)
+        func since() async throws -> Int64? { try await device.store.syncState().failingSince }
+        func replace() async throws {
+            clock.advance(by: .seconds(40_000))
+            device = try await TestDevice(front, clock, at: device.copy())
+        }
+        #expect(try await device.engine.completeCycle().error == nil)
+        let content = try device.store.content(Data(repeating: 1, count: 3_000))
+        try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        let file = try #require(content.hash).hex
+        front.before { request, key in
+            if request == .put, key.contains("/blobs/") { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        #expect(try await device.engine.completeCycle().error?.contains(file) == true)
+        let start = try #require(try await since())
+        for _ in 0..<3 {
+            try await replace()
+            // The rest works, and the file comes after it.
+            #expect(await device.engine.cycle(.now).error?.contains(file) == true)
+            #expect(try await since() == start)
+            let cycle = try await device.engine.completeCycle()
+            #expect(cycle.errors.count == 1 && cycle.error?.contains(file) == true)
+            #expect(try await since() == start)
+        }
+
+        // Without a network, it is another error.
+        try await replace()
+        front.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
+        let offline = await device.engine.cycle(.now)
+        #expect(offline.errors.count == 2 && offline.error?.contains(file) == true)
+        front.before(nil)
+        try await replace()
+        // It only sends what it can, and looks for nothing.
+        #expect(await device.engine.cycle(.flush).errors.isEmpty == false)
+        #expect(try await since() == start)
+        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(try await since() == nil)
+    }
+
     @Test(arguments: [false, true]) func lostStatus(isJunk: Bool) async throws {
         let device = try await TestDevice(front, clock)
         try await device.addNode()

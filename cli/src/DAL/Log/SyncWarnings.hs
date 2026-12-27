@@ -134,6 +134,8 @@ warningsOf dir now s
     -- get better
     failingForADay = do
       since <- s.failingSince
+      -- while nothing tries, the time doesn't count
+      guard (s.runs || isNothing s.pausedSince && null s.recoveries)
       guard (diffUTCTime now (zonedTimeToUTC since) >= nominalDay)
       pure (day (zonedTimeToLocalTime since))
     -- the engine records the retirement too
