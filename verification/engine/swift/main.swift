@@ -1611,7 +1611,11 @@ final class World: @unchecked Sendable {
         if faults.contains("retire") { try await reviveAll() }
         if leaves {
             for d in devices {
-                for _ in 0..<5 where try await isAtOld(d) { try await leave(d) }
+                for _ in 0..<5 where try await isAtOld(d) {
+                    try await leave(d)
+                    // The look before a move can show that it was retired.
+                    if faults.contains("retire") { try await reviveAll() }
+                }
                 if try await isAtOld(d) { bad0.append("\(d.name) can't leave") }
             }
         }
