@@ -371,11 +371,17 @@ gap = "JoiningTests also accepts an already completed join of the same graph."
 
 [[rule]]
 section = "new-devices"
-text = "The exception is an unfinished join of the same graph from the same bucket, which the command goes on with, also if another program began it at the same moment."
+text = "The exception is a join of the same graph from the same bucket. The command goes on with an unfinished one, also if another program began it at the same moment."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#joinedTwiceAtOnce",
   "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#goesOnAfterACrash",
 ]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
+text = "If it has finished meanwhile, the command has nothing left to do and succeeds."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#directories"]
 ge = "-"
 
 [[rule]]

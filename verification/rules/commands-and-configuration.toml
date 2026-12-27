@@ -775,7 +775,7 @@ ge = "-"
 
 [[rule]]
 section = "sync-configuration"
-text = "A program that rewrites the file keeps it as it is, after the readable ones, until `add` or `join` replaces it."
+text = "A program that rewrites the file keeps it as it is, after the readable ones, until `add`, `join` or `join --merge` replaces it, or a `resume` that ends a merge."
 ge = "-"
 
 [[rule]]

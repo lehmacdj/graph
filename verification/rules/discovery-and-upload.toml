@@ -358,10 +358,9 @@ ge = "-"
 
 [[rule]]
 section = "when-discovery-runs"
-text = "after the device uploads;"
+text = "after the device uploads, except for the last upload before an engine stops or pauses, which has only 15 seconds"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#uploadTimes"]
 ge = "-"
-gap = "The flush case explicitly expects no discovery after sending."
 
 [[rule]]
 section = "when-discovery-runs"

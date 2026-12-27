@@ -543,10 +543,12 @@ gap = "Only the result of a discovery is checked, not the notice."
 
 [[rule]]
 section = "opening-an-envelope"
-text = "fetched once more in the same run, at the next discovery"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit"]
+text = "fetched once more in the same run, since it may have been damaged in transit: a segment at the next discovery, a status or the directory at once"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#damageFromTransit",
+]
 ge = "-"
-gap = "The record tests expect recovery within the same call, not at a later discovery."
 
 [[rule]]
 section = "opening-an-envelope"

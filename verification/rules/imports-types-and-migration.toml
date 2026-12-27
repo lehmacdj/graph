@@ -907,7 +907,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "It adds none for an edge that gets a system label, such as `description`, none out of `import-urls`, whose edges are addresses, and none out of `tags` itself"
+text = "The import adds no edge for one that gets a system label, such as `description`, none out of `import-urls`, whose edges are addresses, and none out of `tags` itself, also if that node is a tag or a list"
 formal = ["import/rules.py#build"]
 app = "-"
 
