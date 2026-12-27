@@ -217,6 +217,7 @@ library
       System.Directory.ExtendedAttributes
       System.FileCoordination
       System.Flock
+      System.HeldSignals
       System.IO.Term.BinarySerialize
       System.IO.Term.Image
       System.IO.Term.Image.ITerm

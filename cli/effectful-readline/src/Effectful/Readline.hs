@@ -14,7 +14,6 @@ module Effectful.Readline
     outputStrLn,
     runReadlineHaskeline,
     runReadlineAsking,
-    installHandlerUnheld,
     runReadlineNonInteractive,
 
     -- * haskeline sessions
@@ -57,10 +56,6 @@ import Data.Maybe (isJust)
 import Effectful
 import Effectful.Dispatch.Dynamic
 import Effectful.TH (makeEffect)
-import Foreign.C.Error (throwErrnoIfMinus1_)
-import Foreign.C.Types (CInt (..))
-import Foreign.Marshal.Alloc (allocaBytes)
-import Foreign.Ptr (Ptr, nullPtr)
 import System.Console.Haskeline qualified as H
 import System.Posix.Signals qualified as Signals
 
@@ -276,55 +271,16 @@ instance E.Exception OutputFailed where
 
 -- | Deliver ctrl-c as an 'H.Interrupt' exception to the current thread while
 -- the action runs, like haskeline's @withInterrupt@ (which only works in
--- @InputT@). The signal is handled when it arrives ('installHandlerUnheld').
+-- @InputT@). A main thread that sleeps while a line is read gets a ctrl-c that
+-- arrives during a garbage collection only if the runtime doesn't hold signals
+-- then, which is for the program to see to.
 withInterruptIO :: IO a -> IO a
 withInterruptIO act = do
   tid <- myThreadId
   let interruptHandler = Signals.Catch (E.throwTo tid H.Interrupt)
-      install = installHandlerUnheld Signals.sigINT interruptHandler
+      install = Signals.installHandler Signals.sigINT interruptHandler Nothing
       restore old = Signals.installHandler Signals.sigINT old Nothing
   E.bracket install restore (const act)
-
--- | 'Signals.installHandler' (with no mask), and the handler runs when the
--- signal arrives, also while the runtime collects garbage. Returns the
--- handler before.
---
--- The GHC runtime blocks every signal that has a Haskell handler for the
--- length of each garbage collection (with @sigprocmask@, which on macOS
--- blocks it in every thread of the process). A signal that arrives then is
--- held by the system for the first thread of the process, the main one, and
--- the end of the collection does not tell that thread: it gets the signal
--- when it next wakes for some other reason. The main thread is the thread
--- of the REPL, which sleeps while a line is read. So a ctrl-c that fell
--- into a collection (the idle one, a moment after the last key, or one of
--- the work of a TAB completion) was handled when the next line was entered,
--- and stopped that line's command instead; a SIGTERM there was not handled
--- at all until something else woke the main thread.
---
--- So the signal is taken out of what the runtime blocks: the runtime is
--- told to forget its handler, as for a signal that is ignored, and the
--- signal then gets back the runtime's own handler, which passes it on to the
--- Haskell handler as before. Nothing else changes: a collection only delays
--- the Haskell handler until it is over. A signal that arrives in the moment
--- between the two is ignored. Installing a handler for the signal later
--- (as restoring the one before does) undoes this, and then finds 'Ignore' as
--- the handler before.
-installHandlerUnheld :: Signals.Signal -> Signals.Handler -> IO Signals.Handler
-installHandlerUnheld signal handler = do
-  old <- Signals.installHandler signal handler Nothing
-  -- room for a struct sigaction anywhere
-  allocaBytes 1024 \action -> do
-    throwErrnoIfMinus1_ "sigaction" (c_sigaction signal nullPtr action)
-    -- STG_SIG_IGN: the runtime takes the signal out of what it blocks
-    _ <- c_stg_sig_install signal (-2) nullPtr
-    throwErrnoIfMinus1_ "sigaction" (c_sigaction signal action nullPtr)
-  pure old
-
-foreign import ccall unsafe "sigaction"
-  c_sigaction :: CInt -> Ptr () -> Ptr () -> IO CInt
-
-foreign import ccall unsafe "stg_sig_install"
-  c_stg_sig_install :: CInt -> CInt -> Ptr () -> IO CInt
 
 -- | Interpretation for non-interactive contexts (e.g. running an app stack
 -- for tab completion): no input is available and output goes to stdout.

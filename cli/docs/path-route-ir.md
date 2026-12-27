@@ -1713,11 +1713,11 @@ user sees is in [commands.md](commands.md#51-what-a-path-compiles-to)):
 - The notes of an interrupted line (`notingWhatInterruptLeaves` in
   `Error.Interrupt`) come from the count: `untoldGraphChanges`, and
   `unnamedAtTargetChanges` for the targets of `at`.
-- `Effectful.Readline` (in `effectful-readline/`):
-  `installHandlerUnheld` installs the handlers of the interrupt signal,
-  SIGTERM and SIGHUP so that the runtime does not hold them during a
-  garbage collection (one that fell into a collection while a line was
-  read used to be handled only at the next line); `OutputFailed` is
+- `System.HeldSignals`: `holdNoSignals`, which `ge` calls first, keeps
+  the runtime from holding signals during a garbage collection (one that
+  fell into a collection while the main thread waited, for a line to be
+  entered or for others to copy files, was not handled until it woke).
+- `Effectful.Readline` (in `effectful-readline/`): `OutputFailed` is
   output of the line editor that cannot be written, and `SessionEnded`
   a session of the line editor that has ended.
 - `Executable.GraphEditor`: `endingBySignal` ends `ge` at SIGTERM and

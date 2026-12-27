@@ -85,6 +85,7 @@ import System.Environment (getEnvironment)
 import System.Environment qualified as Environment
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.Exit (ExitCode (..), exitWith)
+import System.HeldSignals (holdNoSignals)
 import System.Mem (performMajorGC)
 import System.Posix.Files (ownerModes, setFileMode)
 import System.Posix.IO
@@ -450,10 +451,6 @@ graphDirInitialization program graphDir options = do
 -- | Run the action so that SIGINT (Ctrl-C), SIGTERM and SIGHUP end the process
 -- only after what the action does when it is stopped, however many arrive. One
 -- that the action no longer notices ends the process after it.
---
--- They are handled when they arrive, also during a garbage collection, which
--- would hold them for a main thread that waits for others to copy files: the
--- copy then went on to its end.
 cleaningUpAtSignal :: IO a -> IO a
 cleaningUpAtSignal action = do
   main <- myThreadId
@@ -464,7 +461,7 @@ cleaningUpAtSignal action = do
         Done -> (Done, endNowBy s)
   handled <- filterM (fmap not . startedIgnoring) [Signals.sigINT, Signals.sigTERM, Signals.sigHUP]
   E.mask \restore -> do
-    old <- for handled \s -> (s,) <$> installHandlerUnheld s (Signals.Catch (handler s))
+    old <- for handled \s -> (s,) <$> Signals.installHandler s (Signals.Catch (handler s)) Nothing
     result <- E.try @SomeException (restore action)
     E.uninterruptibleMask_ do
       for_ old \(s, h) -> Signals.installHandler s h Nothing
@@ -539,11 +536,9 @@ endingBySignal allowance writes program = do
         -- thread is still writing to it
         discardTerminalOutput
         endNowBy signal
-  -- handled when they arrive, also during a garbage collection, which would
-  -- hold them for a main thread that waits for a line to be entered
   for_ [Signals.sigTERM, Signals.sigHUP] \signal ->
     unlessM (startedIgnoring signal) . void $
-      installHandlerUnheld signal (Signals.Catch (handler signal))
+      Signals.installHandler signal (Signals.Catch (handler signal)) Nothing
   program `E.catch` \(EndedBySignal signal) -> do
     -- so that a terminal which takes output shows what was said last (the
     -- limit of time above is what ends this for one that takes none)
@@ -591,7 +586,8 @@ foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 -- | @ge@ with its options, @ge sync@ or @ge backup@, given what its changes say
 -- of the program: its name and version
 geMain :: Text -> IO ()
-geMain program =
+geMain program = do
+  holdNoSignals
   sayingFailure $
     Environment.getArgs >>= \case
       "sync" : arguments -> runSync arguments
@@ -829,14 +825,13 @@ spec_repl = do
   -- given action while another thread allocates, so that the runtime
   -- collects garbage all the time. The action is given what tells this
   -- process that the child is ready for a signal; it then sleeps, as the
-  -- thread of the REPL does while a line is read. The runtime blocks the
-  -- signals that have a Haskell handler during a collection, and one that
-  -- arrived then was held for the main thread until it woke: in the REPL a
-  -- Ctrl-C until the next line was entered, whose command it then stopped,
-  -- and a SIGTERM at the prompt was not acted on at all. Once the child is
-  -- ready, the test gets its id and what waits for it to be ready again
-  -- (each wait a minute long, for a busy machine); the child is gone
-  -- afterwards. A child that is not ready at first is replaced, twice at
+  -- thread of the REPL does while a line is read. Without 'holdNoSignals', a
+  -- signal that arrived during a collection was held for the main thread until
+  -- it woke: in the REPL a Ctrl-C until the next line was entered, whose
+  -- command it then stopped, and a SIGTERM at the prompt was not acted on at
+  -- all. Once the child is ready, the test gets its id and what waits for it
+  -- to be ready again (each wait a minute long, for a busy machine); the child
+  -- is gone afterwards. A child that is not ready at first is replaced, twice at
   -- most: a process forked from this one inherits what other threads here
   -- held at that moment (the table of signal handlers, which installing a
   -- handler takes) and can wait for it for good.
@@ -855,6 +850,7 @@ spec_repl = do
                     readIORef kept >>= evaluate . sum . reverse >>= \sum' ->
                       when (sum' < 0) (fail "negative")
                     churn (k + 1)
+              holdNoSignals
               _ <- forkIO (churn 0)
               inChild (void (fdWrite writeEnd "r"))
             let ready =
@@ -895,11 +891,10 @@ spec_repl = do
       asleep :: IO a
       asleep = forever (threadDelay 3600000000)
   it "handles a signal at once also while the runtime collects garbage" $
-    -- with installHandlerUnheld, the child saying it is ready again in the
-    -- handler
+    -- the child says in the handler that it is ready again
     inACollectingChild
       ( \isReady -> do
-          _ <- installHandlerUnheld Signals.sigUSR2 (Signals.Catch isReady)
+          _ <- Signals.installHandler Signals.sigUSR2 (Signals.Catch isReady) Nothing
           isReady >> asleep
       )
       (eachHandled Signals.sigUSR2 40)

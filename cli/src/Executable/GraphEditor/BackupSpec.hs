@@ -458,7 +458,10 @@ spec_backup = do
             _ -> pure False
         stoppedBy signal = do
           environment <- geEnvironment dir <$> getEnvironment
-          let config = proc "ge" ["backup", graph, copy] & setEnv environment & setStdin nullStream
+          -- much of the time goes to garbage collections, which may not hold
+          -- a signal
+          let collecting = ["+RTS", "-A32k", "-G1", "-RTS"]
+              config = proc "ge" (["backup", graph, copy] <> collecting) & setEnv environment & setStdin nullStream
           withProcessTerm (config & setStdout nullStream & setStderr nullStream) \p -> do
             timeout 30000000 (until' copyingSlow) `shouldReturn` Just ()
             getPid p >>= traverse_ (Signals.signalProcess signal)
@@ -467,7 +470,7 @@ spec_backup = do
     graphWith 3 graph
     createDirectoryIfMissing True (graph </> "blobs" </> "00")
     bracket (openFd slow WriteOnly defaultFileFlags {creat = Just 0o644}) closeFd (`setFdSize` 60000000000)
-    for_ [Signals.sigTERM, Signals.sigHUP, Signals.sigINT] \signal -> do
+    for_ [s | _ <- [1 :: Int .. 5], s <- [Signals.sigTERM, Signals.sigHUP, Signals.sigINT]] \signal -> do
       stoppedBy signal
       listDirectory dir `shouldReturn` ["g"]
     stoppedBy Signals.sigKILL
