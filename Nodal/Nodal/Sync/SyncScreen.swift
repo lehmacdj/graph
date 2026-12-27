@@ -24,6 +24,7 @@ struct SyncScreen: View {
     @State private var showsKeyCode = false
     /// The key code that is entered for a graph without its key.
     @State private var enteredCode = ""
+    @State private var enteredCredentials = CredentialsEntry()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -38,8 +39,9 @@ struct SyncScreen: View {
                     if let remote = details.remote {
                         StorageSection(settings: settings, details: details, remote: remote)
                         if remote.needsCredentials {
-                            CredentialsSection(settings: settings, details: details, remote: remote)
-                                // what was entered is for one bucket
+                            CredentialsSection(
+                                settings: settings, details: details, remote: remote, entry: $enteredCredentials)
+                                // a problem is about one bucket
                                 .id([remote.endpoint, remote.bucket])
                         }
                     }
@@ -69,7 +71,13 @@ struct SyncScreen: View {
         .sheet(isPresented: $showsKeyCode) { KeyCodeScreen(settings: settings) }
         .onChange(of: settings.status.revision, initial: true) { settings.load() }
         .onChange(of: settings.action?.phase) { if settings.action?.phase == .done { enteredCode = "" } }
-        .onDisappear { enteredCode = "" }
+        // their fields go, or are for another bucket
+        .onChange(of: settings.details.loaded?.isKeyNeeded) { enteredCode = "" }
+        .onChange(of: settings.details.loaded?.remote) { enteredCredentials = CredentialsEntry() }
+        .clearingSecrets {
+            enteredCode = ""
+            enteredCredentials = CredentialsEntry()
+        }
     }
 }
 
@@ -197,7 +205,7 @@ private struct CredentialsSection: View {
     let settings: SyncSettings
     let details: SyncSettings.Details
     let remote: RemoteOptions
-    @State private var entry = CredentialsEntry()
+    @Binding var entry: CredentialsEntry
     @State private var problem: String?
 
     var body: some View {

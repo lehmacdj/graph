@@ -55,7 +55,11 @@ struct CredentialsFields: View {
 
 /// Asks for a secret, such as a key code, with the system's field for passwords: it shows dots, also to
 /// programs that read the screen through accessibility, and on a Mac no other program gets the keys that
-/// are pressed (docs/storage-sync-next/encryption.md). Nothing else may show or keep the text.
+/// are pressed (docs/storage-sync-next/encryption.md). Nothing else may show or keep the text, so whoever
+/// has it clears it when the field goes, and see `clearingSecrets`.
+///
+/// The system may offer to fill in or to save a password here: Apple documents no way to say that a secure
+/// field is for something else.
 struct SecretField: View {
     let title: String
     @Binding var text: String
@@ -65,7 +69,23 @@ struct SecretField: View {
     }
 }
 
+/// See `clearingSecrets`.
+private struct SecretClearing: ViewModifier {
+    let clear: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: scenePhase) { if scenePhase == .background { clear() } }
+            .onDisappear(perform: clear)
+    }
+}
+
 extension View {
+    /// Forgets the secrets that were entered on a screen when it closes, and when the app goes to the
+    /// background. This isn't for a field or a section: they disappear also when they are scrolled away.
+    func clearingSecrets(_ clear: @escaping () -> Void) -> some View { modifier(SecretClearing(clear: clear)) }
+
     /// For a text that isn't one of a language.
     func code() -> some View {
         autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -81,6 +101,8 @@ struct BucketFields<Footer: View>: View {
     @ViewBuilder let footer: Footer
 
     var body: some View {
+        let entered = remote.cleaned
+        let asksForCredentials = entered.needsCredentials && entered.isComplete
         Section {
             field("Endpoint", "https://…", $remote.endpoint).keyboardType(.URL)
             field("Bucket", "Name", $remote.bucket)
@@ -91,8 +113,9 @@ struct BucketFields<Footer: View>: View {
         } footer: {
             footer
         }
-        let entered = remote.cleaned
-        if entered.needsCredentials, entered.isComplete {
+        // their fields go, or are for others
+        .onChange(of: [asksForCredentials, entered.asksForAccessKeyID]) { entry = CredentialsEntry() }
+        if asksForCredentials {
             Section("Credentials") {
                 let saved = Result { try savedID(entered) }
                 CredentialsFields(remote: entered, savedID: try? saved.get(), entry: $entry)
@@ -221,7 +244,7 @@ struct BucketForm: View {
         .onChange(of: settings.action?.phase) { _, phase in
             if phase == .done { dismiss() }
         }
-        .onDisappear { entry = CredentialsEntry() }
+        .clearingSecrets { entry = CredentialsEntry() }
     }
 
     private func submit() {

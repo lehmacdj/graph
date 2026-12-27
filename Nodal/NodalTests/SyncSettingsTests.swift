@@ -507,8 +507,10 @@ import Testing
         #expect(try await settings.keyCode() == code)
     }
 
+    /// Without those of the rows that a form keeps hidden, to use them again.
     private func textFields(in view: UIView) -> [UITextField] {
-        (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(textFields)
+        if view.isHidden { return [] }
+        return (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(textFields)
     }
 
     /// Shows a view in a window until `body` ends.
@@ -549,35 +551,125 @@ import Testing
         }
     }
 
-    /// Each field that takes a secret is the system's for passwords, and a closed screen leaves none.
+    /// The field with this placeholder, wherever the form has to be scrolled to for it.
+    private func field(_ title: String, in window: UIWindow) async throws -> UITextField {
+        func scroll(_ view: UIView) {
+            if let view = view as? UIScrollView {
+                view.contentOffset.y = max(0, view.contentSize.height - view.bounds.height)
+            }
+            view.subviews.forEach(scroll)
+        }
+        var found: UITextField?
+        try await eventually("the field “\(title)”") {
+            found = textFields(in: window).first { $0.placeholder == title }
+            if found == nil { scroll(window) }
+            return found != nil
+        }
+        return try #require(found)
+    }
+
+    /// Whether the app is in the foreground, for a view in a test.
+    @Observable final class Phase { var value = ScenePhase.active }
+
+    private struct InPhase<Content: View>: View {
+        let phase: Phase
+        let content: Content
+        var body: some View { content.environment(\.scenePhase, phase.value) }
+    }
+
+    /// Each field that takes a secret is the system's for passwords, and is empty after the app was in the
+    /// background.
     @Test func secretsAreEnteredInSecureFields() async throws {
         let (store, _) = try await graphWithoutKey()
-        let settings = await settings(store)
         let far = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        try context.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: store.directory.path, ConfiguredGraph(remote: far, pausedSince: .now)))
+        }
+        let settings = await settings(store)
+
+        // the list of a graph's devices, sealed with a key that nobody has
+        let (bucket, graph) = (root.appending(path: "sealed/b"), GraphID.random())
+        try FileManager.default.createDirectory(at: bucket, withIntermediateDirectories: true)
+        try (Data("gso".utf8) + [1, 6] + Data(repeating: 7, count: 112))
+            .write(to: bucket.appending(path: "\(graph.hex)%2Fdevices%2Fv1%2Fdirectory"))
+        let joining = GraphJoining(context: context) { nil }
+        joining.look(
+            in: RemoteOptions(
+                endpoint: root.appending(path: "sealed").absoluteString, bucket: "b", prefix: ""),
+            CredentialsEntry())
+        await joining.task?.value
+        joining.path.append(.graph(graph))
+        joining.join(graph, as: "notes", in: root, code: "")
+        await joining.task?.value
+        #expect(joining.isKeyMissing, "\(joining.problem ?? "no problem")")
+
         let screens: [(AnyView, String)] = [
             (AnyView(SyncScreen(settings: settings)), "Key code"),
+            (AnyView(SyncScreen(settings: settings)), "Secret access key"),
             (AnyView(NavigationStack { BucketForm(settings: settings, purpose: .change, remote: far) }),
                 "Secret access key"),
             (AnyView(JoinScreen(joining: GraphJoining(context: context) { nil }, remote: far) { _ in }),
                 "Secret access key"),
+            (AnyView(JoinScreen(joining: joining) { _ in }), "Key code"),
         ]
-        for (screen, title) in screens {
-            try await showing(screen.environment(\.dynamicTypeSize, .xSmall)) { window in
-                @MainActor func field() -> UITextField? {
-                    textFields(in: window).first { $0.placeholder == title }
-                }
-                @MainActor func scroll(_ view: UIView) {
-                    if let view = view as? UIScrollView {
-                        view.contentOffset.y = max(0, view.contentSize.height - view.bounds.height)
-                    }
-                    view.subviews.forEach(scroll)
-                }
-                try await eventually("the field “\(title)”") {
-                    if field() == nil { scroll(window) }
-                    return field() != nil
-                }
-                #expect(field()?.isSecureTextEntry == true)
+        for (index, (screen, title)) in screens.enumerated() {
+            let phase = Phase()
+            let small = AnyView(screen.environment(\.dynamicTypeSize, .xSmall))
+            try await showing(InPhase(phase: phase, content: small)) { window in
+                let field = try await field(title, in: window)
+                #expect(field.isSecureTextEntry)
+                #expect(field.becomeFirstResponder())
+                field.insertText("hush")
+                #expect(field.text == "hush")
+                // it stays while the app is only covered, by a question of the system, say
+                phase.value = .inactive
+                try await Task.sleep(for: .milliseconds(100))
+                #expect(field.text == "hush")
+                phase.value = .background
+                try await eventually("an empty field (\(index))") { field.text == "" }
             }
+        }
+    }
+
+    @Observable final class Entry {
+        var isShown = true
+        var text = "hush"
+    }
+
+    private struct EntryScreen: View {
+        @Bindable var entry: Entry
+        var body: some View {
+            if entry.isShown {
+                SecretField(title: "Secret", text: $entry.text).clearingSecrets { entry.text = "" }
+            }
+        }
+    }
+
+    /// What was entered doesn't wait for the field to come back.
+    @Test func secretsGoWithTheirFields() async throws {
+        let (store, code) = try await graphWithoutKey()
+        let settings = await settings(store)
+        let key = GraphKeys(graph: try await store.graphID(), key: try GraphKey(code: code))
+        try await showing(SyncScreen(settings: settings).environment(\.dynamicTypeSize, .xSmall)) { window in
+            let entered = try await field("Key code", in: window)
+            #expect(entered.becomeFirstResponder())
+            entered.insertText("hush")
+            // the key arrives, and is lost again
+            await keys.add(key)
+            await settings.load().value
+            try await eventually("no field") { textFields(in: window).allSatisfy { $0.placeholder != "Key code" } }
+            await keys.set(nil, graph: key.graph, id: key.id)
+            await settings.load().value
+            #expect(try await field("Key code", in: window).text == "")
+        }
+
+        // a screen that closes
+        let entry = Entry()
+        try await showing(EntryScreen(entry: entry)) { window in
+            #expect(try await field("Secret", in: window).text == "hush")
+            entry.isShown = false
+            try await eventually("nothing left") { entry.text.isEmpty }
         }
     }
 

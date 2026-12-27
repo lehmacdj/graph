@@ -56,7 +56,7 @@ struct JoinScreen: View {
         .interactiveDismissDisabled(joining.isWorking)
         // they are stored by then
         .onChange(of: joining.path) { entry = CredentialsEntry() }
-        .onDisappear { entry = CredentialsEntry() }
+        .clearingSecrets { entry = CredentialsEntry() }
         .onChange(of: joining.joined) { _, joined in
             if let joined, joined.note == nil { open(joined) }
         }
@@ -210,7 +210,8 @@ private struct NewDeviceForm: View {
             }
         }
         .onChange(of: joining.joined) { code = "" }
-        .onDisappear { code = "" }
+        .onChange(of: joining.isKeyMissing) { code = "" }
+        .clearingSecrets { code = "" }
         #if targetEnvironment(macCatalyst)
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) { result in
             if let url = try? result.get() { parent = url }

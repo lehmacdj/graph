@@ -54,7 +54,9 @@ class NodalUITests: XCTestCase {
             app.launch()
             // the app opens the last graph again
             let join = app.buttons["Join a synced graph…"]
-            if !join.waitForExistence(timeout: 5) { app.buttons["folder"].tap() }
+            if !join.waitForExistence(timeout: 5), app.buttons["folder"].exists { app.buttons["folder"].tap() }
+            // below the graphs that are here
+            for _ in 0..<10 where !(join.exists && join.isHittable) { app.swipeUp() }
             join.tap()
             enter(endpoint, in: "Endpoint")
             enter("b", in: "Bucket")
