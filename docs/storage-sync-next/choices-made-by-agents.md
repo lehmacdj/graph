@@ -404,7 +404,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Chosen:** The app removes a link or a tag at once, and asks only if it is the last way to the node from the origin or a tag. It looks at the node itself, not at what hangs below a type or label node. Removing the last link from a parent also takes the node out of the parent's favorites and worse lists.
 - **Instead of:** Asking every time, which people learn to tap away. Or never asking, after which a node can be found only with `ge`. Or leaving the node in the lists, which would name something that the parent doesn't link to any more.
 - **Why:** The question comes only where the user would lose sight of something. Nothing is deleted in either case.
-- **Checked:** Reviewed by another agent, with tests and screenshots, which the owner has seen. The button in the swipe isn't built yet.
+- **Checked:** Reviewed by another agent, with tests and screenshots, which the owner has seen.
 - **To change it later:** Change the app. It writes ordinary removals.
 - **Details:** [Labels and system nodes](labels-and-system-nodes.md)
 
