@@ -311,6 +311,13 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 
 [test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 166,763.
 
+**Proved in Lean.** [Files.lean](../verification/lean/Files.lean) has any number of devices and buckets. While no bucket loses anything:
+
+- **No change is in a bucket without its file, unless the device that sent it said so** (`missing_is_said`), also if files disappear from devices and copies come back without them.
+- **If no device loses a file, every bucket that has a change has its file** (`no_file_left_behind`), also after moves, merges and evictions. The look before leaving a bucket is needed for that (`look_is_needed`).
+
+The model of two devices also has buckets that lose something, repairs, and files that can't be read:
+
 - **If the notice covers only a device's own changes, yes.** After `ge sync add`, a merge or a copy, the device has a new id, so the changes that it wrote before don't count as its own. It then sends them without their files and says nothing. If it says so for any change that it sends, no case is left.
 - **A file that can't be read** must hold its change back. Otherwise the change arrives without it, although the file still exists.
 - **The look before leaving** a bucket is needed once devices evict files. Without it, a change arrives in the new bucket, and only the old one has its file.

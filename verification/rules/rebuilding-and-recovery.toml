@@ -1147,13 +1147,16 @@ text = "Until then their short ids are shown."
 [[rule]]
 section = "moving-a-graph"
 text = "**Before a graph leaves a bucket,** in a move or a merge, the engine runs the repair there, and downloads every blob that a change names and this device doesn't hold."
+formal = [
+  "test_files_of_changes.py#test_controls",
+  "lean/Files.lean#no_file_left_behind",
+  "lean/Files.lean#look_is_needed",
+]
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#bringsEverything",
   "verification/engine/swift/main.swift#checkLook",
 ]
-formal = ["test_files_of_changes.py#test_controls"]
-ge = "-"
-gap = "The file model assumes eviction and only one current file."
 
 [[rule]]
 section = "moving-a-graph"
