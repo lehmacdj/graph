@@ -198,6 +198,8 @@ extension LogStore {
         if try db.row(gone + " LIMIT 1") == nil { return hasLost }
         try await transaction(by: .engine) {
             let segments = try db.rows(gone).map { $0.int(0) }
+            // It can be all of them, and each can hold thousands of changes.
+            try announceLongWrite()
             for segment in segments {
                 try db.run("DELETE FROM segment_change WHERE segment = ?", [segment])
                 try db.run("DELETE FROM segment WHERE n = ?", [segment])

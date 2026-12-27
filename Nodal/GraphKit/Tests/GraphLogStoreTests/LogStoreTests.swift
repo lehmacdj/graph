@@ -1169,6 +1169,35 @@ import Testing
         #expect(try await !store.nodeExists(node(2)))
     }
 
+    /// Who waits for them is to know that they can take long. While the test holds the file as a
+    /// waiting writer does, they can't announce themselves, and so don't end.
+    @Test(arguments: ["rebuild", "listing"]) func longWorkIsAnnounced(kind: String) async throws {
+        let store = try scratch.store("g")
+        try await store.write { try $0.addNode(node(1)) }
+        if kind == "listing" {
+            try await store.run(
+                "INSERT INTO segment (device, first, last, tag) VALUES (x'01', 1, 1, x'02')")
+        }
+        let file = open(
+            store.directory.appending(path: LongWriteLock.fileName).path, O_RDWR | O_CREAT, 0o644)
+        #expect(flock(file, LOCK_SH) == 0)
+        let hasEnded = Mutex(false)
+        let work = Task {
+            if kind == "rebuild" {
+                try await store.rebuildFromLog()
+            } else {
+                try await store.prepareListings()
+                _ = try await store.finishListing(1)
+            }
+            hasEnded.withLock { $0 = true }
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(hasEnded.withLock { !$0 })
+        close(file)
+        try await work.value
+        #expect(try await store.nodeExists(node(1)))
+    }
+
     @Test func warnsOnceOfALargeChange() async throws {
         let notices = Mutex<[LogStore.Notice]>([])
         var options = scratch.options
