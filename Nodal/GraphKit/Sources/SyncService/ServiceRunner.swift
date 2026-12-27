@@ -336,6 +336,8 @@ private actor EntryRunner {
         guard try context.configuration.load().graph(directory: entry.directory) == entry,
             FileID(entry.directory) == directory
         else { throw IsOutOfDate() }
+        // The app marks a graph that it removes while it has the lock.
+        if try await store.maintenance() == .removing { throw GraphStoreError.inMaintenance(.removing) }
         // Whoever merged the graph held the lock, so this is what it left.
         if try await store.pendingMerge() != nil { throw LogStoreError.mergePending(url) }
         var options = EngineOptions(

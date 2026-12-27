@@ -290,6 +290,29 @@ import Testing
         }
     }
 
+    /// Nor can it be read.
+    @Test func refusesAGraphThatIsBeingRemoved() async throws {
+        let store = try scratch.store("g")
+        try await store.run("INSERT INTO meta VALUES ('maintenance', 'later')")
+        // Of a version to come: only writing needs to know it.
+        _ = try LogStore(at: store.directory, options: scratch.options)
+        try await store.run("UPDATE meta SET value = 'removing' WHERE key = 'maintenance'")
+        let refusal = GraphStoreError.inMaintenance(.removing)
+        for isReadOnly in [false, true] {
+            #expect(throws: refusal) {
+                try LogStore(at: store.directory, options: scratch.options, readOnly: isReadOnly)
+            }
+        }
+        // One that has it open
+        #expect(try await store.maintenance() == .removing)
+        #expect(try await !store.syncState().mayConnect)
+        for writer in [LogStore.Writer.client, .request, .engine, .rebuild] {
+            await #expect(throws: refusal, "\(writer)") {
+                try await store.transaction(by: writer) {}
+            }
+        }
+    }
+
     @Test func readOnly() async throws {
         let store = try scratch.store("g")
         let reader = try LogStore(at: store.directory, options: scratch.options, readOnly: true)

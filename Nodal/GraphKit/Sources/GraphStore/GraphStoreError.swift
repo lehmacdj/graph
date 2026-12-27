@@ -16,7 +16,7 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     case unexpectedSchema(found: Int64)
     case missingMetadata(key: String)
     case fileSystem(path: String, errno: Int32)
-    /// `meta.maintenance` is set: clients may not write.
+    /// `meta.maintenance` is set: clients may not write, and with `removing` not even read.
     case inMaintenance(Maintenance)
     /// `meta.maintenance` has a value this version does not know.
     case unknownMaintenance(String)
@@ -77,6 +77,9 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
         case .inMaintenance(.joining):
             return "This device is still reading the graph's history, and can change it "
                 + "when that is done (graph-in-maintenance: joining)"
+        case .inMaintenance(.removing):
+            return "The graph is being removed from this device by the Nodal app. Open the app to "
+                + "finish that (graph-in-maintenance: removing)"
         case .inMaintenance(let what):
             return "The graph is being changed by the sync service (\(what.rawValue)); "
                 + "try again shortly (graph-in-maintenance: \(what.rawValue))"

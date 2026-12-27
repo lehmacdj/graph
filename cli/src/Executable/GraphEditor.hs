@@ -24,6 +24,7 @@ import DAL.SQLite.Database
     catchingDatabaseErrors,
     databaseFailure,
     graphMaintenance,
+    inMaintenance,
     isSQLiteGraph,
   )
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
@@ -225,6 +226,7 @@ openGraph =
     -- them
     SQLiteStore g ->
       catchingDatabaseErrors (graphMaintenance g.database) >>= \case
+        Just "removing" -> throwError (inMaintenance "removing")
         Just what -> pure (Maintained what)
         -- looked for first in a transaction that only reads, which waits
         -- for no other writer

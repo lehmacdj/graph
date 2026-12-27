@@ -295,6 +295,7 @@ openLogGraph program onLongWait directory = do
   database <- openDatabase directory `catch` (throwIO . databaseFailure)
   flip onException (closeDatabase database) . handle (throwIO . databaseFailure) $ do
     checkGraph directory database
+    checkNotRemoved database
     lock <- newMVar ()
     current <- newIORef Nothing
     storedBlobs <- newIORef mempty

@@ -18,6 +18,7 @@ module DAL.SQLite.Database
     graphMode,
     graphMaintenance,
     inMaintenance,
+    checkNotRemoved,
     metaInteger,
     optionalMetaInteger,
     setMetaValue,
@@ -196,13 +197,21 @@ graphMode conn =
     other -> throwIO . invalidDatabase $ "its mode is " <> shownValue other
 
 -- | The maintenance in progress (@meta.maintenance@), if any: the sync
--- engine rebuilds the database, migrates it or gives it a new identity. There
--- is no row when there is none.
+-- engine rebuilds the database, migrates it or gives it a new identity, or the
+-- app removes the graph from this device. There is no row when there is none.
 graphMaintenance :: Connection -> IO (Maybe Text)
 graphMaintenance conn =
   optionalMetaValue conn "maintenance" >>= traverse \case
     SQLText what -> pure what
     other -> throwIO . invalidDatabase $ "its maintenance is " <> shownValue other
+
+-- | Refuse to open a graph that the app removes from this device, also to read
+-- it
+checkNotRemoved :: Connection -> IO ()
+checkNotRemoved conn =
+  graphMaintenance conn >>= \case
+    Just "removing" -> throwIO (inMaintenance "removing")
+    _ -> pure ()
 
 -- | Refuse to write while the sync engine maintains the database
 checkNoMaintenance :: Connection -> IO ()
@@ -226,6 +235,10 @@ inMaintenance = \case
     OtherError $
       "the graph is being rebuilt; try again shortly"
         <> " (graph-in-maintenance: rebuilding)"
+  "removing" ->
+    OtherError $
+      "the graph is being removed from this device by the Nodal app; open the app"
+        <> " to finish that (graph-in-maintenance: removing)"
   what ->
     OtherError $
       "the graph is being changed by the sync service ("

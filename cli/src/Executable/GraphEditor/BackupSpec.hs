@@ -298,6 +298,18 @@ spec_backup = do
       out <- run (unpack what)
       says ("graph-in-maintenance: " <> what) out
       out `shouldSatisfy` (hint `isInfixOf`)
+  it "copies a graph that the app removes, without the mark that says so" $ inScratch \dir -> do
+    let (graph, copy) = (dir </> "g", dir </> "copy")
+    graphWith 2 graph
+    setMeta graph "maintenance" "removing"
+    (code, out, err) <- backup graph copy
+    (code, err) `shouldBe` (0, "")
+    saysNothingOf "graph-in-maintenance" out
+    isWhole copy
+    -- the graph itself keeps it
+    (refused, _, why) <- geWith [] graph ["-e", "ls"]
+    refused `shouldBe` 1
+    says "graph-in-maintenance: removing" (decodeUtf8 why)
   it "prints commands that put a backup back twice" $ inScratch \dir -> do
     let graph = dir </> "g"
         -- the commands that move directories, as they are printed

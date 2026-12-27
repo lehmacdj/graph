@@ -8,7 +8,7 @@ The service runs the engine, `SyncEngine`. The app runs the same code inside its
 
 - **`GraphStore`**: what the other modules share.
   - `CBOR` (any well-formed item in the deterministic encoding), `HLC`, the identifiers, and `ActionTag`, which names an action by the id of its change and its index.
-  - `SQLiteConnection`, `DurableFile` (`F_FULLFSYNC` before the rename), `Maintenance` and `DarwinNotification` (`io.github.lehmacdj.graph.changed`, by which programs tell each other of commits).
+  - `SQLiteConnection`, `DurableFile` (`F_FULLFSYNC` before the rename), `Maintenance` (while it is set, nobody writes; with `removing`, nobody opens the graph, and no engine runs on it) and `DarwinNotification` (`io.github.lehmacdj.graph.changed`, by which programs tell each other of commits).
   - `EngineLock`, the `flock` on `sync.lock` that elects the one sync engine, and `LocalFile`, a file that is read or written piece by piece, whose errors keep the system's reason.
 - **`GraphEncryption`**: the encryption layer of the design ([`docs/storage-sync-next/encryption.md`](../../docs/storage-sync-next/encryption.md)), with CryptoKit.
   - `GraphKey` and its key code, `GraphKeys` (a graph's key with the keys and key id derived from it), `ObjectName` (names under `<prefix>/<graph id hex>/`), `ContentTagger` and `blobTag`.

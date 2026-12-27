@@ -75,6 +75,13 @@ struct LogTables {
         return maintenance
     }
 
+    /// Asked before the graph is used at all, so another value that is unknown doesn't matter.
+    func isBeingRemoved() throws -> Bool {
+        try db.row(
+            "SELECT 1 FROM meta WHERE key = 'maintenance' AND value = ?",
+            [Maintenance.removing.rawValue]) != nil
+    }
+
     func setMaintenance(_ maintenance: Maintenance?) throws {
         if let maintenance {
             try setMeta("maintenance", maintenance.rawValue)

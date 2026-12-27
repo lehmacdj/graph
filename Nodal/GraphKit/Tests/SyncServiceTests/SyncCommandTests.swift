@@ -18,6 +18,10 @@ extension LogStore {
             try db.run("UPDATE change SET state = ? WHERE n = ?", [Int64(state), Int64(change)])
         }
     }
+
+    fileprivate func setMaintenance(_ maintenance: Maintenance?) async throws {
+        try await transaction(by: .engine) { try tables.setMaintenance(maintenance) }
+    }
 }
 
 /// A Mac with a configuration, keys and credentials of its own. Several share a bucket.
@@ -1701,6 +1705,23 @@ func eventually(
             #expect(try await mac.run(["rejoin", "g"]).status == 0)
             try await eventually { try await store.unsentChanges().count == 0 }
         }
+    }
+
+    /// The app marks it while it has the lock, for which the service waits.
+    @Test func runsNoEngineOnAGraphThatIsRemoved() async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        var lock = try await EngineLock.tryAcquire(graph: store.directory)
+        #expect(lock != nil)
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("Waiting until another program stops syncing") }
+            try await store.setMaintenance(.removing)
+            lock = nil
+            try await eventually { mac.log.contains("(graph-in-maintenance: removing)") }
+        }
+        #expect(mac.log.split(separator: "\n").count { $0.hasPrefix("Syncing ") } == 1, "\(mac.log)")
+        let status = try await mac.run(["status", "g"])
+        #expect(status.status == 1)
+        #expect(status.text.contains("(graph-in-maintenance: removing)"), "\(status.text)")
     }
 
     private func isAsked(_ store: LogStore) async throws -> Bool {

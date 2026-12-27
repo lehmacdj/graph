@@ -138,7 +138,12 @@ copyGraph source conn staysThere new = noticingFullDisk new do
   createDirectory (blobsDirectory new)
   (damage, facts) <- bracket (openDatabase new) closeDatabase \copy -> do
     copyDatabase conn copy
+    -- the app removes the graph from this device, and not the backup
+    cleared <-
+      tryAny $
+        execute copy "DELETE FROM meta WHERE key = 'maintenance' AND value = 'removing'" []
     damage <- damageOf copy
+    when (null damage) $ either throwIO pure cleared
     -- a damaged copy is better than none
     facts <-
       if null damage

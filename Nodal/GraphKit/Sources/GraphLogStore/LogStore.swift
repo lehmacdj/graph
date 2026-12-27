@@ -222,8 +222,8 @@ public actor LogStore {
         return db
     }
 
-    /// Opens an existing graph. This writes nothing, and with `readOnly`
-    /// nothing else does either.
+    /// Opens an existing graph, unless it is being removed from this device. This writes
+    /// nothing, and with `readOnly` nothing else does either.
     public init(at directory: URL, options: Options, readOnly: Bool = false) throws {
         guard Self.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
         self.directory = directory
@@ -237,6 +237,9 @@ public actor LogStore {
         guard try !Self.isEmpty(db) else { throw GraphStoreError.notAGraph(directory) }
         if readOnly { try db.execute("PRAGMA query_only = 1") }
         try Self.checkVersion(db)
+        guard try !LogTables(db: db, itemCap: options.itemCap).isBeingRemoved() else {
+            throw GraphStoreError.inMaintenance(.removing)
+        }
     }
 
     private static func checkVersion(_ db: SQLiteConnection) throws {
@@ -269,7 +272,7 @@ public actor LogStore {
         func mayWrite(during maintenance: Maintenance) -> Bool {
             switch self {
             case .client: false
-            case .request: true
+            case .request: maintenance != .removing
             case .engine: maintenance == .joining
             case .rebuild: maintenance == .rebuilding
             }
