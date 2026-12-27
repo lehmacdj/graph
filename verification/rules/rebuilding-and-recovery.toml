@@ -547,6 +547,7 @@ gap = "The model abstracts away the displayed wording."
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Beside it, the message names `ge sync add` with the bucket that the database records, which lets the graph stay there: the entry can be the one that is out of date."
+formal = ["test_places.py#test_each_rule_is_needed"]
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
 
 [[rule]]
@@ -558,10 +559,12 @@ gap = "The precise command arguments are unchecked."
 [[rule]]
 section = "the-place-of-a-graph"
 text = "If the database holds another graph than the entry names, the message also names `ge sync add`, for one that is to sync as a graph of its own."
+formal = ["test_places.py#test_nothing_goes_wrong"]
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "For an unfinished join neither, since both refuse"
+formal = ["test_places.py#test_nothing_goes_wrong"]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -622,6 +625,7 @@ ge = "-"
 [[rule]]
 section = "the-place-of-a-graph"
 text = "If the entry has an origin, the step comes before the engine"
+formal = ["test_places.py#test_nothing_goes_wrong"]
 ge = "-"
 gap = "Swift tests of interrupted merges expect resume to finish the database request."
 
@@ -725,6 +729,7 @@ gap = "Only pause is tested and the one-second delay is unchecked."
 [[rule]]
 section = "the-place-of-a-graph"
 text = "A backup that is put back while the origin is still there goes to the new place by itself, with everything that it holds."
+formal = ["test_places.py#test_nothing_goes_wrong"]
 ge = "-"
 
 [[rule]]
@@ -764,6 +769,7 @@ gap = "Only the older database-backed move is exercised."
 [[rule]]
 section = "the-place-of-a-graph"
 text = "The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back."
+formal = ["test_places.py#test_nothing_goes_wrong"]
 ge = "-"
 
 [[rule]]
