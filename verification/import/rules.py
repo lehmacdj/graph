@@ -330,6 +330,9 @@ class Expected:
                     self.valid.update(edges + ((at, t, o),))
         self.empty_days = set(self.days) - {s for s, _, _ in self.valid}
         self.left_out = {DATES, HASHES} | set(self.days)
+        # A system node that is used as a date stays, but not its edges
+        self.gone = self.left_out - (OF_NODE_FILES - {DATES, HASHES})
+        self.empty_days &= self.gone
 
     def refuse(self):
         src, cases, beside = self.source, [], []
@@ -362,7 +365,7 @@ class Expected:
             [tuple(self.days[n])] if n in self.days else [])))
             for n in self.left_out & has_data]
         self.future = {n: max(ts) for n, ts in self.times.items()
-                       if n not in self.left_out and max(ts) > self.now}
+                       if n not in self.gone and max(ts) > self.now}
         if not self.cut:
             cases += [Case("times-in-the-future", (node_part(n), (local(ms),)))
                       for n, ms in self.future.items()]
@@ -392,7 +395,7 @@ class Expected:
         self.nodes, self.edges, self.data = set(), set(), {}
         # The times of the add-nodes; None is one without a time
         self.adds = {}
-        for n in FIXED | src.nodes - self.left_out:
+        for n in FIXED | src.nodes - self.gone:
             self.node(n, self.times.get(n))
         self.system()
         self.tags = {o for s, _, o in self.kept if s == TAGS}
@@ -479,12 +482,17 @@ class Expected:
                     and any((tag, o) not in has for tag in tags[s])
                     or s in self.lists and (s, MEMBER, o) not in self.edges):
                 self.said.append(edge_case("", e))
+            # The name "" of a tag becomes the label of members
+            if s == TAGS and t == "" and (s, MEMBER, o) in self.edges:
+                self.said.append(Case("", (node_part(o),)))
         self.counts = {
             "one with another": len(self.kept) - self.edge_count,
             "left-out links": sum(s in (ROOT, SEQUENCE) and o in self.left_out
                                   for s, _, o in self.source.edges),
-            "empty dates": len(self.empty_days)}
-        self.numbers = (len(self.source.nodes - self.left_out),
+            "empty dates": len(self.empty_days),
+            "left-out times": sum(len(self.times.get(n, ()))
+                                  for n in self.gone)}
+        self.numbers = (len(self.source.nodes - self.gone),
                         self.edge_count, len(self.source.data))
 
     def node(self, n, times=None):

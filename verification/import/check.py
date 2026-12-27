@@ -114,7 +114,8 @@ def check_report(want, said):
     for what, words in {
             "one with another": r"(link|edge).*\b(one|same|merged)\b",
             "left-out links": r"(link|edge).*(system-nodes|sequence-ids)",
-            "empty dates": r"left out.*(date|day)"}.items():
+            "empty dates": r"left out.*node.*(date|day)",
+            "left-out times": r"left out.*\btimes? that"}.items():
         lines = [s for s in re.split(r"[\n;]|\. |(?:,| and) (?=\d)", text)
                  if re.search(words, s) and not s.startswith("- ")
                  and (what == "left-out links") == ("sequence-ids" in s)]
@@ -210,7 +211,7 @@ def view(want):
 
 
 def known_ids(want):
-    return rules.FIXED | want.source.nodes - want.left_out
+    return rules.FIXED | want.source.nodes - want.gone
 
 
 def check_checker(spec, want, got, folder):
