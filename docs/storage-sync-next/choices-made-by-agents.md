@@ -611,7 +611,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** The tables of the format to be frozen are schema version 4. Programs for it refuse the versions 1 (the prototype's), 2 (numbered changes) and 3 (changes without their program and zone). Nothing migrates them.
 - **Instead of:** A migration from version 2, which would have to compute an id for each change and rewrite every removal. From version 3, it would have to add two fields to each change, which changes every id. Or using an old number again, with which an older program would open a database that it misreads.
-- **Why:** The format isn't frozen, and the owner makes no SQLite graphs before the switch, as the implementation session reports.
+- **Why:** When this was chosen, the format wasn't frozen, and the owner makes no SQLite graphs before the switch, as the implementation session reports.
 - **To change it later:** Write a migration, as long as nobody has deleted the old databases.
 - **Details:** [Schema](local-database.md#schema), [The prototype is disposable](../storage-sync-decisions.md#foundations-of-the-format)
 
@@ -649,7 +649,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Sizes:** A change may take 4 GiB minus 60 bytes, not the whole 4 GiB of a segment, since one that fits only at a low position couldn't be sent again by a repair. A writer checks the size of a status and the directory before it uploads them, since a reader treats a longer one as missing. Astra found both on 2026-12-25 and tested the first with a change of that size.
 - **Why:** Both programs must agree on what is valid. No writer needs what these rules forbid.
 - **Checked:** Two agents, by reading: one found the gaps from the code, another settled them.
-- **To change it later:** Until the format is frozen, change the text and the vectors. Afterwards it needs a new format version. The owner can still decide otherwise before that.
+- **To change it later:** It needs a new format version, since the format is frozen.
 - **Details:** [Tags and lists of tags](operations.md#tags-and-lists-of-tags), [How readers check a segment](object-storage.md#how-readers-check-a-segment)
 
 ## directory-of-another-key
@@ -797,7 +797,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
   - Naming in every change what its writer had seen. That is a permanent field, and grows with the number of databases.
 - **Why:** It needs a failed download or a long upload, and a deletion of just that node before the next try. The result can be seen and repeated. The same rule keeps edits that the user hadn't seen, which matters more.
 - **Checked:** In 1 of 1,450 random runs with many failed requests, and in a test with two devices and one failed download. Tried for nodes, not for edges.
-- **To change it later:** Holding back segments is a change of the engine only. A new field needs a new format version once the format is frozen.
+- **To change it later:** Holding back segments is a change of the engine only. A new field needs a new format version.
 - **Details:** [Deleting a node](merge-semantics.md#deleting-a-node)
 
 ## requests-expire
@@ -902,7 +902,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) Making them optional. An absent one would mean nothing, and readers would have one more case. (b) The name of the time zone, such as `Asia/Tokyo`, which takes more bytes and needs a table of zones to be read. (c) Rules for the program's text, which could make a change invalid for something that is only shown. (d) A version number that is raised by hand, which gets forgotten in just the case that it is for. (e) That number together with the commit, 6 bytes more for each change, for a number that never changes.
 - **Why:** The owner decided that each change has them (2026-12-25), not their form.
 - **Gives up:** From the zone alone, a program can't tell which place it was. A commit that is rebased later is found only in the history that `jj` keeps on the machine. Two builds with different uncommitted changes look the same.
-- **To change it later:** What programs write as their version can change at any time. For the rest, change the text and the vectors until the format is frozen. Afterwards it needs a new format version.
+- **To change it later:** What programs write as their version can change at any time. The rest needs a new format version, since the format is frozen.
 - **Details:** [The operation map](operations.md#the-operation-map)
 
 ## import-future-times

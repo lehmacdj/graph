@@ -8,9 +8,7 @@ Agents settle entries that concern only internal correctness (see [Choices made 
 
 ## Before the format is frozen
 
-A wrong answer here needs a new format version. Some of these need only a yes.
-
-No question is left in this group.
+The format is frozen as version 1 (owner, 2026-12-26), so this group is closed. A question that would belong here now asks for a new format version.
 
 ## Before real data syncs
 

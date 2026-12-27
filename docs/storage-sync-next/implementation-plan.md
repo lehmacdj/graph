@@ -6,7 +6,7 @@ The [verification guide](../storage-sync-verification.md#what-to-decide-before-b
 
 This document doesn't fix the order of the work. Whoever builds it decides, within these constraints and the [gates](#gates). [AGENT CHOICE: build-order]
 
-- **Format changes are built together:** SHA-256 content hashes (BLAKE3 is gone from both programs), NFC labels, multi-value data, labels as nodes, inline data, times on add-node, the import flag, and changes named by a hash. Each one changes the bytes of the shared vectors and fixtures, so doing them together means changing them once. Until the freeze, every change is test data, and development buckets are discarded.
+- **Format changes are built together:** SHA-256 content hashes (BLAKE3 is gone from both programs), NFC labels, multi-value data, labels as nodes, inline data, times on add-node, the import flag, and changes named by a hash. Each one changes the bytes of the shared vectors and fixtures, so doing them together means changing them once. They are all built, and the format is frozen since 2026-12-26. Until real data syncs, every change is test data, and development buckets are discarded.
 - **The prototype is gone.** `DAL.Log` and `GraphLogStore` hold every SQLite graph, and refuse a database of the prototype, or of the numbered changes, with `prototype-database`. No database or bucket of the prototype is migrated. Graphs of node files stay the default in all code that supports them.
 - **The CLI** needs the SQLite store in local mode, with changes written from the start, and the import. Its synced mode adds blob wants, reading the `device` table, and the warning on a retired device. It also needs the label index, the conflict commands, and types for new data. It has no object storage code and no encryption code, except for the shared vectors, where it uses `crypton`.
 - **GraphKit** needs the same store, the object storage client with its in-memory fake, the encryption layer, and the sync engine. The engine's work includes statuses and the directory, the complete listing and the repair.
@@ -145,7 +145,7 @@ An end-to-end script runs `ge` and `graph-syncd` together as several devices. Th
 
 The questions that must be answered before the format is frozen, before real data syncs, and before the owner's graph is migrated are listed under Open questions, sorted by those three points. Each point also needs the following.
 
-- **Before the format is frozen:** both implementations pass the regenerated vectors and fixtures.
+- **Before the format was frozen** (done, 2026-12-26): both implementations pass the regenerated vectors and fixtures.
 - **Before real data syncs:** version-1 writers follow the writer rule for blobs: a writer refers to a hash only when it holds the blob, or when the hash is current. Two more:
   - With a hash as the name of each change, `verification/engine/` runs the real Swift engine without a failure. With the numbered changes of today, 7 of 60 runs with unnoticed disk restores and 29 of 60 with clones fail. Both must reach 0.
   - A version-1 reader passes the tests with segments that hold the same changes, and with objects under `merged/`. [AGENT CHOICE: rollout]
