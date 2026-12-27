@@ -13,6 +13,7 @@
 module Models.PathPattern.CompileSpec where
 
 import Control.Monad.State.Strict qualified as S
+import Data.Map.Strict qualified as Map
 import Effectful.State.Dynamic
 import Graph.GraphMetadataEditing (runInMemoryGraphMetadataEditing)
 import Graph.PathPattern.Resolve
@@ -4284,11 +4285,15 @@ handRule shortcut =
       (s, _ : rest) -> s : stretchesOf rest
     round' s =
       let ways = choices [] s
-          copies key = length [() | way <- ways, key `elem` mapMaybe (fst . fst) way]
+          -- in how many of the ways each conjunct is chosen
+          copies :: Map [Int] Int
+          copies =
+            Map.fromListWith (+) $
+              [(key, 1) | way <- ways, key <- ordNub (mapMaybe (fst . fst) way)]
        in any (isGroup . snd) s
             && or
               [ product'
-                  [ (inherited || maybe False ((>= 2) . copies) key, x)
+                  [ (inherited || maybe False (\k -> findWithDefault 0 k copies >= 2) key, x)
                   | ((key, inherited), x) <- way
                   ]
               | way <- ways
