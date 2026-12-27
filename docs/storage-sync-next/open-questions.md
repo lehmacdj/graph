@@ -2,7 +2,7 @@
 
 Sorted by when each must be answered, which follows what a wrong answer would cost later. Each group's heading says what that cost is. The independent check of this order is recorded in the [decision log](../storage-sync-decisions.md#how-open-questions-are-sorted). Entries marked "New" either came up while this document was written, or are known items that were narrowed, moved or given a place here. Their place is only a suggestion.
 
-**The next conversation.** One question, which can wait: [add-another-graph-at-a-path](#add-another-graph-at-a-path).
+**The next conversation.** Two questions, which can wait: [add-another-graph-at-a-path](#add-another-graph-at-a-path) and [backup-to-a-network-drive](#backup-to-a-network-drive).
 
 Agents settle entries that concern only internal correctness (see [Choices made by agents](choices-made-by-agents.md)), and the rest goes to the owner.
 
@@ -25,6 +25,21 @@ No question is left in this group.
 ## Can change at any time, but not chosen
 
 These can change at any time, without a format change or a migration, so agents may decide them under the conditions in Choices made by agents. Those that change what the owner sees, or a decision of theirs, go to the owner.
+
+### backup-to-a-network-drive
+
+- **New:** From building the refusal of network drives (2026-12-27).
+- **Problem:** You keep backups on a network drive at home. `ge backup <dir> /Volumes/backups/main` refuses, since a graph's database must not be written there. You first need room for a second copy of the graph, with all its files, on the Mac.
+- **Question:** Should `ge backup` write to a network drive?
+- **The text assumes:** No. It refuses, and says to make the backup on a local disk and copy it.
+- **Recommendation:** As the text assumes, unless the owner keeps backups on such a drive. The main tradeoff is the room for a second copy on a local disk.
+- **Alternatives:**
+  - *Let `ge` do both steps:* it makes the database on the local disk, copies it and the files to the drive, and compares the copies. Only the database needs local room. One more way to make a backup that has to be built and tested, with lost connections.
+  - *Write there directly, with a warning.* Nothing to build, but SQLite's locks can't be relied on over a network, so the backup can be damaged without a word.
+- **Changing it later:** Costs only work. No stored data and no format changes.
+- **Decisive premise:** Whether the owner has such a drive. It isn't known.
+- **Checked:** That the program refuses, in the code, by the session that built it. Not checked: writing to a real network drive.
+- **Details:** [Backups](rebuilding-and-recovery.md#backups), [Local database](local-database.md)
 
 ### add-another-graph-at-a-path
 

@@ -10,7 +10,7 @@ Each device keeps one copy of each graph, as a directory. It can be moved as one
   blobs/<aa>/<hash>    content-addressed blobs; <hash> is 64 lowercase hex digits, <aa> its first two
 ```
 
-A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. The database must not live in iCloud Drive or on a network file system, because WAL needs shared memory on a local disk. So nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`, and a network drive with `target-on-network-drive`.
+A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. The database must not live in iCloud Drive or on a network file system, because WAL needs shared memory on a local disk. So nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`, and a network drive with `target-on-network-drive`. `ge backup` refuses both too: a backup for such a place is made on a local disk and copied there. [OPEN: backup-to-a-network-drive]
 
 ## Connections and transactions
 
