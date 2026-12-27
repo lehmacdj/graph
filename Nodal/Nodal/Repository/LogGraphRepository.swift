@@ -499,7 +499,8 @@ private extension Node<NoAugmentation> {
             outgoing: transitions(view.outgoing),
             incoming: transitions(view.incoming),
             facts: NodeFacts(
-                modified: view.times.modified.map { Date($0) },
+                neighborsModified: Dictionary(
+                    uniqueKeysWithValues: view.neighborsModified.map { ($0.key.nid, Date($0.value)) }),
                 conflict: view.conflict.map { DataConflict($0) },
                 nameConflicts: view.nameConflicts.map { DataConflict($0) },
                 isReappearedStub: view.isReappearedStub

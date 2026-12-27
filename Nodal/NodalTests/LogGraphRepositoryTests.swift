@@ -13,6 +13,7 @@ import GraphStore
 @testable import Nodal
 import SQLite3
 import Testing
+import UIKit
 
 /// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
 private typealias NID = Nodal.NID
@@ -49,7 +50,7 @@ private typealias NID = Nodal.NID
         try await repository.insertEdge(from: a, to: b, via: "link")
         let node = try await recorder.value("the edge") { $0.outgoing.count == 1 }
         #expect(outgoingTexts(node) == ["link": [b]])
-        #expect(node.facts?.modified != nil)
+        #expect(node.facts?.neighborsModified[b] != nil)
 
         let other = try LogStore(at: store.directory, options: options)
         let (from, to) = (self.node(a), self.node(b))
@@ -486,6 +487,31 @@ private typealias NID = Nodal.NID
         let tag = try #require(vm.state.loaded?.tags.first)
         #expect(!tag.isTextKnown && tag.missingText == hash)
         #expect(tag.text == label.id.text)
+    }
+
+    /// A neighbor's change is news of the row's node, but not of its data.
+    @MainActor @Test func aRowKeepsItsImage() async throws {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).pngData {
+            $0.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
+        }
+        _ = try await setBlob(picture)
+        try await repository.insertEdge(from: b, to: a, via: "row")
+        let link = GraphRepositoryTransitionVM(
+            graphRepository: repository, sourceNid: b, transition: NodeTransition(transition: "row", nid: a),
+            timestamp: .loaded(nil), configuredForSection: .other
+        )
+        let subscription = Task { await link.subscribe() }
+        defer { subscription.cancel() }
+        var image: UIImage? {
+            if case .loaded(.thumbnail(.loaded(let image))) = link.thumbnail { image } else { nil }
+        }
+        try await eventually("the image") { image != nil && link.facts != nil }
+        let (first, time) = (image, link.facts?.neighborsModified[b])
+
+        try await repository.insertEdge(from: b, to: .random(), via: "elsewhere")
+        try await eventually("the neighbor's time") { link.facts?.neighborsModified[b] != time }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(image === first)
     }
 
     @MainActor @Test func aRefusedDeletionIsReported() async throws {

@@ -225,6 +225,7 @@ private extension NID {
         // a node that can't be read (its node file is missing, say) has no timestamp: waiting for
         // it would never end
         func timestamp(of nid: NID) -> Loading<Date?> {
+            if let facts = node.facts { return .loaded(facts.neighborsModified[nid]) }
             do {
                 return .loaded(try nid.computeNodeWithTimestamp(dependencyManager: dependencyManager).timestamp)
             } catch FetchDependencyError.unavailable {

@@ -330,6 +330,21 @@ struct LogTables {
         return NodeTimes(created: time(0), modified: time(2))
     }
 
+    /// When the nodes that share an edge with this one were last changed, if that
+    /// is known.
+    func neighborsModified(_ node: NodeID) throws -> [NodeID: HLC] {
+        let rows = try db.rows(
+            """
+            SELECT n, modified_wall, modified_counter FROM node_time
+            WHERE modified_wall IS NOT NULL AND n IN
+              (SELECT o FROM edge WHERE s = ?1 UNION SELECT s FROM edge WHERE o = ?1)
+            """, [node])
+        return Dictionary(uniqueKeysWithValues: rows.map { row in
+            let counter = UInt32(truncatingIfNeeded: row.uint(2))
+            return (NodeID(row.text(0))!, HLC(wall: row.int(1), counter: counter))
+        })
+    }
+
     func nodeExists(_ node: NodeID) throws -> Bool {
         if node == .origin { return true }
         return try db.row(

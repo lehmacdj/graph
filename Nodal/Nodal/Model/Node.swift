@@ -110,8 +110,8 @@ struct DataConflict: Equatable, Sendable {
 
 /// What a graph whose labels are nodes says of a node besides its edges.
 struct NodeFacts: Equatable, Sendable {
-    /// When the node was last changed, if that is known.
-    let modified: Date?
+    /// When the nodes that it has edges with were last changed, if that is known.
+    let neighborsModified: [NID: Date]
     /// Nil if its data isn't in conflict.
     let conflict: DataConflict?
     /// The conflicts in the data of the nodes that name it, if it is a label.

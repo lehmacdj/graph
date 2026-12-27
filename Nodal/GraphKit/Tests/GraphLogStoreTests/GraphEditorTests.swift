@@ -28,6 +28,27 @@ import Testing
         }
     }
 
+    /// A view has the times of the nodes around it, as each of them has it.
+    @Test func timesOfNeighbors() async throws {
+        try await store.edit { graph in
+            for sink in 2...4 { try graph.insertEdge(from: node(1), .text("a"), to: node(sink)) }
+            try graph.insertEdge(from: node(1), .text("b"), to: node(2))
+            try graph.insertEdge(from: node(1), .text("self"), to: node(1))
+        }
+        scratch.advance(1_000)
+        try await store.edit { try $0.setData(.inline(Data("x".utf8)), of: node(3)) }
+        scratch.advance(1_000)
+        try await store.edit { try $0.insertEdge(from: node(5), .text("a"), to: node(1)) }
+        let times = try await store.view(of: node(1)).neighborsModified
+        #expect(Set(times.keys) == Set((1...5).map(node)))
+        for (neighbor, time) in times {
+            #expect(try await store.times(of: neighbor).modified == time)
+        }
+        #expect(Set(times.values).count == 3)
+        // a label isn't at an end of its edges
+        #expect(try await Set(store.view(of: node(2)).neighborsModified.keys) == [node(1)])
+    }
+
     // MARK: System nodes
 
     @Test func systemNodes() async throws {

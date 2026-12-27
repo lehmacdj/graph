@@ -371,6 +371,8 @@ public struct NodeView: Hashable, Sendable {
     /// Of the nodes that name this one.
     public let nameConflicts: [Conflict]
     public let times: NodeTimes
+    /// When the nodes at the other ends of the edges were last changed, if that is known.
+    public let neighborsModified: [NodeID: HLC]
     /// Whether the node was merged into another, and has something new.
     public let isReappearedStub: Bool
 
@@ -430,6 +432,7 @@ extension LogStore {
                 nameConflicts: try reader.sinks(of: node, SystemNodes.name)
                     .filter { $0 != node }.compactMap(conflict),
                 times: try tables.times(node) ?? NodeTimes(),
+                neighborsModified: try tables.neighborsModified(node),
                 isReappearedStub: try reader.isReappearedStub(node))
         }
     }

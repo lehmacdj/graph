@@ -144,7 +144,10 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                     untypedDataNeed: requireThumbnail ? .needDataEvenIfRemote : .wantDataIfLocal
                 ).data
             }
-            for try await update in updatesSequence {
+            var last: UntypedDataValue?
+            // an update can also be news of the node only, and making an image takes long
+            for try await update in updatesSequence where update != last {
+                last = update
                 switch update {
                 case .dataNotChecked, .availabilityOnly(_):
                     fatalError("we always request at least .wantDataIfLocal")

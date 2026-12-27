@@ -84,7 +84,7 @@ enum DataNeed: Comparable {
     case needDataEvenIfRemote
 }
 
-enum LocalDataValue {
+enum LocalDataValue: Equatable {
     case noData
     case localData(DataWithURL)
     case remoteDataExists(URL)
@@ -93,7 +93,7 @@ enum LocalDataValue {
     var data: Self { self }
 }
 
-enum UntypedDataValue {
+enum UntypedDataValue: Equatable {
     case dataNotChecked
     case availabilityOnly(DataAvailability)
     case dataIfLocal(LocalDataValue)
