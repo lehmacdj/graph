@@ -1690,7 +1690,7 @@ spec_labelsInCommands = do
       run ("rm %system-nodes/labels/author/" <> show semantic)
       entries `shouldReturn` []
       labelOf "z" `shouldReturn` [twin]
-  it "refuses edges under labels and plain-labels in node files" $
+  it "has no labels or plain-labels in node files" $
     withSystemTempDirectory "ge-files" \scratch -> do
       let dir = scratch </> "g"
           state' = (,) <$> nodeFilesContents dir <*> (sort <$> listDirectory dir)

@@ -867,6 +867,12 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "It refuses too if an edge from `system-nodes` has the name of a system node of the new graph and leads to another node (`system-name-in-use`)"
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "importing-node-files"
 text = "It is one operation with the import flag"
 formal = ["import/check.py#check_seeds"]
 ge = [
@@ -1075,11 +1081,15 @@ app = "-"
 
 [[rule]]
 section = "node-file-graphs-until-the-migration"
-text = "Node-file graphs have no edges under `labels` or `plain-labels`, and writes there are refused."
+text = "Node-file graphs have no `labels` or `plain-labels`."
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses edges under labels and plain-labels in node files",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#has no labels or plain-labels in node files",
 ]
-gap = "With paths such as `%system-nodes/labels`, ge makes ordinary nodes of these names."
+
+[[rule]]
+section = "node-file-graphs-until-the-migration"
+text = "The names mean nothing there, so `mk %system-nodes/labels/a` makes ordinary nodes, as with any other name, and an import then asks to move them (see Importing node files)."
+app = "-"
 
 [[rule]]
 section = "node-file-graphs-until-the-migration"
