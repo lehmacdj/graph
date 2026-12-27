@@ -369,7 +369,7 @@ The real service and the real commands ran as separate programs at `3057942f`, w
 | A pause while a rebuild, merge or move runs or waits, some of them interrupted | 66 | After `pause` has ended, no engine runs, and only `resume` ends the pause |
 | A pause while this device or another one retires it, or while it rejoins | 45 | A device retires or rejoins only if the command says so |
 | A pause directly followed by `cp -R` | 50 copies, and 500 at `765d80ea` | None damaged, but 4 of the 500 were half rebuilt, by a fault that is gone |
-| Three devices move to a bucket with other credentials, with missing and wrong ones first, a move that is killed, and old credentials that no longer work | 3 rounds, 8,950 edits | No edit lost, and nothing is sent to the old bucket after the last move |
+| Three devices move to a bucket with other credentials, with missing and wrong ones first, a move that is killed, and old credentials that no longer work | 5 rounds, 14,165 edits | No edit lost, and nothing is sent to the old bucket after the last move |
 | All devices get [another key](storage-sync-next/encryption.md) through a new graph, also with one or two devices lost | 4 rounds | Nothing lost, and nothing is written under the old key |
 
 - **`pause` stops syncing, and nothing else.** The database can still be written for up to 30 ms after `pause` has ended, when the last program closes it. A copy by hand isn't safe because of that. [`ge backup`](#backups-with-a-command) is.
@@ -378,7 +378,22 @@ The real service and the real commands ran as separate programs at `3057942f`, w
 
 As a control, an edit that was deleted from one database was reported.
 
-**Limits.** Not covered: real object storage, power loss, a full disk, and kills in a merge or move with a slow bucket.
+**Later runs,** at `fbe6505f`, and two of them again at `829036f6`:
+
+| What happens | Runs | Result |
+|---|---|---|
+| The bucket is slow, hangs, breaks off transfers or doesn't answer, while commands and services are killed in merges, moves and repairs | 16 rounds, 62,341 edits; with an Azure server, at `08eb37ee`, 8 rounds, 24,943 edits | No edit lost, nothing stuck |
+| The disk of one device is full again and again, on a small disk image, sometimes with the service's own files on it | 7 rounds, 11,568 edits; at `89686e31`, 3 more rounds | The service goes on when there is space, and nothing is lost |
+| An app with [the service inside it](storage-sync-next/processes-on-one-device.md) is killed at the calls that change a file or a lock, in a merge, a move or a rebuild, then starts again | 1,206 kills | It finishes what was interrupted, removes the marks and leaves the user's pause |
+| The app's background time runs out during uploads, or iOS suspends or ends it | 9 rounds, 7,918 edits | It ends within 0.3 s, holds no lock and no open transaction, and loses nothing |
+| Segments of another device vanish from the bucket and come back one by one, at `89686e31` | 16 rounds with 1 to 14 hidden | `ge sync status` gives the right number of missing changes at each step, and no notice stays |
+
+- **With a very bad bucket, a move can take long.** It ends only when this device holds every file, and each file that failed waits before it is tried again. With an edit every 15 ms on another device it didn't end within 400 s. With a bucket that worked again, each command ended within 47 s.
+- **A late end of the background time** stopped the service, and the next start didn't notice. A full disk was reported without the word "disk is full". Both are fixed at `829036f6`.
+- **The app here is a small program for macOS** that calls the service as the app does. iOS itself wasn't there.
+- **Azure Blob Storage** was a small server written from its documentation, with short and empty pages, and SAS of four versions. At `89686e31`, two devices went on after a policy was deleted, had expired or had lost rights: the device with that policy said so within 28 seconds, the other one went on, and a new SAS or policy brought the rest.
+
+**Limits.** Not covered: real object storage and power loss.
 
 ## Backups with a command
 
@@ -399,6 +414,12 @@ At `af7061e4`, after faults that these runs found:
 - **A damaged database** is noticed in the finished copy, in 5 of 5 places of the damage. The copy is kept, and the exit status is 1. Before, a copy with damage where the command doesn't read was made without a word.
 - **After a backup is put back** by the printed steps, no edit is missing, in 8 rounds with 2,652 edits. Before the steps named `ge sync add` for the old directory too, the 13 to 60 edits of each round that weren't sent were only there.
 - **Files that can't be read** because `blobs/` can be listed but not entered are named, with status 1. A missing file in a local graph is an error too. A pipe is left out, and no longer waited for.
+
+At `89686e31`, a script ran exactly the commands that `ge backup` prints, with a second device and with unsent edits in the old directory:
+
+- **Twice on one day,** every edit was on both devices.
+- **A backup from before a move or a merge** isn't synced by `ge sync add` alone, which names the ways out. With `ge sync repair` after a move, and `ge sync join --merge` after a merge, every edit was on both devices, those made in the backup too.
+- **`ge sync repair` after a merge** put the old graph beside the merged one, and its edits reached no other device until `join --merge` ran. The status named only the repair. The [rules](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) now ask for both ways out.
 
 The checks notice a missing file, a changed byte, a missing row, and a database from a later moment than the files.
 
@@ -635,6 +656,8 @@ As a control, 14 mistakes were put into the model one at a time, such as countin
 
 As a control, differences are planted in every third graph and have to be noticed.
 
+**Attempts to break it.** Two agents tried, one by running `829036f6` and one by reading and running `89686e31`: 500 more random graphs, a disk that fills up at any step, signals, exFAT, FAT32 and HFS+, a disk that is pulled out, links, pipes and files over 4 GiB. No node, edge or data value of an ordinary graph was lost without a word. What does go wrong needs unusual graphs: the type of a file whose names have separate accents (NFD), a tag that shares its name with `sequence-ids`, system nodes used as dates, and hand-made edges out of `mime-types` and `file-extensions`. Extended attributes of data files, such as Finder tags, aren't imported, and nothing says so. With 24,000 files over 1 KiB, an unoptimized build on a busy Mac hadn't finished after 10 minutes.
+
 **Types.** The second implementation then got [the present rules for types](storage-sync-next/imports-types-and-migration.md#how-a-type-is-found), again from the text. `ge` at `411ff0f0` agrees with it in 4,300 random graphs and in one of 51,458 nodes. Many of them have types and extensions made by hand, also above types that have no node, texts of up to 200 kB whose end decides, fixed ids in use, ids that differ in capitals, system nodes used as dates, and days with two parents. About half are refused, each for the reasons that the rules give. Interruptions, changing sources and odd targets came out as before. At `c243eab6`, 700 more graphs agree. In one import of 7,238 real files (610 MB, at `dc62f196`), every type is as the rules say, and `check-types` lists none.
 
 Of 13 mistakes planted in the rules at `776e91ee`, 11 were noticed. The other two matter only for a type without a node whose more general type the user made by hand, which the graphs had too rarely then. About 1,200 random commands (`tag`, `mv`, `cp` and `--dry-run`) that name a type in a path chose, made and refused types as the rules say.
@@ -643,7 +666,7 @@ Of 13 mistakes planted in the rules at `776e91ee`, 11 were noticed. The other tw
 
 **Large files.** At `c243eab6`, `:import`, `sd`, `swd` and `vi` take less than two seconds for photos of 8 to 20 MB and a film of 56 MB, and up to 4.3 seconds for 13 MB of text that isn't UTF-8. Characters that lie across a border of the 4 KiB pieces in which a text is read don't change its type (108 files).
 
-**Limits.** Targets in iCloud Drive, a full disk, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for correcting types aren't in the repository.
+**Limits.** Files that iCloud Drive hasn't downloaded, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for correcting types aren't in the repository.
 
 ## Checking the prototypes
 
@@ -662,7 +685,7 @@ Both checks assume known operations, stable meanings within each comparison and 
 
 | Order | Property to check | Next experiment |
 |---|---|---|
-| 1 | The sync service and `ge sync` keep the rules as separate processes | Repeat the [runs](#the-sync-service-as-separate-processes) with real object storage, and with kills while the bucket is slow. |
+| 1 | The sync service and `ge sync` keep the rules as separate processes | Repeat the [runs](#the-sync-service-as-separate-processes) with real object storage. |
 | 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
 | 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
