@@ -151,7 +151,7 @@ The questions that must be answered before the format is frozen, before real dat
 
 - **Before the format was frozen** (done, 2026-12-26): both implementations pass the regenerated vectors and fixtures.
 - **Before real data syncs:** version-1 writers follow the writer rule for blobs: a writer refers to a hash only when it holds the blob, or when the hash is current. Two more:
-  - With a hash as the name of each change, `verification/engine/` runs the real Swift engine without a failure (done at 3057942f, disk restores and clones included; repeat it when the engine changes).
+  - With a hash as the name of each change, `verification/engine/` runs the real Swift engine without a failure (done at 9fc36a59, disk restores and clones included; repeat it when the engine changes).
   - A version-1 reader passes the tests with segments that hold the same changes, and with objects under `merged/`. [AGENT CHOICE: rollout]
 - **Before real data syncs, checked by the owner by hand** with real profiles and the real Keychain:
   - Add an Apple ID in Xcode, and build once with automatic signing. This makes the profile for `io.github.lehmacdj.graph-syncd` and the Keychain Sharing group in Nodal's.
