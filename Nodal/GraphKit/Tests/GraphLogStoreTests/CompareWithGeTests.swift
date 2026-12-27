@@ -11,7 +11,9 @@ import Testing
 /// outside of a sandbox): `GE=$(cd ../../cli && stack exec which ge) swift test
 /// --filter CompareWithGe`. With `GRAPHS_TO_KEEP`, it leaves its graphs in that
 /// directory, those of each seed in one of their own.
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["GE"] != nil))
+@Suite(.enabled(
+    if: ProcessInfo.processInfo.environment["GE"] != nil,
+    "GE doesn't name a ge (see GraphKit's README)"))
 struct CompareWithGeTests {
     /// `GE_SEEDS` asks for more than usual.
     private static let seeds = ProcessInfo.processInfo.environment["GE_SEEDS"].flatMap(UInt64.init) ?? 4

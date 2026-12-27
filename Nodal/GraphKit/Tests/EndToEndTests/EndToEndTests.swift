@@ -15,6 +15,8 @@ private let executable = Bundle(for: BundleMarker.self).bundleURL.deletingLastPa
 
 /// A `ge`, for the tests that need one.
 private let pathOfGe = ProcessInfo.processInfo.environment["GE"]
+private let needsGe = ConditionTrait.enabled(
+    if: pathOfGe != nil, "GE doesn't name a ge (see GraphKit's README)")
 
 /// The directory of this run's tests, which is removed when the run ends.
 private let directoryOfTheRun: URL = {
@@ -921,7 +923,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
     // MARK: Whole procedures
 
     /// Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
-    @Test(.enabled(if: pathOfGe != nil)) func usedWithGe() async throws {
+    @Test(needsGe) func usedWithGe() async throws {
         let first = try Device(), second = try Device(sharing: first)
         func ge(_ device: Device, _ arguments: [String]) async throws -> String {
             let (status, text) = try await device.ge(arguments)
@@ -1022,7 +1024,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
 
     /// A backup by `ge` is put in the place of the graph, and added again as `ge` says. The
     /// graph in its old place has an edit that wasn't sent.
-    @Test(.enabled(if: pathOfGe != nil)) func backupIsPutBack() async throws {
+    @Test(needsGe) func backupIsPutBack() async throws {
         let (first, second, hash) = try await twoDevices()
         let one = try first.open(), two = try second.open()
         try await one.want(hash)
@@ -1055,6 +1057,47 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         }
         #expect(restored.blobs.contains(hash))
         #expect(try await restored.notices().isEmpty)
+    }
+
+    /// No device is left, and the bucket has lost some objects, or all of them. A repair of the
+    /// backup brings back what it holds.
+    @Test(needsGe, arguments: [true, false]) func backupRepairsTheBucket(losesAll: Bool) async throws {
+        let (first, second, hash) = try await twoDevices()
+        let one = try first.open()
+        try await one.want(hash)
+        try await eventually("the file is here") { one.blobs.contains(hash) }
+        let nodes = try await one.nodes(), id = try await one.graphID().hex
+        #expect(try await first.ge(["backup", "g", "copy"]).status == 0)
+        for device in [first, second] {
+            #expect(try await device.run(["pause", "g"]).status == 0)
+            try FileManager.default.removeItem(at: device.root.appending(path: "g"))
+        }
+        // All segments and files, or with them the directory and the statuses too.
+        let lost = try objects(in: first.bucket, of: id)
+            .filter { losesAll || !$0.contains("devices") }
+        #expect(lost.count >= 3)
+        for name in lost {
+            try FileManager.default.removeItem(
+                at: first.bucket.appending(path: "b").appending(path: name))
+        }
+
+        let new = try Device(sharing: first)
+        try FileManager.default.moveItem(
+            at: first.root.appending(path: "copy"), to: new.root.appending(path: "g"))
+        #expect(try await new.ge(["sync", "add", "g"] + first.remote).status == 0)
+        _ = try new.start(["run"])
+        let repair = try await new.ge(["sync", "repair", "g"])
+        #expect(repair.status == 0, "\(repair.text)")
+
+        let last = try Device(sharing: first)
+        _ = try last.start(["run"])
+        let join = try await last.ge(["sync", "join", "g", id] + first.remote)
+        #expect(join.status == 0, "\(join.text)")
+        let store = try last.open()
+        #expect(try await store.nodes() == nodes)
+        try await store.want(hash)
+        try await eventually("the file is there again") { store.blobs.contains(hash) }
+        #expect(try await store.notices().isEmpty)
     }
 
     /// The key reaches a device late, and nothing tells its service.
