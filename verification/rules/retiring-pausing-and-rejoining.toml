@@ -10,11 +10,13 @@ ge = "-"
 [[rule]]
 section = "retiring-pausing-and-rejoining"
 text = "Silent devices are shown as inactive"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#silentDevices"]
 
 [[rule]]
 section = "retiring-pausing-and-rejoining"
 text = "never retired automatically"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#silentDevice"]
 
 [[rule]]
 section = "retiring-pausing-and-rejoining"
@@ -144,6 +146,9 @@ gap = "The entry is checked again but the transaction boundary is unchecked."
 section = "requests-end-with-their-command"
 text = "An engine of the service that can't read the configuration carries out no request either."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#requestsWithoutTheConfiguration",
+]
 
 [[rule]]
 section = "requests-end-with-their-command"
@@ -469,6 +474,7 @@ gap = "The persisted error, date and retiring device label are unchecked."
 section = "a-retired-device"
 text = "**What is here already still applies.** Received changes that wait for an update apply when they can, since that needs no bucket."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#appliesAfterAnUpdate"]
 
 [[rule]]
 section = "a-retired-device"

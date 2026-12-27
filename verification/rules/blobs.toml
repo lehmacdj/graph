@@ -55,6 +55,9 @@ gap = "Only opening the shard directory to flush an existing file is checked."
 [[rule]]
 section = "the-local-store"
 text = "`blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#flushesBlobsIfTheFolderIsThere",
+]
 
 [[rule]]
 section = "the-local-store"

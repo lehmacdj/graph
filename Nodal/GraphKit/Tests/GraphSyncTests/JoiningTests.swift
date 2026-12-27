@@ -166,6 +166,42 @@ import Testing
         #expect(seen.value == [0, 1, 2, 3, 4])
     }
 
+    /// The graph has a history of its own in the bucket that the entry names now. Read into this
+    /// device, the two would mix, and could never be told apart again.
+    @Test func entryChangedMeanwhile() async throws {
+        let a = try await first()
+        let b = try await join()
+        failSegments(after: 2)
+        _ = await b.engine.cycle(.now)
+        front.before(nil)
+        let elsewhere = InMemoryObjectStore(pageSize: 3)
+        let other = try await TestDevice(elsewhere, clock, remote: otherRemote, keys: keys)
+        for _ in 0..<3 {
+            try await other.addNode()
+            #expect(try await other.engine.completeCycle().error == nil)
+        }
+        let changes = try await b.store.changeIDs()
+        let requests = await elsewhere.requestCounts
+
+        let changed = try await TestDevice(
+            elsewhere, clock, at: try b.copy(), remote: otherRemote, keys: keys)
+        for occasion in [SyncEngine.Occasion.now, .due, .flush] {
+            let cycle = try await changed.engine.completeCycle(occasion)
+            #expect(cycle.state == .remoteChanged)
+            #expect(cycle.error?.contains("(remote-changed)") == true)
+            clock.advance(by: .seconds(86_400))
+        }
+        #expect(await elsewhere.requestCounts == requests)
+        #expect(try await changed.store.changeIDs() == changes)
+        #expect(try await changed.store.historyProgress() == HistoryProgress(read: 2, total: 5))
+        try await expectNoWrites(changed.store)
+
+        // The user corrects the entry.
+        let corrected = try await test.device(try changed.copy(), keys)
+        #expect(try await corrected.engine.completeCycle().error == nil)
+        try await test.expectEqual([a, corrected])
+    }
+
     // MARK: What the bucket lacks
 
     /// Neither a damaged segment nor a missing one holds up the join. It says what

@@ -195,6 +195,29 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: other.configuration.url.path))
     }
 
+    /// An entry is left from a graph that was moved away. With its pause or mark, the new device
+    /// would never sync, and with its bucket, it would look for the graph elsewhere.
+    @Test func replacesAnOldEntry() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let store = try await sync(["g"], mac)[0]
+        let old = RemoteOptions(endpoint: "https://e", bucket: "old", prefix: "q", region: "r")
+        try other.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: other.path("new"),
+                ConfiguredGraph(
+                    remote: old, pausedSince: .now, recoveries: [RecoveryMark(.merge)])))
+        }
+        let (copy, isNew) = try await GraphJoin(from: remote(mac), other.context)
+            .join(try await store.graphID(), at: directory("new", other))
+        #expect(isNew)
+        #expect(try other.configuration.load().graphs.map(\.graph)
+            == [ConfiguredGraph(remote: remote(mac))])
+        try await other.whileServing {
+            try await eventually("the history") { try await copy.historyProgress() == nil }
+        }
+        #expect(try await copy.nodes() == store.nodes())
+    }
+
     // MARK: Interruptions
 
     /// While it lists, while it reads the directory, and when that has just come.

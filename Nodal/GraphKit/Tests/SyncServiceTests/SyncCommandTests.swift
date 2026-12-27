@@ -1526,6 +1526,55 @@ func eventually(
         }
     }
 
+    /// The user is to see that nothing came from it for long, and nothing more happens to it.
+    @Test func silentDevices() {
+        func line(days: Double) -> String {
+            let seen = Date(timeIntervalSinceNow: -days * 86_400).timeIntervalSince1970
+            let record = DeviceRecord(
+                device: .random(), name: "Phone", program: "", count: 0, lastIDs: [],
+                seen: Int64(seen * 1_000))
+            return GraphStatus.line(
+                of: .init(record: record, label: "Phone", isOwn: false, isBehind: false),
+                SyncStatus())
+        }
+        #expect(!line(days: 29.9).contains("inactive"))
+        for days in [30.1, 4_000] {
+            #expect(line(days: days).hasSuffix(", inactive"))
+            #expect(!line(days: days).contains("retired"))
+        }
+    }
+
+    /// Nobody can tell whether the graph is paused then. The engine goes on syncing, and carries
+    /// out what was asked once it can read the file again.
+    @Test(arguments: [false, true]) func requestsWithoutTheConfiguration(
+        isRejoin: Bool
+    ) async throws {
+        try await pair { mac, one, _, two in
+            let own = try await one.deviceID(), other = try await two.deviceID()
+            let file = mac.configuration.url, good = try Data(contentsOf: file)
+            try Data("{".utf8).write(to: file)
+            if isRejoin {
+                try await one.requestRejoin(of: own)
+            } else {
+                try await one.requestRetirement(of: other)
+            }
+            // Its upload shows that the engine has had a look at the request.
+            let node = try await one.write { try $0.createNode() }
+            try await eventually { try await two.nodes().contains(node) }
+            #expect(try await one.deviceID() == own)
+            #expect(try await !two.syncState().isRetired)
+            #expect(isRejoin
+                ? try await one.syncState().isRejoinRequested
+                : try await one.retirement(of: other)?.isRequested == true)
+            try good.write(to: file)
+            try await one.renewRequest(of: isRejoin ? nil : other)
+            try await eventually {
+                isRejoin
+                    ? try await one.deviceID() != own : try await two.syncState().isRetired
+            }
+        }
+    }
+
     @Test func retiresThisDevice() async throws {
         try await pair { mac, one, other, two in
             let old = try await two.deviceID()

@@ -1524,6 +1524,48 @@ import Testing
         try await store.expectRebuilds()
     }
 
+    /// The check of a long log doesn't hold up writers, so a newer program can add a change right
+    /// after it. Emptied without another look, the tables would lose the change's facts.
+    @Test(arguments: [false, true]) func rebuildingChecksWhatCameMeanwhile(
+        isDamaged: Bool
+    ) async throws {
+        let newer = rawOperation([10: .null])
+        let bytes = isDamaged ? "zeroblob(\(newer.count))" : "x'\(newer.hexString)'"
+        let directory = scratch.root.appending(path: "g"), calls = Mutex(0)
+        var options = scratch.options
+        options.itemCap = 200
+        // The check asks for this at its end.
+        options.availableSpace = { _ in
+            guard calls.withLock({ $0 += 1; return $0 }) == 1 else { return .max }
+            do {
+                try LogStore.openDatabase(in: directory, create: false).execute(
+                    """
+                    BEGIN IMMEDIATE;
+                    INSERT INTO change (id, state, not_sent, length, bytes)
+                    VALUES (x'\(id(newer).hex)', 3, 0, \(newer.count), \(bytes));
+                    INSERT INTO node (n, change, idx)
+                    VALUES ('\(node(99))', last_insert_rowid(), 0);
+                    COMMIT
+                    """)
+            } catch { Issue.record(error) }
+            return .max
+        }
+        let store = try LogStore.create(at: directory, graph: testGraph, options: options)
+        // Large enough for the check to look at the space.
+        try await store.write { for n in 1...20 { try $0.addNode(node(n)) } }
+        let before = try await store.state().count
+        calls.withLock { $0 = 0 }
+        await #expect(
+            throws: isDamaged
+                ? LogStoreError.damagedChange(id(newer).hex) : .rebuildNeedsUpgrade(id(newer))
+        ) { try await store.rebuildFromLog() }
+        #expect(calls.withLock { $0 } > 0)
+        #expect(try await store.maintenance() == nil)
+        #expect(try await store.count("node") == 21)
+        #expect(try await store.count("node WHERE n = '\(node(99))'") == 1)
+        #expect(try await store.state().count > before)
+    }
+
     /// An interrupted rebuild goes on, and nothing else is written before.
     @Test(arguments: [LogStore.Mode.local, .synced])
     func interruptedRebuild(mode: LogStore.Mode) async throws {

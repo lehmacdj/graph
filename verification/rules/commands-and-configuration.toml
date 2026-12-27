@@ -614,6 +614,7 @@ app = [
 section = "ge-sync"
 text = "Devices that have been silent for 30 days are shown as inactive."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#silentDevices"]
 
 [[rule]]
 section = "ge-sync"

@@ -33,4 +33,21 @@ import Testing
         #expect(try store.blobs.store(content).hash == hash)
         #expect(try store.blobs.isIntact(hash))
     }
+
+    /// Another program may have just created `<aa>` without having flushed that yet. After a power
+    /// loss, the whole folder would be gone, and with it the file of a committed change.
+    @Test func flushesBlobsIfTheFolderIsThere() throws {
+        let store = try Scratch().store("g")
+        let folder = try store.blobs.store(Data(repeating: 1, count: 3_000)).hash!.hex.prefix(2)
+        let content = try #require((0..<100_000).lazy.map { Data("\($0)".utf8) }.first {
+            ContentHash(of: $0).hex.hasPrefix(folder)
+        })
+        // It can't be opened for a flush, while files can be made and found in it.
+        let root = store.blobs.root.path
+        #expect(chmod(root, 0o300) == 0)
+        defer { chmod(store.blobs.root.path, 0o755) }
+        #expect(throws: GraphStoreError.fileSystem(path: root, errno: EACCES)) {
+            try store.blobs.store(content)
+        }
+    }
 }

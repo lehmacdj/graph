@@ -326,6 +326,7 @@ app = "-"
 section = "what-the-bucket-lacks"
 text = "The notice then stays on the other devices, also after repairs, until that change is sent."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#changeThatIsHeldBack"]
 
 [[rule]]
 section = "what-the-bucket-lacks"

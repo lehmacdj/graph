@@ -88,6 +88,7 @@ gap = "The next discovery is unchecked."
 section = "the-repair"
 text = "A segment that can't be fetched does"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#segmentThatCannotBeFetched"]
 
 [[rule]]
 section = "the-repair"
@@ -435,6 +436,8 @@ gap = "The model covers both ordering and durability, without a program-level cr
 section = "new-devices"
 text = "An entry that is left from a graph that was there before is replaced, with its pause, marks and origin"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#replacesAnOldEntry"]
+gap = "The test has no origin, since that isn't built yet."
 
 [[rule]]
 section = "new-devices"
@@ -478,6 +481,7 @@ app = [
 section = "new-devices"
 text = "If the entry names another place meanwhile, the join stops with `remote-changed`."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#entryChangedMeanwhile"]
 
 [[rule]]
 section = "new-devices"
@@ -1022,6 +1026,7 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
 section = "merging-graphs"
 text = "The source's other devices aren't devices of the target."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#otherDevicesOfTheSource"]
 
 [[rule]]
 section = "merging-graphs"
@@ -1549,6 +1554,7 @@ app = "-"
 section = "backups"
 text = "`ge sync join --merge` brings its edits to the graph that it was merged into."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#backupFromBefore"]
 
 [[rule]]
 section = "backups"
@@ -1646,6 +1652,9 @@ ge = "-"
 section = "rebuilding"
 text = "In one transaction, check in the same way what was written since"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingChecksWhatCameMeanwhile",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1764,6 +1773,7 @@ gap = "The wait is checked but waking on notification is unchecked."
 section = "rebuilding"
 text = "If the old one can still be read, a repair run on it brings what it hadn't sent."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#damagedGraphBringsItsEdits"]
 
 [[rule]]
 section = "rebuilding"
