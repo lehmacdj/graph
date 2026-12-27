@@ -713,6 +713,28 @@ import Testing
         #expect(try await store.syncText("missing_dismissed") == nil)
     }
 
+    /// A device that names a change which isn't here can be ahead.
+    @Test func behindOnlyIfAllItsLastIDsAreHeld() async throws {
+        let all = try changes(2, 1...1) + changes(3, 1...1) + changes(4, 1...1)
+        let ids = try all.map { try LogOperation.read(ByteSource($0)).id! }
+        // This device holds the first two, and lacks the last.
+        for (device, change) in zip([2, 3] as [UInt8], all) {
+            try await remote.putSegment(device, from: 1, [change])
+            try await announce(testStatus(device, count: 1))
+        }
+        var status = testStatus(1, count: 0)
+        for (lastIDs, isBehind) in [
+            ([ids[0]], true), ([ids[2]], false), ([ids[0], ids[2]], false),
+            ([ids[0], ids[1]], false),
+        ] {
+            status.lastIDs = Set(lastIDs)
+            try await announce(status)
+            #expect(try await discovery.run() == .init())
+            let devices = try await store.syncStatus().devices
+            #expect(devices.first { $0.record.device == testDevice(1) }?.isBehind == isBehind)
+        }
+    }
+
     /// Changes that were reported as missing were only late.
     @Test(arguments: [false, true]) func lateChanges(isDismissed: Bool) async throws {
         let all = try changes(1, 1...2)

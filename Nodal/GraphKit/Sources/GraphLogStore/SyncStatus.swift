@@ -35,8 +35,10 @@ public struct SyncStatus: Sendable, Equatable {
         public var record: DeviceRecord
         public var label: String
         public var isOwn: Bool
-        /// Whether it lacks a change that this device knows to be in the bucket. It may
-        /// lack an earlier one that its status can't show, so nothing says that it doesn't.
+        /// Whether it lacks a change that this device knows to be in the bucket. Only
+        /// said if this device holds all that the last ids of its status name, since it
+        /// may be ahead otherwise. It may lack an earlier one that its status can't show,
+        /// so nothing says that it doesn't.
         public var isBehind: Bool
         /// The label of the device that retired it.
         public var retiredBy: String?
@@ -74,7 +76,8 @@ extension LogStore {
                 SyncStatus.Device(
                     record: record, label: try tables.label(of: record.device),
                     isOwn: record.device == own,
-                    isBehind: try !leads(from: Set(record.lastIDs), to: expected),
+                    isBehind: try holds(record.lastIDs)
+                        && !leads(from: Set(record.lastIDs), to: expected),
                     retiredBy: try record.retired.map { try tables.label(of: $0.by) })
             }
             return SyncStatus(
@@ -110,6 +113,13 @@ extension LogStore {
             } catch is HeldBackChange {
                 return false
             }
+        }
+    }
+
+    /// Whether this device holds all of these changes.
+    private func holds(_ ids: [ChangeID]) throws -> Bool {
+        try ids.allSatisfy {
+            try db.row("SELECT 1 FROM change WHERE id = ? AND state <> 0", [$0]) != nil
         }
     }
 
