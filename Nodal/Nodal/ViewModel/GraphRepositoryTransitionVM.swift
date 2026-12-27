@@ -262,11 +262,20 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         try await graphRepository.addTag(tag, to: destinationNid)
     }
 
-    // MARK: unimplemented for now because I don't support mutation right now
+    var canRemoveLinks: Bool { graphRepository.canRemoveLinks }
+
+    func removeLink(evenIfLost: Bool) async throws {
+        let (from, to) = direction == .forward ? (sourceNid, destinationNid) : (destinationNid, sourceNid)
+        try await graphRepository.deleteEdge(from: from, to: to, via: transition, evenIfLost: evenIfLost)
+    }
+
+    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {
+        try await graphRepository.removeTag(tag, from: destinationNid, evenIfLost: evenIfLost)
+    }
+
+    // MARK: unimplemented for now
 
     func updateTransitionName(to newName: String) {}
-
-    func removeTransition() {}
 
     // MARK: special interop for GraphRepositoryNodeVM
 

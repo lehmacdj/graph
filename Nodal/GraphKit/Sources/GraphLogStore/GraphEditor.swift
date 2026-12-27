@@ -11,6 +11,8 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
     case ambiguousLabel(String, [NodeID])
     case labelMissing(NodeID)
     case edgeMissing(NodeID, NodeID)
+    case tagMissing(NodeID)
+    case wouldBeLost(NodeID)
     case labelIsMerged(NodeID, [NodeID])
     case mergedIntoSeveral(NodeID, [NodeID])
     case indexKeyNotPlain(NodeID)
@@ -35,6 +37,10 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
         case .edgeMissing(let source, let sink):
             "There is no edge with this label from @\(source) to @\(sink) any more, so nothing was "
                 + "removed (no-such-edge)"
+        case .tagMissing(let node):
+            "@\(node) doesn't have this tag any more, so nothing was removed (no-such-edge)"
+        case .wouldBeLost(let node):
+            "Nothing else leads to @\(node), so nothing was removed (would-be-lost)"
         case .labelIsMerged(let label, let survivors):
             "The label @\(label) was merged into \(Self.list(survivors, "and")); label the edge "
                 + "with that (label-is-merged)"
@@ -198,6 +204,46 @@ public struct GraphEditor {
         if edges.isEmpty { throw GraphEditError.edgeMissing(source, sink) }
         try change.whole {
             for edge in edges { try change.removeEdge(edge) }
+        }
+    }
+
+    /// Does `removeEdge` for a user who sees the links of `source`: without a link left to `sink`,
+    /// `sink` also leaves the lists of `source`, whose members are its children.
+    ///
+    /// Throws if `sink` could be reached before, and not any more, unless `evenIfLost`. That a node
+    /// can't be reached means that `gc` in `ge` lists it.
+    public func removeLink(
+        from source: NodeID, _ identity: GraphLabel.Identity, to sink: NodeID, evenIfLost: Bool
+    ) throws {
+        try removing(from: sink, evenIfLost: evenIfLost) {
+            try removeEdge(from: source, identity, to: sink)
+            guard try !change.edges(.source, source).contains(where: { $0.sink == sink }) else { return }
+            for list in [SystemNodes.favorites, SystemNodes.worse] {
+                try set(sink, of: source, inList: list, included: false)
+            }
+        }
+    }
+
+    /// Takes the tag, whichever nodes with its name it consists of, away from the node. `evenIfLost` is
+    /// as in `removeLink`.
+    public func removeTag(
+        _ identity: GraphLabel.Identity, from node: NodeID, evenIfLost: Bool
+    ) throws {
+        let edges = try change.edges(.source, SystemNodes.tags)
+            .filter { try reader.label($0.label).identity == identity }
+            .map { LogEdge(source: $0.sink, label: SystemNodes.member, sink: node) }
+            .filter { try change.edgeExists($0) }
+        if edges.isEmpty { throw GraphEditError.tagMissing(node) }
+        try removing(from: node, evenIfLost: evenIfLost) {
+            for edge in edges { try change.removeEdge(edge) }
+        }
+    }
+
+    private func removing(from node: NodeID, evenIfLost: Bool, _ edit: () throws -> Void) throws {
+        let mayBeUnreached = try evenIfLost || reader.isUnreached(node)
+        try change.whole {
+            try edit()
+            if try !mayBeUnreached && reader.isUnreached(node) { throw GraphEditError.wouldBeLost(node) }
         }
     }
 

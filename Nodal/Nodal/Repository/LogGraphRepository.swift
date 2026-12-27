@@ -101,10 +101,13 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.edit { try $0.insertEdge(from: from.node, .text(transition), to: to.node) }
     }
 
-    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async throws {
-        // a label that is only a text means the plain labels that have it
-        let identity = transition.identity ?? .plain(text: transition.text)
-        try await store.edit { try $0.removeEdge(from: from.node, identity, to: to.node) }
+    nonisolated var canRemoveLinks: Bool { true }
+
+    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws {
+        try await store.edit {
+            try $0.removeLink(
+                from: from.node, transition.identityOrPlain, to: to.node, evenIfLost: evenIfLost)
+        }
     }
 
     func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {
@@ -123,6 +126,12 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     func addTag(_ tag: String, to nid: NID) async throws {
         try await store.edit { try $0.addTag(tag, to: nid.node) }
+    }
+
+    func removeTag(_ tag: EdgeLabel, from nid: NID, evenIfLost: Bool) async throws {
+        try await store.edit {
+            try $0.removeTag(tag.identityOrPlain, from: nid.node, evenIfLost: evenIfLost)
+        }
     }
 
     /// Checks the blob's file again, and reads it if it is there now, or asks for it again, however
@@ -434,6 +443,11 @@ private extension NodeData {
     var missingFile: ContentHash? {
         if case .content(let hash, _, nil) = self { hash } else { nil }
     }
+}
+
+private extension EdgeLabel {
+    /// A label that is only a text means the plain labels that have it.
+    var identityOrPlain: GraphLabel.Identity { identity ?? .plain(text: text) }
 }
 
 private extension NID {

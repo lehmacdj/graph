@@ -183,6 +183,12 @@ final class GraphRepositoryNodeVM: NodeVM {
     func addTag(_ tag: String) async throws {
         try await graphRepository.addTag(tag, to: nid)
     }
+
+    var canRemoveLinks: Bool { graphRepository.canRemoveLinks }
+
+    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {
+        try await graphRepository.removeTag(tag, from: nid, evenIfLost: evenIfLost)
+    }
 }
 
 fileprivate struct NodeStateAugmentation: Sendable {

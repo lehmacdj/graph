@@ -332,6 +332,20 @@ private final class Comparison {
                 """)
         }
         for index in 0...1 { try await compareListings(index, after[index].nodes) }
+        if Int.random(in: 0..<5, using: &random) == 0 { try await compareUnreached(after[0].nodes) }
+    }
+
+    /// What `gc` lists in the first graph, against what a removal here asks about.
+    private func compareUnreached(_ nodes: Set<NodeID>) async throws {
+        let store = stores[0]
+        let output = try ge("gc", store.directory).output
+        let listed = Set(output.matches(of: /@([0-9A-Za-z]{12})/).map { NodeID(String($0.1))! })
+        let unreached = try await store.write { [blobs = store.blobs] change in
+            let reader = change.labelReader(blobs)
+            return try nodes.filter(reader.isUnreached)
+        }
+        if listed != unreached { fail("gc lists\n\(output)\nand not \(unreached)") }
+        counts["gc of \(unreached.isEmpty ? "none" : "some")", default: 0] += 1
     }
 
     /// What `ls` lists of a node, against the edges and the order here.

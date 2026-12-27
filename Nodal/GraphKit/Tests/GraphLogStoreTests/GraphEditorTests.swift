@@ -569,6 +569,91 @@ import Testing
         #expect(try await outgoing(lists.first!.node) == [])
     }
 
+    // MARK: Removing links and tags
+
+    private func isUnreached(_ node: NodeID) async throws -> Bool {
+        try await store.write { [blobs = store.blobs] in try $0.labelReader(blobs).isUnreached(node) }
+    }
+
+    /// The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
+    @Test func unreachedNodes() async throws {
+        try await store.edit { graph in
+            try graph.insertEdge(from: .origin, .text("a"), to: node(1))
+            try graph.insertEdge(from: node(2), .text("x"), to: node(3))
+            try graph.insertEdge(from: node(3), .text("y"), to: node(2))
+            try graph.insertEdge(from: SystemNodes.tags, .text("t"), to: node(4))
+            try graph.insertEdge(from: node(4), .node(SystemNodes.member), to: node(5))
+            try graph.insertEdge(from: SystemNodes.mimeTypes, .text("image"), to: node(6))
+            try graph.insertEdge(from: node(6), .text("png"), to: node(7))
+            try graph.insertEdge(from: node(7), .node(SystemNodes.member), to: node(8))
+            try graph.insertEdge(from: node(9), .text("a"), to: node(1))
+        }
+        let label = try #require(try await plainLabels("a").first)
+        try await store.edit { graph in
+            try graph.change.insertEdge(LogEdge(source: label, label: SystemNodes.name, sink: node(10)))
+        }
+        var unreached: Set<NodeID> = []
+        for node in try await store.nodes() where try await isUnreached(node) { unreached.insert(node) }
+        #expect(unreached == [node(2), node(3), node(8), node(9)])
+    }
+
+    @Test func removingTheLastLinkIsRefused() async throws {
+        let (child, folder) = (node(1), node(2))
+        let named = GraphLabel.Identity.plain(text: "child")
+        try await store.edit { graph in
+            try graph.insertEdge(from: .origin, .text("folder"), to: folder)
+            try graph.insertEdge(from: .origin, .text("child"), to: child)
+            try graph.insertEdge(from: folder, .text("child"), to: child)
+            try graph.set(child, of: .origin, inList: SystemNodes.favorites, included: true)
+        }
+        // the folder still leads to it
+        try await store.edit { try $0.removeLink(from: folder, named, to: child, evenIfLost: false) }
+        // the list of favorites, which it is in only as a child, doesn't count
+        let before = try await store.view(of: child)
+        await #expect(throws: GraphEditError.wouldBeLost(child)) {
+            try await store.edit { try $0.removeLink(from: .origin, named, to: child, evenIfLost: false) }
+        }
+        #expect(try await store.view(of: child) == before)
+        try await store.edit { try $0.removeLink(from: .origin, named, to: child, evenIfLost: true) }
+        #expect(try await store.view(of: child).incoming.isEmpty)
+        #expect(try await isUnreached(child))
+        // one that couldn't be reached before isn't asked about
+        try await store.edit { try $0.insertEdge(from: node(3), .text("child"), to: child) }
+        try await store.edit { try $0.removeLink(from: node(3), named, to: child, evenIfLost: false) }
+    }
+
+    /// With another link left, the node stays in the list.
+    @Test func removingOneOfTwoLinks() async throws {
+        try await store.edit { graph in
+            for text in ["a", "b"] { try graph.insertEdge(from: .origin, .text(text), to: node(1)) }
+            try graph.set(node(1), of: .origin, inList: SystemNodes.worse, included: true)
+            try graph.removeLink(from: .origin, .plain(text: "a"), to: node(1), evenIfLost: false)
+        }
+        #expect(try await store.view(of: node(1)).incoming.map(\.label.shownText).sorted { $0! < $1! } == [".", "b"])
+    }
+
+    @Test func removingTags() async throws {
+        let tag = GraphLabel.Identity.plain(text: "t")
+        try await store.edit { graph in
+            try graph.addTag("t", to: node(1))
+            // a second tag node of the name, as two devices can make
+            try graph.insertEdge(from: SystemNodes.tags, .text("t"), to: node(2))
+            try graph.insertEdge(from: node(2), .node(SystemNodes.member), to: node(1))
+        }
+        await #expect(throws: GraphEditError.wouldBeLost(node(1))) {
+            try await store.edit { try $0.removeTag(tag, from: node(1), evenIfLost: false) }
+        }
+        #expect(try await store.view(of: node(1)).incoming.count == 2)
+        try await store.edit { graph in
+            try graph.insertEdge(from: .origin, .text("a"), to: node(1))
+            try graph.removeTag(tag, from: node(1), evenIfLost: false)
+        }
+        #expect(try await store.view(of: node(1)).incoming.map(\.label.shownText) == ["a"])
+        await #expect(throws: GraphEditError.tagMissing(node(1))) {
+            try await store.edit { try $0.removeTag(tag, from: node(1), evenIfLost: false) }
+        }
+    }
+
     // MARK: Following changes
 
     @Test(.timeLimit(.minutes(1))) func changes() async throws {

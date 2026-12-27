@@ -74,6 +74,8 @@ public enum SystemNodes {
     /// The label of the edge from a type to a more general one.
     static let kindOf = named("kind-of")
     static let fileExtensions = named("file-extensions")
+    /// The node of the import URLs.
+    static let https = named("https")
 
     /// The hierarchy, the index entries of the system labels, and their
     /// descriptions.

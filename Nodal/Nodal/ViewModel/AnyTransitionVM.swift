@@ -91,8 +91,14 @@ import Foundation
         underlying.updateTransitionName(to: newName)
     }
 
-    func removeTransition() {
-        underlying.removeTransition()
+    var canRemoveLinks: Bool { underlying.canRemoveLinks }
+
+    func removeLink(evenIfLost: Bool) async throws {
+        try await underlying.removeLink(evenIfLost: evenIfLost)
+    }
+
+    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {
+        try await underlying.removeTag(tag, evenIfLost: evenIfLost)
     }
 }
 

@@ -56,7 +56,7 @@ private typealias NID = Nodal.NID
         try await other.edit { try $0.insertEdge(from: from, .text("other"), to: to) }
         _ = try await recorder.value("the other store's edge") { $0.outgoing.count == 2 }
 
-        try await repository.deleteEdge(from: a, to: b, via: "link")
+        try await repository.deleteEdge(from: a, to: b, via: "link", evenIfLost: false)
         let rest = try await recorder.value("one edge again") { $0.outgoing.count == 1 }
         #expect(outgoingTexts(rest) == ["other": [b]])
     }
@@ -312,6 +312,35 @@ private typealias NID = Nodal.NID
             vm.state.loaded?.favoriteLinks?.isEmpty != false
                 && vm.state.loaded?.links.contains { $0.destinationNid == b } == true
         }
+    }
+
+    /// The app asks only about the last way to a node, and then nothing has changed yet.
+    @MainActor @Test func removingLinksAndTags() async throws {
+        try await repository.insertEdge(from: .origin, to: a, via: "folder")
+        try await repository.insertEdge(from: a, to: b, via: "child")
+        try await repository.addTag("t", to: b)
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the child") { vm.state.loaded?.links.map(\.destinationNid) == [b] }
+        #expect(vm.canRemoveLinks)
+        let child = try #require(vm.state.loaded?.links.first)
+        try await child.removeLink(evenIfLost: false)
+        try await eventually("no child") { vm.state.loaded?.links.isEmpty == true }
+        await #expect(throws: GraphEditError.wouldBeLost(node(b))) {
+            try await child.removeTag("t", evenIfLost: false)
+        }
+        #expect(try await store.view(of: node(b)).incoming.count == 1)
+        try await child.removeTag("t", evenIfLost: true)
+        #expect(try await store.view(of: node(b)).incoming.isEmpty)
+
+        // the row of a backlink is the link that leads here
+        let backlink = try #require(vm.state.loaded?.backlinks.first)
+        await #expect(throws: GraphEditError.wouldBeLost(node(a))) {
+            try await backlink.removeLink(evenIfLost: false)
+        }
+        try await backlink.removeLink(evenIfLost: true)
+        try await eventually("no backlink") { vm.state.loaded?.backlinks.isEmpty == true }
     }
 
     private func toggle(_ link: AnyTransitionVM, in list: ChildList) async throws {

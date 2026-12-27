@@ -40,6 +40,12 @@ import Foundation
         try await underlying.addTag(tag)
     }
 
+    var canRemoveLinks: Bool { underlying.canRemoveLinks }
+
+    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {
+        try await underlying.removeTag(tag, evenIfLost: evenIfLost)
+    }
+
     func retryData() async {
         await underlying.retryData()
     }

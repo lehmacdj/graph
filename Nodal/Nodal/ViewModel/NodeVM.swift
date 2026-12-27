@@ -96,6 +96,12 @@ protocol NodeVM: Observable {
     /// Tags the node, as the CLI's `tag #tag node` does. Throws if the graph refused it or it failed.
     func addTag(_ tag: String) async throws
 
+    /// See ``GraphRepository/canRemoveLinks``.
+    var canRemoveLinks: Bool { get }
+
+    /// See ``GraphRepository/removeTag(_:from:evenIfLost:)``.
+    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws
+
     /// Asks for the node's data that is offered, or again after it was unavailable.
     func retryData() async
 

@@ -65,7 +65,13 @@ protocol GraphRepository: Actor {
     func deleteNode(withId id: NID) async throws
 
     func insertEdge(from: NID, to: NID, via transition: String) async throws
-    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async throws
+
+    /// Whether links and tags can be taken away in this kind of graph.
+    nonisolated var canRemoveLinks: Bool { get }
+
+    /// Throws ``GraphEditError/wouldBeLost(_:)`` and changes nothing if this takes away the last way to
+    /// `to`, unless `evenIfLost`. Without a link left, `to` also leaves `from`'s lists.
+    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws
 
     /// Puts `child` in `parent`'s `list` (`included`), or takes it out of every list node of the
     /// list. Only a child of `parent` is put in: debug builds assert it.
@@ -74,6 +80,9 @@ protocol GraphRepository: Actor {
     /// Tags the node with `tag` (without leading and trailing white space, normalized to NFC), as
     /// the CLI's `tag #tag node` does.
     func addTag(_ tag: String, to nid: NID) async throws
+
+    /// Takes a tag away. `evenIfLost` is as in ``deleteEdge(from:to:via:evenIfLost:)``.
+    func removeTag(_ tag: EdgeLabel, from nid: NID, evenIfLost: Bool) async throws
 
     /// Asks again for the node's data after it was unavailable (``DataUpdate/unavailable(url:_:)``),
     /// for example after a download failed, or for data that is ``DataUpdate/offered(url:size:)``. A

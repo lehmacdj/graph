@@ -135,7 +135,7 @@ With `GRAPHS_TO_KEEP=<directory>`, `ConvergenceTests` and `CompareWithGeTests` l
 
 `EndToEndTests` runs `graph-syncd` as processes, with buckets, keys and configurations in temporary directories, and takes 3 minutes. Two of its tests also run `ge`, if `GE` names one (as below, and outside the sandbox). The target `graph-syncd-for-tests` builds the same program as Xcode's `graph-syncd.app`. The tests don't start the app, since macOS checks each newly built app when it first starts, which has blocked every other program.
 
-`CompareWithGeTests` makes the same random edits with `ge` and with `GraphEditor` and compares the graphs, on databases that both programs write. It runs only if `GE` names a `ge`, and outside the sandbox: `GE=$(cd ../../cli && stack exec which ge) swift test --filter CompareWithGe` (`GE_SEEDS=100` for more than the usual 4 sequences).
+`CompareWithGeTests` makes the same random edits with `ge` and with `GraphEditor` and compares the graphs, and what `gc` lists with what `GraphEditor` counts as unreached, on databases that both programs write. It runs only if `GE` names a `ge`, and outside the sandbox: `GE=$(cd ../../cli && stack exec which ge) swift test --filter CompareWithGe` (`GE_SEEDS=100` for more than the usual 4 sequences).
 
 **By hand, with a signed build,** remain to be tried, since no test may touch them:
 

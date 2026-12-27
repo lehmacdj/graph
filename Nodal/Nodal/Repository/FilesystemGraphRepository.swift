@@ -92,8 +92,10 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         logError("unimplemented")
     }
 
-    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel) async {
-        logError("unimplemented")
+    nonisolated var canRemoveLinks: Bool { false }
+
+    func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws {
+        throw ReadOnly()
     }
 
     struct ReadOnly: LocalizedError, CustomStringConvertible {
@@ -109,6 +111,10 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     func addTag(_ tag: String, to nid: NID) async throws {
+        throw ReadOnly()
+    }
+
+    func removeTag(_ tag: EdgeLabel, from nid: NID, evenIfLost: Bool) async throws {
         throw ReadOnly()
     }
 

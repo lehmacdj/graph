@@ -87,5 +87,12 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     func updateTransitionName(to newName: String)
 
-    func removeTransition()
+    /// See ``GraphRepository/canRemoveLinks``.
+    var canRemoveLinks: Bool { get }
+
+    /// See ``GraphRepository/deleteEdge(from:to:via:evenIfLost:)``.
+    func removeLink(evenIfLost: Bool) async throws
+
+    /// Takes one of the destination's tags away.
+    func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws
 }

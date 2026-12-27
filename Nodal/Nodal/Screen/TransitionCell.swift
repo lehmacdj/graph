@@ -5,6 +5,7 @@
 //  Created by Devin Lehmacher on 10/19/22.
 //
 
+import GraphLogStore
 import SwiftUI
 
 struct LabelEditor: View {
@@ -79,6 +80,69 @@ func perform(
     }
 }
 
+/// A link or a tag that the user takes away.
+struct Removal {
+    /// "link" or "tag".
+    let what: String
+    /// The node that it leads to, as the user sees it.
+    var node = "this node"
+    let remove: @MainActor (_ evenIfLost: Bool) async throws -> Void
+
+    /// Takes it away. If the node would be lost, puts the removal in `question` instead, for
+    /// ``SwiftUICore/View/removalAlert(_:problem:)`` to ask first.
+    @MainActor
+    func begin(asking question: Binding<Removal?>, reportingTo problem: Binding<WriteProblem?>) {
+        perform(
+            {
+                do {
+                    try await remove(false)
+                } catch GraphEditError.wouldBeLost {
+                    question.wrappedValue = self
+                }
+            }, reportingTo: problem, as: "Can't remove the \(what)")
+    }
+}
+
+/// For a menu: a button for each tag of a node, which takes it away.
+struct RemoveTagButtons: View {
+    let tags: [EdgeLabel]
+    let remove: @MainActor (_ tag: EdgeLabel, _ evenIfLost: Bool) async throws -> Void
+    @Binding var removal: Removal?
+    @Binding var problem: WriteProblem?
+
+    var body: some View {
+        ForEach(tags, id: \.self) { tag in
+            Button((tag.isTextKnown ? "#" : "") + tag.text, role: .destructive) {
+                Removal(what: "tag") { try await remove(tag, $0) }
+                    .begin(asking: $removal, reportingTo: $problem)
+            }
+        }
+    }
+}
+
+extension View {
+    /// Asks whether to take away the last way to a node.
+    func removalAlert(_ removal: Binding<Removal?>, problem: Binding<WriteProblem?>) -> some View {
+        alert(
+            "Remove the last way to \(removal.wrappedValue?.node ?? "")?",
+            isPresented: Binding(
+                get: { removal.wrappedValue != nil }, set: { if !$0 { removal.wrappedValue = nil } }),
+            presenting: removal.wrappedValue
+        ) { removal in
+            Button("Remove \(removal.what)", role: .destructive) {
+                perform({ try await removal.remove(true) }, reportingTo: problem, as: "Can't remove the \(removal.what)")
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { removal in
+            Text("""
+                Without this \(removal.what), neither the start of the graph nor a tag leads to \
+                \(removal.node) any more. The node and its data stay in the graph, where the \
+                command "gc" of ge lists it.
+                """)
+        }
+    }
+}
+
 private struct AddTagAlert: ViewModifier {
     @Binding var isPresented: Bool
     @Binding var problem: WriteProblem?
@@ -107,6 +171,7 @@ struct TransitionCell: View {
     @State var vm: AnyTransitionVM
     @State var addingTag = false
     @State var writeProblem: WriteProblem?
+    @State private var removal: Removal?
 
     init(_ transitionVM: AnyTransitionVM) {
         _vm = State(wrappedValue: transitionVM)
@@ -241,6 +306,25 @@ struct TransitionCell: View {
         }
     }
 
+    @ViewBuilder
+    private var removalItems: some View {
+        if let tags = vm.tags.loaded, !tags.isEmpty {
+            Menu {
+                RemoveTagButtons(tags: tags, remove: vm.removeTag, removal: $removal, problem: $writeProblem)
+            } label: {
+                Label("Remove tag", systemImage: "tag.slash")
+            }
+        }
+        Button(role: .destructive) {
+            Removal(
+                what: "link", node: vm.direction == .forward ? "this node" : "the open node",
+                remove: vm.removeLink
+            ).begin(asking: $removal, reportingTo: $writeProblem)
+        } label: {
+            Label("Remove link", systemImage: "minus.circle")
+        }
+    }
+
     var body: some View {
         cellButton
             .contextMenu {
@@ -257,6 +341,7 @@ struct TransitionCell: View {
                         Label("Add tag…", systemImage: "tag")
                     }
                 }
+                if vm.canRemoveLinks { removalItems }
             }
             .swipeActions(edge: .leading) {
                 if vm.direction == .forward && vm.isFavorite {
@@ -295,6 +380,7 @@ struct TransitionCell: View {
                 }
             }
             .addTagAlert(isPresented: $addingTag, problem: $writeProblem, addTag: vm.addTag)
+            .removalAlert($removal, problem: $writeProblem)
             .writeProblemAlert($writeProblem)
             .task { await vm.subscribe() }
     }
