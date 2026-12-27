@@ -150,6 +150,28 @@ enum LocalServiceKind: CaseIterable {
         }
     }
 
+    /// A SAS would go along to the other host.
+    @Test(arguments: LocalServiceKind.allCases) func followsNoRedirect(kind: LocalServiceKind) async throws {
+        let (server, other) = (try await kind.server(), try await kind.server())
+        let store = server.client()
+        let everything: [() async throws -> Void] = [
+            { _ = try await store.get("k") }, { try await store.put("k", .data(Data("x".utf8))) },
+            { _ = try await store.head("k") }, { _ = try await store.listAll(prefix: "") },
+            { _ = try await store.get("k", unless: nil, limit: 10) },
+        ]
+        for (status, body) in zip([301, 307, 302, 307, 308], everything) {
+            var answer = kind.error(status, "Moved")
+            answer.headers["Location"] = other.http.endpoint.absoluteString + "/graphs/k"
+            server.inject(.answer(answer))
+            do {
+                try await body()
+                Issue.record("the redirect was followed")
+            } catch ObjectStoreError.http(let given, _, _, _) { #expect(given == status) }
+        }
+        #expect(server.requests.count == everything.count)
+        #expect(other.requests.isEmpty)
+    }
+
     @Test(arguments: LocalServiceKind.allCases) func answersCutShort(kind: LocalServiceKind) async throws {
         let server = try await kind.server()
         let store = server.client()

@@ -243,13 +243,14 @@ package struct HTTPTransport: Sendable {
         _ request: URLRequest, content: ObjectContent? = nil, limit: Int64,
         describedAs description: String, onProgress: @escaping @Sendable () -> Void = {}
     ) async throws -> (HTTPAnswer, isWhole: Bool) {
-        let progress = UploadProgress(onProgress: onProgress)
+        let delegate = RequestDelegate(onProgress: onProgress)
         var data: Data?
         let response: URLResponse
         do {
             switch content {
             case nil where limit < .max:
-                let (bytes, start) = try await session.bytes(for: request)
+                let (bytes, start) = try await session.bytes(
+                    for: request, delegate: delegate)
                 response = start
                 data = Data()
                 // The length is unknown (-1) if the service doesn't say it.
@@ -261,13 +262,13 @@ package struct HTTPTransport: Sendable {
                     }
                 }
                 if data == nil { bytes.task.cancel() }
-            case nil: (data, response) = try await session.data(for: request)
+            case nil: (data, response) = try await session.data(for: request, delegate: delegate)
             case .data(let body):
                 (data, response) = try await session.upload(
-                    for: request, from: body, delegate: progress)
+                    for: request, from: body, delegate: delegate)
             case .file(let url):
                 (data, response) = try await session.upload(
-                    for: request, fromFile: url, delegate: progress)
+                    for: request, fromFile: url, delegate: delegate)
             }
         } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
             throw CancellationError()
@@ -364,8 +365,9 @@ private final class FlatXMLCollector: NSObject, XMLParserDelegate {
     }
 }
 
-/// Follows how the content of one request is sent.
-private final class UploadProgress: NSObject, URLSessionTaskDelegate {
+/// Follows how the content of one request is sent, and keeps the request where it is: a
+/// redirect could take what it has to another host, and no service that works sends one.
+private final class RequestDelegate: NSObject, URLSessionTaskDelegate {
     private let onProgress: @Sendable () -> Void
 
     init(onProgress: @escaping @Sendable () -> Void) { self.onProgress = onProgress }
@@ -374,4 +376,9 @@ private final class UploadProgress: NSObject, URLSessionTaskDelegate {
         _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
         totalBytesSent: Int64, totalBytesExpectedToSend: Int64
     ) { onProgress() }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest
+    ) async -> URLRequest? { nil }
 }
