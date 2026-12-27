@@ -150,6 +150,35 @@ private func eventually(
         #expect(try mac.configuration.load().graphs.first?.isPaused == true)
     }
 
+    /// A graph that is synced already goes on with the bucket that its database names, whatever
+    /// the entry says that was for another directory in its place.
+    @Test func addsWithTheRecordedBucket() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["add", "g", "--region", "r"] + mac.remote).status == 0)
+        try FileManager.default.copyItem(atPath: mac.path("g"), toPath: mac.path("old"))
+        #expect(try await mac.run(["add", "old"]).status == 0)
+        var graphs = try mac.configuration.load().graphs
+        #expect(graphs.count == 2)
+        #expect(graphs[0].remote == graphs[1].remote)
+        #expect(graphs[1].region == "r")
+
+        let elsewhere = try await mac.run(["add", "g", "--endpoint", mac.bucketURL.absoluteString,
+            "--bucket", "c", "--prefix", "p"])
+        #expect(elsewhere.text.contains("(remote-changed)"))
+        let back = try await mac.run(["add", "g"])
+        #expect(back.status == 0)
+        #expect(!back.text.contains("(remote-changed)"))
+        graphs = try mac.configuration.load().graphs
+        #expect(graphs[0].remote == graphs[1].remote)
+
+        // During a move, the new bucket is the one.
+        let new = SyncRemote(endpoint: mac.bucketURL.absoluteString, bucket: "d", prefix: "p")
+        try await store.requestRepair(of: new)
+        #expect(try await mac.run(["add", "g"]).status == 0)
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.bucket == "d")
+    }
+
     @Test func addRefuses() async throws {
         let mac = Mac()
         let store = try await mac.create("g")

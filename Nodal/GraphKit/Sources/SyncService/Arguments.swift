@@ -87,7 +87,7 @@ public struct Invocation: Sendable, Equatable {
                   access signature (SAS), which has its id in it
           add <dir> [<remote options>]
                   sync the graph in <dir>, switching a local graph to synced; the remote
-                  options can be left out if the graph is configured already
+                  options can be left out if the graph is synced already
           join <dir> <graph id> [<remote options>]
                   make <dir>, which is missing or empty, a new device of that graph
           join --merge <dir> <graph id> [<remote options>] [--yes]

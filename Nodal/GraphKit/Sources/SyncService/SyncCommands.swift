@@ -218,9 +218,14 @@ struct SyncCommands {
         // Another program that adds the graph meanwhile waits, and then sees what this did.
         let (graph, state) = try await context.configuration.change { configuration in
             let entry = configuration.graph(directory: path)
-            guard let remote = given ?? entry?.remote else { throw ServiceError.needsRemote(path) }
-            try remote.checkEndpoint()
             let state = try await store.syncState()
+            // The entry can be of another copy that was in this place, with another bucket.
+            let recorded = state.mode == .synced ? state.repairRemote ?? state.remote : nil
+            guard let remote = given ?? recorded.map({ configuration.remote($0) }) ?? entry?.remote
+            else {
+                throw ServiceError.needsRemote(path)
+            }
+            try remote.checkEndpoint()
             if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
             if state.mode == .local { try await switchToSynced(store, path, remote) }
             // What stops the graph isn't for this command to end.

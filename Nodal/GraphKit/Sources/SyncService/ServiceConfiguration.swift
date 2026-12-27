@@ -195,6 +195,16 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         try unknown.encode(to: encoder)
     }
 
+    /// The options that name a bucket which a graph's database records. That has no region, so
+    /// this takes the one of a graph in the same bucket.
+    func remote(_ recorded: SyncRemote) -> RemoteOptions {
+        var remote = RemoteOptions(
+            endpoint: recorded.endpoint, bucket: recorded.bucket, prefix: recorded.prefix)
+        let same = graphs.first { $0.remote.bucketID == remote.bucketID }
+        if let same { remote.region = same.region }
+        return remote
+    }
+
     /// The buckets of the graphs that need credentials.
     var bucketsWithCredentials: [BucketID] {
         Set(graphs.map(\.remote).filter(\.needsCredentials).map(\.bucketID))
