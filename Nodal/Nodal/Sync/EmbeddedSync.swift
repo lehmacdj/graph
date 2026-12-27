@@ -5,6 +5,7 @@
 //  Created by Devin Lehmacher on 12/26/26.
 //
 
+import BackgroundTasks
 import SyncService
 import UIKit
 
@@ -29,6 +30,9 @@ final class EmbeddedSync {
     static let shared = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
         ? EmbeddedSync() : nil
 
+    /// Info.plist permits it.
+    static let refreshIdentifier = "io.github.lehmacdj.view.refresh"
+
     private let service: EmbeddedService
 
     private init() {
@@ -46,6 +50,7 @@ final class EmbeddedSync {
     /// Sends what is left while iOS still lets the app run. What isn't sent by then waits for the next
     /// start.
     func stop() {
+        scheduleRefresh()
         let application = UIApplication.shared
         var time = UIBackgroundTaskIdentifier.invalid
         func end() {
@@ -61,6 +66,29 @@ final class EmbeddedSync {
         Task {
             await stopped.value
             end()
+        }
+    }
+
+    /// Sends what still waits and looks for what others have sent. iOS decides when.
+    func refresh() async {
+        scheduleRefresh()
+        let refresh = service.refresh()
+        await withTaskCancellationHandler {
+            await refresh.value
+        } onCancel: {
+            Task { @MainActor [service] in service.hurry() }
+        }
+    }
+
+    private func scheduleRefresh() {
+        guard let graphs = try? ConfigurationFile.app.load().graphs,
+            graphs.contains(where: { !$0.graph.isStopped })
+        else { return }
+        do {
+            try BGTaskScheduler.shared.submit(BGAppRefreshTaskRequest(identifier: Self.refreshIdentifier))
+        } catch {
+            // the simulator has none
+            logWarn("can't ask for a sync in the background: \(describe(error))")
         }
     }
 }

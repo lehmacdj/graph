@@ -178,6 +178,45 @@ private final class HangingBucket: ObjectStore {
         await service.stop().value
     }
 
+    /// In the background, the app sends what waits and looks for what others have sent, and ends.
+    @Test func refreshes() async throws {
+        let app = App(), store = try await app.create("g"), service = app.service
+        await service.start().value
+        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        await service.stop().value
+        let other = App(sharing: app)
+        try FileManager.default.createDirectory(
+            at: other.support.appending(path: "Graphs"), withIntermediateDirectories: true)
+        let copy = try await SyncSetup(remote: app.remote.remote, keys: app.keys).join(
+            store.graphID(), at: other.graph("g"), in: app.bucket, options: .test)
+        try other.configuration.change {
+            $0.set(GraphConfiguration(directory: other.path("g"), ConfiguredGraph(remote: app.remote)))
+        }
+        await other.service.refresh().value
+        #expect(try await copy.nodes() == store.nodes())
+
+        try await copy.write { _ = try $0.createNode() }
+        await other.service.refresh().value
+        #expect(try await copy.unsentChanges().count == 0)
+        await service.refresh().value
+        #expect(try await store.nodes() == copy.nodes())
+        #expect(try !EngineLock.isHeld(graph: store.directory))
+
+        // It ends when the time is up, or when the app comes to the foreground.
+        for isUp in [true, false] {
+            app.bucket.hangs.withLock { $0 = true }
+            app.bucket.isHanging.withLock { $0 = false }
+            try await store.write { _ = try $0.createNode() }
+            let refresh = service.refresh()
+            try await eventually("an upload hangs") { app.bucket.isHanging.withLock { $0 } }
+            app.bucket.hangs.withLock { $0 = false }
+            if isUp { service.hurry() } else { service.start() }
+            await refresh.value
+        }
+        try await eventually("it is sent") { try await store.unsentChanges().count == 0 }
+        await service.stop().value
+    }
+
     /// Whatever has a mark when the app starts was interrupted. The user's pause stays.
     @Test(arguments: [false, true]) func finishesInterruptedRecoveries(isPaused: Bool) async throws {
         let app = App(), moving = try await app.create("moving")

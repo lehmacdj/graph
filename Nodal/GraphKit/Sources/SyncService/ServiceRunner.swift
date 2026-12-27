@@ -64,6 +64,17 @@ struct ServiceRunner {
         log("Stopped")
     }
 
+    /// Lets each engine do what it can do now, once, and tries nothing again.
+    func syncOnce() async {
+        let service = Service(context: context, keys: context.keys, isOnce: true, log: log)
+        await withTaskCancellationHandler {
+            await service.reload()
+            await service.waitForEnd()
+        } onCancel: {
+            Task { await service.cancel() }
+        }
+    }
+
     private func fileChanges() -> AsyncStream<Void> {
         let url = context.configuration.url
         do {
@@ -87,6 +98,7 @@ struct ServiceRunner {
 private actor Service {
     private let context: ServiceContext
     private let keys: any GraphKeyStore
+    private let isOnce: Bool
     private let log: @Sendable (String) -> Void
     /// By directory, the entries that are to be synced.
     private var runners: [String: EntryRunner] = [:]
@@ -101,10 +113,12 @@ private actor Service {
     private var isStopping = false
 
     init(
-        context: ServiceContext, keys: any GraphKeyStore, log: @escaping @Sendable (String) -> Void
+        context: ServiceContext, keys: any GraphKeyStore, isOnce: Bool = false,
+        log: @escaping @Sendable (String) -> Void
     ) {
         self.context = context
         self.keys = keys
+        self.isOnce = isOnce
         self.log = log
     }
 
@@ -148,7 +162,8 @@ private actor Service {
         // It could have begun to stop meanwhile.
         if isStopping { return }
         for (directory, entry) in wanted where runners[directory] == nil {
-            let runner = EntryRunner(entry, context: context, keys: keys, log: log)
+            let runner = EntryRunner(
+                entry, context: context, keys: keys, isOnce: isOnce, log: log)
             runners[directory] = runner
             await runner.start(after: latest.updateValue(runner, forKey: directory))
         }
@@ -161,6 +176,10 @@ private actor Service {
         isStopping = true
         runners = [:]
         for runner in latest.values { await runner.stop() }
+        await waitForEnd()
+    }
+
+    func waitForEnd() async {
         for runner in latest.values { await runner.waitForEnd() }
     }
 
@@ -176,6 +195,8 @@ private actor EntryRunner {
     nonisolated let entry: GraphConfiguration
     private let context: ServiceContext
     private let keys: any GraphKeyStore
+    /// Whether to do only what can be done now.
+    private let isOnce: Bool
     private let log: @Sendable (String) -> Void
     private var task: Task<Void, Never>?
     private var engine: SyncEngine?
@@ -189,11 +210,12 @@ private actor EntryRunner {
 
     init(
         _ entry: GraphConfiguration, context: ServiceContext, keys: any GraphKeyStore,
-        log: @escaping @Sendable (String) -> Void
+        isOnce: Bool, log: @escaping @Sendable (String) -> Void
     ) {
         self.entry = entry
         self.context = context
         self.keys = keys
+        self.isOnce = isOnce
         self.log = log
     }
 
@@ -250,10 +272,11 @@ private actor EntryRunner {
                 } else {
                     let text = describe(error)
                     if text != last {
-                        log("Can't sync \(entry.directory), and will try again: \(text)")
+                        log("Can't sync \(entry.directory)\(isOnce ? "" : ", and will try again"): \(text)")
                     }
                     last = text
                 }
+                if isOnce { return }
                 if hasNews { continue }
                 let pause: Task<Void, any Error>
                 if Self.needsAnotherProgram(error) {
@@ -313,7 +336,7 @@ private actor EntryRunner {
         self.engine = engine
         defer { self.engine = nil }
         log("Syncing \(entry.directory)")
-        await engine.run()
+        if isOnce { _ = try await engine.completeCycle() } else { await engine.run() }
         // The lock goes with this engine.
         if let newer = await engine.newerDatabase { throw newer }
         log("Stopped syncing \(entry.directory)")

@@ -30,6 +30,11 @@ struct FilePresenterBackgroundingScene: Scene {
             FileSelectorScreen()
                 .safeAreaInset(edge: .bottom) { WriteNoticesView(notices: .shared) }
         }
+        #if !targetEnvironment(macCatalyst)
+        .backgroundTask(.appRefresh(EmbeddedSync.refreshIdentifier)) {
+            await EmbeddedSync.shared?.refresh()
+        }
+        #endif
         // of all windows together: in the background only once none is left in the foreground
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {

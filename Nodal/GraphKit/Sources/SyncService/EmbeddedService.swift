@@ -11,6 +11,7 @@ public final class EmbeddedService {
     private let context: ServiceContext
     private let logger = Logger(subsystem: LaunchAgent.label, category: "embedded")
     private var last: Task<Void, Never>?
+    private var isRefreshing = false
     private var running: (end: AsyncStream<Void>.Continuation, task: Task<Void, Never>)?
 
     /// - Parameter program: with the system, only to be shown, such as "Nodal 1.0, iOS 27.1".
@@ -79,11 +80,27 @@ public final class EmbeddedService {
     /// Syncs the configured graphs until `stop`. Nothing if it does already.
     @discardableResult
     public func start() -> Task<Void, Never> {
-        enqueue { [self] in
+        // This does the same, and the user waits.
+        if isRefreshing { hurry() }
+        return enqueue { [self] in
             if running != nil { return }
             let (ends, end) = AsyncStream.makeStream(of: Void.self)
             let runner = ServiceRunner(context: context)
             running = (end, Task.detached { await runner.serve(until: ends) })
+        }
+    }
+
+    /// Sends and receives what there is now, for an app in the background. Nothing while the
+    /// service runs.
+    public func refresh() -> Task<Void, Never> {
+        enqueue { [self] in
+            if running != nil { return }
+            let (_, end) = AsyncStream.makeStream(of: Void.self)
+            let runner = ServiceRunner(context: context)
+            let task = Task.detached { await runner.syncOnce() }
+            (running, isRefreshing) = ((end, task), true)
+            await task.value
+            (running, isRefreshing) = (nil, false)
         }
     }
 
@@ -99,6 +116,6 @@ public final class EmbeddedService {
         }
     }
 
-    /// Cuts short what `stop` still sends. It stays marked as not sent.
+    /// Cuts short what `stop` still sends, or a `refresh`. What isn't sent stays marked so.
     public func hurry() { running?.task.cancel() }
 }
