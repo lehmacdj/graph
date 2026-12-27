@@ -12,7 +12,7 @@ import DAL.SQLite.Database
 import Data.Text qualified as T
 import Executable.GraphEditor.SQLiteGraphSpec (geWith, link, servingHttp)
 import Graph.SystemNodes (fileExtensionsNID, memberLabelNID, mimeTypesNID)
-import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID)
+import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID, plainLabelsNID)
 import Graph.Versions (bytesHere)
 import Models.Edge
 import Models.NID
@@ -190,6 +190,28 @@ spec_typesOfData = do
         let url = "http://127.0.0.1:" <> show port <> "/data"
         done ("mk x/" <> url) dir
         length <$> typed dir "hello" `shouldReturn` 2
+  it "uses the first of several nodes with the content and the type, and gives it no type" $
+    inGraph \scratch dir -> do
+      let files = scratch </> "files"
+          sinksOf label = do
+            edges <- textEdgesIn dir
+            pure [e.sink | e <- edges, e.transition == label, e.source /= plainLabelsNID]
+      createDirectoryIfMissing True files
+      for_ [("a", "hello"), ("x", "other"), ("y", "other")] \(name, content) ->
+        writeFile (files </> name) (content :: ByteString)
+      for_ [9, 8] \k -> do
+        changing dir \tx -> Store.setData tx (smallNID k) (inlineContent "hello")
+        done ("tag " <> show mimeTypesNID <> "/text/plain " <> show (smallNID k)) dir
+      done (":import " <> files) dir
+      sinksOf "a" `shouldReturn` [smallNID 8]
+      -- one that the import has made counts too
+      map snd <$> typed dir "other" `shouldReturn` [["text/plain"]]
+      -- types that the user removes don't come back
+      done ("rm " <> show mimeTypesNID <> "/text/plain/.") dir
+      done (":import " <> files) dir
+      sinksOf "a" `shouldReturn` [smallNID 8]
+      map snd <$> typed dir "hello" `shouldReturn` [[], []]
+      map snd <$> typed dir "other" `shouldReturn` [[]]
   it "makes no node of one whose data is in conflict" $ inGraph \scratch dir -> do
     let files = scratch </> "files"
     createDirectoryIfMissing True files
@@ -432,6 +454,32 @@ spec_typesOfData = do
     done "at d desc x" dir
     nameFor "d" `shouldReturn` "mine"
     nameFor "d/e" `shouldReturn` "data"
+  it "takes a file for untyped whose type another device deleted" $ inGraph \_ dir -> do
+    done "text a hello\nmk b" dir
+    edges <- textEdgesIn dir
+    let from n label = [e.sink | e <- edges, e.source == n, e.transition == label]
+        [plain] = from mimeTypesNID "text" >>= (`from` "plain")
+        members = [Edge plain memberLabelNID n | label <- ["a", "b"], n <- from nilNID label]
+    done ("rmnf " <> show plain) dir
+    changing dir \tx -> traverse_ (Store.insertEdge tx) members
+    -- the content says which type it is, and it gets one as if it had none
+    (_, out, _) <- vi dir "echo \"${0##*/}\"" "at a vi"
+    decodeUtf8 out `shouldSatisfy` ((".txt\n" :: Text) `isSuffixOf`)
+    vi dir "echo new > $0" "at b vi" `shouldReturn` (0, "", "")
+    map snd <$> typed dir "new\n" `shouldReturn` [["text/plain"]]
+    map snd <$> typed dir "hello" `shouldReturn` [[]]
+    after <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id (Store.allEdges . connection)
+    [e | e <- members, e `notElem` after] `shouldBe` []
+  it "stores no type that it finds only to show the data" $ inGraph \_ dir -> do
+    let changes = withLogGraph "ge test" (pure ()) dir \g ->
+          withTransaction g Reading id \tx -> query (connection tx) "SELECT count(*) FROM change" []
+    changing dir \tx -> do
+      link tx nilNID "a" (smallNID 5)
+      Store.setData tx (smallNID 5) (inlineContent "hello")
+    before <- changes
+    for_ ["at a vi", "at a cat", "at a si", "ls", "check-types"] \line -> do
+      _ <- vi dir "true" line
+      (line,) <$> changes `shouldReturn` (line, before)
   it "makes a type of the table for a path that names it" $ inGraph \_ dir -> do
     done "text a hello\nmk b" dir
     done ("tag " <> show mimeTypesNID <> "/text/markdown a") dir

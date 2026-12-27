@@ -139,10 +139,16 @@ app = [
 [[rule]]
 section = "plain-labels"
 text = "never change a plain label's text"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the text of a label when its edges get another one",
+]
 
 [[rule]]
 section = "plain-labels"
 text = "It does not change its twins, which from then on are labels with another text"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the twins of a label whose text vi changes",
+]
 
 [[rule]]
 section = "plain-labels"
@@ -201,6 +207,9 @@ gap = "No test has an entry whose sink is a plain label."
 [[rule]]
 section = "the-label-index"
 text = "Keys that are twins count as one key."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#counts the twins of a key as one, and takes an entry from all of them",
+]
 
 [[rule]]
 section = "the-label-index"
@@ -220,6 +229,9 @@ gap = "No test has a stub in a cycle or at a fork there."
 [[rule]]
 section = "the-label-index"
 text = "`rm @labels/author/@S` removes the entry, from every twin of the key"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#counts the twins of a key as one, and takes an entry from all of them",
+]
 
 [[rule]]
 section = "the-label-index"
@@ -249,7 +261,12 @@ gap = "The indexes of two devices are not merged in the test."
 [[rule]]
 section = "the-label-index"
 text = "An entry whose key was deleted concurrently has no effect."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#keyDeletedConcurrently"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds no label by a key that another device deleted",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#keyDeletedConcurrently",
+]
 
 [[rule]]
 section = "system-nodes"
@@ -407,10 +424,14 @@ text = "An entry that a user adds for them by hand works like any other."
 [[rule]]
 section = "system-labels"
 text = "A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads the system label of a newer program like any other that isn't plain",
+]
 
 [[rule]]
 section = "system-labels"
 text = "`mk` never creates an edge for it"
+ge = ["cli/test/golden/ge/path/spec-mk-wildcard-label.golden"]
 app = "-"
 
 [[rule]]

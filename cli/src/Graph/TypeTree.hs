@@ -406,6 +406,13 @@ spec_typeTree = do
     let twins = treeOf (edgesOfJpeg <> [Edge (n 1) (Named "jpeg") (n 4)])
     hasFoundType twins (Right (n 2)) [n 4] `shouldBe` True
     typeNamed twins (MimeType "image" "jpeg") `shouldBe` Right (n 2)
+  it "follows what a type is a kind of as far as it goes, also in a circle" do
+    let kinds = [Edge (n 2) KindOf (n 3), Edge (n 3) KindOf (n 4), Edge (n 4) KindOf (n 5)]
+        names = Edge mimeTypesNID (Named "text") (n 1) : [Edge (n 1) (Named (tshow k)) (n k) | k <- [2 .. 5]]
+        kindsIn edges = [k | k <- [2 .. 5], hasKind (treeOf (names <> edges)) (MimeType "text" (tshow k)) (n 2)] :: [Int]
+    kindsIn (drop 1 kinds) `shouldBe` [2]
+    kindsIn kinds `shouldBe` [2 .. 5]
+    kindsIn (Edge (n 5) KindOf (n 3) : kinds) `shouldBe` [2 .. 5]
   it "knows what contradicts a type" do
     let tree = snd (made emptyTree (MimeType "application" "vnd.openxmlformats-officedocument.wordprocessingml.document"))
         named m = either (const (n 0)) id (typeNamed tree m)

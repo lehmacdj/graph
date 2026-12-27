@@ -19,6 +19,9 @@ gap = "The test looks at the blob, and not at which operation has the import."
 [[rule]]
 section = "url-imports"
 text = "On a node-file graph, a URL import is a change of its own and stays if its command fails."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps the import of a URL on node files when its command fails",
+]
 app = "-"
 
 [[rule]]
@@ -75,6 +78,9 @@ gap = "The port is unchecked for `ge`."
 [[rule]]
 section = "where-imported-urls-are-stored"
 text = "readers read all of them, writers use the one with the smallest id, and `mg` folds them by hand"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads all twins of a URL's domain, writes under the first, and merges them with mg",
+]
 app = "-"
 
 [[rule]]
@@ -153,6 +159,9 @@ gap = "Rounding, and the creation time of a folder, aren't checked."
 [[rule]]
 section = "directory-imports"
 text = "A node that the import reuses keeps its creation time."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps the creation time of a node that an :import uses again",
+]
 app = "-"
 
 [[rule]]
@@ -198,12 +207,18 @@ app = "-"
 [[rule]]
 section = "reusing-a-node-with-the-same-content"
 text = "If there are several, it uses the one with the smallest id. Nodes that the same import has made count too."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#uses the first of several nodes with the content and the type, and gives it no type",
+]
 app = "-"
 gap = "No test has several such nodes."
 
 [[rule]]
 section = "reusing-a-node-with-the-same-content"
 text = "An import that uses an existing node writes no type for it."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#uses the first of several nodes with the content and the type, and gives it no type",
+]
 app = "-"
 
 [[rule]]
@@ -260,11 +275,17 @@ app = "-"
 [[rule]]
 section = "media-types-and-file-extensions"
 text = "its member edge keeps the type node, but the node is no longer under `mime-types`, so the file reads as untyped"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#takes a file for untyped whose type another device deleted",
+]
 
 [[rule]]
 section = "media-types-and-file-extensions"
 text = "A reader follows these edges as far as they go and ignores a cycle."
 formal = []
+ge = [
+  "cli/src/Graph/TypeTree.hs#follows what a type is a kind of as far as it goes, also in a circle",
+]
 
 [[rule]]
 section = "media-types-and-file-extensions"
@@ -401,6 +422,9 @@ app = "-"
 [[rule]]
 section = "who-writes-types"
 text = "A program that finds a type only to show some data never stores it."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#stores no type that it finds only to show the data",
+]
 
 [[rule]]
 section = "how-a-type-is-found"
@@ -858,6 +882,9 @@ app = "-"
 [[rule]]
 section = "importing-node-files"
 text = "It is the only writer of that flag."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#flags no change of a command as an import of node files, such as one of mg or :import",
+]
 
 [[rule]]
 section = "importing-node-files"
@@ -1049,6 +1076,10 @@ app = "-"
 [[rule]]
 section = "node-file-graphs-until-the-migration"
 text = "Node-file graphs have no edges under `labels` or `plain-labels`, and writes there are refused."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses edges under labels and plain-labels in node files",
+]
+gap = "With paths such as `%system-nodes/labels`, ge makes ordinary nodes of these names."
 
 [[rule]]
 section = "node-file-graphs-until-the-migration"

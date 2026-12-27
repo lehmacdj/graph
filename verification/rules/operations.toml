@@ -666,6 +666,9 @@ gap = "Node times expose missing import treatment, but other commands could set 
 [[rule]]
 section = "the-import-flag"
 text = "`mg` does not."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#flags no change of a command as an import of node files, such as one of mg or :import",
+]
 app = "-"
 
 [[rule]]

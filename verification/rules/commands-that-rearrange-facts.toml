@@ -137,6 +137,9 @@ app = "-"
 section = "rn-cl-mv-cp-and-dd"
 text = "in node id order"
 formal = []
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#numbers the targets of dd in node id order, the same on two devices",
+]
 app = "-"
 gap = "No test says which target gets which number."
 
@@ -185,6 +188,9 @@ gap = "The model compares the visible edges, not the two tags."
 [[rule]]
 section = "rn-cl-mv-cp-and-dd"
 text = "Two concurrent runs of `dd` that saw the same targets give the same numbering."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#numbers the targets of dd in node id order, the same on two devices",
+]
 gap = "The model numbers the targets in one order, but no test runs `dd` on two devices."
 
 [[rule]]
@@ -565,6 +571,9 @@ gap = "That ge's message names the survivor is unchecked."
 [[rule]]
 section = "stubs"
 text = "This includes `mv` and `cp` of an edge that a stub labels, and `split` of a node with such an edge"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to move, copy or split what a merged label is on, and renames it",
+]
 app = "-"
 
 [[rule]]
@@ -656,6 +665,9 @@ formal = [
 [[rule]]
 section = "stubs"
 text = "Then the stub regains its membership edge and text, and has reappeared."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks a stub when the creation of its label arrives after the merge",
+]
 
 [[rule]]
 section = "split"
@@ -697,6 +709,9 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split"]
 [[rule]]
 section = "split"
 text = "Edges that the node labels are not copied."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the edges that a node labels to it when it is split",
+]
 
 [[rule]]
 section = "split"

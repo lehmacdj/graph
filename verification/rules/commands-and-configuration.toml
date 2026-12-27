@@ -164,6 +164,9 @@ app = "-"
 [[rule]]
 section = "how-ge-behaves"
 text = "Removing the file removes the data."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#removes the data when vi's editor removes the file",
+]
 app = "-"
 
 [[rule]]
