@@ -155,9 +155,7 @@ copyGraph source conn staysThere new = noticingFullDisk new do
   failures <-
     pooledForConcurrentlyN 8 blobs \digest ->
       fmap (blobPath source digest,) <$> copyBlob source new digest
-  let copied = [blobPath new digest | (digest, Nothing) <- zip blobs failures]
-  -- (which gets the files onto stable storage too)
-  traverse_ syncDirectory (ordNub (map takeDirectory copied) <> [blobsDirectory new, new])
+  flushNewBlobs new
   let failed = unlisted <> catMaybes failures
       isUnreadable path = any ((`elem` [path, takeDirectory path, blobsDirectory source]) . fst) failed
       there = setFromList blobs :: Set ByteString
@@ -177,7 +175,7 @@ copyGraph source conn staysThere new = noticingFullDisk new do
       <> " is gone, so there is no backup (blobs-directory-missing)"
   pure
     Copied
-      { files = length copied,
+      { files = length (filter isNothing failures),
         unreadable =
           failed <> [(blobPath source digest, whyLost <> " (blob-missing)") | digest <- lost],
         absent = length elsewhere,

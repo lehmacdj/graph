@@ -25,7 +25,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime, posixSecondsToUTCTime)
-import Effect.IOWrapper.FileTypeOracle (examineFile)
+import Effect.IOWrapper.FileTypeOracle (askForTypes, examineFile)
 import Error.UserError
 import Graph.Fsck
 import Graph.Import.NodeFiles.Plan
@@ -35,6 +35,7 @@ import Graph.SystemNodes.Shared (fixedNodes, kindOfNID, nodesWithFixedData, syst
 import Graph.TypeTree
 import Models.ContentType (Evidence)
 import Models.Edge
+import Models.MimeType
 import Models.NID
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
@@ -255,10 +256,15 @@ readSource reached cutFutureTimes source noted = do
 build :: (Stage -> IO ()) -> Text -> FilePath -> FilePath -> Plan -> Set NID -> IO [(NID, NID)]
 build reached program source new plan withData = do
   createLogGraph new
+  types <-
+    fmap (mapFromList @(Map NID (Maybe MimeType)) . concat) $
+      pooledForConcurrentlyN 8 (chunksOf 100 (filter needsType (toList withData))) \ns ->
+        zip ns <$> askForTypes (map (legacyNodeDataFile source) ns)
   contents <-
     fmap (mapFromList @(Map NID (Content, Maybe Evidence))) $
       pooledForConcurrentlyN 8 (toList withData) \n ->
-        (n,) <$> importData n <* reached (DataRead n)
+        (n,) <$> importData n (lookup n types) <* reached (DataRead n)
+  flushNewBlobs new
   withLogGraph program (pure ()) new \g -> do
     -- (long label texts are blobs)
     let texts =
@@ -268,10 +274,10 @@ build reached program source new plan withData = do
     withTransaction g {onLargeChange = sayErr largeChangeWarning} Importing id \tx ->
       writePlan tx plan contents
   where
-    importData n =
+    importData n answer =
       ( do
-          content <- withBinaryFile file ReadMode (L.hGetContents >=> contentOf new)
-          (content,) <$> if needsType n then Just <$> evidenceOf n else pure Nothing
+          content <- withBinaryFile file ReadMode (L.hGetContents >=> contentOfNewGraph new)
+          (content,) <$> traverse (evidenceOf n) answer
       )
         `catchAny` \e ->
           if maybe False isFullDisk (fromException e)
@@ -281,9 +287,11 @@ build reached program source new plan withData = do
         file = legacyNodeDataFile source n
     needsType n = n `notMember` plan.typed && n `notMember` fixedNodes
     -- the labels in code point order, whose first usable extension counts
-    evidenceOf n =
-      examineFile (toList (findWithDefault mempty n plan.names)) (legacyNodeDataFile source n)
-        >>= maybe (failWith "its type can't be found, since file(1) gave no answer (no-file-type)") pure
+    evidenceOf :: NID -> Maybe MimeType -> IO Evidence
+    evidenceOf n = \case
+      Just answer ->
+        examineFile answer (toList (findWithDefault mempty n plan.names)) (legacyNodeDataFile source n)
+      Nothing -> failWith "its type can't be found, since file(1) gave no answer (no-file-type)"
 
 writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO [(NID, NID)]
 writePlan tx plan contents = do

@@ -42,8 +42,8 @@ import Crypto.Hash
     hashFinalize,
     hashInit,
     hashUpdate,
-    hashWith,
   )
+import DAL.Log.ContentHash (contentHash)
 import DAL.Log.Items
 import DAL.SQLite.CBOR
 import DAL.SQLite.Operation
@@ -123,10 +123,6 @@ data Content
 inlineContent :: ByteString -> Content
 inlineContent bytes =
   Content (contentHash bytes) (fromIntegral (length bytes)) (Just bytes)
-
--- | The SHA-256 hash that names a content
-contentHash :: ByteString -> ByteString
-contentHash = ByteArray.convert . hashWith SHA256
 
 -- * Writing
 

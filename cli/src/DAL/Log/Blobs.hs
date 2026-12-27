@@ -5,6 +5,8 @@
 module DAL.Log.Blobs
   ( contentOf,
     storeBlob,
+    contentOfNewGraph,
+    flushNewBlobs,
     readBlob,
     blobLength,
     blobIsIntact,
@@ -28,16 +30,14 @@ module DAL.Log.Blobs
   )
 where
 
-import Crypto.Hash (SHA256, hashFinalize, hashInit, hashUpdate, hashlazy)
-import Crypto.Hash qualified as Hash
+import DAL.Log.ContentHash
 import DAL.Log.Operation
-import Data.ByteArray qualified as ByteArray
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
 import Error.UserError
-import Foreign.C.Error (throwErrnoIfMinus1_)
+import Foreign.C.Error (eINTR, getErrno, throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
 import Models.NID
 import MyPrelude
@@ -86,22 +86,41 @@ maximumBlobSize = 4 * 1024 * 1024 * 1024
 -- most 1 KiB, and otherwise stored as a blob. Not in a transaction, which
 -- would hold up other writers.
 contentOf :: FilePath -> LByteString -> IO Content
-contentOf graphDir bytes
+contentOf graphDir = inlineOr (storeBlob graphDir)
+
+-- | 'contentOf' for a graph that nobody uses yet, whose blobs are on stable
+-- storage only after a 'flushNewBlobs' that follows: this only hands them to
+-- the drive, since having the drive empty its cache for each of many files
+-- takes minutes
+contentOfNewGraph :: FilePath -> LByteString -> IO Content
+contentOfNewGraph graphDir = inlineOr \bytes ->
+  writeBlob graphDir syncToDrive bytes \temporary digest -> do
+    let path = blobPath graphDir digest
+    createDirectoryIfMissing True (takeDirectory path)
+    renameFile temporary path
+
+inlineOr :: (LByteString -> IO Content) -> LByteString -> IO Content
+inlineOr store bytes
   | L.null (L.drop 1024 bytes) = pure (inlineContent (toStrict bytes))
-  | otherwise = storeBlob graphDir bytes
+  | otherwise = store bytes
+
+-- | Get the blobs of a new graph, which were handed to the drive, onto stable
+-- storage, with their names: these are handed to the drive too, and then it
+-- empties its cache once
+flushNewBlobs :: FilePath -> IO ()
+flushNewBlobs graphDir = do
+  names <- listDirectory blobs
+  for_ ([blobs </> name | name <- names] <> [blobs]) (`withDirectory` syncToDrive)
+  syncDirectory graphDir
+  where
+    blobs = blobsDirectory graphDir
 
 -- | Store a blob in the graph in this directory, reading the content as it is
 -- written. When this returns, the file is complete on stable storage, so a
 -- transaction that refers to it may commit.
 storeBlob :: FilePath -> LByteString -> IO Content
-storeBlob graphDir bytes = do
-  (temporary, h) <- openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
-  flip onException (hClose h >> ignoringMissing (removeFile temporary)) do
-    (digest, size) <- writeChunks h (hashInit @SHA256) 0 (L.toChunks bytes)
-    fd <- handleToFd h
-    flip finally (closeFd fd) do
-      setFdMode fd 0o644
-      syncToStableStorage fd
+storeBlob graphDir bytes =
+  writeBlob graphDir syncToStableStorage bytes \temporary digest -> do
     let path = blobPath graphDir digest
         directory = takeDirectory path
     isStored <- blobIsIntact graphDir digest
@@ -113,18 +132,35 @@ storeBlob graphDir bytes = do
     -- before this
     syncDirectory directory
     when (isStored || not hasDirectory) $ syncDirectory (blobsDirectory graphDir)
+
+-- | Write a blob to a temporary file, reading the content as it is written, and
+-- flush that. The last action, given the file and its hash, moves it to its
+-- place.
+writeBlob ::
+  FilePath -> (Fd -> IO ()) -> LByteString -> (FilePath -> ByteString -> IO ()) -> IO Content
+writeBlob graphDir flush bytes place = do
+  (temporary, h) <- openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
+  flip onException (hClose h >> ignoringMissing (removeFile temporary)) do
+    hashing <- beginHashing
+    size <- writeChunks h hashing 0 (L.toChunks bytes)
+    digest <- endHashing hashing
+    fd <- handleToFd h
+    flip finally (closeFd fd) do
+      setFdMode fd 0o644
+      flush fd
+    place temporary digest
     pure (Content digest size Nothing)
   where
-    writeChunks h context size = \case
-      [] -> pure (ByteArray.convert (hashFinalize context), size)
+    writeChunks h hashing size = \case
+      [] -> pure size
       chunk : chunks -> do
         let size' = size + fromIntegral (length chunk)
         when (size' > maximumBlobSize) . throwIO . OtherError $
           "the data is larger than 4 GiB, the most that a graph can hold in one"
             <> " node (blob-too-large)"
         hPut h chunk
-        let context' = hashUpdate context chunk
-        context' `seq` writeChunks h context' size' chunks
+        hashPiece hashing chunk
+        size' `seq` writeChunks h hashing size' chunks
     ignoringMissing action =
       action `catch` \e -> unless (isDoesNotExistError e) (throwIO e)
 
@@ -133,8 +169,9 @@ storeBlob graphDir bytes = do
 blobIsIntact :: FilePath -> ByteString -> IO Bool
 blobIsIntact graphDir digest =
   fmap (fromMaybe False) . ifPresent path $ withBinaryFile path ReadMode \h -> do
-    bytes <- L.hGetContents h
-    Just <$> evaluate (ByteArray.convert (hashlazy bytes :: Hash.Digest SHA256) == digest)
+    hashing <- beginHashing
+    L.hGetContents h >>= traverse_ (hashPiece hashing) . L.toChunks
+    Just . (== digest) <$> endHashing hashing
   where
     path = blobPath graphDir digest
 
@@ -172,9 +209,7 @@ listBlobs graphDir = do
 -- blob's name. If the blob can't be read or is damaged, it isn't there, and this
 -- gives the reason.
 --
--- The file is on stable storage only after a 'syncDirectory' that follows: this
--- only hands it to the drive, since having the drive empty its cache for each of
--- many files takes minutes.
+-- The file is on stable storage only after a 'flushNewBlobs' that follows.
 copyBlob :: FilePath -> FilePath -> ByteString -> IO (Maybe Text)
 copyBlob graphDir newDir digest =
   reading openFile >>= \case
@@ -183,7 +218,8 @@ copyBlob graphDir newDir digest =
     Right (Just source) -> flip finally (hClose source) do
       createDirectoryIfMissing True (takeDirectory path)
       target <- openBinaryFile path WriteMode
-      failure <- copyChunks source target (hashInit @SHA256) `onException` hClose target
+      hashing <- beginHashing
+      failure <- copyChunks source target hashing `onException` hClose target
       bracket (handleToFd target) closeFd \fd ->
         when (isNothing failure) $ syncToDrive fd
       when (isJust failure) $ removeFile path
@@ -197,18 +233,19 @@ copyBlob graphDir newDir digest =
       if isFile then Just <$> openBinaryFile from ReadMode else pure Nothing
     -- (what writing fails with is no fault of the blob)
     reading action = either (\(e :: IOException) -> Left (tshow e)) Right <$> try action
-    copyChunks source target context =
+    copyChunks source target hashing =
       reading (B.hGetSome source 1048576) >>= \case
         Left why -> pure (Just why)
-        Right "" ->
+        Right "" -> do
+          actual <- endHashing hashing
           pure $
             justIfTrue
-              (ByteArray.convert (hashFinalize context) /= digest)
+              (actual /= digest)
               "it is damaged: it doesn't hold what its name says (blob-damaged)"
         Right chunk -> do
           hPut target chunk
-          let context' = hashUpdate context chunk
-          context' `seq` copyChunks source target context'
+          hashPiece hashing chunk
+          copyChunks source target hashing
 
 -- | The content of the blob with this hash, unless it is absent or damaged
 readBlob :: FilePath -> ByteString -> IO (Maybe ByteString)
@@ -291,11 +328,11 @@ blobDamaged graphDir (BlobNotDownloaded nid digest) =
 -- | Flush a directory's entries to stable storage: a rename into it is
 -- durable once this returns
 syncDirectory :: FilePath -> IO ()
-syncDirectory directory =
-  bracket
-    (openFd directory ReadOnly defaultFileFlags {cloexec = True})
-    closeFd
-    syncToStableStorage
+syncDirectory directory = withDirectory directory syncToStableStorage
+
+withDirectory :: FilePath -> (Fd -> IO a) -> IO a
+withDirectory directory =
+  bracket (openFd directory ReadOnly defaultFileFlags {cloexec = True}) closeFd
 
 -- | Flush what was written to the file to stable storage: on Apple
 -- platforms @fsync@ doesn't, and @F_FULLFSYNC@ does (where the file system
@@ -304,7 +341,8 @@ syncToStableStorage :: Fd -> IO ()
 #if defined(darwin_HOST_OS)
 syncToStableStorage file@(Fd fd) = do
   result <- c_fcntl fd c_F_FULLFSYNC 0
-  when (result == -1) $ syncToDrive file
+  when (result == -1) $
+    getErrno >>= \e -> if e == eINTR then syncToStableStorage file else syncToDrive file
 #else
 syncToStableStorage = syncToDrive
 #endif
@@ -312,12 +350,13 @@ syncToStableStorage = syncToDrive
 -- | Hand what was written to the file to the drive, which on Apple platforms may
 -- still have it only in its cache
 syncToDrive :: Fd -> IO ()
-syncToDrive (Fd fd) = throwErrnoIfMinus1_ "fsync" (c_fsync fd)
+syncToDrive (Fd fd) = throwErrnoIfMinus1Retry_ "fsync" (c_fsync fd)
 
-foreign import capi unsafe "unistd.h fsync" c_fsync :: CInt -> IO CInt
+-- (safe, so that other threads run while this one waits for the drive)
+foreign import capi safe "unistd.h fsync" c_fsync :: CInt -> IO CInt
 
 #if defined(darwin_HOST_OS)
-foreign import capi unsafe "fcntl.h fcntl" c_fcntl :: CInt -> CInt -> CInt -> IO CInt
+foreign import capi safe "fcntl.h fcntl" c_fcntl :: CInt -> CInt -> CInt -> IO CInt
 
 foreign import capi "fcntl.h value F_FULLFSYNC" c_F_FULLFSYNC :: CInt
 #endif

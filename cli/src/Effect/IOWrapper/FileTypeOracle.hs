@@ -8,13 +8,16 @@ module Effect.IOWrapper.FileTypeOracle
     getFileTypeInfo,
     examineContents,
     examineContent,
+    askForTypes,
     examineFile,
     FileTypeOracle (..),
+    spec_askForTypes,
   )
 where
 
 import Control.Lens.Regex.ByteString as ByteString
 import Control.Lens.Regex.Text as Text
+import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Models.ContentType
@@ -22,6 +25,7 @@ import Models.FileTypeInfo
 import Models.MimeType
 import MyPrelude
 import System.Process.Typed
+import Utils.Testing
 
 data FileTypeOracle :: Effect where
   GetFileTypeInfo ::
@@ -38,29 +42,72 @@ examineContent names content = join . headMay <$> examineContents [(names, conte
 
 examineIO :: [Text] -> ByteString -> IO (Maybe Evidence)
 examineIO names content =
-  askForType [] (Left content) >>= \case
+  askForType (Left content) >>= \case
     Just answer -> Just <$> evaluate (examine answer names (fromStrict content))
     Nothing -> do
       e <- evaluate (examine (MimeType "application" "octet-stream") names (fromStrict content))
       pure (guard (e.shown /= Unrecognized) $> e)
 
--- | What file(1) says
-askForType :: [String] -> Either ByteString FilePath -> IO (Maybe MimeType)
-askForType options source =
-  tryAny (readProcessStdout_ (fileCommand ("--mime-type" : options) source)) <&> \case
+-- | What file(1) says of the content or the file
+askForType :: Either ByteString FilePath -> IO (Maybe MimeType)
+askForType source =
+  tryAny (readProcessStdout_ (fileCommand ["--mime-type"] source)) <&> \case
     -- a program for several architectures has a line for each
-    Right output -> headMay (lines (decodeUtf8 (toStrict output))) >>= parseMimeType . toLower . T.strip
+    Right output -> headMay (lines (decodeUtf8 (toStrict output))) >>= parseType
     Left _ -> Nothing
 
--- | What a file's content shows of its type. It is read to its end only if it
--- may be text. None if file(1) can't be asked.
-examineFile :: [Text] -> FilePath -> IO (Maybe Evidence)
-examineFile names path =
-  askForType ["--dereference"] (Right path) >>= traverse \answer ->
-    withBinaryFile path ReadMode $
-      L.hGetContents >=> \content -> do
-        let start = L.take 65536 content
-        evaluate (examine answer names (if 0 `L.elem` start || answer == pdf then start else content))
+parseType :: Text -> Maybe MimeType
+parseType = parseMimeType . toLower . T.strip
+
+-- | What file(1) says of each of the files, none if it can't be asked. One
+-- process is asked for all of them, since starting it takes much longer than
+-- its answer. If that fails, each is asked about by itself: the arguments may be
+-- too long together, or this file(1) may lack the option.
+askForTypes :: [FilePath] -> IO [Maybe MimeType]
+askForTypes = \case
+  [] -> pure []
+  [path] -> pure <$> askForType (Right path)
+  paths ->
+    tryAny (readProcessStdout_ (together paths)) >>= \case
+      -- a program for several architectures has a line for each
+      Right output
+        | answers <- B.split 0 (toStrict output),
+          length answers == length paths + 1 ->
+            pure (zipWith (const (parseType <=< headMay . lines . decodeUtf8)) paths answers)
+      _ -> traverse (askForType . Right) paths
+  where
+    -- (each answer ends with a zero byte)
+    together paths =
+      proc "file" (["--brief", "--mime-type", "--dereference", "-00", "--"] <> paths)
+        & setStdin nullStream
+        & setStderr nullStream
+
+spec_askForTypes :: Spec
+spec_askForTypes =
+  it "says of many files what it says of each" $
+    withSystemTempDirectory "file-types" \dir -> do
+      let contents =
+            [ ("text", "some text"),
+              ("-dash", "{\"a\": 1}"),
+              ("two\nlines", "\137PNG\r\n\SUB\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\8\2\0\0\0"),
+              ("empty", ""),
+              ("zeros", "\0\0\0")
+            ]
+          paths = [dir </> name | (name, _) <- contents <> [("missing", "")]]
+      for_ contents \(name, content) -> writeFile (dir </> name) content
+      each <- traverse (askForType . Right) paths
+      take 1 each `shouldBe` [Just (MimeType "text" "plain")]
+      askForTypes paths `shouldReturn` each
+      askForTypes [] `shouldReturn` []
+
+-- | What a file's content shows of its type, given what file(1) says of it. It
+-- is read to its end only if it may be text.
+examineFile :: MimeType -> [Text] -> FilePath -> IO Evidence
+examineFile answer names path =
+  withBinaryFile path ReadMode $
+    L.hGetContents >=> \content -> do
+      let start = L.take 65536 content
+      evaluate (examine answer names (if 0 `L.elem` start || answer == pdf then start else content))
 
 -- | Extension lookup table for mimetypes where file(1) can't determine
 -- extension

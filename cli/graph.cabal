@@ -44,6 +44,7 @@ library
       DAL.Interpreters.SQLiteGraphEditingSpec
       DAL.Log.Backup
       DAL.Log.Blobs
+      DAL.Log.ContentHash
       DAL.Log.Database
       DAL.Log.EncryptionSpec
       DAL.Log.Items
