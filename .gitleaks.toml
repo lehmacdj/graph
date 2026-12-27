@@ -1,0 +1,30 @@
+# Settings for gitleaks, which jj-push and the pre-commit hook run.
+# All default rules stay on. The exceptions below are only for the rule
+# generic-api-key, which takes test data for secrets: rules for real token
+# formats still apply to these files.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Published or generated test vectors: hashes and example keys"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^docs/storage-sync-vectors/[^/]+\.json$''',
+  '''^Nodal/GraphKit/Tests/GraphStoreTests/Resources/blake3_test_vectors\.json$''',
+  '''^Nodal/GraphKit/Tests/GraphSyncTests/Resources/sigv4/''',
+]
+
+[[allowlists]]
+description = "The alphabet of key codes"
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+regexes = ['''keyAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"''']
+
+[[allowlists]]
+description = "Prose about keys, followed by the name of a draft"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+paths = ['''^docs/storage-sync-drafts/spec-audit\.md$''']
+regexes = ['''encryption-v2''']
