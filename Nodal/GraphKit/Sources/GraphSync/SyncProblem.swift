@@ -160,8 +160,9 @@ extension GraphSyncState {
     }
 
     /// Whether what the engine or a download failed with can end by itself, as the code at its end
-    /// says: there is no connection, or the object storage is overloaded or down. Others, such as
-    /// a host that nobody knows or a certificate that isn't trusted, are mostly in the settings.
+    /// says: there is no connection, or the object storage is overloaded or down. A host that nobody
+    /// knows is one of them, since a bad network gives it too. Others, such as a certificate that isn't
+    /// trusted, need someone.
     public static func isPassing(_ error: String) -> Bool {
         guard let code = error.firstMatch(of: /\((NSURLErrorDomain|HTTP) (-?\d+)(?:, [^()]*)?\)$/),
             let number = Int(code.2)
@@ -171,8 +172,8 @@ extension GraphSyncState {
     }
 
     private static let passingCodes: [URLError.Code] = [
-        .timedOut, .cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet,
-        .internationalRoamingOff, .callIsActive, .dataNotAllowed,
+        .timedOut, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+        .networkConnectionLost, .notConnectedToInternet, .internationalRoamingOff, .callIsActive, .dataNotAllowed,
     ]
     /// Request timeout, too many requests, and what a server answers that is in trouble.
     private static let passingStatuses: Set = [408, 429, 500, 502, 503, 504]

@@ -317,7 +317,7 @@
       ]
     },
     {
-      "name": "a mistyped host",
+      "name": "a host that nobody knows, for now",
       "state": {
         "runs": true,
         "lastErrors": [
@@ -328,7 +328,7 @@
       "warnings": [
         {
           "code": "sync-error",
-          "kind": "repair",
+          "kind": "waits",
           "ge": "syncing the graph failed: Could not reach object storage for GET: A server with the specified hostname could not be found. (NSURLErrorDomain -1003) (sync-error)",
           "app": "syncing the graph failed: Could not reach object storage for GET: A server with the specified hostname could not be found. (NSURLErrorDomain -1003) (sync-error)"
         }
