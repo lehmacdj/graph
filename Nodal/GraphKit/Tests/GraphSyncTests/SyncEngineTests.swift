@@ -138,6 +138,8 @@ extension LogStore {
             let device = try await TestDevice(front, clock, keys: keys)
             if isRecorded { try await device.store.recordKey(right.id) }
             try await device.addNode()
+            let file = ContentHash(of: Data("elsewhere".utf8))
+            try await device.store.want(file)
             for occasion in [SyncEngine.Occasion.now, .flush, .due] {
                 let cycle = await device.engine.cycle(occasion)
                 #expect(cycle.state == .lacksKey)
@@ -145,6 +147,9 @@ extension LogStore {
                 #expect(!cycle.hasDiscovered)
                 clock.advance(by: .seconds(300))
             }
+            // Whoever waits for a file hears of it.
+            #expect(try await device.engine.serveWants() == nil)
+            #expect(try await device.store.want(for: file)?.error?.contains(code) == true)
             #expect(await bucket.objects() == objects)
             #expect(try await device.store.unsentChanges().count == 1)
             #expect(try await device.store.syncState().key == (isRecorded ? right.id : nil))
