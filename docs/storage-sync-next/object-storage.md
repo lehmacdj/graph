@@ -16,7 +16,7 @@ The object names below are **(permanent)**. "Kind" is the envelope kind (see Enc
 | device directory | `devices/v1/directory` | 6 |
 
 - The segments under one device id are that device's **log** in the bucket. Every segment takes the next free **positions** of its log, counted from 1, and `<first>` and `<last>` are the first and the last one that it takes, zero-padded to 20 digits. Positions only serve to find segments. They say nothing about which changes are inside, or who wrote them. Names start with the last position, so every segment that reaches beyond some position sorts after it.
-- `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). A retried upload therefore writes the same name, and the name reveals nothing about the content to anyone without the key.
+- `<tag prefix>` is the first 16 bytes (32 hex digits) of the object's content tag, a keyed hash of its plaintext (see Encryption: Names). The same plaintext therefore always gets the same tag prefix, and the name reveals nothing about the content to anyone without the key.
 - `<blob tag hex>` is the blob's full tag, 64 hex digits.
 
 The `v1` path component is the object format version, which includes the envelope. A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it.

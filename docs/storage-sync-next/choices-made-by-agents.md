@@ -791,7 +791,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** The device list says when another device last synced, and "behind" if the last ids in its status show that. It never says that a device is up to date.
 - **Instead of:** The number of changes that it is behind. Last ids can't give that exactly, since a device can hold a change and lack an earlier one. Or only the time of the last sync.
-- **Why:** A device can hold the latest change and still lack an earlier one whose file took long to upload, and its status can't show that. Someone who relied on "up to date" could discard the only complete copy. "Behind" is certain, and needs nothing in the format.
+- **Why:** A device can hold the latest change and still lack an earlier one whose file took long to upload, and its status can't show that. Someone who relied on "up to date" could discard the only complete copy. "Behind" is certain, since it is said only if this device holds all the changes that the other's last ids name, and it needs nothing in the format.
 - **Checked:** One agent, by reading.
 - **To change it later:** Change the display.
 - **Details:** [`ge sync`](commands-and-configuration.md#ge-sync)

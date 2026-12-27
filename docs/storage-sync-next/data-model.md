@@ -19,7 +19,7 @@ Object storage holds the log of a synced graph too, and every device holds a com
 
 The log is the definitive copy of metadata only. It names each content by hash and size, and may carry small content inline, but blob contents are not part of it. The complete history is kept. Blobs are kept forever for now (see Blobs).
 
-Each edge is stored locally as one triple, however many tags it has. The incoming edges of a node come from an index on the sink, not from a second copy, so there are no two records of an edge that could disagree.
+Each edge is stored once, by its source, with a row for each live tag. Queries see it as one triple, however many tags it has. The incoming edges of a node come from an index on the sink, not from a second copy, so there are no two records of an edge that could disagree.
 
 Schema validation is eventual. For example, a node reached through `tags` may lack the expected shape. Such a violation is reported, and never used to refuse a write that came from another device.
 
