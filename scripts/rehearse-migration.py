@@ -331,6 +331,16 @@ class Generator:
                 self.edges.add((n, label, members))
                 for member in rng.sample(ids, min(len(ids), rng.randint(1, 30))):
                     self.edges.add((members, 'best' if self.chance(0.01) else '', member))
+                self.edges.add((members, 'best', rng.choice(ids)))
+                # makes no member
+                self.edges.add((members, 'description', rng.choice(topics)))
+        for t in tags[:5]:
+            self.edges.add((t, 'description', rng.choice(topics)))
+            # one node by a link with a label and one without
+            self.edges |= {(t, label, topics[0]) for label in ('', 'first')}
+        # lists whose links make no members
+        for n in (IMPORT_URLS, TAGS):
+            self.edges.add((rng.choice(topics), 'favorites', n))
 
     def add_types(self, files, notes):
         """The types that a user has given by hand."""
@@ -1049,6 +1059,7 @@ class Rehearsal:
             self.say(f'  known difference, {kind}: {count:,}')
         for kind, count in sorted(differences.unexplained.items()):
             self.say(f'  UNEXPLAINED, {kind}: {count:,}')
+        differences.compare_members()
         self.check('every difference is a known one', not differences.unexplained,
                    f'{sum(differences.unexplained.values()):,} unexplained')
 
@@ -1315,7 +1326,7 @@ class Differences:
             if new.tags != wanted:
                 self.wrong('other tags than the links give', key, sorted(wanted), sorted(new.tags))
             elif old.tags != wanted:
-                self.known['nodes shown without a tag, whose link has a label of its own'] += 1
+                self.known['nodes shown with other tags, as intended'] += 1
             if new.time != old.time:
                 if old.time == 'recent' or old.time.startswith('in '):
                     self.known['a recent or future time, shown in relation to now'] += 1
@@ -1345,11 +1356,54 @@ class Differences:
         types = {o for n in tops for t, o in out.get(n, []) if t}
         types |= {o for t, o in out.get(FILE_EXTENSIONS, []) if t}
         self.with_members = (lists | types) - {IMPORT_URLS}
+        self.read_members(kept)
         self.typed_before = {o for s, t, o in kept if not t and s in types - {IMPORT_URLS}}
         if TAGS in self.with_members:
             for names in self.tag_names.values():
                 if '' in names:
                     names.symmetric_difference_update({'', '.'})
+
+    def read_members(self, kept):
+        """Which nodes each tag and list has in the node files, by any link."""
+        self.holders = {
+            'tags': {o for s, _, o in kept if s == TAGS},
+            'lists': {o for _, t, o in kept if t in ('favorites', 'worse')}}
+        holders = set().union(*self.holders.values())
+        self.members, unnamed, named = set(), set(), set()
+        for s, t, o in kept:
+            if s in holders:
+                self.members.add((s, o))
+                if not t:
+                    unnamed.add((s, o))
+                elif t not in ('favorites', 'worse', 'description') and s != TAGS:
+                    named.add((s, o))
+        # The import adds a member link beside these ("Tags through a named edge").
+        self.to_be_added = {(s, o) for s, o in named - unnamed if s != IMPORT_URLS}
+        self.excepted = self.members - self.to_be_added - {
+            (s, o) for s, o in unnamed if s != IMPORT_URLS}
+
+    def compare_members(self):
+        """Whether each node has the tags, and is in the lists, that it was."""
+        r = self.rehearsal
+        after = {(s, link.to) for s, links in self.new.items() for link in links
+                 if link.label == MEMBER}
+        r.say('  member links added beside links with a label: '
+              f'{len(self.to_be_added & after):,} of {len(self.to_be_added):,}')
+        new_holders = {
+            'tags': {link.to for link in self.new[TAGS]},
+            'lists': {link.to for links in self.new.values() for link in links
+                      if link.label in ('favorites', 'worse')}}
+        for kind, holders in self.holders.items():
+            old = {pair for pair in self.members if pair[0] in holders}
+            new = {pair for pair in after if pair[0] in new_holders[kind]}
+            lost, gained = old - new, new - old
+            r.programs.log(f'{kind}: lost {sorted(lost)!r}, gained {sorted(gained)!r}')
+            excepted, typed = lost & self.excepted, gained & self.given_types
+            r.say(f'  {kind}: {len(old):,} memberships before, {len(new):,} after; only before, '
+                  f'as intended: {len(excepted):,}; only after, from types: {len(typed):,}')
+            r.check(f'every node has the same {kind}' if kind == 'tags' else
+                    f'every node is in the same {kind}', lost == excepted and gained == typed,
+                    f'{len(lost - excepted):,} only before, {len(gained - typed):,} only after')
 
     def expected_links(self):
         """The old links as the new graph should have them."""
@@ -1375,6 +1429,8 @@ class Differences:
                 key = (s, label, link.to)
                 self.known['links that became one with another'] += key in expected
                 expected[key] = link
+                if (s, link.to) in self.to_be_added:
+                    expected[s, MEMBER, link.to] = link
         return expected, urls
 
     def actual_links(self, expected):
@@ -1386,7 +1442,7 @@ class Differences:
         tops = {link.to for link in self.new[MIME_TYPES]}
         types = {link.to for n in tops for link in self.new[n]}
         types |= {link.to for link in self.new[FILE_EXTENSIONS]}
-        self.type_members = set()
+        self.type_members, self.given_types = set(), set()
         for s, links in self.new.items():
             for link in links:
                 label = link.label
@@ -1414,6 +1470,7 @@ class Differences:
                 elif (s, link.to) in self.type_members and link.to in self.source.data \
                         and link.to not in typed:
                     typed.add(link.to)
+                    self.given_types.add((s, link.to))
                     self.known['files that the import gave a type'] += 1
                 elif s in {MIME_TYPES, FILE_EXTENSIONS} | tops | types \
                         and link.to in tops | types and label != MEMBER:
