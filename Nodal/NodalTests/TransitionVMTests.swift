@@ -37,6 +37,14 @@ private func makeVM(
     )
 }
 
+@MainActor
+@Test func removingIsDescribed() {
+    func description(_ section: NodeSection) -> String { MockTransitionVM(section: section).removalDescription }
+    #expect(description(.other) == "Remove link" && description(.backlink) == "Remove link")
+    #expect(description(.tag(names: ["travel"])) == "Remove tag travel")
+    #expect(description(.tag(names: ["travel", "trips"])) == "Remove tag travel, trips")
+}
+
 /// Swiping all the way never removes a link.
 @MainActor
 @Test func aFullSwipeOnlyChangesLists() {

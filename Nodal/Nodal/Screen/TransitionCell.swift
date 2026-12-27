@@ -129,7 +129,7 @@ extension View {
                 get: { removal.wrappedValue != nil }, set: { if !$0 { removal.wrappedValue = nil } }),
             presenting: removal.wrappedValue
         ) { removal in
-            Button("Remove \(removal.what)", role: .destructive) {
+            Button("Remove", role: .destructive) {
                 perform({ try await removal.remove(true) }, reportingTo: problem, as: "Can't remove the \(removal.what)")
             }
             Button("Cancel", role: .cancel) {}
@@ -327,13 +327,14 @@ struct TransitionCell: View {
                 remove: vm.removeLink
             ).begin(asking: $removal, reportingTo: $writeProblem)
         } label: {
-            Label("Remove \(what)", systemImage: vm.isTag ? "tag.slash" : "minus.circle")
+            Label("Remove", systemImage: vm.isTag ? "tag.slash" : "minus.circle")
         }
+        .accessibilityLabel(vm.removalDescription)
     }
 
     @ViewBuilder
     private var removalItems: some View {
-        // on the row of a tag, "Remove tag" means that one
+        // the row of a tag offers only to remove that one
         if !vm.isTag, let tags = vm.tags.loaded, !tags.isEmpty {
             Menu {
                 RemoveTagButtons(tags: tags, remove: vm.removeTag, removal: $removal, problem: $writeProblem)

@@ -103,6 +103,11 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 extension TransitionVM {
     var isTag: Bool { !tagNames.isEmpty }
 
+    /// For the button that removes the link, which shows only "Remove" to those who see its row.
+    var removalDescription: String {
+        isTag ? "Remove tag \(tagNames.map(\.shownName).joined(separator: ", "))" : "Remove link"
+    }
+
     /// Whether the first button at the trailing edge of the row changes a list, so that swiping all the
     /// way may press it. Otherwise the only one removes the link, and must be tapped.
     var allowsFullTrailingSwipe: Bool { direction == .forward && (isWorse || !isFavorite) }
