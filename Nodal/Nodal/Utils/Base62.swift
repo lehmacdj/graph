@@ -7,9 +7,15 @@
 
 import Foundation
 
-extension Character {
+extension UInt8 {
+    /// Of UTF-8. `Character` says the same, but takes much longer.
     var isBase62Digit: Bool {
-        isASCII && (isLetter || isNumber)
+        switch self {
+        case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+            UInt8(ascii: "a")...UInt8(ascii: "z"):
+            true
+        default: false
+        }
     }
 }
 

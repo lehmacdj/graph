@@ -7,10 +7,10 @@
 
 struct Base62Id: Equatable, Hashable {
     let representation: String
-    var digitCount: Int { representation.count }
+    var digitCount: Int { representation.utf8.count }
 
     init?(representation: String) {
-        guard representation.allSatisfy({$0.isBase62Digit}) else {
+        guard representation.utf8.allSatisfy(\.isBase62Digit) else {
             return nil
         }
         self.representation = representation

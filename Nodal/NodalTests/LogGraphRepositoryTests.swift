@@ -530,10 +530,22 @@ private typealias NID = Nodal.NID
     /// `String`'s `<` finds these equal.
     @Test func textSortsByCodePoints() {
         let (precomposed, combining): (EdgeLabel, EdgeLabel) = ("\u{e9}", "e\u{301}")
-        let (newer, older) = (Date(timeIntervalSince1970: 2), Date(timeIntervalSince1970: 1))
-        let order = NodeSortOrder.transitionThenTimestamp(timestampOrder: .newerFirst).comparisonFunction
-        #expect(order(older, newer, combining, precomposed))
-        #expect(!order(newer, older, precomposed, combining))
+        let links: [(EdgeLabel, TimeInterval)] = [(precomposed, 2), (combining, 1)]
+        let sorted = NodeSortOrder.transitionThenTimestamp(timestampOrder: .newerFirst)
+            .sorted(links) { ($0.0, .loaded(Date(timeIntervalSince1970: $0.1))) }
+        #expect(sorted.map(\.0) == [combining, precomposed])
+    }
+
+    @Test func sortOrders() {
+        let links: [(EdgeLabel, TimeInterval?)] = [("b", 1), ("a", 3), ("b", nil), ("a", 1), ("b", 2)]
+        func sorted(_ order: NodeSortOrder) -> [String] {
+            order.sorted(links) { ($0.0, .loaded($0.1.map(Date.init(timeIntervalSince1970:)))) }
+                .map { "\($0.0)\($0.1.map { String(Int($0)) } ?? "")" }
+        }
+        #expect(sorted(.transitionThenTimestamp(timestampOrder: .newerFirst)) == ["a3", "a1", "b2", "b1", "b"])
+        #expect(sorted(.transitionThenTimestamp(timestampOrder: .olderFirst)) == ["a1", "a3", "b", "b1", "b2"])
+        #expect(sorted(.timestampThenTransition(timestampOrder: .newerFirst)) == ["a3", "b2", "a1", "b1", "b"])
+        #expect(sorted(.timestampThenTransition(timestampOrder: .olderFirst)) == ["b", "a1", "b1", "b2", "a3"])
     }
 
     @Test func labelsWithoutTextComeLast() {

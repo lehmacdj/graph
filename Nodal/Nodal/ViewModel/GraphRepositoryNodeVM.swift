@@ -52,20 +52,16 @@ final class GraphRepositoryNodeVM: NodeVM {
             let updatesSequence = await graphRepository.updates(computeValue: nid.computeNodeForVM(sortOrder: sortOrder))
             logInfo("starting to listen to updates")
             for try await value in updatesSequence {
+                func rows(_ links: [(NodeTransition, Loading<Date?>)], _ section: NodeSection) -> [AnyTransitionVM] {
+                    sortOrder.sorted(links) { ($0.0.transition, $0.1) }
+                        .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: section) }
+                }
                 state = .loaded(NodeState(
                     data: value.data,
-                    favoriteLinks: value.favoriteLinks
-                        .sorted(by: sortOrder.weirdDataComparisonFunction)
-                        .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .favorites) },
-                    links: value.otherLinks
-                        .sorted(by: sortOrder.weirdDataComparisonFunction)
-                        .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .other) },
-                    worseLinks: value.worseLinks
-                        .sorted(by: sortOrder.weirdDataComparisonFunction)
-                        .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .worse) },
-                    backlinks: value.backlinks
-                        .sorted(by: sortOrder.weirdDataComparisonFunction)
-                        .map { getTransitionVM(transition: $0.0, timestamp: $0.1, configuredForSection: .backlink) },
+                    favoriteLinks: rows(value.favoriteLinks, .favorites),
+                    links: rows(value.otherLinks, .other),
+                    worseLinks: rows(value.worseLinks, .worse),
+                    backlinks: rows(value.backlinks, .backlink),
                     tags: value.tags,
                     conflict: value.facts?.conflict,
                     nameConflicts: value.facts?.nameConflicts ?? [],
@@ -86,16 +82,15 @@ final class GraphRepositoryNodeVM: NodeVM {
     var sortOrder: NodeSortOrder = .transitionThenTimestamp(timestampOrder: .newerFirst) {
         didSet {
             guard let currentState = state.loaded else { return }
+            func sorted(_ rows: [AnyTransitionVM]) -> [AnyTransitionVM] {
+                sortOrder.sorted(rows) { ($0.transition, $0.timestamp) }
+            }
             state = .loaded(NodeState(
                 data: currentState.data,
-                favoriteLinks: currentState.favoriteLinks?
-                    .sorted(by: sortOrder.transitionVMComparisonFunction),
-                links: currentState.links
-                    .sorted(by: sortOrder.transitionVMComparisonFunction),
-                worseLinks: currentState.worseLinks?
-                    .sorted(by: sortOrder.transitionVMComparisonFunction),
-                backlinks: currentState.backlinks
-                    .sorted(by: sortOrder.transitionVMComparisonFunction),
+                favoriteLinks: currentState.favoriteLinks.map(sorted),
+                links: sorted(currentState.links),
+                worseLinks: currentState.worseLinks.map(sorted),
+                backlinks: sorted(currentState.backlinks),
                 tags: currentState.tags,
                 conflict: currentState.conflict,
                 nameConflicts: currentState.nameConflicts,
@@ -275,44 +270,26 @@ private extension NID {
 }
 
 extension NodeSortOrder {
-    var weirdDataComparisonFunction: ( (NodeTransition, Loading<Date?>), (NodeTransition, Loading<Date?>) ) -> Bool {
-        { tuple1, tuple2 in
-            let (t1, t1LoadingTimestamp) = tuple1
-            let t1Timestamp = t1LoadingTimestamp.loaded.flatMap { $0 } ?? .distantPast
-            let (t2, t2LoadingTimestamp) = tuple2
-            let t2Timestamp: Date = t2LoadingTimestamp.loaded.flatMap { $0 } ?? .distantPast
-            let sortFunc: (Date, Date, EdgeLabel, EdgeLabel) -> Bool = switch self {
-            case .timestampThenTransition(timestampOrder: .newerFirst):
-                timestampNewerFirstThenTransitionOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-            case .timestampThenTransition(timestampOrder: .olderFirst):
-                timestampOlderFirstThenTransitionOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-            case .transitionThenTimestamp(timestampOrder: .newerFirst):
-                transitionThenTimestampNewerFirstOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-            case .transitionThenTimestamp(timestampOrder: .olderFirst):
-                transitionThenTimestampOlderFirstOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-            }
-            return sortFunc(t1Timestamp, t2Timestamp, t1.transition, t2.transition)
+    /// The links in this order. Those whose time isn't known count as the oldest.
+    func sorted<Link>(
+        _ links: [Link], by key: (Link) -> (label: EdgeLabel, time: Loading<Date?>)
+    ) -> [Link] {
+        // a node can have thousands of links, but few labels, which take long to compare
+        let keys = links.map(key)
+        let labels = Set(keys.map(\.label)).sorted()
+        let ranks = Dictionary(uniqueKeysWithValues: zip(labels, labels.indices))
+        let places = keys.map { key in
+            (rank: ranks[key.label]!, time: key.time.loaded.flatMap { $0 } ?? .distantPast)
         }
+        return links.indices.sorted { isPlace(places[$0], before: places[$1]) }.map { links[$0] }
     }
 
-    var comparisonFunction: (Date, Date, EdgeLabel, EdgeLabel) -> Bool {
+    private func isPlace(_ a: (rank: Int, time: Date), before b: (rank: Int, time: Date)) -> Bool {
         switch self {
-        case .timestampThenTransition(timestampOrder: .newerFirst):
-            timestampNewerFirstThenTransitionOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-        case .timestampThenTransition(timestampOrder: .olderFirst):
-            timestampOlderFirstThenTransitionOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-        case .transitionThenTimestamp(timestampOrder: .newerFirst):
-            transitionThenTimestampNewerFirstOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-        case .transitionThenTimestamp(timestampOrder: .olderFirst):
-            transitionThenTimestampOlderFirstOrdering(t1Timestamp:t2Timestamp:t1Transition:t2Transition:)
-        }
-    }
-
-    fileprivate var transitionVMComparisonFunction: @MainActor (AnyTransitionVM, AnyTransitionVM) -> Bool {
-        { vm1, vm2 in
-            let t1Timestamp = vm1.timestamp.loaded.flatMap { $0 } ?? .distantPast
-            let t2Timestamp = vm2.timestamp.loaded.flatMap { $0 } ?? .distantPast
-            return comparisonFunction(t1Timestamp, t2Timestamp, vm1.transition, vm2.transition)
+        case .transitionThenTimestamp(let order):
+            a.rank == b.rank ? order.isTime(a.time, before: b.time) : a.rank < b.rank
+        case .timestampThenTransition(let order):
+            a.time == b.time ? a.rank < b.rank : order.isTime(a.time, before: b.time)
         }
     }
 
@@ -331,40 +308,11 @@ extension NodeSortOrder {
     }
 }
 
-private func timestampNewerFirstThenTransitionOrdering(
-    t1Timestamp: Date,
-    t2Timestamp: Date,
-    t1Transition: EdgeLabel,
-    t2Transition: EdgeLabel
-) -> Bool {
-    return t1Timestamp > t2Timestamp || t1Timestamp == t2Timestamp && t1Transition < t2Transition
-}
-
-private func transitionThenTimestampNewerFirstOrdering(
-    t1Timestamp: Date,
-    t2Timestamp: Date,
-    t1Transition: EdgeLabel,
-    t2Transition: EdgeLabel
-) -> Bool {
-    return t1Transition < t2Transition
-        || t1Transition == t2Transition && t1Timestamp > t2Timestamp
-}
-
-private func timestampOlderFirstThenTransitionOrdering(
-    t1Timestamp: Date,
-    t2Timestamp: Date,
-    t1Transition: EdgeLabel,
-    t2Transition: EdgeLabel
-) -> Bool {
-    return t1Timestamp < t2Timestamp || t1Timestamp == t2Timestamp && t1Transition < t2Transition
-}
-
-private func transitionThenTimestampOlderFirstOrdering(
-    t1Timestamp: Date,
-    t2Timestamp: Date,
-    t1Transition: EdgeLabel,
-    t2Transition: EdgeLabel
-) -> Bool {
-    return t1Transition < t2Transition
-        || t1Transition == t2Transition && t1Timestamp < t2Timestamp
+private extension NodeSortOrder.TimestampOrder {
+    func isTime(_ a: Date, before b: Date) -> Bool {
+        switch self {
+        case .newerFirst: a > b
+        case .olderFirst: a < b
+        }
+    }
 }

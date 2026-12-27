@@ -491,8 +491,11 @@ private extension DataConflict {
 
 private extension Node<NoAugmentation> {
     init(_ view: NodeView) {
+        // working out what a label is shown by takes long, and many edges can have the same
         func transitions(_ edges: Set<NodeView.Edge>) -> [EdgeLabel: Set<NID>] {
-            edges.reduce(into: [:]) { $0[EdgeLabel($1.label), default: []].insert($1.node.nid) }
+            Dictionary(grouping: edges, by: \.label.id).values.reduce(into: [:]) {
+                $0[EdgeLabel($1[0].label), default: []].formUnion($1.map(\.node.nid))
+            }
         }
         self.init(
             id: view.node.nid,
