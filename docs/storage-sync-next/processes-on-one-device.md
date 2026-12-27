@@ -28,7 +28,7 @@ The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It s
 
 | Process | Role |
 |---|---|
-| `graph-syncd` on macOS | engine; waits for the lock; reads the credentials and the graph keys, and is the only program on a Mac that reads the credential secret |
+| `graph-syncd` on macOS | engine; waits for the lock; reads the credentials and the graph keys, and reads the credential secret, which on a Mac only the app does too, while it looks into the bucket itself |
 | Nodal on iOS and iPadOS | embedded engine while the app runs; reads the credentials and the graph keys |
 | Nodal on a Mac (Mac Catalyst) | client only, never an engine. It sets the credentials and the service's configuration, and reports if the service isn't running. It makes the graph's key when it enables sync, and may show a key after the device owner authenticates |
 | `ge` | client only; never reads credentials or graph keys. `ge sync` runs `graph-syncd` |

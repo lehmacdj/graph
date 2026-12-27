@@ -80,6 +80,7 @@ A **large** change is one that is larger than the item cap. [AGENT CHOICE: large
 **Long writes are announced** through a lock file, `<graph>/long-write.lock`. [AGENT CHOICE: long-write-lock] A process that has begun its write transaction (after `BEGIN IMMEDIATE`) takes an exclusive `flock` on the file as soon as it knows that the transaction may be long. It keeps the lock until the transaction ends. It knows this:
 
 - before it applies a large change;
+- before it marks what has to be sent again or looked at;
 - when a change it writes grows beyond the item cap.
 
 Only the holder of the write lock asks for the file exclusively, and no process holds the file shared while it waits for the database. So taking it can't deadlock. [AGENT CHOICE: long-write-lock]
