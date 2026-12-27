@@ -318,6 +318,10 @@ class Generator:
             self.add_obstacles(topics)
         self.write_nodes()
 
+    def new_id(self):
+        """The id of no node"""
+        return ''.join(self.rng.choices(BASE62, k=12))
+
     def add_obstacles(self, topics):
         """Links and files that the import refuses."""
         rng = self.rng
@@ -332,7 +336,24 @@ class Generator:
                 ((day, other_day), 4), ((month,), 1), ((IMPORT_DATES,), 3), ((FILE_HASHES,), 2)):
             for i in range(count):
                 self.edges.add((rng.choice(topics), f'{self.name()} {i}', places[i % len(places)]))
-        orphans = [''.join(rng.choices(BASE62, k=12)) + '.data' for _ in range(8)]
+        # days that a user made into lists, and one that a wrong date leads to too
+        days = [n for d, n in self.dates.items() if len(d) == 3 and n not in (day, other_day)]
+        for label, n in zip(('favorites', 'worse'), days):
+            self.edges.add((rng.choice(topics), label, n))
+            self.edges |= {(n, '', member) for member in rng.sample(topics, 6)}
+        date = next(d for d, n in self.dates.items() if n == days[2])
+        self.edges.add((self.dates[date[:2]], '32', days[2]))
+        # what iCloud makes of a file that two devices changed
+        with_data = [n for n in topics + sorted(self.nodes) if os.path.exists(self.path(n, 'data'))][:2]
+        without = next(n for n in topics if n != ORIGIN and not os.path.exists(self.path(n, 'data')))
+        for n, i in ((with_data[0], 2), (with_data[1], 2), (without, 2), (self.new_id(), 2)):
+            with open(os.path.join(self.directory, f'{n} {i}.data'), 'wb') as f:
+                if n == with_data[0]:
+                    with open(self.path(n, 'data'), 'rb') as original:
+                        f.write(original.read())
+                else:
+                    f.write(self.text(100))
+        orphans = [self.new_id() + '.data' for _ in range(8)]
         for name in orphans + [
                 f'{topics[1]} 2.json', f'.{self.node()}.data.icloud', 'notes.txt', 'a "list".csv',
                 'Thumbs.db']:
@@ -927,7 +948,7 @@ class Rehearsal:
     def listings(self, device, graph, ids, **options):
         """What ls shows at each of these nodes."""
         ids = sorted(ids)
-        chunks = [ids[i:i + 400] for i in range(0, len(ids), 400)]
+        chunks = [ids[i:i + 50] for i in range(0, len(ids), 50)]
 
         def one(chunk):
             result = device.ge(
@@ -1026,7 +1047,7 @@ class Rehearsal:
             '--import-node-files', self.old, self.one.graph,
             *(['--cut-future-times'] if self.options.cut_future_times else []),
             '-e', 'nid', on_node_files=True)
-        if result.status and b" wasn't imported. See to this" in result.err:
+        if result.status and b" wasn't imported. This has to be settled first" in result.err:
             self.explain_refusal(result.err.decode(errors='replace'))
             raise Refused
         self.must(result, 'the import ran')
@@ -1057,7 +1078,7 @@ class Rehearsal:
                 kinds[code] += code is not None
             elif found := [c for c in re.findall(r'\(([a-z-]+)\)', line) if c in CODES]:
                 code = found[0]
-        self.say('  ge has imported nothing yet. It lists what you have to see to first:')
+        self.say('  ge has imported nothing yet. Entries in the list of what has to be settled first:')
         for kind, count in sorted(kinds.items()):
             self.say(f'    {REFUSALS.get(kind, "others")} ({kind}): {count:,}')
         self.say(f'  The whole list, with names and commands, is at the end of {self.programs.log_path}')
@@ -1587,6 +1608,9 @@ def rehearse(options):
     if r.memory:
         r.say(f'the most memory that ge took: {r.memory / 1e6:,.0f} MB')
     r.say(f'{r.checks} checks, {r.failures} failures')
+    if options.local and not status:
+        r.say(f'The new graph is {r.one.graph}. The Mac app can open it: it is not')
+        r.say('set up to sync, so this needs no key. Opening it may add system nodes to it')
     r.say(f'Everything is still in {r.work}: look at it, and then delete it')
     return status
 
