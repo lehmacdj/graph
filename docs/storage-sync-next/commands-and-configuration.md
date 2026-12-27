@@ -106,7 +106,7 @@ ge sync: the bucket already holds graph 5e0c…, so another copy of it was added
 
 The database doesn't record the region. Where a message suggests remote options and the region isn't known, it says to add `--region` if the bucket needs another one than `auto`.
 
-A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration, and a paused graph stays paused. If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed] To move a graph, `ge sync repair` with the new remote options is better, since it looks at the old bucket first, and `add` says so.
+A graph that is synced already isn't refused, for example a backup, or the same directory added again after a crash. `add` then changes only the configuration, and a paused graph stays paused. Without remote options, it takes the bucket that the graph's database records (`sync_state.remote`). [AGENT CHOICE: remote-changed] If that names another bucket than the one that the graph synced with, nothing is sent until the user runs `ge sync repair` (see Rebuilding and recovery: Moving a graph). [AGENT CHOICE: remote-changed] To move a graph, `ge sync repair` with the new remote options is better, since it looks at the old bucket first, and `add` says so.
 
 It refuses these:
 
