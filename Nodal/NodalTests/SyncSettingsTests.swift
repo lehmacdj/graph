@@ -12,6 +12,7 @@ import GraphStore
 import GraphSync
 import LocalAuthentication
 @testable import Nodal
+import SwiftUI
 import SyncService
 import Testing
 
@@ -188,6 +189,46 @@ import Testing
             return
         }
         #expect(text == "Interrupted. The graph stays paused (interrupted)")
+    }
+
+    /// As when its window is closed: nobody can answer or stop it any more.
+    @Test func endsWithItsScreen() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        _ = try await end(settings)
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        func show(_ action: SyncAction) async throws {
+            window.rootViewController = UIHostingController(
+                rootView: SyncActionScreen(settings: settings, action: action))
+            window.isHidden = false
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        func close() { window.rootViewController = UIViewController() }
+        defer { window.isHidden = true }
+
+        settings.keepAllFiles(true)
+        let asking = try #require(settings.action)
+        try await eventually("the question") { asking.phase != .running }
+        try await show(asking)
+        close()
+        try await eventually("the answer") { asking.phase == .declined }
+
+        // an engine that doesn't answer
+        let engine = try await EngineLock.acquire(graph: store.directory)
+        defer { withExtendedLifetime(engine) {} }
+        settings.retireThisDevice()
+        let waiting = try #require(settings.action)
+        waiting.start(waiting.choices[0])
+        try await show(waiting)
+        #expect(waiting.phase == .running)
+        close()
+        try await eventually("the end") { waiting.phase.isEnd }
+        guard case .interrupted = waiting.phase else {
+            Issue.record("\(waiting.phase)")
+            return
+        }
     }
 
     @Test func mergesAndOpensAgain() async throws {

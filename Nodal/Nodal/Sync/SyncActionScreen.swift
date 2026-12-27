@@ -55,6 +55,8 @@ struct SyncActionScreen: View {
         }
         .interactiveDismissDisabled(action.phase != .explained && !action.phase.isEnd)
         .onChange(of: action.phase) { if action.phase == .declined { close() } }
+        // with its window, for example: a request to retire a device lasts only as long as someone waits
+        .onDisappear { action.stop() }
         .sheet(isPresented: $showsKeyCode) { KeyCodeScreen(settings: settings) }
     }
 
