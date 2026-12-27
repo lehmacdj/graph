@@ -387,6 +387,7 @@ As a control, an edit that was deleted from one database was reported.
 | An app with [the service inside it](storage-sync-next/processes-on-one-device.md) is killed at the calls that change a file or a lock, in a merge, a move or a rebuild, then starts again | 1,206 kills | It finishes what was interrupted, removes the marks and leaves the user's pause |
 | The app's background time runs out during uploads, or iOS suspends or ends it | 9 rounds, 7,918 edits | It ends within 0.3 s, holds no lock and no open transaction, and loses nothing |
 | Segments of another device vanish from the bucket and come back one by one, at `89686e31` | 16 rounds with 1 to 14 hidden | `ge sync status` gives the right number of missing changes at each step, and no notice stays |
+| Whether `ge sync status` says "everything is sent" too early, at `0f14d158` | 30 rounds with edits, 130 kills of the service and a repair, a move, a merge or files that come back; 257 such moments | a new device that joins from a copy of the bucket has every change and file that this device held. What the bucket itself loses shows only at the next complete listing or repair |
 
 - **With a very bad bucket, a move can take long.** It ends only when this device holds every file, and each file that failed waits before it is tried again. With an edit every 15 ms on another device it didn't end within 400 s. With a bucket that worked again, each command ended within 47 s.
 - **A late end of the background time** stopped the service, and the next start didn't notice. A full disk was reported without the word "disk is full". Both are fixed at `829036f6`.
@@ -418,7 +419,7 @@ At `af7061e4`, after faults that these runs found:
 At `89686e31`, a script ran exactly the commands that `ge backup` prints, with a second device and with unsent edits in the old directory:
 
 - **Twice on one day,** every edit was on both devices.
-- **A backup from before a move or a merge** isn't synced by `ge sync add` alone, which names the ways out. With `ge sync repair` after a move, and `ge sync join --merge` after a merge, every edit was on both devices, those made in the backup too.
+- **A backup from before a move or a merge** isn't synced by `ge sync add` alone, which names the ways out. With `ge sync repair` after a move, and `ge sync join --merge` after a merge, every edit was on both devices, those made in the backup too. At `0f14d158`, `ge sync repair` after a merge asks first and names `ge sync join --merge`. If the user goes on, the merge still brings all edits together.
 - **`ge sync repair` after a merge** put the old graph beside the merged one, and its edits reached no other device until `join --merge` ran. The status named only the repair. The [rules](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph) now ask for both ways out.
 
 The checks notice a missing file, a changed byte, a missing row, and a database from a later moment than the files.
