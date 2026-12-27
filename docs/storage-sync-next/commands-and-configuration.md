@@ -217,7 +217,7 @@ The secret is read by engines (the app's on iOS, `graph-syncd` on a Mac), and by
 
 **Each entry is read by itself.** One that can't be read, for example because a field is missing, doesn't affect the others. The service runs no engine for it, and `ge sync status` shows it as a problem of its directory, whose text names `ge sync add`. A program that rewrites the file keeps it as it is, until `add` or `join` replaces it.
 
-An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file.
+An entry of a graph that isn't used any more can stay paused. No command removes one, but the user can delete it from the file, also one with an origin whose directory holds no graph any more.
 
 A program that rewrites the file keeps every field that it doesn't know, in an entry and outside of them, so an older program doesn't undo what a newer one wrote. An entry that is replaced, also by a move or a merge, passes them on. If several entries for one directory become one, the first wins where they differ.
 

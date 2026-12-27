@@ -60,7 +60,7 @@ Two places are the same only if the graph id, the endpoint, the bucket and the p
 
 The message names both places and the ways out: [AGENT CHOICE: remote-changed]
 
-- `ge sync repair`, which moves the graph to the entry's place. It is named only if the graph is the same and the database is synced, and neither retired nor stopped by `graph-already-exists`.
+- `ge sync repair`, which moves the graph to the entry's place. It is named only if the graph is the same and the database is synced, and neither retired nor stopped by `graph-already-exists`. Beside it, the message names `ge sync add` with the bucket that the database records, which lets the graph stay there: the entry can be the one that is out of date.
 - Otherwise `ge sync join --merge` with the entry's graph and bucket, for a graph that was merged there. If the database holds another graph than the entry names, the message also names `ge sync add`, for one that is to sync as a graph of its own. The program can't know which is right.
 - For an unfinished join neither, since both refuse (see [New devices](#new-devices)).
 
@@ -73,7 +73,7 @@ The message names both places and the ways out: [AGENT CHOICE: remote-changed]
 
 **The step to the new place** is part of starting an engine. Whoever starts one takes the engine lock and reads the entry. A pause or a recovery's mark ends the start there, so the step waits for `ge sync resume`. If the entry has an origin, the step comes before the engine: [AGENT CHOICE: place-in-the-entry]
 
-1. Take the file's lock and read the entry again. Go on only if it still names that place and that origin, and is neither paused nor marked. Flush the configuration file.
+1. Take the file's lock and read the entry again. Go on only if it still names that place and that origin, and is neither paused nor marked. Flush the configuration file. If that fails, the step isn't done and no engine starts: the error is reported, and the next start tries again.
 2. If the origin leads to the entry's place, and the database is at the origin and has its device id, take it to the new place in one transaction, which is flushed. The transaction [forgets the old bucket](#moving-a-graph). For a merge, it also does what [Merging graphs](#merging-graphs) says.
 3. Remove the origin from the entry, also if it doesn't match the database. Then let go of the file's lock, and start the engine.
 
@@ -85,7 +85,7 @@ The message names both places and the ways out: [AGENT CHOICE: remote-changed]
 
 **Why the origin is removed.** Otherwise every backup from before a merge would merge by itself, without a question. One from before a move would skip the advice to look at the old bucket first (see [Backups](#backups)). A backup that is put back while the origin is still there goes to the new place by itself, with everything that it holds. What was sent to the old bucket after that backup stays there, as with any backup from before a move or a merge.
 
-**A directory that is moved aside while its origin waits** leaves the origin at its old path. If `ge sync add` finds the database's device id in the origin of another entry, it refuses with `move-pending` and names that path, since the graph would otherwise go on syncing with the place that it was to leave. The user moves the directory back, or runs the move or the merge again there. [AGENT CHOICE: place-in-the-entry]
+**A directory that is moved aside while its origin waits** leaves the origin at its old path. If the origin of another entry fits the database, that is, if the database is at the place that the origin comes from and has its device id, `ge sync add` refuses with `move-pending` and names that path. The graph would otherwise go on syncing with the place that it was to leave. The user runs the move or the merge at the new path, or moves the directory back if the old path is free. If a backup has taken the old path, the origin goes with the next start there. After that, nothing tells the directory that was moved aside from an ordinary copy, and `add` syncs it with the old place, with all its newest edits. So a move or a merge that waits should finish before its directory is replaced. [AGENT CHOICE: place-in-the-entry]
 
 **While the entry has an origin,** `ge` and `ge sync status` say that the move or the merge waits for the sync service, or for `ge sync resume` if the entry is paused or marked (`move-pending`). They read this from the entry. Another move or merge, and requests to retire a device or to rejoin, are refused with the same code. The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back. [AGENT CHOICE: place-in-the-entry]
 
