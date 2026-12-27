@@ -66,6 +66,8 @@ data Plan = Plan
     -- | the tags without a name, if @tags@ is also a tag, a type or a list: the
     -- edges to them get the member label then
     namelessTags :: Set NID,
+    -- | how many times the tree of dates gave to nodes that are left out
+    timesLeftOut :: Int,
     -- | how many edges are the same as another in a SQLite graph
     linksInOne :: Int,
     -- | how many edges from @system-nodes@ and @sequence-ids@ lead to nodes of
@@ -290,6 +292,7 @@ planImport graph withData latest
           ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
           tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID, e.sink `notMember` excludedLargeSystemNodeNIDs],
           namelessTags = setFromList [e.sink | e <- others, e.source == tagsNID, e.transition == "", planned e == SystemLabel memberLabelNID],
+          timesLeftOut = Set.size (setFromList [(e.sink, t) | (e, t) <- moments, e.sink `member` gone]),
           linksInOne = length kept - length edges - length urls,
           linksLeftOut =
             length [() | e <- allEdges, e.source `elem` [systemNodeNID, sequenceIDsNID], e.sink `member` leftOut]
@@ -540,6 +543,20 @@ spec_planImport = do
     p.times `shouldBe` mapFromList [(tagsNID, singletonSet 1704196800000)]
     p.nodes `shouldBe` singletonSet tagsNID
     p.emptyDates `shouldBe` mempty
+  it "counts the times of nodes that are left out" do
+    let second = Edge (n 3) "13:00:00.000000000000"
+    p <-
+      planned
+        [ Edge importDatesNID "2024" (n 1),
+          Edge (n 1) "01" (n 2),
+          Edge (n 2) "02" (n 3),
+          Edge (n 3) "12:00:00.000000000000" (n 2),
+          second (n 3),
+          second importDatesNID,
+          second (n 4)
+        ]
+    p.timesLeftOut `shouldBe` 3
+    p.times `shouldBe` mapFromList [(n 4, singletonSet 1704200400000)]
   it "takes no imported URLs for types" do
     p <-
       planned

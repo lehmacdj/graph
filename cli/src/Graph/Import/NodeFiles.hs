@@ -385,6 +385,9 @@ summary plan types attributes =
       : [ "left out " <> counted (length plan.emptyDates) "node" <> " of the tree of dates that led to no node any more"
         | not (null plan.emptyDates)
         ]
+        <> [ "left out " <> counted plan.timesLeftOut "time" <> " that the tree of dates gave to its own nodes or to file-hashes"
+           | plan.timesLeftOut > 0
+           ]
         <> [ "left out " <> counted plan.linksLeftOut "link" <> " from system-nodes and sequence-ids to the tree of dates and the file hashes"
            | plan.linksLeftOut > 0
            ]
