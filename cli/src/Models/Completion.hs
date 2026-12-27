@@ -81,6 +81,9 @@ data CompletionLookups m = CompletionLookups
     -- | The labels that continue this path from the current node to at
     -- least one match. The path is one that commands run ('checkCopies').
     labelsAfter :: Path -> m [TypedLabel],
+    -- | The text of a label that is typed, in the form that the graph
+    -- compares and stores texts in.
+    labelTextAsStored :: Text -> Text,
     -- | The paths of the files and directories that begin with this
     -- path, written as it is: in the directory that it names, those whose
     -- name begins with its last component, a directory's with a @/@ after
@@ -95,6 +98,7 @@ withoutGraph =
   CompletionLookups
     { nodesWithPrefix = \_ -> pure [],
       labelsAfter = \_ -> pure [],
+      labelTextAsStored = id,
       filePathsWithPrefix = \_ -> pure []
     }
 
@@ -165,9 +169,12 @@ completeCommandLine names lookups before
       AfterTerm -> pure (Completions 0 [candidate "/" False])
       LabelAfter p typed -> do
         labels <- lookups.labelsAfter p
+        -- what is replaced is counted as it is typed. What is typed is
+        -- taken for whole characters: where an accent is stored with its
+        -- letter, a letter typed without it begins no label that has it
         let (prefix, replaced) = case typed of
-              Unquoted partial -> (partial, length partial)
-              InQuote l written -> (l, written)
+              Unquoted partial -> (lookups.labelTextAsStored partial, length partial)
+              InQuote l written -> (lookups.labelTextAsStored l, written)
             textOf = \case
               ByText t -> Just t
               ById t _ -> t
@@ -355,6 +362,7 @@ spec_complete = do
             labelsAfter = \p -> do
               S.modify (<> ["labels " <> tshow p])
               pure (labels p),
+            labelTextAsStored = id,
             filePathsWithPrefix = \typed -> do
               S.modify (<> ["files " <> typed])
               pure (filter (typed `isPrefixOf`) files)

@@ -6,7 +6,15 @@ import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, threadDelay)
 import Control.Exception qualified as E
 import Control.Lens
 import DAL.Interpreters.SQLiteGraphEditing (readingSQLiteGraph)
-import DAL.Log.Database (Access (..), connection)
+import DAL.Log.Database
+  ( Access (..),
+    Transaction,
+    connection,
+    createLogGraph,
+    withLogGraph,
+    withTransaction,
+  )
+import DAL.Log.Labels (ensureSystemNodes, plainLabelFor, toNFC)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (GraphStore (..))
 import DAL.Serialization (nodesWithPrefix, serializeNodeEx)
@@ -25,6 +33,7 @@ import Models.Command.Parse (commandNames)
 import Models.Completion (Candidate (..), CompletionLookups (..), Completions (..))
 import Models.Completion qualified as Core
 import Models.Connect
+import Models.Edge
 import Models.NID
 import Models.Node
 import Models.Path (TypedLabel)
@@ -36,7 +45,7 @@ import System.Directory
     getHomeDirectory,
     listDirectory,
   )
-import System.Random (mkStdGen)
+import System.Random (getStdRandom, mkStdGen, uniform)
 import Utils.Testing
 import Utils.Testing.TempGraph
 
@@ -148,6 +157,9 @@ graphLookups handling env =
             -- (docs/path-cost-limits.md): 'completionFunction' gives up
             -- on one that isn't done in time ('completingWithin').
             provideListWith_ @GraphEditing Reading (completionTransitions nid p),
+      labelTextAsStored = case env.store of
+        NodeFiles -> id
+        SQLiteStore _ -> toNFC,
       filePathsWithPrefix = filePathsWithPrefix getHomeDirectory
     }
 
@@ -276,10 +288,56 @@ spec_graphLookups = do
       env <- initEnv (dir </> "gone") NodeFiles (mkStdGen 0) defaultSettings
       -- the / that can follow the @
       offeredBy env "ls @" `shouldReturn` ["/"]
+  it "finds a composed label of a SQLite graph by decomposed characters" $
+    withSQLiteGraph
+      ( \tx -> do
+          addEdge tx nilNID "\233t\233" (smallNID 1)
+          addEdge tx nilNID "e" (smallNID 2)
+      )
+      \env -> do
+        let taken line = do
+              (rest, cs) <-
+                completeWith (graphLookups noCandidatesOnError env) (reverse line, "")
+              pure [reverse rest <> replacement c | c <- cs]
+        taken "ls \233" `shouldReturn` ["ls \233t\233"]
+        -- all that is typed of the label is replaced
+        taken "ls \"e\769" `shouldReturn` ["ls \"\233t\233\""]
+        taken "ls \"e\769te\769" `shouldReturn` ["ls \"\233t\233\""]
+        -- an e without its accent is another letter
+        taken "ls \"e" `shouldReturn` ["ls \"e\""]
+        taken "ls \"e\769te" `shouldReturn` []
+        -- without quotes a path can't have the accent on its own
+        taken "ls e\769" `shouldReturn` []
+  it "compares the labels of node files as they are typed" $
+    withEmptyTempGraph \dir -> do
+      let n1 = smallNID 1
+          write :: Node Text () -> IO ()
+          write n = serializeNodeEx (n $> Nothing) dir
+      write $ emptyNode nilNID & #outgoing .~ singletonSet (Connect "e\769" n1)
+      write $ emptyNode n1 & #incoming .~ singletonSet (Connect "e\769" nilNID)
+      env <- initEnv dir NodeFiles (mkStdGen 0) defaultSettings
+      length <$> offeredBy env "ls \"e\769" `shouldReturn` 1
+      offeredBy env "ls \"\233" `shouldReturn` []
   where
     offeredBy env line =
       map replacement . snd
         <$> completeWith (graphLookups noCandidatesOnError env) (reverse line, "")
+
+-- | A SQLite graph with what the action writes, open as the REPL has it
+withSQLiteGraph :: (Transaction -> IO ()) -> (Env -> IO a) -> IO a
+withSQLiteGraph fill test =
+  withSystemTempDirectory "completion" \scratch -> do
+    let dir = scratch </> "g"
+    createLogGraph dir
+    withLogGraph "ge test" (pure ()) dir \g -> do
+      withTransaction g Writing id \tx -> ensureSystemNodes tx *> fill tx
+      test =<< initEnv dir (SQLiteStore g) (mkStdGen 0) defaultSettings
+
+-- | Add an edge with the plain label for the text
+addEdge :: Transaction -> NID -> Text -> NID -> IO ()
+addEdge tx source text sink = do
+  (label, _) <- plainLabelFor tx (getStdRandom uniform) text
+  Store.insertEdge tx (Edge source label sink)
 
 -- | How long TAB may hold the prompt, in microseconds: about half a second.
 completionAllowance :: Int

@@ -90,7 +90,8 @@ Completion (`Models.Completion`):
   `completeCommandLine` takes the names of the commands too (the REPL adds
   `:q` and `:quit`).
 - `CompletionLookups m {nodesWithPrefix :: Text -> m [NID], labelsAfter
-  :: Path -> m [Text], filePathsWithPrefix :: Text -> m [Text]}` is all
+  :: Path -> m [TypedLabel], labelTextAsStored :: Text -> Text,
+  filePathsWithPrefix :: Text -> m [Text]}` is all
   completion asks of a graph and of the files that `:import` can name.
   `withoutGraph` has nothing, and `completeWithoutGraph = runIdentity .
   complete withoutGraph`. What to try in which order (a command name, the
