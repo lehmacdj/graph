@@ -209,7 +209,7 @@ private struct CredentialsSection: View {
                     problem = describe(error)
                 }
             }
-            .disabled(entry.isEmpty)
+            .disabled(entry.isEmpty(for: remote))
         }
     }
 }

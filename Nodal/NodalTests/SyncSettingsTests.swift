@@ -320,7 +320,7 @@ import Testing
         let store = try await graph("g")
         let settings = await settings(store)
         let bucket = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
-        #expect(CredentialsFields.state(bucket, savedID: settings.accessKeyID(for: bucket))
+        #expect(CredentialsFields.state(bucket, savedID: try settings.accessKeyID(for: bucket))
             == "Not set: enter the access key id and secret of your bucket")
         #expect(throws: ServiceError.emptySecret) {
             try settings.save(CredentialsEntry(accessKeyID: "me", secret: ""), for: bucket)
@@ -328,7 +328,7 @@ import Testing
         try settings.save(CredentialsEntry(accessKeyID: "me", secret: "hush"), for: bucket)
         #expect(credentials.load(for: BucketID(endpoint: "https://localhost:1", bucket: "b"))?
             .secretAccessKey == "hush")
-        #expect(CredentialsFields.state(bucket, savedID: settings.accessKeyID(for: bucket))
+        #expect(CredentialsFields.state(bucket, savedID: try settings.accessKeyID(for: bucket))
             == "Saved on this device for me; leave empty to keep them")
         settings.configure(bucket)
         #expect(try await end(settings) == .done)
@@ -343,6 +343,34 @@ import Testing
         let azure = RemoteOptions(
             endpoint: "https://account.blob.core.windows.net", bucket: "c", prefix: "")
         #expect(CredentialsFields.state(azure, savedID: nil).contains("(SAS)"))
+    }
+
+    /// What was entered for a bucket stays while another one is entered, whose fields differ.
+    @Test func leavesOutCredentialsThatNoFieldShows() {
+        let s3 = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "")
+        let azure = RemoteOptions(
+            endpoint: "https://account.blob.core.windows.net", bucket: "c", prefix: "")
+        let file = RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "")
+        let id = CredentialsEntry(accessKeyID: "me"), secret = CredentialsEntry(secret: "hush")
+        #expect(!id.isEmpty(for: s3) && !secret.isEmpty(for: s3))
+        #expect(id.isEmpty(for: azure) && !secret.isEmpty(for: azure))
+        #expect(id.isEmpty(for: file) && secret.isEmpty(for: file))
+    }
+
+    @Test func saysWhyStoredCredentialsCannotBeRead() async throws {
+        struct Locked: Error {}
+        struct Store: CredentialStore {
+            func load(for bucket: BucketID) throws -> S3Credentials? { throw Locked() }
+            func accessKeyID(for bucket: BucketID) throws -> String? { throw Locked() }
+            func save(_ credentials: S3Credentials, for bucket: BucketID) throws { throw Locked() }
+            func delete(for bucket: BucketID) throws { throw Locked() }
+        }
+        var context = context
+        context.credentials = Store()
+        let settings = SyncSettings(store: try await graph("g"), context: context)
+        #expect(throws: Locked.self) {
+            try settings.accessKeyID(for: RemoteOptions(endpoint: "https://e", bucket: "b", prefix: ""))
+        }
     }
 
     @Test func showsTheKeyCodeOnlyToTheOwner() async {

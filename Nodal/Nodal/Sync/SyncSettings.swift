@@ -244,8 +244,8 @@ final class SyncSettings: Identifiable {
     }
 
     /// The access key id that is stored for a bucket, which can be another one than the graph's.
-    func accessKeyID(for remote: RemoteOptions) -> String? {
-        try? context.accessKeyID(for: remote)
+    func accessKeyID(for remote: RemoteOptions) throws -> String? {
+        try context.accessKeyID(for: remote)
     }
 
     func keyCode() async throws -> String { try await GraphActions(store, context).keyCode() }

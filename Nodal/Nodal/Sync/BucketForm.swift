@@ -15,7 +15,11 @@ struct CredentialsEntry {
     var accessKeyID = ""
     var secret = ""
 
-    var isEmpty: Bool { accessKeyID.isEmpty && secret.isEmpty }
+    /// Whether nothing was entered that the bucket asks for. The rest is of a bucket that was entered
+    /// before, and its fields don't show any more.
+    func isEmpty(for remote: RemoteOptions) -> Bool {
+        !remote.needsCredentials || secret.isEmpty && (!remote.asksForAccessKeyID || accessKeyID.isEmpty)
+    }
 }
 
 extension ServiceContext {
@@ -68,7 +72,7 @@ struct BucketFields<Footer: View>: View {
     @Binding var remote: RemoteOptions
     @Binding var entry: CredentialsEntry
     /// The access key id whose secret is stored for a bucket.
-    let savedID: (RemoteOptions) -> String?
+    let savedID: (RemoteOptions) throws -> String?
     @ViewBuilder let footer: Footer
 
     var body: some View {
@@ -85,7 +89,11 @@ struct BucketFields<Footer: View>: View {
         let entered = remote.cleaned
         if entered.needsCredentials, entered.isComplete {
             Section("Credentials") {
-                CredentialsFields(remote: entered, savedID: savedID(entered), entry: $entry)
+                let saved = Result { try savedID(entered) }
+                CredentialsFields(remote: entered, savedID: try? saved.get(), entry: $entry)
+                if case .failure(let error) = saved {
+                    Text(describe(error)).foregroundStyle(.red)
+                }
             }
         }
     }
@@ -215,7 +223,7 @@ struct BucketForm: View {
             let remote = remote.cleaned
             try remote.checkEndpoint()
             let graph = purpose == .merge ? try GraphID(entered: graphID) : nil
-            if !entry.isEmpty {
+            if !entry.isEmpty(for: remote) {
                 try settings.save(entry, for: remote)
                 entry = CredentialsEntry()
             }

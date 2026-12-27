@@ -69,7 +69,8 @@ struct JoinScreen: View {
     private var canLook: Bool {
         let remote = remote.cleaned
         return !joining.isWorking && remote.isComplete
-            && (!remote.needsCredentials || !entry.isEmpty || joining.accessKeyID(for: remote) != nil)
+            && (!remote.needsCredentials || !entry.isEmpty(for: remote)
+                || (try? joining.accessKeyID(for: remote)) != nil)
     }
 
     private func open(_ joined: GraphJoining.Joined) {
