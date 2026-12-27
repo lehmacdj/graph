@@ -514,7 +514,7 @@ func eventually(
     }
 
     /// Its successor doesn't stop the graph, and the command says so.
-    @Test(arguments: ["add", "join"]) func replacesAnEntryThatCantBeRead(command: String) async throws {
+    @Test(arguments: ["add", "join", "merge"]) func replacesAnEntryThatCantBeRead(command: String) async throws {
         let mac = Mac(), other = Mac(bucketOf: mac)
         let store = try await mac.create("g")
         #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
@@ -523,7 +523,7 @@ func eventually(
         }
         let graph = try await store.graphID().hex
         _ = try await other.create("local")
-        let name = command == "add" ? "local" : "new"
+        let name = command == "join" ? "new" : "local"
         try FileManager.default.createDirectory(
             at: other.configuration.url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let entry: [String: Any] = [
@@ -531,7 +531,11 @@ func eventually(
         ]
         try JSONSerialization.data(withJSONObject: ["graphs": [entry]])
             .write(to: other.configuration.url)
-        let words = command == "add" ? ["add", name] : ["join", name, graph]
+        let words = switch command {
+        case "add": ["add", name]
+        case "join": ["join", name, graph]
+        default: ["join", "--merge", "--yes", name, graph]
+        }
         let refusal = try await other.run(words)
         #expect(refusal.status == 1 && refusal.text.contains("can't be read, since it has no endpoint"))
         #expect(refusal.text.contains("(needs-remote)") && !refusal.text.contains("isn't configured yet"))
@@ -550,6 +554,43 @@ func eventually(
         #expect(configuration.graph(directory: other.path(name))?.isPaused == false)
         #expect(try String(contentsOf: other.configuration.url, encoding: .utf8).contains("\"future\" : 1"))
         #expect(!(try await other.run(words + remote).text.contains("(stop-lost)")))
+    }
+
+    /// Of an entry that can be read and one that can't, `add` leaves one. It treats another
+    /// bucket as it does without the second entry.
+    @Test(arguments: [false, true]) func addLeavesOneEntry(isUnreadableFirst: Bool) async throws {
+        let (mac, _) = try await configured()
+        let file = mac.configuration
+        func damage() throws {
+            var written = try #require(
+                try JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? [String: Any])
+            var graphs = try #require(written["graphs"] as? [[String: Any]])
+            graphs.insert(["directory": mac.path("g"), "bucket": 1], at: isUnreadableFirst ? 0 : 1)
+            written["graphs"] = graphs
+            try JSONSerialization.data(withJSONObject: written).write(to: file.url)
+            #expect(try file.load().unreadable.count == 1)
+        }
+        func expectOne(prefix: String) throws {
+            let configuration = try file.load()
+            #expect(configuration.unreadable.isEmpty && configuration.graphs.count == 1)
+            #expect(configuration.graph(directory: mac.path("g"))?.prefix == prefix)
+        }
+        let elsewhere = ["add", "g"] + mac.remote.dropLast() + ["elsewhere"]
+        let usual = try await mac.run(elsewhere)
+        #expect(usual.text.contains("(remote-changed)"))
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+
+        // Without options, it is the bucket that the database names.
+        try damage()
+        let same = try await mac.run(["add", "g"])
+        #expect(same.status == 0 && !same.text.contains("(remote-changed)"), "\(same.text)")
+        try expectOne(prefix: "p")
+        #expect(!(try await mac.run(["status", "g"]).text.contains("(unreadable-entry)")))
+
+        try damage()
+        let other = try await mac.run(elsewhere)
+        #expect(other.status == usual.status && other.text == usual.text)
+        try expectOne(prefix: "elsewhere")
     }
 
     /// The service can't reach the storage account, and says so everywhere without the SAS.
