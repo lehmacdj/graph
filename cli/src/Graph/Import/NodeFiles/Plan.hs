@@ -188,6 +188,9 @@ planImport graph withData latest
     leftOut = setFromList [importDatesNID, fileHashesNID] <> Map.keysSet dates :: Set NID
     datesOf = mapMaybe (`lookup` dates)
     isLeftOut e = any (`member` leftOut) [e.source, e.sink]
+    -- of these, the ones that the new graph doesn't have: it has the system
+    -- nodes, also one that is used as a date
+    gone = leftOut `difference` (systemNodeNIDs `difference` setFromList [importDatesNID, fileHashesNID])
 
     inUse :: Set InUse
     inUse =
@@ -215,7 +218,7 @@ planImport graph withData latest
     withNul = setFromList (filter (T.any (== '\0') . (.transition)) kept)
     tooLate = Map.filter (not . null) (maybe mempty (\l -> filterSet (> l) <$> times) latest)
     times =
-      Map.fromListWith (<>) [(e.sink, singletonSet t) | (e, t) <- moments, e.sink `notMember` leftOut] ::
+      Map.fromListWith (<>) [(e.sink, singletonSet t) | (e, t) <- moments, e.sink `notMember` gone] ::
         Map NID (Set Int64)
 
     kept = filter (not . isLeftOut) allEdges
@@ -230,12 +233,12 @@ planImport graph withData latest
 
     plan =
       Plan
-        { nodes = Map.keysSet graph `difference` leftOut,
+        { nodes = Map.keysSet graph `difference` gone,
           times,
           edges,
           urls,
           names = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept],
-          emptyDates = Map.keysSet dates `difference` (usedDays <> usedMonths <> usedYears),
+          emptyDates = (Map.keysSet dates `Set.intersection` gone) `difference` (usedDays <> usedMonths <> usedYears),
           typed = setFromList [e.sink | e <- others, e.transition == "", any (e.source `member`) [types, extensions]],
           ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
           tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID, e.sink `notMember` excludedLargeSystemNodeNIDs],
@@ -469,6 +472,18 @@ spec_planImport = do
           Edge sequenceIDsNID "7" (n 3)
         ]
     notMembers p [] `shouldBe` [note]
+  it "keeps the times of a system node that is used as a date" do
+    p <-
+      planned
+        [ Edge importDatesNID "2025" tagsNID,
+          Edge importDatesNID "2024" (n 1),
+          Edge (n 1) "01" (n 2),
+          Edge (n 2) "02" (n 3),
+          Edge (n 3) "12:00:00.000000000000" tagsNID
+        ]
+    p.times `shouldBe` mapFromList [(tagsNID, singletonSet 1704196800000)]
+    p.nodes `shouldBe` singletonSet tagsNID
+    p.emptyDates `shouldBe` mempty
   it "gives edges the labels that they have in a SQLite graph" do
     p <-
       planned
