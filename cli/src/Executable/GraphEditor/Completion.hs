@@ -18,6 +18,7 @@ import DAL.Log.Labels (ensureSystemNodes, plainLabelFor, toNFC)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (GraphStore (..))
 import DAL.Serialization (nodesWithPrefix, serializeNodeEx)
+import Data.Char (isDigit)
 import Data.Text qualified as T
 import Effect.IOWrapper.FileSystem (expandHome)
 import Effect.IOWrapper.GetTime
@@ -40,6 +41,7 @@ import Models.Edge
 import Models.NID
 import Models.Node
 import Models.Path (TypedLabel)
+import Models.Path.Parse (parsePath)
 import MyPrelude
 import System.Console.Haskeline
 import System.Directory
@@ -77,9 +79,41 @@ completeWith lookups (i, _) =
     lookups
     (pack (reverse i))
     <&> \c ->
-      (drop c.replaced i, map completion c.candidates)
+      (drop c.replaced i, sharingWholeEscapes (map completion c.candidates))
   where
     completion x = Completion (unpack x.text) (unpack x.listed) x.finished
+
+-- | The completions, of which what haskeline puts in the line when there are
+-- several, the common part of their replacements, does not end inside an
+-- escape of a quoted label (@"\\@ of @"\\t"@ and @"\\n"@): nothing completes
+-- such a line. Where it would, the first replacement is cut to the whole
+-- characters before the escape, which makes that the common part. The list
+-- still shows the label. Only haskeline's menu completion, which a user has
+-- to choose in @~/.haskeline@, would put the cut one in the line.
+sharingWholeEscapes :: [Completion] -> [Completion]
+sharingWholeEscapes = \case
+  c : cs@(_ : _)
+    | cut > 0,
+      -- a label, not the path of a file with a backslash in its name
+      Right _ <- parsePath (pack (replacement c)) ->
+        c {replacement = dropEnd cut shared} : cs
+    where
+      shared = foldl' commonPart (replacement c) (map replacement cs)
+      commonPart a b = map fst (takeWhile (uncurry (==)) (zip a b))
+      cut = splitEscape shared
+      -- how much of the end of the text is an escape that goes on in one of
+      -- the replacements
+      splitEscape = \case
+        "\\" -> 1
+        '\\' : rest@(d : _)
+          | isDigit d -> case span isDigit rest of
+              (code, "") | any codeGoesOn (c : cs) -> 1 + length code
+              (_, rest') -> splitEscape rest'
+        '\\' : _ : rest -> splitEscape rest
+        _ : rest -> splitEscape rest
+        "" -> 0
+      codeGoesOn = any isDigit . take 1 . drop (length shared) . replacement
+  cs -> cs
 
 spec_completeWith :: Spec
 spec_completeWith = do
@@ -123,6 +157,33 @@ spec_completeWith = do
             }
     (_, cs) <- completeWith files (reverse ":i dir/", "")
     map display cs `shouldBe` ["a b", "sub/"]
+  it "puts no part of an escape in the line for several candidates" do
+    -- what haskeline puts in place of what is typed: the common part of
+    -- the replacements
+    let shared labels line = do
+          let lookups = Core.withoutGraph {labelsAfter = \_ -> pure labels}
+          (rest, cs) <- completeWith lookups (reverse line, "")
+          length cs `shouldBe` length labels
+          let common = foldr1Ex (\a b -> map fst (takeWhile (uncurry (==)) (zip a b)))
+          pure (reverse rest <> common (impureNonNull (map replacement cs)))
+    shared ["\t", "\n"] "ls " `shouldReturn` "ls \""
+    shared ["\t", "\n"] "ls \"" `shouldReturn` "ls \""
+    shared ["a\\\t", "a\\\n"] "ls a" `shouldReturn` "ls \"a\\\\"
+    -- the codes 1, 14 and 15
+    shared ["a\1", "a\14"] "ls a" `shouldReturn` "ls \"a"
+    shared ["a\14", "a\15"] "ls a" `shouldReturn` "ls \"a"
+    -- whole escapes stay
+    shared ["\tb", "\tc"] "ls " `shouldReturn` "ls \"\\t"
+    shared ["\1b", "\1c"] "ls " `shouldReturn` "ls \"\\1"
+  it "lists the whole candidates whose common part it cuts" do
+    let lookups = Core.withoutGraph {labelsAfter = \_ -> pure ["\t", "\n"]}
+    (_, cs) <- completeWith lookups (reverse "ls ", "")
+    map display cs `shouldBe` ["\"\\t\"", "\"\\n\""]
+  it "leaves a file path with backslashes whole" do
+    let lookups =
+          Core.withoutGraph {filePathsWithPrefix = \_ -> pure ["a\\b", "a\\c"]}
+    (_, cs) <- completeWith lookups (reverse ":i a", "")
+    map replacement cs `shouldBe` ["a\\b", "a\\c"]
   it "completes the names of commands, the REPL's own too" do
     completedTo Core.withoutGraph "nid; fs" `shouldReturn` ["nid; fsck "]
     completedTo Core.withoutGraph ":q" `shouldReturn` [":q", ":quit"]

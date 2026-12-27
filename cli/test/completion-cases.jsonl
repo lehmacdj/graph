@@ -14,6 +14,7 @@
 {"before":"nid; fs","after":"","becomes":"nid; fsck ","offers":["fsck"]}
 {"before":"ls \"b","after":"","becomes":"ls \"bb\"","offers":["\"bb\""]}
 {"before":"ls x","after":"/ab","becomes":"ls x/ab","offers":["x"]}
+{"before":"ls bb/","after":"","becomes":"ls bb/\"","offers":["\"\\t\"","\"\\n\""]}
 {"before":"ls (x)","after":"","becomes":"ls (x)/","offers":["/"],"fails":"group of one label"}
 {"before":"ls (\"x\")","after":"","becomes":"ls (\"x\")/","offers":["/"],"fails":"group of one label"}
 {"before":"ls bb/(x)","after":"","becomes":"ls bb/(x)/","offers":["/"],"fails":"group of one label"}
