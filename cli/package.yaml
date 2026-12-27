@@ -63,7 +63,6 @@ dependencies:
 - network
 - optparse-applicative
 - ordered-containers
-- parser-combinators
 - pcre-light
 - effectful
 - effectful-core

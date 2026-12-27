@@ -2,12 +2,13 @@
 -- Generic over the custom error type, it doesn't throw any.
 module Models.Path.Parse where
 
-import Control.Monad.Combinators.Expr
+import Control.Monad.Reader (local)
 import Data.Char (isDigit, isPrint, ord)
 import Data.Functor
 import Graph.SystemNodes (memberLabelNID, originNID, systemNodeNID, tagsNID)
 import Models.NID
 import Models.Path.ParsedPath (ParsedPath)
+import Models.Path.ParsedPath qualified as Parsed
 import Models.Path.PartialPath
 import MyPrelude hiding (many, try)
 import Text.Megaparsec (try)
@@ -18,7 +19,20 @@ import Utils.Testing
 
 -- | The text of a label
 pTransition :: Parser Text
-pTransition = lexeme pLabelText <?> "<transition>"
+pTransition = expectingLabel (lexeme pLabelText) <?> "<transition>"
+
+-- | A label that goes on from here
+expectingLabel :: Parser a -> Parser a
+expectingLabel p = asks (.here) >>= \h -> expecting (ALabel h) p
+
+-- | Read what this path leads to from here, or what can't be told how to get
+-- to
+continuing :: Maybe ParsedPath -> Parser a -> Parser a
+continuing p = local \o -> o {here = after <$> o.here <*> p}
+  where
+    after = \case
+      Parsed.One -> id
+      h -> (h Parsed.:/)
 
 pLabelText :: Parser Text
 pLabelText = try pWord <|> unlexedStringLiteral
@@ -33,7 +47,7 @@ pLabelText = try pWord <|> unlexedStringLiteral
 -- from its id, since @a \@N@ can be two arguments of a command.
 pTypedLabel :: Parser nid -> (NID -> nid) -> Parser (TypedLabel' nid)
 pTypedLabel pNID known =
-  lexeme member <|> withText <?> "<transition>"
+  expectingLabel (lexeme member <|> withText) <?> "<transition>"
   where
     member =
       ById Nothing (known memberLabelNID)
@@ -129,7 +143,7 @@ test_renderLabel =
     rendersAs l e = testCase (show l) $ renderLabel l @?= e
 
 pFullNID :: Parser (NIDVal Partial)
-pFullNID = lexeme p <?> "@<nid>"
+pFullNID = expecting ANodeId (lexeme p) <?> "@<nid>"
   where
     p = do
       offset <- getOffset
@@ -155,7 +169,9 @@ partialPathTerm' pNID =
     <|> (symbol "@" $> One)
     <|> (Literal . ById Nothing <$> (try (char '*' *> lookAhead (char '@')) *> pNID))
     <|> (symbol "*" $> Wild)
-    <|> choice [symbol ("%" <> name) $> p | (name, p) <- namedPaths]
+    <|> expecting
+      (AWord Signed percentNames)
+      (choice [symbol ("%" <> name) $> p | (name, p) <- namedPaths])
     <|> between
       (symbol "!{")
       (symbol "}")
@@ -166,12 +182,14 @@ partialPathTerm' pNID =
     <|> parens (pPartialPath' pNID)
   where
     pTag :: Parser PartialPath
-    pTag = (Absolute (Right tagsNID) :/) . Literal <$> (char '#' *> pLabel)
+    pTag =
+      (Absolute (Right tagsNID) :/) . Literal
+        <$> (char '#' *> continuing (Just (Parsed.Absolute tagsNID)) pLabel)
     pLabel = pTypedLabel pNID Right
 
 pDirective :: Parser (Directive 'Partial)
 pDirective =
-  try (HttpResource <$> lexeme pHttpUrl)
+  try (HttpResource <$> lexeme (pHttpUrl <* expecting MoreOfIt (pure ())))
     <|> choice (map (uncurry pNamedDirective) namedDirectives)
     <|> (Splice <$> between (symbol "%{") (symbol "}") (many (noneOf ['}'])))
 
@@ -207,32 +225,41 @@ namedPaths =
     ("system-nodes", Absolute (Right systemNodeNID))
   ]
 
--- | Every name that a path can have after a @%@, with whether arguments in
--- parentheses follow it: 'namedPaths' and 'namedDirectives'.
-percentNames :: [(Text, Bool)]
+-- | Every name that a path can have after a @%@: 'namedPaths' and
+-- 'namedDirectives'. Each is written with its @%@ and the @(@ of its arguments.
+percentNames :: [Text]
 percentNames =
-  [(n, False) | (n, _) <- namedPaths]
-    <> [(n, takesArguments f) | (n, f) <- namedDirectives]
+  ["%" <> n | (n, _) <- namedPaths]
+    <> ["%" <> n <> opening f | (n, f) <- namedDirectives]
   where
-    takesArguments = \case
-      BareDirective _ -> False
-      DirectiveArguments _ -> True
+    opening = \case
+      BareDirective _ -> ""
+      DirectiveArguments _ -> "("
 
 -- | @{plus = shared}, p@: settings, then the path they apply to.
 pOverride :: Parser (Directive 'Partial)
 pOverride = do
   settings <-
-    between (symbol "{") (symbol "}") (pSetting `sepBy` symbol ",")
+    between (symbol "{") (symbol "}") $
+      option [] (pSettings ["plus", "label-texts"])
   settings' <- foldM addSetting (OverrideSettings Nothing Nothing) settings
   _ <- symbol ","
   Override settings' <$> pPartialPath
   where
-    pSetting = do
+    -- the names are those that aren't given yet
+    pSettings names = do
+      setting@(_, (key, _)) <- pSetting names
+      (setting :)
+        <$> option [] (symbol "," *> pSettings (filter (/= key) names))
+    pSetting names = do
       offset <- getOffset
       (range, setting) <- withSourceRange do
-        key <- ident
+        key <- valueAmong names
         _ <- symbol "="
-        value <- ident
+        value <- valueAmong case key of
+          "plus" -> ["shared", "relational"]
+          "label-texts" -> ["skip", "wait"]
+          _ -> []
         pure (key, value)
       pure ((offset, range), setting)
     addSetting s (range, (key, value)) = case key of
@@ -273,7 +300,8 @@ pOverride = do
     invalid (offset, range) = failAt offset . InvalidOverrideSetting range
 
 pDirectiveNamed :: Text -> Parser a -> Parser a
-pDirectiveNamed name = between (symbol ("%" <> name <> "(")) (symbol ")")
+pDirectiveNamed name =
+  between (symbol ("%" <> name <> "(")) (symbol ")") . continuing Nothing
 
 partialPathTerm :: Parser PartialPath
 partialPathTerm = partialPathTerm' pFullNID
@@ -281,12 +309,23 @@ partialPathTerm = partialPathTerm' pFullNID
 pathTerm :: Parser ParsedPath
 pathTerm = parsedParserFromPartialParser partialPathTerm
 
-table :: [[Operator Parser PartialPath]]
-table =
-  [ [Prefix (Backwards <$ symbol "~")],
-    [InfixL $ (:/) <$ symbol "/"],
-    [InfixL $ (:&) <$ symbol "&"]
-  ]
+-- | Terms joined by @/@, and those joined by @&@, which binds less tightly.
+-- Both associate to the left. A @~@ belongs to one term.
+pIntersection :: Parser (NIDVal Partial) -> Parser PartialPath
+pIntersection pNID = chain (:&) (symbol "&") (const id) steps
+  where
+    steps = chain (:/) (expecting (AWord Operator ["/"]) (symbol "/")) after step
+    after = continuing . either (const Nothing) Just . parsedFromPartial
+    step =
+      option False (True <$ symbol "~") >>= \case
+        True -> Backwards <$> continuing Nothing term
+        False -> term
+    term = partialPathTerm' pNID
+    -- the reading of an operand is told the ones before it
+    chain join operator reading p = p >>= more
+      where
+        more l =
+          ((operator *> (join l <$> reading l p)) >>= more) <|> pure l
 
 -- | The union operators, which share the lowest precedence. A chain of one
 -- of them associates to the left; two different ones need parentheses.
@@ -316,7 +355,7 @@ pPartialPath' pNID = do
           failAt offset (MixedUnionOperators range op op')
     _ -> pure (foldl' (\l (_, f, r) -> f l r) first rest)
   where
-    operand = makeExprParser (partialPathTerm' pNID) table
+    operand = pIntersection pNID
 
 -- | Fail with a custom error at an earlier offset.
 failAt :: Int -> CustomParseError -> Parser a

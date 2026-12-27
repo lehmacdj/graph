@@ -228,6 +228,7 @@ library
       Utils.Effectful
       Utils.Parsing
       Utils.Parsing.Common
+      Utils.Parsing.Marks
       Utils.Parsing.Problems
       Utils.Prettyprinter
       Utils.ProgramAtBuild
@@ -348,7 +349,6 @@ library
     , network
     , optparse-applicative
     , ordered-containers
-    , parser-combinators
     , pcre-light
     , prettyprinter
     , prettyprinter-ansi-terminal
@@ -509,7 +509,6 @@ executable ge
     , network
     , optparse-applicative
     , ordered-containers
-    , parser-combinators
     , pcre-light
     , prettyprinter
     , prettyprinter-ansi-terminal
@@ -664,7 +663,6 @@ test-suite graph-test
     , network
     , optparse-applicative
     , ordered-containers
-    , parser-combinators
     , pcre-light
     , prettyprinter
     , prettyprinter-ansi-terminal

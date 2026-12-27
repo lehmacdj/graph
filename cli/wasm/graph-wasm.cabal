@@ -50,7 +50,6 @@ executable graph
     , mono-traversable
     , mtl
     , ordered-containers
-    , parser-combinators
     , pcre-light
     , profunctors
     , QuickCheck
@@ -165,6 +164,7 @@ executable graph
     Utils.Base62
     Utils.Parsing
     Utils.Parsing.Common
+    Utils.Parsing.Marks
     Utils.Parsing.Problems
     Utils.Testing
     Utils.Testing.External

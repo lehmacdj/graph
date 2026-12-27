@@ -9,6 +9,7 @@ module Models.Command.Parse
   )
 where
 
+import Control.Monad.Reader (local)
 import Data.Char (isDigit, isHexDigit)
 import Data.Functor
 import Graph.SystemNodes (tagsNID)
@@ -106,9 +107,9 @@ pMake = do
 pMaxRepairs :: Text -> Parser MaxRepairs
 pMaxRepairs name = do
   given <- optional do
-    _ <- try (command "--max-repairs")
+    _ <- optionNamed "--max-repairs"
     offset <- getOffset
-    value <- ident <?> "a positive number or unlimited"
+    value <- valueAmong ["unlimited"] <?> "a positive number or unlimited"
     either (failAt offset) pure (repairsLimit value)
   -- without this a second one would be read as a label
   offset <- getOffset
@@ -144,14 +145,17 @@ pMaxRepairs name = do
 -- marks the node whose data is kept, and @--yes@ before them all asks nothing.
 pMerge :: Parser Command
 pMerge = do
-  large <- try (command "--yes" $> DontAsk) <|> pure AskIfLarge
-  args <- (:|) <$> pMergeArgument <*> MyPrelude.many pMergeArgument
+  large <- (optionNamed "--yes" $> DontAsk) <|> pure AskIfLarge
+  args <- arguments optionNamed
   when (length (filter isKept (toList args)) > 1) $
     fail "mg takes --keep before at most one of its arguments"
   pure (Merge large args)
   where
-    pMergeArgument =
-      (try (command "--keep" $> Kept) <*> path) <|> (Merged <$> path)
+    arguments option' = do
+      arg <- ((option' "--keep" $> Kept) <*> path) <|> (Merged <$> path)
+      -- a second --keep is read to say what is wrong with it, not offered
+      let next = if isKept arg then try . command else option'
+      (arg :|) <$> ((toList <$> arguments next) <|> pure [])
 
 pTag :: Parser Command
 pTag = Tag <$> pMaxRepairs "tag" <*> path <*> path
@@ -171,7 +175,7 @@ restOfLine = takeWhile1P Nothing (`notElem` ['\n', '\r']) <?> "text"
 -- deleted and delete nothing.
 pRemoveMode :: Parser RemoveMode
 pRemoveMode =
-  try (command "--dry-run" $> ListDeletions) <|> pure DeleteSelected
+  (optionNamed "--dry-run" $> ListDeletions) <|> pure DeleteSelected
 
 pRemove :: Parser Command
 pRemove = Remove <$> pRemoveMode <*> path
@@ -180,7 +184,11 @@ pRemoveNode :: Parser Command
 pRemoveNode = RemoveNode <$> pRemoveMode <*> path
 
 pAt :: Parser Command
-pAt = At <$> path <*> pCommandTerm
+pAt = At <$> path <*> elsewhere pCommandTerm
+
+-- | Read what is run at a node that can't be told from the line
+elsewhere :: Parser a -> Parser a
+elsewhere = local \o -> o {here = Nothing}
 
 pNodeId :: Parser Command
 pNodeId = pure NodeId
@@ -195,7 +203,7 @@ pShowImage :: Parser Command
 pShowImage = ShowImage <$> optional pVersion
 
 pImport :: Parser Command
-pImport = Import . unpack <$> restOfLine
+pImport = Import . unpack <$> expecting AFilePath restOfLine
 
 pCheck :: Parser Command
 pCheck = pure Check
@@ -207,19 +215,19 @@ pCheck = pure Check
 pListUnreached :: Parser Command
 pListUnreached =
   ListUnreached
-    <$> (try (command "--tagged" $> ListTagged) <|> pure LeaveOutTagged)
+    <$> ((optionNamed "--tagged" $> ListTagged) <|> pure LeaveOutTagged)
 
 pFix :: Parser Command
 pFix =
   Fix
-    <$> (try (command "--dry-run" $> ListRepairs) <|> pure ApplyRepairs)
+    <$> ((optionNamed "--dry-run" $> ListRepairs) <|> pure ApplyRepairs)
     <*> ( MyPrelude.many nid <&> \case
             [] -> AllDamage
             nids -> DamageOf (setFromList nids)
         )
   where
     -- fails without reading anything where no id begins, which ends the ids
-    nid = lexeme do
+    nid = expecting ANodeId $ lexeme do
       digits <-
         (char '@' *> takeWhileP Nothing isBase62Char)
           <|> takeWhile1P Nothing isBase62Char
@@ -236,7 +244,7 @@ pMove = Move <$> path <*> path
 -- destination prefix resolves to.
 pDestinationParents :: Parser DestinationParents
 pDestinationParents =
-  try (command "--all-parents" $> AllParents) <|> pure OneParent
+  (optionNamed "--all-parents" $> AllParents) <|> pure OneParent
 
 pRename :: Parser Command
 pRename = Rename <$> pDestinationParents <*> path <*> path
@@ -257,7 +265,7 @@ pSetData = SetData <$> (VersionOfData <$> pVersion <|> DataOfNode <$> path)
 -- | A version of the current node's data: @^@ with the first digits of its
 -- hash, or @^deleted@. No path has a @^@.
 pVersion :: Parser VersionName
-pVersion = do
+pVersion = expecting (AWord Signed ["^deleted"]) do
   offset <- getOffset
   _ <- char '^'
   optional ident >>= \case
@@ -288,11 +296,11 @@ pResolve :: Parser Command
 pResolve = Resolve <$> mode <*> path
   where
     mode =
-      optional (try (command "--mode")) >>= \case
+      optional (optionNamed "--mode") >>= \case
         Nothing -> pure ResolveAsQuery
         Just _ -> do
           offset <- getOffset
-          value <- ident <?> "query or raw"
+          value <- valueAmong ["query", "raw"] <?> "query or raw"
           case value of
             "query" -> pure ResolveAsQuery
             "raw" -> pure ResolveRaw
@@ -305,6 +313,12 @@ pResolve = Resolve <$> mode <*> path
 -- | Every command: the names it is written with, and the parser of what
 -- follows the name. 'pCommandTerm' tries them in this order; completion
 -- offers their names ('commandNames').
+--
+-- What can be completed in a command is marked in its parser
+-- ("Utils.Parsing.Marks"). A command that is made of the parsers here has the
+-- marks already: 'path' marks its labels, ids and names after a @%@,
+-- 'optionNamed' an option, 'valueAmong' a value that is one of a few words and
+-- 'pVersion' a version. Mark a new kind of word with 'expecting'.
 commandSyntaxes :: [([Text], Parser Command)]
 commandSyntaxes =
   [ (["cd"], pChangeNode),
@@ -349,10 +363,15 @@ importNames = [":import", ":i"]
 commandNames :: [Text]
 commandNames = concatMap fst commandSyntaxes
 
+-- | Mark where a command can begin.
+aCommand :: Parser a -> Parser a
+aCommand = expecting (AWord Keyword commandNames)
+
 pCommandTerm :: Parser Command
 pCommandTerm =
-  choice [try (commandFrom names *> rest) | (names, rest) <- commandSyntaxes]
-    <|> try (braces pCommand)
+  aCommand $
+    choice [try (commandFrom names *> rest) | (names, rest) <- commandSyntaxes]
+      <|> try (braces pCommand)
 
 -- | One command, or several separated by @;@ or by newlines. Blank lines
 -- are ignored, including at the start and end and inside braces, but
@@ -366,12 +385,25 @@ pCommand =
     c1 : c2 : cs -> Seq (twoElemList c1 c2 cs)
     [] -> error "pCommand: terms gave no command"
   where
-    terms = (:) <$> pCommandTerm <*> moreTerms
+    terms = do
+      c <- pCommandTerm
+      (c :) <$> bool id elsewhere (moves c) moreTerms
     moreTerms =
       (symbol ";" *> newlines *> terms)
-        <|> (some lineBreak *> (ended $> [] <|> terms))
+        <|> (some lineBreak *> aCommand (ended $> [] <|> terms))
         <|> pure []
     ended = lookAhead (eof <|> void (char '}'))
+    -- whether the next command runs at another node, or with the edges
+    -- reversed
+    moves = \case
+      ChangeNode _ -> True
+      Back _ -> True
+      Merge _ _ -> True
+      Import _ -> True
+      Dualize -> True
+      At _ c -> moves c
+      Seq cs -> any moves cs
+      _ -> False
 
 -- | A line break and the space after it.
 lineBreak :: Parser ()

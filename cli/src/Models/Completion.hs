@@ -147,9 +147,9 @@ completeCommandLine names lookups before
               Completions
                 { replaced = length name + 1,
                   candidates =
-                    [ candidate ("%" <> n <> bool "" "(" arguments) False
-                    | (n, arguments) <- percentNames,
-                      name `isPrefixOf` n
+                    [ candidate n False
+                    | n <- percentNames,
+                      ("%" <> name) `isPrefixOf` n
                     ]
                 }
         | otherwise -> pathCompletions

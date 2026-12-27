@@ -4,7 +4,6 @@ module Utils.Parsing
   )
 where
 
-import Data.Char
 import Models.Path
 import MyPrelude hiding (many, some, try)
 import Text.Megaparsec (try)
@@ -13,6 +12,7 @@ import Text.Megaparsec.Char
 import Text.Megaparsec.Char as X (string)
 import Text.Megaparsec.Char.Lexer qualified as L
 import Utils.Parsing.Common as X
+import Utils.Parsing.Marks as X
 import Utils.Testing
 
 -- | Space between tokens. A newline is not: in a command line it ends a
@@ -25,15 +25,6 @@ whitespace = s
 
 lexeme :: Parser a -> Parser a
 lexeme = L.lexeme s
-
--- | The additional characters that are allowed in a transition without quoting
--- it.
--- extraIdentChars :: [Char]
-extraIdentChars :: String
-extraIdentChars = "-._'"
-
-isIdentChar :: Char -> Bool
-isIdentChar = (||) <$> isAlphaNum <*> (`elem` extraIdentChars)
 
 identChar :: Parser Char
 identChar = alphaNumChar <|> oneOf extraIdentChars
@@ -102,6 +93,15 @@ commandFrom (x : xs) = try (command x) <|> commandFrom xs
 sepBy2 :: Parser a -> Parser sep -> Parser (TwoElemList a)
 sepBy2 p sep = twoElemList <$> p <*> (sep *> p) <*> many (sep *> p)
 
+-- | An option of a command
+optionNamed :: Text -> Parser Text
+optionNamed name = expecting (AWord Option [name]) (try (command name))
+
+-- | A word that is to be one of these. It can be another one: what is wrong
+-- with that is for the caller to say.
+valueAmong :: [Text] -> Parser Text
+valueAmong values = expecting (AWord Keyword values) ident
+
 via1 :: Parser a -> Parser sep -> Parser (a, NonNull [(sep, a)])
 via1 p sep = do
   initial <- p
@@ -119,18 +119,13 @@ convertDirectivesToErrors p =
       customFailure (IllegalDirective startPos endPos)
 
 getOffset :: Parser Int
-getOffset = do
-  opts <- ask
-  case opts of
-    ParserOptions {useFakeSourceRanges = True} -> pure 0
-    ParserOptions {useFakeSourceRanges = False} -> Megaparsec.getOffset
+getOffset =
+  asks (.useFakeSourceRanges) >>= bool Megaparsec.getOffset (pure 0)
 
 getSourcePos :: Parser SourcePos
-getSourcePos = do
-  opts <- ask
-  case opts of
-    ParserOptions {useFakeSourceRanges = True} -> pure $ initialPos "<test>"
-    ParserOptions {useFakeSourceRanges = False} -> Megaparsec.getSourcePos
+getSourcePos =
+  asks (.useFakeSourceRanges)
+    >>= bool Megaparsec.getSourcePos (pure (initialPos "<test>"))
 
 withSourceRange :: Parser a -> Parser (SourceRange, a)
 withSourceRange p = do

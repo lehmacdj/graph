@@ -6,8 +6,7 @@ where
 
 import Models.NID
 import MyPrelude
-import Text.Megaparsec hiding (runParser, runParser')
-import Text.Megaparsec as MP (runParser)
+import Text.Megaparsec
 import Text.Megaparsec as X hiding (getOffset, getSourcePos, runParser, runParser', try)
 import Text.Megaparsec.State as X (initialPosState)
 
@@ -97,16 +96,6 @@ showSpan start end
         <> show (max (unPos (sourceColumn start)) (unPos (sourceColumn end) - 1))
   | otherwise = sourcePosPretty start <> " to " <> sourcePosPretty end
 
-newtype ParserOptions = ParserOptions
-  { useFakeSourceRanges :: Bool
-  }
-  deriving (Eq, Show, Generic)
-
-defaultParserOptions :: ParserOptions
-defaultParserOptions = ParserOptions False
-
-type Parser = ReaderT ParserOptions (Parsec CustomParseError Text)
-
 type ParseError' = ParseError Text CustomParseError
 
 type ParseErrorBundle' = ParseErrorBundle Text CustomParseError
@@ -125,33 +114,3 @@ testPos = initialPos "<test>"
 
 testRange :: SourceRange
 testRange = SourceRange testPos testPos
-
-runParser' ::
-  ParserOptions ->
-  Parser a ->
-  -- | The file name used in error messages
-  String ->
-  -- | The input to parse
-  Text ->
-  Either (ParseErrorBundle Text CustomParseError) a
-runParser' opts parser = MP.runParser (runReaderT parser opts)
-
-runParser ::
-  Parser a ->
-  -- | The file name used in error messages
-  String ->
-  -- | The input to parse
-  Text ->
-  Either (ParseErrorBundle Text CustomParseError) a
-runParser = runParser' defaultParserOptions
-
-runParserTest ::
-  Parser a ->
-  -- | The input to parse
-  Text ->
-  Either (ParseErrorBundle Text CustomParseError) a
-runParserTest p =
-  runParser'
-    (defaultParserOptions {useFakeSourceRanges = True})
-    p
-    "<test>"

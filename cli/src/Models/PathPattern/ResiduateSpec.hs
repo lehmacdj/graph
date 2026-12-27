@@ -23,8 +23,7 @@ import Models.PathPattern.Match
 import Models.PathPattern.Residuate
 import Models.PathPattern.TestCorpus
 import MyPrelude
-import Utils.Parsing (whitespace)
-import Utils.Parsing.Common (eof, runParser)
+import Utils.Parsing (eof, runParser, whitespace)
 import Utils.Testing
 import Utils.Testing.TextLabels
 

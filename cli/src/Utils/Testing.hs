@@ -32,6 +32,7 @@ import MyPrelude hiding (assert)
 import Test.Tasty.Golden (goldenVsStringDiff)
 import Test.Tasty.Hspec (testSpec)
 import Utils.Parsing.Common
+import Utils.Parsing.Marks (Parser, runParser, runParserTest)
 import Utils.Testing.External as X
 
 representedByJson ::
