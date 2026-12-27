@@ -13,7 +13,7 @@ A discovery:
 
 **If a status shows fewer positions than `read_to`,** the bucket went back or another database wrote it. The engine sets `read_to` to 0 and reads that log again from the start, skipping the segments that it has read. Otherwise new edits could take positions that it has passed. If the count falls and rises above `read_to` again between two discoveries, only the next complete listing finds what is new. If only a status goes back, edits that end above its count also stay unseen until the next complete listing, for any device that hadn't read them yet.
 
-A failed download is tried again at the next discovery. A listed segment that answers 404 has been merged and deleted by a later program: the engine lists that log again, at once the first time and then with a second between tries, and gives up on the log for this discovery after 30 seconds. Listings are paginated with the provider's continuation tokens.
+A failed download is tried again at the next discovery. After about 20 failures to download, or to store what was downloaded, the engine ends this discovery, so that a lost connection or a full disk doesn't make it ask for everything that waits. What has arrived is stored within about a second, also while other downloads stall, and before the engine stops for a pause or at the end of its time in the background. The numbers are policy. A listed segment that answers 404 has been merged and deleted by a later program: the engine lists that log again, at once the first time and then with a second between tries, and gives up on the log for this discovery after 30 seconds. Listings are paginated with the provider's continuation tokens.
 
 ### The complete listing
 
