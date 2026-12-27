@@ -608,11 +608,11 @@ section = "typing-labels"
 text = "a label is found, used and not duplicated even when its text is long and is not on this device"
 ge = [
   "cli/src/DAL/Log/LabelsSpec.hs#doesn't read a text over 64 KiB, and finds its label",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds and uses a label whose long text isn't on this device",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
 ]
-gap = "No test looks up a long text that isn't on the device."
 
 [[rule]]
 section = "typing-labels"
@@ -802,7 +802,9 @@ gap = "The color, the font and the cloud symbol are not looked at."
 [[rule]]
 section = "label-texts-on-a-device"
 text = "Without a known hash, the label matches no typed text."
-gap = "No test has a label without a known hash."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label whose text hasn't arrived by its id, and by no text",
+]
 
 [[rule]]
 section = "label-texts-on-a-device"

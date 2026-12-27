@@ -425,8 +425,10 @@ gap = "No path in the tests is longer than one edge from the origin."
 [[rule]]
 section = "garbage-collection"
 text = "The walk from the origin stops at `tags`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#doesn't count what tags lead to as reached, also if the origin leads to tags",
+]
 app = "-"
-gap = "No test has a walk that would reach `tags`."
 
 [[rule]]
 section = "garbage-collection"

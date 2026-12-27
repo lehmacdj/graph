@@ -8,7 +8,7 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
-import DAL.Log.ReplaySpec (logGivesTables)
+import DAL.Log.ReplaySpec (applyStored, logGivesTables)
 import DAL.Log.Store qualified as Store
 import DAL.Log.Wants (asEngine)
 import DAL.SQLite.ChangeNotification (listeningForChanges, postChange)
@@ -48,7 +48,7 @@ import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
-import System.Posix.Files (setFileMode)
+import System.Posix.Files (fileMode, getFileStatus, setFileMode)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
@@ -137,6 +137,18 @@ spec_sqliteGraph = againIfGeIsKilled do
       decodeUtf8 out `shouldSatisfy` (("b" :: Text) `isInfixOf`)
       (_, missing, _) <- ge dir ["-e", "ls a/c"]
       missing `shouldBe` "no targets\n"
+  it "opens a graph that is there with --new --sqlite, and changes nothing" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          rows = withLogGraph "ge test" (pure ()) dir \g ->
+            for ["meta", "change", "edge", "node", "data"] \table ->
+              query g.database ("SELECT * FROM " <> table) []
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a/b"]
+      before <- rows
+      (code, out, err) <- geNew ["--new", "--sqlite", dir, "-e", "ls a/b"]
+      (code, err) `shouldBe` (0, "")
+      out `shouldSatisfy` ("b" `B.isInfixOf`)
+      (== before) <$> rows `shouldReturn` True
   it "writes its version and the time zone into every change" $
     inScratch \scratch -> do
       -- what the system says of these zones now, some with daylight saving time
@@ -884,6 +896,20 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
     code `shouldBe` 1
     snd <$> dataOfA `shouldReturn` "again\n"
+  it "leaves the file of the data that vi edits as it was" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        file = blobPath dir (contentHash (big "one"))
+        vi script = geWith [("EDITOR", "sh -c '" <> script <> "'"), ("VISUAL", "")] dir ["-e", "at a vi"]
+        fileNow = (,) <$> (readFile file :: IO ByteString) <*> (fileMode <$> getFileStatus file)
+    writeFile (scratch </> "one") (big "one")
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    vi ("cat " <> (scratch </> "one") <> " > $0") `shouldReturn` (0, "", "")
+    before <- fileNow
+    fst before `shouldBe` big "one"
+    vi "printf two >> $0; chmod 600 $0" `shouldReturn` (0, "", "")
+    fileNow `shouldReturn` before
+    map snd <$> dataIn dir `shouldReturn` [big "one" <> "two"]
+    readBlob dir (contentHash (big "one" <> "two")) `shouldReturn` Just (big "one" <> "two")
   it "stores what vi's editor saved, but for the newline after a label's text" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -1215,6 +1241,76 @@ spec_changesOfCommands = do
       code'' `shouldBe` 0
       out `shouldSatisfy` contains "would add the edge"
       operationCount dir `shouldReturn` count
+  it "keeps what a URL led to when its content has changed" $
+    inScratch \scratch -> do
+      served <- newIORef "first"
+      servingHttpWith (\_ -> readIORef served) \port -> do
+        dir <- graphWith scratch [] "mk a; mk b; mk c"
+        let url = "http://127.0.0.1:" <> show port <> "/data"
+            importing parent = do
+              (code, _, err) <- ge dir ["-e", "mk " <> parent <> "/" <> url]
+              (parent, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
+            ledTo = do
+              edges <- edgesIn dir
+              contents <- dataIn dir
+              pure $ sort [d | e <- edges, e.transition == "data", (n, d) <- contents, n == e.sink]
+        importing "a"
+        ledTo `shouldReturn` ["first"]
+        writeIORef served "second"
+        importing "b"
+        ledTo `shouldReturn` ["first", "second"]
+        -- the same content again adds nothing for the URL
+        importing "c"
+        ledTo `shouldReturn` ["first", "second"]
+  it "imports a directory in one operation" $ inScratch \scratch -> do
+    dir <- graphWith scratch [] "mk a"
+    let files = scratch </> "files"
+    createDirectoryIfMissing True (files </> "sub")
+    for_ [("a", big "one"), ("b", "two"), ("sub" </> "c", big "three")] \(file, content) ->
+      writeFile (files </> file) (content :: ByteString)
+    before <- operationCount dir
+    ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
+    operationCount dir `shouldReturn` oneMore before
+    sort . map snd <$> dataIn dir `shouldReturn` [big "one", big "three", "two"]
+  it "makes a change of each command of a line and each target of at, up to one that fails" $
+    inScratch \scratch -> do
+      dir <- graphWith scratch [] "mk a"
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+        for_ [(0, "p", 1), (0, "p", 2), (0, "p", 3), (1, "x", 4), (2, "x", 4)] \(s, l, o) ->
+          link tx (smallNID s) l (smallNID o)
+      let changesOf command = do
+            [[SQLInteger before]] <- operationCount dir
+            (code, _, _) <- ge dir ["-e", command]
+            [[SQLInteger after]] <- operationCount dir
+            pure (code, after - before)
+          from n = sort . map (.transition) . filter ((== n) . (.source)) <$> edgesIn dir
+      changesOf "mk b; mk c" `shouldReturn` (0, 2)
+      changesOf "at p mk y" `shouldReturn` (0, 3)
+      changesOf "mk d; rn nothing e; mk f" `shouldReturn` (1, 1)
+      from nilNID `shouldReturn` ["a", "b", "c", "d", "p", "p", "p"]
+      -- the third target has no x
+      changesOf "at p rn x z" `shouldReturn` (1, 2)
+      traverse from [smallNID 1, smallNID 2, smallNID 3]
+        `shouldReturn` [["y", "z"], ["y", "z"], ["y"]]
+  it "writes no change that names a blob before the directory of blobs is flushed" $
+    inScratch \scratch -> do
+      dir <- graphWith scratch [] "mk a"
+      let blobs = blobsDirectory dir
+          command = "text b " <> replicate 1100 'x'
+      before <- operationCount dir
+      -- files can be made in a directory that can't be read, but it can't be
+      -- opened to flush it
+      flip finally (setFileMode blobs 0o755) do
+        setFileMode blobs 0o300
+        -- the second time, the file and its directory are there
+        for_ [1, 2 :: Int] \time -> do
+          (code, _, err) <- ge dir ["-e", command]
+          (time, code, err) `shouldSatisfy` \(_, c, _) -> c == 1
+          operationCount dir `shouldReturn` before
+      blobFiles dir `shouldReturn` [unpack (hashHex (contentHash (replicate 1100 120)))]
+      (code, _, err) <- ge dir ["-e", command]
+      (code, err) `shouldSatisfy` ((== 0) . fst)
+      operationCount dir `shouldReturn` oneMore before
   it "stores a URL by its domain, and refuses one with a user name" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
       dir <- graphWith scratch [] "mk a"
@@ -1514,6 +1610,34 @@ spec_labelsInCommands = do
       code' `shouldBe` 0
       decodeUtf8 note'''
         `shouldSatisfy` (("(label-text-missing)\n" :: Text) `isInfixOf`)
+  it "finds and uses a label whose long text isn't on this device" $
+    withAuthors \dir _ -> do
+      let long = replicate 1100 'x'
+          digest = contentHash (encodeUtf8 (pack long :: Text))
+      (code, _, err) <- ge dir ("mk " <> long <> "; mk y")
+      (code, err) `shouldBe` (0, "")
+      let labels = withLogGraph "ge test" (pure ()) dir \g ->
+            withTransaction g Reading id (fmap toList . (`Store.nodesWithContent` digest) . connection)
+      [label] <- labels
+      removeFile (blobPath dir digest)
+      listed dir ("ls " <> long) `shouldReturn` ["*" <> tshow label]
+      (code', _, err') <- ge dir ("mk y/" <> long)
+      (code', err') `shouldSatisfy` ((== 0) . fst)
+      listed dir ("ls y/" <> long) `shouldReturn` ["y/*" <> tshow label]
+      labels `shouldReturn` [label]
+  it "finds a label whose text hasn't arrived by its id, and by no text" $
+    withAuthors \dir _ -> do
+      let unknown = smallNID 60
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        Store.insertEdge tx (Edge plainLabelsNID unknown unknown)
+        Store.insertEdge tx (Edge nilNID unknown (smallNID 3))
+      for_ ["ls word", "ls ''", "ls \"\""] \line ->
+        (line,) <$> listed dir line `shouldReturn` (line, ["no"])
+      listed dir "ls *" >>= (`shouldContain` ["*" <> tshow unknown])
+      listed dir ("ls *" <> show unknown) `shouldReturn` ["*" <> tshow unknown]
+      -- a new edge gets a label of its own
+      _ <- ge dir "mk word"
+      listed dir "ls word" `shouldReturn` ["word"]
   it "skips labels without their texts in a regex, or waits for the texts" $
     withAuthors \dir _ -> do
       let long = replicate 1100 'x' :: String
@@ -2090,6 +2214,74 @@ spec_listedTags =
         ]
         `shouldBe` [["#t", "#u", "#w"], ["#w"]]
 
+-- | Facts that other devices write
+-- (docs/storage-sync-next/data-model.md, "The graph and its log")
+spec_factsOfOtherDevices :: Spec
+spec_factsOfOtherDevices = do
+  let inGraph action = withSystemTempDirectory "ge-others" \scratch -> do
+        let dir = scratch </> "g"
+        createLogGraph dir
+        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+          ensureSystemNodes tx
+          link tx nilNID "a" (smallNID 1)
+        action dir
+        logGivesTables dir
+      -- a change of another device, applied as the sync engine does
+      receive dir actions = withLogGraph "ge test" (pure ()) dir \g -> do
+        let device = replicate 16 8
+            (name, bytes) =
+              either (error . show) id . encodeOperation $
+                Operation
+                  { device,
+                    previous = Nothing,
+                    hlc = Hlc 5 0,
+                    isImport = False,
+                    actions,
+                    random = replicate 8 0,
+                    program = "test",
+                    zone = 0
+                  }
+        execute
+          g.database
+          "INSERT INTO change (id, state, not_sent, device, hlc_wall, hlc_counter, length, bytes)\
+          \ VALUES (?, 1, 0, ?, 5, 0, ?, ?)"
+          [SQLBlob name, SQLBlob device, SQLInteger (fromIntegral (length bytes)), SQLBlob (toStrict bytes)]
+        [[SQLInteger n]] <- query g.database "SELECT max(n) FROM change" []
+        applyStored g.database n
+      ls dir line = do
+        (code, out, err) <- geWith [] dir ["-e", line]
+        (line, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
+        -- (not "no targets")
+        pure (filter ("@" `isInfixOf`) (lines (decodeUtf8 out :: Text)))
+  it "lists an edge that two devices added once" $ inGraph \dir -> do
+    [edge] <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
+      Store.edgesOf (connection tx) Store.AsSink (smallNID 1)
+    receive dir [AddEdge edge]
+    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+      query (connection tx) "SELECT count(*) FROM edge WHERE o = ?" [SQLText (nidRepresentation (smallNID 1))]
+        `shouldReturn` [[SQLInteger 2]]
+      for_ [(Store.AsSource, edge.source), (Store.AsSink, edge.sink)] \(place, n) ->
+        filter (== edge) <$> Store.edgesOf (connection tx) place n `shouldReturn` [edge]
+    length <$> ls dir "ls" `shouldReturn` 1
+    length <$> ls dir "ls a/~a" `shouldReturn` 1
+  it "reads and edits a graph in which system nodes have an unexpected shape" $ inGraph \dir -> do
+    let (tag, unknown) = (smallNID 4, smallNID 60)
+    receive
+      dir
+      [ -- a tag whose name is a label without a text, and one without a name
+        AddEdge (Edge tagsNID unknown tag),
+        AddEdge (Edge tagsNID memberLabelNID (smallNID 5)),
+        AddEdge (Edge tag memberLabelNID (smallNID 1)),
+        -- an entry of the index for no label, and data that ge itself refuses
+        AddEdge (Edge labelsNID unknown (smallNID 6)),
+        SetData tagsNID (inlineContent "data") []
+      ]
+    length <$> ls dir "ls" `shouldReturn` 1
+    ls dir ("ls " <> show tagsNID <> "/*") >>= \tags -> length tags `shouldBe` 2
+    for_ ["mk a/b", "tag #t a", "mk " <> show tag <> "/c", "gc"] (ls dir)
+    length <$> ls dir "ls a/b" `shouldReturn` 1
+    length <$> ls dir "ls #t/." `shouldReturn` 1
+
 -- | @gc@ (docs/storage-sync-next/data-conflicts-in-use.md, "Garbage
 -- collection")
 spec_unreachedNodes :: Spec
@@ -2140,6 +2332,10 @@ spec_unreachedNodes = do
   it "lists the nodes that nothing or only system nodes lead to" $ inGraph \dir ->
     listed <$> ge dir ["-e", "gc"] `shouldReturn` (0, cutOff <> indexed, "")
   it "lists those that tags lead to when asked" $ inGraph \dir ->
+    listed <$> ge dir ["-e", "gc --tagged"] `shouldReturn` (0, cutOff <> indexed <> tagged, "")
+  it "doesn't count what tags lead to as reached, also if the origin leads to tags" $ inGraph \dir -> do
+    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      link tx (n 0) "my tags" (system "tags")
     listed <$> ge dir ["-e", "gc --tagged"] `shouldReturn` (0, cutOff <> indexed <> tagged, "")
   it "leaves out stubs" $ inGraph \dir -> do
     (code, _, _) <- printed <$> ge dir ["-e", "mg @000000000002 @000000000003; rmnf @000000000009"]

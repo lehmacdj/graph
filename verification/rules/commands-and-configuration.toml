@@ -11,8 +11,10 @@ app = "-"
 [[rule]]
 section = "opening-and-creating-graphs"
 text = "Where a finished graph is, it opens that graph and changes nothing."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#opens a graph that is there with --new --sqlite, and changes nothing",
+]
 app = "-"
-gap = "No test runs `--new --sqlite` where a finished graph is."
 
 [[rule]]
 section = "opening-and-creating-graphs"
@@ -59,6 +61,9 @@ gap = "Only checked on a local graph."
 [[rule]]
 section = "how-ge-behaves"
 text = "Each command in a `;` sequence is a change of its own. `at p cmd` makes one change for each target"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a change of each command of a line and each target of at, up to one that fails",
+]
 app = "-"
 
 [[rule]]

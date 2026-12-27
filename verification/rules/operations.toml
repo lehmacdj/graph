@@ -66,11 +66,17 @@ ge = "-"
 [[rule]]
 section = "mapping-commands-to-changes"
 text = "Each command of a `;` sequence is its own change."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a change of each command of a line and each target of at, up to one that fails",
+]
 app = "-"
 
 [[rule]]
 section = "mapping-commands-to-changes"
 text = "as a change of its own for each target"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a change of each command of a line and each target of at, up to one that fails",
+]
 app = "-"
 
 [[rule]]

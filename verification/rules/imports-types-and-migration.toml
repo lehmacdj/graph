@@ -120,6 +120,9 @@ app = "-"
 [[rule]]
 section = "where-imported-urls-are-stored"
 text = "If its content changed, the import adds an edge to the node with the new content and keeps the old one"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps what a URL led to when its content has changed",
+]
 app = "-"
 
 [[rule]]
@@ -136,9 +139,9 @@ section = "directory-imports"
 text = "The files are read, hashed and stored before the transaction, and the import is one change."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the blobs that an :import refused in its transaction stored",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a directory in one operation",
 ]
 app = "-"
-gap = "That the import is one change is unchecked."
 
 [[rule]]
 section = "directory-imports"
@@ -326,7 +329,11 @@ app = "-"
 [[rule]]
 section = "text-without-a-final-newline"
 text = "so nothing is dropped if the new content isn't text"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#drops the newline that an editor adds to text/noeol",
+]
 app = "-"
+gap = "Untried for labels, where ge drops the byte."
 
 [[rule]]
 section = "text-without-a-final-newline"

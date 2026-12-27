@@ -494,9 +494,9 @@ section = "mg-on-labels"
 text = "Two semantic labels can be merged. The survivor then has the names, the description, the index entries and the uses of both."
 ge = [
   "cli/src/DAL/Log/MergeSpec.hs#moves every edge to the first node by id, wherever the other one stood",
+  "cli/src/DAL/Log/MergeSpec.hs#gives the survivor what both semantic labels have",
 ]
 app = "-"
-gap = "The test looks only at the edges of a merged label. The names, the description and the index entries are unchecked."
 
 [[rule]]
 section = "large-merges"

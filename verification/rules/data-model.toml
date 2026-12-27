@@ -52,18 +52,22 @@ text = "Each edge is stored once, by its source, with a row for each live tag. Q
 formal = ["merge.json#two-tags-of-one-edge"]
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists an edge that two devices added once",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#explicitAddsSurviveRemovals",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removesEveryTagOfAnEdge",
 ]
-gap = "No test of ge lists an edge with two live tags."
 
 [[rule]]
 section = "the-graph-and-its-log"
 text = "That is never a reason to refuse a write that came from another device."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#takesWhatAnEditRefuses"]
-gap = "That ge takes such writes is unchecked."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads and edits a graph in which system nodes have an unexpected shape",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#takesWhatAnEditRefuses",
+]
 
 [[rule]]
 section = "the-graph-and-its-log"

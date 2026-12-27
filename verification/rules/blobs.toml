@@ -55,6 +55,9 @@ gap = "Only opening the shard directory to flush an existing file is checked."
 [[rule]]
 section = "the-local-store"
 text = "`blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes no change that names a blob before the directory of blobs is flushed",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#flushesBlobsIfTheFolderIsThere",
 ]
@@ -111,10 +114,16 @@ gap = "Receiving a file is unchecked."
 [[rule]]
 section = "the-local-store"
 text = "Blob files are immutable."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the file of the data that vi edits as it was",
+]
 
 [[rule]]
 section = "the-local-store"
 text = "To edit data, for example with `vi`, a program edits a copy and stores the result as a new blob."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the file of the data that vi edits as it was",
+]
 
 [[rule]]
 section = "the-local-store"
