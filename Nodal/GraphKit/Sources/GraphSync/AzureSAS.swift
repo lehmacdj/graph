@@ -15,6 +15,7 @@ public struct AzureSAS: Sendable, Equatable {
     ///   with it.
     public init(_ text: String, endpoint: URL, container: String) throws(AzureSASError) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !Self.hasAccountKey(text) else { throw .accountKey }
         let parts = text.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
         var parameters: [(String, String)] = []
         for parameter in parts.last!.split(separator: "&") {
@@ -50,6 +51,13 @@ public struct AzureSAS: Sendable, Equatable {
         query = SigV4Signer.canonicalQuery(parameters)
     }
 
+    /// Whether the text is the key of a storage account, 64 bytes in Base64, or a connection
+    /// string with one.
+    private static func hasAccountKey(_ text: String) -> Bool {
+        Data(base64Encoded: text)?.count == 64
+            || text.split(separator: ";").contains { $0.lowercased().hasPrefix("accountkey=") }
+    }
+
     /// Those that a SAS for a container has. It can also set headers of answers (`rsce` and
     /// others), which would spoil what is read.
     private static let parameters: Set = [
@@ -65,6 +73,8 @@ extension AzureSAS: CustomStringConvertible, CustomReflectable {
 /// Why a text can't be the SAS of a bucket. None of these shows the text.
 public enum AzureSASError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case unreadable
+    /// The text is the key of the storage account, or a connection string with it.
+    case accountKey
     case otherContainer(String)
     case noPolicy
     case notForAContainer
@@ -79,6 +89,12 @@ public enum AzureSASError: Error, Equatable, CustomStringConvertible, LocalizedE
             "That is no shared access signature (SAS) of Azure. One looks like "
                 + "si=<policy>&sv=<version>&sr=c&sig=<signature>, or is a URL that ends so "
                 + "(not-a-sas)"
+        case .accountKey:
+            "That looks like an access key of the storage account, which gives access to all of it "
+                + "and can't be revoked for one device. What is wanted is a shared access signature "
+                + "(SAS) for the container, made from a stored access policy: it looks like "
+                + "si=<policy>&sv=<version>&sr=c&sig=<signature>, or is a URL that ends so "
+                + "(account-key-not-sas)"
         case .otherContainer(let container):
             "The URL of that SAS is not the one of the container \(container) in the storage "
                 + "account of the endpoint (sas-for-another-container)"

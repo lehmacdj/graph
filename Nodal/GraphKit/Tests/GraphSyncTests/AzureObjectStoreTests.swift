@@ -234,6 +234,7 @@ import Testing
 
     static let endpoint = URL(string: "https://account.blob.core.windows.net")!
     static let fake = "sv=2024-11-04&si=mac-2026-12&sr=c&sig=FAKE%2Bfake%2F%3D"
+    static let accountKey = Data(repeating: 0xfb, count: 64).base64EncodedString()
 
     func parse(_ text: String) throws(AzureSASError) -> AzureSAS {
         try AzureSAS(text, endpoint: Self.endpoint, container: "graphs")
@@ -265,6 +266,11 @@ import Testing
          .otherParameters),
         ("\(fake)&marker=x", .otherParameters), ("\(fake)&rsce=gzip", .otherParameters),
         ("\(fake)&api-version=2012-02-12", .otherParameters),
+        (accountKey, .accountKey), (" \(accountKey)\n", .accountKey),
+        ("DefaultEndpointsProtocol=https;AccountName=account;AccountKey=\(accountKey);"
+            + "EndpointSuffix=core.windows.net", .accountKey),
+        // too short for a key
+        (Data(repeating: 1, count: 32).base64EncodedString(), .otherParameters),
     ] as [(String, AzureSASError)]) func textsThatAreNoSAS(text: String, error: AzureSASError) {
         #expect(throws: error) { try parse(text) }
     }
