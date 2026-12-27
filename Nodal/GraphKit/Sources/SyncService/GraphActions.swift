@@ -661,8 +661,8 @@ public struct GraphActions: Sendable {
         }
     }
 
-    private func mergeCommand(at remote: RemoteOptions) -> String {
-        "ge sync join --merge \(shellQuoted(path)) <graph id> \(remote.arguments)"
+    private func mergeCommand(into graph: String = "<graph id>", at remote: RemoteOptions) -> String {
+        "ge sync join --merge \(shellQuoted(path)) \(graph) \(remote.arguments)"
     }
 
     /// What to say if a bucket holds other graphs, but not this one, which was then probably
@@ -674,11 +674,13 @@ public struct GraphActions: Sendable {
             try await GraphJoin(from: remote, context).graphs()
         }
         if found.isEmpty || found.contains(graph) { return nil }
+        let merge = found.count == 1
+            ? mergeCommand(into: found[0].hex, at: remote) : mergeCommand(at: remote)
         return """
             \(remote.remote) doesn't hold this graph (\(graph.hex)), but \
             \(found.count == 1 ? "another one" : "others"): \
             \(found.map(\.hex).joined(separator: ", ")). If this graph was merged into \
-            \(found.count == 1 ? "that one" : "one of them"), don't go on: \(mergeCommand(at: remote)) \
+            \(found.count == 1 ? "that one" : "one of them"), don't go on: \(merge) \
             merges this copy into it. The repair would put it there as a graph of its own, whose \
             edits reach no other device.
             """

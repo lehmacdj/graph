@@ -99,7 +99,7 @@ public enum GraphStatus {
         if let time = state.lastListing {
             let date = shownDate(milliseconds: time)
             lines.append(status.missing.isEmpty
-                ? "the bucket lacked nothing on \(date)"
+                ? "the bucket lacked no change on \(date)"
                 : "the bucket lacked \(count(status.missing.count, "change")) on \(date), and this "
                     + "device holds \(shownNumber(status.missing.held)) of them"
                     + (word.map { " (ge sync repair \($0) sends those)" } ?? ""))

@@ -780,7 +780,7 @@ func eventually(
                 #expect(status.status == 0)
                 for line in [
                     "remote: \(mac.place)", "graph id: \(graph)", "engine: running", "log: 2 changes, ",
-                    "the bucket lacked nothing on ", " (this device): synced ", "everything is sent",
+                    "the bucket lacked no change on ", " (this device): synced ", "everything is sent",
                 ] { #expect(status.text.contains(line), "\(status.text)") }
 
                 try await pauseAndRebuild(mac, store)
@@ -1094,7 +1094,7 @@ func eventually(
         let id = try await target.graphID().hex
         let asked = try await mac.run(["repair", "g"], answers: ["n"])
         #expect(asked.status == 1)
-        let merge = "ge sync join --merge \(shellQuoted(mac.path("g"))) <graph id> "
+        let merge = "ge sync join --merge \(shellQuoted(mac.path("g"))) \(id) "
         let found = try #require(asked.text.range(of: "but another one: \(id). "), "\(asked.text)")
         #expect(asked.text.contains(merge + new.joined(separator: " ")), "\(asked.text)")
         let moves = try #require(asked.text.range(of: "The repair moves the graph there"))
