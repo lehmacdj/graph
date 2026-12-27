@@ -326,7 +326,7 @@ writePlan tx plan contents = do
     d <- domainNode domain
     l <- label (PlainText rest)
     Store.insertEdge tx (Edge d l n)
-  types <- newIORef (treeOf [Edge e.source (Named t) e.sink | e <- toList plan.edges, PlainText t <- [e.transition]])
+  types <- newIORef plan.types
   let writeTypeEdge e = do
         l <- case e.transition of
           Named t -> label (PlainText t)

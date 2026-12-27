@@ -79,20 +79,26 @@ data TypeLabel
 
 -- | The tree of these edges, of which those that aren't part of it are left out
 treeOf :: [Edge TypeLabel] -> TypeTree
-treeOf edges = foldl' withEdge emptyTree (fromRoot <> others)
+treeOf edges = foldl' withEdge (foldl' withEdge emptyTree fromRoot) edges
   where
-    (fromRoot, others) = partition ((== mimeTypesNID) . (.source)) edges
+    fromRoot = filter ((== mimeTypesNID) . (.source)) edges
 
 -- | The tree with this edge. One from a top-level type must come after the edge
--- that makes it one.
+-- that makes it one, which can be a root itself. An edge without a text names
+-- nothing.
 withEdge :: TypeTree -> Edge TypeLabel -> TypeTree
 withEdge tree e = case e.transition of
   KindOf -> tree {above = add e.source tree.above}
-  Named text
-    | e.source == mimeTypesNID -> tree {tops = add text tree.tops}
-    | e.source == fileExtensionsNID -> tree {byExtension = add text tree.byExtension}
-    | otherwise ->
-        tree {byMimeType = foldr (add . (`MimeType` text)) tree.byMimeType (namesIn tree.tops e.source)}
+  Named "" -> tree
+  Named text ->
+    let tops
+          | e.source == mimeTypesNID = add text tree.tops
+          | otherwise = tree.tops
+        byExtension
+          | e.source == fileExtensionsNID = add text tree.byExtension
+          | otherwise = tree.byExtension
+        byMimeType = foldr (add . (`MimeType` text)) tree.byMimeType (namesIn tops e.source)
+     in tree {tops, byExtension, byMimeType}
   where
     add :: (Ord k) => k -> Map k (Set NID) -> Map k (Set NID)
     add k = Map.insertWith (<>) k (singletonSet e.sink)
@@ -355,6 +361,20 @@ spec_typeTree = do
   it "takes only the shape of the trees for types" do
     mimeTypesOf jpeg (n 2) `shouldBe` [MimeType "image" "jpeg"]
     map (isType jpeg) [n 1, n 2, n 9] `shouldBe` [False, True, False]
+  it "takes an edge without a text for no name" do
+    allTypes (treeOf [Edge fileExtensionsNID (Named "") (n 1), Edge mimeTypesNID (Named "") (n 2), Edge (n 2) (Named "x") (n 3)])
+      `shouldBe` mempty
+    allTypes (treeOf [Edge mimeTypesNID (Named "text") (n 1), Edge (n 1) (Named "") (n 2)]) `shouldBe` mempty
+  it "takes the roots for top-level types too, if an edge says so" do
+    let tree =
+          treeOf
+            [ Edge mimeTypesNID (Named "plain") (n 1),
+              Edge mimeTypesNID (Named "text") mimeTypesNID,
+              Edge fileExtensionsNID (Named "css") (n 2),
+              Edge mimeTypesNID (Named "text") fileExtensionsNID
+            ]
+    mimeTypesOf tree (n 1) `shouldBe` [MimeType "text" "plain"]
+    mimeTypesOf tree (n 2) `shouldBe` [MimeType "text" "css"]
   it "finds the only type of an extension, in the graph or in the table" do
     found jpeg (Kind (MimeType "image" "jpeg")) ["a.JPG"] `shouldBe` (Right (n 2), Nothing)
     found emptyTree OtherText ["a.hs"] `shouldBe` (Left (MimeType "text" "x-haskell"), Nothing)

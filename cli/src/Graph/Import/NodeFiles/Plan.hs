@@ -29,6 +29,7 @@ import Data.Time.Calendar (fromGregorianValid)
 import Graph.Paths (excludedLargeSystemNodeNIDs)
 import Graph.SystemNodes
 import Graph.SystemNodes.Shared (descriptionLabelNID, systemNodeNamed)
+import Graph.TypeTree
 import Models.Connect
 import Models.Edge
 import Models.NID
@@ -50,6 +51,8 @@ data Plan = Plan
     -- | the nodes of dates that lead to no time of a node, which are left out
     -- like the others
     emptyDates :: Set NID,
+    -- | the types that the graph has
+    types :: TypeTree,
     -- | the nodes that have a type already, maybe one without a MIME type
     typed :: Set NID,
     -- | the edges out of tag nodes and lists of favorites and worse nodes that
@@ -239,7 +242,8 @@ planImport graph withData latest
           urls,
           names = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept],
           emptyDates = (Map.keysSet dates `Set.intersection` gone) `difference` (usedDays <> usedMonths <> usedYears),
-          typed = setFromList [e.sink | e <- others, e.transition == "", any (e.source `member`) [types, extensions]],
+          types,
+          typed = setFromList [e.sink | e <- others, e.transition == "", e.source `member` allTypes types],
           ownLabels = setFromList [e | e <- others, e.transition /= "", e.source `member` lists],
           tags = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept, e.source == tagsNID, e.sink `notMember` excludedLargeSystemNodeNIDs],
           linksInOne = length kept - length edges - length urls,
@@ -252,9 +256,9 @@ planImport graph withData latest
     leadingTo :: Set NID -> [(Edge Text, a, b)] -> Set NID
     leadingTo used below = setFromList [e.source | (e, _, _) <- below, e.sink `member` used]
     planned e
-      | Just l <- lookup e.transition systemLabels = SystemLabel l
-      | e.transition == "", any (e.source `member`) [lists, types, extensions] = SystemLabel memberLabelNID
-      | otherwise = PlainText (toNFC e.transition)
+      | e.transition == "", any (e.source `member`) [lists, allTypes types] = SystemLabel memberLabelNID
+      | otherwise = named e
+    named e = maybe (PlainText (toNFC e.transition)) SystemLabel (lookup e.transition systemLabels)
     systemLabels :: Map Text NID
     systemLabels =
       mapFromList
@@ -266,18 +270,7 @@ planImport graph withData latest
     lists =
       setFromList [e.sink | e <- kept, e.source == tagsNID || e.transition `elem` ["favorites", "worse"]] ::
         Set NID
-    types = namedUnder (namedUnder (singletonSet mimeTypesNID))
-    extensions = namedUnder (singletonSet fileExtensionsNID)
-    -- what edges with a plain label lead to that isn't empty: a member of a
-    -- node directly under mime-types has no type
-    namedUnder :: Set NID -> Set NID
-    namedUnder parents =
-      setFromList
-        [ e.sink
-        | e <- kept,
-          e.source `member` parents,
-          e.transition /= "" && e.transition `notMember` systemLabels
-        ]
+    types = treeOf [Edge e.source (Named t) e.sink | e <- others, PlainText t <- [named e]]
 
 -- | The edges with a label of their own whose nodes don't show the tag, or
 -- aren't in the list, any more. Given are also the nodes of types that the
@@ -484,6 +477,15 @@ spec_planImport = do
     p.times `shouldBe` mapFromList [(tagsNID, singletonSet 1704196800000)]
     p.nodes `shouldBe` singletonSet tagsNID
     p.emptyDates `shouldBe` mempty
+  it "takes no imported URLs for types" do
+    p <-
+      planned
+        [ Edge mimeTypesNID "text" importUrlsNID,
+          Edge importUrlsNID "https://a.com/x" (n 1),
+          Edge (n 1) "" (n 2)
+        ]
+    p.typed `shouldBe` mempty
+    p.edges `shouldSatisfy` member (Edge (n 1) (PlainText "") (n 2))
   it "gives edges the labels that they have in a SQLite graph" do
     p <-
       planned
