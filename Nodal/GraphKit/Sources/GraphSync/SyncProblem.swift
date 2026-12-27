@@ -33,15 +33,15 @@ extension SyncAdvice {
             .flatMap { ["'\($0)'", shellQuoted($0), $0] }
             .map(NSRegularExpression.escapedPattern).joined(separator: "|")
         let path = "(?:\(paths))(?!\\w)"
-        let options = "(?: --(?:endpoint|bucket|prefix|region) (?:'[^']*'|\\S+))*"
-            + "(?: \\(and --region[^)]*\\))?"
+        let region = "(?: \\(and --region[^)]*\\))?"
+        let options = "(?: --(?:endpoint|bucket|prefix|region) (?:'[^'`]*'|[^\\s`]+))*" + region
         replace("ge sync join --merge \(path) ([0-9a-f]+)\(options)",
             "“Merge into another graph” in the sync settings, with the graph id $1")
         replace("ge sync join --merge\\b(?: \(path) <graph id>\(options))?",
             "“Merge into another graph” in the sync settings")
         replace("\\buntil (ge sync resume(?: \(path))?)$", "until you choose $1")
         for (command, name) in Self.names {
-            replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)[\"`]?",
+            replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)[\"`]?\(region)",
                 "“\(name)” in the sync settings")
         }
         replace(": give --merge to do that\\b", ". Choose another name for the new one")
@@ -99,8 +99,8 @@ extension GraphSyncState {
             add("unreadable-entry", .repair, "The sync configuration can't be read",
                 "the sync configuration has an entry for this graph that can't be read, since "
                 + "\(unreadableEntry)\(waiting). " + advice.adapted(
-                    "`\(GraphSyncState.addCommand(directory.path, isBucketKnown: isBucketKnown))` "
-                        + "replaces it", of: directory))
+                    GraphSyncState.addCommand(directory.path, isBucketKnown: isBucketKnown, quote: "`")
+                        + " replaces it", of: directory))
         }
         guard isSynced else {
             if isMerging { merging() }
@@ -185,9 +185,13 @@ extension GraphSyncState {
     }
 
     /// The command that begins an entry of a graph, with the options that it needs then.
-    package static func addCommand(_ directory: String, isBucketKnown: Bool) -> String {
-        "ge sync add \(shellQuoted(directory))"
-            + (isBucketKnown ? "" : " --endpoint <url> --bucket <bucket> --prefix <prefix>")
+    package static func addCommand(
+        _ directory: String, isBucketKnown: Bool, quote: String = ""
+    ) -> String {
+        let command = "\(quote)ge sync add \(shellQuoted(directory))"
+        if isBucketKnown { return command + quote }
+        return command + " --endpoint <url> --bucket <bucket> --prefix <prefix>\(quote) "
+            + "(and --region if the bucket needs another one than auto)"
     }
 
     /// Whether what the engine or a download failed with can end by itself, as the code at its end

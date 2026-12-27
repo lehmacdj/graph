@@ -110,10 +110,11 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .needsRemote(let directory, let reason?):
             return "The sync configuration has an entry for \(directory) that can't be read, since "
                 + "\(reason), and nothing else says which bucket the graph syncs with. So this needs "
-                + "--endpoint, --bucket and --prefix (needs-remote)"
+                + "--endpoint, --bucket and --prefix, and --region if the bucket needs another one than "
+                + "auto (needs-remote)"
         case .needsRemote(let directory, nil):
             return "\(directory) isn't configured yet, so this needs --endpoint, --bucket and "
-                + "--prefix (needs-remote)"
+                + "--prefix, and --region if the bucket needs another one than auto (needs-remote)"
         case .unreadableEntry(let directory, let reason, let isBucketKnown):
             let command = GraphSyncState.addCommand(directory, isBucketKnown: isBucketKnown)
             return "The sync configuration has an entry for \(directory) that can't be read, since "

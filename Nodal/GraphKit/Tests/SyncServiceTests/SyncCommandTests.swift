@@ -507,10 +507,14 @@ func eventually(
         try JSONSerialization.data(withJSONObject: written).write(to: mac.configuration.url)
         let beside = try await mac.run(["status"]).text
         #expect(beside.components(separatedBy: "since it has no endpoint; ").count == 2)
+        // The service begins with g first, so an engine of it would hold its lock long since.
+        let bad = try mac.store("bad")
+        for store in [store, bad] { try await store.write { _ = try $0.createNode() } }
         try await mac.whileServing {
-            try await eventually { try EngineLock.isHeld(graph: mac.store("bad").directory) }
+            try await eventually { try await bad.unsentChanges().count == 0 }
             #expect(try !EngineLock.isHeld(graph: store.directory))
         }
+        #expect(try await store.unsentChanges().count == 1)
     }
 
     /// Its successor doesn't stop the graph, and the command says so.
@@ -528,6 +532,7 @@ func eventually(
             at: other.configuration.url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let entry: [String: Any] = [
             "directory": other.path(name), "pausedSince": "2027-01-15T08:00:00Z", "future": 1,
+            "region": "eu-west-1",
         ]
         try JSONSerialization.data(withJSONObject: ["graphs": [entry]])
             .write(to: other.configuration.url)
@@ -541,14 +546,15 @@ func eventually(
         #expect(refusal.text.contains("(needs-remote)") && !refusal.text.contains("isn't configured yet"))
         if command == "add" {
             let status = try await other.run(["status", name]).text
-            #expect(status.contains("--endpoint <url> --bucket <bucket> --prefix <prefix>` replaces it"))
-            #expect(try await other.run(["pause", name]).text.contains("--prefix <prefix> replaces it"))
+            #expect(status.contains("--endpoint <url> --bucket <bucket> --prefix <prefix>` (and --region if"))
+            #expect(try await other.run(["pause", name]).text.contains("--prefix <prefix> (and --region if"))
         }
 
         let remote = command == "add" ? mac.remote.dropLast() + ["q"] : mac.remote
         let (status, text) = try await other.run(words + remote)
         #expect(status == 0)
         #expect(text.contains("It had a pause, which is lost") && text.contains("(stop-lost)"))
+        #expect(text.components(separatedBy: "(region-lost)").count == 2)
         let configuration = try other.configuration.load()
         #expect(configuration.unreadable.isEmpty)
         #expect(configuration.graph(directory: other.path(name))?.isPaused == false)

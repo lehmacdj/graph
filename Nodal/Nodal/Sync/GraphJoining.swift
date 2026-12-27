@@ -74,10 +74,10 @@ final class GraphJoining {
     func join(_ graph: GraphID, as name: String, in parent: URL, code: String) {
         run(at: AppGraphs.url(named: name, in: parent)) { [self] in
             let directory = try AppGraphs.validated(name, in: parent)
-            let lostStops = try await Self.join(
+            let losses = try await Self.join(
                 graph, in: remote, at: directory, code: code.isEmpty ? nil : code, context
             ).map { SyncAdvice.app.adapted($0, of: directory) }
-            let notes = [context.places.warning(for: directory), lostStops, await startService()]
+            let notes = ([context.places.warning(for: directory)] + losses + [await startService()])
                 .compactMap(\.self)
             joined = Joined(directory: directory, note: notes.isEmpty ? nil : notes.joined(separator: "\n\n"))
         }
@@ -99,8 +99,8 @@ final class GraphJoining {
     @concurrent private nonisolated static func join(
         _ graph: GraphID, in remote: RemoteOptions, at directory: URL, code: String?,
         _ context: ServiceContext
-    ) async throws -> String? {
-        try await GraphJoin(from: remote, context).join(graph, at: directory, code: code).lostStops
+    ) async throws -> [String] {
+        try await GraphJoin(from: remote, context).join(graph, at: directory, code: code).losses
     }
 
     private func forget() { (problem, isKeyMissing) = (nil, false) }

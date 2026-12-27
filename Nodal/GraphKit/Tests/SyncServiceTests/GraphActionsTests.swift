@@ -352,6 +352,12 @@ extension LogStore {
             "ge sync join --merge '/graphs/my notes' <graph id> --endpoint https://e --bucket b "
                 + "--prefix p merges it", of: directory)
             == "“Merge into another graph” in the sync settings merges it")
+        for quote in ["", "`"] {
+            #expect(SyncAdvice.app.adapted(
+                GraphSyncState.addCommand("/graphs/my notes", isBucketKnown: false, quote: quote)
+                    + " replaces it", of: directory)
+                == "“Enable sync” in the sync settings replaces it")
+        }
         let key = GraphKeys(graph: graph, key: try GraphKey.random()).id
         #expect(app(WrongGraphKey(object: "o", found: key, expected: key)).contains(
             "with “Merge into another graph” in the sync settings. Otherwise"))

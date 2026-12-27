@@ -55,8 +55,9 @@ public final class EmbeddedService {
             paths += configured.map(\.directory).filter { !paths.contains($0) }
             for path in paths {
                 do {
-                    guard try await Self.finishInterrupted(path, context) else { continue }
+                    guard let losses = try await Self.finishInterrupted(path, context) else { continue }
                     logger.notice("Finished an interrupted recovery of \(path, privacy: .public)")
+                    for loss in losses { logger.warning("\(loss, privacy: .public)") }
                 } catch {
                     logger.error("""
                         Can't look for an interrupted recovery of \(path, privacy: .public): \
@@ -67,18 +68,19 @@ public final class EmbeddedService {
         }
     }
 
-    /// - Returns: false if there was none.
+    /// - Returns: what was lost with an entry that couldn't be read. Nil if there was no recovery.
     @concurrent private nonisolated static func finishInterrupted(
         _ path: String, _ context: ServiceContext
-    ) async throws -> Bool {
+    ) async throws -> [String]? {
         try checkGraph(at: path)
         let store = try LogStore(
             at: URL(filePath: path, directoryHint: .isDirectory), options: context.storeOptions)
         let entry = context.configuration.entry(directory: path)
         let hasMarks = try await entry.read()?.recoveries.isEmpty == false
-        guard try await store.pendingMerge() != nil || hasMarks else { return false }
+        guard try await store.pendingMerge() != nil || hasMarks else { return nil }
+        let before = try context.configuration.load()
         try await GraphRecovery(store, entry: entry).resume(keepsPause: true)
-        return true
+        return before.losses(path, since: context.configuration)
     }
 
     /// Syncs the configured graphs until `stop`. Nothing if it does already.

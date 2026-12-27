@@ -121,16 +121,15 @@ struct SyncCommands {
         guard try askForCredentials(remote) else {
             throw ServiceError.noCredentials(remote.bucketID)
         }
-        let (store, isNew, lostStops) = try await GraphJoin(from: remote, context)
+        let (store, isNew, losses) = try await GraphJoin(from: remote, context)
             .join(graph, at: url)
         // An earlier join can have ended without its command.
         let isJoining = try await store.syncState().maintenance == .joining
         say((isNew ? "Created \(path) as a new device"
                 : isJoining ? "\(path) is a new device" : "\(path) is a device already")
             + " of graph \(graph.hex), which syncs with \(remote.remote)")
-        for warning in [context.places.warning(for: url), lostStops].compactMap(\.self) {
-            warn(warning)
-        }
+        if let warning = context.places.warning(for: url) { warn(warning) }
+        losses.forEach(warn)
         let isDone = try await actions(store).waitForEngine("Reading the history") { state in
             state.maintenance == .joining ? try await store.historyProgress()?.description : nil
         }

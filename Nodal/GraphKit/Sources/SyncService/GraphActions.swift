@@ -176,7 +176,8 @@ public struct GraphActions: Sendable {
     public func add(_ given: RemoteOptions?) async throws {
         try context.places.check(store.directory)
         var (graph, state) = try await whatToAdd(given, context.configuration.load())
-        var (hasCredentials, isAdded, lostStops) = (false, false, String?.none)
+        var (hasCredentials, isAdded) = (false, false)
+        var losses: [String] = []
         while !isAdded {
             let asked = graph.remote.bucketID
             // Nobody waits for the user's answer, and the switch looks into the bucket with it.
@@ -187,7 +188,7 @@ public struct GraphActions: Sendable {
                 // One that was faster can have named another bucket, for which nobody was asked.
                 guard graph.remote.bucketID == asked else { return (graph, state, false) }
                 if state.mode == .local { try await switchToSynced(graph.remote) }
-                lostStops = configuration.lostStops(path)
+                losses = configuration.losses(path, replacedBy: graph.remote)
                 configuration.set(GraphConfiguration(directory: path, graph))
                 return (graph, state, true)
             }
@@ -224,7 +225,7 @@ public struct GraphActions: Sendable {
         }
         await warnOfCopies(of: state.graph, elsewhereThan: remote.remote)
         for stop in graph.stops(of: store.directory) { warn("\(stop)") }
-        if let lostStops { warn(lostStops) }
+        losses.forEach(warn)
         if !isElsewhere {
             say("On another device: " + (context.advice == .app
                 ? "“Join a synced graph…” with \(remote.remote) and the graph id \(state.graph.hex)"
@@ -362,6 +363,9 @@ public struct GraphActions: Sendable {
         try context.places.check(store.directory)
         try configured?.graph.checkNotStopped(store.directory)
         try requireCredentials(remote)
+        // Soon, but also if it fails after the step that replaces the entry.
+        var hasWarned = false
+        defer { if !hasWarned { warnOfLosses(since: configuration) } }
         try await leave(
             isAgreed: isAgreed,
             question: { state in
@@ -379,7 +383,8 @@ public struct GraphActions: Sendable {
                     into: graph, at: remote, in: try context.openBucket(remote), keys: keys)
             })
         say("Merged \(path) into graph \(graph.hex), which syncs with \(remote.remote)")
-        if let lostStops = configuration.lostStops(path) { warn(lostStops) }
+        warnOfLosses(since: configuration)
+        hasWarned = true
         warnOfPlace()
         try await waitForRepair()
     }
@@ -574,6 +579,11 @@ public struct GraphActions: Sendable {
 
     // MARK: Pausing
 
+    /// Says what was lost if an entry that couldn't be read has been replaced since then.
+    private func warnOfLosses(since old: ServiceConfiguration) {
+        old.losses(path, since: context.configuration).forEach(warn)
+    }
+
     /// What to say if a command needs the graph's entry, and there is none that can be read.
     private func lacksEntry(_ configuration: ServiceConfiguration) async throws -> any Error {
         guard let entry = configuration.unreadable(directory: path) else {
@@ -604,6 +614,8 @@ public struct GraphActions: Sendable {
         if before == nil, try await store.pendingMerge() == nil {
             throw try await lacksEntry(configuration)
         }
+        // The end of a merge makes the entry anew.
+        defer { warnOfLosses(since: configuration) }
         let hasFinished = try await interruptible(
             "What stopped the graph stays until ge sync resume is run again"
         ) { try await recovery.resume() }

@@ -137,6 +137,8 @@ public struct UnreadableEntry: Sendable, Equatable {
     public let reason: String
     /// Whether it seems to say that the user has paused the graph, or that a recovery stops it.
     fileprivate let isPaused: Bool, hasMarks: Bool
+    /// Nil if it has none that can be shown.
+    fileprivate let region: String?
     fileprivate let value: JSONValue
     fileprivate var unknown = UnknownFields()
 
@@ -144,11 +146,13 @@ public struct UnreadableEntry: Sendable, Equatable {
         reason = (error as? Reason)?.text ?? describe(error)
         value = try JSONValue(from: decoder)
         guard case .object(let fields) = value else {
-            (isPaused, hasMarks) = (false, false)
+            (isPaused, hasMarks, region) = (false, false, nil)
             return
         }
         isPaused = fields["pausedSince"].map { $0 != .null } ?? false
         hasMarks = fields["recoveries"].map { $0 != .null && $0 != .array([]) } ?? false
+        region = if case .string(let region) = fields["region"], !region.contains("?"),
+            !RemoteOptions.hasSignature(region) { region } else { nil }
         directory = try? GraphConfiguration.directory(from: decoder)
         unknown = try UnknownFields(of: decoder, besides: GraphConfiguration.CodingKeys.allCases)
     }
@@ -182,7 +186,7 @@ extension RemoteOptions {
     }
 
     /// A signature alone ends with "=".
-    private static func hasSignature(_ text: String) -> Bool {
+    fileprivate static func hasSignature(_ text: String) -> Bool {
         text.hasSuffix("=") || text.range(of: "sig=", options: .caseInsensitive) != nil
     }
 
@@ -332,22 +336,40 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         .needsRemote(directory, unreadable: unreadable(directory: directory)?.reason)
     }
 
-    /// What to say once `set` has replaced an entry of `directory` that couldn't be read, if that
-    /// ends what stopped the graph.
-    func lostStops(_ directory: String) -> String? {
+    /// What to say once `set` has replaced an entry of `directory` that couldn't be read, of what
+    /// it had and the new one lacks: what stopped the graph, and a region.
+    /// - Parameter remote: that of the new entry.
+    func losses(_ directory: String, replacedBy remote: RemoteOptions) -> [String] {
         let isSame = Self.isSame(directory)
         let old = unreadable.filter { $0.directory.map(isSame) == true }
-        if old.isEmpty { return nil }
+        if old.isEmpty { return [] }
         let others = graphs.filter { isSame($0.directory) }.map(\.graph)
+        let unread = "The old entry of \(directory) in the sync configuration couldn't be read. It had "
+        var losses: [String] = []
         let lost = [
             old.contains(where: \.isPaused) || others.contains(where: \.isPaused) ? "a pause" : nil,
             old.contains(where: \.hasMarks) || others.contains { !$0.recoveries.isEmpty }
                 ? "the mark of a recovery" : nil,
         ].compactMap(\.self).joined(separator: " and ")
-        if lost.isEmpty { return nil }
-        return "The old entry of \(directory) in the sync configuration couldn't be read. It had "
-            + "\(lost), which is lost, so nothing keeps the graph from syncing now. ge sync pause "
-            + "\(shellQuoted(directory)) pauses it (stop-lost)"
+        if !lost.isEmpty {
+            losses.append(unread + "\(lost), which is lost, so nothing keeps the graph from syncing "
+                + "now. ge sync pause \(shellQuoted(directory)) pauses it (stop-lost)")
+        }
+        // The database doesn't have it either.
+        if let region = old.compactMap(\.region).first(where: { $0 != remote.region }) {
+            var corrected = remote
+            corrected.region = region
+            losses.append(unread + "the region \(region), and the new one has \(remote.region). If the "
+                + "bucket needs the old one, ge sync add \(shellQuoted(directory)) "
+                + "\(corrected.arguments) puts it back (region-lost)")
+        }
+        return losses
+    }
+
+    /// The same once another step has replaced the entry in the file. Nothing if none has.
+    func losses(_ directory: String, since file: ConfigurationFile) -> [String] {
+        guard let now = try? file.load().graph(directory: directory) else { return [] }
+        return losses(directory, replacedBy: now.remote)
     }
 
     /// Whether another path leads to this directory.

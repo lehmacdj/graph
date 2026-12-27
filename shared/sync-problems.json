@@ -228,7 +228,7 @@
         {
           "code": "unreadable-entry",
           "kind": "repair",
-          "ge": "the sync configuration has an entry for this graph that can't be read, since it has no bucket. `ge sync add '/graphs/my notes' --endpoint <url> --bucket <bucket> --prefix <prefix>` replaces it (unreadable-entry)",
+          "ge": "the sync configuration has an entry for this graph that can't be read, since it has no bucket. `ge sync add '/graphs/my notes' --endpoint <url> --bucket <bucket> --prefix <prefix>` (and --region if the bucket needs another one than auto) replaces it (unreadable-entry)",
           "app": "the sync configuration has an entry for this graph that can't be read, since it has no bucket. “Enable sync” in the sync settings replaces it (unreadable-entry)"
         }
       ]

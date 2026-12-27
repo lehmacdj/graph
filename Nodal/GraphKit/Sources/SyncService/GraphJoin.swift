@@ -31,11 +31,11 @@ public struct GraphJoin: Sendable {
     ///   Drive, and not on a network drive.
     /// - Parameter code: the graph's key code, if this device may lack the key.
     /// - Returns: the graph, whether this has created it, and what to say if an old entry of the
-    ///   directory couldn't be read and had stopped the graph.
+    ///   directory couldn't be read (see `ServiceConfiguration.losses`).
     @discardableResult
     public func join(
         _ graph: GraphID, at directory: URL, code: String? = nil
-    ) async throws -> (store: LogStore, isNew: Bool, lostStops: String?) {
+    ) async throws -> (store: LogStore, isNew: Bool, losses: [String]) {
         try context.places.check(directory)
         let path = realPath(directory.path)
         // As in `add`, others see the graph and its entry, or neither.
@@ -47,9 +47,9 @@ public struct GraphJoin: Sendable {
             var graph = (isNew ? nil : configuration.graph(directory: path)?.graph)
                 ?? ConfiguredGraph(remote: remote)
             graph.remote = remote
-            let lostStops = configuration.lostStops(path)
+            let losses = configuration.losses(path, replacedBy: remote)
             configuration.set(GraphConfiguration(directory: path, graph))
-            return (store, isNew, lostStops)
+            return (store, isNew, losses)
         }
     }
 }

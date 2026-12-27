@@ -90,7 +90,12 @@ warningsOf dir now s
       "the sync configuration has an entry for this graph that can't be read, since "
         <> reason
         <> end
-        <> commandWith (if s.isBucketKnown then "" else " --endpoint <url> --bucket <bucket> --prefix <prefix>") "add"
+        <> ( if s.isBucketKnown
+               then command "add"
+               else
+                 commandWith " --endpoint <url> --bucket <bucket> --prefix <prefix>" "add"
+                   <> " (and --region if the bucket needs another one than auto)"
+           )
         <> " replaces it (unreadable-entry)"
     paused since =
       "syncing this graph is paused since "

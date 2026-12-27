@@ -306,12 +306,33 @@ func temporaryDirectory() -> URL {
         #expect(read.graph(directory: "/g") == nil)
         #expect(read.unreadable(directory: "/g")?.reason == "it has no endpoint")
         #expect(read.directories == ["/g"])
-        #expect(read.lostStops("/g")?.contains("It had a pause and the mark of a recovery, which is lost") == true)
-        #expect(read.lostStops("/h") == nil)
+        let remote = read.graphs[0].remote
+        let losses = read.losses("/g", replacedBy: remote)
+        #expect(losses.count == 1)
+        #expect(losses[0].contains("It had a pause and the mark of a recovery, which is lost"))
+        #expect(read.losses("/h", replacedBy: remote).isEmpty)
         read.set(GraphConfiguration(directory: "/g", ConfiguredGraph(remote: read.graphs[0].remote)))
         #expect(read.graphs.count == 1 && read.unreadable.isEmpty)
         #expect(read.graph(directory: "/g")?.graph.isStopped == false)
-        #expect(read.lostStops("/g") == nil)
+        #expect(read.losses("/g", replacedBy: remote).isEmpty)
+    }
+
+    /// The database doesn't know the region, so nobody else could say that it is lost.
+    @Test func lostRegion() throws {
+        try write(["graphs": [
+            ["directory": "/g", "region": "eu-west-1"], ["directory": "/h", "region": "a?sig=secret"],
+        ]])
+        let read = try file.load()
+        var remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p", region: "auto")
+        let losses = read.losses("/g", replacedBy: remote)
+        #expect(losses.count == 1)
+        #expect(losses[0].contains("the region eu-west-1, and the new one has auto"))
+        #expect(losses[0].hasSuffix(
+            "ge sync add /g --endpoint https://e --bucket b --prefix p --region eu-west-1 puts it back "
+                + "(region-lost)"))
+        #expect(read.losses("/h", replacedBy: remote).isEmpty)
+        remote.region = "eu-west-1"
+        #expect(read.losses("/g", replacedBy: remote).isEmpty)
     }
 
     private func write(_ json: [String: Any]) throws {
