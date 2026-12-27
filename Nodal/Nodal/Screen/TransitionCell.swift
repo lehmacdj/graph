@@ -325,7 +325,9 @@ struct TransitionCell: View {
     }
 
     var body: some View {
-        cellButton
+        // a stack is always one row; with only the button, whose type varies, the list has to
+        // make every row of the node, on every change, to know how many there are
+        VStack { cellButton }
             .contextMenu {
                 nodeMenuItems(
                     nid: vm.destination.nid,
