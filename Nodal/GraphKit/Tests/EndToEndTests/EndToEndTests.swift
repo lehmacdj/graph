@@ -13,6 +13,9 @@ private final class BundleMarker {}
 private let executable = Bundle(for: BundleMarker.self).bundleURL.deletingLastPathComponent()
     .appending(path: "graph-syncd-for-tests")
 
+/// A `ge`, for the tests that need one.
+private let pathOfGe = ProcessInfo.processInfo.environment["GE"]
+
 /// The directory of this run's tests, which is removed when the run ends.
 private let directoryOfTheRun: URL = {
     atexit { try? FileManager.default.removeItem(at: directoryOfTheRun) }
@@ -36,15 +39,15 @@ private extension LogStore.Options {
 private final class Device {
     let root: URL
     let bucket: URL
-    /// The keys of a graph reach every device of a person.
+    /// The keys of a graph reach every device of a person, if the devices share this file.
     let keys: URL
     private var processes: [Process] = []
     private var logs = 0
 
-    init(sharing other: Device? = nil) throws {
+    init(sharing other: Device? = nil, sharesKeys: Bool = true) throws {
         root = try newDirectory()
         bucket = other?.bucket ?? root.appending(path: "remote", directoryHint: .isDirectory)
-        keys = other?.keys ?? root.appending(path: "keys.json")
+        keys = (sharesKeys ? other?.keys : nil) ?? root.appending(path: "keys.json")
     }
 
     /// Ends only what this has started.
@@ -59,7 +62,10 @@ private final class Device {
         ["--endpoint", bucket.absoluteString, "--bucket", "b", "--prefix", "p"]
     }
     var graph: String { root.appending(path: "g").path }
-    var configuration: URL { root.appending(path: "support/config.json") }
+    /// Where `ge` looks for it, with `root` as the home directory.
+    var configuration: URL {
+        root.appending(path: "Library/Application Support/graph-syncd/config.json")
+    }
 
     /// Starts the program, with its output in a file.
     /// - Parameter terminal: standard input, instead of the text.
@@ -74,10 +80,7 @@ private final class Device {
         let process = Process()
         process.executableURL = executable
         process.currentDirectoryURL = root
-        process.arguments = arguments + [
-            "--config", configuration.path, "--no-launchctl", "--keys-file", keys.path,
-            "--credentials-file", root.appending(path: "credentials.json").path,
-        ]
+        process.arguments = arguments + options
         let output = try other ?? FileHandle(forWritingTo: log)
         (process.standardOutput, process.standardError) = (output, output)
         if let terminal {
@@ -116,6 +119,36 @@ private final class Device {
             keyboard: FileHandle(fileDescriptor: master, closeOnDealloc: true), terminal: terminal)
         try await question.appears()
         return question
+    }
+
+    /// Nothing that belongs to the user is read or changed with these.
+    private var options: [String] {
+        [
+            "--config", configuration.path, "--no-launchctl", "--keys-file", keys.path,
+            "--credentials-file", root.appending(path: "credentials.json").path,
+        ]
+    }
+
+    /// Runs `ge` with these arguments, and `ge sync` with this service.
+    func ge(_ arguments: [String]) async throws -> (status: Int32, text: String) {
+        logs += 1
+        let log = root.appending(path: "\(logs).log")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let process = Process()
+        process.executableURL = URL(filePath: try #require(pathOfGe))
+        process.currentDirectoryURL = root
+        process.arguments = arguments + (arguments.first == "sync" ? options : [])
+        process.environment = ProcessInfo.processInfo.environment.merging([
+            "HOME": root.path, "XDG_DATA_HOME": root.appending(path: "xdg").path,
+            "GRAPH_SYNCD": executable.path,
+        ]) { $1 }
+        let output = try FileHandle(forWritingTo: log)
+        (process.standardOutput, process.standardError) = (output, output)
+        process.standardInput = FileHandle.nullDevice
+        try process.run()
+        processes.append(process)
+        try await end(of: process)
+        return (process.terminationStatus, try String(contentsOf: log, encoding: .utf8))
     }
 
     func remote(prefix: String) -> [String] { Array(remote.dropLast()) + [prefix] }
@@ -883,6 +916,285 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         service.process.terminate()
         try await end(of: service.process)
         #expect(service.process.terminationStatus == 0)
+    }
+
+    // MARK: Whole procedures
+
+    /// Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+    @Test(.enabled(if: pathOfGe != nil)) func usedWithGe() async throws {
+        let first = try Device(), second = try Device(sharing: first)
+        func ge(_ device: Device, _ arguments: [String]) async throws -> String {
+            let (status, text) = try await device.ge(arguments)
+            #expect(status == 0, "\(arguments): \(text)")
+            return text
+        }
+        let long = String(repeating: "wordInALongText ", count: 5_000)
+        _ = try await ge(
+            first, ["--new", "--sqlite", "g", "-e", "text labelOfAShortText wordInAShortText"])
+        _ = try await ge(first, ["g", "-e", "text labelOfALongText \(long)"])
+        _ = try await ge(first, ["sync", "add", "g"] + first.remote)
+        _ = try first.start(["run"])
+        let one = try first.open()
+        try await eventually("everything is sent") { try await one.unsentChanges().count == 0 }
+
+        _ = try second.start(["run"])
+        let id = try await one.graphID().hex
+        let joined = try await ge(second, ["sync", "join", "g", id] + first.remote)
+        #expect(joined.contains("is complete"))
+        let two = try second.open()
+        #expect(try await ge(second, ["g", "-e", "at labelOfAShortText cat"]) == "wordInAShortText")
+        // The file comes when `ge` needs it.
+        #expect(files(of: one).count == 1 && files(of: two).isEmpty)
+        #expect(
+            try await ge(second, ["g", "-e", "at labelOfALongText cat"])
+                .contains("wordInALongText word"))
+        #expect(files(of: two) == files(of: one))
+
+        // Both edit one text at once, which is a conflict on both, and one of them settles it.
+        for device in [first, second] {
+            #expect(try await device.run(["pause", "g"]).status == 0)
+        }
+        for (device, text) in [(first, "one"), (second, "two")] {
+            _ = try await ge(device, ["g", "-e", "text \(text) \(text)"])
+            _ = try await ge(device, ["g", "-e", "at labelOfAShortText {sd @000000000000/\(text)}"])
+        }
+        for device in [first, second] {
+            #expect(try await device.run(["resume", "g"]).status == 0)
+        }
+        for device in [first, second] {
+            try await eventually("the conflict is there") {
+                try await device.ge(["g", "-e", "at labelOfAShortText cat"]).text.contains("conflict")
+            }
+        }
+        _ = try await ge(second, ["g", "-e", "at labelOfAShortText {sd @000000000000/two}"])
+        try await eventually("it is settled") {
+            try await device(first, shows: "two", at: "labelOfAShortText")
+        }
+        #expect(try await one.nodes() == two.nodes())
+        try await expectNothingInTheClear(
+            in: first.bucket, ["labelOf", "wordIn"], of: [one, two])
+    }
+
+    private func device(_ device: Device, shows text: String, at label: String) async throws -> Bool {
+        try await device.ge(["g", "-e", "at \(label) cat"]).text == text
+    }
+
+    /// The hashes of the files that are there.
+    private func files(of store: LogStore) -> Set<String> {
+        let names = FileManager.default.enumerator(atPath: store.blobs.root.path)
+        return Set((names?.allObjects as? [String] ?? []).map { ($0 as NSString).lastPathComponent }
+            .filter { $0.count == 64 })
+    }
+
+    /// Neither the words, nor ids of nodes, names of devices or hashes of files,
+    /// in the names or in the contents of the objects.
+    private func expectNothingInTheClear(
+        in bucket: URL, _ words: [String], of stores: [LogStore]
+    ) async throws {
+        var secrets = words.map { Data($0.utf8) }
+        for store in stores {
+            for node in try await store.nodes() where node != .origin {
+                secrets.append(Data(node.description.utf8))
+            }
+            for device in try await store.devices() where !device.name.isEmpty {
+                secrets.append(Data(device.name.utf8))
+            }
+            for hash in files(of: store) {
+                secrets += [Data(hash.utf8), try #require(ContentHash(hex: hash)).bytes]
+            }
+        }
+        let names = try objects(in: bucket)
+        for name in names {
+            let content = try Data(contentsOf: bucket.appending(path: "b").appending(path: name))
+            for secret in secrets {
+                #expect(content.range(of: secret) == nil)
+                #expect(Data(name.utf8).range(of: secret) == nil)
+            }
+        }
+        #expect(names.count > 5 && secrets.count > 20)
+    }
+
+    /// The names of the files that hold the objects, where `%2F` stands for a slash.
+    private func objects(in bucket: URL, of graph: String? = nil) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: bucket.appending(path: "b").path)
+            .filter { !$0.hasPrefix(".") && (graph.map($0.contains) ?? true) }
+    }
+
+    /// A backup by `ge` is put in the place of the graph, and added again as `ge` says. The
+    /// graph in its old place has an edit that wasn't sent.
+    @Test(.enabled(if: pathOfGe != nil)) func backupIsPutBack() async throws {
+        let (first, second, hash) = try await twoDevices()
+        let one = try first.open(), two = try second.open()
+        try await one.want(hash)
+        try await eventually("the file is here") { one.blobs.contains(hash) }
+        let backup = try await first.ge(["backup", "g", "copy"])
+        #expect(backup.status == 0, "\(backup.text)")
+        #expect(backup.text.contains("ge sync add"), "\(backup.text)")
+
+        let sent = try await addNode(one)
+        try await eventually("an edit after the backup") { try await two.nodes().contains(sent) }
+        #expect(try await first.run(["pause", "g"]).status == 0)
+        let unsent = try await addNode(one)
+        let old = first.root.appending(path: "old")
+        try FileManager.default.moveItem(at: one.directory, to: old)
+        try FileManager.default.moveItem(at: first.root.appending(path: "copy"), to: one.directory)
+        #expect(try await first.run(["resume", "g"]).status == 0)
+        let restored = try first.open()
+        let before = try await restored.syncState()
+        for name in ["g", "old"] {
+            let add = try await first.ge(["sync", "add", name] + first.remote)
+            #expect(add.status == 0, "\(add.text)")
+            #expect(!add.text.contains("Switched"))
+        }
+        #expect(try await restored.syncState().device == before.device)
+        for store in [restored, two] {
+            try await eventually("everything is everywhere") {
+                let nodes = try await store.nodes()
+                return nodes.contains(sent) && nodes.contains(unsent)
+            }
+        }
+        #expect(restored.blobs.contains(hash))
+        #expect(try await restored.notices().isEmpty)
+    }
+
+    /// The key reaches a device late, and nothing tells its service.
+    @Test func keyComesLater() async throws {
+        let first = try Device(), second = try Device(sharing: first, sharesKeys: false)
+        let one = try await first.create()
+        #expect(try await first.run(["add", "g"] + first.remote).status == 0)
+        _ = try first.start(["run"])
+        try await eventually("everything is sent") { try await one.unsentChanges().count == 0 }
+        try FileManager.default.copyItem(at: first.keys, to: second.keys)
+        let service = try second.start(["run"]).process
+        let id = try await one.graphID().hex
+        #expect(try await second.run(["join", "g", id] + first.remote).status == 0)
+        service.terminate()
+        try await end(of: service)
+
+        let away = second.root.appending(path: "away.json")
+        try FileManager.default.moveItem(at: second.keys, to: away)
+        _ = try second.start(["run"])
+        let node = try await addNode(one), two = try second.open()
+        let own = try await addNode(two)
+        try await eventually("it says so", posting: false) {
+            try await second.run(["status", "g"]).text.contains("(key-needed)")
+        }
+        #expect(try await !two.nodes().contains(node))
+        #expect(try await two.unsentChanges().count == 1)
+        try FileManager.default.moveItem(at: away, to: second.keys)
+        try await eventually("they sync", within: .seconds(150), posting: false) {
+            let (here, there) = (try await one.nodes(), try await two.nodes())
+            return here.contains(own) && there.contains(node)
+        }
+        #expect(try await !second.run(["status", "g"]).text.contains("(key-needed)"))
+    }
+
+    /// Copies of a local graph are added to one place at once, on devices with the same key
+    /// or with one each. One goes on, and the other stops and is merged.
+    @Test(arguments: [true, false]) func copiesAddedAtOnce(sharesKeys: Bool) async throws {
+        let first = try Device(), second = try Device(sharing: first, sharesKeys: sharesKeys)
+        let devices = [first, second]
+        _ = try await first.create()
+        try FileManager.default.copyItem(
+            at: first.root.appending(path: "g"), to: second.root.appending(path: "g"))
+        let stores = try devices.map { try $0.open() }
+        let nodes = [try await addNode(stores[0]), try await addNode(stores[1])]
+        let services = try devices.map { try $0.start(["run"]).process }
+        let adds = try devices.map { try $0.start(["add", "g"] + $0.remote).process }
+        for add in adds { try await end(of: add) }
+        #expect(adds.allSatisfy { $0.terminationStatus == 0 })
+
+        func refused() async throws -> [Int] {
+            var found: [Int] = []
+            for i in 0...1 where try await devices[i].run(["status", "g"]).text
+                .contains("(graph-already-exists)") { found.append(i) }
+            return found
+        }
+        try await eventually("one is refused") { try await refused().count == 1 }
+        let loser = try await refused()[0], winner = 1 - loser
+        // It stays so after a restart.
+        services[loser].terminate()
+        try await end(of: services[loser])
+        _ = try devices[loser].start(["run"])
+        try await eventually("the other one sends") {
+            try await stores[winner].unsentChanges().count == 0
+        }
+        #expect(try await refused() == [loser])
+        #expect(try await !stores[winner].nodes().contains(nodes[loser]))
+
+        if !sharesKeys {
+            // iCloud Keychain brings the key.
+            var keys = try JSONSerialization.jsonObject(
+                with: Data(contentsOf: devices[winner].keys)) as! [String: [String: String]]
+            let own = try JSONSerialization.jsonObject(
+                with: Data(contentsOf: devices[loser].keys)) as! [String: [String: String]]
+            for (graph, items) in own { keys[graph, default: [:]].merge(items) { $1 } }
+            #expect(keys.values.first?.count == 2)
+            try JSONSerialization.data(withJSONObject: keys)
+                .write(to: devices[loser].keys, options: .atomic)
+        }
+        let id = try await stores[winner].graphID().hex
+        let merge = try await devices[loser].run(
+            ["join", "--merge", "g", id, "--yes"] + first.remote)
+        #expect(merge.status == 0, "\(merge.text)")
+        try await eventually("both have everything") {
+            let (here, there) = (try await stores[0].nodes(), try await stores[1].nodes())
+            return here == there && nodes.allSatisfy(here.contains)
+        }
+        #expect(try await refused().isEmpty)
+    }
+
+    /// The steps after the loss of a device (encryption.md, "A lost or stolen device"), without
+    /// those at the provider and at Apple.
+    @Test func keyIsReplaced() async throws {
+        let (first, second, hash) = try await twoDevices()
+        let one = try first.open(), two = try second.open()
+        let old = try await one.graphID().hex
+        #expect(try await first.run(["all-files", "g", "on"]).status == 0)
+        try await eventually("it holds every file") { one.blobs.contains(hash) }
+        try await eventually("the second has sent all") { try await two.unsentChanges().count == 0 }
+        #expect(try await second.run(["pause", "g"]).status == 0)
+        // An edit that comes too late, with a file.
+        let content = try two.content(Data(repeating: 8, count: 80_000))
+        let late = try await addNode(two, content)
+
+        let seed = try LogStore.create(at: first.root.appending(path: "seed"), options: .test)
+        let new = try await seed.graphID().hex
+        #expect(new != old)
+        #expect(try await first.run(["add", "seed"] + first.remote).status == 0)
+        try await eventually("the new graph is there") {
+            try objects(in: first.bucket, of: new).contains { $0.hasSuffix("directory") }
+        }
+        #expect(try await second.run(["resume", "g"]).status == 0)
+        for device in [first, second] {
+            let merge = try await device.run(["join", "--merge", "g", new, "--yes"] + first.remote)
+            #expect(merge.status == 0, "\(merge.text)")
+        }
+        let retired = try await first.run(["retire", "seed"])
+        #expect(retired.status == 0, "\(retired.text)")
+        for store in [one, two] {
+            try await eventually("the repairs and uploads are done") {
+                let state = try await store.syncState(), unsent = try await store.unsentChanges()
+                return state.graph.hex == new && state.repair == nil && unsent.count == 0
+            }
+        }
+        for name in try objects(in: first.bucket, of: old) {
+            try FileManager.default.removeItem(
+                at: first.bucket.appending(path: "b").appending(path: name))
+        }
+        let node = try await addNode(two)
+        for store in [one, two] {
+            try await eventually("every edit is there") {
+                let nodes = try await store.nodes()
+                return nodes.contains(late) && nodes.contains(node)
+            }
+        }
+        let file = try #require(content.hash)
+        try await one.want(file)
+        try await eventually("the late file") { one.blobs.contains(file) }
+        #expect(try objects(in: first.bucket, of: old).isEmpty)
+        let keys = try JSONSerialization.jsonObject(with: Data(contentsOf: first.keys))
+        #expect((keys as? [String: Any])?.keys.sorted() == [old, new].sorted())
     }
 
     /// As launchd would start it now. It must not start again and again.

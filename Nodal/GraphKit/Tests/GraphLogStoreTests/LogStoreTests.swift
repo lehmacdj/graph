@@ -818,6 +818,50 @@ import Testing
         #expect(try await store.state() == state)
     }
 
+    /// A removal arrives before what it removes, which waits for an update meanwhile.
+    @Test func removalBeforeAnAddThatWaits() async throws {
+        let add = try operation([
+            .addNode(node(1), created: nil), .addNode(node(2), created: nil),
+            .addEdge(edge(1, 2, 2)), .setData(node(1), .inline(Data("a".utf8)), replaces: []),
+        ])
+        let removal = try operation(device: testDevice(5), wall: 1_760_000_000_001, [
+            .removeEdge(edge(1, 2, 2), removed: [.other(id(add), 2)]),
+            .setData(node(1), .deleted, replaces: [.other(id(add), 3)]),
+            .removeNode(node(1), removed: [.other(id(add), 0)]),
+        ])
+        let expected = try scratch.store("expected")
+        try await expected.receive([add])
+        try await expected.receive([removal])
+        let state = try await expected.state()
+        #expect(try await expected.nodes() == [.origin, node(2)])
+
+        for removalIsFirst in [true, false] {
+            let store = try scratch.store("g \(removalIsFirst)")
+            if removalIsFirst { try await store.receive([removal]) }
+            // As if this program didn't know the change when it arrived.
+            let tables = ["node", "node_time", "edge", "data", "tombstone"]
+            for table in tables {
+                try await store.run("CREATE TABLE kept_\(table) AS SELECT * FROM \(table)")
+            }
+            try await store.receive([add])
+            try await store.run(
+                """
+                UPDATE change SET state = 2, device = NULL, hlc_wall = NULL, hlc_counter = NULL
+                WHERE id = x'\(id(add).hex)'
+                """)
+            for table in tables {
+                try await store.run(
+                    """
+                    DELETE FROM \(table); INSERT INTO \(table) SELECT * FROM kept_\(table);
+                    DROP TABLE kept_\(table)
+                    """)
+            }
+            if !removalIsFirst { try await store.receive([removal]) }
+            #expect(await store.applyChangesThatWaitedForAnUpdate().errors.isEmpty)
+            #expect(try await store.state() == state)
+        }
+    }
+
     /// One change that can't be read doesn't hold up the others.
     @Test func goesOnAfterADamagedChange() async throws {
         let store = try scratch.store("g")
