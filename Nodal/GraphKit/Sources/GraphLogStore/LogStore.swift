@@ -97,6 +97,15 @@ public actor LogStore {
     private var longWriteLock: LongWriteLock?
     /// Whether `temp.listed_blob` holds a finished listing.
     var hasBlobListing = false
+    /// How many write transactions of this store have ended, whichever way. Together with
+    /// SQLite's `data_version`, which is about other connections, it says whether the
+    /// tables can have changed.
+    var transactions: Int64 = 0
+    /// What `unsentChanges` last counted, and when. This relies on every write to the table
+    /// `change` going through `checkedTransaction`, which counts the transactions.
+    var unsent: (changes: UnsentChanges, version: [Int64])?
+    /// How often it did (counted work, for tests).
+    var unsentCounts = 0
 
     // MARK: Creating and opening
 
@@ -300,7 +309,10 @@ public actor LogStore {
     }
 
     private func checkedTransaction<T>(by writer: Writer, _ body: () throws -> T) throws -> T {
-        defer { longWriteLock = nil }
+        defer {
+            longWriteLock = nil
+            transactions += 1
+        }
         return try db.immediateTransaction {
             // Another process may have changed these since the last write.
             try Self.checkVersion(db)

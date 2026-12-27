@@ -210,14 +210,26 @@ extension LogStore {
 
     /// The count goes up to `mostUnsentCounted`, and the size is that of the newest of them.
     public func unsentChanges() throws -> UnsentChanges {
-        try read {
-            let row = try db.row(
-                """
-                SELECT count(*), CAST(total(length) AS INTEGER), max(n) FROM
-                  (SELECT n, length FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT \(Self.mostUnsentCounted))
-                """)!
-            return UnsentChanges(count: Int(row.int(0)), size: row.int(1), newest: row.int(2))
+        // Not from what a transaction has written so far, which may not stay.
+        if db.isInTransaction { return try countUnsentChanges() }
+        return try read {
+            // The engine asks after each file, and there can be very many changes.
+            let version = [try db.row("PRAGMA data_version")!.int(0), transactions]
+            if let unsent, unsent.version == version { return unsent.changes }
+            let changes = try countUnsentChanges()
+            unsent = (changes, version)
+            return changes
         }
+    }
+
+    private func countUnsentChanges() throws -> UnsentChanges {
+        unsentCounts += 1
+        let row = try db.row(
+            """
+            SELECT count(*), CAST(total(length) AS INTEGER), max(n) FROM
+              (SELECT n, length FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT \(Self.mostUnsentCounted))
+            """)!
+        return UnsentChanges(count: Int(row.int(0)), size: row.int(1), newest: row.int(2))
     }
 
     /// The bytes of these changes together.
