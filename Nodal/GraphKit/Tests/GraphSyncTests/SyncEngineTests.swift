@@ -632,6 +632,98 @@ extension LogStore {
         }
     }
 
+    /// Two devices, of which the second one lacks these files and is to have them all.
+    private func devicesWithFiles(
+        _ count: Int, change: (inout EngineOptions) -> Void = { _ in }
+    ) async throws -> (TestDevice, TestDevice) {
+        let a = try await TestDevice(front, clock)
+        let b = try await TestDevice(front, clock, fetches: 4, change: change)
+        try await a.store.write { transaction in
+            for i in 0..<count {
+                let content = try a.store.content(Data(repeating: UInt8(i), count: 2_000))
+                try transaction.setData(content, of: try transaction.createNode())
+            }
+        }
+        for device in [a, b] { #expect(try await device.engine.completeCycle().error == nil) }
+        try await b.store.keepAllFiles(true)
+        return (a, b)
+    }
+
+    /// Discovery works, and no request for a file gets an answer. The status says so until one
+    /// comes, also that of the next engine.
+    @Test(.timeLimit(.minutes(5))) func filesThatDoNotCome() async throws {
+        let (_, device) = try await devicesWithFiles(3) {
+            $0.now = { .now }
+            $0.sleep = { try await Task.sleep(for: $0) }
+        }
+        let isLost = Shared(true)
+        front.before { request, key in
+            guard request == .get, key.contains("/blobs/"), isLost.value else { return }
+            // Not before the first cycle is over. The next one would come after 30 seconds.
+            try await Task.sleep(for: .milliseconds(300))
+            throw InMemoryObjectStore.Fault(.get).error
+        }
+        let store = device.store
+        func problems() async throws -> [SyncProblem] {
+            try await GraphSyncState(of: store, nil).problems(
+                of: store.directory, advice: .app,
+                now: Date(timeIntervalSince1970: Double(clock.wall) / 1_000))
+        }
+        let running = Task { await device.engine.run() }
+        defer { running.cancel() }
+        let end = ContinuousClock.now + .seconds(20)
+        while try await problems().isEmpty, .now < end { try await Task.sleep(for: .milliseconds(5)) }
+        let problem = try #require(try await problems().first)
+        #expect(problem.short == "No connection" && problem.kind == .waits, "\(problem)")
+        #expect(problem.text.contains(/^syncing the graph failed: Couldn't download a file that this device keeps: Could not reach object storage for .*\(NSURLErrorDomain -\d+\) \(sync-error\)$/), "\(problem.text)")
+        #expect(try await store.wants().allSatisfy { $0.error == nil && $0.attempts == 0 })
+        #expect(try await store.syncState().lastErrorKinds == ["downloads"])
+        let (first, second) = (try device.copy(), try device.copy())
+        isLost.change { $0 = false }
+        await device.engine.wake(.now)
+        while try await !problems().isEmpty, .now < end {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(try await problems() == [])
+        #expect(try await store.wants() == [])
+        await device.engine.stop()
+        await running.value
+
+        let next = try await TestDevice(front, clock, at: first)
+        #expect(try await next.engine.completeCycle().errors.count == 1)
+        #expect(try await next.engine.serveWants() == nil)
+        #expect(try await next.engine.completeCycle().errors == [])
+        // Nor does it stay if nobody wants them any more.
+        let other = try await TestDevice(front, clock, at: second)
+        isLost.change { $0 = true }
+        #expect(try await other.engine.completeCycle().errors.count == 1)
+        #expect(try await other.engine.serveWants() == nil)
+        try await other.store.keepAllFiles(false)
+        #expect(try await other.engine.completeCycle().errors.count == 1)
+        #expect(try await other.engine.serveWants() == nil)
+        #expect(try await other.engine.completeCycle().errors == [])
+    }
+
+    /// After many failures in a row, only the next discovery lets pinned files go on.
+    @Test func filesGoOnAfterADiscovery() async throws {
+        let (_, device) = try await devicesWithFiles(40)
+        let isLost = Shared(true), requests = Shared(0)
+        front.before { request, key in
+            guard request == .get, key.contains("/blobs/") else { return }
+            requests.change { $0 += 1 }
+            if isLost.value { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        #expect(try await device.engine.serveWants() == nil)
+        isLost.change { $0 = false }
+        let before = requests.value
+        #expect(try await device.engine.serveWants() == nil)
+        #expect(requests.value == before)
+        #expect(try await device.engine.completeCycle().hasDiscovered)
+        #expect(try await device.engine.serveWants() == nil)
+        #expect(try await device.store.wants() == [])
+        #expect(requests.value == before + 40)
+    }
+
     /// An engine says what is wrong now, and not also what was wrong before with the same work.
     @Test func newErrorsReplaceOldOnes() async throws {
         let device = try await TestDevice(front, clock)

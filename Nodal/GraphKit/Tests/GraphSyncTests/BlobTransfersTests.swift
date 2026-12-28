@@ -151,7 +151,7 @@ import Testing
         let store = b.store
         let count = Shared(0)
         front.after { request, _ in
-            guard request == .head else { return }
+            guard request == .get else { return }
             count.change { $0 += 1 }
             if count.value == 2 {
                 try await store.keepAllFiles(false)
@@ -196,12 +196,15 @@ import Testing
         // They come in this order otherwise, as all are pinned at once.
         let hashes = contents.compactMap(\.hash).sorted { $0.hex < $1.hex }
         let order = Shared<[ContentHash]>([])
-        front.after { request, key in
-            guard request == .head,
+        front.before { request, key in
+            guard request == .get,
                 let hash = hashes.first(where: { self.key($0) == key })
             else { return }
             order.change { $0.append(hash) }
-            if order.value.count == 1 { try await store.want(hashes[5]) }
+            if hash != hashes[0] { return }
+            // It doesn't even wait for the request that is made now.
+            try await store.want(hashes[5])
+            while order.value.count == 1 { try await Task.sleep(for: .milliseconds(1)) }
         }
         #expect(try await b.engine.serveWants() == nil)
         #expect(order.value == [hashes[0], hashes[5]] + hashes[1...4])
@@ -258,7 +261,7 @@ import Testing
         let store = try makeStore()
         let hash = try await upload(Data(repeating: 1, count: 2_000))
         try await store.want(hash)
-        await bucket.inject(.init(.head, error: CancellationError()))
+        await bucket.inject(.init(.get, error: CancellationError()))
         let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
         await #expect(throws: CancellationError.self) { try await transfers.serveWants() }
         #expect(try await store.want(for: hash)?.error == nil)
@@ -269,7 +272,8 @@ import Testing
     /// An object that changes again and again ends the attempt.
     @Test func replacedDuringEveryDownload() async throws {
         let store = try makeStore()
-        let content = Data(repeating: 1, count: 2_000)
+        // One request brings a small file, whatever is written meanwhile.
+        let content = Self.large
         let hash = try await upload(content)
         let replacing = ReplacingStore(bucket: bucket) {
             _ = try await self.upload(content)
@@ -282,7 +286,538 @@ import Testing
             store: store, cache: cache)
         #expect(try await transfers.serveWants() != nil)
         #expect(try await store.want(for: hash)?.error?.contains("again and again") == true)
-        #expect(await bucket.requestCounts[.head] == 3)
+        // Three times, the first request told the version, and that was gone at the next one.
+        #expect(await bucket.requestCounts[.get] == 6)
+    }
+
+    /// It begins again with the new envelope, and none of the old one is left.
+    @Test func replacedDuringADownload() async throws {
+        let store = try makeStore()
+        let hash = try await upload(Self.large)
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, _ in
+            // The second part.
+            guard requests.change({ $0 += 1; return $0 }) == 3 else { return }
+            _ = try await self.upload(Self.large)
+        }
+        try await store.want(hash)
+        #expect(try await transfers(store, front).serveWants() == nil)
+        #expect(try store.blobs.read(hash) == Self.large)
+        #expect(temporaryFiles(of: store) == [])
+        #expect(requests.value == 7)
+    }
+
+    /// Damage from transit goes with a second download.
+    @Test(arguments: [2_000, 9_000_000]) func damagedOnce(size: Int) async throws {
+        let store = try makeStore(), content = Self.large.prefix(size), isSmall = size == 2_000
+        let hash = try await upload(content)
+        // The whole object, or its last part.
+        let front = DamagingStore(bucket: bucket, at: isSmall ? 1 : 4)
+        try await store.want(hash)
+        #expect(try await transfers(store, front).serveWants() == nil)
+        #expect(try store.blobs.read(hash) == content)
+        #expect(temporaryFiles(of: store) == [])
+        #expect(await bucket.requestCounts[.get] == (isSmall ? 2 : 8))
+    }
+
+    // MARK: Many files
+
+    func transfers(
+        _ store: LogStore, _ front: any ObjectStore, requestsInFlight: Int = 16,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+    ) -> BlobTransfers {
+        BlobTransfers(
+            remote: RemoteGraph(
+                store: front, prefix: "", keys: testKeys(),
+                retries: RetryPolicy(attempts: 3) { _ in }),
+            store: store, cache: cache, requestsInFlight: requestsInFlight, now: now)
+    }
+
+    func temporaryFiles(of store: LogStore) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: store.blobs.root.path)) ?? [])
+            .filter { $0.hasPrefix(".tmp-") }
+    }
+
+    /// Files in the bucket, pinned here, in the order in which they are fetched.
+    func pin(_ contents: [Data], in store: LogStore) async throws -> [ContentHash] {
+        var hashes: [ContentHash] = []
+        for content in contents { hashes.append(try await upload(content)) }
+        hashes.sort { $0.hex < $1.hex }
+        for hash in hashes {
+            try await store.run(
+                """
+                INSERT INTO blob_want (hash, wanted_at, pinned, attempts)
+                VALUES (x'\(hash.hex)', 1, 1, 0)
+                """)
+        }
+        return hashes
+    }
+
+    static func small(_ count: Int) -> [Data] {
+        (0..<count).map { Data("a small file \($0)".utf8) }
+    }
+
+    /// All of them are stored, with never more requests at once than there may be, and by
+    /// fewer transactions than files.
+    @Test func fetchesSeveralAtOnce() async throws {
+        let store = try makeStore()
+        let hashes = try await pin(Self.small(100), in: store)
+        let front = HookedStore(bucket), inFlight = Shared((now: 0, most: 0))
+        front.before { _, _ in
+            inFlight.change { $0.now += 1; $0.most = max($0.most, $0.now) }
+            // The first ones wait for each other.
+            while inFlight.value.most < 16 { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        front.after { _, _ in inFlight.change { $0.now -= 1 } }
+        let transactions = await store.transactions
+        #expect(try await transfers(store, front).serveWants() == nil)
+        #expect(try hashes.allSatisfy { try store.blobs.isIntact($0) })
+        #expect(try await store.wants() == [])
+        #expect(inFlight.value.most == 16)
+        #expect(await store.transactions - transactions < 100)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// The parts of two large files go on while all small ones pass, and other large files wait,
+    /// even if they are more than there may be requests.
+    @Test(arguments: [false, true]) func smallOnesPassLargeOnes(isOfClient: Bool) async throws {
+        let store = try makeStore()
+        let larges = (0..<20).map { Data([$0]) + Self.large.prefix(1_500_000) }
+        let hashes = try await pin(larges + Self.small(40), in: store)
+        if isOfClient { try await store.want(Set(hashes)) }
+        let keys = Set(larges.map { key(ContentHash(of: $0)) })
+        let front = HookedStore(bucket)
+        let asked = Shared<Set<String>>([]), begun = Shared<Set<String>>([])
+        front.before { _, key in
+            // The first request only tells the size.
+            guard keys.contains(key), !asked.change({ $0.insert(key).inserted }) else { return }
+            begun.change { _ = $0.insert(key) }
+            while try await store.wants().count > larges.count {
+                try #require(begun.value.count <= 2)
+                try #require(temporaryFiles(of: store).count <= 2 + 16 + BlobTransfers.mostWaiting)
+                try await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        #expect(try await transfers(store, front).serveWants() == nil)
+        #expect(begun.value == keys)
+        #expect(try hashes.allSatisfy { try store.blobs.isIntact($0) })
+    }
+
+    /// A client gets what is under way already, without a request twice, and before all others.
+    @Test func clientTakesOver() async throws {
+        let store = try makeStore()
+        let hashes = try await pin([Self.large] + Self.small(5), in: store)
+        let large = ContentHash(of: Self.large), rest = hashes.filter { $0 != large }
+        let front = HookedStore(bucket), order = Shared<[ContentHash]>([])
+        front.before { _, key in
+            let hash = hashes.first { self.key($0) == key }!
+            order.change { $0.append(hash) }
+            // Before the first part.
+            if order.value.count(where: { $0 == large }) == 2 { try await store.want(large) }
+        }
+        #expect(try await transfers(store, front, requestsInFlight: 1).serveWants() == nil)
+        #expect(try hashes.allSatisfy { try store.blobs.isIntact($0) })
+        // Each small one once, and the large one for its size and three parts.
+        #expect(rest.allSatisfy { hash in order.value.count { $0 == hash } == 1 })
+        #expect(order.value.count { $0 == large } == 4)
+        #expect(try await store.want(for: large)?.reasons == .pinned)
+    }
+
+    /// A lost connection ends the pass. It says nothing about a file, and the next discovery
+    /// goes on.
+    @Test func lostConnection() async throws {
+        let store = try makeStore()
+        let hashes = try await pin(Self.small(100), in: store)
+        let front = HookedStore(bucket), requests = Shared(0), isLost = Shared(true)
+        front.before { _, _ in
+            requests.change { $0 += 1 }
+            if isLost.value { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        let transfers = transfers(store, front, requestsInFlight: 4)
+        #expect(try await transfers.serveWants() == nil)
+        // Three attempts for each of 20, and of those that were under way then.
+        #expect(60...72 ~= requests.value)
+        #expect(try await store.wants().allSatisfy { $0.error == nil && $0.attempts == 0 })
+        let before = requests.value
+        #expect(try await transfers.serveWants() == nil)
+        #expect(requests.value == before)
+
+        isLost.change { $0 = false }
+        await transfers.goOn()
+        #expect(try await transfers.serveWants() == nil)
+        #expect(hashes.allSatisfy(store.blobs.contains))
+        #expect(requests.value == before + 100)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// Who waits is told at once, and gets the file soon after the connection is back, also
+    /// while pinned files wait for the next discovery.
+    @Test func lostConnectionOfAClient() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        _ = try await pin(Self.small(30), in: store)
+        let hash = try await upload(Data("wanted".utf8))
+        let front = HookedStore(bucket), requests = Shared(0), isLost = Shared(true)
+        front.before { _, key in
+            if key == self.key(hash) { requests.change { $0 += 1 } }
+            if isLost.value { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        let transfers = transfers(store, front, requestsInFlight: 1) { clock.now }
+        #expect(try await transfers.serveWants() == nil)
+        try await store.want(hash)
+        for (count, seconds) in [(1, 5), (2, 10), (3, 20)] {
+            #expect(try await transfers.serveWants() == clock.now + .seconds(seconds))
+            #expect(requests.value == count)
+            let want = try await store.want(for: hash)
+            #expect(want?.error?.contains("Could not reach object storage") == true)
+            #expect(want?.attempts == 0)
+            // Not before that.
+            #expect(try await transfers.serveWants() == clock.now + .seconds(seconds))
+            #expect(requests.value == count)
+            clock.advance(by: .seconds(seconds))
+        }
+        isLost.change { $0 = false }
+        #expect(try await transfers.serveWants() == nil)
+        #expect(requests.value == 4)
+        #expect(store.blobs.contains(hash))
+        // It shows that the bucket can be reached again.
+        #expect(try await store.wants() == [])
+    }
+
+    /// A client can be gone for long, so its file is asked for less and less often, but at once if
+    /// the bucket has answered, or a client asks again.
+    @Test func offlineForHours() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let hash = try await upload(Data("wanted".utf8)), large = try await upload(Self.large)
+        let front = HookedStore(bucket), order = Shared<[ContentHash]>([]), isLost = Shared(true)
+        front.before { _, key in
+            let hash = key == self.key(large) ? large : hash
+            order.change { $0.append(hash) }
+            if isLost.value { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        let transfers = transfers(store, front) { clock.now }
+        func waitOffline() async throws {
+            isLost.change { $0 = true }
+            order.change { $0 = [] }
+            try await store.want(hash)
+            #expect(try await transfers.serveWants() == clock.now + .seconds(5))
+            let end = clock.now + .seconds(36_000)
+            while let next = try await transfers.serveWants(), next < end {
+                clock.advance(by: next - clock.now)
+            }
+            // After 5, 10, 20 and 40 seconds, and then each minute.
+            #expect(600...605 ~= order.value.count, "\(order.value.count)")
+            #expect(try await store.want(for: hash)?.attempts == 0)
+            isLost.change { $0 = false }
+            order.change { $0 = [] }
+            #expect(try await transfers.serveWants() == clock.now + .seconds(60))
+            #expect(order.value == [])
+        }
+        try await waitOffline()
+        try await waitOffline()
+        await transfers.goOn()
+        #expect(try await transfers.serveWants() == nil)
+        #expect(store.blobs.contains(hash))
+
+        try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+        try await waitOffline()
+        // The answer to the first request for another file is enough.
+        front.after { _, key in
+            let end = ContinuousClock.now + .seconds(5)
+            while key == self.key(large), order.value.count(where: { $0 == large }) == 2,
+                !order.value.contains(hash), .now < end
+            { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        try await store.want(large)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(order.value.count { $0 == hash } == 1)
+        #expect(order.value.prefix(3).contains(hash))
+        #expect(store.blobs.contains(hash))
+    }
+
+    /// Another error is an answer, so it counts, and nothing that others get ends its backoff.
+    @Test(.timeLimit(.minutes(1))) func lostAndThenRefused() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let hash = try await upload(Data("wanted".utf8))
+        let front = HookedStore(bucket)
+        front.before { _, _ in throw InMemoryObjectStore.Fault(.get).error }
+        try await store.want(hash)
+        let transfers = transfers(store, front) { clock.now }
+        #expect(try await transfers.serveWants() == clock.now + .seconds(5))
+        front.before { _, _ in
+            throw ObjectStoreError.http(status: 403, code: nil, message: nil, request: "test")
+        }
+        clock.advance(by: .seconds(5))
+        for _ in 0..<2 {
+            #expect(try await transfers.serveWants() == clock.now + .seconds(30))
+            #expect(try await store.want(for: hash)?.attempts == 1)
+            await transfers.goOn()
+        }
+    }
+
+    /// Why a pinned file didn't come is no longer said once the bucket turns out to lack it, as
+    /// its want says that.
+    @Test func lostAndThenMissing() async throws {
+        let store = try makeStore()
+        let hash = try await pin(Self.small(1), in: store)[0]
+        try await bucket.delete(key(hash))
+        let front = HookedStore(bucket)
+        front.before { _, _ in throw InMemoryObjectStore.Fault(.get).error }
+        let transfers = transfers(store, front)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(await transfers.problem != nil)
+        front.before(nil)
+        await transfers.goOn()
+        #expect(try await transfers.serveWants() != nil)
+        #expect(try await store.want(for: hash)?.error?.contains("blob-not-in-remote") == true)
+        #expect(await transfers.problem == nil)
+    }
+
+    /// If so many files of clients fail that no pinned one is tried, what an engine before this
+    /// one said of those stands.
+    @Test func onlyClientsWereTried() async throws {
+        let store = try makeStore()
+        _ = try await pin(Self.small(1), in: store)
+        try await store.want(Set((0..<20).map { ContentHash(of: Data("wanted \($0)".utf8)) }))
+        let front = HookedStore(bucket)
+        front.before { _, _ in throw InMemoryObjectStore.Fault(.get).error }
+        let transfers = BlobTransfers(
+            remote: RemoteGraph(
+                store: front, prefix: "", keys: testKeys(), retries: RetryPolicy(attempts: 1) { _ in }),
+            store: store, cache: cache, problem: ObjectStoreError.unsuitable("before"))
+        _ = try await transfers.serveWants()
+        #expect(await transfers.problem as? ObjectStoreError == .unsuitable("before"))
+        #expect(await bucket.requestCounts[.get] == nil)
+        front.before(nil)
+        await transfers.goOn()
+        _ = try await transfers.serveWants()
+        #expect(await transfers.problem == nil)
+    }
+
+    /// The connection is lost while many requests are under way. That says nothing about any
+    /// of the files, and once it is back all of them come.
+    @Test func lostWhileManyAreUnderWay() async throws {
+        let store = try makeStore()
+        let hashes = try await pin(Self.small(100), in: store)
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, _ in
+            // 16 files with three requests each.
+            if 30..<78 ~= requests.change({ $0 += 1; return $0 }) {
+                throw InMemoryObjectStore.Fault(.get).error
+            }
+        }
+        #expect(try await transfers(store, front).serveWants() == nil)
+        #expect(try await store.wants() == [])
+        for hash in hashes { #expect(try await store.want(for: hash)?.attempts == 0) }
+    }
+
+    /// If others come, the connection is there, so a file that never does has a backoff.
+    @Test func neverComesAmongOthers() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let bad = try await pin(Self.small(41), in: store)[7]
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, key in
+            guard key == self.key(bad) else { return }
+            requests.change { $0 += 1 }
+            throw InMemoryObjectStore.Fault(.get).error
+        }
+        let transfers = transfers(store, front) { clock.now }
+        #expect(try await transfers.serveWants() == clock.now + .seconds(30))
+        #expect(try await store.wants().map(\.hash) == [bad])
+        let want = try await store.want(for: bad)
+        #expect(want?.attempts == 1)
+        #expect(want?.error?.contains("Could not reach object storage") == true)
+        // Twice, with three requests each time.
+        #expect(requests.value == 6)
+        await transfers.goOn()
+        #expect(try await transfers.serveWants() == clock.now + .seconds(30))
+        #expect(requests.value == 6)
+    }
+
+    /// Nothing else is wanted, and discovery works: the first parts of a file whose third one never
+    /// comes are fetched less and less often.
+    @Test func neverComesAlone() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let hash = try await pin([Self.large], in: store)[0]
+        // Since a download began, and in all.
+        let front = HookedStore(bucket), answers = Shared(0), parts = Shared(0), lost = Shared(0)
+        front.before { _, _ in
+            if answers.value < 3 { return }
+            if lost.change({ $0 += 1; return $0 }) % 3 == 0 { answers.change { $0 = 0 } }
+            throw InMemoryObjectStore.Fault(.get).error
+        }
+        front.after { _, _ in
+            // The first request only tells the size.
+            if answers.change({ $0 += 1; return $0 }) > 1 { parts.change { $0 += 1 } }
+        }
+        let transfers = transfers(store, front) { clock.now }
+        #expect(try await transfers.serveWants() == nil)
+        // It isn't known yet whether the connection was lost.
+        #expect(try await store.want(for: hash)?.error == nil)
+        #expect(await transfers.problem != nil)
+        await transfers.goOn()
+        #expect(try await transfers.serveWants() == clock.now + .seconds(30))
+        #expect(try await store.want(for: hash)?.attempts == 1)
+        #expect(parts.value == 4)
+        // Nine hours in which each discovery comes after 5 minutes.
+        for _ in 0..<108 {
+            clock.advance(by: .seconds(300))
+            await transfers.goOn()
+            _ = try await transfers.serveWants()
+        }
+        // After 1, 2, 3, 4, 8, 16 and 32 minutes, or at the discovery after that, and then hourly.
+        #expect(parts.value <= 2 * 18)
+        #expect(lost.value == parts.value / 2 * 3)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// A file that alone doesn't come is asked for less and less often, also for a client.
+    @Test func neverComesForAClient() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let hash = try await upload(Data("wanted".utf8))
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, _ in
+            requests.change { $0 += 1 }
+            throw InMemoryObjectStore.Fault(.get).error
+        }
+        try await store.want(hash)
+        let transfers = transfers(store, front) { clock.now }
+        for _ in 0..<24 {
+            await transfers.goOn()
+            let nextDiscovery = clock.now + .seconds(300)
+            while let next = try await transfers.serveWants(), next < nextDiscovery {
+                try #require(next > clock.now)
+                clock.advance(by: next - clock.now)
+            }
+            clock.advance(by: nextDiscovery - clock.now)
+        }
+        // 8 until a discovery shows that the connection is there, and then ever fewer.
+        #expect(20...40 ~= requests.value, "\(requests.value)")
+        #expect(try await store.want(for: hash)?.error != nil)
+    }
+
+    /// While a client's file is under way, no request for a pinned one begins, though there
+    /// may be more requests.
+    @Test func pinnedOnesPauseForAClient() async throws {
+        let store = try makeStore()
+        _ = try await pin(Self.small(40), in: store)
+        let hash = try await upload(Data("wanted".utf8))
+        let front = HookedStore(bucket), begun = Shared(0), isAsked = Shared(false)
+        front.before { _, key in
+            guard key == self.key(hash) else {
+                if begun.change({ $0 += 1; return $0 }) == 1 { try await store.want(hash) }
+                while !isAsked.value { try await Task.sleep(for: .milliseconds(1)) }
+                return
+            }
+            let before = begun.value
+            isAsked.change { $0 = true }
+            // Those that are under way end now.
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(begun.value == before)
+        }
+        #expect(try await transfers(store, front, requestsInFlight: 4).serveWants() == nil)
+        #expect(isAsked.value && begun.value == 40)
+    }
+
+    /// If the disk is slow, only so many files wait there for being stored.
+    @Test func fewWaitForASlowDisk() async throws {
+        let store = try makeStore()
+        let hashes = try await pin(Self.small(250), in: store)
+        let front = HookedStore(bucket), requests = Shared(0), hasBegun = Shared(false)
+        // Opening a pipe takes until somebody writes to it, so the flush of this folder waits.
+        let folder = store.blobs.url(for: hashes[0]).deletingLastPathComponent().path
+        front.before { _, key in
+            requests.change { $0 += 1 }
+            if key == self.key(hashes[0]) {
+                #expect(mkfifo(folder, 0o600) == 0)
+                hasBegun.change { $0 = true }
+                return
+            }
+            while !hasBegun.value { try await Task.sleep(for: .milliseconds(1)) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let transfers = transfers(store, front)
+        let serving = Task { try await transfers.serveWants() }
+        var last = -1
+        while requests.value != last || last < BlobTransfers.mostWaiting {
+            last = requests.value
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        // Those that wait, those under way when that was full, and the group that is stored.
+        #expect(last <= BlobTransfers.mostWaiting + 2 * 16)
+        let end = open(folder, O_WRONLY)
+        unlink(folder)
+        close(end)
+        // Its folder couldn't be made.
+        #expect(try await serving.value != nil)
+        let left = try await store.wants().map(\.hash)
+        #expect(left.first == hashes[0] && left.allSatisfy { $0.hex.prefix(2) == hashes[0].hex.prefix(2) })
+    }
+
+    /// A full disk isn't tried with every file, and each that was tried has its own backoff.
+    @Test func fullDisk() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let hashes = try await pin(Self.small(50), in: store)
+        let transfers = transfers(store, bucket, requestsInFlight: 1) { clock.now }
+        _ = try store.blobs.store(Data("a file".utf8))
+        // No file can be made there.
+        #expect(chmod(store.blobs.root.path, 0o500) == 0)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(chmod(store.blobs.root.path, 0o755) == 0)
+        #expect(await bucket.requestCounts[.get] == 20)
+        for (i, hash) in hashes.enumerated() {
+            let want = try await store.want(for: hash)
+            #expect(want?.attempts == (i < 20 ? 1 : 0))
+            #expect((want?.error != nil) == (i < 20))
+        }
+        // The others come first now, and those when their time is over.
+        await transfers.goOn()
+        #expect(try await transfers.serveWants() == clock.now + .seconds(30))
+        #expect(hashes.map(store.blobs.contains) == hashes.indices.map { $0 >= 20 })
+        clock.advance(by: .seconds(30))
+        #expect(try await transfers.serveWants() == nil)
+        #expect(try await store.wants() == [])
+    }
+
+    /// Files that the bucket lacks say nothing about the others.
+    @Test func manyMissing() async throws {
+        let store = try makeStore()
+        let hashes = try await pin(Self.small(60), in: store)
+        for hash in hashes.prefix(50) { try await bucket.delete(key(hash)) }
+        #expect(try await transfers(store, bucket).serveWants() != nil)
+        #expect(hashes.map(store.blobs.contains) == hashes.indices.map { $0 >= 50 })
+        for hash in hashes.prefix(50) {
+            #expect(try await store.want(for: hash)?.error?.contains("blob-not-in-remote") == true)
+        }
+        #expect(try await store.missingFiles() == Set(hashes.prefix(50)))
+    }
+
+    /// What isn't stored goes, and nobody is told of an error.
+    @Test func cancelledInTheMiddle() async throws {
+        let store = try makeStore()
+        let hashes = try await pin([Self.large] + Self.small(60), in: store)
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, _ in
+            if requests.change({ $0 += 1; return $0 }) > 40 {
+                try await Task.sleep(for: .seconds(1_000))
+            }
+        }
+        let transfers = transfers(store, front)
+        let serving = Task { try await transfers.serveWants() }
+        while requests.value < 50 { try await Task.sleep(for: .milliseconds(1)) }
+        serving.cancel()
+        await #expect(throws: CancellationError.self) { try await serving.value }
+        #expect(temporaryFiles(of: store) == [])
+        for hash in hashes {
+            let want = try await store.want(for: hash)
+            #expect(want?.error == nil && want?.attempts == 0)
+        }
+        // What isn't marked is still wanted, and what is marked is here.
+        let wanted = Set(try await store.wants().map(\.hash))
+        #expect(!wanted.isEmpty)
+        #expect(try hashes.allSatisfy { try wanted.contains($0) || store.blobs.isIntact($0) })
+        front.before(nil)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(try await store.wants() == [])
     }
 
     @Test func replacesADamagedFile() async throws {
@@ -324,6 +859,51 @@ import Testing
         })
         #expect(looks.value == 2)
         #expect(await bucket.keys == [])
+    }
+}
+
+/// Damages what the read with this number brings, from 1.
+private struct DamagingStore: ObjectStore {
+    let bucket: InMemoryObjectStore
+    let number: Int
+    private let reads = Shared(0)
+
+    init(bucket: InMemoryObjectStore, at number: Int) {
+        (self.bucket, self.number) = (bucket, number)
+    }
+
+    private func received(_ data: Data) -> Data {
+        guard reads.change({ $0 += 1; return $0 }) == number else { return data }
+        return data.dropLast() + [data.last! ^ 1]
+    }
+
+    func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
+    ) async throws -> WriteResult { try await bucket.put(key, content, if: condition) }
+    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
+        let result = try await bucket.get(key, unless: known, limit: limit)
+        guard case .object(var object) = result else {
+            reads.change { $0 += 1 }
+            return result
+        }
+        object.data = received(object.data)
+        return .object(object)
+    }
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        let result = try await bucket.get(key, range: range, of: etag)
+        guard case .bytes(let bytes) = result else { return result }
+        return .bytes(received(bytes))
+    }
+    func head(_ key: String) async throws -> ObjectInfo? { try await bucket.head(key) }
+    func delete(_ key: String) async throws { try await bucket.delete(key) }
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
+        maxKeys: Int?
+    ) async throws -> ListPage {
+        try await bucket.list(
+            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+            continuationToken: continuationToken, maxKeys: maxKeys)
     }
 }
 

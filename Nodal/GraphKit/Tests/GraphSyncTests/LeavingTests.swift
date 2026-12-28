@@ -395,8 +395,8 @@ import Testing
         let (a, b) = try await pair()
         let left = Shared(isLasting ? Int.max : 3)
         world.old.before { request, key in
-            if request == .head, key.contains("/blobs/"), left.change({ $0 -= 1; return $0 }) >= 0 {
-                throw InMemoryObjectStore.Fault(.head).error
+            if request == .get, key.contains("/blobs/"), left.change({ $0 -= 1; return $0 }) >= 0 {
+                throw InMemoryObjectStore.Fault(.get).error
             }
         }
         let report = try await b.look()

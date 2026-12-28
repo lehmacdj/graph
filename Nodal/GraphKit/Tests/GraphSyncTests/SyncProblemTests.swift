@@ -118,6 +118,11 @@ import Testing
         time.withLock { $0 = 5_000 }
         try await store.setLastErrors(["b (device-retired)", "c (z)"])
         #expect(try await since() == 5_000)
+        // Nobody may have tried to download files since.
+        try await store.setLastErrors(["d (x)"], kinds: ["downloads"])
+        #expect(try await since() == nil)
+        try await store.setLastErrors(["c (z)", "d (x)"], kinds: ["upload", "downloads"])
+        #expect(try await since() == 5_000)
     }
 
     /// A local graph is incomplete meanwhile too.

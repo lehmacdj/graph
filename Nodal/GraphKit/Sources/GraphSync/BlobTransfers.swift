@@ -68,117 +68,421 @@ extension RemoteGraph {
     }
 }
 
-/// Downloads the blobs that clients want (docs/storage-sync-next/blobs.md). It
-/// runs beside discovery and the uploads of changes, which never wait for it.
+/// Downloads the blobs that this device should have (docs/storage-sync-next/blobs.md, Wants and
+/// pins, and Fetching). It runs beside discovery and the uploads of changes, which never wait
+/// for it.
 public actor BlobTransfers {
     private let remote: RemoteGraph
     private let store: LogStore
     private let cache: URL
+    private let requestsInFlight: Int
     private let now: @Sendable () -> ContinuousClock.Instant
     /// When to try again what failed. Kept only in memory, so a restart tries
     /// everything at once.
     private var retries: [ContentHash: ContinuousClock.Instant] = [:]
+    /// How often the bucket has answered: with a file or a part of one, or a whole discovery.
+    private var answers = 0
+    /// The files whose last request ended without an answer. If the connection is lost, that
+    /// happens to every file that is under way, so it counts against a file only if it happens
+    /// again after an answer to something. The file is asked for again as soon as there is one,
+    /// and before that only if a client waits.
+    private var unanswered: [ContentHash: Unanswered] = [:]
+    /// Since a file was stored, without those that are about one file, such as one that the
+    /// bucket lacks. When there are `Discovery.failuresInARow`, no pinned file is asked for until
+    /// `goOn`.
+    private var failuresInARow = 0
+    /// The last pinned file that didn't come, if none has been stored since.
+    private var failure: (hash: ContentHash, error: any Error)?
+    /// Why pinned files don't come, for the graph's status, as nobody waits for one of them.
+    private(set) var problem: (any Error)?
+    private let problemBeganOrEnded: @Sendable () -> Void
     private var pinned = PinnedFiles()
 
+    /// - Parameter requestsInFlight: how many requests are made at once, or twice as many while
+    ///   clients ask for files.
+    /// - Parameter problem: what the engine before this one said. It stands until a file is
+    ///   stored, or all have been tried.
     public init(
         remote: RemoteGraph, store: LogStore, cache: URL,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+        requestsInFlight: Int = RemoteGraph.fetchesInFlight,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+        problem: (any Error)? = nil, problemBeganOrEnded: @escaping @Sendable () -> Void = {}
     ) {
         self.remote = remote
         self.store = store
         self.cache = cache
+        self.requestsInFlight = requestsInFlight
         self.now = now
+        (self.problem, self.problemBeganOrEnded) = (problem, problemBeganOrEnded)
     }
 
-    // MARK: Downloads
+    /// The bucket has answered a discovery. The next `serveWants` asks for pinned files again.
+    func goOn() {
+        failuresInARow = 0
+        answers += 1
+    }
 
-    /// Downloads what is wanted, one blob after the other. What a client asks
-    /// for meanwhile comes next.
+    private func say(_ problem: (any Error)?) {
+        let isNews = (problem == nil) != (self.problem == nil)
+        self.problem = problem
+        if isNews { problemBeganOrEnded() }
+    }
+
+    /// How many large files are downloaded at once, of the pinned ones and of the clients' each.
+    /// Small ones pass them.
+    static let largeFilesInFlight = 2
+    /// How many files at most wait until those before them are stored.
+    static let mostWaiting = 64
+    /// How many seconds a file for which a client waits isn't asked for again if the bucket can't
+    /// be reached: doubling from the first to the last.
+    static let unreachableTimes = 5...60
+
+    private struct Unanswered {
+        /// What `answers` was then.
+        var answers: Int
+        /// How many in a row haven't counted since a client asked last. 0 if the last one has.
+        var uncounted: Int
+    }
+
+    private enum Event: Sendable {
+        case answered(Download, (any Error)?)
+        case stored([ContentHash], failures: [ContentHash: any Error], isAlone: Bool)
+        /// The database has changed, so clients may want something else.
+        case changed
+    }
+
+    /// Downloads what is wanted, several files at once, and stores together what has arrived.
+    /// What clients ask for goes first: while one of their files is under way, no request for a
+    /// pinned file begins, and theirs are stored without waiting for others.
     /// - Returns: when to call this again because of blobs that failed.
     public func serveWants() async throws -> ContinuousClock.Instant? {
-        // There can be very many, so they aren't all read again after each download.
-        var waiting: [BlobWant] = []
-        while true {
-            try Task.checkCancellation()
-            var next = try await store.wants(ofClients: true).first(where: isDue)
-            if next == nil {
-                if waiting.isEmpty {
-                    pinned = try await store.pinArrivals(since: pinned)
-                    let wants = try await store.wants()
-                    waiting = wants.filter(isDue).reversed()
-                    if waiting.isEmpty {
-                        let hashes = Set(wants.map(\.hash))
-                        retries = retries.filter { hashes.contains($0.key) }
-                        return retries.values.min()
+        let changes = await store.changes()
+        return try await withThrowingTaskGroup(of: Event.self) { group in
+            // What is wanted and isn't under way, the first one last. There can be very many
+            // pinned ones, so they aren't all read again after each download.
+            var (asked, waiting): ([BlobWant], [BlobWant]) = ([], [])
+            // When the first of the clients' files that failed is due, if nothing is answered before.
+            var nextAsked: ContinuousClock.Instant?
+            // Until a file is stored or has failed.
+            var underWay: Set<ContentHash> = []
+            // Those of them for which a client waits.
+            var ofClients: Set<ContentHash> = []
+            var requested: Set<ContentHash> = []
+            // Large files between two requests, first those that are begun: a part of them was
+            // asked for.
+            var large: [Download] = []
+            var begun: Set<ContentHash> = []
+            var arrived: [Download] = []
+            var (isStoring, isListening, hasChanged) = (false, false, true)
+
+            func request(_ download: Download) {
+                requested.insert(download.hash)
+                let isWaitedFor = ofClients.contains(download.hash)
+                group.addTask { [remote, store] in
+                    var download = download
+                    do {
+                        try await download.request(
+                            from: remote, into: store.blobs, isWaitedFor: isWaitedFor)
+                        return .answered(download, nil)
+                    } catch {
+                        return .answered(download, error)
                     }
                 }
-                // Nobody may want it any more.
-                next = try await store.want(for: waiting.removeLast().hash)
             }
-            guard let want = next else { continue }
-            do {
-                try await download(want.hash)
-                retries[want.hash] = nil
-                try await store.fulfil(want.hash)
-            } catch {
-                // Nobody is to be told of a download that was only stopped.
-                try rethrowCancellation(error)
-                // 30 seconds, doubling up to an hour.
-                let delay = min(30 * (1 << min(want.attempts, 7)), 3_600)
-                retries[want.hash] = now() + .seconds(delay)
-                try await store.recordFailure(
-                    of: want.hash, describe(error),
-                    isMissing: error as? BlobDownloadError == .notInRemote)
+            func requestLarge(isOfClient: Bool) -> Bool {
+                let isMeant = { ofClients.contains($0) == isOfClient }
+                let isFull = begun.count(where: isMeant) >= Self.largeFilesInFlight
+                guard let i = large.firstIndex(where: {
+                    isMeant($0.hash) && (!isFull || begun.contains($0.hash))
+                }) else { return false }
+                begun.insert(large[i].hash)
+                request(large.remove(at: i))
+                return true
+            }
+            func keep(_ downloads: [Download], isAlone: Bool) {
+                group.addTask { [store] in
+                    let failures = store.blobs.store(downloads.map { ($0.hash, $0.writer) })
+                    let hashes = downloads.map(\.hash)
+                    let stored = hashes.filter { failures[$0] == nil }
+                    if !stored.isEmpty { try await store.fulfil(stored) }
+                    return .stored(hashes, failures: failures, isAlone: isAlone)
+                }
+            }
+            func end(_ hash: ContentHash) {
+                underWay.remove(hash)
+                ofClients.remove(hash)
+                begun.remove(hash)
+            }
+
+            while true {
+                try Task.checkCancellation()
+                if !isListening {
+                    isListening = true
+                    group.addTask {
+                        for await _ in changes { break }
+                        return .changed
+                    }
+                }
+                if hasChanged || nextAsked.map({ $0 <= now() }) == true {
+                    hasChanged = false
+                    let wants = try await store.wants(ofClients: true)
+                        .filter { !ofClients.contains($0.hash) }
+                    asked = wants.filter(isDue).reversed()
+                    nextAsked = wants.filter { !isDue($0) }.compactMap { retries[$0.hash] }.min()
+                }
+                while ofClients.intersection(requested).count < requestsInFlight,
+                    let hash = asked.popLast()?.hash
+                {
+                    ofClients.insert(hash)
+                    if underWay.insert(hash).inserted {
+                        request(Download(hash))
+                    } else if let i = arrived.firstIndex(where: { $0.hash == hash }) {
+                        keep([arrived.remove(at: i)], isAlone: true)
+                    }
+                }
+                while requestLarge(isOfClient: true) {}
+                while ofClients.isEmpty, requested.count < requestsInFlight,
+                    arrived.count < Self.mostWaiting, failuresInARow < Discovery.failuresInARow
+                {
+                    if requestLarge(isOfClient: false) { continue }
+                    if let hash = try await nextWanted(&waiting, except: underWay) {
+                        underWay.insert(hash)
+                        request(Download(hash))
+                    } else {
+                        break
+                    }
+                }
+                if !arrived.isEmpty, !isStoring {
+                    isStoring = true
+                    keep(arrived, isAlone: false)
+                    arrived = []
+                }
+                if underWay.count == large.count {
+                    group.cancelAll()
+                    let isCutOff = failuresInARow >= Discovery.failuresInARow
+                    // If only clients' files were tried, what was said of the pinned ones stands.
+                    if failure != nil || !isCutOff { say(failure.map { DownloadFailure($0.error) }) }
+                    // Without `goOn`, pinned files don't become due.
+                    return isCutOff ? nextAsked : retries.values.min()
+                }
+
+                switch try await group.next()! {
+                case .changed: (isListening, hasChanged) = (false, true)
+                case .answered(let download, let error?):
+                    requested.remove(download.hash)
+                    end(download.hash)
+                    try await fail(download.hash, error)
+                    hasChanged = true
+                case .answered(let download, nil):
+                    let hash = download.hash
+                    requested.remove(hash)
+                    if download.wasAnswered {
+                        answers += 1
+                        if nextAsked != nil { hasChanged = true }
+                    }
+                    if download.hasArrived {
+                        begun.remove(hash)
+                        if ofClients.contains(hash) {
+                            keep([download], isAlone: true)
+                        } else {
+                            arrived.append(download)
+                        }
+                    } else if !download.isLarge {
+                        request(download)
+                    } else {
+                        large.insert(download, at: begun.contains(hash) ? 0 : large.count)
+                    }
+                case .stored(let hashes, let failures, let isAlone):
+                    if !isAlone { isStoring = false }
+                    for hash in hashes {
+                        end(hash)
+                        if let error = failures[hash] {
+                            try await fail(hash, error)
+                            hasChanged = true
+                        } else {
+                            (retries[hash], unanswered[hash]) = (nil, nil)
+                            (failuresInARow, failure) = (0, nil)
+                            say(nil)
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// A client that asks again after an error has set the attempts back.
-    private func isDue(_ want: BlobWant) -> Bool {
-        want.attempts == 0 || retries[want.hash].map { $0 <= now() } ?? true
+    /// The next pinned file that isn't under way.
+    private func nextWanted(
+        _ waiting: inout [BlobWant], except underWay: Set<ContentHash>
+    ) async throws -> ContentHash? {
+        while true {
+            if waiting.isEmpty {
+                pinned = try await store.pinArrivals(since: pinned)
+                let wants = try await store.wants()
+                let hashes = Set(wants.map(\.hash))
+                retries = retries.filter { hashes.contains($0.key) }
+                unanswered = unanswered.filter { hashes.contains($0.key) }
+                if let failed = failure?.hash, !hashes.contains(failed) { failure = nil }
+                waiting = wants.filter { isDue($0) && !underWay.contains($0.hash) }.reversed()
+                if waiting.isEmpty { return nil }
+            }
+            // Nobody may want it any more, or a client has got it meanwhile.
+            let hash = waiting.removeLast().hash
+            if !underWay.contains(hash), try await store.want(for: hash) != nil { return hash }
+        }
     }
 
-    private func download(_ hash: ContentHash) async throws {
-        if try store.blobs.isIntact(hash) {
-            if let error = store.blobs.store([(hash, nil)])[hash] { throw error }
+    private func isDue(_ want: BlobWant) -> Bool {
+        let last = unanswered[want.hash]
+        if let last, last.uncounted > 0, last.answers != answers { return true }
+        guard let time = retries[want.hash] else {
+            return last == nil || want.reasons.contains(.client)
+        }
+        // A client that asks again after an error has taken that away.
+        return want.error == nil || time <= now()
+    }
+
+    private func fail(_ hash: ContentHash, _ error: any Error) async throws {
+        // Nobody is to be told of a download that was only stopped.
+        try rethrowCancellation(error)
+        let want = try await store.want(for: hash)
+        let isWaitedFor = want?.reasons.contains(.client) == true
+        if !(error is BlobDownloadError) {
+            failuresInARow += 1
+            if !isWaitedFor { failure = (hash, error) }
+        } else if failure?.hash == hash {
+            // The bucket has answered, and the want says what.
+            failure = nil
+        }
+        var uncounted = 0
+        if case ObjectStoreError.transport = error {
+            let last = unanswered[hash]
+            if last == nil || last?.answers == answers {
+                uncounted = 1 + (want?.error == nil ? 0 : last?.uncounted ?? 0)
+            }
+            unanswered[hash] = Unanswered(answers: answers, uncounted: uncounted)
+        } else {
+            unanswered[hash] = nil
+        }
+        let counts = uncounted == 0
+        guard counts || isWaitedFor else {
+            retries[hash] = nil
             return
         }
+        // 30 seconds, doubling up to an hour, after the first failure that counts.
+        let attempts = (want?.attempts ?? 0) + (counts ? 1 : 0)
+        let backoff = attempts == 0 ? 0 : min(30 << min(attempts - 1, 7), 3_600)
+        let times = Self.unreachableTimes
+        let pause = counts ? 0 : min(times.lowerBound << min(uncounted - 1, 7), times.upperBound)
+        retries[hash] = now() + .seconds(max(backoff, pause))
+        if counts || want?.error != describe(error) {
+            try await store.recordFailure(
+                of: hash, describe(error), isMissing: error as? BlobDownloadError == .notInRemote,
+                isAttempt: counts)
+        }
+    }
+}
+
+/// A file on its way here, by one request after the other.
+private struct Download: Sendable {
+    /// One request brings a file whose object isn't larger. A large one comes in parts.
+    static let smallSize: Int64 = 1_024 * 1_024
+
+    let hash: ContentHash
+    private(set) var hasArrived = false
+    /// Whether the last request brought something from the bucket.
+    private(set) var wasAnswered = false
+    /// Nil also when it has arrived, if an intact file was here.
+    private(set) var writer: ContentStore.Writer?
+    private var parts: ObjectParts?
+    private var isSecondTry = false
+    /// How often another envelope has taken the object's place.
+    private var replacements = 0
+
+    init(_ hash: ContentHash) { self.hash = hash }
+
+    var isLarge: Bool { parts != nil }
+
+    /// Makes the next request, and writes what it brings.
+    /// - Parameter isWaitedFor: whether somebody is to know at once that the bucket can't be
+    ///   reached. Otherwise a file is asked for again for some seconds.
+    @concurrent mutating func request(
+        from remote: RemoteGraph, into blobs: ContentStore, isWaitedFor: Bool
+    ) async throws {
+        wasAnswered = false
         do {
-            try await downloadOnce(hash)
-        } catch is JunkObject {
-            // It may have been damaged on the way.
-            try await remote.retries.pause(1)
-            do {
-                try await downloadOnce(hash)
-            } catch let junk as JunkObject {
+            if parts == nil {
+                try await begin(remote, blobs, isWaitedFor: isWaitedFor)
+            } else {
+                try await readNextPart(remote, blobs)
+            }
+            // Here, so that the files of one group are handed to the drive side by side.
+            if hasArrived { try writer?.sync() }
+        } catch let junk as JunkObject {
+            guard !isSecondTry else {
                 throw BlobDownloadError.damaged(
                     object: remote.key(.blob(remote.keys.blobTag(hash))),
                     reason: junk.description)
             }
+            // It may have been damaged on the way.
+            isSecondTry = true
+            (parts, writer) = (nil, nil)
+            try await remote.retries.pause(1)
         }
     }
 
-    private func downloadOnce(_ hash: ContentHash) async throws {
-        let name = ObjectName.blob(remote.keys.blobTag(hash))
-        for attempt in 1...remote.retries.attempts {
-            guard let object = try await remote.store.head(remote.key(name)) else {
-                throw BlobDownloadError.notInRemote
-            }
-            let writer = try store.blobs.writer()
-            switch try await remote.readParts(
-                name, of: object, partSize: RemoteGraph.partSize, write: writer.write)
-            {
-            case .absent: throw BlobDownloadError.notInRemote
-            // It was uploaded again, in another envelope.
-            case .changed: try await remote.retries.pause(attempt)
-            case .complete:
-                // The name of the object is made from the content's hash, and
-                // was checked.
-                _ = try writer.finish()
-                return
-            }
+    private mutating func begin(
+        _ remote: RemoteGraph, _ blobs: ContentStore, isWaitedFor: Bool
+    ) async throws {
+        if try blobs.isIntact(hash) {
+            hasArrived = true
+            return
         }
-        throw ObjectStoreError.replacedDuringDownload(remote.key(name))
+        let name = ObjectName.blob(remote.keys.blobTag(hash))
+        let key = remote.key(name)
+        let get = { try await remote.store.get(key, unless: nil, limit: Self.smallSize) }
+        let answer = try await isWaitedFor ? get() : remote.repeating(get)
+        wasAnswered = true
+        switch answer {
+        case .absent, .unchanged: throw BlobDownloadError.notInRemote
+        case .object(let object):
+            // The name of the object is made from the content's hash, and is checked.
+            let content = try remote.keys.open(object.data, as: name)
+            writer = try blobs.writer()
+            try writer!.write(content)
+            hasArrived = true
+        case .tooLarge(let info):
+            parts = try ObjectParts(
+                name, of: info, partSize: RemoteGraph.partSize, keys: remote.keys)
+        }
+    }
+
+    private mutating func readNextPart(_ remote: RemoteGraph, _ blobs: ContentStore) async throws {
+        // Not before, as any number of large files can wait for their first part.
+        if writer == nil { writer = try blobs.writer() }
+        let answer = try await parts!.readNext(from: remote, write: writer!.write)
+        wasAnswered = true
+        switch answer {
+        case .read: hasArrived = parts!.isComplete
+        case .absent: throw BlobDownloadError.notInRemote
+        case .changed:
+            // It was uploaded again, in another envelope.
+            replacements += 1
+            guard replacements < remote.retries.attempts else {
+                throw ObjectStoreError.replacedDuringDownload(
+                    remote.key(.blob(remote.keys.blobTag(hash))))
+            }
+            (parts, writer) = (nil, nil)
+            try await remote.retries.pause(replacements)
+        }
+    }
+}
+
+/// Pinned files don't come.
+struct DownloadFailure: Error, CustomStringConvertible {
+    var description: String
+
+    init(_ error: any Error) {
+        description = "Couldn't download a file that this device keeps: \(describe(error))"
     }
 }
 

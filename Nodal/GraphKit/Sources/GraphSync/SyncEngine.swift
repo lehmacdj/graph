@@ -93,7 +93,7 @@ public actor SyncEngine {
     /// Work that fails apart from the others. What went wrong is said until the
     /// same work succeeds, also by later engines, so the database has these names.
     private enum Work: String, CaseIterable {
-        case database, updating, applying, discovery, upload, files, repair, rejoining
+        case database, updating, applying, discovery, upload, files, downloads, repair, rejoining
     }
     /// It begins with what the last engine recorded.
     private var problems: [Work: [any Error]] = [:]
@@ -176,12 +176,8 @@ public actor SyncEngine {
             problems[.database] = [error]
             cycle.next = cycle.next ?? options.now() + Self.shortestInterval
         }
-        let errors = Work.allCases.flatMap { work in
-            (problems[work] ?? []).prefix(3).map { (work, describe($0)) }
-        }
-        cycle.errors = errors.map(\.1)
         do {
-            try await store.setLastErrors(cycle.errors, kinds: errors.map(\.0.rawValue))
+            try await recordProblems(&cycle)
             if let offset = await bucket.clockOffset() {
                 try await store.recordClockOffset(offset)
             }
@@ -189,6 +185,14 @@ public actor SyncEngine {
             if cycle.errors.isEmpty { cycle.errors = [describe(error)] }
         }
         return cycle
+    }
+
+    private func recordProblems(_ cycle: inout Cycle) async throws {
+        let errors = Work.allCases.flatMap { work in
+            (problems[work] ?? []).prefix(3).map { (work, describe($0)) }
+        }
+        cycle.errors = errors.map(\.1)
+        try await store.setLastErrors(cycle.errors, kinds: errors.map(\.0.rawValue))
     }
 
     /// What the last engine recorded. An answer to a request to rejoin isn't work that goes on.
@@ -250,7 +254,9 @@ public actor SyncEngine {
         {
             try await store.moveToRequestedRemote(remote)
             // They are about the bucket that the graph has left.
-            for work in [Work.discovery, .upload, .files, .repair] { problems[work] = nil }
+            for work in [Work.discovery, .upload, .files, .downloads, .repair] {
+                problems[work] = nil
+            }
             state = try await store.syncState()
         }
         if state.mayConnect, state.remote != remote {
@@ -296,6 +302,7 @@ public actor SyncEngine {
                 try await sync(parts, occasion, &cycle)
                 state = try await store.syncState()
                 problems[.files] = await filesToTry(state, parts) + parts.files.errors
+                problems[.downloads] = await parts.transfers.problem.map { [$0] }
             }
         }
         // What runs beside this ends too.
@@ -310,7 +317,7 @@ public actor SyncEngine {
         if state.repair != .sending { problems[.repair] = nil }
         guard state.maySync else {
             // Nothing is tried now that could fail.
-            (problems[.discovery], problems[.upload], problems[.files]) = (nil, nil, nil)
+            for work in [Work.discovery, .upload, .files, .downloads] { problems[work] = nil }
             return
         }
         cycle.state = parts == nil ? .lacksKey : .syncing
@@ -419,7 +426,10 @@ public actor SyncEngine {
                     options: options),
                 files: files,
                 transfers: BlobTransfers(
-                    remote: remote, store: store, cache: options.cache, now: options.now),
+                    remote: remote, store: store, cache: options.cache,
+                    requestsInFlight: options.fetchesInFlight, now: options.now,
+                    problem: problems[.downloads]?.first
+                ) { [cycleSignals] in cycleSignals.continuation.yield() },
                 repair: BucketRepair(
                     remote: remote, store: store, files: files, mostFiles: options.filesOfRepair))
             // The discovery that is due now says whether the bucket can be read.
@@ -641,6 +651,7 @@ public actor SyncEngine {
                 .map(DiscoveryFailure.init)
             if await parts.discovery.hasLostOwnStatus { await parts.uploader.statusIsLost() }
             await parts.files.lookAgain(for: try await store.returnedFiles())
+            await parts.transfers.goOn()
             // The bucket can be reached again.
             if discoveryFailed || wrongKey != nil {
                 (nextUpload, failures) = (nil, 0)
@@ -845,13 +856,14 @@ public actor SyncEngine {
             if await files.doneOfRepair != doneOfRepair { rounds += 1 }
         }
         try Task.checkCancellation()
-        if cycle.state == .syncing, cycle.error == nil, occasion == .now || isCutOff,
+        // Why files don't come says nothing about what is left to send.
+        let isSaid = cycle.errors.count > problems[.downloads]?.count ?? 0
+        if cycle.state == .syncing, !isSaid, occasion == .now || isCutOff,
             try await leavesSomething(through: newest ?? .max)
         {
             // It goes when the next upload succeeds, like an error of one.
             problems[.upload] = [NotAllSent()]
-            cycle.errors = ["\(NotAllSent())"]
-            try await store.setLastErrors(cycle.errors, kinds: [Work.upload.rawValue])
+            try await recordProblems(&cycle)
         }
         return cycle
     }
@@ -962,8 +974,9 @@ public actor SyncEngine {
         defer { timer?.cancel() }
         for await _ in wantSignals.stream {
             timer?.cancel()
-            // What went wrong is recorded with each want. Only the database can
-            // fail here, and it is asked again when it changes.
+            // What went wrong with a file is recorded with its want, and a cycle says why
+            // pinned files don't come. Only the database can fail here, and it is asked
+            // again when it changes.
             timer = alarm(try? await serveWants(), wantSignals.continuation)
         }
     }

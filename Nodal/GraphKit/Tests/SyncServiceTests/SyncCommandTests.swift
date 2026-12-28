@@ -1633,6 +1633,18 @@ func eventually(
             .contains("  1 change isn't applied yet, and the problem above says why\n"))
     }
 
+    /// As the engine records it. The code at the end says that it can end by itself.
+    @Test func filesThatDoNotCome() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let error = "Couldn't download a file that this device keeps: Could not reach object storage "
+            + "for GET p/blobs/1: The network connection was lost. (NSURLErrorDomain -1005)"
+        try await store.setLastErrors([error], kinds: ["downloads"])
+        #expect(try await mac.run(["status", "g"]).text
+            .contains("  problem: syncing the graph failed: \(error) (sync-error)\n"))
+    }
+
     @Test func dismisses() async throws {
         let mac = Mac()
         let store = try await mac.create("g")

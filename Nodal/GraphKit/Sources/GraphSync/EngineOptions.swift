@@ -12,7 +12,7 @@ public struct EngineOptions: Sendable {
     /// macOS 27.1".
     public var program: String
     public var retries = RetryPolicy.standard
-    /// How many segments are fetched at once.
+    /// How many segments are fetched at once, and as many requests are made for files.
     public var fetchesInFlight = RemoteGraph.fetchesInFlight
     /// How many files are uploaded at once.
     public var filesInFlight = 4

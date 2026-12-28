@@ -79,15 +79,17 @@ extension LogStore {
             reasons: .init(rawValue: row.int(1)), error: row[2].text, attempts: Int(row.int(3)))
     }
 
-    /// Records that the blob is stored.
-    public func fulfil(_ hash: ContentHash) async throws {
+    /// Records that the blobs are stored.
+    public func fulfil(_ hashes: [ContentHash]) async throws {
         try await transaction(by: .engine) {
-            try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned & 3 = 0", [hash])
-            try db.run(
-                """
-                UPDATE blob_want SET pinned = pinned & 3, present_at = ?, error = NULL
-                WHERE hash = ?
-                """, [options.now(), hash])
+            for hash in hashes {
+                try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned & 3 = 0", [hash])
+                try db.run(
+                    """
+                    UPDATE blob_want SET pinned = pinned & 3, present_at = ?, error = NULL
+                    WHERE hash = ?
+                    """, [options.now(), hash])
+            }
         }
         announceChange()
     }
@@ -107,14 +109,15 @@ extension LogStore {
     }
 
     /// - Parameter isMissing: whether the bucket turned out to lack the blob.
+    /// - Parameter isAttempt: false if the bucket couldn't even be asked for it.
     public func recordFailure(
-        of hash: ContentHash, _ error: String, isMissing: Bool = false
+        of hash: ContentHash, _ error: String, isMissing: Bool = false, isAttempt: Bool = true
     ) async throws {
         try await transaction(by: .engine) {
             if isMissing { try tables.setMissingFiles(try tables.missingFiles().union([hash])) }
             try db.run(
-                "UPDATE blob_want SET error = ?, attempts = attempts + 1 WHERE hash = ?",
-                [error, hash])
+                "UPDATE blob_want SET error = ?, attempts = attempts + ? WHERE hash = ?",
+                [error, isAttempt ? 1 : 0, hash])
         }
         announceChange()
     }

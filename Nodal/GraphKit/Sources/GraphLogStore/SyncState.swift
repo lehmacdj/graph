@@ -146,7 +146,7 @@ extension LogStore {
             try tables.syncState(SyncStateKey.lastError)?.text == text
                 && tables.syncState(SyncStateKey.lastErrorKinds)?.text == kinds
                 && tables.syncState(SyncStateKey.failingSince)?.int64
-                    == text.flatMap { try tables.failingSince(with: $0, at: now) }
+                    == text.flatMap { try tables.failingSince(with: $0, kinds: kinds, at: now) }
         }
         if isSame { return }
         try await transaction(by: .engine) {
@@ -202,7 +202,7 @@ extension LogTables {
 
     /// - Parameter now: since when it goes wrong, unless something else did before it.
     func setLastError(_ text: String, kinds: String? = nil, at now: Int64) throws {
-        let since = try failingSince(with: text, at: now)
+        let since = try failingSince(with: text, kinds: kinds, at: now)
         try dropLastError()
         try setSyncState(SyncStateKey.lastError, text)
         if let kinds { try setSyncState(SyncStateKey.lastErrorKinds, kinds) }
@@ -210,8 +210,12 @@ extension LogTables {
     }
 
     /// Since when syncing has failed if this is what goes wrong now. Nil if it only says that this
-    /// device is retired, which nobody tries to end.
-    fileprivate func failingSince(with text: String, at now: Int64) throws -> Int64? {
+    /// device is retired, which nobody tries to end, or that files don't come: an app in the
+    /// background sends and receives changes, and doesn't try to download files.
+    fileprivate func failingSince(
+        with text: String, kinds: String?, at now: Int64
+    ) throws -> Int64? {
+        if kinds?.split(separator: "\n").allSatisfy({ $0 == "downloads" }) == true { return nil }
         if text.split(separator: "\n").allSatisfy({ $0.hasSuffix("(device-retired)") }) { return nil }
         // One that is still to come is from a clock that was wrong.
         return min(try syncState(SyncStateKey.failingSince)?.int64 ?? now, now)

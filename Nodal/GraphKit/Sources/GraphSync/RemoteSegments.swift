@@ -125,7 +125,7 @@ extension RemoteGraph {
                 let (reading, file, count) = try await fetchParts(
                     segment.name, of: info, cache: cache, partSize: partSize)
                 switch reading {
-                case .complete: return .opened(SegmentContent(file, count: count))
+                case .read: return .opened(SegmentContent(file, count: count))
                 case .absent: return .absent
                 case .changed: try await retries.pause(attempt)
                 }
@@ -145,50 +145,67 @@ extension RemoteGraph {
         // Nothing needs the name any more, so a crash leaves no file behind.
         unlink(file.path)
         var count = 0
-        let result = try await readParts(name, of: info, partSize: partSize) {
-            try file.write($0)
-            count += $0.count
-        }
-        return (result, file, count)
-    }
-
-    enum PartsResult { case complete, changed, absent }
-
-    /// Downloads one version of an object in parts, and hands on its content
-    /// piece by piece. That is valid only once this returns `complete`.
-    func readParts(
-        _ name: ObjectName, of info: ObjectInfo, partSize: Int64, write: (Data) throws -> Void
-    ) async throws -> PartsResult {
-        var opener = try EnvelopeOpener(name: name, length: Int(info.size), keys: keys)
-        var start: Int64 = 0
-        while start < info.size {
-            let range = start..<min(start + partSize, info.size)
-            switch try await part(name, range, info.etag) {
-            case .changed: return .changed
-            case .absent: return .absent
-            case .bytes(let bytes): try write(try opener.open(bytes))
+        var parts = try ObjectParts(name, of: info, partSize: partSize, keys: keys)
+        while !parts.isComplete {
+            let result = try await parts.readNext(from: self) {
+                try file.write($0)
+                count += $0.count
             }
-            start = range.upperBound
+            guard result == .read else { return (result, file, count) }
         }
-        try opener.finish()
-        return .complete
+        return (.read, file, count)
     }
 
-    /// One part, asked for again if the connection fails, so that an
-    /// interruption costs one part and not the whole.
-    private func part(
-        _ name: ObjectName, _ range: Range<Int64>, _ etag: ETag
-    ) async throws -> RangeResult {
+    /// Makes a read again if the connection fails.
+    func repeating<T: Sendable>(_ read: () async throws -> T) async throws -> T {
         var attempt = 0
         while true {
             do {
-                return try await store.get(key(name), range: range, of: etag)
+                return try await read()
             } catch let error as ObjectStoreError where error.mayHaveWritten {
                 attempt += 1
                 guard attempt < retries.attempts else { throw error }
                 try await retries.pause(attempt)
             }
         }
+    }
+}
+
+enum PartsResult { case read, changed, absent }
+
+/// One version of an object that is downloaded in parts, so that an interruption costs one part
+/// and not the whole.
+struct ObjectParts: Sendable {
+    private let name: ObjectName
+    private let info: ObjectInfo
+    private let partSize: Int64
+    private var opener: EnvelopeOpener
+    private var start: Int64 = 0
+
+    init(_ name: ObjectName, of info: ObjectInfo, partSize: Int64, keys: GraphKeys) throws {
+        (self.name, self.info, self.partSize) = (name, info, partSize)
+        opener = try EnvelopeOpener(name: name, length: Int(info.size), keys: keys)
+    }
+
+    var isComplete: Bool { start == info.size }
+
+    /// Downloads the next part, and hands on its content. That is valid only once all parts
+    /// are read.
+    mutating func readNext(
+        from remote: RemoteGraph, write: (Data) throws -> Void
+    ) async throws -> PartsResult {
+        let range = start..<min(start + partSize, info.size)
+        let part = try await remote.repeating {
+            try await remote.store.get(remote.key(name), range: range, of: info.etag)
+        }
+        switch part {
+        case .changed: return .changed
+        case .absent: return .absent
+        case .bytes(let bytes): try write(try opener.open(bytes))
+        }
+        start = range.upperBound
+        if isComplete { try opener.finish() }
+        return .read
     }
 }
 

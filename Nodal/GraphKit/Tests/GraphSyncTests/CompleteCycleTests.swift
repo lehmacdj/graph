@@ -310,19 +310,23 @@ import Testing
     }
 
     /// Whatever the reason, as here another program that marks a change right after the last cycle.
-    @Test func saysThatAChangeIsLeft() async throws {
+    /// That files don't come, which another engine has recorded, is none.
+    @Test(arguments: [[], ["a (x)"]]) func saysThatAChangeIsLeft(downloads: [String]) async throws {
         let bucket = CycleCounter(front)
         let device = try await TestDevice(bucket, files.clock), store = device.store
+        try await store.setLastErrors(downloads, kinds: downloads.map { _ in "downloads" })
         try await device.addNode()
         bucket.onCycle.change { $0 = { _ in try? await store.markAsNotSent([1]) } }
-        #expect(try await device.engine.completeCycle().errors == ["\(NotAllSent())"])
-        #expect(try await store.syncState().lastErrorKinds == ["upload"])
+        #expect(try await device.engine.completeCycle().errors == ["\(NotAllSent())"] + downloads)
+        let state = try await store.syncState()
+        #expect(state.lastErrors == ["\(NotAllSent())"] + downloads)
+        #expect(state.lastErrorKinds == ["upload"] + downloads.map { _ in "downloads" })
         // Another engine says it until it has sent the change, for which this is too early.
         let next = try await TestDevice(front, files.clock, at: device.copy())
-        #expect(await next.engine.cycle().errors == ["\(NotAllSent())"])
-        #expect(await next.engine.cycle(.now).errors == [])
+        #expect(await next.engine.cycle().errors == ["\(NotAllSent())"] + downloads)
+        #expect(await next.engine.cycle(.now).errors == downloads)
         bucket.onCycle.change { $0 = { _ in } }
-        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(try await device.engine.completeCycle().errors == downloads)
         #expect(try await files.unsent(device) == 0)
     }
 
