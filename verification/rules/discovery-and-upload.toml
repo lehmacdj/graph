@@ -837,6 +837,44 @@ ge = "-"
 gap = "The size refusal checks the error but not the change id."
 
 [[rule]]
+section = "upload"
+text = "but only for a limited number of rounds"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsAfterTheBound",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsIfAProgramWritesInEveryRound",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsIfSegmentsFail",
+]
+ge = "-"
+
+[[rule]]
+section = "upload"
+text = "If something is left unsent and nothing else says why, it records the error `not-all-sent`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#saysThatAChangeIsLeft",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#saysThatItWasCutOff",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsAndSaysWhatItLeaves",
+]
+ge = "-"
+
+[[rule]]
+section = "upload"
+text = "A pause, a requested rejoin or repair, a merge that has to come first, and edits made during the sync are no such error."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#saysThatItWasCutOff",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#isSilentWhileAMergeWaits",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsAfterTheBound",
+]
+ge = "-"
+
+[[rule]]
+section = "upload"
+text = "high enough that a large repair never reaches it"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#repairsMoreFilesThanTheBound",
+]
+ge = "-"
+
+[[rule]]
 section = "writing-the-status"
 text = "Besides announcing changes, a device writes its status: - when it joins, or takes a new device id, after its directory entry, with `If-None-Match: *`;"
 app = [
