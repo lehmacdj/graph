@@ -96,18 +96,38 @@ spec_backup = do
     let graph = dir </> "g"
     graphWith 20 graph
     written <- newIORef (20 :: Int)
+    environment <- geEnvironment dir <$> getEnvironment
     let writer = opened graph \g -> forever do
           i <- (+ 1) <$> readIORef written
           addData g i
           writeIORef written i
+        waitForWriter writing' since = do
+          now <- readIORef written
+          stopped <- isJust <$> poll writing'
+          unless (now > since || stopped) $ threadDelay 500 >> waitForWriter writing' since
+        -- until the backup has begun to copy the database or the blobs
+        untilCopying p = do
+          copied <-
+            concat <$> for ["graph.sqlite3", "blobs/*/*"] \file ->
+              glob (dir </> ".copy*.backing-up*" </> "graph" </> file)
+          ended <- getExitCode p
+          when (null copied && isNothing ended) $ threadDelay 500 >> untilCopying p
     copies <- withAsync writer \writing' -> do
       copies <- for [1 .. 5 :: Int] \n -> do
         let copy = dir </> ("copy" <> show n)
+            config = proc "ge" ["backup", graph, copy] & setEnv environment & setStdin nullStream
         before <- readIORef written
-        (code, _, err) <- backup graph copy
-        (code, err) `shouldBe` (0, "")
+        withProcessTerm (config & setStdout nullStream & setStderr byteStringOutput) \p -> do
+          Just pid <- getPid p
+          untilCopying p
+          -- it waits there while the graph changes
+          let send signal = void . tryAny $ Signals.signalProcess signal pid
+          bracket_ (send Signals.sigSTOP) (send Signals.sigCONT) $
+            readIORef written >>= waitForWriter writing'
+          code <- waitExitCode p
+          err <- atomically (getStderr p)
+          (code, err) `shouldBe` (ExitSuccess, "")
         later <- readIORef written
-        later `shouldSatisfy` (> before)
         pure (copy, before, later)
       poll writing' >>= \case
         Nothing -> pure ()
