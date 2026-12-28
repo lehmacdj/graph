@@ -8,7 +8,7 @@
 //              [loss] [ends] [files] [repair] [first] [keys] [merge] [retire] [pause]
 //              [edges] [same] [move] [clocks] [rebuild]
 //              [drift] [hidden] [merged] [many] [parallel] [stopped] [unstored]
-//              [threads] [kills] [trace]
+//              [joining] [threads] [kills] [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   outages   during some cycles, half of the requests fail
@@ -60,6 +60,10 @@
 //             if its disk was full
 //   kills     devices keep every file. Between any two steps on a graph's files, a
 //             program can be killed and the power fail, which is tried with copies.
+//   joining   devices that come later join as with ge sync join, and can't be
+//             written until they have read everything. With restore, a backup is
+//             often one that was made before that, also while a move waits.
+//             Not with first, where every device does.
 //   threads   tasks and stores run on several threads, so a seed doesn't repeat its run
 //
 // At the end the faults stop. If the bucket lost something, every device is
@@ -214,6 +218,8 @@ final class Device {
     /// Removals since then
     var unsentRemovals: Set<Int> = []
     var backup: URL?
+    /// Whether that was made during a join
+    var isBackupPartial = false
     var isBusy = false
     /// Nil if all devices share one
     var keys: InMemoryGraphKeyStore?
@@ -223,6 +229,8 @@ final class Device {
     /// Which add it comes from, or nil if it joined
     var add: Int?
     var hasJoined = false
+    /// What its place had when it began to join. It may not count as complete without that.
+    var owed: Set<Int> = []
 
     /// Its configuration entry, which outlives a crash
     var entry: ConfiguredGraph
@@ -339,6 +347,7 @@ final class World: @unchecked Sendable {
     /// Which devices removed each fact, or are copies of one that had
     var removers: [Int: Set<String>] = [:]
     var startsLocal: Bool { faults.contains("first") }
+    var joins: Bool { faults.contains("joining") }
     var seen: [String: Int] = [:]
     var stops: [String: String] = [:]
     /// Whether devices differed until the complete listing
@@ -518,15 +527,23 @@ final class World: @unchecked Sendable {
         try copy(d)
     }
 
-    func addDevice() throws -> Device {
+    /// Nil if it can't join now
+    @discardableResult func addDevice() async throws -> Device? {
         let d = newDevice()
         if leaves, !isCalm {
             // At the beginning, two are in each graph that there is.
-            let old = devices.count < 2 || devices.count > 3 && random.chance(0.5)
+            let old = devices.count < 2
+                || devices.count > (joins && !merges ? 1 : 3) && random.chance(0.5)
             if old {
                 d.entry = ConfiguredGraph(oldGraph, remote: World.oldOptions)
                 d.beginsOld = true
             }
+        }
+        if joins {
+            // Somebody has to begin the graph.
+            let has = await bucket(d.entry.remote.remote).keys
+                .contains { $0.hasPrefix(d.entry.graph.hex) }
+            if has, try await !join(d) { return nil }
         }
         devices.append(d)
         note("\(d.name) joins\(d.beginsOld ? " the old bucket" : "")")
@@ -548,9 +565,68 @@ final class World: @unchecked Sendable {
     }
 
     func canWrite(_ d: Device) async throws -> Bool {
-        guard startsLocal else { return true }
+        guard startsLocal || joins else { return true }
         guard isPresent(d) else { return false }
         return try await open(d).historyProgress() == nil
+    }
+
+    /// Joins the graph that the device's entry names. False if it can't now.
+    func join(_ d: Device) async throws -> Bool {
+        depth += 1
+        defer { depth -= 1 }
+        let (graph, remote) = (d.entry.graph, d.entry.remote.remote)
+        let setup = SyncSetup(
+            remote: remote, keys: d.keys ?? keys, retries: RetryPolicy(attempts: 3) { _ in })
+        let there = leaves ? sentTo[place(graph, remote)] ?? [] : sent
+        do {
+            let joining = try await setup.checkJoin(
+                graph, at: d.directory, in: Requests(self, bucket(remote)), options: options(d))
+            guard case .free(let key) = joining else {
+                throw Impossible(what: "\(d.name) has joined already")
+            }
+            d.store = try await setup.create(
+                graph, key: key, at: d.directory, options: options(d))
+        } catch let error as Impossible {
+            throw error
+        } catch {
+            note("\(d.name) can't join: \(error)")
+            count("joins that failed")
+            return false
+        }
+        d.owed = there
+        note("\(d.name) has begun to join \(d.entry.place), where \(list(there)) is")
+        count("joins")
+        if faults.contains("restore"), !isCalm, random.chance(0.7) {
+            // Perhaps when it has read some of it
+            if random.chance(0.2) { _ = await engineCycle(d, try open(d), .due) }
+            let isPartial = try await open(d).historyProgress() != nil
+            try backUp(d)
+            d.isBackupPartial = isPartial
+            if isPartial { count("backups made during a join") }
+        }
+        return true
+    }
+
+    /// Whoever says that it is complete must have what was there when it began to join.
+    func checkJoined(_ d: Device) async throws {
+        guard !d.owed.isEmpty, !losesSomething, try await canWrite(d) else { return }
+        let lacking = d.owed.subtracting(removed).subtracting(try await facts(d))
+        if lacking.isEmpty { return }
+        early.append("\(d.name) counts as complete without \(list(lacking))")
+        d.owed = []
+    }
+
+    /// An unfinished join whose entry names another place can't go on, move or merge.
+    /// Nothing was written there, so the user joins anew at the entry's place.
+    func joinAnew(_ d: Device) async throws {
+        let before = (d.directory, d.owed)
+        close(d)
+        d.directory = root.appending(path: "joined-\(UUID())")
+        if try await join(d) {
+            count("unfinished joins that begin anew elsewhere")
+        } else {
+            (d.directory, d.owed) = before
+        }
     }
 
     /// Adds or joins, if it hasn't yet. False if the device can't sync now.
@@ -913,7 +989,20 @@ final class World: @unchecked Sendable {
 
     /// Merges or moves the device's graph. The next engine takes the step.
     func leave(_ d: Device) async throws {
+        if joins, try await isAtOld(d), d.entry.origin == nil, try await !canWrite(d) {
+            if try await !isSetToOld(d) { return try await joinAnew(d) }
+            // It is refused until everything is read.
+            try await pass(d, .now)
+        }
         try await askToLeave(d)
+        if joins, d.entry.origin != nil, d.backup != nil, !isCalm,
+            random.chance(d.isBackupPartial ? 0.8 : 0.3) {
+            try goBack(d)
+            try await countLost()
+            let isPartial = try await !canWrite(d)
+            count((isPartial ? "unfinished joins" : "databases")
+                + " that went back while a move waits")
+        }
         if d.entry.origin != nil, isCalm || random.chance(0.6) { try await pass(d) }
     }
 
@@ -1042,8 +1131,10 @@ final class World: @unchecked Sendable {
         return nil
     }
 
-    func engineCycle(_ d: Device, _ store: LogStore) async -> SyncEngine.Cycle? {
-        try? await engine(of: d, store).cycle(.now)
+    func engineCycle(
+        _ d: Device, _ store: LogStore, _ occasion: SyncEngine.Occasion = .now
+    ) async -> SyncEngine.Cycle? {
+        try? await engine(of: d, store).cycle(occasion)
     }
 
     /// After a complete look, the device has all that the old bucket had when the
@@ -1334,6 +1425,7 @@ final class World: @unchecked Sendable {
         note("\(d.name) syncs (\(occasion))")
         let sentBefore = sent
         guard try await setUp(d), try await resumed(d) else { return }
+        try await checkJoined(d)
         let store = try open(d)
         if faults.contains("kills"), try await !store.keepsAllFiles() {
             try await store.keepAllFiles(true)
@@ -1363,6 +1455,7 @@ final class World: @unchecked Sendable {
             if startsLocal, try await open(d).historyProgress() == nil { d.hasJoined = true }
             return
         }
+        try await checkJoined(d)
         if isCalm, cycle.hasDiscovered, d.engine === engine, d.entry.origin != nil {
             early.append("\(d.name) keeps its request after a discovery")
         }
@@ -1537,6 +1630,7 @@ final class World: @unchecked Sendable {
         (to.unsent, to.keys, to.add, to.hasJoined) = (d.unsent, d.keys, d.add, d.hasJoined)
         to.unsentRemovals = d.unsentRemovals
         (to.asked, to.askedAt, to.entry) = (d.asked, d.askedAt, d.entry)
+        to.owed = d.owed
         to.offset = d.offset
         for (fact, author) in authors where author == d.name { authors[fact] = nil }
         for (fact, names) in origins where names.contains(d.name) {
@@ -1553,20 +1647,27 @@ final class World: @unchecked Sendable {
     func disk(_ d: Device) throws {
         guard isPresent(d) else { return }
         close(d)
-        if let backup = d.backup, random.chance(0.5) {
-            d.asked = nil
-            d.directory = root.appending(path: "restored-\(UUID())")
-            try copyGraph(backup, to: d.directory)
-            mayBeLost.formUnion(d.unsent)
-            d.unsent = []
-            note("\(d.name) goes back")
-            count("databases that went back")
-        } else {
-            let to = root.appending(path: "backup-\(UUID())")
-            try copyGraph(d.directory, to: to)
-            d.backup = to
-            note("backup of \(d.name)")
-        }
+        if d.backup != nil, random.chance(0.5) { try goBack(d) } else { try backUp(d) }
+    }
+
+    func goBack(_ d: Device) throws {
+        guard let backup = d.backup else { return }
+        close(d)
+        d.asked = nil
+        d.directory = root.appending(path: "restored-\(UUID())")
+        try copyGraph(backup, to: d.directory)
+        mayBeLost.formUnion(d.unsent)
+        d.unsent = []
+        note("\(d.name) goes back")
+        count("databases that went back")
+    }
+
+    func backUp(_ d: Device) throws {
+        close(d)
+        let to = root.appending(path: "backup-\(UUID())")
+        try copyGraph(d.directory, to: to)
+        (d.backup, d.isBackupPartial) = (to, false)
+        note("backup of \(d.name)")
     }
 
     func loseObject(_ key: String) async throws {
@@ -1765,7 +1866,7 @@ final class World: @unchecked Sendable {
         if startsLocal {
             try await beginLocally()
         } else {
-            for _ in 0..<(merges ? 4 : 2) { _ = try addDevice() }
+            for _ in 0..<(merges ? 4 : 2) { try await addDevice() }
         }
         for _ in 0..<45 {
             if faults.contains("keys"), random.chance(0.05) { try await syncKeys() }
@@ -1820,7 +1921,7 @@ final class World: @unchecked Sendable {
                 isOut = false
                 (crashIn, stopIn) = (nil, nil)
             case ..<(startsLocal ? 0.885 : 0.88):
-                if devices.count < (leaves ? 6 : 4) { _ = try addDevice() }
+                if devices.count < (leaves ? 6 : 4) { try await addDevice() }
             case ..<0.89:
                 if faults.contains("gone"), devices.count > 2 {
                     close(d)
@@ -1920,7 +2021,9 @@ final class World: @unchecked Sendable {
                 try await pass(d, .now)
             }
         }
-        let new = try addDevice()
+        guard let new = try await addDevice() else {
+            throw Impossible(what: "a new device can't join at the end")
+        }
         try await syncKeys()
         for _ in 0..<2 { try await pass(new, .now) }
         var bad = self.early + bad0
@@ -2127,7 +2230,7 @@ let known: Set = [
     "requests", "outages", "crash", "between", "copy", "restore", "gone", "status", "plant",
     "back", "older", "empty", "loss", "ends", "files", "repair", "first", "keys", "merge",
     "retire", "pause", "edges", "same", "move", "clocks", "rebuild", "drift", "hidden", "merged",
-    "many", "parallel", "stopped", "unstored", "threads", "kills",
+    "many", "parallel", "stopped", "unstored", "joining", "threads", "kills",
     "trace",
 ]
 let wrong = [
