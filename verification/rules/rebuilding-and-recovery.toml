@@ -745,7 +745,7 @@ gap = "Not built."
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "it says that the move or the merge isn't finished, that the sync service finishes it, and that the service's log has the reason if that takes long."
+text = "it says that the move or the merge isn't finished, that the sync service finishes it, and, except on iOS, that the service's log has the reason if that takes long."
 gap = "Not built."
 
 [[rule]]
@@ -810,7 +810,7 @@ gap = "Not after a move that waited."
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "`ge` and `ge sync status` say that the move or the merge waits for the sync service"
+text = "`ge` and `ge sync status` say that the move or the merge isn't finished (`move-pending`), and that the sync service finishes it, or that it needs `ge sync resume` if the entry is paused or marked."
 gap = "Both older test suites expect a separate merge-pending message."
 
 [[rule]]
