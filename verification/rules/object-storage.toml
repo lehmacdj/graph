@@ -175,6 +175,12 @@ ge = "-"
 
 [[rule]]
 section = "what-a-provider-must-offer"
+text = "An object is read and listed only once it is complete."
+ge = "-"
+gap = "Taken from the providers. No test looks at an object while it is written."
+
+[[rule]]
+section = "what-a-provider-must-offer"
 text = "A read or a listing that starts after a write has completed sees that write."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#reads"]
 ge = "-"

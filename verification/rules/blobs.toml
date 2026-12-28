@@ -467,6 +467,19 @@ text = "A device that hasn't been upgraded keeps a chunked write unapplied until
 [[rule]]
 section = "large-blobs"
 text = "Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`."
+ge = [
+  "cli/src/DAL/Log/Blobs.hs#refuses a file above the largest size before it copies any of it",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesTooLargeContentBeforeCopyingIt",
+]
+gap = "In ge, only the import of node files is tried."
+
+[[rule]]
+section = "large-blobs"
+text = "`:import` of a folder looks at the size of every file first, and refuses the whole import, naming each such file, before it stores anything."
+app = "-"
+gap = "Not built."
 
 [[rule]]
 section = "large-blobs"

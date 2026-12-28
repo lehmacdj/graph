@@ -352,9 +352,18 @@ section = "text-without-a-final-newline"
 text = "so nothing is dropped if the new content isn't text"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#drops the newline that an editor adds to text/noeol",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#does so for the name of a label too, unless the new content isn't text",
 ]
 app = "-"
-gap = "Untried for labels, where ge drops the byte."
+
+[[rule]]
+section = "text-without-a-final-newline"
+text = "Nor if it isn't UTF-8 without U+0000, since in UTF-16, say, that byte can be half of a character."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#does so for the name of a label too, unless the new content isn't text",
+]
+app = "-"
+gap = "Tried with bytes that are no text at all, and not with UTF-16."
 
 [[rule]]
 section = "text-without-a-final-newline"

@@ -59,9 +59,12 @@ formal = [
   "lean/Join.lean#count_hides_a_change",
   "test_change_sets.py#test_a_merged_segment_that_ends_above_the_count",
 ]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#replacementAboveTheCount",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsMergedDuringAJoin",
+]
 ge = "-"
-gap = "The engine and the test still leave out what ends above the count."
 
 [[rule]]
 section = "discovery"
@@ -78,12 +81,18 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
 ]
 ge = "-"
-gap = "The engine doesn't wait for a segment that ends above the count."
 
 [[rule]]
 section = "discovery"
 text = "A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
+ge = "-"
+
+[[rule]]
+section = "discovery"
+text = "One that it couldn't fetch does hold it up: `read_to` stays, and each discovery lists that log again until the segment is there."
+formal = ["test_change_sets.py#test_a_merged_segment_that_ends_above_the_count"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#replacementAboveTheCount"]
 ge = "-"
 
 [[rule]]

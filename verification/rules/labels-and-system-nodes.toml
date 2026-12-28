@@ -793,36 +793,43 @@ section = "label-texts-on-a-device"
 text = "Regex steps skip labels whose texts are missing or over 64 KiB, and say how many they skipped."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips a label whose text is too long in a regex, and says so only there",
 ]
 app = "-"
-gap = "Not tried with a text over 64 KiB."
 
 [[rule]]
 section = "label-texts-on-a-device"
 text = "If a command that changes the graph needs a single node or edge there, as `rn` does, and a step skipped a label, it refuses, since the skipped one could match too."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+]
 app = "-"
-gap = "Not built."
 
 [[rule]]
 section = "label-texts-on-a-device"
-text = "The error says why, and names the ways out: the id, or waiting for the texts."
+text = "The error says why, and names the ways out: the id, waiting for the texts, or `label-texts = skip` written out"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+]
 app = "-"
-gap = "Not built."
+gap = "Of the ways out, the test looks for the id and for waiting."
 
 [[rule]]
 section = "label-texts-on-a-device"
 text = "Commands that take many go on with those that match."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+]
 app = "-"
-gap = "Not tried with a command that changes the graph."
 
 [[rule]]
 section = "label-texts-on-a-device"
 text = "the command fails with the error of the wanted file, before it writes anything"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#waits for the texts of the one place that a path leads to if it says so",
 ]
 app = "-"
-gap = "Only queries are tried, which write nothing anyway."
 
 [[rule]]
 section = "label-texts-on-a-device"
@@ -848,7 +855,7 @@ ge = [
 
 [[rule]]
 section = "label-texts-on-a-device"
-text = "Constructions are never refused for it. `mk` goes ahead with a note"
+text = "Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note"
 
 [[rule]]
 section = "label-texts-on-a-device"
@@ -862,35 +869,49 @@ gap = "The test has a node that is no plain label, and none whose creation is st
 [[rule]]
 section = "label-texts-on-a-device"
 text = "counts as one that is missing, so it never stops a command that doesn't ask for the text itself. The label is shown by its id, typed text still finds it by its hash, and a regex step skips it."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes on without a label text that it can't read, and says why",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label by its text and id also without the file of the text",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts",
 ]
-gap = "Not built in ge."
 
 [[rule]]
 section = "label-texts-on-a-device"
 text = "The note says why, with the path and the system's reason for a file that can't be read."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes on without a label text that it can't read, and says why",
+]
 app = "-"
-gap = "Not built."
 
 [[rule]]
 section = "label-texts-on-a-device"
 text = "A damaged file is fetched again like a missing one (see Blobs)."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#has the sync service bring a missing or damaged label text, not one it can't read",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts",
 ]
-gap = "Not built in ge. The test sees only that the app asks for the file."
+gap = "In the app, the test sees only that it asks for the file."
 
 [[rule]]
 section = "label-texts-on-a-device"
 text = "One that can't be read isn't, since it is there."
-gap = "Not built. The app asks for the file, and shows the cloud symbol."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#has the sync service bring a missing or damaged label text, not one it can't read",
+]
+gap = "The app asks for the file, and shows the cloud symbol."
 
 [[rule]]
 section = "label-texts-on-a-device"
 text = "Only `label-texts = wait` fails, and reading the label's data, as with `cat` or `vi`."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes on without a label text that it can't read, and says why",
+]
 app = "-"
-gap = "Not built."
+gap = "Not tried with `vi`."
 
 [[rule]]
 section = "label-texts-on-a-device"
