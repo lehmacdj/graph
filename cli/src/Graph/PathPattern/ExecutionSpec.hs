@@ -160,32 +160,27 @@ spec_completionTransitions = do
         found w p =
           [ P.ByText l
           | l <- worldLabels,
-            not (null (finds w 0 (asQuery (p P.:/ P.Literal (P.ByText l)))))
+            not (null (finds w 0 (compilePath (p P.:/ P.Literal (P.ByText l)))))
           ]
     length paths `shouldSatisfy` (> 300)
     for_ (zip [0 ..] paths) \(i, p) -> for_ (worldsFor i) \w ->
       (shown p, shownWorld w, fst (offers w.graph p)) `shouldBe` (shown p, shownWorld w, show (found w p))
-  it "tells the labels beside an & however many the nodes have" do
-    let s `to` l = edge' s (l :: Text)
-        offered w = fst . offersAt w . Here []
+  it "offers after a group the labels that all of its sides have, and after a join those of the node where they meet" do
+    let g = graphWithEdges [edge' 0 ("a" :: Text) 1, edge' 0 "b" 2, edge' 0 "b" 3, edge' 0 "c" 3, edge' 1 "x" 4, edge' 2 "x" 5, edge' 2 "y" 4, edge' 3 "z" 4]
+        after' p = fst (offers g p)
         shows' ls = show (map P.ByText ls :: [P.TypedLabel])
-        hub = graphWithEdges $ (0 `to` "a") 5000 : concat [[(0 `to` tshow n) n, (n `to` "c") 9000] | n <- [1 .. 3000]]
-    offered hub [Beside [path| "7" |]] `shouldBe` shows' ["7"]
-    offered hub [Beside [path| "7"/c |], After [path| "8" |]] `shouldBe` shows' ["c"]
-    -- the node that both lead to is the last of many
-    let many' = graphWithEdges $ (0 `to` "b") 400 : (0 `to` "c") 999 : [(0 `to` "a") n | n <- [1 .. 400]]
-    offered many' [Beside [path| a |]] `shouldBe` shows' ["a", "b"]
-    -- more nodes have to be read than are
-    offered hub [Beside [path| */c |]] `shouldBe` offered hub []
+    -- the two x lead to different nodes, below which the walks may meet
+    after' [path| a & b |] `shouldBe` shows' ["x"]
+    after' [path| (a & b)/@ |] `shouldBe` shows' []
+    after' [path| (b & c)/@ |] `shouldBe` shows' ["z"]
   it "doesn't go through all matches of a path" do
-    -- each label leads from the origin to one node, so that n sides of an & have
-    -- 300 ^ n matches
+    -- each label leads from the origin to one node, so that 3 sides of an & have
+    -- 300 ^ 3 matches
     let labels' = map tshow [1000 .. 1299 :: Int]
         one = graphWithEdges [edge' 0 l 1 | l <- labels']
-        besides = [[Beside [path| * |]], [Beside [path| * & * & * |]], [After [path| * & * & * |], After P.One, InReverse]]
-    for_ besides \h -> do
-      offered <- withinAllocation (256 * 1024 * 1024) (evaluate (force (fst (offersAt one (Here [] h)))))
-      offered `shouldBe` Just (show (map P.ByText labels' :: [P.TypedLabel]))
+        back = Here [] [After [path| * & * & * |], After P.One, InReverse]
+    offered <- withinAllocation (256 * 1024 * 1024) (evaluate (force (fst (offersAt one back))))
+    offered `shouldBe` Just (show (map P.ByText labels' :: [P.TypedLabel]))
   it "looks at all of a small graph, however many steps a path has" do
     let loops = graphWithEdges [edge' n l m | (n, l, m) <- [(0, "a" :: Text, 1), (1, "b", 0), (0, "b", 1), (1, "a", 2), (2, "c", 0)]]
         times n p = foldr (P.:/) P.One (replicate n p :: [P.Path])
@@ -196,12 +191,7 @@ spec_completionTransitions = do
       withinAllocation (256 * 1024 * 1024) . evaluate . force . fst $
         offers (graphWithEdges [edge' 0 ("a" :: Text) 0, edge' 0 "b" 0]) (times 6 [path| a & b |])
     offered `shouldBe` Just (show (map P.ByText ["a", "b"] :: [P.TypedLabel]))
-  it "knows the label's own edge among those beside it" do
-    -- (two routes of the union share a node, so that they are put together)
-    let g = graphWithEdges [edge' 0 ("a" :: Text) 1, edge' 1 "b" 2, edge' 1 "c" 3, edge' 2 "c" 4]
-        offered besides = fst (offersAt g (Here [] (After [path| a/@ | a/b |] : InGroup : map Beside besides)))
-    offered [[path| b & c |]] `shouldBe` offered [[path| c & b |]]
-  it "completes a label inside a ~, beside an & and at the nodes to which the command moves" do
+  it "completes a label inside a ~ and at the nodes to which the command moves" do
     let paths = filter runs (drawn 20261228 200 (choose (1, 3) >>= genPath anything))
         places p q =
           [ Here [] [After p, InReverse],
@@ -209,11 +199,7 @@ spec_completionTransitions = do
             Here [] [InReverse, After p, InReverse, After q],
             Here [p] [],
             Here [p, q] [],
-            Here [] [Beside p],
-            Here [] [After p, After P.One, Beside q],
-            Here [] [After p, After P.One, InGroup, Beside q],
-            Here [] [After p, InGroup, Beside q],
-            Here [] [InReverse, InGroup, Beside q],
+            Here [] [After p, After P.One],
             Here [p] [InReverse, After q]
           ]
         nodes w p n = [m | m <- [0 .. 3], smallNID m `member` finds w n (asQuery p)]
@@ -222,7 +208,7 @@ spec_completionTransitions = do
           | let starts = foldl' (\ns p -> concatMap (nodes w p) ns) [0] here.moves,
             l <- worldLabels,
             let whole = filled here (P.Literal (P.ByText l)),
-            any (\n -> not (null (finds w n (if meets here then asQuery whole else compilePath whole)))) starts
+            any (\n -> not (null (finds w n (compilePath whole)))) starts
           ] ::
             [P.TypedLabel]
     for_ (zip3 [0 ..] paths (drop 1 paths)) \(i, p, q) -> for_ (worldsFor i) \w ->

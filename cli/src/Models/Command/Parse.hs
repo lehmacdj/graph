@@ -32,10 +32,6 @@ path =
   where
     unknownOptions = skipMany (try (string "--" *> takeWhileP Nothing isIdentChar *> some (char ' ')))
 
--- | A 'path' of which the command makes what is missing
-madePath :: Parser ParsedPath
-madePath = local (\o -> o {isMade = True}) path
-
 pChangeNode :: Parser Command
 pChangeNode = ChangeNode <$> path
 
@@ -49,7 +45,7 @@ pMake = do
   when (isJust gone) . fail $
     "mk has no --allow-orphans any more: every node that mk creates is "
       <> "connected to the graph, so write mk <path>"
-  Make <$> pMaxRepairs "mk" <*> madePath
+  Make <$> pMaxRepairs "mk" <*> path
 
 -- | @--max-repairs N@ before the paths of @mk@ or @tag@ (whose name is the
 -- argument): how many walks the command may make of its path, a positive
@@ -108,7 +104,7 @@ pMerge = do
       (arg :|) <$> ((toList <$> arguments next) <|> pure [])
 
 pTag :: Parser Command
-pTag = Tag <$> pMaxRepairs "tag" <*> madePath <*> path
+pTag = Tag <$> pMaxRepairs "tag" <*> path <*> path
 
 pText :: Parser Command
 pText = Text <$> pTypedLabel pFullNID <*> restOfLine
@@ -218,13 +214,13 @@ pDestinationParents =
   (optionNamed "--all-parents" $> AllParents) <|> pure OneParent
 
 pRename :: Parser Command
-pRename = Rename <$> pDestinationParents <*> path <*> madePath
+pRename = Rename <$> pDestinationParents <*> path <*> path
 
 pCopy :: Parser Command
 pCopy = Copy <$> path <*> path
 
 pAlias :: Parser Command
-pAlias = Alias <$> pDestinationParents <*> path <*> madePath
+pAlias = Alias <$> pDestinationParents <*> path <*> path
 
 pEdit :: Parser Command
 pEdit = Edit <$> optional pVersion
@@ -265,7 +261,7 @@ pPreview = Preview <$> option Wild path
 -- | @resolve [--mode query|raw] p@
 pResolve :: Parser Command
 pResolve =
-  mode >>= \m -> Resolve m <$> if m == ResolveRaw then standing InGroup path else path
+  mode >>= \m -> Resolve m <$> path
   where
     mode =
       optional (optionNamed "--mode") >>= \case
@@ -288,7 +284,7 @@ pResolve =
 --
 -- What can be completed in a command is marked in its parser
 -- ("Utils.Parsing.Marks"). A command that is made of the parsers here has the
--- marks already: 'path' (or 'madePath') marks its labels, ids and names after a @%@,
+-- marks already: 'path' marks its labels, ids and names after a @%@,
 -- 'optionNamed' an option, 'valueAmong' a value that is one of a few words and
 -- 'pVersion' a version. Mark a new kind of word with 'expecting'.
 commandSyntaxes :: [([Text], Parser Command)]

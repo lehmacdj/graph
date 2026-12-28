@@ -129,17 +129,13 @@ the line: the names of commands, the few values that some options take,
 ids, files, once they are begun options and names after a `%`, and the
 labels with which the path finds something: from where the path has got
 to, also after an `at` or a `cd` in the line, in the argument of a
-directive and after a `~`. Beside an `&` they are those with which the
-other sides find something too: in `ls a & ` those that end where an `a`
-ends, and in `ls x/@/(a & ` those that leave an `x` that has an `a`. If none
-that begins with what is typed ends there, or a `/` follows the cursor,
-they are all that are there, as in a group that is not closed, since the
-path may go on after the label (`ls x/cat & b` offers `bb`, without
-looking whether anything below it is that `cat`). In a path that a command makes, such as that of
-`mk`, they are all that are there, and so they are where telling would
-take too long. The rest of
-the line after the cursor stays as it is, and only what fits before it is
-offered. A line that is wrong before the cursor is read on after what is
+directive and after a `~`. Beside an `&` they are all that are there,
+whatever the other sides find: the path may go on after the label, and
+TAB doesn't look how it could end at the same node as they do. After the
+group the sides count: `ls (a & b)/` offers the labels that both an `a`
+and a `b` have, and `ls (a & b)/@/` those of the nodes where they meet.
+The rest of the line after the cursor stays as it is, and only what fits
+before it is offered. A line that is wrong before the cursor is read on after what is
 wrong, so that its end can still be completed:
 `ls #something/(a & b/ & c/` offers the labels after `c`, though the step
 after `b/` is missing. Such a line never runs.

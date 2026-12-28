@@ -24,9 +24,7 @@ pTransition = expectingLabel TextOnly (lexeme pLabelText) <?> "<transition>"
 expectingLabel :: LabelForm -> Parser a -> Parser a
 expectingLabel form p = do
   h <- asks (.here)
-  -- what is beside it in a wrong line isn't what will be there
-  drop' <- bool id alone <$> isWrong
-  expecting (ALabel form (drop' <$> h)) p
+  expecting (ALabel form h) p
 
 -- | Read what stands in this too
 standing :: Around ParsedPath -> Parser a -> Parser a
@@ -176,7 +174,7 @@ pathTerm pNID =
     <|> (RegexMatch <$> try pRegex)
     <|> (uncurry Directive <$> withSourceRange pDirective)
     <|> (Literal <$> pTypedLabelAs AnyLabel pNID)
-    <|> parens (standing InGroup (endingAt ")" (pPath' pNID)))
+    <|> parens (endingAt ")" (pPath' pNID))
   where
     pTag :: Parser ParsedPath
     pTag =
@@ -210,17 +208,13 @@ namedDirectives =
   [ ("history", DirectiveArguments (LocationFromHistory <$> number)),
     ("last", BareDirective (LocationFromHistory 1)),
     ("targets", DirectiveArguments (Targets <$> fromStart pPath)),
-    ("all", DirectiveArguments (AllOf <$> asQuery pPath)),
+    ("all", DirectiveArguments (AllOf <$> pPath)),
     ("override", DirectiveArguments pOverride)
   ]
 
 -- | Read a path that starts where the command runs, wherever it is written
 fromStart :: Parser a -> Parser a
-fromStart = asQuery . local (\o -> o {here = (\h -> h {around = []}) <$> o.here})
-
--- | Read a path that is looked up by itself, also in one that a command makes
-asQuery :: Parser a -> Parser a
-asQuery = local \o -> o {here = alone <$> o.here, isMade = False}
+fromStart = local (\o -> o {here = (\h -> h {around = []}) <$> o.here})
 
 pNamedDirective :: Text -> DirectiveForm -> Parser (Directive 'WithDirectives)
 pNamedDirective name = \case
@@ -319,9 +313,8 @@ pDirectiveNamed name p =
 -- | Terms joined by @/@, and those joined by @&@, which binds less tightly.
 -- Both associate to the left. A @~@ belongs to one term.
 pIntersection :: Parser NID -> Parser ParsedPath
-pIntersection pNID = chain (:&) (symbol "&") beside steps
+pIntersection pNID = chain (:&) (symbol "&") (const id) steps
   where
-    beside l p = asks (.isMade) >>= bool (standing (Beside l) p) p
     steps = chain (:/) (expecting (AWord Operator ["/"]) (symbol "/")) (standing . After) step
     step =
       option False (True <$ symbol "~") >>= \case

@@ -253,10 +253,8 @@ typed, so they share it. In an open quote the label is completed and
 closed (`ls "he` to `"hello world"`, `replaced` covering the quote). A
 group continues the path that leads to it (`ls a/(x | b` completes labels
 after `a`), and so does one after `at a` or `cd a;`. After a `~`, labels
-are those of the edges that lead there. Beside an `&` they are those with
-which the other sides find something too, or if there are none those that
-an open group would have, since the path may go on. In a path that a command makes (`mk`) and where
-telling takes too long they are all labels. A path with a directive before the
+are those of the edges that lead there. Beside an `&` they are all
+labels, whatever the other sides find, since the path may go on. A path with a directive before the
 label (other than `%override`), or one no command runs, gets no labels. A text
 that is wrong before its end is read on after what is wrong
 (`ls b/) & a/` completes the labels after `a`).

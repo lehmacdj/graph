@@ -20,10 +20,12 @@
 {"before":"ls bb/(x)","after":"","becomes":"ls bb/(x)/","offers":["/"]}
 {"before":"ls bb&b","after":"","becomes":"ls bb&bb","offers":["bb"]}
 {"before":"ls x & b","after":"","becomes":"ls x & bb","offers":["bb"]}
-{"before":"ls x & ","after":"","becomes":"ls x & x","offers":["x"]}
+{"before":"ls x & ","after":"","becomes":"ls x & ","offers":["\"--dry-run\"","bb","x"]}
 {"before":"ls x & ","after":"/ab","becomes":"ls x & /ab","offers":["\"--dry-run\"","bb","x"]}
 {"before":"ls x/cat & b","after":" /\"\\n\"","becomes":"ls x/cat & bb /\"\\n\"","offers":["bb"]}
-{"before":"ls bb/\"\\t\" & x/","after":"","becomes":"ls bb/\"\\t\" & x/ab","offers":["ab"]}
+{"before":"ls bb/\"\\t\" & x/","after":"","becomes":"ls bb/\"\\t\" & x/","offers":["ab","cat","up"]}
+{"before":"ls (x & x/up)/@/","after":"","becomes":"ls (x & x/up)/@/","offers":["ab","cat","up"]}
+{"before":"ls (x & bb)/@/","after":"","becomes":"ls (x & bb)/@/","offers":[]}
 {"before":"ls x/@/(up/ab & ","after":"","becomes":"ls x/@/(up/ab & ","offers":["ab","cat","up"]}
 {"before":"mk x & b","after":"","becomes":"mk x & bb","offers":["bb"]}
 {"before":"mv bb/\"\\t\" x & b","after":"","becomes":"mv bb/\"\\t\" x & bb","offers":["bb"]}

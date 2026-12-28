@@ -1167,23 +1167,9 @@ stepsForRead = 200
 -- | How far the search for labels may go
 data Search = Search
   { readsLeft :: Int,
-    stepsLeft :: Int,
-    -- | whether something was left out at a limit
-    isCut :: Bool
+    stepsLeft :: Int
   }
   deriving stock (Generic)
-
--- | The labels that a path can have here so that it matches something: all of
--- them unless it reaches more nodes than are read, given how many that are, or
--- very many edges.
--- What an @&@ joins with the label counts only if nothing is left out.
-completionTransitions ::
-  (PathReading r) => Int -> NID -> Here P.Path -> Eff r [P.TypedLabel]
-completionTransitions reads cur here = do
-  (labels, search) <- transitionsAt reads cur here
-  if isBeside here && search.isCut
-    then fst <$> transitionsAt reads cur (alone here)
-    else pure labels
 
 -- | A pattern that is searched for
 data Searched = Searched
@@ -1195,10 +1181,12 @@ data Searched = Searched
     graph :: Lookup
   }
 
-transitionsAt ::
-  (PathReading r) =>
-  Int -> NID -> Here P.Path -> Eff r ([P.TypedLabel], Search)
-transitionsAt reads cur here = flip S.evalStateT mempty . flip S.runStateT (Search reads (stepsForRead * reads) False) $ do
+-- | The labels that a path can have here so that it matches something: all of
+-- them unless it reaches more nodes than are read, given how many that are, or
+-- very many edges. The path may go on, so its walks needn't meet after the label.
+completionTransitions ::
+  (PathReading r) => Int -> NID -> Here P.Path -> Eff r [P.TypedLabel]
+completionTransitions reads cur here = flip S.evalStateT mempty . flip S.evalStateT (Search reads (stepsForRead * reads)) $ do
   let move ns p = do
         found <- searching ns [(lastEdges q, q) | q <- toList (queryPath p).alternatives]
         ends <- for found \s -> foldMap (maybe (endOfAll s) singletonSet) <$> answersIn snd s
@@ -1222,7 +1210,7 @@ transitionsAt reads cur here = flip S.evalStateT mempty . flip S.runStateT (Sear
   pure (filter ((`member` offered) . Just) (ordNub (map written labels)))
   where
     -- with a label that stands for any
-    whole = (if meets here then queryPath else compilePath) (filled here (P.Literal placeholder))
+    whole = compilePath (filled here (P.Literal placeholder))
     placeholder = P.ById (Just "the label to complete") nilNID
     withAnyLabel q =
       ( Map.keysSet (Map.filter ((== MLiteral placeholder) . (.matcher)) (patternEdges q)),
@@ -1247,11 +1235,11 @@ transitionsAt reads cur here = flip S.evalStateT mempty . flip S.runStateT (Sear
         }
     takeOf :: (Monad m) => [x] -> S.StateT Search m [x]
     takeOf xs = do
-      (taken, others) <- S.gets ((`splitAt` xs) . (.stepsLeft))
-      S.modify' \s -> s {stepsLeft = s.stepsLeft - length taken, isCut = s.isCut || not (null others)}
+      taken <- S.gets ((`take` xs) . (.stepsLeft))
+      S.modify' \s -> s {stepsLeft = s.stepsLeft - length taken}
       pure taken
     toRead ns = do
       known <- lift (S.gets Map.keysSet)
       (taken, others) <- S.gets \s -> Set.splitAt (max 1 (s.readsLeft `div` 4)) (ns `difference` known)
-      S.modify' \s -> s {readsLeft = s.readsLeft - length taken, isCut = s.isCut || not (null others)}
+      S.modify' \s -> s {readsLeft = s.readsLeft - length taken}
       pure (ns `difference` others)
