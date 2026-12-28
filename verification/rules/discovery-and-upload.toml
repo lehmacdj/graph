@@ -160,18 +160,10 @@ ge = "-"
 
 [[rule]]
 section = "discovery"
-text = "It begins again at once, and if that happens a second time in a row, it counts as a listing that failed"
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong",
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingsThatTakeTooLong",
-]
-ge = "-"
-
-[[rule]]
-section = "discovery"
-text = "the error is recorded, that log or the complete listing waits for the next time, and the discovery goes on with the other logs"
+text = "It counts as a listing that failed: the error is recorded, that log or the complete listing waits for the next discovery, and this one goes on with the other logs."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingsThatTakeTooLong"]
 ge = "-"
+gap = "The engine and the test still list a second time first."
 
 [[rule]]
 section = "discovery"
