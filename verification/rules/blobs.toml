@@ -148,7 +148,7 @@ text = "Programs stream blobs."
 
 [[rule]]
 section = "the-local-store"
-text = "They never hold a whole blob in memory."
+text = "They never hold a whole blob of more than 1 MiB in memory."
 
 [[rule]]
 section = "the-local-store"
@@ -677,14 +677,62 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
-text = "It retries with backoff, doubling from 30 seconds to an hour."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater"]
+text = "A pinned file is tried again with backoff, doubling from 30 seconds to an hour."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#neverComesAlone",
+]
 ge = "-"
-gap = "The ceiling is unchecked."
 
 [[rule]]
 section = "wants-and-pins"
-text = "It keeps this schedule in memory, so after a restart it tries once at once."
+text = "The engine keeps this schedule in memory, so after a restart it tries once at once."
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "a client's want records that at once, and the file is tried again after 5 seconds, then after twice as long each time, up to a minute, and at once when the bucket has answered something."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#lostConnectionOfAClient",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "After about 20 failures in a row, no more pinned files are requested until the next discovery that succeeds."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#lostConnection",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#offlineForHours",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "A request that got no answer counts against its file only if the file's try before got none either and the bucket has answered something in between: a file, a part of one or a whole discovery."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#neverComesAmongOthers",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#neverComesAlone",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#neverComesForAClient",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "So a lost connection counts against no file, and one that always fails doesn't use up the connection."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#lostConnection",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#neverComesAlone",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "**The graph's status says why pinned files don't come,** also if discovery works and only files get no answer."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#saysWhyDuringALongPass",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#filesThatDoNotCome",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#filesThatDoNotCome",
+]
 ge = "-"
 
 [[rule]]
@@ -779,8 +827,36 @@ gap = "Replacement is detected but every range header is not inspected."
 
 [[rule]]
 section = "fetching"
+text = "The engine fetches several files at the same time, with up to 36 connections to a host for everything that it does."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#fetchesSeveralAtOnce",
+]
+ge = "-"
+gap = "The number of connections isn't checked."
+
+[[rule]]
+section = "fetching"
+text = "Those that have arrived are stored as a group: all their contents are durable before the first name, and all names before the transaction that marks them."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNamesBeforeTheContentsAreFlushed",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#flushesTheNamesLast",
+]
+ge = "-"
+gap = "That the transaction comes after them isn't checked, nor a plain fsync in place of F_FULLFSYNC."
+
+[[rule]]
+section = "fetching"
+text = "A client's file goes first, and is stored without waiting for a group."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#clientTakesOver",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#pinnedOnesPauseForAClient",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
 text = "An object that fails as junk is fetched a second time."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects", "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedOnce"]
 ge = "-"
 
 [[rule]]

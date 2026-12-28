@@ -1046,6 +1046,18 @@ gap = "The kinds are checked, but not the colours that the app gives them."
 [[rule]]
 section = "settings-in-the-app"
 text = "If syncing has gone on failing for a day (24 hours), counted from the first failure"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#failingSince",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "Files that alone get no answer, while discovery works, are the exception and stay grey."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#filesThatDoNotCome",
+]
 ge = "-"
 
 [[rule]]

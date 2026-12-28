@@ -560,9 +560,19 @@ gap = "No test has some of the dismissed changes come back and others stay away.
 
 [[rule]]
 section = "sync-state"
+text = "It isn't set while the only errors are of `downloads`."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#failingSince",
+]
+ge = "-"
+
+[[rule]]
+section = "sync-state"
 text = "It stays while any error lasts, and is deleted when `last_error` is"
 ge = "-"
-gap = "Tests look at `last_error` and not at this key."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#failingSince",
+]
 
 [[rule]]
 section = "sync-state"

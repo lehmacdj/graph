@@ -718,7 +718,7 @@ gap = "The test checks cleanup without observing lock ownership."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
-text = "deletes temporary files that are more than a day old"
+text = "it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#temporaryFiles"]
 ge = "-"
 gap = "Fresh and 90000-second-old files leave the exact cutoff open."
