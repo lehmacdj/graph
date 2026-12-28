@@ -9,13 +9,17 @@ import Foundation
 import SyncService
 import Testing
 
+private final class InTestBundle {}
+
 /// The Mac Catalyst build embeds `Nodal/LaunchAgents/io.github.lehmacdj.graph-syncd.plist` for
 /// `SMAppService`; it must be what `graph-syncd print-plist` prints: `BundleProgram` is the
 /// executable of `graph-syncd.app`, which the app embeds at `Contents/Helpers/graph-syncd.app`.
+///
+/// The test bundle has a copy of that file, made by the build: Xcode Cloud runs tests without the source
+/// code.
 @Test func embeddedLaunchAgentPlistMatchesTheService() throws {
-    let url = URL(filePath: #filePath)
-        .deletingLastPathComponent()
-        .appending(path: "../Nodal/LaunchAgents/\(LaunchAgent.plistName)")
+    let url = try #require(
+        Bundle(for: InTestBundle.self).url(forResource: LaunchAgent.plistName, withExtension: nil))
     let embedded = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)
     let expected = try PropertyListSerialization.propertyList(
         from: LaunchAgent.plist(),

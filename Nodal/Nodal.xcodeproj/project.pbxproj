@@ -136,6 +136,7 @@
 		03F38392308A00000000ABF1 /* EmbeddedSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ABF0 /* EmbeddedSync.swift */; };
 		03F383983088A71800DBCBA9 /* AppGraphs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383973088A71800DBCBA9 /* AppGraphs.swift */; };
 		03F3839A3088A72200DBCBA9 /* SyncServiceAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383993088A72200DBCBA9 /* SyncServiceAgent.swift */; };
+		03F38390308900000000C009 /* io.github.lehmacdj.graph-syncd.plist in Resources */ = {isa = PBXBuildFile; fileRef = 03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */; };
 		03F383A23088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -813,6 +814,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				03F38390308900000000C009 /* io.github.lehmacdj.graph-syncd.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
