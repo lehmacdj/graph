@@ -1,7 +1,7 @@
 [[rule]]
 section = "discovery-and-upload"
 text = "lists a log only when its status shows something new"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsAllOfALogWithNews"]
 ge = "-"
 
 [[rule]]
@@ -60,7 +60,7 @@ formal = [
   "test_change_sets.py#test_a_merged_segment_that_ends_above_the_count",
 ]
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsAllOfALogWithNews",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#replacementAboveTheCount",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsMergedDuringAJoin",
 ]
@@ -77,7 +77,7 @@ section = "discovery"
 text = "When all of them are read, it sets `read_to` to the count."
 formal = ["lean/Join.lean#read_to_covers"]
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsAllOfALogWithNews",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
 ]
 ge = "-"
@@ -92,7 +92,10 @@ ge = "-"
 section = "discovery"
 text = "One that it couldn't fetch does hold it up: `read_to` stays, and each discovery lists that log again until the segment is there."
 formal = ["test_change_sets.py#test_a_merged_segment_that_ends_above_the_count"]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#replacementAboveTheCount"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#replacementAboveTheCount",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#unreadSegmentBelowReadTo",
+]
 ge = "-"
 
 [[rule]]
@@ -732,7 +735,10 @@ ge = "-"
 [[rule]]
 section = "upload"
 text = "If it is **missing** or **junk**, the engine first lists its own whole log and reads what it hasn't read, since a copy of this database may have written there."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#ownLogAfterALostStatus"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#ownLogAfterALostStatus",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#ownLogIsReadFromTheStart",
+]
 ge = "-"
 
 [[rule]]

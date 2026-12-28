@@ -82,7 +82,7 @@ text = "The engine changes the database whenever it changes something that a cli
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater",
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsAllOfALogWithNews",
 ]
 ge = "-"
 
@@ -286,7 +286,7 @@ gap = "Only changes reconsidered after an update are checked here."
 [[rule]]
 section = "what-the-engine-reconciles"
 text = "Every segment that is announced has been read"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsAllOfALogWithNews"]
 ge = "-"
 
 [[rule]]
