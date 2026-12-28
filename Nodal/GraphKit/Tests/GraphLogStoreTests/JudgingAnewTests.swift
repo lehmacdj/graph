@@ -166,18 +166,21 @@ import Testing
     /// SQLite can't read the bytes of the change, in its row or in one of its parts. It would
     /// refuse to write anything if the transaction that empties the tables read them.
     @Test(arguments: [100_000, 20_000]) func corruptPage(itemCap: Int) async throws {
-        let first = try scratch.store("g", itemCap: itemCap)
         let large = try operation((0..<2_000).map { .addNode(node($0), created: nil) })
-        try await first.receiveAsInvalid(large)
-        try await first.receiveAsInvalid(change, at: 2)
-        #expect(try await first.count("change_part") == (itemCap < large.count ? 2 : 0))
-        _ = try await first.rows("PRAGMA wal_checkpoint(TRUNCATE)")
+        // Closed before its file is read and written here, which only SQLite may do until then
+        let (directory, pageSize) = try await {
+            let first = try scratch.store("g", itemCap: itemCap)
+            try await first.receiveAsInvalid(large)
+            try await first.receiveAsInvalid(change, at: 2)
+            #expect(try await first.count("change_part") == (itemCap < large.count ? 2 : 0))
+            _ = try await first.rows("PRAGMA wal_checkpoint(TRUNCATE)")
+            return (first.directory, Int(try await first.column("PRAGMA page_size")[0].int64!))
+        }()
 
         // A page of the middle begins with the number of the next one.
-        let path = first.directory.appending(path: "graph.sqlite3")
+        let path = directory.appending(path: "graph.sqlite3")
         let place = try #require(
             try Data(contentsOf: path).firstRange(of: large[10_000..<10_050])).lowerBound
-        let pageSize = Int(try await first.column("PRAGMA page_size")[0].int64!)
         let file = try FileHandle(forUpdating: path)
         try file.seek(toOffset: UInt64(place / pageSize * pageSize))
         try file.write(contentsOf: Data(repeating: 0xff, count: 4))
@@ -185,7 +188,7 @@ import Testing
 
         var options = scratch.options
         options.itemCap = itemCap
-        let store = try LogStore(at: first.directory, options: options)
+        let store = try LogStore(at: directory, options: options)
         await #expect {
             _ = try await store.rows(
                 "SELECT hex(bytes) FROM change UNION ALL SELECT hex(bytes) FROM change_part")

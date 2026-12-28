@@ -20,6 +20,7 @@ import DAL.SQLite.Database
     closeDatabase,
     execute,
     openConnection,
+    openDatabaseReadOnly,
     query,
   )
 import MyPrelude hiding (index)
@@ -27,7 +28,8 @@ import System.Environment (lookupEnv)
 import Utils.Testing
 
 -- | The same check on a graph that another program wrote, whose directory
--- @GRAPH_TO_CHECK@ names. It works on a copy of the database.
+-- @GRAPH_TO_CHECK@ names. It reads the database as a backup does, and works on
+-- a copy.
 test_graphToCheck :: TestTree
 test_graphToCheck =
   testCaseInfo "the log of the graph in GRAPH_TO_CHECK gives its tables" $
@@ -51,10 +53,9 @@ logGivesTables = void . changesGivingTables
 changesGivingTables :: FilePath -> IO [(Int64, Int64)]
 changesGivingTables dir = withSystemTempDirectory "log-replay" \scratch -> do
   let copy = scratch </> "copy"
-      open path = bracket (openConnection path) closeDatabase
-  open (dir </> "graph.sqlite3") \conn ->
+  bracket (openDatabaseReadOnly dir) closeDatabase \conn ->
     execute conn "VACUUM INTO ?" [SQLText (pack copy)]
-  open copy \conn -> do
+  bracket (openConnection copy) closeDatabase \conn -> do
     let contents =
           for tables \table -> (table,) <$> query conn ("SELECT * FROM " <> table) []
         tables = ["edge", "node", "node_time", "tombstone", "data"]

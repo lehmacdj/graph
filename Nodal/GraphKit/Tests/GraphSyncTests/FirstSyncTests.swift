@@ -400,8 +400,10 @@ extension LogStore {
         _ = try await a.engine.completeCycle()
         let key = try #require(await keys.items(of: testGraph).values.first)
         var written = Array(await bucket.objects().values)
+        // Of a copy: only SQLite may open the files of an open database.
+        let copy = try a.copy()
         for name in ["graph.sqlite3", "graph.sqlite3-wal"] {
-            written.append(try Data(contentsOf: a.store.directory.appending(path: name)))
+            written.append(try Data(contentsOf: copy.appending(path: name)))
         }
         let hex = key.map { String(format: "%02x", $0) }.joined()
         let forms = [
