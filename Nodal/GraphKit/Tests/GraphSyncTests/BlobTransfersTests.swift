@@ -593,6 +593,98 @@ import Testing
         #expect(await transfers.problem == nil)
     }
 
+    /// Discovery works, and each file fails so slowly that one succeeds before 20 files have
+    /// failed, so that the pass goes on. Its end isn't awaited to say why no file comes.
+    @Test(.timeLimit(.minutes(1))) func saysWhyDuringALongPass() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        _ = try await pin(Self.small(100), in: store)
+        let front = HookedStore(bucket), requests = Shared(0), silent = Shared(0)
+        let transfers = transfers(store, front) { clock.now }
+        front.before { _, _ in
+            // Three requests for a file.
+            if requests.change({ $0 += 1; return $0 }) % 48 == 0 { await transfers.goOn() }
+            if await transfers.problem == nil { silent.change { $0 += 1 } }
+            throw InMemoryObjectStore.Fault(.get).error
+        }
+        _ = try await transfers.serveWants()
+        // Each file twice, as the bucket has answered in between.
+        #expect(requests.value == 600)
+        #expect(silent.value < 100, "\(silent.value)")
+    }
+
+    /// Two files don't come, and nobody wants one of them any more. The other still doesn't come,
+    /// whether it waits for an answer of the bucket or for the end of its backoff.
+    @Test(arguments: [false, true], [0, 1]) func oneOfTwoIsNoLongerWanted(
+        counts: Bool, unwanted: Int
+    ) async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let hashes = try await pin(Self.small(2), in: store)
+        let front = HookedStore(bucket)
+        front.before { _, _ in throw InMemoryObjectStore.Fault(.get).error }
+        let transfers = transfers(store, front, requestsInFlight: 1) { clock.now }
+        _ = try await transfers.serveWants()
+        if counts {
+            await transfers.goOn()
+            _ = try await transfers.serveWants()
+        }
+        for (hash, isSaid) in [(hashes[unwanted], true), (hashes[1 - unwanted], false)] {
+            #expect(await transfers.problem != nil)
+            try await store.run("DELETE FROM blob_want WHERE hash = x'\(hash.hex)'")
+            _ = try await transfers.serveWants()
+            #expect(await (transfers.problem != nil) == isSaid)
+        }
+    }
+
+    /// A client's file is tried again when it is due, also while another request takes long.
+    @Test(.timeLimit(.minutes(1))) func dueWhileAnotherIsUnderWay() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        _ = try await pin(Self.small(1), in: store)
+        let hash = try await upload(Data("wanted".utf8))
+        let front = HookedStore(bucket), times = Shared<[ContinuousClock.Instant]>([])
+        front.before { _, key in
+            if key == self.key(hash) {
+                if times.change({ $0.append(clock.now); return $0.count }) == 1 {
+                    throw InMemoryObjectStore.Fault(.get).error
+                }
+            } else {
+                try await store.want(hash)
+                let end = ContinuousClock.now + .seconds(10)
+                while times.value.count < 2, .now < end {
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+                #expect(times.value.count == 2)
+            }
+        }
+        let transfers = BlobTransfers(
+            remote: RemoteGraph(
+                store: front, prefix: "", keys: testKeys(),
+                retries: RetryPolicy(attempts: 1) { _ in }),
+            store: store, cache: cache, requestsInFlight: 1, now: { clock.now },
+            sleep: { clock.advance(by: $0) })
+        #expect(try await transfers.serveWants() == nil)
+        #expect(times.value.count == 2)
+        #expect(times.value.last! - times.value[0] == .seconds(5))
+        #expect(try await store.wants() == [])
+    }
+
+    /// A client's file that is pinned too, and is in the list of those to fetch already, isn't
+    /// asked for again right after it failed.
+    @Test func clientFileThatIsPinned() async throws {
+        let store = try makeStore(), clock = TimeBox()
+        let hashes = try await pin(Self.small(5), in: store)
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, key in
+            if key == self.key(hashes[0]) { try await store.want(hashes[3]) }
+            guard key == self.key(hashes[3]) else { return }
+            requests.change { $0 += 1 }
+            throw ObjectStoreError.http(status: 403, code: nil, message: nil, request: "test")
+        }
+        let transfers = transfers(store, front, requestsInFlight: 1) { clock.now }
+        #expect(try await transfers.serveWants() == clock.now + .seconds(30))
+        #expect(requests.value == 1)
+        #expect(try await store.want(for: hashes[3])?.attempts == 1)
+    }
+
     /// The connection is lost while many requests are under way. That says nothing about any
     /// of the files, and once it is back all of them come.
     @Test func lostWhileManyAreUnderWay() async throws {

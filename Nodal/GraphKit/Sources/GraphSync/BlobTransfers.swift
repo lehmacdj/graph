@@ -77,6 +77,7 @@ public actor BlobTransfers {
     private let cache: URL
     private let requestsInFlight: Int
     private let now: @Sendable () -> ContinuousClock.Instant
+    private let sleep: @Sendable (Duration) async throws -> Void
     /// When to try again what failed. Kept only in memory, so a restart tries
     /// everything at once.
     private var retries: [ContentHash: ContinuousClock.Instant] = [:]
@@ -91,8 +92,8 @@ public actor BlobTransfers {
     /// bucket lacks. When there are `Discovery.failuresInARow`, no pinned file is asked for until
     /// `goOn`.
     private var failuresInARow = 0
-    /// The last pinned file that didn't come, if none has been stored since.
-    private var failure: (hash: ContentHash, error: any Error)?
+    /// The pinned files that didn't come since a file was stored.
+    private var failures: [ContentHash: any Error] = [:]
     /// Why pinned files don't come, for the graph's status, as nobody waits for one of them.
     private(set) var problem: (any Error)?
     private let problemBeganOrEnded: @Sendable () -> Void
@@ -100,27 +101,37 @@ public actor BlobTransfers {
 
     /// - Parameter requestsInFlight: how many requests are made at once, or twice as many while
     ///   clients ask for files.
+    /// - Parameter sleep: for tests. An engine whose waits pass at once doesn't hand on its own:
+    ///   files that go on failing would keep each other's pass from ending.
     /// - Parameter problem: what the engine before this one said. It stands until a file is
     ///   stored, or all have been tried.
     public init(
         remote: RemoteGraph, store: LogStore, cache: URL,
         requestsInFlight: Int = RemoteGraph.fetchesInFlight,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0)
+        },
         problem: (any Error)? = nil, problemBeganOrEnded: @escaping @Sendable () -> Void = {}
     ) {
         self.remote = remote
         self.store = store
         self.cache = cache
         self.requestsInFlight = requestsInFlight
-        self.now = now
+        (self.now, self.sleep) = (now, sleep)
         (self.problem, self.problemBeganOrEnded) = (problem, problemBeganOrEnded)
     }
 
     /// The bucket has answered a discovery. The next `serveWants` asks for pinned files again.
+    /// One that runs may go on for hours if every request for a file waits for its timeout, so
+    /// what has failed is said here too.
     func goOn() {
         failuresInARow = 0
         answers += 1
+        if !failures.isEmpty { sayWhatFailed() }
     }
+
+    private func sayWhatFailed() { say(failures.values.first.map(DownloadFailure.init)) }
 
     private func say(_ problem: (any Error)?) {
         let isNews = (problem == nil) != (self.problem == nil)
@@ -149,6 +160,8 @@ public actor BlobTransfers {
         case stored([ContentHash], failures: [ContentHash: any Error], isAlone: Bool)
         /// The database has changed, so clients may want something else.
         case changed
+        /// A client's file that failed may be due.
+        case due
     }
 
     /// Downloads what is wanted, several files at once, and stores together what has arrived.
@@ -163,6 +176,8 @@ public actor BlobTransfers {
             var (asked, waiting): ([BlobWant], [BlobWant]) = ([], [])
             // When the first of the clients' files that failed is due, if nothing is answered before.
             var nextAsked: ContinuousClock.Instant?
+            // For which of these times there is an alarm.
+            var alarm: ContinuousClock.Instant?
             // Until a file is stored or has failed.
             var underWay: Set<ContentHash> = []
             // Those of them for which a client waits.
@@ -261,13 +276,22 @@ public actor BlobTransfers {
                     group.cancelAll()
                     let isCutOff = failuresInARow >= Discovery.failuresInARow
                     // If only clients' files were tried, what was said of the pinned ones stands.
-                    if failure != nil || !isCutOff { say(failure.map { DownloadFailure($0.error) }) }
+                    if !failures.isEmpty || !isCutOff { sayWhatFailed() }
                     // Without `goOn`, pinned files don't become due.
                     return isCutOff ? nextAsked : retries.values.min()
                 }
 
+                // What is under way can take minutes.
+                if let nextAsked, alarm != nextAsked {
+                    alarm = nextAsked
+                    group.addTask { [sleep, now] in
+                        try await sleep(max(.zero, nextAsked - now()))
+                        return .due
+                    }
+                }
                 switch try await group.next()! {
                 case .changed: (isListening, hasChanged) = (false, true)
+                case .due: alarm = nil
                 case .answered(let download, let error?):
                     requested.remove(download.hash)
                     end(download.hash)
@@ -301,7 +325,7 @@ public actor BlobTransfers {
                             hasChanged = true
                         } else {
                             (retries[hash], unanswered[hash]) = (nil, nil)
-                            (failuresInARow, failure) = (0, nil)
+                            (failuresInARow, self.failures) = (0, [:])
                             say(nil)
                         }
                     }
@@ -321,13 +345,15 @@ public actor BlobTransfers {
                 let hashes = Set(wants.map(\.hash))
                 retries = retries.filter { hashes.contains($0.key) }
                 unanswered = unanswered.filter { hashes.contains($0.key) }
-                if let failed = failure?.hash, !hashes.contains(failed) { failure = nil }
+                failures = failures.filter { hashes.contains($0.key) }
                 waiting = wants.filter { isDue($0) && !underWay.contains($0.hash) }.reversed()
                 if waiting.isEmpty { return nil }
             }
-            // Nobody may want it any more, or a client has got it meanwhile.
+            // Nobody may want it any more, or a client has got it meanwhile, or was told an error.
             let hash = waiting.removeLast().hash
-            if !underWay.contains(hash), try await store.want(for: hash) != nil { return hash }
+            if !underWay.contains(hash), let want = try await store.want(for: hash), isDue(want) {
+                return hash
+            }
         }
     }
 
@@ -348,10 +374,10 @@ public actor BlobTransfers {
         let isWaitedFor = want?.reasons.contains(.client) == true
         if !(error is BlobDownloadError) {
             failuresInARow += 1
-            if !isWaitedFor { failure = (hash, error) }
-        } else if failure?.hash == hash {
+            if !isWaitedFor { failures[hash] = error }
+        } else {
             // The bucket has answered, and the want says what.
-            failure = nil
+            failures[hash] = nil
         }
         var uncounted = 0
         if case ObjectStoreError.transport = error {
