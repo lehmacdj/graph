@@ -468,4 +468,7 @@ def generate(seed, size=None):
     if not size and names.random() < .1:
         spec.edge(ROOT, names.choice(sorted(UNDER_ROOT)),
                   names.choice(users))
+    if size:
+        spec.edges = {(s, t, o): None for s, t, o in spec.edges
+                      if s != ROOT or UNDER_ROOT.get(t, o) == o}
     return spec
