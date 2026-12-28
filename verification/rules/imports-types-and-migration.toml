@@ -869,8 +869,10 @@ app = "-"
 section = "importing-node-files"
 text = "It refuses too if an edge from `system-nodes` has the name of a system node that is directly under it in the new graph, and leads to another node (`system-name-in-use`)"
 formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses an edge from system-nodes that has the name of another system node",
+]
 app = "-"
-gap = "Not built."
 
 [[rule]]
 section = "importing-node-files"
@@ -969,23 +971,35 @@ gap = "The number isn't checked."
 section = "importing-node-files"
 text = "the import adds a member edge, and keeps the named ones"
 formal = ["import/check.py#check_reading"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#adds one member edge where a tag or a list has only edges with labels of their own",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#keep all but what the import names",
+]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
 text = "The import adds no edge for one that gets a system label, such as `description`, none out of `import-urls`, whose edges are addresses, and none out of `tags` itself, also if that node is a tag or a list"
 formal = ["import/rules.py#build"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#adds no member edge for an edge that gets a system label",
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#adds no member edge out of import-urls, and names those that gave a place in a list",
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#adds no member edge out of tags, also if that is a tag or a list",
+]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
 text = "If `sequence-ids` is a tag, it gets none either, since `ge` doesn't count it as a tag in node-file graphs. As a favorites or worse list, it does."
 formal = ["import/rules.py#build"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#doesn't count sequence-ids as a tag, as ge doesn't, but as a list",
+]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "So one run of tidying up is enough."
+text = "So one round of tidying up is usually enough. In rare combinations, another run of the import lists what the first round brought up."
 formal = ["import/check.py#check_commands"]
 app = "-"
 
@@ -993,18 +1007,28 @@ app = "-"
 section = "importing-node-files"
 text = "Where a node loses a tag or its place in a list in one of these cases, the import names the edge at the end."
 formal = ["import/check.py#check_report"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#names no edge if another gives the same tag or place in a list",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#keep all but what the import names",
+]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
 text = "A member edge that the import itself adds for a tag or a list (see Tags through a named edge) doesn't count as a type here"
 formal = ["import/rules.py#types"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#takes a member edge that it adds for no type of a file",
+]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
 text = "how many member edges it added for edges with labels of their own"
 formal = ["import/check.py#check_report"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#adds one member edge where a tag or a list has only edges with labels of their own",
+]
 app = "-"
 
 [[rule]]
@@ -1028,6 +1052,15 @@ text = "lists all cases of all kinds at once, each with its nodes and labels as 
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The list begins by telling the user to make a copy of the graph, to tidy up and import there, and to keep the original until the new graph has been checked"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#says to work in a copy, and moves no two files aside to one name",
 ]
 app = "-"
 
