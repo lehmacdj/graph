@@ -77,7 +77,7 @@ import Testing
     }
 
     /// Data that is only on another device shows when it comes, and until then why it doesn't.
-    @Test func downloadsWhatTheUserLooksAt() async throws {
+    @Test(.timeLimit(.minutes(5))) func downloadsWhatTheUserLooksAt() async throws {
         let (first, firstFile, firstGraph) = service("first"), (second, secondFile, secondGraph) = service("second")
         let bucket = try remote.objectStore { throw CancellationError() }
         let setup = SyncSetup(remote: remote.remote, keys: keys)
@@ -153,26 +153,34 @@ import Testing
         DarwinNotification.post(ConfigurationFile.changedNotification)
         try await waitForProblem("unreadable-entry", data)
         var versionUpdates = await repository.dataUpdates(of: version, downloading: true).makeAsyncIterator()
-        var kinds: [DataProblem.Kind] = [], versionData: Data?
-        func nextOfVersion() async throws -> Bool {
-            guard let update = await versionUpdates.next() else { return false }
-            if case .failed(let error) = update { kinds.append(try #require(error as? DataProblem).kind) }
-            versionData = update.loaded?.bytes
-            return true
+        var versionData: Data?
+        /// The next problem of the version, or nil when its updates end.
+        func nextProblem() async throws -> DataProblem? {
+            while let update = await versionUpdates.next() {
+                versionData = update.loaded?.bytes
+                if case .failed(let error) = update { return try #require(error as? DataProblem) }
+            }
+            return nil
         }
-        while kinds.isEmpty, try await nextOfVersion() {}
+        // Each is waited for, as it is for the node's data: the two are followed apart, and one that
+        // looks after a problem is over doesn't show it.
+        func expectNextProblem(_ code: String, _ kind: DataProblem.Kind) async throws {
+            let problem = try await nextProblem()
+            #expect(problem?.kind == kind && problem?.description.contains("(\(code))") == true, "\(code)")
+        }
+        try await expectNextProblem("unreadable-entry", .notSyncing)
         try configure(pausedSince: .now)
         try await waitForProblem("graph-paused", data)
+        try await expectNextProblem("graph-paused", .notSyncing)
         try configure(pausedSince: nil)
         try await waitForProblem("sync-service-not-running", data)
+        try await expectNextProblem("sync-service-not-running", .waits)
         second.start()
         _ = try await data.value("the data, without asking again") { [contents] in $0.loaded?.data.bytes == contents[0] }
         _ = try await label.value("its text") { $0?.text == longText }
         // it ends with the data, after the problems
-        while try await nextOfVersion() {}
+        while let problem = try await nextProblem() { #expect(problem.kind == .waits) }
         #expect(versionData == contents[2])
-        // (the engine may have started before this one noticed that none ran)
-        #expect(kinds.prefix(2) == [.notSyncing, .notSyncing] && kinds.dropFirst(2).allSatisfy { $0 == .waits })
 
         // One that the bucket lacks comes when it is there and the user tries again.
         let objects = directory.appending(path: "buckets/b"), aside = directory.appending(path: "aside")
