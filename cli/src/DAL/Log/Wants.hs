@@ -204,7 +204,8 @@ spec_wants = do
         try action >>= \case
           Left (e :: UserError) -> tshow e `shouldSatisfy` (code `isInfixOf`)
           Right () -> expectationFailure ("didn't fail with " <> unpack code)
-  it "waits until the engine has stored the blob" $ inGraph "synced" \g ->
+  -- (needs change notifications)
+  onMacOS . it "waits until the engine has stored the blob" $ inGraph "synced" \g ->
     asEngine g.directory
       . withAsync
         ( whenWanted g \engine -> do
@@ -216,7 +217,8 @@ spec_wants = do
         readBlob g.directory digest `shouldReturn` Just content
         wait engine
         wants g `shouldReturn` []
-  it "fails with what the engine recorded, and asks again" $ inGraph "synced" \g ->
+  -- (needs change notifications)
+  onMacOS . it "fails with what the engine recorded, and asks again" $ inGraph "synced" \g ->
     asEngine g.directory do
       let failing = whenWanted g \engine ->
             execute engine.database "UPDATE blob_want SET error = 'no such file', attempts = 1" []
@@ -230,7 +232,8 @@ spec_wants = do
       asEngine g.directory (pure ())
       failsWith "sync-service-not-running" (fetchBlob g missing)
       wants g `shouldReturn` [[SQLBlob digest, SQLInteger 4, SQLNull, SQLInteger 0]]
-  it "notices that the engine stops, and goes on with another" $ inGraph "synced" \g -> do
+  -- (needs change notifications)
+  onMacOS . it "notices that the engine stops, and goes on with another" $ inGraph "synced" \g -> do
     stop <- newEmptyMVar
     let running = asEngine g.directory (putMVar stop () >> whenWanted g \_ -> pure ())
     withAsync running \_ -> do

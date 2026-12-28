@@ -1122,7 +1122,8 @@ spec_unreadableData = againIfGeIsKilled do
         B.readFile file `shouldReturn` big
         -- and no part of it for data of the node that could not get it
         doesPathExist (legacyNodeDataFile directory (smallNID 3)) `shouldReturn` False
-  describe "loses no data while file coordination holds a file back" do
+  -- (needs file coordination)
+  onMacOS . describe "loses no data while file coordination holds a file back" $ do
     let -- Run the line while this process holds the file; once the line has
         -- changed the graph so, do this, and let go of the file: how it ends
         whileHeld directory file line changed act = do

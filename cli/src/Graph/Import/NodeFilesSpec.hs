@@ -422,7 +422,8 @@ spec_importNodeFiles = do
     importNodeFilesWith getPOSIXTime stage "ge test" False source target `shouldThrow` says ["target-exists"]
     listDirectory target `shouldReturn` []
     listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g"])
-  it "leaves nothing when the disk is full, at any point, and says so" $ inDirectory \dir -> do
+  -- (hdiutil makes the disk)
+  onMacOS . it "leaves nothing when the disk is full, at any point, and says so" $ inDirectory \dir -> do
     let (source, disk, image) = (dir </> "source.g", dir </> "disk", dir </> "disk.dmg")
         (ballast, target) = (disk </> "ballast", disk </> "new.g")
         hdiutil arguments = readProcess_ (proc "hdiutil" arguments)

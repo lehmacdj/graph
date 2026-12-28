@@ -307,7 +307,8 @@ spec_sqliteGraph = againIfGeIsKilled do
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
       all (`isInfixOf` said) [", 11 edges and", "added 1 member edge where a tag", "(edges-not-members)", "-\"description\"-> ", ".g.importing1 is left", "(unfinished-import)" :: Text]
     listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", ".g.importing1"])
-  it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
+  -- (ge warns only where these folders are protected)
+  onMacOS . it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
         graph = scratch </> "g.sqlite"
         saidFor arguments = do
@@ -387,7 +388,8 @@ spec_sqliteGraph = againIfGeIsKilled do
         removeFile reached
         listDirectory scratch >>= (`shouldMatchList` ["s.g", "bin"])
     listDirectory source >>= (`shouldMatchList` before)
-  it "names the data files with attributes that a user set" $ inScratch \scratch -> do
+  -- (ge reads extended attributes only there)
+  onMacOS . it "names the data files with attributes that a user set" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
         dataFile n = source </> (unpack (drop 1 n) <> ".data")
         set n name = runProcess_ (proc "/usr/bin/xattr" ["-w", name, "x", dataFile n])
@@ -451,7 +453,8 @@ spec_sqliteGraph = againIfGeIsKilled do
         decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
           "imported " `isInfixOf` said && not ("EndedBySignal" `isInfixOf` said)
         removePathForcibly dir
-  it "says all of a long summary that waits to be read when a signal arrives" $ inScratch \scratch -> do
+  -- (extended attributes make the summary long)
+  onMacOS . it "says all of a long summary that waits to be read when a signal arrives" $ inScratch \scratch -> do
     -- more than a pipe holds
     let (source, dir) = (scratch </> "s.g", scratch </> "g")
     _ <- geNew ["--new", source, "-e", intercalate "; " ["mk a" <> show i | i <- [1 .. 20 :: Int]]]
@@ -750,7 +753,9 @@ spec_sqliteGraph = againIfGeIsKilled do
         let milliseconds t = floor (utcTimeToPOSIXSeconds t * 1000) :: Int64
         for_ created \t ->
           (milliseconds t, times >>= (.created)) `shouldBe` (1500, Just (Hlc 1500 0))
-        (times >>= (.modified)) `shouldSatisfy` (> (times >>= (.created)))
+        -- (without a creation date of the file, both are when it was imported)
+        (times >>= (.modified))
+          `shouldSatisfy` maybe (==) (const (<)) created (times >>= (.created))
         -- the date at which the file was modified is only in the log
         [[SQLInteger latest]] <- query conn "SELECT max(n) FROM change" []
         actions <- maybe [] operationActions <$> storedOperation conn latest
@@ -2333,7 +2338,8 @@ spec_labelsInCommands = do
             `shouldBe` [ "warning: this device's clock is 31 s behind the object storage's, so\
                          \ edits made here will show a wrong time (clock-offset)"
                        ]
-  it "waits for data that the sync service downloads" $
+  -- (needs change notifications)
+  onMacOS . it "waits for data that the sync service downloads" $
     withAuthors \dir _ -> do
       let content = replicate 3000 120 :: ByteString
       withLogGraph "ge test" (pure ()) dir \g -> do

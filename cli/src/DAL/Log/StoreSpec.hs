@@ -595,7 +595,8 @@ spec_logStore = do
 
   -- (any other program that changes a graph posts it too, so this tells nothing
   -- while one does)
-  it "posts the notification also when it is interrupted as it commits" $ inGraph \g ->
+  -- (needs change notifications)
+  onMacOS . it "posts the notification also when it is interrupted as it commits" $ inGraph \g ->
     listeningForChanges \nextChange -> do
       me <- myThreadId
       let interrupted commit = do
