@@ -83,6 +83,8 @@ In a long upload, the engine may write the status after any segment, so that a l
 
 Backoff and rereading are under Object storage (Conditional writes). A failed upload is tried again after 30 seconds, then after twice as long each time, up to an hour, as for blobs. Each segment that fails has a backoff of its own, which its changes keep. Neither new edits nor other uploads that succeed shorten it, so a large change isn't sent again with every edit. When the app comes to the foreground, or the user asks for a sync, the engine tries again at once. A failure that doesn't concern the segment's changes, such as a lost connection or a refused credential, shows as the sync's error, without an `upload blocked` notice. After three of them in a row, the engine stops trying the other segments, and begins again after 30 seconds. If the store refuses a segment for its size, or this device can't read what it needs, the notice names the changes. [AGENT CHOICE: failed-uploads] A large change, unlike a large blob, holds up discovery and other uploads while it is being sent.
 
+A sync that has to end, such as one that the user asks for or one in the background, goes on until everything is sent, but only for a limited number of rounds. If something is left unsent and nothing else says why, it records the error `not-all-sent`: "Not everything could be sent to the bucket this time. The next sync goes on with it." A pause, a requested rejoin or repair, a merge that has to come first, and edits made during the sync are no such error. The limit is policy, and high enough that a large repair never reaches it.
+
 ## Writing the status
 
 Besides announcing changes, a device writes its status:
