@@ -167,7 +167,7 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
                 streamContinuation.onTermination = { [uuid, weak self] _ in
                     guard let self else { return }
                     addOperation {
-                        queue_dataAvailabilityStreamContinuations.removeValue(forKey: uuid)
+                        queue_dataStreamContinuations.removeValue(forKey: uuid)
                     }
                 }
                 if let queue_mostRecentData {
