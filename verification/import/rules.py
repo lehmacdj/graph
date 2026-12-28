@@ -7,12 +7,14 @@ by what they are: ("label", text), ("domain", text), ("kind", "image") and
 ("type", "image", "png").
 """
 import collections
+import copy
 import datetime
 import json
 import pathlib
 import re
 import subprocess
 import time
+import types
 import unicodedata
 
 ROOT_DIR = next(p for p in pathlib.Path(__file__).resolve().parents
@@ -336,23 +338,54 @@ class Expected:
         self.gone = self.left_out - (OF_NODE_FILES - {DATES, HASHES})
         self.empty_days &= self.gone
 
+    def times_without(self, system):
+        """The times once no date edge leads to one of these nodes"""
+        other = copy.copy(self)
+        other.source = types.SimpleNamespace(edges=[
+            e for e in self.source.edges
+            if e[2] not in system or e not in self.chain_edges])
+        other.dates()
+        return other.times
+
+    def losing(self, n):
+        """The nodes that lose a time if n is no date any more"""
+        times = self.times_without({n})
+        return {o for o, ts in self.times.items() if ts - times.get(o, set())}
+
     def refuse(self):
         src, cases, beside = self.source, [], []
         in_use = "nodes-left-out-in-use"
+        # A system node that a date edge leads to: the case is that edge, since
+        # the node's own edges and data can stay once it's gone
+        system = set(self.days) & OF_NODE_FILES - {DATES, HASHES}
+        self.as_date, self.moved = set(), []
         bad = [d for ds in self.days.values() for d in ds if not exists(d)]
         for e in src.edges:
             s, t, o = e
+            dated = {s, o} & system
             if "\0" in t:
                 beside.append(edge_case("label-with-nul", e))
-            if s == URLS and split_url(t) is None:
+            if s == ROOT and UNDER_ROOT.get(t, o) != o:
+                cases.append(edge_case("system-name-in-use", e))
+            no_url = s == URLS and split_url(t) is None
+            if no_url and e in self.valid:
+                # A time, as this node is a date too. ge may name it as well.
+                beside.append(edge_case(in_use, e, tuple(self.days[s])))
+            if no_url and e not in self.valid:
                 cases.append(edge_case(in_use, e))
             elif any(d.count("-") == 2 and not exists(d)
                      for d in self.days.get(s, ())):
                 # A day that has a date that exists as well has times
-                cases.append(Case(in_use, (node_part(s), tuple(
-                    d for d in self.days[s] if not exists(d))))
-                    if e in self.valid else
-                    edge_case(in_use, e, tuple(self.days[s])))
+                if s in system:
+                    self.as_date.add(s)
+                elif e in self.valid:
+                    cases.append(Case(in_use, (node_part(s), tuple(
+                        d for d in self.days[s] if not exists(d)))))
+                else:
+                    self.moved.append(e)
+                    cases.append(edge_case(in_use, e, *(
+                        tuple(self.days[n]) for n in (s, o)
+                        if n in self.days and n not in system)))
             elif not self.left_out & {s, o}:
                 if "\0" in t:
                     cases.append(edge_case("label-with-nul", e))
@@ -363,21 +396,31 @@ class Expected:
             elif (s in self.days or s not in (ROOT, SEQUENCE)) and (
                     e not in self.valid) and not (
                     s == HASHES and re.match(r"[0-9a-fA-F]{128}\Z", t)):
-                cases.append(edge_case(in_use, e, *(
-                    tuple(self.days[n]) for n in (s, o) if n in self.days)))
-            if s == ROOT and UNDER_ROOT.get(t, o) != o:
-                cases.append(edge_case("system-name-in-use", e))
+                if self.gone & {s, o} and s not in (ROOT, SEQUENCE):
+                    self.moved.append(e)
+                    cases.append(edge_case(in_use, e, *(
+                        tuple(self.days[n]) for n in (s, o)
+                        if n in self.days and n not in system)))
+                else:
+                    self.as_date |= dated
         has_data = set(src.data) | src.bad_data
         cases += [Case(in_use, (node_part(n), *(
             [tuple(self.days[n])] if n in self.days else [])))
-            for n in self.left_out & has_data]
-        self.future = {n: max(ts) for n, ts in self.times.items()
+            for n in self.gone & has_data]
+        self.as_date |= system & has_data
+        for n in system:
+            (cases if n in self.as_date else beside).append(Case(in_use, (
+                node_part(n), ("is a system node",), tuple(self.days[n]))))
+        # What a system node gives as a date goes with that
+        times = self.times_without(self.as_date)
+        self.future = {n: max(ts) for n, ts in times.items()
                        if n not in self.gone and max(ts) > self.now}
         if not self.cut:
             cases += [Case("times-in-the-future", (node_part(n), (local(ms),)))
                       for n, ms in self.future.items()]
+        # Data goes with the node, if that is none of a graph of node files
         cases += [Case("system-node-data", (node_part(n),))
-                  for n in FIXED_DATA & has_data]
+                  for n in OF_NODE_FILES & FIXED_DATA & has_data]
         cases += [Case("fixed-ids-in-use", (node_part(n),))
                   for n in src.nodes & NOT_IN_NODE_FILES]
         cases += [Case("data-without-node", ((o + ".data",), node_part(n)))

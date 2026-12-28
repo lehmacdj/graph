@@ -7,6 +7,7 @@ check.py [--ge PATH] cases                   targets, changes, interruptions
 check.py [--ge PATH] big [NODES]             a large graph, with time taken
 """
 import collections
+import itertools
 import json
 import multiprocessing
 import os
@@ -78,10 +79,12 @@ def in_full(said):
                                      line)):
             for other in re.findall(r"@\w{12}", m[3]):
                 ends = (node, other) if m[2] == "to" else (other, node)
-                lines.append("- %s %s %s%s" % (ends[0], m[1], ends[1], about))
+                dates = "".join(re.findall(r" \([^)]*\)", m[3]))
+                lines.append("- %s %s %s%s%s" % (
+                    ends[0], m[1], ends[1], dates, about))
         elif node and line.startswith("- "):
             lines.append("- " + node + line[1:] + about)
-        elif not line.startswith("  "):
+        elif not line.startswith(("  ", "to take the date from it")):
             lines.append(line)
     return "\n".join(lines)
 
@@ -112,6 +115,13 @@ def check_refusal(want, said, src):
     for code in codes - {c.code for c in want.refusals + want.beside}:
         yield "REFUSED WRONGLY %s: %s" % (code, said)
     yield from check_named(in_full(said), must, want.beside)
+    for m in re.finditer(
+            r"^to take the date from it(.*):\n(?:  rm .*/@(\w{12})\n?)+",
+            said, re.M):
+        ids = set(re.findall(r"@(\w{12}) \(", m[1]))
+        if ids != want.losing(m[2]):
+            yield "LOSE A TIME by %s: %s, not %s" % (
+                m[2], ids, want.losing(m[2]))
     # It compares a conflict copy itself, if there is a file to compare it with
     for word, name in ("download", r"\.\w{12}\.data\.icloud"), (
             r"compare|has the same bytes as|differs from|is the only data of",
@@ -120,9 +130,13 @@ def check_refusal(want, said, src):
                 re.fullmatch(name, f) for f in want.source.unknown_files):
             yield "NO ADVICE to %s: %s" % (word, said)
     if "times-in-the-future" in codes and not (
-            "--cut-future-times" in said and 
+            "--cut-future-times" in said and
             time.strftime("%Y-%m-%d") in said):
         yield "NO ADVICE on the clock: " + said
+    first = min(map(said.find, codes), default=0)
+    if "damaged-graph" not in codes and not re.search(
+            r"make another first(.|\n)*keep the original", said[:first]):
+        yield "NO ADVICE on a copy: " + said
     if not want.refusals and codes <= {"data-without-node"}:
         yield "REFUSED: " + said
     if "damaged-graph" in codes:
@@ -138,46 +152,81 @@ IN_GE = {"nodes-left-out-in-use", "system-name-in-use", "label-with-nul",
 
 
 def commands(said, choice):
-    """Those that a refusal gives, for ge and for a shell. Where a node's
-    edges can be moved or removed, it's the one that is chosen."""
-    todo, shell, use = [], [], True
+    """Those that a refusal gives, in their order: whether it's for a shell,
+    and the command. Where a node's edges can be moved or removed, it's the
+    one that is chosen."""
+    todo, use = [], True
     for line in said.splitlines():
-        if not line.startswith("  "):
+        shell = line.partition("in a shell: ")[2]
+        if line.startswith("No step here deletes a file"):
+            todo.append((True, shell))
+        elif not line.startswith("  "):
             use = not re.match("to (move|remove) ", line) or \
                 line.startswith("to %s " % choice)
             # Only this can be done with the edges of an index
             use |= "has no node here to lead to" in line
-        elif line.startswith("  and then, in a shell: rm "):
-            shell += shlex.split(line.split(": rm ", 1)[1])
+        elif use and line.startswith("  in a shell: "):
+            todo.append((True, shell))
         elif use:
-            todo.append(line.strip())
-    return todo, shell
+            todo.append((False, line.strip()))
+    return todo
 
 
-def held(src, gone):
-    """What has to stay when edges are moved: the data, and how often each
-    label leads from somewhere to a node that is imported"""
-    return (collections.Counter(src.data.values()),
-            collections.Counter((t.replace("\0", ""), o)
-                                for s, t, o in src.edges
-                                if o not in gone and s != rules.ROOT))
+def in_shell(command, folder):
+    """Only on the files of this test, whatever ge printed"""
+    words = shlex.split(command)
+    if any(w.startswith("/") and not os.path.realpath(w).startswith(
+            os.path.realpath(folder) + "/") for w in words) or \
+            "rm" in words or "~" in command:
+        raise ValueError("a command for elsewhere: " + command)
+    subprocess.run(["/bin/sh", "-c", command], check=True, cwd=folder)
+
+
+def edges_held(want, src):
+    """How often each label leads from somewhere to a node that is imported,
+    or to one that the commands made. A label that was in use gets a
+    number, and a date is taken from a system node on purpose."""
+    old, found = want.source.nodes, collections.Counter()
+    for e in src.edges:
+        s, t, o = e
+        if s == rules.ROOT or o in rules.OF_NODE_FILES and (
+                e in want.chain_edges):
+            continue
+        if o not in old or o in rules.NOT_IN_NODE_FILES or (
+                o in want.days and o in want.gone and e in want.moved):
+            o = "a new node"
+        elif o in want.gone:
+            continue        # as is one into an index, which is only removed
+        found[re.sub(r"( \(\d+\))+\Z", "", t.replace("\0", "")), o] += 1
+    return found
+
+
+def data_held(src, aside):
+    found = collections.Counter(src.data.values())
+    for name in os.listdir(aside) if os.path.isdir(aside) else ():
+        if ".data" in name:
+            with open(os.path.join(aside, name), "rb") as f:
+                found[f.read()] += 1
+    return found
 
 
 def check_commands(want, said, src, choice):
     """Whether the import goes through once the commands were typed"""
     for tries in range(1, 5):
-        todo, files = commands(said, choice)
-        if any(line.startswith("(") for line in todo):
+        todo = commands(said, choice)
+        if any(line.startswith("(") for _, line in todo):
             return
-        # In one run, as a user would type them
-        code, _, err = ge(src, "-e", "\n".join(todo))
-        if code:
-            yield "COMMANDS to %s fail: %s: %s" % (choice, err, todo)
-            return
-        for f in files:
-            if os.path.dirname(os.path.realpath(f)) != os.path.realpath(src):
-                raise ValueError("a file elsewhere: " + f)
-            os.remove(f)
+        for shell, lines in itertools.groupby(todo, lambda x: x[0]):
+            lines = [line for _, line in lines]
+            if shell:
+                for line in lines:
+                    in_shell(line, os.path.dirname(src))
+                continue
+            # In one run, as a user would type them
+            code, _, err = ge(src, "-e", "\n".join(lines))
+            if code:
+                yield "COMMANDS to %s fail: %s: %s" % (choice, err, lines)
+                return
         now = rules.Expected(source.Source(src), want.cut)
         cut = ["--cut-future-times"] if want.cut else []
         code, _, said = run_import(os.path.dirname(src), *cut, name="after")
@@ -186,15 +235,19 @@ def check_commands(want, said, src, choice):
                 choice, bool(code), now.refusals, said)
             return
         if not code:
-            # Not if a system node stands for a date, which ge writes again
-            if tries > 1 and not set(want.days) & rules.OF_NODE_FILES:
+            # ge adds edges to a system node that it opens. If that node is a
+            # date without other uses, they are its first ones.
+            if tries > 1 and not (
+                    set(want.days) & rules.OF_NODE_FILES - want.as_date):
                 yield "COMMANDS to %s: it took %d rounds" % (choice, tries)
-            if choice == "move":
-                a = held(want.source, want.gone)
-                b = held(now.source, want.gone)
-                for x, y in zip(a, b):
-                    if x - y:
-                        yield "COMMANDS to move lost %s" % list(x - y)[:3]
+            move = choice == "move"
+            lost = data_held(want.source, "") - data_held(
+                now.source, "" if move else src + ".moved-aside")
+            if move:
+                lost += edges_held(want, want.source) - edges_held(
+                    want, now.source)
+            if lost:
+                yield "COMMANDS to %s lost %s" % (choice, list(lost)[:3])
             return
     yield "COMMANDS to %s don't end: %s" % (choice, said)
 

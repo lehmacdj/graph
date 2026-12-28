@@ -468,6 +468,14 @@ def generate(seed, size=None):
     if not size and names.random() < .1:
         spec.edge(ROOT, names.choice(sorted(UNDER_ROOT)),
                   names.choice(users))
+    if not size and levels[1] and names.random() < .04:
+        # A system node as a day that gives times. In the listings, edges out
+        # of import-urls and tags mean something else as well.
+        day = names.choice(sorted(
+            {*SYSTEM.values()} - {DATES, HASHES, URLS, TAGS}))
+        spec.edge(names.choice(levels[1]), "0%d" % names.randrange(1, 9), day)
+        for _ in range(names.choice([1, 2])):
+            spec.edge(day, clock(names), names.choice(users))
     if size:
         spec.edges = {(s, t, o): None for s, t, o in spec.edges
                       if s != ROOT or UNDER_ROOT.get(t, o) == o}
