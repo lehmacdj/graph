@@ -80,6 +80,8 @@ import Models.PathPattern.Match
     Lookup (..),
     Partial (..),
     Resolution (..),
+    edgesFor,
+    isThere,
     loadPattern,
     matchPatternWithin,
     readingLookup,
@@ -365,15 +367,13 @@ allM f = fmap not . anyM (fmap not . f)
 alternativeResolves ::
   (Monad m) => GraphReader m -> NID -> PatternPath -> m Bool
 alternativeResolves reader cur p =
-  loadPattern reader {readEdges = Nothing} cur p >>= \case
+  loadPattern reader cur p >>= \case
     Nothing -> pure False
     Just (within, graph) ->
       case matchPatternWithin within graph (Just cur) p of
         Nothing -> pure False
         Just r ->
-          allM (anyM (allM exists . toList . (.nodes)) . snd) r.components
-  where
-    exists n = isJust <$> reader.readNode n
+          allM (anyM (allM (isThere reader) . toList . (.nodes)) . snd) r.components
 
 -- * Selection
 
@@ -667,7 +667,7 @@ walkedWithin limit reader chooser cur q = case refusals cur q of
               chooser m <&> \case
                 Just l | acceptsLabel m (Known (OfGraph l)) -> Known (OfGraph l)
                 _ -> Missing m
-          walksOf (subtract done.cost.walks <$> limit) reader.readNode (reportUntested reader) (named Map.!) cur p own >>= \case
+          walksOf (subtract done.cost.walks <$> limit) reader (named Map.!) cur p own >>= \case
             Nothing -> pure (Left (TooManyRepairs (fromMaybe maxBound limit)))
             Just (walks, cost) ->
               go
@@ -680,7 +680,7 @@ walkedWithin limit reader chooser cur q = case refusals cur q of
     -- every @\@N@; not the nodes of a @!{…}@) that do not exist
     absentOf p =
       filterM
-        (fmap isNothing . reader.readNode)
+        (fmap not . isThere reader)
         (ordNub ([cur | Current <- patternVertices p] <> [n | Fixed n <- patternVertices p]))
 
 -- | A node during a walk: one of the graph (or one written as @\@N@), or
@@ -803,16 +803,14 @@ walksOf ::
   forall m.
   (Monad m) =>
   Maybe Int ->
-  (NID -> m (Maybe (Node KnownLabel ()))) ->
-  -- | told of each node that a step may leave
-  (EdgeSpec -> Node KnownLabel () -> m ()) ->
+  GraphReader m ->
   -- | the labels that a literal label finds
   (P.TypedLabel -> Set KnownLabel) ->
   NID ->
   PatternPath ->
   Map EdgeId PatchLabel ->
   m (Maybe ([Walk], WalkCost))
-walksOf limit lookupNode report named cur p own
+walksOf limit reader named cur p own
   | not startsPass = pure (Just ([], mempty))
   | maybe False (< 1) limit = pure Nothing
   | otherwise = go [(initial, plan.batches)] 1 [] 0
@@ -907,8 +905,8 @@ walksOf limit lookupNode report named cur p own
           x = valueIn w spec.source
       existing <- case x of
         Ex n -> do
-          node <- lookupNode n
-          traverse_ (report spec) node
+          node <- uncurry (reader.readEdges n) (edgesFor named spec)
+          traverse_ (reportUntested reader spec) node
           pure
             [ (Known (OfGraph l), Ex t, mempty)
             | (l, t) <- stepEdges (Lookup (const node) named) n spec

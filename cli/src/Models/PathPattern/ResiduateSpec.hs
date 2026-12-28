@@ -69,7 +69,8 @@ spec_alternativeResolves = describe "an alternative resolves as it is" do
           (toList (compilePath surface).alternatives)
         where
           whole = readingLookup (nodeIn (graphWithEdges edges))
-          reader = whole {readNode = \n -> if n == gone then pure Nothing else whole.readNode n}
+          reader =
+            whole {readEdges = \n direction -> if n == gone then \_ -> pure Nothing else whole.readEdges n direction}
       from = Edge corpusCurrent
       n2 = smallNID 2
       n3 = smallNID 3

@@ -149,6 +149,20 @@ spec_logStore = do
     length op.actions `shouldBe` 1
     reading g allEdges `shouldReturn` setFromList [other]
 
+  it "doesn't take a damaged edge as proof that a node is there" $ inGraph \g -> do
+    withChange g False \c -> insertEdge c (Edge n1 n2 n3)
+    let edgeIs s l = execute g.database "UPDATE edge SET s = ?, l = ?" [s, l]
+        elsewhere = smallNID 9
+    edgeIs (nidValue elsewhere) (nidValue n2)
+    reading g (`nodeExists` elsewhere) `shouldReturn` True
+    edgeIs (nidValue elsewhere) (SQLText "bad")
+    reading g (`nodeExists` elsewhere)
+      `shouldThrow` \(e :: SomeException) -> "(invalid-database)" `isInfixOf` show e
+    -- what is known of these otherwise needs no edge
+    reading g (`nodeExists` n1) `shouldReturn` True
+    reading g (`nodeExists` n2) `shouldReturn` False
+    edgeIs (nidValue n1) (nidValue n2)
+
   it "deletes a node with every edge that it is part of" $ inGraph \g -> do
     let kept = Edge n3 n2 (smallNID 4)
     withChange g False \c ->

@@ -36,7 +36,7 @@ import Graph.FreshNID
 import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.PathPattern.ForOne (ForOne, resolvingOne)
-import Graph.PathPattern.Resolve (graphReader, resolveQueryWith)
+import Graph.PathPattern.Resolve (ResolvedPath (..), graphReader, resolveQuery)
 import Models.Command (MaxRepairs)
 import Models.Edge
 import Models.Label
@@ -70,7 +70,7 @@ queryPath p = compilePath (p P.:/ P.One)
 
 resolveCommandQuery :: (PathReading r) => NID -> P.Path -> Eff r [Resolution]
 resolveCommandQuery cur =
-  resolveQueryWith graphReader cur . queryPath
+  fmap (.resolutions) . resolveQuery cur . queryPath
 
 queryTargets :: (PathReading r) => NID -> P.Path -> Eff r (Set NID)
 queryTargets cur p = foldMap targets <$> resolveCommandQuery cur p
@@ -141,13 +141,13 @@ planConstruction construction maxRepairs prompt cur asTyped typedPath = do
   for_ (checkExpansion typedPath) $
     throwError . OtherError . renderRefusal name Just asTyped cur typedPath
   -- Nothing is written while the path and the listed lines are walked, so
-  -- each node is read once.
+  -- they share what 'graphReader' has read.
   (leftOut, result, lines') <- flip S.evalStateT mempty do
     (leftOut, result) <-
-      residuateNoting limit readingOnce noLabels cur (compilePath p)
+      residuateNoting limit graphReader noLabels cur (compilePath p)
     lines' <- case chooseRepair <$> result of
       Right (Ambiguous rs) ->
-        suggestPaths limit readingOnce noLabels cur p $
+        suggestPaths limit graphReader noLabels cur p $
           take shownPossibilities (toList rs)
       _ -> pure []
     pure (leftOut, result, lines')
@@ -220,29 +220,6 @@ leftOutNotes construction cur p leftOut =
       intercalate ", " (map tshow written)
         <> (if length written > 1 then ": these nodes do not exist" else ": that node does not exist")
         <> ", and a node with a written id is never created."
-
--- | 'graphReader', always reading a node with all of its edges
-wholeNodes :: (PathReading r) => GraphReader (Eff r)
-wholeNodes = graphReader {readEdges = Nothing}
-
--- | 'wholeNodes', keeping every node read.
-readingOnce ::
-  (PathReading r) =>
-  GraphReader (S.StateT (Map NID (Maybe (Node KnownLabel ()))) (Eff r))
-readingOnce =
-  GraphReader
-    { readNode = \n ->
-        S.gets (lookup n) >>= \case
-          Just known -> pure known
-          Nothing -> do
-            node <- lift (graphReader.readNode n)
-            S.modify' (insertMap n node)
-            pure node,
-      readEdges = Nothing,
-      readNamed = lift . graphReader.readNamed,
-      untested = \setting -> lift . graphReader.untested setting,
-      lookedAt = \_ -> pure
-    }
 
 -- | What a construction says when it fails: the arguments are the
 -- command, what the path had as typed, the node it builds from and
@@ -1056,7 +1033,7 @@ prospectiveEdges command cur destination endpoint = do
           Just h | h.edge == lastHop.edge -> Route rt.root (initEx rt.hops)
           _ -> rt
         truncated = PatternPath p.tests (fmap dropLast (r0 :| rest))
-    rs <- resolveQueryWith wholeNodes cur (PathQuery (singletonSet truncated))
+    rs <- (.resolutions) <$> resolveQuery cur (PathQuery (singletonSet truncated))
     pure $
       mapFromList
         [ ( parent,
@@ -1242,10 +1219,10 @@ completionTransitions reads cur here = flip S.evalStateT mempty . flip S.evalSta
     answersIn answer s = answers takeOf s.asked answer s.candidates s.graph s.start s.path
     reading =
       GraphReader
-        { readNode = lift . readingOnce.readNode,
-          readEdges = Nothing,
-          readNamed = lift . readingOnce.readNamed,
-          untested = \setting -> lift . readingOnce.untested setting,
+        { -- with every label, since it is nodes that are counted
+          readEdges = \n direction _ -> lift (graphReader.readEdges n direction Nothing),
+          readNamed = lift . graphReader.readNamed,
+          untested = \setting -> lift . graphReader.untested setting,
           lookedAt = \goesOn ns ->
             (if goesOn then toRead else pure) . setFromList =<< takeOf (toList ns)
         }

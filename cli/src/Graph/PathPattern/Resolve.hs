@@ -1,27 +1,25 @@
 -- | Resolve route patterns against the graph (docs/path-route-ir.md, Resolution).
 --
 -- Resolution has an effectful load phase, which propagates candidate sets
--- from the bound vertices and reads each node it needs once, and a pure
--- matching phase over the loaded nodes.
+-- from the bound vertices and reads of each node the edges it needs, and a
+-- pure matching phase over the loaded nodes.
 module Graph.PathPattern.Resolve
   ( ResolvedPath (..),
     describeResolvedPath,
     resolveQuery,
-    resolveQueryWith,
     resolvePath,
     graphReader,
     loadPattern,
   )
 where
 
-import Effectful.State.Dynamic
+import Control.Monad.State.Strict qualified as S
+import Data.Map.Strict qualified as Map
 import Graph.GraphMetadataEditing
 import Graph.Labels
-import Models.Augmentation.IsThin
-import Models.Graph (Graph, emptyGraph)
+import Models.Common
 import Models.Label
 import Models.NID
-import Models.Node
 import Models.Path.Simple (Path)
 import Models.PathPattern
 import Models.PathPattern.Compile
@@ -32,7 +30,7 @@ import MyPrelude
 data ResolvedPath = ResolvedPath
   { -- | one per matching alternative, ordered by smallest witness
     resolutions :: [Resolution],
-    graph :: Graph LabelRef IsThin,
+    -- | those that the path names or an edge leads to
     nonexistentNodes :: Set NID
   }
   deriving stock (Eq, Show, Generic)
@@ -44,49 +42,36 @@ resolvePath ::
   Eff r ResolvedPath
 resolvePath cur = resolveQuery cur . compilePath
 
+-- | The nodes and edges that several alternatives need are read once.
 resolveQuery ::
   (LabelledReading r, HasCallStack) =>
   NID ->
   PathQuery ->
   Eff r ResolvedPath
-resolveQuery cur q =
-  resolveQueryWith graphReader cur q
-    & cachingReadingInState @LabelRef
-    & runStateLocal emptyGraph
-    & runStateLocal mempty
-    & fmap \((resolutions, graph), nonexistentNodes) ->
-      ResolvedPath {resolutions, graph, nonexistentNodes}
+resolveQuery cur q = do
+  (found, nodes) <- flip S.runStateT mempty $ for (toList q.alternatives) \p -> do
+    loaded <- loadPattern graphReader cur p
+    pure do
+      (candidates, graph) <- loaded
+      matchPatternWithin candidates graph (Just cur) p
+  pure
+    ResolvedPath
+      { resolutions = sortOn firstWitnessKey (catMaybes found),
+        nonexistentNodes = Map.keysSet (Map.filter isNothing nodes)
+      }
 
--- | Reads the graph with what is known of its labels
-graphReader :: (LabelledReading r) => GraphReader (Eff r)
+-- | Reads the graph with what is known of its labels, nothing of it twice
+graphReader ::
+  (LabelledReading r) => GraphReader (S.StateT (Map NID (Maybe NodeRead)) (Eff r))
 graphReader =
-  GraphReader
-    { readNode = getNodeMetadata >=> knowingLabels,
-      readEdges =
-        Just \nid direction labels ->
+  readingOnce
+    GraphReader
+      { readEdges = \nid direction labels ->
           getNodeEdges nid direction labels >>= knowingLabels,
-      readNamed = labelsNamed,
-      untested = textsNotRead,
-      lookedAt = \_ -> pure
-    }
-
--- | Resolve with any way of reading nodes. Resolutions are ordered by their
--- smallest witness.
-resolveQueryWith ::
-  (Monad m) =>
-  GraphReader m ->
-  NID ->
-  PathQuery ->
-  m [Resolution]
-resolveQueryWith reader cur q =
-  sortOn firstWitnessKey . catMaybes
-    <$> traverse resolveOne (toList q.alternatives)
-  where
-    resolveOne p = do
-      loaded <- loadPattern reader cur p
-      pure do
-        (candidates, graph) <- loaded
-        matchPatternWithin candidates graph (Just cur) p
+        readNamed = labelsNamed,
+        untested = textsNotRead,
+        lookedAt = \_ -> pure
+      }
 
 -- * Description
 

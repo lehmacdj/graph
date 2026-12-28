@@ -1128,17 +1128,23 @@ construction (`mk`) does not. The engine never adds defaults itself.
 sets along pattern edges over `GraphMetadataReading`, reading what it
 needs of each node and keeping it, until a fixpoint (with arc consistency
 pruning). Reads are local to neighbourhoods of candidates. There is never
-a whole-graph snapshot. How it reads is a `GraphReader`: commands and the
-augmentations of `ls` read the bound vertices whole and every other
-candidate with only the edges that the pattern edges from it can take (in
+a whole-graph snapshot. How it reads is a `GraphReader`: a candidate is
+read with only the edges that the pattern edges from it can take (in
 their direction, with their label if it is literal, `GetNodeEdges`), so
-that a node with many edges of which a match takes few (the day that
-dates every node made on it, the system node of hashes) costs only those.
-Such a node is read once for each (direction, label) that it is needed
-with, not once in all: what was read is not read again (a node read
-whole, or with all of its edges in a direction, covers every label in
-that direction), but two literal labels, or both directions, are two
-reads. `mk`'s planning reads whole nodes, each once.
+that a node with many edges of which a match takes few (an inbox, the
+system node of tags, the day that dates every node made on it) costs only
+those. Whether a bound vertex is there is found first, by a read without
+edges. The alternatives of a query, and the walks of `mk`'s planning,
+share what they read (`readingOnce`, the one place that knows what was
+read of a node): only the labels that a node wasn't read with yet are
+asked for, and none once all of its edges in the direction were read. So
+an edge is read from a node once, and a second time only if a step took it
+by its label and a later one takes every label; and also from its other
+end, if a step goes the other way.
+What a text finds and what is known of a label are not a part of this.
+Nothing is kept beyond the query or the planning: a write, or another
+item of an `at`, reads anew. Completion, which may read only so many
+nodes, reads all of a node's edges in the direction of a step.
 
 The labels of edges are nodes (`KnownLabel`: an id, by which labels are
 compared, with the texts that it has), and the reader also says which
@@ -1170,8 +1176,7 @@ data Resolution = Resolution
   , firstWalks :: [(Component, [Partial])] }  -- the same for route 0 alone
 data ResolvedPath = ResolvedPath
   { resolutions      :: [Resolution]     -- one per matching alternative
-  , graph            :: Graph LabelRef IsThin
-  , nonexistentNodes :: Set NID }
+  , nonexistentNodes :: Set NID }        -- of those that were read
 
 data Witness = Witness                   -- a complete match
   { nodes :: Map VarId NID, labels :: Map EdgeId KnownLabel }
@@ -1204,7 +1209,7 @@ witnesses      :: Resolution -> [Witness]                -- lazy product
   concrete hops in route order. `witnesses` enumerates component-major.
   The first witness equals the lexicographic minimum of the full ordering.
   The alternatives that match are ordered by that first witness
-  (`resolveQueryWith` in `Graph.PathPattern.Resolve`:
+  (`resolveQuery` in `Graph.PathPattern.Resolve`:
   `sortOn firstWitnessKey`, the concrete routes of the first witness
   compared as lists). This is the one order in which commands go
   through alternatives, and it depends on the graph, not on how the

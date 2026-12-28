@@ -378,9 +378,9 @@ with the matcher fixes unless said otherwise):
    of the time), since `mk` did not keep what it had read as `ls`
    does, and candidates were listed up to `max-repairs` before the
    path was found to resolve already. The first of these is repaired
-   in the build this note is checked in with, where an `mk` reads each
-   node once (`readOnce` in `Graph.PathPattern.Execution`); the 7 s
-   were not taken again.
+   in the build this note is checked in with, where the planning of an
+   `mk` keeps the edges that it read (`readingOnce` in
+   `Models.PathPattern.Match`); the 7 s were not taken again.
 
 How well a number predicts time, measured on 20,683 generated paths
 with unions and 9,951 random paths without (unoptimized, matcher
@@ -619,7 +619,7 @@ Stated as plainly as the benefits:
 - **Repairs that remove a reason to hit any limit**, each a piece of
   work of its own: looking literal steps up instead of scanning a
   node's edges (done in the follow-up commit of section 3); caching
-  node reads in `mk` (done since: an `mk` reads each node once);
+  node reads in `mk` (done since: its planning keeps what it read);
   testing "already resolves" before listing
   repairs; the cost of merging in `mk`; a matcher that does not list
   every match. The `mk` repairs were approved as separate work.

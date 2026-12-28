@@ -10,7 +10,6 @@
 module Graph.GraphMetadataEditing where
 
 import Effectful.State.Dynamic
-import Models.Augmentation.IsThin
 import Models.Edge
 import Models.Graph (Graph, emptyGraph)
 import Models.Graph qualified
@@ -95,69 +94,6 @@ edgesOfNodeRead ::
   f (Maybe (Node t ()))
 edgesOfNodeRead readNode nid direction labels =
   fmap (edgesOfNode direction labels) <$> readNode nid
-
--- | Makes it so all reads to a node will return the same result within the
--- action by caching fetched nodes in memory
-cachingReadingInMemory ::
-  forall t a r.
-  ( GraphMetadataReading' t :> r,
-    ValidTransition t,
-    HasCallStack
-  ) =>
-  Eff (GraphMetadataReading' t : r) a ->
-  Eff r a
-cachingReadingInMemory =
-  evalStateLocal @(Set NID) mempty
-    . evalStateLocal @(Graph t IsThin) emptyGraph
-    . cachingReadingInState @t
-    . inject
-
-cachingReadingInState ::
-  forall t a r.
-  ( GraphMetadataReading' t :> r,
-    Members
-      [ -- the graph as it's been fetched so far
-        State (Graph t IsThin),
-        -- the set of nodes we tried to fetch but did not exist
-        State (Set NID)
-      ]
-      r,
-    ValidTransition t,
-    HasCallStack
-  ) =>
-  Eff (GraphMetadataReading' t : r) a ->
-  Eff r a
-cachingReadingInState = interpret \_ -> \case
-  GetNodeMetadata nid -> withEarlyReturn do
-    whenM (gets @(Set NID) (member nid)) (returnEarly @(Maybe (Node t ())) Nothing)
-    cached <-
-      gets @(Graph t IsThin) $
-        preview (ix nid . asideMetadata (only Fetched))
-    withJust cached (returnEarly . Just)
-    n <-
-      getNodeMetadata nid `onNothingM` do
-        modify @(Set NID) $ insertSet nid
-        returnEarly @(Maybe (Node t ())) Nothing
-    -- stored as it was read: storing it with @at@ would rewrite the nodes
-    -- read before it to agree with it about the edges between them
-    modify @(Graph t IsThin) $ #nodeMap . at nid ?~ (Fetched <$ n)
-    pure $ Just n
-  -- of a node that was read, what was read; and a node that isn't there is
-  -- remembered so, as when it is read
-  GetNodeEdges nid direction labels -> withEarlyReturn do
-    whenM (gets @(Set NID) (member nid)) (returnEarly @(Maybe (Node t ())) Nothing)
-    cached <-
-      gets @(Graph t IsThin) $
-        preview (ix nid . asideMetadata (only Fetched))
-    withJust cached (returnEarly . Just . edgesOfNode direction labels)
-    n <- getNodeEdges nid direction labels
-    when (isNothing n) $ modify @(Set NID) (insertSet nid)
-    pure n
-  TouchNode _ -> error "TouchNode is unsafe while caching reading"
-  DeleteNode _ -> error "DeleteNode is unsafe while caching reading"
-  InsertEdge _ -> error "InsertEdge is unsafe while caching reading"
-  DeleteEdge _ -> error "DeleteEdge is unsafe while caching reading"
-  ListNodes -> listNodes @t
 
 runInMemoryGraphMetadataEditing ::
   forall t r a.

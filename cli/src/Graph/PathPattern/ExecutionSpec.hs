@@ -5,12 +5,13 @@ import Error.UserError
 import Error.Warn (Warn, ignoreWarnings)
 import Graph.FreshNID
 import Graph.GraphMetadataEditing
-import Graph.Labels (Labels)
+import Graph.Labels (Labels (..), getLabelInfos)
 import Graph.PathPattern.Execution
 import Graph.TextLabels
 import Models.Graph (Graph)
-import Models.Label (LabelRef)
+import Models.Label (LabelRef, textLabelRef)
 import Models.NID
+import Models.Node (Direction (..))
 import Models.Path.Here
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
@@ -77,11 +78,12 @@ constructing g p =
           $ constructPath Nothing (smallNID 1) (smallNID 1) plainlyTyped p
    in (fmap (.nodes) result, g', reads)
 
--- | Each node is read from the graph once while @mk@ works out what to
--- create, however often the walks of the path and of the lines it
--- suggests look at it.
+-- | While @mk@ works out what to create, it reads whether each node that the
+-- path names is there, and of each node once the edges with each label that a
+-- step needs, however often the walks of the path and of the lines it suggests
+-- look at them.
 spec_constructPathReads :: Spec
-spec_constructPathReads = describe "mk reads each node once to plan" do
+spec_constructPathReads = describe "mk reads nothing twice to plan" do
   let reads g p = let (_, _, counts) = constructing g p in counts
       expected = ["can be created in 2 ways", "use: mk a/"] :: [String]
   it "for a path that resolves: 28 routes of one node" do
@@ -92,7 +94,7 @@ spec_constructPathReads = describe "mk reads each node once to plan" do
         (result, g', counts) = constructing g p
     either (const Nothing) Just result `shouldBe` Just mempty
     g' `shouldBe` g
-    counts `shouldBe` singletonMap (smallNID 1) 1
+    counts `shouldBe` singletonMap (smallNID 1) 5
   it "for an ambiguous path, with its suggestions" do
     -- x after either a: the two possibilities are listed, each with its
     -- line, which is walked too
@@ -101,12 +103,77 @@ spec_constructPathReads = describe "mk reads each node once to plan" do
     either show (const "") result
       `shouldSatisfy` (\message -> all (`isInfixOf` message) expected)
     g' `shouldBe` g
-    counts `shouldBe` mapFromList [(smallNID k, 1) | k <- [1, 2, 3]]
+    counts `shouldBe` mapFromList [(smallNID 1, 2), (smallNID 2, 1), (smallNID 3, 1)]
   it "for a path it then constructs" do
-    -- planning reads each node once; writing the edges is not counted
+    -- writing the edges is not counted
     let g = graphWithEdges [edge' 1 "a" 2, edge' 2 "b" 3]
         counts = reads g [path| a/b/c & a/d |]
-    counts `shouldBe` mapFromList [(smallNID k, 1) | k <- [1, 2, 3]]
+    counts `shouldBe` mapFromList [(smallNID 1, 2), (smallNID 2, 2), (smallNID 3, 1)]
+
+-- | The reads of the graph that a query takes, in their order: the edges of a
+-- node in a direction, with these labels or with any
+spec_queryReads :: Spec
+spec_queryReads = describe "a query reads" do
+  let graph = graphWithEdges [edge' 1 "a" 2, edge' 1 "b" 3, edge' 2 "c" 3, edge' 3 "a" 1]
+      reads p =
+        runPureEff
+          . evalStateLocal @(Graph Text ()) graph
+          . runInMemoryGraphMetadataEditing @Text
+          . textLabelsEx
+          . execStateLocal @[(NID, Direction, Maybe [LabelRef])] []
+          . notingReads
+          $ queryTargets (smallNID 1) p
+      notingReads = interpose @GraphMetadataEditing \env -> \case
+        GetNodeEdges n direction labels -> do
+          modify (<> [(n, direction, toList <$> labels)])
+          getNodeEdges n direction labels
+        GetNodeMetadata _ -> error "a query needs no whole node"
+        operation -> passthrough env operation
+      isThere n = (smallNID n, Out, Just [])
+      out n labels = (smallNID n, Out, Just (map textLabelRef labels))
+      into n labels = (smallNID n, In, Just (map textLabelRef labels))
+      allOut n = (smallNID n, Out, Nothing)
+  it "what an alternative needs and none before it read" do
+    reads [path| a/c | a/b | b/a |]
+      `shouldBe` [isThere 1, out 1 ["a"], out 2 ["b"], out 2 ["c"], out 1 ["b"], out 3 ["a"]]
+    reads [path| regex:"^x" | regex:"^y" | regex:"^z" |] `shouldBe` [isThere 1, allOut 1]
+  it "no label of a direction that it has" do
+    reads [path| */c & a |] `shouldBe` [isThere 1, allOut 1, out 2 ["c"], out 3 ["c"]]
+  it "every label after a single one, whose alternative comes first" do
+    reads [path| * | a |] `shouldBe` [isThere 1, out 1 ["a"], allOut 1]
+  it "a step backwards in the other direction" do
+    reads [path| a/~a & ~a |] `shouldBe` [isThere 1, out 1 ["a"], into 2 ["a"], into 1 ["a"]]
+
+-- | A path that starts or ends at a node with many edges asks only for the
+-- labels that it takes edges with.
+spec_queryLabels :: Spec
+spec_queryLabels = describe "a query asks for what is known of" do
+  let graph =
+        graphWithEdges $
+          [edge' 1 (tshow n) n | n <- [10 .. 99]] <> [edge' 10 "a" 1, edge' 10 "b" 11]
+      askedBy p =
+        runPureEff
+          . evalStateLocal graph
+          . runInMemoryGraphMetadataEditing @Text
+          . textLabelsEx
+          . runStateLocal @(Set NID) mempty
+          . notingLabels
+          $ queryTargets (smallNID 1) p
+      notingLabels :: (Labels :> r, State (Set NID) :> r) => Eff r a -> Eff r a
+      notingLabels = interpose \env -> \case
+        GetLabelInfos ns -> modify (<> ns) >> getLabelInfos ns
+        operation -> passthrough env operation
+      asksFor p ends labels =
+        askedBy p `shouldBe` (setFromList (map smallNID ends), setFromList (map textNID labels))
+  it "the label that it takes from the current node, or a node by its id" do
+    asksFor [path| "10" |] [10] ["10"]
+    asksFor [path| "10"/a/@000000000001/"11" |] [11] ["10", "11", "a"]
+    asksFor [path| "10"/b & @00000000000A/b |] [11] ["10", "b"]
+  it "no label of a node that it only ends at" $
+    asksFor [path| @00000000000A/a/@000000000001 |] [1] ["a"]
+  it "every label where a step takes any" do
+    asksFor [path| "10"/* |] [1, 11] ["10", "a", "b"]
+    asksFor [path| regex:"^1.$" |] [10 .. 19] (map tshow [10 .. 99 :: Int])
 
 -- | Completion finds all labels of a path with one search, where a query for each
 -- would find the same.

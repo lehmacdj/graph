@@ -5,8 +5,9 @@ import DAL.Log.Blobs (blobPath, hashHex, readBlob)
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
 import DAL.Log.Operation (contentHash)
+import DAL.Log.Store (nidValue)
 import DAL.RawGraph
-import DAL.SQLite.Database (Connection (..), SQLData (..), query)
+import DAL.SQLite.Database (Connection (..), SQLData (..), execute, query)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Map.Strict qualified as Map
 import Database.SQLite3.Direct (setTrace)
@@ -22,6 +23,8 @@ import Graph.GraphMetadataEditing
 import Graph.Import.ByteString (imported)
 import Graph.Import.FileSystem (ImportTree (..), addDirectories)
 import Graph.Labels
+import Graph.PathPattern.Execution
+import Graph.PathPattern.ForOne (expandedForOne)
 import Graph.SystemNodes (memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared (hierarchyLabels, labelsNID, plainLabelsNID)
 import Graph.Types (withTypeTree)
@@ -33,6 +36,7 @@ import Models.Label
 import Models.NID
 import Models.Node
 import Models.Path (TypedLabel' (..))
+import Models.Path.TH (path)
 import MyPrelude
 import System.Mem (getAllocationCounter)
 import System.Random (StdGen, mkStdGen)
@@ -459,6 +463,48 @@ spec_labelsOnSQLite = do
     after <- runOnSQLite g (getNodeTimes n1)
     after.created `shouldBe` before.created
     after.modified `shouldSatisfy` (> before.modified)
+
+-- | A command notices a damaged row if it reads it, and then changes nothing.
+-- One beside what it reads doesn't stop it.
+spec_damagedRows :: Spec
+spec_damagedRows = for_ edits \(name, edit) -> describe name do
+  let withDamaged label sink check = withGraph \g -> do
+        runOnSQLite g do
+          a <- plainLabelFor "a"
+          insertEdge (Edge nilNID a n1)
+          touchNode @LabelRef n2
+        [[SQLText a]] <- query g.database "SELECT l FROM edge WHERE o = ?" [nidValue n1]
+        execute
+          g.database
+          "INSERT INTO edge VALUES (1, 999999, ?, ?, ?)"
+          [nidValue nilNID, SQLText (fromMaybe a label), SQLText sink]
+        before <- tables g
+        result <- runOnSQLiteEither g (runFreshNIDRandom edit)
+        isSame <- (== before) <$> tables g
+        check result isSame
+  it "is refused by a damaged row that it reads, and changes nothing" $
+    withDamaged Nothing "damaged" \result isSame -> do
+      either tshow (const "nothing") result `shouldSatisfy` ("invalid-database" `isInfixOf`)
+      isSame `shouldBe` True
+  it "isn't stopped by a damaged edge with another label" $
+    withDamaged (Just "damaged") (nidRepresentation n1) \result isSame ->
+      (either tshow (const "changed") result, isSame) `shouldBe` ("changed", False)
+  where
+    edits :: [(String, Eff (FreshNID : OnSQLite) ())]
+    edits =
+      [ ("rm", void (removeSelectedEdges nilNID [path| a/@000000000001 |])),
+        ("mv", void (moveSelectedEdges nilNID n2 [path| a |])),
+        ( "rn",
+          do
+            source <- expandedForOne (const (pure [path| a |]))
+            destination <- expandedForOne (const (pure [path| b |]))
+            relabelPath True nilNID source (UnderOne destination)
+        ),
+        ("mk", void (constructPath Nothing nilNID nilNID plainlyTyped [path| a/c |]))
+      ]
+    tables g =
+      for ["edge", "node", "data", "change", "tombstone"] \table ->
+        query g.database ("SELECT * FROM " <> table <> " ORDER BY 1, 2") []
 
 spec_refusedOnSQLite :: Spec
 spec_refusedOnSQLite = do

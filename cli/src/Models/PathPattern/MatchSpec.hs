@@ -2,6 +2,8 @@
 -- brute-force oracle that tries every assignment of variables and labels.
 module Models.PathPattern.MatchSpec where
 
+import Control.Monad.State.Strict qualified as S
+import Data.Set qualified as Set
 import Effectful.State.Dynamic
 import Graph.GraphMetadataEditing (runInMemoryGraphMetadataEditing)
 import Graph.PathPattern.Resolve
@@ -64,6 +66,43 @@ bruteForce g cur p =
               In -> Edge t l s `member` edges
     assignments :: [k] -> [v] -> [[(k, v)]]
     assignments ks vs = traverse (\k -> map (k,) vs) ks
+
+-- | What is asked of the graph for reads of a node's edges, the ones with these
+-- labels or all in the direction
+spec_readingOnce :: Spec
+spec_readingOnce = describe "a reader that keeps what it reads" do
+  let graph = lookupIn (graphWithEdges [edge' 1 "x" 2, edge' 1 "y" 2, edge' 1 "z" 3, edge' 2 "x" 1])
+      noting =
+        (readingLookup graph)
+          { readEdges = \n direction labels -> do
+              S.modify' (<> [(n, direction, toList <$> labels)])
+              pure (edgesOfNode direction (Set.map ($> OtherLabel mempty mempty mempty) <$> labels) <$> graph.node n)
+          }
+      reading =
+        flip S.runState []
+          . flip S.evalStateT mempty
+          . traverse \(n, direction, labels) ->
+            (readingOnce noting).readEdges n direction (setFromList <$> labels)
+      n1 = smallNID 1
+      n9 = smallNID 9
+      x = textLabelRef "x"
+      y = textLabelRef "y"
+      z = textLabelRef "z"
+      shouldAsk reads asked = snd (reading reads) `shouldBe` asked
+  it "asks only for the labels that it doesn't have yet" do
+    [(n1, Out, Just [x, y]), (n1, Out, Just [y, z]), (n1, Out, Just [z, x])]
+      `shouldAsk` [(n1, Out, Just [x, y]), (n1, Out, Just [z])]
+  it "has every label once it has the direction, but not the other direction" do
+    [(n1, Out, Just [x]), (n1, Out, Nothing), (n1, Out, Just [y]), (n1, Out, Nothing), (n1, In, Just [x])]
+      `shouldAsk` [(n1, Out, Just [x]), (n1, Out, Nothing), (n1, In, Just [x])]
+  it "asks once whether a node is there" do
+    [(n1, Out, Just []), (n1, In, Just []), (n9, Out, Just []), (n9, In, Nothing)]
+      `shouldAsk` [(n1, Out, Just []), (n9, Out, Just [])]
+  it "gives a node with all that was read of it" do
+    let labelsOf found = (labels found.outgoing, labels found.incoming)
+        labels = map (.transition.nid) . toList
+    map (fmap labelsOf) (fst (reading [(n1, Out, Just [x]), (n1, In, Nothing), (n1, Out, Just [z]), (n9, Out, Nothing)]))
+      `shouldBe` [Just ([x.nid], []), Just ([x.nid], [x.nid]), Just ([x.nid, z.nid], [x.nid]), Nothing]
 
 resolveIn :: Graph Text () -> PathQuery -> ResolvedPath
 resolveIn g q =

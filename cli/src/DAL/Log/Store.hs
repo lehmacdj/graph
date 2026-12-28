@@ -140,19 +140,27 @@ unexpected row = throwIO . invalidDatabase $ "it has an invalid row: " <> interc
 
 -- * Reading
 
+-- | Whether the node is there. If only an edge says so, that must be a valid
+-- one, since commands go by the answer.
 nodeExists :: Connection -> NID -> IO Bool
 nodeExists conn n
   | n == nilNID = pure True
   | otherwise =
-      (== [[SQLInteger 1]])
-        <$> query
-          conn
-          "SELECT EXISTS (SELECT 1 FROM node WHERE n = ?1)\
-          \ OR EXISTS (SELECT 1 FROM edge WHERE s = ?1)\
-          \ OR EXISTS (SELECT 1 FROM edge WHERE o = ?1)\
-          \ OR EXISTS (SELECT 1 FROM edge WHERE l = ?1)\
-          \ OR EXISTS (SELECT 1 FROM data WHERE n = ?1 AND hash IS NOT NULL)"
-          [nidValue n]
+      query
+        conn
+        "SELECT EXISTS (SELECT 1 FROM node WHERE n = ?1)\
+        \ OR EXISTS (SELECT 1 FROM data WHERE n = ?1 AND hash IS NOT NULL)"
+        [nidValue n]
+        >>= \case
+          [[SQLInteger 1]] -> pure True
+          _ ->
+            query
+              conn
+              "SELECT s, l, o FROM edge WHERE s = ?1\
+              \ UNION ALL SELECT s, l, o FROM edge WHERE o = ?1\
+              \ UNION ALL SELECT s, l, o FROM edge WHERE l = ?1 LIMIT 1"
+              [nidValue n]
+              >>= fmap (not . null) . traverse toEdge
 
 -- | The node with all of its edges, if it is there
 nodeWithEdges :: Connection -> NID -> IO (Maybe (Node LabelRef ()))
