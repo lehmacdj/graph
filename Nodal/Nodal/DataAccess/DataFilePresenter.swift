@@ -142,7 +142,7 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
     }
 
     private var queue_mostRecentData: LocalData?
-    private var queue_dataStreamContinuations = [UUID: AsyncThrowingStream<LocalData, any Error>.Continuation]()
+    private(set) var queue_dataStreamContinuations = [UUID: AsyncThrowingStream<LocalData, any Error>.Continuation]()
 
     private func queue_publish(data newData: LocalData) {
         guard newData != queue_mostRecentData else {

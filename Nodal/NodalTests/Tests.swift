@@ -23,6 +23,27 @@ func fakeNID(_ n: Int, representation: String) {
 
 // MARK: Node-file graphs
 
+@Test func aSubscriberOfAFileIsForgottenWhenItStops() async throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: "DataFilePresenterTests-\(UUID().uuidString)")
+    try Data("a".utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let presenter = DataFilePresenter(url: url)
+    /// Read on the presenter's queue, so after what it was given before.
+    func subscribers() async -> Int {
+        await withCheckedContinuation { continuation in
+            presenter.presentedItemOperationQueue.addOperation {
+                continuation.resume(returning: presenter.queue_dataStreamContinuations.count)
+            }
+        }
+    }
+    do {
+        let updates = await presenter.getDataUpdates()
+        #expect(await subscribers() == 1)
+        withExtendedLifetime(updates) {}
+    }
+    #expect(await subscribers() == 0)
+}
+
 /// A graph of node files in a new temporary directory, with a node that links to a node whose
 /// file is missing (not downloaded from iCloud yet, say).
 private func nodeFileGraphWithAMissingChild() async throws -> (
