@@ -683,6 +683,8 @@ Of 13 mistakes planted in the rules at `776e91ee`, 11 were noticed. The other tw
 
 **Large files.** At `c243eab6`, `:import`, `sd`, `swd` and `vi` take less than two seconds for photos of 8 to 20 MB and a film of 56 MB, and up to 4.3 seconds for 13 MB of text that isn't UTF-8. Characters that lie across a border of the 4 KiB pieces in which a text is read don't change its type (108 files).
 
+**The present importer.** `ge` at `b42dcb76` and the present rules agree in 1,199 of 1,200 random graphs, in 17 written cases and in the large graph. In 700 more, the same import code at `33fa7949` does too. The one difference is in the words of a message: `file-hashes` used as a month, in seed 760012.
+
 **Limits.** Files that iCloud Drive hasn't downloaded, power loss, and changes that keep a file's name, size, date and inode weren't tried, and no real graph was imported. The scripts for correcting types aren't in the repository.
 
 ## Work queue
