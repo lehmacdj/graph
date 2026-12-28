@@ -221,7 +221,7 @@ readSource clock reached cutFutureTimes source noted = do
       withoutData = Map.fromListWith (<>) [(ignoringCapitals n, [n]) | n <- keys nodes, n `notMember` withData]
       ignoringCapitals = toLower . nidRepresentation
       planned = planImport nodes withData (justIfTrue (not cutFutureTimes) (floor (now * 1000)))
-      obstacles = either id (const (Obstacles mempty mempty mempty)) planned
+      obstacles = either id (const (Obstacles mempty mempty mempty mempty)) planned
       tooLarge n = maybe False ((> maximumBlobSize) . (.size)) (lookup (dataFile n) noted)
   unreadable <- filterM (fmap not . mayRead) (toList withData)
   hasFileProgram <- isJust <$> findExecutable "file"
@@ -296,6 +296,14 @@ readSource clock reached cutFutureTimes source noted = do
             | e <- toList obstacles.withNul,
               let path label = tshow e.source <> "/" <> quoteLabel label
             ]
+          <> listing
+            "these edges from system-nodes have the names of system nodes, but lead to other nodes, so \
+            \each name would lead to two nodes in the new graph (system-name-in-use). These commands \
+            \give them other names"
+            [ withCommands (shownEdge e) ["rn " <> path e.transition <> "/" <> tshow e.sink <> " " <> path (unusedLabel (labelsFrom systemNodeNID) e.transition)]
+            | e <- toList obstacles.namesInUse,
+              let path label = tshow e.source <> "/" <> quoteLabel label
+            ]
           <> ( if null obstacles.inUse
                  then []
                  else
@@ -304,8 +312,10 @@ readSource clock reached cutFutureTimes source noted = do
                    \their domains. So these edges and data would be lost (nodes-left-out-in-use). For \
                    \each node, move them to a new node or remove them. To move them to a node of yours, \
                    \type only the lines with mv and sd, with its id in place of the new node:"
-                     : describeInUse (setFromList [c.transition | Just origin <- [lookup nilNID nodes], c <- toList origin.outgoing]) obstacles.inUse
+                     : describeInUse (labelsFrom nilNID) obstacles.inUse
              )
+      labelsFrom :: NID -> Set Text
+      labelsFrom n = setFromList [c.transition | Just node <- [lookup n nodes], c <- toList node.outgoing]
       filesOf n =
         nodeDataFile source n ".json" : [legacyNodeDataFile source n | n `member` withData]
       withCommands what commands = intercalate "\n  " (what : commands)

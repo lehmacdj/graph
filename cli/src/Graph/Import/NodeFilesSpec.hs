@@ -21,7 +21,7 @@ import Graph.PathPattern.Resolve
 import Graph.Paths (excludedLargeSystemNodeNIDs)
 import Graph.SystemNodes
 import Graph.SystemNodes.Init (systemEdges)
-import Graph.SystemNodes.Shared (hierarchyLabels)
+import Graph.SystemNodes.Shared (SystemNode (..), hierarchyLabels, systemNodes)
 import Graph.TextLabels (textLabels)
 import Graph.TypeTree
 import Graph.Types (typeTree)
@@ -224,6 +224,25 @@ spec_importNodeFiles = do
     importing' `shouldThrow` says ["damaged-graph", "2.json\" is all that there is of the file of " <> show (n 1)]
     writeFile (source </> ("." <> digits (n 3) <> ".data.icloud")) "x"
     importing' `shouldThrow` says [digits (n 3) <> ".data, which iCloud hasn't downloaded: download that first"]
+  it "refuses an edge from system-nodes that has the name of another system node" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        names = [s.name | s <- systemNodes, s.parent == Just "system-nodes"]
+        right = [Edge systemNodeNID "tags" tagsNID, Edge tagsNID "red" (n 2), Edge systemNodeNID "mine" (n 1)]
+        importing' = importNodeFiles "ge test" False source target
+        renaming name new = "rn " <> show systemNodeNID <> "/\"" <> name <> "\"/" <> show (n 1) <> " " <> show systemNodeNID <> "/\"" <> new <> "\"\n"
+    length names `shouldSatisfy` (> 5)
+    write source (right <> [Edge systemNodeNID name (n 1) | name <- names]) []
+    importing' `shouldThrow` says ("system-name-in-use" : [renaming (unpack name) (unpack name <> " (2)") | name <- names, name /= lastEx names])
+    listDirectory dir `shouldReturn` ["source.g"]
+    for_ names \name -> do
+      removePathForcibly source
+      write source (right <> [Edge systemNodeNID name (n 1)]) []
+      importing' `shouldThrow` says ["system-name-in-use", unpack name]
+    removePathForcibly source
+    write source right []
+    importing'
+    contents <- sqliteContents target
+    [e.transition | e <- toList contents.edges, e.source == systemNodeNID, e.sink == n 1] `shouldBe` ["mine"]
   it "takes a URL with a domain of any length" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         domain = replicate 1025 'a'

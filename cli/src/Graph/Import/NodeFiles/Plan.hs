@@ -13,6 +13,7 @@ module Graph.Import.NodeFiles.Plan
     Use (..),
     describeInUse,
     lostEdges,
+    unusedLabel,
     newNode,
     movingData,
     removingData,
@@ -35,7 +36,7 @@ import Data.Text qualified as T
 import Data.Time.Calendar (fromGregorianValid)
 import Graph.Paths (excludedLargeSystemNodeNIDs)
 import Graph.SystemNodes
-import Graph.SystemNodes.Shared (descriptionLabelNID, systemNodeNamed)
+import Graph.SystemNodes.Shared (SystemNode (..), descriptionLabelNID, systemNodeNamed, systemNodes)
 import Graph.TypeTree
 import Models.Connect
 import Models.Edge
@@ -95,6 +96,9 @@ data Obstacles = Obstacles
   { inUse :: Set InUse,
     -- | the edges whose label has the character U+0000
     withNul :: Set (Edge Text),
+    -- | the edges from `system-nodes` with the name of a system node that a
+    -- SQLite graph has directly under it, which lead to another node
+    namesInUse :: Set (Edge Text),
     -- | the nodes with times that are too late, with those
     tooLate :: Map NID (Set Int64)
   }
@@ -165,7 +169,7 @@ describeInUse labelsAtOrigin found =
             <> ["~" <> quoteLabel e.transition <> "/" <> tshow e.source | e <- into] of
             [step] -> step
             steps -> "(" <> intercalate " | " steps <> ")"
-        new = newNode (unusedLabel (fromMaybe ("from " <> takeWhile (/= ',') name) (headMay days)))
+        new = newNode (unusedLabel labelsAtOrigin (fromMaybe ("from " <> takeWhile (/= ',') name) (headMay days)))
         removal = withHeading ("to remove " <> these <> ":") removing
         removing = ["rm " <> edges | hasEdges] <> [removingData n | hasData]
         move =
@@ -179,9 +183,6 @@ describeInUse labelsAtOrigin found =
   where
     withHeading heading commands = heading : map ("  " <>) commands
     isWrongDate = \case AlsoAtNoDate _ -> True; _ -> False
-    unusedLabel label =
-      fromMaybe label . find (`notMember` labelsAtOrigin) $
-        label : [label <> " (" <> tshow i <> ")" | i <- [2 :: Int ..]]
     wrongDate date edge =
       ("- it has times, and beside a date that exists it stands for " <> fromMaybe "" date <> ", which doesn't")
         : case edge of
@@ -191,6 +192,12 @@ describeInUse labelsAtOrigin found =
               ["rm " <> tshow e.source <> "/" <> quoteLabel e.transition <> "/" <> tshow e.sink]
           Nothing ->
             ["  (the same edges also give it a date that exists, so there is no command that takes away only the wrong one)"]
+
+-- | This label, or if it is one of those in use, the label with a number
+unusedLabel :: Set Text -> Text -> Text
+unusedLabel used label =
+  fromMaybe label . find (`notMember` used) $
+    label : [label <> " (" <> tshow i <> ")" | i <- [2 :: Int ..]]
 
 -- | The path of a node to be made for what has to be moved
 newNode :: Text -> Text
@@ -279,8 +286,8 @@ readItems = \case
 -- latest time that a node may have, if there is one, in milliseconds
 planImport :: Map NID (Node Text ()) -> Set NID -> Maybe Int64 -> Either Obstacles Plan
 planImport graph withData latest
-  | null inUse && null withNul && null tooLate = Right plan
-  | otherwise = Left Obstacles {inUse, withNul, tooLate}
+  | null inUse && null withNul && null namesInUse && null tooLate = Right plan
+  | otherwise = Left Obstacles {inUse, withNul, namesInUse, tooLate}
   where
     allEdges = [Edge n.nid c.transition c.node | n <- toList graph, c <- toList n.outgoing]
     outOf n = maybe [] (\found -> [(c.transition, c.node) | c <- toList found.outgoing]) (lookup n graph)
@@ -352,6 +359,16 @@ planImport graph withData latest
           | (e, Nothing) <- urlEdges
           ]
     withNul = setFromList (filter (T.any (== '\0') . (.transition)) kept)
+    namesInUse =
+      setFromList
+        [ e
+        | e <- allEdges,
+          e.source == systemNodeNID,
+          s <- systemNodes,
+          s.parent == Just "system-nodes",
+          s.name == e.transition,
+          s.nid /= e.sink
+        ]
     tooLate = maybe mempty (`laterThan` times) latest
     times =
       Map.fromListWith (<>) [(e.sink, singletonSet t) | (e, t) <- moments, e.sink `notMember` gone] ::
