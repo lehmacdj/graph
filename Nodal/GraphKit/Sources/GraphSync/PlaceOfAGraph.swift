@@ -135,10 +135,20 @@ private func command(_ program: String, _ arguments: String..., at remote: SyncR
 }
 
 extension GraphOrigin {
-    /// What waits, and for what, without a code.
-    /// - Parameter isStopped: whether the graph is paused or has a recovery's mark.
-    func text(_ directory: URL, isStopped: Bool) -> String {
-        let what = switch kind {
+    /// Whether it is about a database in this state, which hasn't gone yet.
+    package func fits(_ state: SyncState) -> Bool { from == state.place && device == state.device }
+
+    /// What asks for the same in this directory.
+    func command(_ directory: URL) -> String {
+        let word = shellQuoted(directory.path)
+        return switch kind {
+        case .move: GraphSync.command("ge sync repair", word, at: to.remote)
+        case .merge: GraphSync.command("ge sync join --merge", word, to.graph.hex, at: to.remote)
+        }
+    }
+
+    var what: String {
+        switch kind {
         case .move:
             "a move of this graph from \(from.remote.map { "\($0)" } ?? "no bucket") to "
                 + "\(to.remote.map { "\($0)" } ?? "no bucket")"
@@ -146,7 +156,12 @@ extension GraphOrigin {
             "a merge of this graph, \(from.graph.hex), which "
                 + (from.remote.map { "syncs with \($0)" } ?? "isn't synced") + ", into \(to)"
         }
-        return what + (isStopped
+    }
+
+    /// What waits, and for what, without a code.
+    /// - Parameter isStopped: whether the graph is paused or has a recovery's mark.
+    func text(_ directory: URL, isStopped: Bool) -> String {
+        what + (isStopped
             ? " waits until \(shellCommand("ge sync resume", shellQuoted(directory.path))) starts "
                 + "syncing again"
             : " waits for the sync service")

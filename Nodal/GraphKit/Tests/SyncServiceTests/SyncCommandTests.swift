@@ -2386,4 +2386,64 @@ func eventually(
         }
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.origin == nil)
     }
+
+    /// The directory is taken to another path while its move or merge waits. There it isn't synced
+    /// with the place that it was to leave, and the same can be asked for there.
+    @Test(arguments: [false, true]) func takenAwayWhileItWaits(isMerge: Bool) async throws {
+        let (mac, store) = try await configured()
+        let state = try await store.syncState(), other = Mac(bucketOf: mac)
+        let target = [mac.remote.dropLast(), ["q"]].joined()
+        // The other graph is in the bucket already.
+        let graph = isMerge ? try await other.create("h").graphID() : state.graph
+        if isMerge {
+            _ = try await other.run(["add", "h"] + target)
+            try await other.whileServing {
+                try await eventually { try await other.store("h").unsentChanges().count == 0 }
+            }
+        }
+        let words = { (name: String) in
+            (isMerge ? ["join", "--merge", name, graph.hex] : ["repair", name]) + target + ["--yes"]
+        }
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        try mac.configuration.change {
+            let from = $0.graphs[0].graph.place
+            ($0.graphs[0].graphID, $0.graphs[0].prefix) = (graph, "q")
+            $0.graphs[0].origin = GraphOrigin(
+                isMerge ? .merge(key: KeyID(uncheckedBytes: Data(repeating: 1, count: 16))) : .move,
+                from: from, to: $0.graphs[0].graph.place, device: state.device)
+        }
+        let before = try mac.configuration.load()
+        try FileManager.default.moveItem(atPath: mac.path("g"), toPath: mac.path("moved"))
+        for command in [
+            ["add", "moved"], ["add", "moved"] + mac.remote, ["add", "moved"] + target,
+            ["join", "moved", state.graph.hex] + mac.remote,
+        ] {
+            let (status, text) = try await mac.run(command)
+            #expect(status == 1 && text.contains("(move-pending)"), "\(command): \(text)")
+            #expect(text.contains("The configuration of \(mac.path("g")) asks for a m"), "\(text)")
+            let way = isMerge ? "join --merge \(mac.path("moved")) \(graph.hex)"
+                : "repair \(mac.path("moved"))"
+            #expect(text.contains("Run `ge sync \(way) --endpoint "), "\(text)")
+        }
+        #expect(try mac.configuration.load() == before)
+        #expect(try await mac.store("moved").syncState().isPlace(of: state))
+
+        // What the message names works, and leaves nothing that asks for more.
+        let again = try await mac.run(words("moved"))
+        #expect(again.status == 0, "\(again.text)")
+        try await mac.whileServing {
+            try await eventually {
+                let now = try await mac.store("moved").syncState()
+                return now.place == GraphPlace(graph, SyncRemote(
+                    endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "q"))
+                    && now.repair == nil
+            }
+        }
+        let entry = try #require(try mac.configuration.load().graph(directory: mac.path("moved")))
+        #expect(entry.origin == nil && entry.graph.graph == graph)
+        // It has another place or device now, so the old entry isn't about it any more.
+        #expect(try await mac.run(["add", "moved"]).status == 0)
+    }
 }

@@ -343,6 +343,17 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         return graphs.first { isSame($0.directory) }
     }
 
+    /// Throws if this graph was taken to `directory` while a move or a merge of it waited at
+    /// another path. With an entry here, it would go on syncing with the place that it was to leave.
+    func checkNothingWaitsElsewhere(_ state: SyncState, _ directory: URL) throws {
+        let isSame = Self.isSame(directory.path)
+        for entry in graphs where !isSame(entry.directory) {
+            if let origin = entry.origin, origin.fits(state) {
+                throw RecoveryError.movePendingElsewhere(directory, path: entry.directory, origin)
+            }
+        }
+    }
+
     /// The entry of the graph in `directory` that can't be read, if there is one.
     public func unreadable(directory: String) -> UnreadableEntry? {
         if unreadable.isEmpty { return nil }

@@ -236,6 +236,7 @@ public struct GraphActions: Sendable {
     ) async throws -> (graph: ConfiguredGraph, state: SyncState) {
         let entry = configuration.graph(directory: path)?.graph
         let state = try await store.syncState()
+        try configuration.checkNothingWaitsElsewhere(state, store.directory)
         // The entry of another graph says nothing of where this one is.
         let known = entry?.graph == state.graph ? entry?.remote : nil
         guard let remote = given ?? known ?? state.remote.map({ configuration.remote($0) })
@@ -420,7 +421,7 @@ public struct GraphActions: Sendable {
 
     /// - Parameter warning: what the user has to know first, if nothing can look at the old bucket.
     private func move(
-        from old: RemoteOptions, to new: RemoteOptions, warning: String? = nil, isAgreed: Bool
+        to new: RemoteOptions, warning: String? = nil, isAgreed: Bool
     ) async throws {
         try new.checkEndpoint()
         try requireCredentials(new)
@@ -429,8 +430,8 @@ public struct GraphActions: Sendable {
             isAgreed: isAgreed, prompt: warning.map { _ in "Go on without that? [y/N] " },
             question: { state in
                 warning ?? """
-                \(path) syncs with \(state.remote ?? old.remote). The move makes it sync with \
-                \(new.remote), and sends everything there that it holds.
+                \(path) syncs with \(state.remote.map { "\($0)" } ?? "a bucket that it doesn't name"). \
+                The move makes it sync with \(new.remote), and sends everything there that it holds.
                 """
             },
             plan: { recovery in
@@ -715,17 +716,23 @@ public struct GraphActions: Sendable {
         if let maintenance = state.maintenance { throw GraphStoreError.inMaintenance(maintenance) }
         let configuration = try context.configuration.load()
         guard let entry = configuration.graph(directory: path) else {
+            // As for a merge, the request makes the entry. A graph that was taken away while its
+            // move waited gets there like this, since `add` refuses it.
+            if let given, configuration.unreadable(directory: path) == nil {
+                return try await move(to: given, isAgreed: isAgreed)
+            }
             throw try await lacksEntry(configuration)
         }
         try entry.graph.checkNothingWaits(store.directory)
         try entry.graph.checkNotStopped(store.directory)
-        if let given, given.remote != entry.remote.remote {
-            return try await move(from: entry.remote, to: given, isAgreed: isAgreed)
-        }
         let place = entry.graph.place
         if place.graph != state.graph {
+            // It may have been merged since, and then nobody would see its edits elsewhere.
             try await checkEntry(leadsTo: state.place)
             throw RecoveryError.placeChanged(store.directory)
+        }
+        if let given, given.remote != entry.remote.remote {
+            return try await move(to: given, isAgreed: isAgreed)
         }
         if let given, given.region != entry.region {
             warn("The graph is configured with the region \(entry.region), and the repair doesn't "
@@ -736,7 +743,7 @@ public struct GraphActions: Sendable {
             let others = try await otherGraphs(than: state.graph, at: entry.remote)
             let warning = question(from: state.remote, to: entry.remote)
             return try await move(
-                from: entry.remote, to: entry.remote,
+                to: entry.remote,
                 warning: [others, warning].compactMap(\.self).joined(separator: "\n"),
                 isAgreed: isAgreed)
         }

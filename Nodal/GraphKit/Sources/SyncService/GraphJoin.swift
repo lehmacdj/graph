@@ -44,9 +44,12 @@ public struct GraphJoin: Sendable {
             try Task.checkCancellation()
             var entry = ConfiguredGraph(graph, remote: remote)
             // An entry that is left from a graph that was here before says nothing of the new one.
-            if case .device = joining, let old = configuration.graph(directory: path)?.graph {
-                try old.checkNothingWaits(directory)
-                (entry.pausedSince, entry.recoveries) = (old.pausedSince, old.recoveries)
+            if case .device(let store) = joining {
+                try configuration.checkNothingWaitsElsewhere(try await store.syncState(), directory)
+                if let old = configuration.graph(directory: path)?.graph {
+                    try old.checkNothingWaits(directory)
+                    (entry.pausedSince, entry.recoveries) = (old.pausedSince, old.recoveries)
+                }
             }
             let losses = configuration.losses(path, replacedBy: remote)
             configuration.set(GraphConfiguration(directory: path, entry))

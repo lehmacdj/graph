@@ -277,6 +277,8 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
     case recoveryUnfinished(URL, RecoveryMark)
     /// A move or a merge waits for the next engine.
     case movePending(URL, GraphOrigin, isStopped: Bool)
+    /// The same, but the directory was at this other path then, whose entry still has the request.
+    case movePendingElsewhere(URL, path: String, GraphOrigin)
     case notConfigured(URL)
     case alreadySyncs(URL, GraphID, SyncRemote)
     /// The caller has no report of the old bucket.
@@ -303,6 +305,11 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .movePending(let directory, let origin, let isStopped):
             "Something else is asked for already: \(origin.text(directory, isStopped: isStopped)). "
                 + "Nothing was changed. Try again after that (move-pending)"
+        case .movePendingElsewhere(let directory, let path, let origin):
+            "The configuration of \(path) asks for \(origin.what), and the graph is at "
+                + "\(directory.path) now, so nothing was changed. Otherwise it would go on syncing "
+                + "with the place that it was to leave. Run \(origin.command(directory)), or move the "
+                + "directory back if nothing is at \(path) now (move-pending)"
         case .notConfigured(let directory):
             "The sync service has no configuration for \(directory.path), so it doesn't sync it "
                 + "(not-configured)"

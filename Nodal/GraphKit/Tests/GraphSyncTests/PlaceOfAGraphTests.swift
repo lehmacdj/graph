@@ -245,4 +245,209 @@ private struct RecordingEntry: GraphEntry {
         #expect(try await source.id() == id)
         try await expectWhole([other, source], way)
     }
+
+    // MARK: The entry has changed
+
+    private func requests() async -> [[InMemoryObjectStore.Request: Int]] {
+        await [world.old.bucket.requestCounts, world.new.bucket.requestCounts]
+    }
+
+    /// Somebody edits the entry while the request waits, which nobody can have agreed to. The graph
+    /// goes nowhere, and nothing is sent anywhere unless the entry names the place it is at.
+    @Test(arguments: Way.allCases, ["bucket", "graph", "back"])
+    func entryChangedByHand(way: Way, what: String) async throws {
+        let (_, source) = try await setup(way)
+        try await ask(source, way)
+        var entry = try #require(await source.entry)
+        let before = try await source.store.syncState()
+        switch what {
+        case "bucket": entry.remote = third
+        case "graph": entry.graph = .random()
+        default: (entry.graph, entry.remote) = (testGraph, oldOptions)
+        }
+        await source.set(entry)
+        let counts = await requests()
+        let cycle = try #require(try await source.cycle())
+        entry.origin = nil
+        #expect(await source.entry == entry)
+        let state = try await source.store.syncState()
+        #expect(state.place == before.place && state.device == before.device)
+        if what == "back", way != .mergeOfALocalGraph {
+            #expect(cycle.state == .syncing && cycle.error == nil)
+            #expect(try await source.store.unsentIDs() == [])
+        } else {
+            #expect(cycle.state == .remoteChanged)
+            #expect(await requests() == counts)
+        }
+    }
+
+    /// The service reads the entry, and it changes before the service has the lock of the file.
+    @Test(arguments: Way.allCases, ["pause", "mark", "bucket", "no request", "gone"])
+    func entryChangedBeforeTheStep(way: Way, what: String) async throws {
+        let (other, source) = try await setup(way)
+        try await ask(source, way)
+        let read = try #require(await source.entry)
+        var entry: ConfiguredGraph? = read
+        switch what {
+        case "pause": entry?.pausedSince = .now
+        case "mark": entry?.recoveries = [RecoveryMark(.rebuild)]
+        case "bucket": entry?.remote = third
+        case "no request": entry?.origin = nil
+        default: entry = nil
+        }
+        await source.set(entry)
+        let settings = try await source.store.settings()
+        await #expect(throws: EntryHasChanged.self) {
+            _ = try await source.finishRequest(of: source.store, as: read)
+        }
+        // Nor does one that was stopped when it was read.
+        if let entry, entry.isStopped {
+            await #expect(throws: EntryHasChanged.self) {
+                _ = try await source.finishRequest(of: source.store, as: entry)
+            }
+            #expect(try await source.cycle() == nil)
+        }
+        #expect(await source.entry == entry)
+        #expect(try await source.store.settings() == settings)
+        // It waits, and goes on from there.
+        await source.set(read)
+        try await expectWhole([other, source], way)
+    }
+
+    // MARK: The database was replaced
+
+    /// While the request waits, a backup of the graph takes its place. That goes with all it holds,
+    /// and what was edited since is in the old directory.
+    @Test(arguments: Way.allCases) func olderBackupWhileItWaits(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        let backup = try source.copied()
+        try await source.addFile(11)
+        try await ask(source, way)
+        await backup.set(await source.entry)
+        try await expectWhole([other, backup], way)
+        #expect(try await backup.id() != source.id() || way == .move)
+    }
+
+    /// Another device's copy of the graph, or another graph, was put in the place. Nobody agreed to
+    /// take that anywhere: it stays where it is, and sends nothing.
+    @Test(arguments: Way.allCases, [false, true])
+    func anotherDatabaseWhileItWaits(way: Way, isOtherGraph: Bool) async throws {
+        let (_, source) = try await setup(way)
+        let another: Machine
+        if isOtherGraph {
+            another = try await world.synced(.random(), oldOptions, 60)
+        } else if way == .mergeOfALocalGraph {
+            another = try await world.local()
+        } else {
+            another = try await world.joined(testGraph, oldOptions)
+        }
+        try await another.addFile(12)
+        try await ask(source, way)
+        let entry = try #require(await source.entry)
+        let before = try await another.store.syncState()
+        await another.set(entry)
+        let counts = await requests()
+        for _ in 0..<2 {
+            #expect(try await another.cycle()?.state == .remoteChanged)
+            #expect(await another.entry == ConfiguredGraph(entry.graph, remote: entry.remote))
+            await another.stopEngine()
+        }
+        let state = try await another.store.syncState()
+        #expect(state.place == before.place && state.device == before.device)
+        #expect(try await another.store.unsentIDs() != [])
+        #expect(await requests() == counts)
+    }
+
+    /// A copy of the database, with its device id, has gone to another bucket and is put back while
+    /// the request waits. It isn't where the request found it, so it stays there.
+    @Test(arguments: [Way.move, .merge]) func copyThatWentElsewhere(way: Way) async throws {
+        let (_, source) = try await setup(way)
+        let copy = try source.copied()
+        let state = try await copy.store.syncState()
+        try await copy.store.go(
+            to: third.remote, of: testGraph, key: nil, from: state.place, as: state.device)
+        try await ask(source, way)
+        let entry = try #require(await source.entry)
+        await copy.set(entry)
+        let counts = await requests()
+        #expect(try await copy.cycle()?.state == .remoteChanged)
+        #expect(await requests() == counts)
+        #expect(try await copy.store.syncState().place == GraphPlace(testGraph, third.remote))
+        #expect(await copy.entry == ConfiguredGraph(entry.graph, remote: entry.remote))
+    }
+
+    /// Once the graph has gone, a backup from before that doesn't follow by itself. Its edits wait,
+    /// and come along if the user asks for the same again.
+    @Test(arguments: Way.allCases) func olderBackupAfterwards(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        let backup = try source.copied()
+        try await backup.addFile(13)
+        try await source.leave(into: way == .move ? nil : targetGraph)
+        try await source.cycle()
+        await backup.set(await source.entry)
+        let counts = await requests()
+        #expect(try await backup.cycle()?.state == .remoteChanged)
+        #expect(await requests() == counts)
+        #expect(try await backup.store.unsentIDs() != [])
+        try await ask(backup, way)
+        try await expectWhole([other, source, backup], way)
+    }
+
+    /// Two copies of a database have a request each, and one of them could be the other's. Each
+    /// goes by its own entry.
+    @Test(arguments: Way.allCases) func twoEntries(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        let copy = try source.copied(await source.entry)
+        try await copy.addFile(14)
+        try await ask(source, way)
+        try await ask(copy, way)
+        try await source.cycle()
+        #expect(await copy.entry?.origin != nil)
+        #expect(try await copy.store.syncState().place != source.store.syncState().place)
+        try await expectWhole([other, source, copy], way)
+        let ids = [try await other.id(), try await source.id(), try await copy.id()]
+        // A copy keeps its id until it is merged.
+        #expect(Set(ids).count == (way == .move ? 2 : 3))
+    }
+
+    // MARK: Stops of the user, and engines from before
+
+    /// The request waits as long as the graph is paused or has a mark, and nothing is sent.
+    @Test(arguments: Way.allCases, [false, true])
+    func waitsForResume(way: Way, isPaused: Bool) async throws {
+        let (other, source) = try await setup(way)
+        try await ask(source, way)
+        var entry = try #require(await source.entry)
+        if isPaused { entry.pausedSince = .now } else { entry.recoveries = [RecoveryMark(.move)] }
+        await source.set(entry)
+        let settings = try await source.store.settings(), counts = await requests()
+        #expect(try await source.cycle() == nil)
+        #expect(await source.entry == entry)
+        #expect(await requests() == counts)
+        #expect(try await source.store.settings() == settings)
+        try await source.addFile(15)
+        _ = try await source.recovery.resume()
+        try await expectWhole([other, source], way)
+    }
+
+    /// An engine that began before the step still runs, which the lock should prevent. It notices
+    /// at its next cycle, and sends nothing of the graph to the place that it left.
+    @Test(arguments: [Way.move, .merge]) func engineFromBefore(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        try await source.cycle()
+        let state = try await source.store.syncState()
+        try await source.addFile(16)
+        do {
+            let device = try #require(try await source.device())
+            try await source.store.go(
+                to: otherRemote, of: way.target,
+                key: way == .move ? nil : testKeys(targetGraph).id,
+                from: state.place, as: state.device)
+            let counts = await requests()
+            #expect(try await device.engine.completeCycle(.now).state == .remoteChanged)
+            #expect(await requests() == counts)
+        }
+        await source.set(ConfiguredGraph(way.target, remote: newOptions))
+        try await expectWhole([other, source], way)
+    }
 }
