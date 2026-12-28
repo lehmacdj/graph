@@ -112,7 +112,7 @@ Snapshot = namedtuple("Snapshot", "version applied facts dead missing")
 OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
                previous=True, quiet=True, flush=True, formats=True,
                merge=False, holds=False, delete=True, contents=True,
-               patient=False, past=False, above=False,
+               patient=False, past=False, above=True,
                snapshots=False, tombstones=True, sent=True, restore=True,
                onward=True, known=True, opened=True, waits=True)
 TRUSTED = "copy", "disk", "power", "junk", "union"
@@ -904,10 +904,9 @@ CASES = [
      dict(MERGE, delete=False, holds=True)),
 ] + [
     # Here no daily listing finds what a discovery has passed.
-    ("%s merging that waits, no daily listing, %s, %s" % (
-        "LATER" if above else "CONTROL",
-        "also above the count" if past else "up to the count",
-        "all is read" if above else "read up to the count"), ("fetch",),
+    ("%s merging that waits, no daily listing, segments %s" % (
+        "LATER" if above else "CONTROL read up to the count,",
+        "above the count too" if past else "up to the count"), ("fetch",),
      dict(MERGE, daily=False, patient=True, past=past, above=above))
     for past in (False, True) for above in (False, True)
 ] + [

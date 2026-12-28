@@ -93,6 +93,21 @@ gap = "The model combines the listing and deletion in one step."
 
 [[rule]]
 section = "what-the-format-keeps-open"
+text = "writing the new segment into the same log with an end that isn't below the end of the last one that it replaces"
+formal = ["lean/Join.lean#read_to_covers"]
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
+text = "waiting before the delete until every listing has ended that began before the new segment was there"
+formal = [
+  "lean/Join.lean#joined_holds",
+  "lean/Join.lean#waiting_must_be_longer",
+]
+ge = "-"
+
+[[rule]]
+section = "what-the-format-keeps-open"
 text = "a fixed order that decides which of two equal segments stays"
 formal = ["test_set_merging.py#test_nothing_is_lost"]
 ge = "-"

@@ -53,9 +53,15 @@ ge = "-"
 
 [[rule]]
 section = "discovery"
-text = "Fetches and applies every listed segment that ends at or below the count and that it hasn't read"
+text = "Fetches and applies every listed segment that it hasn't read, also one that ends above the count"
+formal = [
+  "lean/Join.lean#read_to_covers",
+  "lean/Join.lean#count_hides_a_change",
+  "test_change_sets.py#test_a_merged_segment_that_ends_above_the_count",
+]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced"]
 ge = "-"
+gap = "The engine and the test still leave out what ends above the count."
 
 [[rule]]
 section = "discovery"
@@ -65,12 +71,14 @@ ge = "-"
 
 [[rule]]
 section = "discovery"
-text = "When all are read, it sets `read_to` to the count."
+text = "When all of them are read, it sets `read_to` to the count."
+formal = ["lean/Join.lean#read_to_covers"]
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsWhatIsAnnounced",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed",
 ]
 ge = "-"
+gap = "The engine doesn't wait for a segment that ends above the count."
 
 [[rule]]
 section = "discovery"
