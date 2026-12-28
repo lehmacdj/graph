@@ -2244,12 +2244,13 @@ editingCopyOfData g n version = do
           isUntouched <- case saved of
             Nothing -> pure (isNothing original)
             Just _ -> liftIO $ (== unsaved') <$> getModificationTime file
+          -- the text of a label has this type without an edge
+          let endsWithout = isLabel || any (hasKind tree (MimeType "text" "noeol")) types
           isText <-
-            if any (hasKind tree (MimeType "text" "noeol")) types
+            if endsWithout
               then maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) . join <$> traverse examineNew saved
               else pure False
-          let endsWithout = isLabel || isText
-              edited = (if endsWithout then withoutAddedNewline original else id) <$> saved
+          let edited = (if isText then withoutAddedNewline original else id) <$> saved
               -- saving one of several versions chooses it, also unchanged
               isChoice = length contents > 1 && not isUntouched
           when (edited /= original || isChoice) do
@@ -2504,11 +2505,12 @@ splitNode n version = do
           insertEdge (Edge (moved e.source) e.transition (moved e.sink))
       pure new
 
--- | What an editor saved as the text of a label, or as other text of the type
--- text/noeol, without the newline that it put at the end, since with it the text
+-- | What an editor saved as text of the type text/noeol, which that of a label
+-- has too, without the newline that it put at the end, since with it the text
 -- would be another one: it ends in a newline only if it did before (given first)
--- or if the user left an empty last line. Other data is stored as the editor saved it: in a file that isn't text,
--- the last byte can be a newline that belongs to it.
+-- or if the user left an empty last line. Other data is stored as the editor
+-- saved it: in a file that isn't text, the last byte can be a newline that
+-- belongs to it.
 withoutAddedNewline :: Maybe ByteString -> ByteString -> ByteString
 withoutAddedNewline original saved
   | maybe False ("\n" `isSuffixOf`) original = saved

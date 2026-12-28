@@ -577,6 +577,14 @@ spec_typesOfData = do
     -- the last byte of what isn't text can belong to it
     _ <- vi dir "printf \"\\000\\n\" > $0" "at a vi"
     length <$> typed dir "\0\n" `shouldReturn` 1
+  it "does so for the name of a label too, unless the new content isn't text" $ inGraph \_ dir -> do
+    done "mk s/name/n" dir
+    -- (file(1) takes the last two for JSON and for data)
+    for_ ["Author", "{}", "x"] \name -> do
+      vi dir ("echo \"" <> name <> "\" > $0") "at s/name vi" `shouldReturn` (0, "", "")
+      (name,) . length <$> typed dir (encodeUtf8 (pack name)) `shouldReturn` (name, 1)
+    _ <- vi dir "printf \"\\377\\000\\n\" > $0" "at s/name vi"
+    length <$> typed dir "\255\0\n" `shouldReturn` 1
   it "refuses to show what is no image" $ inGraph \_ dir -> do
     done "text a hello" dir
     (code, _, err) <- ge dir "at a si"
