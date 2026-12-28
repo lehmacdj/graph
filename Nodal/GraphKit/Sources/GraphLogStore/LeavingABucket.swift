@@ -144,8 +144,10 @@ public actor LastLook {
     /// caller to refuse.
     /// - Parameter configured: the place that the graph's configuration names, or nil if
     ///   it has none. An engine looks only where that is the graph's own.
+    /// - Parameter oldPath: where the graph was, if a move or a merge of it still waits there. Then it
+    ///   can't be configured here.
     public static func begin(
-        _ store: LogStore, configured: GraphPlace?
+        _ store: LogStore, configured: GraphPlace?, oldPath: String? = nil
     ) async throws -> LastLook {
         let source = try await store.syncState()
         var refusal: String?
@@ -158,7 +160,8 @@ public actor LastLook {
                 ? "syncing isn't set up for this graph on this device (not-configured)"
                 : "the sync configuration names another place for this directory (remote-changed)"
             refusal = "Nothing can look there now, since \(reason). To look there first, answer no, "
-                + "sync the graph there with ge sync add, and then try again"
+                + (oldPath.map { "and move the directory back to \($0), where it is configured" }
+                    ?? "sync the graph there with ge sync add, and then try again")
         } else {
             try await store.requestRepair()
         }

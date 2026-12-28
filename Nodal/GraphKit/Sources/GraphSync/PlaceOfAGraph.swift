@@ -169,7 +169,7 @@ extension GraphOrigin {
         }
     }
 
-    var what: String {
+    package var what: String {
         switch kind {
         case .move:
             "a move of this graph from \(from.remote.map { "\($0)" } ?? "no bucket") to "

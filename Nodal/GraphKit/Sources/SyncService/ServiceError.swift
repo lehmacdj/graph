@@ -34,6 +34,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case noGraphDirectory(String)
     /// Nothing where the entry says that a graph is.
     case noGraphOfEntry(GraphConfiguration)
+    /// The directory holds a graph that its entry doesn't name.
+    case entryOfAnotherGraph(GraphConfiguration, holds: GraphID)
     /// A graph that is not configured, without remote options.
     /// - Parameter unreadable: why the graph's entry can't be read, if it has one.
     case needsRemote(String, unreadable: String? = nil)
@@ -108,9 +110,19 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "and ge sync join \(word) <graph id> makes it a device of a synced graph "
                 + "(no-graph-directory)"
         case .noGraphOfEntry(let entry):
+            if let origin = entry.origin {
+                return "There is no graph at \(entry.directory), and its configuration asks for "
+                    + "\(origin.what). If the directory was moved, move it back, or run ge sync add with "
+                    + "its new path, which says how to go on there (move-pending)"
+            }
             return "There is no graph at \(entry.directory). If a join was interrupted, \(entry.joinCommand) "
                 + "goes on with it. If the graph was moved away, ge sync add configures it where it "
                 + "is now (no-graph-directory)"
+        case .entryOfAnotherGraph(let entry, let graph):
+            let path = shellQuoted(entry.directory)
+            return "\(entry.directory) holds graph \(graph.hex) already, but its configuration names "
+                + "\(entry.graph.place). \(shellCommand("ge sync add", path)) says what can be done. "
+                + "Nothing was changed (remote-changed)"
         case .needsRemote(let directory, let reason?):
             return "The sync configuration has an entry for \(directory) that can't be read, since "
                 + "\(reason), and nothing else says which bucket the graph syncs with. So this needs "

@@ -205,11 +205,7 @@ import Testing
             $0.set(GraphConfiguration(
                 directory: other.path("new"),
                 ConfiguredGraph(
-                    testGraph, remote: old,
-                    origin: GraphOrigin(
-                        .move, from: GraphPlace(testGraph, nil),
-                        to: GraphPlace(testGraph, old.remote), device: .random()),
-                    pausedSince: .now, recoveries: [RecoveryMark(.merge)])))
+                    testGraph, remote: old, pausedSince: .now, recoveries: [RecoveryMark(.merge)])))
         }
         let (copy, isNew, _) = try await GraphJoin(from: remote(mac), other.context)
             .join(try await store.graphID(), at: directory("new", other))
@@ -245,8 +241,8 @@ import Testing
         let (status, text) = try await other.run(["status"])
         #expect(status == 1)
         #expect(text.contains(
-            "ge sync join \(other.path("p/new")) \(graph.hex) "
-                + "\(remote(mac).arguments) goes on with it"), "\(text)")
+            "`ge sync join \(other.path("p/new")) \(graph.hex) "
+                + "\(remote(mac).arguments)` goes on with it"), "\(text)")
         #expect(text.contains("(no-graph-directory)"))
         #expect(try other.configuration.load().withoutAGraph.map(\.graphID) == [graph])
         try FileManager.default.removeItem(at: directory("p", other))

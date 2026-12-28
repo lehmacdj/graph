@@ -180,6 +180,7 @@ public struct GraphActions: Sendable {
         var (hasCredentials, isAdded) = (false, false)
         var losses: [String] = []
         var agreed: Replaced?
+        var ended: GraphOrigin?
         while !isAdded {
             if let replaced, replaced != agreed {
                 try await confirm(replaced, isAgreed: isAgreed)
@@ -196,8 +197,14 @@ public struct GraphActions: Sendable {
                 guard graph.remote.bucketID == asked, replaced == nil || replaced == agreed else {
                     return (graph, state, replaced, false)
                 }
+                // The sync service was faster than the answer, which is about a graph that is part of
+                // the other one now.
+                if let agreed, agreed.graph != state.graph {
+                    throw RecoveryError.placeChanged(store.directory)
+                }
                 if state.mode == .local { try await switchToSynced(graph.remote) }
                 losses = configuration.losses(path, replacedBy: graph.remote)
+                ended = graph.origin == nil ? configuration.graph(directory: path)?.origin : nil
                 configuration.set(GraphConfiguration(directory: path, graph))
                 return (graph, state, replaced, true)
             }
@@ -209,6 +216,9 @@ public struct GraphActions: Sendable {
         warnOfPlace()
         if !hasCredentials {
             warn(ServiceError.noCredentials(remote.bucketID).description)
+        }
+        if let ended {
+            say("The configuration of \(path) doesn't ask any more for \(ended.what)")
         }
         if let origin = graph.origin {
             warn(RecoveryError.movePending(store.directory, origin, isStopped: graph.isStopped)
@@ -531,7 +541,10 @@ public struct GraphActions: Sendable {
             "Nothing was changed, and the graph syncs as before. The sync service still ends the "
                 + "repair of the old bucket that this began with"
         ) {
-            let look = try await LastLook.begin(store, configured: configured)
+            let elsewhere = try await context.configuration.load()
+                .waitingElsewhere(store.syncState(), store.directory)
+            let look = try await LastLook.begin(
+                store, configured: configured, oldPath: elsewhere?.directory)
             let changes = await store.changes()
             let showing = Task {
                 var shown = ""

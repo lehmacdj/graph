@@ -71,6 +71,35 @@ extension LogStore {
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "q")
     }
 
+    /// The sync service merges the graph while the user is asked whether to go on without that. The
+    /// answer isn't about what is here now.
+    @Test func addComesTooLate() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        try await Dialog().actions(store, on: mac).configure(remote(mac))
+        let state = try await store.syncState()
+        var asking = ConfiguredGraph(testGraph, remote: remote(mac, prefix: "q"))
+        asking.origin = GraphOrigin(
+            .merge(key: KeyID(uncheckedBytes: Data(repeating: 1, count: 16))),
+            from: state.place, to: asking.place, device: state.device)
+        let request = GraphConfiguration(directory: mac.path("g"), asking)
+        try mac.configuration.change { $0.graphs = [request] }
+
+        var context = mac.context
+        context.output = { _ in }
+        context.confirm = { _ in
+            let entry = mac.configuration.entry(directory: mac.path("g"))
+            let step = try? await entry.finishRequest(of: store, as: request.graph)
+            return step != nil && step?.failure == nil
+        }
+        await #expect(throws: RecoveryError.placeChanged(store.directory)) {
+            try await GraphActions(store, context).add(remote(mac))
+        }
+        #expect(try await store.syncState().place == asking.place)
+        asking.origin = nil
+        #expect(try mac.configuration.load().graphs.map(\.graph) == [asking])
+    }
+
     /// The app has no commands and options, but the same ways out.
     @Test func namesWhatTheAppHasForAnotherBucket() async throws {
         let mac = Mac()

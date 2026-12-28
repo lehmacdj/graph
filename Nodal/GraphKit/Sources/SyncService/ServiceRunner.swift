@@ -390,15 +390,18 @@ private actor EntryRunner {
                 }
             if let failure {
                 unremoved = (now, describe(failure))
-                return log("The \(origin.kind.name) of \(directory) is done, but its request couldn't "
-                    + "be removed from the configuration. The sync service tries that again: "
-                    + describe(failure))
+                return log("The request for \(origin.what) couldn't be removed from the configuration "
+                    + "of \(directory). The sync service tries that again: \(describe(failure))")
             }
             own = [GraphConfiguration(directory: directory, after)]
         } catch is EntryHasChanged {
             throw IsOutOfDate()
         }
-        log("\(directory) is \(now.graph.place) now")
+        // A backup of another device's database can have come here meanwhile.
+        log(try await store.syncState().place == now.graph.place
+            ? "\(directory) is \(now.graph.place) now"
+            : "The graph at \(directory) stays where it was, since its configuration asked for "
+                + "\(origin.what) for another database")
     }
 
     /// Tries again to remove the request of a step that is done, if one is left.

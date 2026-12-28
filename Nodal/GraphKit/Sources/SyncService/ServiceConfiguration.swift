@@ -137,7 +137,7 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
 
     /// What joins the graph again.
     var joinCommand: String {
-        "ge sync join \(shellQuoted(directory)) \(graphID.hex) \(remote.arguments)"
+        shellCommand("ge sync join", shellQuoted(directory), graphID.hex, remote.arguments)
     }
 
     /// Strings are also equal if they only look the same, which is another place in the bucket.
@@ -343,14 +343,18 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         return graphs.first { isSame($0.directory) }
     }
 
-    /// Throws if this graph was taken to `directory` while a move or a merge of it waited at
-    /// another path. With an entry here, it would go on syncing with the place that it was to leave.
-    func checkNothingWaitsElsewhere(_ state: SyncState, _ directory: URL) throws {
+    /// The entry of another path at which a move or a merge of this graph waited when the graph was
+    /// taken to `directory`.
+    func waitingElsewhere(_ state: SyncState, _ directory: URL) -> GraphConfiguration? {
         let isSame = Self.isSame(directory.path)
-        for entry in graphs where !isSame(entry.directory) {
-            if let origin = entry.origin, origin.fits(state) {
-                throw RecoveryError.movePendingElsewhere(directory, path: entry.directory, origin)
-            }
+        return graphs.first { !isSame($0.directory) && $0.origin?.fits(state) == true }
+    }
+
+    /// Throws if there is one. With an entry here, the graph would go on syncing with the place that
+    /// it was to leave.
+    func checkNothingWaitsElsewhere(_ state: SyncState, _ directory: URL) throws {
+        if let entry = waitingElsewhere(state, directory), let origin = entry.origin {
+            throw RecoveryError.movePendingElsewhere(directory, path: entry.directory, origin)
         }
     }
 
