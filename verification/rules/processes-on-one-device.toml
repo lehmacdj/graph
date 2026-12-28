@@ -475,6 +475,9 @@ ge = "-"
 section = "the-macos-service"
 text = "The service compares after each notification, and again whenever an engine has ended that it stopped or that let go because its entry had changed."
 formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changedWithoutNews",
+]
 ge = "-"
 
 [[rule]]

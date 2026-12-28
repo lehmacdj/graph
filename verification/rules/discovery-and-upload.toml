@@ -576,6 +576,7 @@ text = "For the others that are left out, an `upload blocked` notice names each 
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles",
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#changesThatCannotBeSent",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#sendsOthersBesideAChangeThatIsAlwaysRefused",
 ]
 ge = "-"
 gap = "The twenty-change limit and count are unchecked."

@@ -795,7 +795,11 @@ ge = "-"
 [[rule]]
 section = "finding-the-key"
 text = "when a discovery falls due, **before** testing whether it holds the key"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyThatArrivesLater"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyThatArrivesLater",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#earlyLooksForTheKey",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyThatAnEarlyLookFinds",
+]
 ge = "-"
 
 [[rule]]
