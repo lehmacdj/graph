@@ -78,6 +78,15 @@ spec_ourSQLite = do
       check ["other"] "other-sqlite"
       cc ["none.c", "-o", "none"]
       check ["none"] "no-sqlite"
+      -- one without symbols is known by a message of SQLite, and the source id
+      -- alone is only a text
+      let withText name text = do
+            source (name <> ".c") ["#include \"id.h\"", "const char *text(void) { return " <> text <> "; }"]
+            cc ["none.c", name <> ".c", "-o", name]
+      withText "stripped" "\"near \\\"%T\\\": syntax error\""
+      check ["ours", "stripped"] "no-symbols"
+      withText "text" "SQLITE_SOURCE_ID"
+      passes "check-sqlite.sh" [dir </> "ours", dir </> "text"]
       check ["ours", "main.c"] "tool-failed"
       -- of a directory, everything in it, and nothing is left out in silence
       let bundle name = createDirectory (dir </> name)

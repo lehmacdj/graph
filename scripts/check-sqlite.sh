@@ -17,6 +17,8 @@
 # each architecture, and its version the source id that SQLite can return
 # (sqlite3_sourceid()). So check a program before its symbols are removed: one without
 # any fails, but one that lacks only the local ones (strip -x) can hide a second copy.
+# It is known by a message that every SQLite has, since the source id alone can also be
+# the text of a test that compares it.
 # We strip none that is checked. ge links direct-sqlite statically: its library, with a
 # SQLite of its own, isn't looked for.
 set -euo pipefail
@@ -69,11 +71,12 @@ foreign() {
 }
 
 check() {
-  local file archs arch found calls count ids copies='' unread="can't be read (tool-failed)"
+  local file archs arch found calls count ids message copies='' unread="can't be read (tool-failed)"
   for file in "$@"; do
     ids=$(matches -aoE "$id" "$file" | sort -u) || fail "$file $unread"
     [[ -z $ids || $ids == "$ours" ]] \
       || fail "$file has another SQLite than shared/sqlite: $ids (other-sqlite)"
+    message=$(matches -acF 'near "%T": syntax error' "$file") || fail "$file $unread"
     archs=$(architectures "$file") || fail "$file $unread"
     for arch in $archs; do
       found=$(symbols "$file" "$arch") || fail "$file $unread"
@@ -82,7 +85,7 @@ check() {
         "$(head -3 <<< "$calls" | tr '\n' ',') Use CSQLite, not SQLite3, in Swift, and link" \
         "nothing with -lsqlite3 (system-sqlite)"
       count=$(matches -cE '^[0-9a-f]+ .*[ _]sqlite3_open_v2$' <<< "$found") || fail "$file $unread"
-      [[ -z $ids || $count != 0 ]] || fail "$file has a SQLite, but no symbols that tell" \
+      [[ $message == 0 || $count != 0 ]] || fail "$file has a SQLite, but no symbols that tell" \
         "how many ($arch), so check it before they are removed (no-symbols)"
       while (( count-- > 0 )); do copies+="$arch: $file"$'\n'; done
     done
