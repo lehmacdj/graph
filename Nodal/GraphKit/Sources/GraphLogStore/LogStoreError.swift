@@ -114,8 +114,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "(device-has-no-status)"
         case .mergePending(let directory):
             "This graph was merged into another one, and the merge was interrupted before the "
-                + "graph's configuration was changed. ge sync resume '\(directory.path)' ends it "
-                + "(merge-pending)"
+                + "graph's configuration was changed. "
+                + "\(shellCommand("ge sync resume", shellQuoted(directory.path))) ends it (merge-pending)"
         case .movePending(let directory):
             "\(directory.path) is moving to another bucket, and the sync service hasn't begun with "
                 + "that yet. Let it run first, and then try again (move-pending)"

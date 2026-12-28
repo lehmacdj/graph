@@ -87,6 +87,8 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 
 `ge blob gc`, a later command that deletes unused blobs, is a `ge` command and not a `ge sync` command (see Blobs).
 
+A command in a message that the user may run, in a shell or in `ge`, stands between backticks, on one line and quoted so that it runs as it is: a key of the terminal can then paste it at the prompt. A command with a placeholder, such as `<dir>`, gets none, and neither does the bare name of a command.
+
 Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. The repair and the recovery commands wait for the outcome and show progress. So does `join`, until the whole history is read. Interrupting one stops only the waiting, and it says that the work goes on. A recovery that hasn't done its local step gives up instead, and says that nothing was changed. After 100 seconds without progress, a command gives up waiting. Parts of a file that go up or arrive count as progress (`upload_progress_ms`). It then says why, and that the work goes on (`stopped-waiting`). If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`). Retiring and rejoining are different: they end with their command.
 
 **Exit statuses:** 0 if the work is done, or finishes later without the command; 64 (`EX_USAGE`) for a mistake in the arguments; 130 if the command was interrupted; and 1 for everything else, also if the user answers a question with no, or if the command gives up waiting.
@@ -99,7 +101,7 @@ Errors are readable sentences with their code in parentheses, and Keychain error
 
 ```
 ge sync: the bucket already holds graph 5e0c…, so another copy of it was added before (graph-already-exists). To merge this copy into it, which can't be undone, run:
-  ge sync join --merge ~/graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main
+  `ge sync join --merge ~/graph 5e0c1f2a9b3d4c6e8f7a1b2c3d4e5f60 --endpoint … --bucket graphs --prefix main`
 ```
 
 `add` looks with one listing of `<prefix>/<graph id hex>/`. If there are no credentials for the bucket yet, it asks for them first on a terminal. If it can't look, because the bucket can't be reached, there are still no credentials, or the provider refuses them, it goes on and prints the reason, and the engine's [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) stops the graph later. [AGENT CHOICE: first-sync-pending] The same merge command then works.
@@ -116,7 +118,7 @@ A graph that is synced already isn't refused, for example a backup, or the same 
 $ ge sync add ~/graph
 ~/graph holds graph 5e0c…, but its configuration names graph 91d2…
 If 5e0c… was merged into 91d2…, answer no and run this, or its edits reach no device that has merged:
-  ge sync join --merge ~/graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint … --bucket graphs --prefix main
+  `ge sync join --merge ~/graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint … --bucket graphs --prefix main`
 Sync 5e0c… as a graph of its own instead? [y/N]
 ```
 
@@ -151,7 +153,7 @@ If the directory object is damaged or fails to open under the key, it refuses wi
 **`status`** shows, at the top:
 
 - whether the app's service is installed, and whether launchd has it loaded;
-- for each bucket of a configured graph that needs credentials, `stored for <access key id>`, read from the item's attributes only, or `none (ge sync set-credentials stores them)`, and never the secret;
+- for each bucket of a configured graph that needs credentials, `stored for <access key id>`, read from the item's attributes only, or `none` with the `ge sync set-credentials` command that stores them, and never the secret;
 - the configuration file.
 
 For each graph, it shows:

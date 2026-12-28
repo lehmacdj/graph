@@ -174,7 +174,7 @@ struct SyncCommands {
     private func credentials(of bucket: BucketID) -> String {
         do {
             return try context.credentials.accessKeyID(for: bucket).map { "stored for \($0)" }
-                ?? "none (ge sync set-credentials stores them)"
+                ?? "none (\(shellCommand("ge sync set-credentials", bucket.arguments)) stores them)"
         } catch {
             return "can't be read: \(describe(error))"
         }

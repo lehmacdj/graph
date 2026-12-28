@@ -564,8 +564,9 @@ public actor SyncEngine {
         case is DeviceHasNoStatus: return "\(LogStoreError.deviceHasNoStatus(label))"
         default:
             let advice = isOwn
-                ? ". To stop syncing without the bucket, run ge sync pause "
-                    + "'\(store.directory.path)'. Or retire this device from another one" : ""
+                ? ". To stop syncing without the bucket, run "
+                    + shellCommand("ge sync pause", shellQuoted(store.directory.path))
+                    + ". Or retire this device from another one" : ""
             return "Couldn't retire \(name): \(describe(error))\(advice) (not-retired)"
         }
     }
@@ -1011,9 +1012,9 @@ struct RemoteHasChanged: Error, CustomStringConvertible {
     var description: String {
         let state = recorded.map { "This graph syncs with \($0), but its configuration names" }
             ?? "This graph's database doesn't say which bucket it syncs with. Its configuration names"
-        let merge = mergeCommand(directory, into: "<graph id>", at: configured)
+        let merge = mergeCommand(directory, into: nil, at: configured)
         return "\(state) \(configured). Nothing is sent or received. If the graph was moved there, "
-            + "ge sync repair '\(directory.path)' moves this copy too. If it was merged into another "
+            + "\(shellCommand("ge sync repair", shellQuoted(directory.path))) moves this copy too. If it was merged into another "
             + "graph, \(merge) merges this copy into that graph. Otherwise correct the configuration "
             + "(remote-changed)"
     }

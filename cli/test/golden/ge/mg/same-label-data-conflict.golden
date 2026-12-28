@@ -22,11 +22,11 @@ g> Goodbye!
 ==========stderr==========
 mg would discard data: more than one of the nodes has data
 nodes with data: @000000000001 ("foo"), @000000000002 ("foo")
-mark the node to keep (with its data) with --keep, e.g. mg --keep @000000000001 "foo"
+mark the node to keep (with its data) with --keep, e.g. `mg --keep @000000000001 "foo"`
 (the others' data is discarded)
 mg would discard data: more than one of the nodes has data
 nodes with data: @000000000001 ("foo"), @000000000002 ("foo")
-mark the node to keep (with its data) with --keep, e.g. mg --keep @000000000001 "bar" "foo"
+mark the node to keep (with its data) with --keep, e.g. `mg --keep @000000000001 "bar" "foo"`
 (the others' data is discarded)
 argument 1 of mg ("foo"), marked --keep, needs a path that resolves to a single node
 but it resolved to: [@000000000001,@000000000002]

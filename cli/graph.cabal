@@ -233,6 +233,7 @@ library
       Utils.Parsing.Marks
       Utils.Parsing.Problems
       Utils.Prettyprinter
+      Utils.PrintedCommand
       Utils.ProgramAtBuild
       Utils.SharedFile
       Utils.Singleton

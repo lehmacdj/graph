@@ -51,7 +51,7 @@ public enum GraphStatus {
         }
         if state.mode == .local {
             say("local, not synced" + (state.isMergePending || !isWhole
-                ? "" : " (ge sync add \(shellQuoted(path)) syncs it)"))
+                ? "" : " (\(shellCommand("ge sync add", shellQuoted(path))) syncs it)"))
         } else if isWhole {
             say("engine: " + (!short.isRunning ? "not running"
                 : state.maintenance == .rebuilding ? "not syncing until the rebuild ends"
@@ -116,7 +116,7 @@ public enum GraphStatus {
                 ? "the bucket lacked no change on \(date)"
                 : "the bucket lacked \(count(status.missing.count, "change")) on \(date), and this "
                     + "device holds \(shownNumber(status.missing.held)) of them"
-                    + (word.map { " (ge sync repair \($0) sends those)" } ?? ""))
+                    + (word.map { " (\(shellCommand("ge sync repair", $0)) sends those)" } ?? ""))
         }
         if let offset = status.clockOffset {
             let seconds = offset.magnitude / 1_000

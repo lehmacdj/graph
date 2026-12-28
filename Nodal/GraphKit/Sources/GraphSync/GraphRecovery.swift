@@ -324,12 +324,12 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
     public var description: String {
         switch self {
         case .paused(let directory):
-            "Syncing \(directory.path) is paused. ge sync resume '\(directory.path)' starts it again "
-                + "(graph-paused)"
+            "Syncing \(directory.path) is paused. "
+                + "\(shellCommand("ge sync resume", shellQuoted(directory.path))) starts it again (graph-paused)"
         case .recoveryUnfinished(let directory, let mark):
             "Syncing \(directory.path) waits for the end of a \(mark.kind.rawValue) that began on "
-                + "\(mark.since.shown). If that was interrupted, ge sync resume "
-                + "'\(directory.path)' starts syncing again (recovery-unfinished)"
+                + "\(mark.since.shown). If that was interrupted, "
+                + "\(shellCommand("ge sync resume", shellQuoted(directory.path))) starts syncing again (recovery-unfinished)"
         case .notConfigured(let directory):
             "The sync service has no configuration for \(directory.path), so it doesn't sync it "
                 + "(not-configured)"
@@ -341,14 +341,15 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "lacks, so nothing was changed (old-bucket-unread)"
         case .placeChanged(let directory):
             "Another program has changed meanwhile which graph or bucket \(directory.path) syncs "
-                + "with, so nothing was changed. ge sync status shows it (configuration-changed)"
+                + "with, so nothing was changed. \(shellCommand("ge sync status", shellQuoted(directory.path))) shows it "
+                + "(configuration-changed)"
         case .serviceBusy(let directory, let patience, let isPausing):
             "Another program still syncs or changes \(directory.path) after "
                 + patience.formatted(.units(allowed: [.seconds]))
                 + (isPausing
                     ? ", so something may still be syncing it. The graph stays paused"
                     : ", so nothing was changed. Try again")
-                + ". ge sync status says what it is doing (sync-service-busy)"
+                + ". \(shellCommand("ge sync status", shellQuoted(directory.path))) says what it is doing (sync-service-busy)"
         case .firstSyncPending(let directory):
             "The first sync of \(directory.path) hasn't ended, so it isn't known yet whether the "
                 + "bucket holds another copy of the graph. Let the sync service run first, and "
@@ -359,8 +360,8 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .stillPaused(let directory, let kind, let failure, let reason):
             (failure.map { "The graph wasn't \(kind.participle): \($0). It" }
                 ?? "The graph was \(kind.participle), but it")
-                + " still doesn't sync, since its configuration couldn't be changed: \(reason). ge "
-                + "sync resume '\(directory.path)' starts it again (still-paused)"
+                + " still doesn't sync, since its configuration couldn't be changed: \(reason). "
+                + "\(shellCommand("ge sync resume", shellQuoted(directory.path))) starts it again (still-paused)"
         }
     }
 

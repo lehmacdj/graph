@@ -1,5 +1,6 @@
 import Foundation
 import GraphLogStore
+import GraphStore
 
 /// For whom a text says what to do about a problem.
 public enum SyncAdvice: Sendable, Equatable {
@@ -27,6 +28,7 @@ extension SyncAdvice {
         func replace(_ pattern: String, _ template: String) {
             text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
+        replace("`(ge [^`]*)`", "$1")
         // The system shows one directory with and without /private.
         let short = directory.resolvingSymlinksInPath().path
         let paths = Set([directory.path, short, "/private\(short)"]).sorted { $0.count > $1.count }
@@ -85,7 +87,8 @@ extension GraphSyncState {
                 SyncProblem(code: code, kind: kind, text: "\(text) (\(code))", short: short))
         }
         func todo(_ command: String, _ does: String) -> String {
-            advice.adapted("`ge sync \(command) \(shellQuoted(directory.path))` \(does)", of: directory)
+            advice.adapted(
+                "\(shellCommand("ge sync", command, shellQuoted(directory.path))) \(does)", of: directory)
         }
         let merging = {
             add("merge-pending", .repair, "A merge isn't finished",
@@ -99,7 +102,7 @@ extension GraphSyncState {
             add("unreadable-entry", .repair, "The sync configuration can't be read",
                 "the sync configuration has an entry for this graph that can't be read, since "
                 + "\(unreadableEntry)\(waiting). " + advice.adapted(
-                    GraphSyncState.addCommand(directory.path, isBucketKnown: isBucketKnown, quote: "`")
+                    GraphSyncState.addCommand(directory.path, isBucketKnown: isBucketKnown)
                         + " replaces it", of: directory))
         }
         guard isSynced else {
@@ -185,13 +188,10 @@ extension GraphSyncState {
     }
 
     /// The command that begins an entry of a graph, with the options that it needs then.
-    package static func addCommand(
-        _ directory: String, isBucketKnown: Bool, quote: String = ""
-    ) -> String {
-        let command = "\(quote)ge sync add \(shellQuoted(directory))"
-        if isBucketKnown { return command + quote }
-        return command + " --endpoint <url> --bucket <bucket> --prefix <prefix>\(quote) "
-            + "(and --region if the bucket needs another one than auto)"
+    package static func addCommand(_ directory: String, isBucketKnown: Bool) -> String {
+        if isBucketKnown { return shellCommand("ge sync add", shellQuoted(directory)) }
+        return "ge sync add \(shellQuoted(directory)) --endpoint <url> --bucket <bucket> "
+            + "--prefix <prefix> (and --region if the bucket needs another one than auto)"
     }
 
     /// Whether what the engine or a download failed with can end by itself, as the code at its end
@@ -266,12 +266,4 @@ extension GraphSyncState {
 
 extension String {
     fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
-}
-
-/// A word as a shell takes it, in quotes if it needs any.
-package func shellQuoted(_ word: String) -> String {
-    let safe = CharacterSet(
-        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:=@%+,")
-    if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) { return word }
-    return "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }

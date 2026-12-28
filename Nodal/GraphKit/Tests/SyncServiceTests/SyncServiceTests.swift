@@ -328,7 +328,7 @@ func temporaryDirectory() -> URL {
         #expect(losses.count == 1)
         #expect(losses[0].contains("the region eu-west-1, and the new one has auto"))
         #expect(losses[0].hasSuffix(
-            "ge sync add /g --endpoint https://e --bucket b --prefix p --region eu-west-1 puts it back "
+            "`ge sync add /g --endpoint https://e --bucket b --prefix p --region eu-west-1` puts it back "
                 + "(region-lost)"))
         #expect(read.losses("/h", replacedBy: remote).isEmpty)
         remote.region = "eu-west-1"

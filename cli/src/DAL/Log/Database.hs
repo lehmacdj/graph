@@ -89,6 +89,7 @@ import System.Posix.IO
     openFd,
   )
 import System.Posix.Types (DeviceID, Fd, FileID)
+import Utils.PrintedCommand (shellCommand, shellWord)
 
 -- | A graph that is open
 data LogGraph = LogGraph
@@ -305,11 +306,15 @@ openLogGraph program onLongWait directory = do
 -- can read
 checkGraph :: FilePath -> Connection -> IO ()
 checkGraph directory database = do
-  whenM (isUnfinished database) . throwIO . OtherError $
-    "there is no graph at "
-      <> pack directory
-      <> ": creating one there was interrupted, or is still going on"
-      <> " (no-graph-directory); `ge --new --sqlite` goes on with it"
+  whenM (isUnfinished database) do
+    path <- makeAbsolute directory
+    throwIO . OtherError $
+      "there is no graph at "
+        <> pack directory
+        <> ": creating one there was interrupted, or is still going on"
+        <> " (no-graph-directory); "
+        <> shellCommand ("ge --new --sqlite " <> shellWord (pack path))
+        <> " goes on with it"
   version <- query database "PRAGMA user_version" []
   when (version `elem` map (pure . pure . SQLInteger) [1 .. 3]) . throwIO . OtherError $
     "the graph at "

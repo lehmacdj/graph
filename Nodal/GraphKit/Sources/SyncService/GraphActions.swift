@@ -105,8 +105,8 @@ public struct GraphActions: Sendable {
     ) async throws -> Bool {
         let name = shellQuoted(path)
         let end = try await interruptible(
-            "\(work) goes on when the sync service runs, and ge sync status \(name) shows how far "
-                + "it is"
+            "\(work) goes on when the sync service runs, and "
+                + "\(shellCommand("ge sync status", name)) shows how far it is"
         ) { () -> EngineWait<Void> in
             var (shown, problem) = ("", String?.none)
             var last = ContinuousClock.now - .seconds(60)
@@ -134,7 +134,7 @@ public struct GraphActions: Sendable {
                 say("\(work) goes on after that")
             } else {
                 say("The sync service doesn't sync \(path) now. \(work) goes on when "
-                    + "it does. ge sync status \(name) says more (sync-service-not-running)")
+                    + "it does. \(shellCommand("ge sync status", name)) says more (sync-service-not-running)")
             }
             return false
         }
@@ -206,7 +206,7 @@ public struct GraphActions: Sendable {
             warn("The database of \(path) syncs with \(recorded), and its configuration names "
                 + "\(remote.remote). Nothing was changed, and nothing is sent or received. The "
                 + "database is probably a backup from before the graph was moved or merged. If it was "
-                + "moved, ge sync repair \(shellQuoted(path)) moves this copy too. If it was merged, "
+                + "moved, \(shellCommand("ge sync repair", shellQuoted(path))) moves this copy too. If it was merged, "
                 + "\(mergeCommand(at: remote)) merges this copy into that graph (remote-changed)")
         } else if isElsewhere {
             let old = state.remote.map { "syncs with \($0)" }
@@ -214,7 +214,7 @@ public struct GraphActions: Sendable {
             let advice = context.advice == .app
                 ? "choose “Repair the bucket” in the sync settings"
                     + (state.remote.map { ". " + lookingFirst(in: $0, before: remote) } ?? "")
-                : "run ge sync repair \(shellQuoted(path)). To move a graph, it is better to leave "
+                : "run \(shellCommand("ge sync repair", shellQuoted(path))). To move a graph, it is better to leave "
                     + "its configuration as it is, and to run ge sync repair with the new remote "
                     + "options, since that looks at the old bucket first"
             warn("The graph \(old), and is configured for \(remote.remote) now. Nothing is sent or "
@@ -506,7 +506,7 @@ public struct GraphActions: Sendable {
         if isInterrupted {
             throw ServiceError.interrupted(
                 "It was too late to stop the step, which is done. The sync service sends what the "
-                    + "bucket lacks, and ge sync status \(shellQuoted(path)) shows how far it is")
+                    + "bucket lacks, and \(shellCommand("ge sync status", shellQuoted(path))) shows how far it is")
         }
     }
 
@@ -542,7 +542,8 @@ public struct GraphActions: Sendable {
         try await ask(.rejoin)
         if !old.isRetired {
             let id = old.device.hex.prefix(6)
-            say("Its old id \(id) isn't retired. ge sync retire \(shellQuoted(path)) \(id) does that")
+            say("Its old id \(id) isn't retired. "
+                + "\(shellCommand("ge sync retire", shellQuoted(path), String(id))) does that")
         }
     }
 
@@ -604,8 +605,8 @@ public struct GraphActions: Sendable {
             say("Syncing \(path) is paused already, since \(date.shown)")
         }
         try await interruptible("The graph stays paused") { try await recovery.waitForPause() }
-        say("Syncing \(path) is paused. What you change waits here until ge sync resume "
-            + shellQuoted(path))
+        say("Syncing \(path) is paused. What you change waits here until "
+            + shellCommand("ge sync resume", shellQuoted(path)))
     }
 
     public func resume() async throws {
@@ -618,7 +619,7 @@ public struct GraphActions: Sendable {
         // The end of a merge makes the entry anew.
         defer { warnOfLosses(since: configuration) }
         let hasFinished = try await interruptible(
-            "What stopped the graph stays until ge sync resume is run again"
+            "What stopped the graph stays until \(shellCommand("ge sync resume", shellQuoted(path))) is run again"
         ) { try await recovery.resume() }
         if hasFinished, let remote = try await store.syncState().remote {
             say("Finished the merge that was interrupted. \(path) syncs with \(remote) now")
@@ -738,8 +739,9 @@ public struct GraphActions: Sendable {
         }
     }
 
-    private func mergeCommand(into graph: String = "<graph id>", at remote: RemoteOptions) -> String {
-        "ge sync join --merge \(shellQuoted(path)) \(graph) \(remote.arguments)"
+    private func mergeCommand(into graph: GraphID? = nil, at remote: RemoteOptions) -> String {
+        graph.map { shellCommand("ge sync join --merge", shellQuoted(path), $0.hex, remote.arguments) }
+            ?? "ge sync join --merge \(shellQuoted(path)) <graph id> \(remote.arguments)"
     }
 
     /// What to say if a bucket holds other graphs, but not this one, which was then probably
@@ -752,7 +754,7 @@ public struct GraphActions: Sendable {
         }
         if found.isEmpty || found.contains(graph) { return nil }
         let merge = found.count == 1
-            ? mergeCommand(into: found[0].hex, at: remote) : mergeCommand(at: remote)
+            ? mergeCommand(into: found[0], at: remote) : mergeCommand(at: remote)
         return """
             \(remote.remote) doesn't hold this graph (\(graph.hex)), but \
             \(found.count == 1 ? "another one" : "others"): \
@@ -791,8 +793,8 @@ public struct GraphActions: Sendable {
         let word = shellQuoted(path)
         return """
             To look in the old bucket first, configure it again, let the graph sync, and then move it:
-              ge sync add \(word) \(back.arguments)
-              ge sync repair \(word) \(new.arguments)
+              \(shellCommand("ge sync add", word, back.arguments))
+              \(shellCommand("ge sync repair", word, new.arguments))
             Add --region to the first if the old bucket needs another region than auto
             """
     }
@@ -802,7 +804,7 @@ public struct GraphActions: Sendable {
         let hasBegun = Mutex(false)
         try await interruptible(hasBegun.withLock { $0 }
             ? "The rebuild had begun. If it isn't done, the graph can't be changed until the sync "
-                + "service or ge sync rebuild finishes it"
+                + "service or \(shellCommand("ge sync rebuild", shellQuoted(path))) finishes it"
             : "Nothing was changed"
         ) {
             try await recovery.rebuild {

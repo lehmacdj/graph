@@ -237,8 +237,8 @@ extension LogStore {
             try tables.addNotice(
                 .repairAgain,
                 "the last repair of the bucket couldn't tell which files some changes need, since "
-                    + "they waited for an update of this program. Now it can: run ge sync repair "
-                    + "'\(directory.path)' again (repair-again)")
+                    + "they waited for an update of this program. Now it can: run "
+                    + "\(shellCommand("ge sync repair", shellQuoted(directory.path))) again (repair-again)")
             try tables.dropSyncState(SyncStateKey.repairUnread)
         }
         announceChange()

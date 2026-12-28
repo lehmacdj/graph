@@ -353,15 +353,16 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         ].compactMap(\.self).joined(separator: " and ")
         if !lost.isEmpty {
             losses.append(unread + "\(lost), which is lost, so nothing keeps the graph from syncing "
-                + "now. ge sync pause \(shellQuoted(directory)) pauses it (stop-lost)")
+                + "now. \(shellCommand("ge sync pause", shellQuoted(directory))) pauses it (stop-lost)")
         }
         // The database doesn't have it either.
         if let region = old.compactMap(\.region).first(where: { $0 != remote.region }) {
             var corrected = remote
             corrected.region = region
             losses.append(unread + "the region \(region), and the new one has \(remote.region). If the "
-                + "bucket needs the old one, ge sync add \(shellQuoted(directory)) "
-                + "\(corrected.arguments) puts it back (region-lost)")
+                + "bucket needs the old one, "
+                + shellCommand("ge sync add", shellQuoted(directory), corrected.arguments)
+                + " puts it back (region-lost)")
         }
         return losses
     }

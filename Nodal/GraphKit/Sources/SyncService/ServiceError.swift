@@ -75,8 +75,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .file(let path, let reason):
             return "Can't use the file \(path): \(reason) (unusable-file)"
         case .noCredentials(let bucket):
-            return "No credentials for bucket \(bucket.bucket) are stored on this Mac. ge sync "
-                + "set-credentials \(bucket.arguments) stores them (no-credentials)"
+            return "No credentials for bucket \(bucket.bucket) are stored on this Mac. "
+                + "\(shellCommand("ge sync set-credentials", bucket.arguments)) stores them (no-credentials)"
         case .whichBucket(let buckets):
             if buckets.isEmpty {
                 return "No configured graph needs credentials, so set-credentials needs --endpoint "
@@ -104,7 +104,7 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "SQLite graph of it (not-a-sqlite-graph)"
         case .noGraphDirectory(let directory):
             let word = shellQuoted(directory)
-            return "There is nothing at \(directory). ge --new --sqlite \(word) creates a graph, "
+            return "There is nothing at \(directory). \(shellCommand("ge --new --sqlite", word)) creates a graph, "
                 + "and ge sync join \(word) <graph id> makes it a device of a synced graph "
                 + "(no-graph-directory)"
         case .needsRemote(let directory, let reason?):
@@ -121,8 +121,9 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "\(reason). \(command) replaces it (unreadable-entry)"
         case .configuredElsewhere(let directory, let database, let entry):
             return "\(directory) syncs with \(database.remote) already, but its configuration names "
-                + "\(entry.remote). ge sync add \(shellQuoted(directory)) \(database.arguments) "
-                + "corrects that (already-that-graph)"
+                + "\(entry.remote). "
+                + shellCommand("ge sync add", shellQuoted(directory), database.arguments)
+                + " corrects that (already-that-graph)"
         case .needsConfirmation:
             return "This needs an answer to the question above: run it on a terminal, or give --yes "
                 + "to agree. Nothing was changed (needs-confirmation)"

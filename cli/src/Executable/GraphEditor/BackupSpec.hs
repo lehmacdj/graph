@@ -313,7 +313,7 @@ spec_backup = do
     says "merge-pending" merging
     merging `shouldSatisfy` (("`ge sync resume " <> pack graph <> "`") `isInfixOf`)
     saysNothingOf "ge sync add" merging
-    for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild`"), ("migrating", "may be")] \(what, hint) -> do
+    for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild " <> pack graph <> "`"), ("migrating", "may be")] \(what, hint) -> do
       setMeta graph "maintenance" what
       out <- run (unpack what)
       says ("graph-in-maintenance: " <> what) out

@@ -2278,9 +2278,9 @@ spec_labelsInCommands = do
       configure (entryWith ", \"endpoint\": \"https://e\"" dir paused)
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
-                         \ since it has no bucket; 1 change waits to be sent. `ge sync add "
+                         \ since it has no bucket; 1 change waits to be sent. ge sync add "
                            <> pack dir
-                           <> " --endpoint <url> --bucket <bucket> --prefix <prefix>` (and --region if the bucket needs another one than auto)\
+                           <> " --endpoint <url> --bucket <bucket> --prefix <prefix> (and --region if the bucket needs another one than auto)\
                               \ replaces it (unreadable-entry)\n"
                        )
       -- beside one of the same graph, and the database knows the bucket

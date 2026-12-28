@@ -341,7 +341,7 @@ func eventually(
         let (status, text) = try await other.run(["add", "copy"] + mac.remote)
         #expect(status == 1)
         #expect(text.contains("(graph-already-exists)"))
-        #expect(text.contains("ge sync join --merge '\(other.path("copy"))' "))
+        #expect(text.contains("`ge sync join --merge \(other.path("copy")) "))
         #expect(try await other.store("copy").mode() == .local)
         #expect(!FileManager.default.fileExists(atPath: other.configuration.url.path))
     }
@@ -546,7 +546,7 @@ func eventually(
         #expect(refusal.text.contains("(needs-remote)") && !refusal.text.contains("isn't configured yet"))
         if command == "add" {
             let status = try await other.run(["status", name]).text
-            #expect(status.contains("--endpoint <url> --bucket <bucket> --prefix <prefix>` (and --region if"))
+            #expect(status.contains("--endpoint <url> --bucket <bucket> --prefix <prefix> (and --region if"))
             #expect(try await other.run(["pause", name]).text.contains("--prefix <prefix> (and --region if"))
         }
 
@@ -803,7 +803,7 @@ func eventually(
             let refused = try await mac.run(move)
             #expect(refused.status == 1)
             #expect(refused.text.contains(
-                "ge sync set-credentials --endpoint \(endpoint) --bucket \(bucket) stores them "
+                "`ge sync set-credentials --endpoint \(endpoint) --bucket \(bucket)` stores them "
                     + "(no-credentials)"))
             #expect(try Data(contentsOf: mac.configuration.url) == before)
             #expect(try await store.syncState().repair == nil)
@@ -879,7 +879,7 @@ func eventually(
         for words in [["join", "new", id], ["join", "--merge", "--yes", "g", id]] {
             let refused = try await mac.run(words + self.words("https://e", "b"))
             #expect(refused.status == 1)
-            #expect(refused.text.contains("--endpoint https://e --bucket b stores them (no-credentials)"))
+            #expect(refused.text.contains("--endpoint https://e --bucket b` stores them (no-credentials)"))
         }
         #expect(!FileManager.default.fileExists(atPath: mac.path("new")))
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
@@ -1193,7 +1193,7 @@ func eventually(
             let (status, text) = try await mac.run(words)
             #expect(status == 1)
             #expect(text.contains("a move that began on 2027-01-1"), "\(text)")
-            #expect(text.contains("ge sync resume '\(mac.path("g"))'"))
+            #expect(text.contains("`ge sync resume \(mac.path("g"))`"))
             #expect(text.contains("(recovery-unfinished)"))
         }
         let status = try await mac.run(["status", "g"]).text
@@ -1277,7 +1277,7 @@ func eventually(
         if isStuck {
             #expect(text.contains("The graph wasn't rebuilt: "), "\(text)")
             #expect(text.contains("It still doesn't sync, "))
-            #expect(text.contains("ge sync resume '\(mac.path("g"))' starts it again (still-paused)"))
+            #expect(text.contains("`ge sync resume \(mac.path("g"))` starts it again (still-paused)"))
         } else {
             #expect(text.contains("Interrupted. Nothing was changed (interrupted)"), "\(text)")
         }
@@ -1305,8 +1305,8 @@ func eventually(
         #expect(refused.status == 1)
         for part in [
             "syncs with \(mac.place), and its configuration names",
-            "ge sync add \(shellQuoted(mac.path("g"))) \(mac.remote.joined(separator: " "))\n",
-            "ge sync repair \(shellQuoted(mac.path("g"))) \(new.joined(separator: " "))\n",
+            "`ge sync add \(shellQuoted(mac.path("g"))) \(mac.remote.joined(separator: " "))`\n",
+            "`ge sync repair \(shellQuoted(mac.path("g"))) \(new.joined(separator: " "))`\n",
             "Add --region to the first if", "(needs-confirmation)",
         ] { #expect(refused.text.contains(part), "\(refused.text)") }
         let declined = try await mac.run(["repair", "g"], answers: ["n"])
@@ -1587,7 +1587,7 @@ func eventually(
         _ = try await mac.create("local")
         let local = try await mac.run(["status", "local"])
         #expect(local.status == 0)
-        #expect(local.text.contains("  local, not synced (ge sync add \(mac.path("local")) syncs it)\n"))
+        #expect(local.text.contains("  local, not synced (`ge sync add \(mac.path("local"))` syncs it)\n"))
         _ = try await mac.create("g")
         _ = try await mac.create("old")
         for name in ["g", "old"] { _ = try await mac.run(["add", name] + mac.remote) }
@@ -1827,7 +1827,7 @@ func eventually(
             #expect(again.status == 0, "\(again.text)")
             #expect(try await one.deviceID() != live)
             #expect(again.text.contains(
-                "Its old id \(live.hex.prefix(6)) isn't retired. ge sync retire "))
+                "Its old id \(live.hex.prefix(6)) isn't retired. `ge sync retire "))
         }
     }
 

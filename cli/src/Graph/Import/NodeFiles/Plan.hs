@@ -47,6 +47,7 @@ import Models.NID
 import Models.Node
 import Models.Path.Parse (quoteLabel)
 import MyPrelude hiding (second)
+import Utils.PrintedCommand (geCommand)
 import Utils.Testing hiding (edge)
 
 data Plan = Plan
@@ -168,8 +169,8 @@ newLabels used = \case
      in insertMap n label (newLabels (insertSet label used) others)
 
 -- | For each node, its uses and the commands that move or remove them. Given are
--- the command that moves its data file aside, the labels for the new nodes, and
--- what a user has set on data files, which their copies lack.
+-- the shell command that moves its data file aside, the labels for the new nodes,
+-- and what a user has set on data files, which their copies lack.
 --
 -- No line may lose anything if one before it failed or did nothing.
 describeInUse :: (NID -> Text) -> Map NID Text -> Map NID [Text] -> Set InUse -> [Text]
@@ -179,7 +180,7 @@ describeInUse dataAside labels attributes found =
       \first move the end that it leads to, with these commands. The other end moves with its \
       \own node below:"
         : ["- " <> shownEdge e <> calledDate e.sink <> (if e.source == e.sink then "" else fromDate e.source) | e <- concat (toList between)]
-          <> withHeading "to move the ends that they lead to:" (concat [[making (new n) Nothing, "mv " <> stepsOf n (map fromSource es) <> " " <> new n] | (n, es) <- mapToList between])
+          <> withHeading "to move the ends that they lead to:" (map geCommand (concat [[making (new n) Nothing, "mv " <> stepsOf n (map fromSource es) <> " " <> new n] | (n, es) <- mapToList between]))
   | not (null between)
   ]
     <> [ intercalate "\n" $
@@ -216,9 +217,9 @@ describeInUse dataAside labels attributes found =
              -- out of the node, such as its times, but not from those into it.
              edges = stepsOf n (map quoteLabel (ordNub (keys out <> map (.transition) noURLs)) <> map fromSource into)
              removal = withHeading ("to remove " <> these <> (if hasData then ", with the data file moved aside:" else ":")) removing
-             removing = ["rm " <> edges | hasEdges] <> ["in a shell: " <> dataAside n | hasData]
+             removing = [geCommand ("rm " <> edges) | hasEdges] <> ["in a shell: " <> dataAside n | hasData]
              move =
-               withHeading ("to move " <> these <> " to a new node:") $
+               withHeading ("to move " <> these <> " to a new node:") . map geCommand $
                  making (new n) (justIfTrue hasData n)
                    -- the edges into it lead to it then
                    : ["mv " <> edges <> " " <> new n <> (if null into then "" else "; rm " <> new n) | hasEdges],
@@ -250,7 +251,7 @@ describeInUse dataAside labels attributes found =
                 <> losing (ordNub (concatMap snd es))
                 <> ":"
             )
-            (map (removingEdge . fst) es)
+            (map (geCommand . removingEdge . fst) es)
     losing = \case
       [] -> ""
       times -> ". These nodes then lose the time that the date gives them: " <> intercalate ", " [tshow n <> " (" <> time <> ")" | (n, time) <- times]
@@ -260,7 +261,7 @@ describeInUse dataAside labels attributes found =
           Just e ->
             withHeading
               "to take only that date from it, which leaves its times on the date that exists:"
-              [removingEdge e]
+              [geCommand (removingEdge e)]
           Nothing ->
             ["  (the same edges also give it a date that exists, so there is no command that takes away only the wrong one)"]
 
@@ -663,10 +664,10 @@ spec_planImport = do
                        "- \"caf\233\" from @000000000007",
                        "- it has data (the new node won't have what you set on its file: Finder tags)",
                        "to move them to a new node:",
-                       "  mk @000000000000/\"2025-03-02\"; at @000000000000/\"2025-03-02\" sd @000000000003; at @000000000003 sd ^deleted",
-                       "  mv @000000000003/(\"a \\\"b\\\"\" | \"caf\233\" | ~\"caf\233\"/@000000000007) @000000000000/\"2025-03-02\"; rm @000000000000/\"2025-03-02\"",
+                       "  `mk @000000000000/\"2025-03-02\"; at @000000000000/\"2025-03-02\" sd @000000000003; at @000000000003 sd ^deleted`",
+                       "  `mv @000000000003/(\"a \\\"b\\\"\" | \"caf\233\" | ~\"caf\233\"/@000000000007) @000000000000/\"2025-03-02\"; rm @000000000000/\"2025-03-02\"`",
                        "to remove them, with the data file moved aside:",
-                       "  rm @000000000003/(\"a \\\"b\\\"\" | \"caf\233\" | ~\"caf\233\"/@000000000007)",
+                       "  `rm @000000000003/(\"a \\\"b\\\"\" | \"caf\233\" | ~\"caf\233\"/@000000000007)`",
                        "  in a shell: mv @000000000003"
                      ]
                  ]
@@ -676,7 +677,7 @@ spec_planImport = do
                      [ "the year 2025, @000000000003:",
                        "- it has data (the new node won't have what you set on its file: Finder tags)",
                        "to move it to a new node:",
-                       "  mk @000000000000/\"2025 (3)\"; at @000000000000/\"2025 (3)\" sd @000000000003; at @000000000003 sd ^deleted",
+                       "  `mk @000000000000/\"2025 (3)\"; at @000000000000/\"2025 (3)\" sd @000000000003; at @000000000003 sd ^deleted`",
                        "to remove it, with the data file moved aside:",
                        "  in a shell: mv @000000000003"
                      ],
@@ -685,7 +686,7 @@ spec_planImport = do
                      [ "file-hashes, @AhQufiPzgyRf:",
                        "- \"x\" from @000000000007",
                        "to remove it, since the new graph has no node here to lead to:",
-                       "  rm @AhQufiPzgyRf/~\"x\"/@000000000007"
+                       "  `rm @AhQufiPzgyRf/~\"x\"/@000000000007`"
                      ]
                  ]
     -- the members of a list, and an index that leads somewhere
@@ -699,20 +700,20 @@ spec_planImport = do
                      [ "the day 2025-03-02, @000000000003:",
                        "- \"\" to @000000000007, @000000000008",
                        "to move them to a new node:",
-                       "  mk @000000000000/\"2025-03-02\"",
-                       "  mv @000000000003/\"\" @000000000000/\"2025-03-02\"",
+                       "  `mk @000000000000/\"2025-03-02\"`",
+                       "  `mv @000000000003/\"\" @000000000000/\"2025-03-02\"`",
                        "to remove them:",
-                       "  rm @000000000003/\"\""
+                       "  `rm @000000000003/\"\"`"
                      ],
                    intercalate
                      "\n"
                      [ "file-hashes, @AhQufiPzgyRf:",
                        "- \"x\" to @000000000007",
                        "to remove it:",
-                       "  rm @AhQufiPzgyRf/\"x\"",
+                       "  `rm @AhQufiPzgyRf/\"x\"`",
                        "to move it to a new node:",
-                       "  mk @000000000000/\"from file-hashes\"",
-                       "  mv @AhQufiPzgyRf/\"x\" @000000000000/\"from file-hashes\""
+                       "  `mk @000000000000/\"from file-hashes\"`",
+                       "  `mv @AhQufiPzgyRf/\"x\" @000000000000/\"from file-hashes\"`"
                      ]
                  ]
   it "moves both ends of an edge between two nodes that are left out" do
@@ -726,15 +727,15 @@ spec_planImport = do
               InUse (n 1) (Just "2024") (FromLeftOut self)
             ]
         described = describeInUse (const "") (newLabels mempty (labelsWanted found)) mempty found
-        moving = [line | block <- described, line <- lines block, any (`isPrefixOf` line) ["  mk", "  mv"]]
+        moving = [line | block <- described, line <- lines block, any (`isPrefixOf` line) ["  `mk", "  `mv"]]
     first (.inUse) (planImport (graphOf [Edge importDatesNID "2024" (n 1), e, self]) mempty Nothing) `shouldBe` Left found
     moving
-      `shouldBe` [ "  mk @000000000000/\"2024\"",
-                   "  mv @000000000001/(~\"self\"/@000000000001 | ~\"03\"/@S00KkOYoVpFu) @000000000000/\"2024\"",
-                   "  mk @000000000000/\"2024\"",
-                   "  mv @000000000001/\"self\" @000000000000/\"2024\"",
-                   "  mk @000000000000/\"from import-dates\"",
-                   "  mv @S00KkOYoVpFu/\"03\" @000000000000/\"from import-dates\""
+      `shouldBe` [ "  `mk @000000000000/\"2024\"`",
+                   "  `mv @000000000001/(~\"self\"/@000000000001 | ~\"03\"/@S00KkOYoVpFu) @000000000000/\"2024\"`",
+                   "  `mk @000000000000/\"2024\"`",
+                   "  `mv @000000000001/\"self\" @000000000000/\"2024\"`",
+                   "  `mk @000000000000/\"from import-dates\"`",
+                   "  `mv @S00KkOYoVpFu/\"03\" @000000000000/\"from import-dates\"`"
                  ]
     described `shouldSatisfy` any (isInfixOf "- @S00KkOYoVpFu -\"03\"-> @000000000001 (the year 2024)")
   it "gives the new nodes of one message different labels" $
@@ -748,7 +749,7 @@ spec_planImport = do
                      [ "the day 2023-02-30, @000000000003:",
                        "- it has times, and beside a date that exists it stands for 2023-02-30, which doesn't",
                        "to take only that date from it, which leaves its times on the date that exists:",
-                       "  rm @000000000002/\"30\"/@000000000003"
+                       "  `rm @000000000002/\"30\"/@000000000003`"
                      ]
                  ]
     at' Nothing `shouldSatisfy` all (not . isInfixOf "rm ")
@@ -783,7 +784,7 @@ spec_planImport = do
         found = singletonSet (InUse nilNID (Just "2021-04-02") (SystemNodeAsDate dating [(n 5, "2021-04-02 " <> time)]))
     first (.inUse) (planImport (graphOf tree) mempty Nothing) `shouldBe` Left found
     describeInUse (const "") mempty mempty found
-      `shouldSatisfy` any (isInfixOf ("lose the time that the date gives them: @000000000005 (2021-04-02 " <> time <> "):\n  rm @000000000002/\"02\"/@000000000000"))
+      `shouldSatisfy` any (isInfixOf ("lose the time that the date gives them: @000000000005 (2021-04-02 " <> time <> "):\n  `rm @000000000002/\"02\"/@000000000000"))
   it "names what else is wrong with a system node that an edge makes a date" do
     let dating = Edge importDatesNID "2025" importUrlsNID
         wrong = Edge importUrlsNID "ftp://a.com" (n 1)

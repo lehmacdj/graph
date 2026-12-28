@@ -359,16 +359,22 @@ extension LogStore {
             "ge sync join --merge '/graphs/my notes' <graph id> --endpoint https://e --bucket b "
                 + "--prefix p merges it", of: directory)
             == "“Merge into another graph” in the sync settings merges it")
-        for quote in ["", "`"] {
+        for isBucketKnown in [false, true] {
             #expect(SyncAdvice.app.adapted(
-                GraphSyncState.addCommand("/graphs/my notes", isBucketKnown: false, quote: quote)
+                GraphSyncState.addCommand("/graphs/my notes", isBucketKnown: isBucketKnown)
                     + " replaces it", of: directory)
                 == "“Enable sync” in the sync settings replaces it")
         }
         let key = GraphKeys(graph: graph, key: try GraphKey.random()).id
         #expect(app(WrongGraphKey(object: "o", found: key, expected: key)).contains(
             "with “Merge into another graph” in the sync settings. Otherwise"))
-        let command = "ge sync resume '/graphs/my notes' does it"
+        #expect(SyncAdvice.app.adapted("It waits until `ge sync resume '/graphs/my notes'`", of: directory)
+            == "It waits until you choose “Resume” in the sync settings")
+        #expect(SyncAdvice.app.adapted(
+            "`ge sync join --merge '/graphs/my notes' 0a1b --endpoint https://e --bucket b --prefix p` "
+                + "merges it", of: directory)
+            == "“Merge into another graph” in the sync settings, with the graph id 0a1b merges it")
+        let command = "`ge sync resume '/graphs/my notes'` does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }
 }

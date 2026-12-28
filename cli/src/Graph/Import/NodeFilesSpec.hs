@@ -12,6 +12,7 @@ import DAL.SQLite.Database (Hlc (..), query)
 import DAL.Serialization (initializeGraph, serializeNodeEx)
 import Data.ByteString qualified as B
 import Data.Map.Strict qualified as Map
+import Data.Text qualified as T
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Error.UserError
@@ -56,6 +57,7 @@ import System.Posix.IO
     openFd,
   )
 import System.Process.Typed (proc, readProcess_)
+import Utils.PrintedCommand (shellWord)
 import Utils.Testing hiding (node)
 
 spec_importNodeFiles :: Spec
@@ -178,7 +180,7 @@ spec_importNodeFiles = do
           "import-urls, " <> show importUrlsNID,
           "- \"caf\233\" to " <> show (n 1) <> ", which is no http or https URL",
           "file-hashes, " <> show fileHashesNID,
-          "rm " <> show fileHashesNID <> "/\"x\"\n",
+          "`rm " <> show fileHashesNID <> "/\"x\"`\n",
           "label-with-nul",
           show nilNID <> " -\"a\\0\"-> " <> show (n 2),
           show (n 2) <> " -\"b\\0\"-> " <> show (n 3),
@@ -212,8 +214,8 @@ spec_importNodeFiles = do
     importing'
       `shouldThrow` says
         [ show (copyOf (n 1)) <> " has the same bytes as " <> digits (n 1) <> ".data, so it isn't needed",
-          "mkdir -p " <> source <> ".moved-aside\n",
-          "mv -n " <> source' (copyOf (n 1)) <> " '" <> source <> ".moved-aside" </> copyOf (n 1) <> "'\n",
+          "mkdir -p " <> source <> ".moved-aside`\n",
+          "mv -n " <> source' (copyOf (n 1)) <> " '" <> source <> ".moved-aside" </> copyOf (n 1) <> "'`\n",
           "cmp " <> source' (copyOf (n 2)) <> " " <> source' (digits (n 2) <> ".data"),
           show (copyOf (n 2)) <> " differs from " <> digits (n 2) <> ".data. It has 4 bytes of ",
           "3.data\" differs from " <> digits (n 2) <> ".data. It has 6 bytes of ",
@@ -222,7 +224,7 @@ spec_importNodeFiles = do
           show (copyOf (n 4)) <> " is data of " <> show (n 4) <> ", but there is no such node"
         ]
     -- no step deletes a file
-    importing' `shouldThrow` (not . says [": rm "])
+    importing' `shouldThrow` (not . says ["`rm "])
     -- one more copy without the first, and data beside a copy of the node's file
     writeFile (source </> (digits (n 3) <> " 3.data")) "or this"
     writeFile (source </> (digits (n 4) <> " 2.json")) "{}"
@@ -248,25 +250,50 @@ spec_importNodeFiles = do
     for_ [aside </> "x", source </> "x", source </> "x (2)"] (`writeFile` "x")
     importNodeFiles "ge test" False source (dir </> "new.g")
       `shouldThrow` says
-        [ "If this is it, make another first, outside iCloud Drive, in a shell: cp -Rp",
+        [ "If this is it, make another first, outside iCloud Drive, in a shell: `cp -Rp",
           source <> "/. ",
-          source </> "x" <> " '" <> aside </> "x (2)'\n",
-          "'" <> source </> "x (2)' '" <> aside </> "x (2) (2)'\n"
+          source </> "x" <> " '" <> aside </> "x (2)'`\n",
+          "'" <> source </> "x (2)' '" <> aside </> "x (2) (2)'`\n"
         ]
+  it "prints commands that a shell runs as they stand" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "it's `a` b.g", dir </> "new `.g")
+        importing' = importNodeFiles "ge test" False source target
+        source' = shellWord (pack source)
+    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2)] [(n 1, "same")]
+    for_ ["x", "y`z", "line\nbreak", digits (n 1) <> " 2.data", digits (n 2) <> " 2.data"] \name ->
+      writeFile (source </> name) "same"
+    message <- (importing' *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
+    -- (the first line has the path of the graph as it is)
+    let commands = concatMap (spans . T.splitOn "`") (drop 1 (lines message))
+        spans = \case
+          _ : command : others' -> command : spans others'
+          _ -> []
+        importCommand directory = "ge --import-node-files " <> directory <> " " <> shellWord (pack target)
+        (steps, others) = partition (\c -> any (`isPrefixOf` c) ["mkdir ", "mv "]) commands
+    length steps `shouldBe` 6
+    case others of
+      [copying, importingCopy, importing] -> do
+        copying `shouldSatisfy` isInfixOf (" " <> shellWord (pack (source </> ".")) <> " ")
+        importingCopy `shouldSatisfy` isPrefixOf "ge --import-node-files "
+        importing `shouldBe` importCommand source'
+      _ -> expectationFailure (show others)
+    for_ steps \step -> readProcess_ (proc "bash" ["-c", unpack step])
+    listDirectory (source <> ".moved-aside") >>= (`shouldMatchList` ["x", "y`z", "line\nbreak", digits (n 1) <> " 2.data"])
+    importing'
   it "gives no new node a label that another command gives to an edge" $ inDirectory \dir -> do
     let source = dir </> "source.g"
     write source [Edge nilNID "2025\0" (n 1), Edge importDatesNID "2025" (n 2), Edge (n 2) "a" (n 3)] []
     importNodeFiles "ge test" False source (dir </> "new.g")
       `shouldThrow` says
-        [ "rn " <> show nilNID <> "/\"2025\\0\"/" <> show (n 1) <> " " <> show nilNID <> "/\"2025\"\n",
-          "mk " <> show nilNID <> "/\"2025 (2)\"\n"
+        [ "rn " <> show nilNID <> "/\"2025\\0\"/" <> show (n 1) <> " " <> show nilNID <> "/\"2025\"`\n",
+          "mk " <> show nilNID <> "/\"2025 (2)\"`\n"
         ]
   it "refuses an edge from system-nodes that has the name of another system node" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         names = [s.name | s <- systemNodes, s.parent == Just "system-nodes"]
         right = [Edge systemNodeNID "tags" tagsNID, Edge tagsNID "red" (n 2), Edge systemNodeNID "mine" (n 1)]
         importing' = importNodeFiles "ge test" False source target
-        renaming name new = "rn " <> show systemNodeNID <> "/\"" <> name <> "\"/" <> show (n 1) <> " " <> show systemNodeNID <> "/\"" <> new <> "\"\n"
+        renaming name new = "rn " <> show systemNodeNID <> "/\"" <> name <> "\"/" <> show (n 1) <> " " <> show systemNodeNID <> "/\"" <> new <> "\"`\n"
     length names `shouldSatisfy` (> 5)
     write source (right <> [Edge systemNodeNID name (n 1) | name <- names]) []
     importing' `shouldThrow` says ("system-name-in-use" : [renaming (unpack name) (unpack name <> " (2)") | name <- names, name /= lastEx names])

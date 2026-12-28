@@ -63,11 +63,14 @@ extension RemoteGraph {
     }
 }
 
-/// - Parameter graph: the id of the other graph, or what stands for it.
-func mergeCommand(_ directory: URL, into graph: String, at remote: SyncRemote) -> String {
-    "ge sync join --merge '\(directory.path)' \(graph) --endpoint '\(remote.endpoint)' "
-        + "--bucket '\(remote.bucket)' --prefix '\(remote.prefix)' "
-        + "(and --region if the bucket needs another one than auto)"
+/// - Parameter graph: the id of the other graph, if it is known.
+func mergeCommand(_ directory: URL, into graph: GraphID?, at remote: SyncRemote) -> String {
+    let options = "--endpoint \(shellQuoted(remote.endpoint)) --bucket \(shellQuoted(remote.bucket)) "
+        + "--prefix \(shellQuoted(remote.prefix))"
+    let path = shellQuoted(directory.path)
+    let command = graph.map { shellCommand("ge sync join --merge", path, $0.hex, options) }
+        ?? "ge sync join --merge \(path) <graph id> \(options)"
+    return command + " (and --region if the bucket needs another one than auto)"
 }
 
 /// The graph's place in the bucket isn't empty, and this device didn't fill it.
@@ -92,7 +95,7 @@ public struct GraphAlreadyExists: Error, Equatable, CustomStringConvertible, Loc
 
     public var description: String {
         let place = "\(remote) already holds"
-        let merge = mergeCommand(directory, into: graph.hex, at: remote)
+        let merge = mergeCommand(directory, into: graph, at: remote)
         let elsewhere = "sync this copy with another prefix or bucket"
         let text = switch found {
         case .graph:

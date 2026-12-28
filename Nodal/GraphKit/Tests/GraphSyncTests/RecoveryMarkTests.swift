@@ -202,7 +202,7 @@ private struct EntryThatCantChange: GraphEntry {
         ] as [@Sendable () async throws -> Void] {
             await #expect { try await body() } throws: {
                 let text = "\($0)"
-                return text.contains("(recovery-unfinished)") && text.contains("ge sync resume '")
+                return text.contains("(recovery-unfinished)") && text.contains("`ge sync resume ")
                     && text.contains("the end of a rebuild that began on 20")
             }
         }

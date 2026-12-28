@@ -22,6 +22,7 @@ import Graph.SystemNodes.Shared
 import Models.Edge
 import Models.NID
 import MyPrelude
+import Utils.PrintedCommand (geCommand)
 
 -- | Whether the node is a stub that has anything besides its one redirect:
 -- mostly something that another device added while it was merged
@@ -98,11 +99,8 @@ planMerge tx m = do
                   <> tshow n
                   <> " was merged into "
                   <> tshow into
-                  <> "; go to it with `cd "
-                  <> tshow into
-                  <> "/~*"
-                  <> tshow mergedIntoNID
-                  <> "`"
+                  <> "; go to it with "
+                  <> geCommand ("cd " <> tshow into <> "/~*" <> tshow mergedIntoNID)
         err -> throwIO err
   -- an empty file is data too
   let withData = [n | (n, Content {}) <- contents]
@@ -153,7 +151,7 @@ planMerge tx m = do
             <> " (merge-discards-data)\nnodes with data: "
             <> named withData
             <> "\nmark the node whose data to keep with --keep, e.g. "
-            <> m.keeping first'
+            <> geCommand (m.keeping first')
             <> "\n(the others' data is discarded)"
   edges <- touching conn merged
   pure

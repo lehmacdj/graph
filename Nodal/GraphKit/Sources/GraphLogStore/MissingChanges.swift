@@ -171,7 +171,7 @@ extension LogStore {
     }
 
     private func text(_ missing: MissingChanges) throws -> String {
-        let repair = "ge sync repair '\(directory.path)'"
+        let repair = shellCommand("ge sync repair", shellQuoted(directory.path))
         let changes = missing.count == 1 ? "1 change" : "\(missing.count) changes"
         var text = "The bucket lacks \(changes) (\(try writers(of: missing))); this device holds "
             + "\(missing.held) of them. "

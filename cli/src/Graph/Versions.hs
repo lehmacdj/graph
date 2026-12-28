@@ -24,6 +24,7 @@ import Models.Command (VersionName (..))
 import Models.NID
 import MyPrelude hiding (at)
 import Text.Printf (printf)
+import Utils.PrintedCommand (geCommand)
 import Utils.Testing
 
 -- | One of the contents, with who wrote it first and when
@@ -159,11 +160,12 @@ conflictError now n contents =
         <> " versions (data-conflict):"
     ]
       <> listContents now contents
-      <> [ "open one with `vi "
-             <> example
-             <> "`, keep one with `sd "
-             <> example
-             <> "`, or give each its own node with `split`"
+      <> [ "open one with "
+             <> geCommand ("vi " <> example)
+             <> ", keep one with "
+             <> geCommand ("sd " <> example)
+             <> ", or give each its own node with "
+             <> geCommand "split"
          ]
   where
     example = anExample contents
@@ -180,7 +182,7 @@ nameConflictNote now label n contents =
         <> " versions (label-name-conflict):"
     ]
       <> listContents now contents
-      <> ["keep one with `at " <> tshow n <> " {sd " <> anExample contents <> "}`"]
+      <> ["keep one with " <> geCommand ("at " <> tshow n <> " {sd " <> anExample contents <> "}")]
 
 -- | How to name one of the contents that has data
 anExample :: [DataContent] -> Text

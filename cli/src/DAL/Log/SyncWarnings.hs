@@ -6,7 +6,6 @@ module DAL.Log.SyncWarnings
   ( syncWarnings,
     SyncState (..),
     warningsOf,
-    shellWord,
   )
 where
 
@@ -15,13 +14,15 @@ import DAL.Log.ServiceConfiguration
 import DAL.Log.Wants (engineRuns)
 import DAL.SQLite.Database
 import DAL.SQLite.Operation (maxDrift)
-import Data.Text qualified as T
 import Data.Time (getCurrentTime, nominalDay, utcToLocalZonedTime, zonedTimeToUTC)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import MyPrelude
+import System.Directory (makeAbsolute)
+import Utils.PrintedCommand (shellCommand, shellWord)
 
 syncWarnings :: LogGraph -> IO [Text]
-syncWarnings g = warningsOf (pack g.directory) <$> getCurrentTime <*> syncState g
+-- (its commands must work in any directory)
+syncWarnings g = warningsOf . pack <$> makeAbsolute g.directory <*> getCurrentTime <*> syncState g
 
 -- | What the warnings are about
 data SyncState = SyncState
@@ -93,8 +94,10 @@ warningsOf dir now s
         <> ( if s.isBucketKnown
                then command "add"
                else
-                 commandWith " --endpoint <url> --bucket <bucket> --prefix <prefix>" "add"
-                   <> " (and --region if the bucket needs another one than auto)"
+                 -- no command to run as it is, so not marked as one
+                 "ge sync add "
+                   <> shellWord dir
+                   <> " --endpoint <url> --bucket <bucket> --prefix <prefix> (and --region if the bucket needs another one than auto)"
            )
         <> " replaces it (unreadable-entry)"
     paused since =
@@ -157,8 +160,7 @@ warningsOf dir now s
         <> command "dismiss"
         <> " dismisses the notices (sync-notice)"
     day = pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
-    command = commandWith ""
-    commandWith options name = "`ge sync " <> name <> " " <> shellWord dir <> options <> "`"
+    command name = shellCommand ("ge sync " <> name <> " " <> shellWord dir)
     counted n one several =
       (if n == mostUnsentCounted then "at least " else "")
         <> tshow n
@@ -227,11 +229,3 @@ syncState g = handle (throwIO . databaseFailure) do
     text found = [t | [SQLText t] <- found]
     local = fmap zonedTimeToLocalTime . utcToLocalZonedTime
     fromMilliseconds ms = posixSecondsToUTCTime (fromIntegral ms / 1000)
-
--- | A word as a shell takes it, in quotes if it needs any
-shellWord :: Text -> Text
-shellWord word
-  | not (null word) && all (`elem` plain) word = word
-  | otherwise = "'" <> T.replace "'" "'\\''" word <> "'"
-  where
-    plain = ['a' .. 'z'] <> ['A' .. 'Z'] <> ['0' .. '9'] <> "-_./:=@%+," :: String

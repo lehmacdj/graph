@@ -109,6 +109,7 @@ import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.IO (openBinaryTempFile)
 import Utils.Parsing.Common (showSpan)
 import Utils.Prettyprinter qualified as PP
+import Utils.PrintedCommand (geCommand)
 import Utils.Singleton
 import Utils.Testing hiding (node)
 
@@ -1731,7 +1732,7 @@ mergeTargets targets = do
               ++ "nodes with data: "
               ++ intercalate ", " (map describeNode withData)
               ++ "\nmark the node to keep (with its data) with --keep, e.g. "
-              ++ suggestion
+              ++ geCommand suggestion
               ++ "\n(the others' data is discarded)"
       pure (s, [])
   subsumeUserError @Missing $
@@ -2459,15 +2460,17 @@ splitNode n version = do
       described = describeContent now contents
       kept = fromMaybe (listToMaybe written >>= (.hash)) named
   when (named == Just Nothing) . throwText $
-    "a node can't keep the version that has no data; to delete the data, write"
-      <> " sd ^deleted (deleted-version)"
+    "a node can't keep the version that has no data; to delete the data, write "
+      <> geCommand "sd ^deleted"
+      <> " (deleted-version)"
   if length contents > 1
     then do
       when (length written == 1) . throwText $
         "only one of the versions has data, so there is nothing to split"
-          <> " (nothing-to-split); keep it with `sd "
-          <> foldMap (versionName contents) (take 1 written)
-          <> "`, or delete it with `sd ^deleted`"
+          <> " (nothing-to-split); keep it with "
+          <> geCommand ("sd " <> foldMap (versionName contents) (take 1 written))
+          <> ", or delete it with "
+          <> geCommand "sd ^deleted"
       others <- for (filter ((/= kept) . (.hash)) written) \c -> do
         new <- copyOfNode
         copyContent n c.hash new
@@ -2934,7 +2937,8 @@ runCommand' open = \case
                 -- the path too, unless it is that id
                 ++ (if tshow p0 == tshow other then "" else " (" ++ tshow p0 ++ ")")
                 ++ " has no data to copy\n"
-                ++ "to remove the current node's data, write set-data ^deleted"
+                ++ "to remove the current node's data, write "
+                ++ geCommand "set-data ^deleted"
             when (other /= nid) $
               correctingTypes known [(nid, Just other)] (tellingReplaced nid (copyRawData other nid))
   SwapData p0 -> do

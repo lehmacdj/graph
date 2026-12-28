@@ -17,7 +17,7 @@ g> Goodbye!
 ==========stderr==========
 mg would discard data: more than one of the nodes has data
 nodes with data: @000000000001 ("a"), @000000000003 ("c")
-mark the node to keep (with its data) with --keep, e.g. mg --keep "a" "b" "c"
+mark the node to keep (with its data) with --keep, e.g. `mg --keep "a" "b" "c"`
 (the others' data is discarded)
 ==========graph-dump==========
 @000000000000{out=[@000000000001 via "a", @000000000002 via "b", @000000000003 via "c"], in=[@0daCJjMrQel8 via "origin"]}

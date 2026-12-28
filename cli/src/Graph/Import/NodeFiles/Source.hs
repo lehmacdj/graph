@@ -21,7 +21,6 @@ module Graph.Import.NodeFiles.Source
 where
 
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
-import DAL.Log.SyncWarnings (shellWord)
 import Data.ByteString.Lazy qualified as L
 import Data.Char (isDigit)
 import Data.Text qualified as T
@@ -47,6 +46,7 @@ import System.Posix.Files
   )
 import System.Posix.Types (FileID)
 import Utils.Base62 (isBase62Char)
+import Utils.PrintedCommand (shellCommand, shellWord)
 import Utils.Testing
 
 -- | What tells whether a file has changed
@@ -136,7 +136,7 @@ unknownFiles = filterWithKey \name f -> not (f.kind == File && (isNodeFile name 
 -- delete or overwrite a file.
 describeUnknownIn :: (FilePath -> Text) -> FilePath -> SourceFiles -> FilePath -> SourceFile -> IO Text
 describeUnknownIn aside dir files name f = case conflictCopyOf name of
-  Just (original, n) | f.kind == File -> (quoteLabel (pack name) <>) <$> compared original n
+  Just (original, n) | f.kind == File -> (shownName name <>) <$> compared original n
   _
     | ".icloud" `isSuffixOf` name || isNodeFile name -> pure (describeUnknown name f.kind)
     | otherwise -> pure (describeUnknown name f.kind <> ". This moves it aside, in a shell: " <> aside name)
@@ -168,7 +168,7 @@ describeUnknownIn aside dir files name f = case conflictCopyOf name of
           otherCopies (nodeFile n) <> filter (`member` files) [nodeFile n, "." <> nodeFile n <> ".icloud"]
     isFile other = maybe False ((== File) . (.kind)) (lookup other files)
     otherCopies original = [other | other <- keys files, other /= name, (fst <$> conflictCopyOf other) == Just original]
-    quoted = intercalate " and " . map (quoteLabel . pack)
+    quoted = intercalate " and " . map shownName
     oneOf original others =
       " and "
         <> quoted others
@@ -195,15 +195,13 @@ describeUnknownIn aside dir files name f = case conflictCopyOf name of
               <> pack original
               <> " has "
               <> first'
-              <> (if isNodeFile original then ". An edge may be only in the copy, so read both (that they differ is no error): diff " else ". Compare them, such as with this (that they differ is no error): cmp ")
-              <> path name
-              <> " "
-              <> path original
+              <> (if isNodeFile original then ". An edge may be only in the copy, so read both (that they differ is no error): " else ". Compare them, such as with this (that they differ is no error): ")
+              <> shellCommand (unwords [if isNodeFile original then "diff" else "cmp", path name, path original])
               <> ". If the copy isn't needed, this moves it aside, in a shell: "
               <> aside name
         Left (e :: IOException) ->
           pure (" can't be compared with " <> pack original <> " (" <> tshow e <> "). Compare them yourself")
-    putting original = "mv -n " <> path name <> " " <> path original
+    putting original = shellCommand (unwords ["mv -n", path name, path original])
     path = shellWord . pack . (dir </>)
     nodeFile = takeFileName . metadataFile dir
     sizeAndDate file = do
@@ -225,6 +223,11 @@ conflictCopyOf name = listToMaybe do
   (n, _) <- maybeToList (classifyFileName original)
   pure (original, n)
 
+-- | The name of a file in quotes. A backtick would begin or end a command
+-- ('shellCommand') that stands on the same line.
+shownName :: FilePath -> Text
+shownName = T.replace "`" "\\96" . quoteLabel . pack
+
 describeUnknown :: FilePath -> Kind -> Text
 describeUnknown name kind
   | isNodeFile name || isDataFile name = shown <> " is no file but " <> what
@@ -241,7 +244,7 @@ describeUnknown name kind
            )
   | otherwise = shown
   where
-    shown = quoteLabel (pack name)
+    shown = shownName name
     what = case kind of
       File -> "a file"
       Waiting -> "a pipe or a device"

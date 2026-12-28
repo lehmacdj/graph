@@ -13,7 +13,6 @@ import DAL.Log.Blobs
 import DAL.Log.Database (checkGraph, databaseFileIn, storedOperation)
 import DAL.Log.NewGraph
 import DAL.Log.Operation
-import DAL.Log.SyncWarnings (shellWord)
 import DAL.SQLite.Database
 import DAL.Serialization (doesNodeExist)
 import Data.Bits ((.&.), (.|.))
@@ -27,6 +26,7 @@ import MyPrelude hiding (from, to)
 import System.Directory (canonicalizePath, createDirectory, doesDirectoryExist, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, takeDirectory)
 import System.Posix.Files (accessModes, fileMode, getFileStatus, ownerModes, setFileMode)
+import Utils.PrintedCommand (shellCommand, shellWord)
 
 -- | What a backup has
 data Copied = Copied
@@ -290,18 +290,19 @@ describe source old' target copied = do
          )
       <> if maybe False (.keepsAll) copied.facts
         then
-          "This device is set to keep all files, but these haven't arrived yet. `ge sync status "
-            <> shellWord (pack source)
-            <> "` shows whether the bucket lacks them"
-        else "`ge sync all-files " <> shellWord (pack source) <> " on` keeps all of them on this device"
+          "This device is set to keep all files, but these haven't arrived yet. "
+            <> shellCommand ("ge sync status " <> shellWord (pack source))
+            <> " shows whether the bucket lacks them"
+        else shellCommand ("ge sync all-files " <> shellWord (pack source) <> " on") <> " keeps all of them on this device"
   for_ (copied.facts >>= (.maintenance)) \what ->
     say $ case what of
       "joining" ->
         "The graph is still being read from its bucket, so the backup is incomplete until it goes on\
         \ syncing (graph-in-maintenance: joining)"
       "rebuilding" ->
-        "The graph is being rebuilt, so the backup is incomplete until `ge sync rebuild` has run on\
-        \ it (graph-in-maintenance: rebuilding)"
+        "The graph is being rebuilt, so the backup is incomplete. Once it is put back, "
+          <> shellCommand ("ge sync rebuild " <> shellWord (pack source))
+          <> " completes it (graph-in-maintenance: rebuilding)"
       _ ->
         "The graph is being changed by the sync service, so the backup may be incomplete\
         \ (graph-in-maintenance: "
@@ -309,8 +310,10 @@ describe source old' target copied = do
           <> ")"
   when isSynced $
     say "The graph's key isn't in the backup, which needs it to sync"
-  when isMerging $
-    say "A merge of the graph into another one has begun, which `ge sync resume` goes on with (merge-pending)"
+  when isMerging . say $
+    "A merge of the graph into another one has begun, which "
+      <> syncing (pack source)
+      <> " goes on with (merge-pending)"
   say "To put the backup back:"
   for_ (zip [1 :: Int ..] steps) \(n, step) -> say $ "  " <> tshow n <> ". " <> step
   where
@@ -325,7 +328,8 @@ describe source old' target copied = do
           <> " and below. Copy nothing into the old directory: that can damage its database",
         "Move the backup to its place: "
           <> moving (pack target) (pack source)
-          <> ", or with cp -R in place of mv to keep the backup"
+          <> ", or to keep the backup, copy it there: "
+          <> copying (pack target) (pack source)
       ]
         <> if isSynced
           then
@@ -333,22 +337,24 @@ describe source old' target copied = do
               "Run "
                 <> syncing old
                 <> " too, for the newest edits: those that weren't sent are only there. Delete it once"
-                <> " `ge sync status "
-                <> shellWord old
-                <> "` shows that nothing in it waits"
+                <> " "
+                <> shellCommand ("ge sync status " <> shellWord old)
+                <> " shows that nothing in it waits"
             ]
           else
             [ "Keep the old directory: what was edited since the backup is only there. If the graph"
-                <> " was synced since then, `ge sync add` refuses the backup and names the merge that"
+                <> " was synced since then, ge sync add refuses the backup and names the merge that"
                 <> " brings it in"
             ]
     -- mv would put it into a directory that is there
-    moving from to =
-      "`[ ! -e " <> shellWord to <> " ] && mv " <> unwords (map shellWord [from, to]) <> "`"
+    moving = ifFree "mv"
+    copying = ifFree "cp -R"
+    ifFree program from to =
+      shellCommand ("[ ! -e " <> shellWord to <> " ] && " <> program <> " " <> unwords (map shellWord [from, to]))
     -- without a bucket: each directory knows its own, also if the graph has moved
     -- since the backup
     syncing directory =
-      (if isMerging then "`ge sync resume " else "`ge sync add ") <> shellWord directory <> "`"
+      shellCommand ((if isMerging then "ge sync resume " else "ge sync add ") <> shellWord directory)
 
 counted :: Int -> Text -> Text
 counted 1 what = "1 " <> what

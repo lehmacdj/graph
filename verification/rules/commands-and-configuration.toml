@@ -568,7 +568,7 @@ app = [
 
 [[rule]]
 section = "ge-sync"
-text = "read from the item's attributes only, or `none (ge sync set-credentials stores them)`, and never the secret"
+text = "read from the item's attributes only, or `none` with the `ge sync set-credentials` command that stores them, and never the secret"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem",
