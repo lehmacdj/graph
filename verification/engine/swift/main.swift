@@ -8,7 +8,7 @@
 //              [loss] [ends] [files] [repair] [first] [keys] [merge] [retire] [pause]
 //              [edges] [same] [move] [clocks] [rebuild]
 //              [drift] [hidden] [merged] [many] [parallel] [stopped] [unstored]
-//              [threads] [trace]
+//              [threads] [kills] [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   outages   during some cycles, half of the requests fail
@@ -58,6 +58,8 @@
 //   stopped   a cycle is cancelled at a request
 //   unstored  during some cycles, a database refuses some or all segments, as
 //             if its disk was full
+//   kills     devices keep every file. Between any two steps on a graph's files, a
+//             program can be killed and the power fail, which is tried with copies.
 //   threads   tasks and stores run on several threads, so a seed doesn't repeat its run
 //
 // At the end the faults stop. If the bucket lost something, every device is
@@ -342,6 +344,7 @@ final class World: @unchecked Sendable {
             ?? FileManager.default.temporaryDirectory.path
         root = URL(filePath: temporary).appending(path: "engine-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        if faults.contains("kills") { try watchFiles(seed: seed) }
     }
 
     static func keys(_ graph: GraphID) -> GraphKeys {
@@ -584,7 +587,7 @@ final class World: @unchecked Sendable {
             // What the program still stores comes before or after this.
             let lock = isParallel ? try begin(d) : nil
             defer { sqlite3_close(lock) }
-            try FileManager.default.copyItem(at: d.directory, to: to)
+            try copyGraph(d.directory, to: to)
         }
         (d.engine, d.store, d.directory) = (nil, nil, to)
         return false
@@ -1250,6 +1253,9 @@ final class World: @unchecked Sendable {
         let sentBefore = sent
         guard try await setUp(d), try await resumed(d) else { return }
         let store = try open(d)
+        if faults.contains("kills"), try await !store.keepsAllFiles() {
+            try await store.keepAllFiles(true)
+        }
         let engine = try await engine(of: d, store)
         let id = try await store.deviceID(), start = clock + d.offset
         // A request made before can still be carried out under a newer id.
@@ -1367,6 +1373,8 @@ final class World: @unchecked Sendable {
     func steps(
         _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
     ) async throws -> SyncEngine.Cycle {
+        // What a client or the pins want, as the engine's other task does
+        if faults.contains("kills") { _ = try await engine.serveWants() }
         if isCalm || !faults.contains("between") || random.chance(0.5) {
             return try await engine.completeCycle(occasion)
         }
@@ -1431,7 +1439,7 @@ final class World: @unchecked Sendable {
         guard isPresent(d) else { return }
         close(d)
         let to = newDevice()
-        try FileManager.default.copyItem(at: d.directory, to: to.directory)
+        try copyGraph(d.directory, to: to.directory)
         (to.unsent, to.keys, to.add, to.hasJoined) = (d.unsent, d.keys, d.add, d.hasJoined)
         to.unsentRemovals = d.unsentRemovals
         (to.asked, to.askedAt, to.entry) = (d.asked, d.askedAt, d.entry)
@@ -1454,14 +1462,14 @@ final class World: @unchecked Sendable {
         if let backup = d.backup, random.chance(0.5) {
             d.asked = nil
             d.directory = root.appending(path: "restored-\(UUID())")
-            try FileManager.default.copyItem(at: backup, to: d.directory)
+            try copyGraph(backup, to: d.directory)
             mayBeLost.formUnion(d.unsent)
             d.unsent = []
             note("\(d.name) goes back")
             count("databases that went back")
         } else {
             let to = root.appending(path: "backup-\(UUID())")
-            try FileManager.default.copyItem(at: d.directory, to: to)
+            try copyGraph(d.directory, to: to)
             d.backup = to
             note("backup of \(d.name)")
         }
@@ -2020,7 +2028,7 @@ let known: Set = [
     "requests", "outages", "crash", "between", "copy", "restore", "gone", "status", "plant",
     "back", "older", "empty", "loss", "ends", "files", "repair", "first", "keys", "merge",
     "retire", "pause", "edges", "same", "move", "clocks", "rebuild", "drift", "hidden", "merged",
-    "many", "parallel", "stopped", "unstored", "threads",
+    "many", "parallel", "stopped", "unstored", "threads", "kills",
     "trace",
 ]
 let wrong = [
@@ -2039,7 +2047,12 @@ var failed = 0, stopped = 0, silent = 0, late: [UInt64] = []
 for seed in first..<first + runs {
     let world = try World(seed: seed, faults: faults)
     do {
-        let bad = try await world.run()
+        var bad = try await world.run()
+        if faults.contains("kills") {
+            world.early = []
+            try await world.checkKills()
+            bad += world.early
+        }
         if faults.contains("trace") {
             print(world.graph.hex, world.steps.joined(separator: "\n"))
         }

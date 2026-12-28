@@ -31,13 +31,14 @@ text = "Write to a temporary file in `blobs/`."
 [[rule]]
 section = "the-local-store"
 text = "Flush it to stable storage (`F_FULLFSYNC` on Apple platforms)."
+formal = ["engine/swift/Power.swift#checkKills"]
 ge = [
   "cli/src/DAL/Log/Blobs.hs#gives no file its name before all of them are flushed",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNameBeforeTheContentIsFlushed",
 ]
-gap = "A plain fsync in place of F_FULLFSYNC isn't noticed."
+gap = "For ge, a plain fsync in place of F_FULLFSYNC isn't noticed."
 
 [[rule]]
 section = "the-local-store"
@@ -49,8 +50,9 @@ gap = "The final path is checked, not atomic rename."
 [[rule]]
 section = "the-local-store"
 text = "Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable."
+formal = ["engine/swift/Power.swift#checkKills"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#filesThatAreThereAreFlushed"]
-gap = "Only opening the shard directory to flush an existing file is checked."
+gap = "For ge, the order of flush and rename isn't checked."
 
 [[rule]]
 section = "the-local-store"
@@ -72,6 +74,7 @@ gap = "The tests replace the path before the edit, not during the transaction."
 [[rule]]
 section = "the-local-store"
 text = "Only then commit that transaction."
+formal = ["engine/swift/Power.swift#checkKills"]
 ge = ["cli/src/DAL/Log/StoreSpec.hs#has the blobs stored before the change that refers to them"]
 gap = "The test requires a stored file, not durable flushes before commit."
 
@@ -84,6 +87,7 @@ gap = "The group fails together on read error but flush ordering is unchecked."
 [[rule]]
 section = "the-local-store"
 text = "No file gets its name before its content is on stable storage."
+formal = ["engine/swift/Power.swift#checkKills"]
 ge = [
   "cli/src/DAL/Log/Blobs.hs#gives no file its name before all of them are flushed",
 ]
@@ -837,12 +841,12 @@ gap = "The number of connections isn't checked."
 [[rule]]
 section = "fetching"
 text = "Those that have arrived are stored as a group: all their contents are durable before the first name, and all names before the transaction that marks them."
+formal = ["engine/swift/Power.swift#checkKills"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNamesBeforeTheContentsAreFlushed",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#flushesTheNamesLast",
 ]
 ge = "-"
-gap = "That the transaction comes after them isn't checked, nor a plain fsync in place of F_FULLFSYNC."
 
 [[rule]]
 section = "fetching"
