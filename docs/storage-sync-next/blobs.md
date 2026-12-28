@@ -52,7 +52,7 @@ Uploading blobs doesn't delay discovery or other changes. Each blob has its own 
 
 Version 1 doesn't chunk data. Chunked data can be added later with a new action kind or key, and no existing blobs would have to be migrated. A device that hasn't been upgraded keeps a chunked write unapplied until it is upgraded. This cost is accepted.
 
-Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`. This applies to local graphs too, since they may be synced later. Version 1 uploads each blob in one request. With padding and the envelope, the largest blob stays below R2's 5 GiB limit for one request. Otherwise, a larger file could be written locally and could then never be uploaded. Readers don't enforce this limit. [AGENT CHOICE: blob-size-limit]
+Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`. `:import` of a folder looks at the size of every file first, and refuses the whole import, naming each such file, before it stores anything. This applies to local graphs too, since they may be synced later. Version 1 uploads each blob in one request. With padding and the envelope, the largest blob stays below R2's 5 GiB limit for one request. Otherwise, a larger file could be written locally and could then never be uploaded. Readers don't enforce this limit. [AGENT CHOICE: blob-size-limit]
 
 ## Wants and pins
 

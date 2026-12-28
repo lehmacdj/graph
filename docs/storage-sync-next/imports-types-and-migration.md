@@ -91,7 +91,7 @@ A node may have several types or extensions, or none. None means that the type i
 
 - **Labels have it without an edge:** every plain label and every node that holds a label's name counts as `text/noeol`. [AGENT CHOICE: labels-without-types]
 - The user can give it to any other text, like any type. No program finds it from the content.
-- **`vi` drops one final newline** from what the editor saved if the data has this type, unless the data ended in a newline before the edit. It corrects the type first (see When a file changes), so nothing is dropped if the new content isn't text. It stores all other data exactly as the editor saved it, text included. So a note that is edited in vim ends in a newline afterwards.
+- **`vi` drops one final newline** from what the editor saved if the data has this type, unless the data ended in a newline before the edit. It corrects the type first (see When a file changes), so nothing is dropped if the new content isn't text. Nor if it isn't UTF-8 without U+0000, since in UTF-16, say, that byte can be half of a character. It stores all other data exactly as the editor saved it, text included. So a note that is edited in vim ends in a newline afterwards.
 
 ### Who writes types
 
