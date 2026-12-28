@@ -11,7 +11,7 @@ module Graph.Import.NodeFiles
 where
 
 import Control.Exception (fromException)
-import DAL.DirectoryFormat (legacyNodeDataFile, nodeDataFile)
+import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes, plainLabelFor)
@@ -43,7 +43,7 @@ import Models.NID
 import Models.Node
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
-import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
+import System.Directory (doesDirectoryExist, findExecutable, listDirectory, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, takeFileName)
 import System.IO.Error (modifyIOError)
 import System.Posix.Files (fileAccess)
@@ -75,7 +75,9 @@ importNodeFiles program cutFutureTimes source =
 -- it says that they don't give a tag or a place in a list any more.
 importNodeFilesWith ::
   IO POSIXTime -> (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> IO [Edge Text]
-importNodeFilesWith clock reached program cutFutureTimes source target' = readably Import do
+importNodeFilesWith clock reached program cutFutureTimes source' target' = readably Import do
+  -- commands for a shell must work in any directory
+  source <- dropTrailingPathSeparator <$> makeAbsolute source'
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
   unlessM (doesDirectoryExist source) . failWith $
     "there is no graph of node files at "
@@ -156,7 +158,7 @@ timesInTheFuture now tooLate = do
 refuse :: FilePath -> [Text] -> IO a
 refuse source problems =
   failWith . intercalate "\n\n" $
-    ["the graph at " <> pack source <> " wasn't imported. This has to be settled first:"]
+    ["the graph at " <> pack source <> " wasn't imported. This has to be settled first, in the order in which it is here. Stop at the first step that gives an error:"]
       <> problems
       <> [ "Nothing was written, and nothing in "
              <> pack source
@@ -169,18 +171,31 @@ refuse source problems =
 readSource :: IO POSIXTime -> (Stage -> IO ()) -> Bool -> FilePath -> SourceFiles -> IO (Plan, Set NID)
 readSource clock reached cutFutureTimes source noted = do
   let unknown = unknownFiles noted
-  described <- traverse (uncurry (describeUnknownIn source noted)) (mapToList unknown)
-  let ofUnknown =
+  asideAlready <- listDirectory asideDirectory `catch` \(_ :: IOError) -> pure []
+  let aside name =
+        "mv -n "
+          <> inShell (source </> name)
+          <> " "
+          <> inShell (asideDirectory </> unpack (unusedLabel (setFromList (map pack asideAlready)) (pack name)))
+  described <- traverse (uncurry (describeUnknownIn aside source noted)) (mapToList unknown)
+  let withDirectory problems
+        | any (pack asideSuffix `isInfixOf`) problems =
+            ( "No step here deletes a file. Those that aren't needed are moved aside, to a directory \
+              \beside the graph. This makes it, in a shell: mkdir -p "
+                <> inShell asideDirectory
+            )
+              : problems
+        | otherwise = problems
+      ofUnknown =
         listing
           ( "ge knows only the node files (<id>.json) and data files (<id>.data) of a graph, so \
             \nothing of these in "
               <> pack source
-              <> " would be in the new graph (unknown-files). Move them elsewhere or \
-                 \delete them, unless it says otherwise here"
+              <> " would be in the new graph (unknown-files)"
           )
           described
   -- reading a pipe would wait for good
-  when (any (\(name, f) -> isNodeFile name && f.kind == Waiting) (mapToList unknown)) $ refuse source ofUnknown
+  when (any (\(name, f) -> isNodeFile name && f.kind == Waiting) (mapToList unknown)) $ refuse source (withDirectory ofUnknown)
   scan <-
     runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source scanGraph))
       >>= either throwIO pure
@@ -201,7 +216,7 @@ readSource clock reached cutFutureTimes source noted = do
             <> counted (length unknown) "file"
             <> " in it that ge doesn't know, such as one that iCloud hasn't downloaded. Look at \
                \that first, since `fix` removes the edges to a node whose file is missing:\n- "
-            <> intercalate "\n- " described
+            <> intercalate "\n- " (withDirectory described)
   now <- clock
   let nodes = readableNodes scan.files
       dataFiles = setFromList [n | n <- keys scan.files.others, dataFile n `member` noted, dataFile n `notMember` unknown]
@@ -213,11 +228,16 @@ readSource clock reached cutFutureTimes source noted = do
         [ quoteLabel (pack (dataFile o))
             <> " and "
             <> tshow n
-            <> ": mv "
-            <> unwords (map (shellWord . pack . legacyNodeDataFile source) [o, n])
+            <> ": "
+            -- (where capitals are ignored, the second name is that of the file)
+            <> "mv -n "
+            <> unwords (map inShell [file o, file o <> ".renamed"])
+            <> " && mv -n "
+            <> unwords (map inShell [file o <> ".renamed", file n])
         | o <- toList orphans,
           n <- findWithDefault [] (ignoringCapitals o) withoutData
         ]
+      file = legacyNodeDataFile source
       withoutData = Map.fromListWith (<>) [(ignoringCapitals n, [n]) | n <- keys nodes, n `notMember` withData]
       ignoringCapitals = toLower . nidRepresentation
       planned = planImport nodes withData (justIfTrue (not cutFutureTimes) (floor (now * 1000)))
@@ -226,6 +246,20 @@ readSource clock reached cutFutureTimes source noted = do
   unreadable <- filterM (fmap not . mayRead) (toList withData)
   hasFileProgram <- isJust <$> findExecutable "file"
   tooLate <- timesInTheFuture now obstacles.tooLate
+  let ownIds = (fixedNodes `difference` systemNodeNIDs) `Set.intersection` Map.keysSet nodes
+      systemData = (withData `Set.intersection` nodesWithFixedData) `difference` ownIds
+      inUse = filterSet ((`notMember` ownIds) . (.node)) obstacles.inUse
+      -- of one message, all new nodes get different labels
+      atOrigin = labelsFrom nilNID
+      dataLabels = newLabels atOrigin [(n, "data of " <> nidRepresentation n) | n <- toList systemData]
+      ownLabels = newLabels (atOrigin <> setFromList (toList dataLabels)) [(n, "instead of " <> nidRepresentation n) | n <- toList ownIds]
+      inUseLabels = newLabels (atOrigin <> setFromList (toList dataLabels <> toList ownLabels)) (labelsWanted inUse)
+      newFor n = newNode . findWithDefault "" n
+      labelsFrom :: NID -> Set Text
+      labelsFrom n = setFromList [c.transition | Just node <- [lookup n nodes], c <- toList node.outgoing]
+  attributes <-
+    fmap (mapFromList @(Map NID [Text])) . for (toList (withData `Set.intersection` (systemData <> ownIds <> setFromList [u.node | u <- toList inUse]))) $ \n ->
+      (n,) <$> (userAttributes (file n) `catch` \(_ :: IOError) -> pure [])
   let problems =
         ofUnknown
           <> listing
@@ -250,9 +284,8 @@ readSource clock reached cutFutureTimes source noted = do
               ]
                 <> [ tshow n
                        <> ": it is larger than 4 GiB, the most that a node can hold \
-                          \(blob-too-large). Move "
-                       <> pack (dataFile n)
-                       <> " elsewhere"
+                          \(blob-too-large). This moves it aside, in a shell: "
+                       <> aside (dataFile n)
                    | n <- toList withData,
                      tooLarge n
                    ]
@@ -265,7 +298,7 @@ readSource clock reached cutFutureTimes source noted = do
                  else
                    ( "The rest can be settled in ge. This opens the graph, and then the commands below \
                      \can be typed as they are: ge "
-                       <> shellWord (pack source)
+                       <> inShell source
                    )
                      : forGe
              )
@@ -273,23 +306,10 @@ readSource clock reached cutFutureTimes source noted = do
         listing
           "data on system nodes, which can't be changed in a SQLite graph (system-node-data). \
           \These commands move it to new nodes"
-          [ withCommands (tshow n) (("mk " <> new) : movingData n new)
-          | n <- toList (withData `Set.intersection` nodesWithFixedData),
-            let new = newNode ("data of " <> nidRepresentation n)
+          [ withCommands (tshow n <> lackingOn n) [making new (Just n)]
+          | n <- toList systemData,
+            let new = newFor n dataLabels
           ]
-          <> listing
-            "these nodes have ids that a SQLite graph gives to nodes of its own \
-            \(fixed-ids-in-use). These commands move all that they hold to new nodes, and then remove their files, which \
-            \ge itself doesn't do for such nodes"
-            [ withCommands (tshow n) $
-                [ "mk " <> new,
-                  "mv " <> tshow n <> "/(* | ~*) " <> new
-                ]
-                  <> ["at " <> new <> " sd " <> tshow n | n `member` withData]
-                  <> ["and then, in a shell: rm " <> unwords (map (shellWord . pack) (filesOf n))]
-            | n <- toList ((fixedNodes `difference` systemNodeNIDs) `Set.intersection` Map.keysSet nodes),
-              let new = newNode ("instead of " <> nidRepresentation n)
-            ]
           <> listing
             "labels can't have the character U+0000 (label-with-nul). These commands take it out"
             [ withCommands (shownEdge e) ["rn " <> path e.transition <> "/" <> tshow e.sink <> " " <> path (filter (/= '\0') e.transition)]
@@ -304,20 +324,37 @@ readSource clock reached cutFutureTimes source noted = do
             | e <- toList obstacles.namesInUse,
               let path label = tshow e.source <> "/" <> quoteLabel label
             ]
-          <> ( if null obstacles.inUse
+          <> ( if null inUse
                  then []
                  else
                    "a SQLite graph has no nodes for days, months and years, only the times that they \
                    \give to other nodes. It has no index of file hashes, and stores imported URLs by \
                    \their domains. So these edges and data would be lost (nodes-left-out-in-use). For \
-                   \each node, move them to a new node or remove them. To move them to a node of yours, \
-                   \type only the lines with mv and sd, with its id in place of the new node:"
-                     : describeInUse (labelsFrom nilNID) obstacles.inUse
+                   \each node, either move them to a new node or remove them. To move its edges to a \
+                   \node of yours, type the mv only up to the ;, with the id of that node in place of the new one:"
+                     : describeInUse (aside . dataFile) inUseLabels attributes inUse
              )
-      labelsFrom :: NID -> Set Text
-      labelsFrom n = setFromList [c.transition | Just node <- [lookup n nodes], c <- toList node.outgoing]
-      filesOf n =
-        nodeDataFile source n ".json" : [legacyNodeDataFile source n | n `member` withData]
+          -- last, since edges of the nodes above can lead to them
+          <> listing
+            "these nodes have ids that a SQLite graph gives to nodes of its own \
+            \(fixed-ids-in-use). These commands move all that they hold to new nodes. The one for a \
+            \shell then moves the node's file aside, which ge itself doesn't do for such nodes, \
+            \unless there is still something in it"
+            [ withCommands (tshow n <> lackingOn n) $
+                [making new (justIfTrue (n `member` withData) n)]
+                  -- first the ends that lead to it, also of its edges to itself
+                  <> ["mv " <> tshow n <> "/~* " <> new, "mv " <> tshow n <> "/* " <> new]
+                  <> [ "in a shell: [ -e "
+                         <> inShell (file n)
+                         <> " ] || grep -q '\"n\"' "
+                         <> inShell (source </> nodeFile n)
+                         <> " || "
+                         <> aside (nodeFile n)
+                     ]
+            | n <- toList ownIds,
+              let new = newFor n ownLabels
+            ]
+      lackingOn n = lacking (findWithDefault [] n attributes)
       withCommands what commands = intercalate "\n  " (what : commands)
   case planned of
     Right plan | null problems -> do
@@ -326,8 +363,12 @@ readSource clock reached cutFutureTimes source noted = do
         \only where they are (data-without-node): "
           <> intercalate ", " [pack (legacyNodeDataFile source n) | n <- toList orphans]
       pure (plan, withData)
-    _ -> refuse source problems
+    _ -> refuse source (withDirectory problems)
   where
+    asideDirectory = source <> asideSuffix
+    asideSuffix = ".moved-aside"
+    inShell = shellWord . pack
+    nodeFile = takeFileName . metadataFile source
     dataFile = takeFileName . legacyNodeDataFile source
     mayRead n = fileAccess (legacyNodeDataFile source n) True False False
 

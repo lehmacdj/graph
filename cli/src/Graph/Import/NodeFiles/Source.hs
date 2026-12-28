@@ -31,7 +31,7 @@ import Graph.Fsck (classifyFileName)
 import Models.NID
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
-import System.Directory (listDirectory)
+import System.Directory (listDirectory, pathIsSymbolicLink)
 import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.FilePath (takeFileName)
 import System.Posix.Files
@@ -131,47 +131,78 @@ unknownFiles = filterWithKey \name f -> not (f.kind == File && (isNodeFile name 
 -- | What the file with this name is, as far as that can be told, and what to do
 -- about it. Of the files' contents, only a conflict copy is read, and what it is
 -- a copy of.
-describeUnknownIn :: FilePath -> SourceFiles -> FilePath -> SourceFile -> IO Text
-describeUnknownIn dir files name f = case conflictCopyOf name of
+--
+-- Given the command that moves the file with this name aside: none here may
+-- delete or overwrite a file.
+describeUnknownIn :: (FilePath -> Text) -> FilePath -> SourceFiles -> FilePath -> SourceFile -> IO Text
+describeUnknownIn aside dir files name f = case conflictCopyOf name of
   Just (original, n) | f.kind == File -> (quoteLabel (pack name) <>) <$> compared original n
-  _ -> pure (describeUnknown name f.kind)
+  _
+    | ".icloud" `isSuffixOf` name || isNodeFile name -> pure (describeUnknown name f.kind)
+    | otherwise -> pure (describeUnknown name f.kind <> ". This moves it aside, in a shell: " <> aside name)
   where
     compared original n
       | Just o <- lookup original files,
         o.kind == File = do
-          same <-
-            if o.size == f.size
-              then try (sameBytes (dir </> name) (dir </> original))
-              else pure (Right False)
-          case same of
-            Right True ->
-              pure (" has the same bytes as " <> pack original <> ", so it can go, in a shell: rm " <> path name)
-            Right False -> do
-              (copy, first') <- (,) <$> sizeAndDate f <*> sizeAndDate o
-              pure $
-                " differs from "
-                  <> pack original
-                  <> ". It has "
-                  <> copy
-                  <> ", and "
-                  <> pack original
-                  <> " has "
-                  <> first'
-                  <> ". Look at both, keep the right one as "
-                  <> pack original
-                  <> ", and move the other elsewhere"
-            Left (e :: IOException) ->
-              pure (" can't be compared with " <> pack original <> " (" <> tshow e <> "). Compare them yourself")
+          isLink <- pathIsSymbolicLink (dir </> original)
+          if isLink
+            then pure (" may be what " <> pack original <> " leads to, which is only a link. Make that a file of its own first")
+            else comparedWith original o
       | ("." <> original <> ".icloud") `member` files =
           pure (" is a copy of " <> pack original <> ", which iCloud hasn't downloaded: download that first")
       | original `member` files =
           pure (" is a copy of " <> pack original <> ", which is no file itself. See to that first")
-      | isNodeFile original =
-          pure (" is all that there is of the file of " <> tshow n <> ". This makes it that file, in a shell: " <> putting original)
-      | nodeFile n `member` files =
-          pure (" is the only data of " <> tshow n <> ", which has none now. This makes it its data, in a shell: " <> putting original)
+      | isNodeFile original = pure $ case otherCopies original of
+          [] -> " is all that there is of the file of " <> tshow n <> ". This makes it that file, in a shell: " <> putting original
+          others -> oneOf original others
+      | isFile (nodeFile n) = pure $ case otherCopies original of
+          [] -> " is the only data of " <> tshow n <> ", which has none now. This makes it its data, in a shell: " <> putting original
+          others -> oneOf original others
+      | (_ : _) <- nodeCopies =
+          pure (" is data of " <> tshow n <> ", whose own file " <> nodeFile' <> " isn't there, but only " <> quoted nodeCopies <> ". See to that first, and then import again to see what to do with the data")
       | otherwise =
-          pure (" is the only data of " <> tshow n <> ", but there is no such node, so nothing in the graph uses it")
+          pure (" is data of " <> tshow n <> ", but there is no such node, so nothing in the graph uses it. This moves it aside, in a shell: " <> aside name)
+      where
+        nodeFile' = pack (nodeFile n)
+        nodeCopies =
+          otherCopies (nodeFile n) <> filter (`member` files) [nodeFile n, "." <> nodeFile n <> ".icloud"]
+    isFile other = maybe False ((== File) . (.kind)) (lookup other files)
+    otherCopies original = [other | other <- keys files, other /= name, (fst <$> conflictCopyOf other) == Just original]
+    quoted = intercalate " and " . map (quoteLabel . pack)
+    oneOf original others =
+      " and "
+        <> quoted others
+        <> " are copies of "
+        <> pack original
+        <> ", which isn't there. Look at them, and make only the right one that file, in a shell: "
+        <> putting original
+    comparedWith original o = do
+      same <-
+        if o.size == f.size
+          then try (sameBytes (dir </> name) (dir </> original))
+          else pure (Right False)
+      case same of
+        Right True ->
+          pure (" has the same bytes as " <> pack original <> ", so it isn't needed. This moves it aside, in a shell: " <> aside name)
+        Right False -> do
+          (copy, first') <- (,) <$> sizeAndDate f <*> sizeAndDate o
+          pure $
+            " differs from "
+              <> pack original
+              <> ". It has "
+              <> copy
+              <> ", and "
+              <> pack original
+              <> " has "
+              <> first'
+              <> (if isNodeFile original then ". An edge may be only in the copy, so read both: diff " else ". Compare them, such as with cmp ")
+              <> path name
+              <> " "
+              <> path original
+              <> ". If the copy isn't needed, this moves it aside, in a shell: "
+              <> aside name
+        Left (e :: IOException) ->
+          pure (" can't be compared with " <> pack original <> " (" <> tshow e <> "). Compare them yourself")
     putting original = "mv -n " <> path name <> " " <> path original
     path = shellWord . pack . (dir </>)
     nodeFile = takeFileName . metadataFile dir

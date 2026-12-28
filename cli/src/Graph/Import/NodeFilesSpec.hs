@@ -211,14 +211,30 @@ spec_importNodeFiles = do
     writeFile (source </> copyOf (n 4)) "nobody's"
     importing'
       `shouldThrow` says
-        [ show (copyOf (n 1)) <> " has the same bytes as " <> digits (n 1) <> ".data, so it can go",
-          "rm " <> source' (copyOf (n 1)),
+        [ show (copyOf (n 1)) <> " has the same bytes as " <> digits (n 1) <> ".data, so it isn't needed",
+          "mkdir -p " <> source <> ".moved-aside\n",
+          "mv -n " <> source' (copyOf (n 1)) <> " '" <> source <> ".moved-aside" </> copyOf (n 1) <> "'\n",
+          "cmp " <> source' (copyOf (n 2)) <> " " <> source' (digits (n 2) <> ".data"),
           show (copyOf (n 2)) <> " differs from " <> digits (n 2) <> ".data. It has 4 bytes of ",
           "3.data\" differs from " <> digits (n 2) <> ".data. It has 6 bytes of ",
           show (copyOf (n 3)) <> " is the only data of " <> show (n 3) <> ", which has none now",
           putting (n 3),
-          show (copyOf (n 4)) <> " is the only data of " <> show (n 4) <> ", but there is no such node"
+          show (copyOf (n 4)) <> " is data of " <> show (n 4) <> ", but there is no such node"
         ]
+    -- no step deletes a file
+    importing' `shouldThrow` (not . says [": rm "])
+    -- one more copy without the first, and data beside a copy of the node's file
+    writeFile (source </> (digits (n 3) <> " 3.data")) "or this"
+    writeFile (source </> (digits (n 4) <> " 2.json")) "{}"
+    importing'
+      `shouldThrow` says
+        [ show (copyOf (n 3)) <> " and " <> show (digits (n 3) <> " 3.data") <> " are copies of " <> digits (n 3) <> ".data, which isn't there",
+          show (copyOf (n 4)) <> " is data of " <> show (n 4) <> ", whose own file " <> digits (n 4) <> ".json isn't there, but only " <> show (digits (n 4) <> " 2.json")
+        ]
+    -- a file that is only a link to its copy
+    removeFile (legacyNodeDataFile source (n 1))
+    createFileLink (copyOf (n 1)) (legacyNodeDataFile source (n 1))
+    importing' `shouldThrow` says [show (copyOf (n 1)) <> " may be what " <> digits (n 1) <> ".data leads to, which is only a link"]
     -- the file of a node, without which the graph is damaged
     renameFile (metadataFile source (n 1)) (source </> (digits (n 1) <> " 2.json"))
     importing' `shouldThrow` says ["damaged-graph", "2.json\" is all that there is of the file of " <> show (n 1)]
@@ -254,7 +270,12 @@ spec_importNodeFiles = do
     let source = dir </> "source.g"
         Just label = lookup "tags" hierarchyLabels
     write source [Edge nilNID "a" (n 1)] [(label, "strangers")]
-    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label, "/(* | ~*) ", digits label <> ".json"]
+    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label, "/~* ", "|| grep -q '\"n\"' ", digits label <> ".json"]
+    -- which is said once, also of a node with data that can't be changed
+    let Just name = find (\s -> s.nid `notMember` systemNodeNIDs) systemNodes
+    removePathForcibly source
+    write source [Edge nilNID "a" name.nid] [(name.nid, "strange")]
+    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` (not . says ["system-node-data"])
   it "refuses data whose name differs from its node's only in capitals" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         importing' = importNodeFiles "ge test" False source (dir </> "new.g")
