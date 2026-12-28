@@ -22,6 +22,9 @@ public struct EngineOptions: Sendable {
     /// (`ConfiguredGraph.isStopped`). The engine asks right before it carries out a request
     /// to retire a device or to rejoin, and leaves the request alone then.
     public var isStopped: @Sendable () -> Bool = { false }
+    /// Called by `SyncEngine.run` after each discovery that succeeded, before the next cycle. When
+    /// the engine is to stop, its task is cancelled.
+    public var didDiscover: @Sendable () async -> Void = {}
     public var now: @Sendable () -> ContinuousClock.Instant = { .now }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 

@@ -220,6 +220,8 @@ private actor EntryRunner {
     /// What the entry can be without another runner. After the step to a new place it is without
     /// the request for that, which this one removes.
     private var own: [GraphConfiguration]
+    /// The entry whose step is done and whose request couldn't be removed, and why it couldn't.
+    private var unremoved: (entry: GraphConfiguration, reason: String)?
     private let context: ServiceContext
     private let keys: any GraphKeyStore
     /// Whether to do only what can be done now.
@@ -362,6 +364,7 @@ private actor EntryRunner {
         options.isStopped = { [configuration = context.configuration, entry] in
             (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
         }
+        options.didDiscover = { [weak self] in await self?.removeRequest(of: store) }
         let engine = SyncEngine(
             store: store, lock: lock, bucket: bucket, graph: entry.graphID, remote: remote.remote,
             keys: keys, options: options)
@@ -377,6 +380,7 @@ private actor EntryRunner {
 
     /// The step to a new place, if the entry asks for one.
     private func goToItsPlace(_ store: LogStore, _ now: GraphConfiguration) async throws {
+        unremoved = nil
         guard let origin = now.origin else { return }
         let directory = now.directory
         do {
@@ -385,8 +389,9 @@ private actor EntryRunner {
                     await self?.expect(GraphConfiguration(directory: directory, $0))
                 }
             if let failure {
+                unremoved = (now, describe(failure))
                 return log("The \(origin.kind.name) of \(directory) is done, but its request couldn't "
-                    + "be removed from the configuration. The next start tries that again: "
+                    + "be removed from the configuration. The sync service tries that again: "
                     + describe(failure))
             }
             own = [GraphConfiguration(directory: directory, after)]
@@ -394,6 +399,27 @@ private actor EntryRunner {
             throw IsOutOfDate()
         }
         log("\(directory) is \(now.graph.place) now")
+    }
+
+    /// Tries again to remove the request of a step that is done, if one is left.
+    private func removeRequest(of store: LogStore) async {
+        guard let (now, last) = unremoved, directory == FileID(now.directory) else { return }
+        do {
+            let after = try await context.configuration.entry(directory: now.directory)
+                .removeRequest(of: store, as: now.graph) { [weak self] in
+                    await self?.expect(GraphConfiguration(directory: now.directory, $0))
+                }
+            own = [GraphConfiguration(directory: now.directory, after)]
+            unremoved = nil
+            log("Removed the request that was left in the configuration of \(now.directory)")
+        } catch is EntryHasChanged {
+            // The service looks at the change.
+        } catch {
+            let reason = describe(error)
+            if reason == last || Task.isCancelled { return }
+            unremoved = (now, reason)
+            log("The request in the configuration of \(now.directory) still can't be removed: \(reason)")
+        }
     }
 
     /// Another entry that is this runner's.

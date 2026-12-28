@@ -5,7 +5,7 @@ import Synchronization
 
 /// The entry has changed since it was read, or names a graph that may not sync now. Whoever
 /// starts an engine has to look at it again.
-package struct EntryHasChanged: Error {}
+public struct EntryHasChanged: Error {}
 
 extension GraphEntry {
     /// The step to a new place, which is part of starting an engine
@@ -13,12 +13,12 @@ extension GraphEntry {
     /// holds the graph's engine lock and starts its engine next.
     ///
     /// If it throws, no engine may start. Once the database is where the request leads, the engine
-    /// may, also if the request couldn't be removed: the next start removes it.
+    /// may, also if the request couldn't be removed: `removeRequest` tries that again.
     /// - Parameter entry: as it was read under the engine lock.
     /// - Parameter willChange: called before the request is removed, with what the entry is then,
     ///   so that a service doesn't take that for a change by someone else.
     /// - Returns: what the entry is now, and why the request is still there.
-    package func finishRequest(
+    public func finishRequest(
         of store: LogStore, as entry: ConfiguredGraph,
         willChange: @Sendable (ConfiguredGraph) async -> Void = { _ in }
     ) async throws -> (entry: ConfiguredGraph, failure: (any Error)?) {
@@ -45,6 +45,28 @@ extension GraphEntry {
             return (entry, error)
         }
         return (after, nil)
+    }
+
+    /// Removes the request that `finishRequest` couldn't remove. For whoever runs the engine, after
+    /// each discovery (`SyncEngine.Cycle.hasDiscovered`) until this doesn't throw. Until then, a
+    /// backup that takes the graph's place would follow to the new one by itself.
+    /// - Parameter entry: as `finishRequest` returned it.
+    /// - Parameter willChange: as for `finishRequest`.
+    /// - Returns: what the entry is now.
+    public func removeRequest(
+        of store: LogStore, as entry: ConfiguredGraph,
+        willChange: @Sendable (ConfiguredGraph) async -> Void = { _ in }
+    ) async throws -> ConfiguredGraph {
+        var after = entry
+        after.origin = nil
+        try await change { [after] current in
+            guard current == entry, try await store.syncState().place == entry.place else {
+                throw EntryHasChanged()
+            }
+            await willChange(after)
+            current = after
+        }
+        return after
     }
 }
 

@@ -2563,4 +2563,50 @@ func eventually(
         #expect(entry.graph != state.graph)
         #expect((entry.origin != nil) == (change == "request"))
     }
+
+    /// The file can't be written when the step is done. The service removes the request while its
+    /// engine runs, and goes on with that one.
+    @Test func serviceRemovesTheRequestLater() async throws {
+        let (mac, store) = try await configured()
+        // This also makes what the service needs beside the file.
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        let state = try await store.syncState()
+        try mac.configuration.change {
+            let from = $0.graphs[0].graph.place
+            $0.graphs[0].prefix = "q"
+            $0.graphs[0].origin = GraphOrigin(
+                .move, from: from, to: $0.graphs[0].graph.place, device: state.device)
+        }
+        let entry = try mac.configuration.load().graphs[0]
+        let support = mac.configuration.url.deletingLastPathComponent().path
+        let starts = mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count
+        #expect(chmod(support, 0o500) == 0)
+        defer { chmod(support, 0o700) }
+        try await mac.whileServing {
+            try await eventually {
+                let now = try await store.syncState()
+                return now.place == entry.graph.place && now.repair == nil
+            }
+            #expect(try mac.configuration.load().graphs == [entry])
+            #expect(mac.log.contains("but its request couldn't be removed"), "\(mac.log)")
+            #expect(chmod(support, 0o700) == 0)
+            // Everything is looked at again, as after any change that is posted.
+            try await eventually {
+                DarwinNotification.post(ConfigurationFile.changedNotification)
+                return try mac.configuration.load().graphs[0].origin == nil
+            }
+            var after = entry
+            after.origin = nil
+            #expect(try mac.configuration.load().graphs == [after])
+            // The engine of this one says when the service has read the file again.
+            _ = try await mac.create("h")
+            _ = try await mac.run(["add", "h"] + mac.remote)
+            try await eventually { mac.log.contains("Syncing \(mac.path("h"))\n") }
+        }
+        let log = mac.log
+        #expect(log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == starts + 1, "\(log)")
+        #expect(log.components(separatedBy: "Removed the request").count == 2, "\(log)")
+    }
 }

@@ -923,7 +923,11 @@ public actor SyncEngine {
             if isLast { await parts?.files.stop() }
             let occasion = isLast ? .flush : nextOccasion
             nextOccasion = .due
-            let task = Task { await self.cycle(occasion) }
+            let task = Task { [options] in
+                let cycle = await self.cycle(occasion)
+                if cycle.hasDiscovered { await options.didDiscover() }
+                return cycle
+            }
             current = task
             let limit = !isLast ? nil : Task { [options] in
                 try await options.sleep(Self.longestLastUpload)

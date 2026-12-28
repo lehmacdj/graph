@@ -246,6 +246,51 @@ private struct RecordingEntry: GraphEntry {
         try await expectWhole([other, source], way)
     }
 
+    /// The engine still runs once the entry can be written again, and the request goes without another
+    /// start. Whatever it kept from beginning begins then.
+    @Test(arguments: Way.allCases) func requestIsRemovedLater(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        try await ask(source, way)
+        await source.setCanRemoveRequests(false)
+        var device = try await source.device()
+        let entry = try #require(await source.entry)
+        #expect(entry.origin != nil)
+        #expect(try await #require(device).engine.cycle(.now).hasDiscovered)
+        await #expect(throws: POSIXError.self) {
+            _ = try await source.removeRequest(of: source.store, as: entry)
+        }
+        await #expect { _ = try await DeviceRequest.begin(.rejoin, source.store, entry: source) } throws: {
+            "\($0)".contains("(move-pending)")
+        }
+        #expect(await source.entry == entry)
+
+        await source.setCanRemoveRequests(true)
+        #expect(try await #require(device).engine.cycle(.now).hasDiscovered)
+        let after = try await source.removeRequest(of: source.store, as: entry)
+        device = nil
+        #expect(after == ConfiguredGraph(way.target, remote: newOptions))
+        #expect(await source.entry == after)
+        // Not a second time, and not for an entry that says something else by now.
+        await #expect(throws: EntryHasChanged.self) {
+            _ = try await source.removeRequest(of: source.store, as: entry)
+        }
+        try after.checkNothingWaits(source.store.directory)
+        _ = try await source.recovery.planMove(to: oldOptions, in: world.old)
+        try await expectWhole([other, source], way)
+    }
+
+    /// The database isn't at the place that the entry names, such as after a backup was put back. The
+    /// next start decides about the request.
+    @Test(arguments: Way.allCases) func requestStaysForAnotherDatabase(way: Way) async throws {
+        let (_, source) = try await setup(way)
+        try await ask(source, way)
+        let entry = try #require(await source.entry)
+        await #expect(throws: EntryHasChanged.self) {
+            _ = try await source.removeRequest(of: source.store, as: entry)
+        }
+        #expect(await source.entry == entry)
+    }
+
     // MARK: The entry has changed
 
     private func requests() async -> [[InMemoryObjectStore.Request: Int]] {
