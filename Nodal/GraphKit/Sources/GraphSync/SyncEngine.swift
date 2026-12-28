@@ -770,10 +770,25 @@ public actor SyncEngine {
     /// anything to do that it can do now. For a program that doesn't `run` the
     /// engine. With one fetch and one file in flight, the requests always have
     /// the same order.
+    ///
+    /// If that never ends, because something fails again in every round, it stops
+    /// after far more rounds than all changes can need. If it leaves something to
+    /// send without a reason that the user is told, with `.now` or by stopping so,
+    /// the result has an error, which is recorded too.
+    ///
+    /// Throws `CancellationError` if it is cancelled.
     public func completeCycle(_ occasion: Occasion = .now) async throws -> Cycle {
-        var progress = await parts?.files.progress ?? 0
+        // If it can't be read, the cycle says why.
+        let newest = try? await store.syncState().newestChange
+        // A round does all that is known, and a repair learns of 1,000 files at a time.
+        var rounds = 20 + (newest ?? 0) / Int64(BucketRepair.mostFiles)
+        var last = parts?.files
+        var progress = await last?.progress ?? 0
         var cycle = await cycle(occasion)
-        while let files = parts?.files {
+        while rounds > 0, let files = parts?.files {
+            rounds -= 1
+            // The device has rejoined, or reached the bucket for the first time.
+            if files !== last { (last, progress) = (files, 0) }
             _ = try await serveFiles()
             let now = await files.progress
             if now == progress { break }
@@ -784,7 +799,26 @@ public actor SyncEngine {
             next.updatedDevices.formUnion(cycle.updatedDevices)
             cycle = next
         }
+        try Task.checkCancellation()
+        if cycle.state == .syncing, cycle.error == nil, occasion == .now || rounds == 0,
+            let newest, try await leavesSomething(through: newest)
+        {
+            cycle.errors = ["\(NotAllSent())"]
+            try await store.setLastErrors(cycle.errors)
+        }
         return cycle
+    }
+
+    /// Whether something isn't sent, and nothing tells the user why.
+    /// - Parameter newest: later changes wait for the next call.
+    private func leavesSomething(through newest: Int64) async throws -> Bool {
+        let state = try await store.syncState()
+        // The next call serves a request that came meanwhile, and the user sees it.
+        if state.isRejoinRequested || state.isRepairNew || options.isStopped() { return false }
+        if state.repair != nil { return true }
+        // Each of these has a notice.
+        let refused = await parts?.uploader.heldBack ?? []
+        return try await store.unsentCount(through: newest, except: refused) > 0
     }
 
     // MARK: Running
@@ -908,6 +942,14 @@ public actor SyncEngine {
             try await options.sleep(max(.zero, time - options.now()))
             signal.yield()
         }
+    }
+}
+
+/// A call of `completeCycle` leaves something without another reason.
+struct NotAllSent: Error, CustomStringConvertible {
+    var description: String {
+        "Not everything could be sent to the bucket this time. The next sync goes on with it "
+            + "(not-all-sent)"
     }
 }
 
