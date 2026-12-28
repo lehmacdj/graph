@@ -976,15 +976,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the import.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
 
-## import-unknown-files
-
-- **Chosen:** A file or directory in the source that the import doesn't know stops it, before any data is read. All of them are listed.
-- **Instead of:** (a) A warning after the import, which is easy to miss when the old graph is then given up. (b) An option to go on, since moving the files away does the same. (c) Taking data under other names, which needs a guess at which file is right.
-- **Why:** The owner's graph is in iCloud Drive, where a file that isn't downloaded or is in conflict can have another name. Its node then arrived without data and without a message.
-- **Not checked:** Whether the owner's graph has such files.
-- **To change it later:** Change the import.
-- **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
-
 ## import-target
 
 - **Chosen:** Nothing may be at the target of an import. A target inside the source or in iCloud Drive is refused.
