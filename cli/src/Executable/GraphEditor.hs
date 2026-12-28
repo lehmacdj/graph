@@ -50,7 +50,7 @@ import Executable.GraphEditor.Sync (runSync)
 import Foreign (Ptr, allocaBytes, castPtr, peek)
 import Foreign.C.Error (throwErrnoIfMinus1_)
 import Foreign.C.Types (CInt (..), CULong (..))
-import Foreign.Ptr (FunPtr, castPtrToFunPtr, nullPtr, plusPtr)
+import Foreign.Ptr (FunPtr, castPtrToFunPtr, nullFunPtr, nullPtr, plusPtr)
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.IO.Exception
   ( IOErrorType (ResourceExhausted, ResourceVanished),
@@ -449,34 +449,56 @@ graphDirInitialization program graphDir options = do
           exitWith (ExitFailure 1)
 
 -- | Run the action so that SIGINT (Ctrl-C), SIGTERM and SIGHUP end the process
--- only after what the action does when it is stopped, however many arrive. One
--- that the action no longer notices ends the process after it.
---
--- SIGTERM and SIGHUP keep the handlers that they get here, which then end the
--- process at once. If they got back their default action, the runtime would
--- drop one that arrives as the action ends and that it has not yet passed on.
--- SIGINT gets back the runtime's own handler, which such a one then goes to.
+-- only after what the action does when it is stopped, however many arrive.
 cleaningUpAtSignal :: IO a -> IO a
 cleaningUpAtSignal action = do
   main <- myThreadId
+  endedBySignals
+    [Signals.sigINT, Signals.sigTERM, Signals.sigHUP]
+    ( \signal -> \case
+        Running -> E.throwTo main (EndedBySignal signal)
+        StoppedBy _ -> pure ()
+        Done -> endNowBy signal
+    )
+    (pure ())
+    action
+
+-- | Run the action with this handler for the signals, which gets how far the
+-- action was when the signal arrived, and is to stop the action at the first.
+-- If one arrived before the action was done, also if the action no longer
+-- noticed, the process then does what is given to be done last, and ends by it.
+-- A SIGTERM or SIGHUP that the process was started to ignore, as SIGHUP under
+-- @nohup@, stays ignored. (For SIGINT the runtime installs its own handler
+-- before the program runs, so that this can't be asked any more.)
+--
+-- SIGTERM and SIGHUP keep the handler, for which the action is then 'Done'. If
+-- they got back their default action, the runtime would drop one that arrives
+-- as the action ends and that it has not yet passed on. SIGINT gets back the
+-- handler before, the runtime's own, which such a one then goes to.
+endedBySignals ::
+  [Signals.Signal] -> (Signals.Signal -> UntilSignal -> IO ()) -> IO () -> IO a -> IO a
+endedBySignals signals arrives doneLast action = do
   state <- newIORef Running
-  let handler s = join $ atomicModifyIORef' state \case
-        Running -> (StoppedBy s, E.throwTo main (EndedBySignal s))
-        StoppedBy first' -> (StoppedBy first', pure ())
-        Done -> (Done, endNowBy s)
-  handled <- filterM (fmap not . startedIgnoring) [Signals.sigINT, Signals.sigTERM, Signals.sigHUP]
+  let handler s =
+        arrives s =<< atomicModifyIORef' state \case
+          Running -> (StoppedBy s, Running)
+          before -> (before, before)
+  handled <- filterM (fmap not . startedIgnoring) signals
   E.mask \restore -> do
-    old <- for handled \s -> (s,) <$> Signals.installHandler s (Signals.Catch (handler s)) Nothing
+    -- not interruptible, as installing a handler is while others use the
+    -- table of handlers: what a signal throws is for the action to get
+    old <- E.uninterruptibleMask_ $
+      for handled \s -> (s,) <$> Signals.installHandler s (Signals.Catch (handler s)) Nothing
     result <- E.try @SomeException (restore action)
     E.uninterruptibleMask_ do
       for_ old \(s, h) -> when (s == Signals.sigINT) . void $ Signals.installHandler s h Nothing
       ended <- atomicModifyIORef' state \case
         StoppedBy s -> (StoppedBy s, Just s)
         _ -> (Done, Nothing)
-      traverse_ endNowBy ended
+      for_ ended \s -> doneLast >> endNowBy s
     either E.throwIO pure result
 
--- | What 'cleaningUpAtSignal' does with the next signal depends on
+-- | How far an action is that signals stop ('endedBySignals')
 data UntilSignal = Running | StoppedBy Signals.Signal | Done
 
 -- | What @ge@ says when the directory of the graph it was given is not
@@ -519,36 +541,29 @@ noGraphDirectory graphDir = do
 -- its session has to do besides, and for where this was measured.)
 --
 -- A second SIGTERM or SIGHUP ends the process without waiting for anything
--- but a change in progress. One that the process was started to ignore, as
--- SIGHUP under @nohup@, stays ignored.
+-- but a change in progress, and so does one that arrives after the program.
 endingBySignal :: Int -> GraphWrites -> IO a -> IO a
 endingBySignal allowance writes program = do
   main <- myThreadId
-  arrived <- newIORef False
-  let -- each arrival runs this in a thread of its own
-      handler signal = do
-        isFirst <- atomicModifyIORef' arrived \was -> (True, not was)
-        when isFirst do
-          -- by a thread of its own: the throw only returns when the main
-          -- thread has got the exception, which it has not while it is in
-          -- a call to the system
-          _ <- forkIO (E.throwTo main (EndedBySignal signal))
-          threadDelay allowance
-          noMoreGraphChanges writes
-          threadDelay allowance
-        unless isFirst (noMoreGraphChanges writes)
+  -- each arrival runs this in a thread of its own
+  let arrives signal before = do
+        case before of
+          Running -> do
+            -- by a thread of its own: the throw only returns when the main
+            -- thread has got the exception, which it has not while it is in
+            -- a call to the system
+            _ <- forkIO (E.throwTo main (EndedBySignal signal))
+            threadDelay allowance
+            noMoreGraphChanges writes
+            threadDelay allowance
+          _ -> noMoreGraphChanges writes
         -- what the terminal has not taken by now is lost, and so is what a
         -- thread is still writing to it
         discardTerminalOutput
         endNowBy signal
-  for_ [Signals.sigTERM, Signals.sigHUP] \signal ->
-    unlessM (startedIgnoring signal) . void $
-      Signals.installHandler signal (Signals.Catch (handler signal)) Nothing
-  program `E.catch` \(EndedBySignal signal) -> do
-    -- so that a terminal which takes output shows what was said last (the
-    -- limit of time above is what ends this for one that takes none)
-    awaitTerminalOutput
-    endNowBy signal
+  -- last, so that a terminal which takes output shows what was said last (the
+  -- limit of time above is what ends this for one that takes none)
+  endedBySignals [Signals.sigTERM, Signals.sigHUP] arrives awaitTerminalOutput program
 
 -- | For how long each of the two parts of ending at SIGTERM or SIGHUP may
 -- take, in microseconds: saying what there is to say before the files of
@@ -570,14 +585,17 @@ endNowBy signal = do
 -- to be ignored and then back, and a process started in that moment, by the
 -- tests, ignored the signal for good.)
 startedIgnoring :: Signals.Signal -> IO Bool
-startedIgnoring signal = allocaBytes 1024 \action -> do
-  throwErrnoIfMinus1_ "sigaction" (c_sigaction signal nullPtr action)
-  -- a struct sigaction begins with the handler
-  (== ignoring) <$> peek (castPtr action)
+startedIgnoring signal = (== ignoring) <$> systemHandler signal
   where
     -- SIG_IGN
-    ignoring :: FunPtr (CInt -> IO ())
     ignoring = castPtrToFunPtr (nullPtr `plusPtr` 1)
+
+-- | What handles the signal, as the system knows it
+systemHandler :: Signals.Signal -> IO (FunPtr (CInt -> IO ()))
+systemHandler signal = allocaBytes 1024 \action -> do
+  throwErrnoIfMinus1_ "sigaction" (c_sigaction signal nullPtr action)
+  -- a struct sigaction begins with the handler
+  peek (castPtr action)
 
 foreign import ccall unsafe "sigaction"
   c_sigaction :: CInt -> Ptr () -> Ptr () -> IO CInt
@@ -980,19 +998,51 @@ spec_repl = do
                 getProcessStatus True False pid
           isLeft <- doesPathExist made
           (outcome, isLeft) `shouldBe` (Just (Terminated signal False), False)
-  it "ends also at a signal that arrives as what cleans up ends" $
-    for_ [s | _ <- [1 :: Int .. 5], s <- [Signals.sigTERM, Signals.sigHUP]] \signal ->
+  it "ends by a signal that arrives as what it stops ends, or after" do
+    writes <- newGraphWrites
+    let -- the signal, and time for it to be passed on, counted in work
+        raised signal = Signals.raiseSignal signal >> replicateM_ 1000 performMajorGC
+        ways :: [(String, Signals.Signal -> IO ())]
+        ways =
+          [ ("as what cleans up ends", cleaningUpAtSignal . Signals.raiseSignal),
+            ("after what cleans up", \signal -> cleaningUpAtSignal (pure ()) >> raised signal),
+            ("as the program ends", endingBySignal endingAllowance writes . Signals.raiseSignal),
+            ("after the program", \signal -> endingBySignal endingAllowance writes (pure ()) >> raised signal)
+          ]
+    for_ [(way, s) | way <- ways, s <- [Signals.sigTERM, Signals.sigHUP]] \((name, run), signal) -> do
+      outcome <-
+        inACollectingChild
+          ( \isReady -> do
+              Signals.installHandler signal Signals.Default Nothing
+              isReady
+              run signal
+              replicateM_ 1000 performMajorGC
+              exitImmediately (ExitFailure 3)
+          )
+          (\pid _ -> getProcessStatus True False pid)
+      (name, outcome) `shouldBe` (name, Just (Terminated signal False))
+  it "ends by a signal that arrives before all of its handlers are installed" $
+    -- while other threads install handlers all the time, so that installing
+    -- one has to wait, which an exception could interrupt
+    for_ [1 :: Int .. 5] \_ ->
       inACollectingChild
         ( \isReady -> do
-            Signals.installHandler signal Signals.Default Nothing
+            for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \s ->
+              Signals.installHandler s Signals.Default Nothing
+            replicateM_ 8 . forkIO . forever $
+              Signals.installHandler Signals.sigUSR1 Signals.Default Nothing
+            _ <- forkIO do
+              let untilInstalled =
+                    whenM ((== nullFunPtr) <$> systemHandler Signals.sigINT) $
+                      yield >> untilInstalled
+              untilInstalled
+              Signals.raiseSignal Signals.sigINT
             isReady
-            cleaningUpAtSignal (Signals.raiseSignal signal)
-            -- time for the signal to be passed on, counted in work
-            replicateM_ 1000 performMajorGC
-            exitImmediately (ExitFailure 3)
+            cleaningUpAtSignal asleep
         )
-        (\pid _ -> getProcessStatus True False pid)
-        `shouldReturn` Just (Terminated signal False)
+        -- were the signal lost, nothing would end the child
+        (\pid _ -> join <$> timeout 60000000 (getProcessStatus True False pid))
+        `shouldReturn` Just (Terminated Signals.sigINT False)
   it "runs the handler of an interrupt as unmasked as what was interrupted" do
     -- with the interpreter of the REPL: under a handler that ran masked, a
     -- command would not see the next Ctrl-C
