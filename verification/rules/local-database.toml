@@ -44,6 +44,15 @@ app = "-"
 
 [[rule]]
 section = "connections-and-transactions"
+text = "While a program has a graph open, it opens `graph.sqlite3` and its `-wal` and `-shm` files in no other way, not even to read, copy or hash them."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import of the open graph's own database, by whatever path, before it opens a file",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps the edits of another program after an :import of its own directory",
+]
+gap = "Only `:import` is tried in ge, and nothing in the app or the service."
+
+[[rule]]
+section = "connections-and-transactions"
 text = "The database is in WAL mode, with `foreign_keys` off"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable",

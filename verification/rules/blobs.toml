@@ -478,8 +478,10 @@ gap = "In ge, only the import of node files is tried."
 [[rule]]
 section = "large-blobs"
 text = "`:import` of a folder looks at the size of every file first, and refuses the whole import, naming each such file, before it stores anything."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import of files above 4 GiB, and names them all, before it reads or stores one",
+]
 app = "-"
-gap = "Not built."
 
 [[rule]]
 section = "large-blobs"
