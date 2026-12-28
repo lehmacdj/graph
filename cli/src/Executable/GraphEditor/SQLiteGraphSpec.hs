@@ -480,6 +480,21 @@ spec_sqliteGraph = againIfGeIsKilled do
         waitExitCode p `shouldReturn` ExitFailure (negate (fromIntegral Signals.sigINT))
         -- each attribute with its nodes
         [length (words l) | l <- lines (decodeUtf8 said), "- n" `isPrefixOf` l] `shouldBe` replicate 200 22
+  it "writes each line of what it says at once" $ inScratch \scratch ->
+    -- each write to such a socket is read by itself
+    bracket (Socket.socketPair Socket.AF_UNIX Socket.Datagram Socket.defaultProtocol) (Socket.close . fst) \(ours, its) -> do
+      environment <- geEnvironment scratch <$> getEnvironment
+      standardError <- Socket.socketToHandle its WriteMode
+      let config =
+            proc "ge" [scratch </> "g", "-e", "nid"]
+              & setStdin nullStream
+              & setStdout nullStream
+              & setStderr (useHandleClose standardError)
+              & setEnv environment
+      -- read while ge runs, which waits where the socket is full
+      written <- withProcessTerm config \_ -> timeout 60000000 (Socket.recv ours 65536)
+      written `shouldSatisfy` maybe False \line ->
+        "there is no graph at " `isPrefixOf` line && "\n" `isSuffixOf` line
   it "goes on with an interrupted creation, which is no graph" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         create = geNew ["--new", "--sqlite", dir, "-e", "mk a"]

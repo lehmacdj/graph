@@ -617,6 +617,11 @@ foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 geMain :: Text -> IO ()
 geMain program = do
   holdNoSignals
+  -- Each line written as a whole, unless it is very long. The runtime would
+  -- write to standard error a character at a time, and on a busy machine the
+  -- time that 'endingBySignal' gives could end in the middle of what an
+  -- interrupted line has to say.
+  hSetBuffering stderr LineBuffering
   sayingFailure $
     Environment.getArgs >>= \case
       "sync" : arguments -> runSync arguments
