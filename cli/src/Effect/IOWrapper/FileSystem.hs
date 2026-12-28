@@ -2,6 +2,7 @@
 
 module Effect.IOWrapper.FileSystem where
 
+import Data.Foldable qualified as Foldable
 import Error.UserError
 import Models.FileDates
 import MyPrelude
@@ -12,6 +13,9 @@ import Utils.Testing
 
 data FileSystem :: Effect where
   ReadDirectory :: FilePath -> FileSystem m (DirTree ByteString)
+  -- | Every file in the directory, or the file itself, by its path, with its
+  -- size. What can't be read is left out.
+  SizesOfFiles :: FilePath -> FileSystem m [(FilePath, Integer)]
   WriteDirectory :: FilePath -> DirTree ByteString -> FileSystem m (DirTree ())
   CanonicalizePath ::
     -- | filepath to convert
@@ -31,6 +35,8 @@ runFileSystemIO ::
 runFileSystemIO = interpret \_ -> \case
   ReadDirectory fp ->
     liftIO $ dirTree <$> readDirectoryWithL readFile fp
+  SizesOfFiles fp ->
+    liftIO $ Foldable.toList . zipPaths <$> readDirectoryWith Directory.getFileSize fp
   WriteDirectory fp dt ->
     liftIO $ dirTree <$> writeDirectoryWith writeFile (fp :/ dt)
   CanonicalizePath fp ->

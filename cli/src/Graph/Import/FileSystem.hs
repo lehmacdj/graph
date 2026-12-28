@@ -6,6 +6,8 @@
 --   from their place in the directory tree.
 module Graph.Import.FileSystem where
 
+import DAL.Log.Blobs (maximumBlobSize)
+import DAL.RawGraph
 import Data.List.NonEmpty qualified as NonEmpty
 import Effect.IOWrapper.FileSystem
 import Effect.IOWrapper.GetTime
@@ -40,6 +42,23 @@ withNames = \case
   ImportedFile name dates a -> ImportedFile name dates (name, a)
   ImportedDirectory name dates children ->
     ImportedDirectory name dates (map withNames children)
+
+-- | Fail if one of the files to import is larger than what a SQLite graph can
+-- hold in a node, before any is read. None is skipped, since an import without it
+-- would look complete. Node files have no such limit.
+refuseTooLargeFiles ::
+  (Members [FileSystem, RawGraph, Error UserError] effs) => FilePath -> Eff effs ()
+refuseTooLargeFiles base =
+  getGraphStore >>= \case
+    NodeFiles -> pure ()
+    SQLiteStore _ -> do
+      sizes <- sizesOfFiles base
+      let large = sort [path | (path, size) <- sizes, size > toInteger maximumBlobSize]
+      unless (null large) . throwText $
+        (if length large == 1 then "this file is" else "these files are")
+          <> " larger than 4 GiB, the most that a graph can hold in one node, so"
+          <> " nothing was imported (blob-too-large):"
+          <> concatMap (("\n- " <>) . pack) large
 
 -- | Read the directory to import, before the transaction that imports it
 -- ('addDirectories'): every file, with its hash. A directory that can't be

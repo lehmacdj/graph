@@ -48,7 +48,7 @@ import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
-import System.Posix.Files (fileMode, getFileStatus, setFileMode)
+import System.Posix.Files (fileMode, getFileStatus, setFileMode, setFileSize)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
@@ -804,6 +804,30 @@ spec_sqliteGraph = againIfGeIsKilled do
       (code, inMaintenance err) `shouldBe` (1, True)
       decodeUtf8 err `shouldNotSatisfy` (("(unreadable-files)" :: Text) `isInfixOf`)
       blobFiles dir `shouldReturn` []
+  it "refuses :import of files above 4 GiB, and names them all, before it reads or stores one" $
+    inScratch \scratch' -> do
+      scratch <- canonicalizePath scratch'
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+          larges = [files </> "below" </> "large", files </> "large"]
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectoryIfMissing True (files </> "below")
+      writeFile (files </> "f") (big "file")
+      -- which it would warn of if it read the directory
+      writeFile (files </> "secret") ("secret" :: ByteString)
+      setFileMode (files </> "secret") 0o000
+      for_ larges \large -> do
+        writeFile large ("" :: ByteString)
+        -- (sparse, so it takes no space)
+        setFileSize large (fromIntegral maximumBlobSize + 1)
+      for_ [(files, larges), (files </> "large", [files </> "large"])] \(imported, named) -> do
+        (code, out, err) <- ge dir ["-e", ":import " <> imported]
+        (imported, code, out) `shouldBe` (imported, 1, "")
+        let heading : listed = lines (decodeUtf8 err) :: [Text]
+        heading `shouldSatisfy` ("nothing was imported (blob-too-large):" `isSuffixOf`)
+        listed `shouldBe` ["- " <> pack large | large <- named]
+      blobFiles dir `shouldReturn` []
+      dataIn dir `shouldReturn` []
   it "leaves the blobs that an :import refused in its transaction stored" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
