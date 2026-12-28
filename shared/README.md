@@ -1,6 +1,6 @@
 # Shared definitions
 
-Data that every implementation of the graph uses. Read it from here instead of copying it into code.
+Data that every implementation of the graph uses. Read it from here instead of copying it into code. The source of SQLite is here too, in [`sqlite/`](sqlite/README.md).
 
 ## `system-nodes.json`
 
