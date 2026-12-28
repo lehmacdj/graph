@@ -435,10 +435,12 @@ class Expected:
         cases += [Case("unknown-fields", (node_part(n), (f, quoted(f))))
                   for n, f in src.unknown_fields]
         if src.damage:
-            # The download may cure the damage
+            # The rest of a node file that is missing, by which the damage may
+            # be cured, while `fix` would remove the edges to the node
             cases, beside = [Case("damaged-graph", ())] + [
-                Case("damaged-graph", ((f,),)) for f in src.unreadable
-                if f.endswith(".json.icloud")], [
+                Case("damaged-graph", ((f,),))
+                for f in src.unreadable | set(src.copies)
+                if ".json" in f and f.lstrip(".")[:12] not in src.nodes], [
                 c for c in cases + beside
                 if c.code in ("unreadable-files", "")] + [
                 Case("", ((d[0],),)) for d in src.damage]

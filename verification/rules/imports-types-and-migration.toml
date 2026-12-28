@@ -817,29 +817,38 @@ app = "-"
 section = "importing-node-files"
 text = "**Files that the import doesn't know** don't stop it. It leaves them out, and they stay with the old graph."
 formal = ["import/check.py#check_seeds", "import/source.py#snapshot"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out files that it doesn't know, and says what conflict copies are",
+]
 app = "-"
-gap = "Not built yet: `ge` still refuses."
 
 [[rule]]
 section = "importing-node-files"
 text = "It says nothing about them, whether `.gitignore`, `.git` or any other name."
 formal = ["import/check.py#check_skipped"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out files that it doesn't know, and says what conflict copies are",
+]
 app = "-"
-gap = "Not built yet: `ge` still refuses."
 
 [[rule]]
 section = "importing-node-files"
 text = "Only a conflict copy of iCloud (`<id> 2.data`, `<id> 2.json`) gets a warning, at the end of the summary"
 formal = ["import/check.py#check_report"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out files that it doesn't know, and says what conflict copies are",
+  "cli/src/Graph/Import/NodeFiles/Source.hs#knows what iCloud makes of them",
+]
 app = "-"
-gap = "Not built yet: `ge` still refuses."
 
 [[rule]]
 section = "importing-node-files"
 text = "whether it is the same as the file without the number, differs from it, or is the only one"
 formal = ["import/source.py#compare_copy", "import/check.py#check_report"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out files that it doesn't know, and says what conflict copies are",
+]
 app = "-"
-gap = "Not built yet: `ge` still refuses."
 
 [[rule]]
 section = "importing-node-files"
@@ -865,11 +874,14 @@ gap = "The random graphs have no socket and no device."
 section = "importing-node-files"
 text = "One with the name of a node file is damage (`damaged-graph`)."
 formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#takes a node file that is no file for damage",
+]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "If a node file is missing and its placeholder or a conflict copy of it is there, the message on the damage names that too"
+text = "If a node file is missing and its placeholder or a conflict copy of it is there, the message on the damage names that too, since `fix` would remove the edges to that node"
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#names the placeholders of node files beside damage",

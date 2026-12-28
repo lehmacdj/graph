@@ -526,9 +526,12 @@ def generate(seed, size=None):
         spec.edge(names.choice(levels[1]), "0%d" % names.randrange(1, 9), day)
         for _ in range(names.choice([1, 2])):
             spec.edge(day, clock(names), names.choice(users))
-    for n in sorted(spec.no_file):  # what is missing isn't downloaded
+    for n in sorted(spec.no_file):  # what is missing has another name
         if names.random() < .5:
             spec.files[".%s.json.icloud" % n] = b"x"
+        if names.random() < .5:
+            spec.files[n + " 2.json"] = json.dumps(
+                {"id": n, "incoming": [], "outgoing": []}).encode()
     if not size and names.random() < .25:
         for _ in range(names.choice([1, 1, 2, 3])):
             not_known(names, spec, users)

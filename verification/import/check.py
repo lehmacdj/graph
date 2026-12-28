@@ -132,8 +132,10 @@ def check_refusal(want, said, src):
                 m[2], ids, want.losing(m[2]))
     yield from check_skipped(want, said)
     if "download" not in said and any(
-            f.endswith(".json.icloud") or "unreadable-files" in codes and
-            source.PLACEHOLDER.match(f) for f in want.source.unreadable):
+            source.PLACEHOLDER.match(f) and (
+                "unreadable-files" in codes or ".json" in f and
+                f[1:13] not in want.source.nodes)
+            for f in want.source.unreadable):
         yield "NO ADVICE to download: " + said
     if "times-in-the-future" in codes and not (
             "--cut-future-times" in said and
