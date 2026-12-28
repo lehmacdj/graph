@@ -1967,9 +1967,10 @@ command that runs long:
   `vi` changed counts as written; one that the editor left as it was
   does not.
 - **A change being written is finished first.** The node files of one
-  change are written whole before the interrupt takes effect, never
-  half, so the prompt can take a moment to come back, and an
-  interrupted command may have been applied. A command that waits for a
+  change, and the data that it replaces or deletes, are written whole
+  before the interrupt takes effect, never half, so the prompt can take
+  a moment to come back, and an interrupted command may have been
+  applied. A command that waits for a
   node file that another program holds, or that is not downloaded, is
   stopped only once it has the file (section 8).
 - `at` leaves the REPL at the node it was at, also when it is
@@ -1984,7 +1985,8 @@ command that runs long:
   typed in about 8 of 300 runs (that line was then answered).
 - **`ge -e` ends at an interrupt**, by the signal, as an interrupted
   program does (a shell shows exit status 130), and prints nothing of
-  its own but the notes above, on stderr.
+  its own but the notes above, on stderr. A second interrupt ends it
+  without the notes, though not in the middle of a change.
 - **SIGTERM, and SIGHUP (the terminal closed)** end `ge` as an
   interrupt does: a change being written is finished and none starts
   after it, the notes and the damage warning go to stderr, nothing is
@@ -2392,13 +2394,14 @@ section 1, is meant, and no bug.)
 - **`at` runs its command at a target that is gone by then.** Where
   `a` leads to 1 and 2, `at a {rmnf @2; nid}` prints `@1` and then
   `@2`. An `mk` there is refused (`MissingNodes`).
-- **An interrupted `rmnf` or `text` can be half done.** The data file
-  of a node is written or deleted after its node files, as a change of
-  its own, and an interrupt (or SIGTERM or SIGHUP, 5.1) can come
-  between the two: `rmnf` of nodes with data can leave their data files
-  without the nodes, and `text` a text node without its text. `fsck`
-  reports neither, since a data file without a node and a node without
-  data are no damage.
+- **An interrupted `:i` can be half done.** The data files are written
+  after the node files, and an interrupt (or SIGTERM or SIGHUP, 5.1) can
+  come between two of them, which leaves nodes without their data.
+  Importing again writes it. `fsck` doesn't report it, since a node
+  without data is no damage.
+- **`mg` and `swd` can lose what another program writes meanwhile.** Data
+  that they replace is compared with what they read, but data that they
+  delete is not: an edit of that file in the moment before is lost.
 - **A REPL fed from a named pipe (a FIFO) does not see the end of the
   input.** `ge GRAPH < fifo` answers the lines written into the pipe and
   then waits at the prompt after the writer has closed it, where a
@@ -2406,4 +2409,5 @@ section 1, is meant, and no bug.)
 - **Ctrl-C does not stop a command that waits for a node file** that
   another program holds, or that is not downloaded: the interrupt
   takes effect once the system gives the file (5.1). SIGTERM and SIGHUP
-  end `ge` within about half a second there too.
+  end `ge` within about half a second there too, unless a change is being
+  written and waits for the file.

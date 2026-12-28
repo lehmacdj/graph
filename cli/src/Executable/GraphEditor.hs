@@ -548,6 +548,12 @@ noGraphDirectory graphDir = do
 --
 -- A second SIGTERM or SIGHUP ends the process without waiting for anything
 -- but a change in progress, and so does one that arrives after the program.
+-- (A change waits without limit for a file that file coordination holds back.)
+--
+-- The first SIGINT is the usual exception, and a second one ends the process
+-- like a second SIGTERM. The runtime's own handler is gone after the first, and
+-- the second ended ge in the middle of a change. (The REPL has a handler of its
+-- own while a command runs.)
 endingBySignal :: Int -> GraphWrites -> IO a -> IO a
 endingBySignal allowance writes program = do
   main <- myThreadId
@@ -567,6 +573,13 @@ endingBySignal allowance writes program = do
         -- thread is still writing to it
         discardTerminalOutput
         endNowBy signal
+  interrupted <- newIORef False
+  let interrupt = Signals.Catch do
+        isSecond <- atomicModifyIORef' interrupted (True,)
+        if isSecond
+          then noMoreGraphChanges writes >> endNowBy Signals.sigINT
+          else E.throwTo main E.UserInterrupt
+  _ <- Signals.installHandler Signals.sigINT interrupt Nothing
   -- last, so that a terminal which takes output shows what was said last (the
   -- limit of time above is what ends this for one that takes none)
   endedBySignals [Signals.sigTERM, Signals.sigHUP] arrives awaitTerminalOutput program

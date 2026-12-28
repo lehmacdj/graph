@@ -8,7 +8,7 @@ where
 
 import Control.Lens
 import Error.FileCoordination (NSErrorException (..))
-import Error.SystemFailure (systemFailure, unexpectedFailure)
+import Error.SystemFailure (systemFailure, systemReason, unexpectedFailure)
 import Models.Damage
 import Models.NID (NID)
 import MyPrelude
@@ -35,6 +35,8 @@ data UserError
   | FailedToDeserializeNode NID String
   | -- | The file of the node is there but could not be read
     UnreadableNodeFile NID IOError
+  | -- | The file (by its path) of a node's data is there but could not be read
+    UnreadableNodeData FilePath UserError
   | FileCoordinationError NSErrorException
   | -- | A change was not written because the files of the nodes it changes
     -- contradict what it was computed from
@@ -71,8 +73,9 @@ data UserError
     ChangedMeanwhile (NonEmpty NID)
   | -- | The data of these nodes could not be written ('ReplacingFile') or
     -- removed ('DeletingFile') after the rest of the change was written;
-    -- with why
-    DataNotWritten (NonEmpty (FileChange, NID, UserError))
+    -- with why. And the names of the data files that were to change too and are
+    -- as they were, so that nothing they held is lost.
+    DataNotWritten (NonEmpty (FileChange, NID, UserError)) [FilePath]
   | -- | @:i@ imported nothing: the directory could not be read; with why
     UnreadableDirectory FilePath IOError
   | -- | Only ever a warning: @:i@ imported the directory (the first path)
@@ -175,6 +178,15 @@ instance Show UserError where
     nodeFileName nid
       ++ " is there but cannot be read (unreadable-node-file): "
       ++ show e
+  show (UnreadableNodeData path e) =
+    path
+      ++ " is there but cannot be read (unreadable-node-data): "
+      ++ case e of
+        IOFail io
+          -- a symbolic link
+          | isDoesNotExistError io -> "it leads to a file that isn't there"
+          | otherwise -> unpack (systemReason io)
+        _ -> show e
   show (FileCoordinationError e) =
     "the system did not give access to a file of the graph"
       ++ " (file-coordination-error): "
@@ -302,7 +314,7 @@ instance Show UserError where
       ++ (if length nids == 1 then "it" else "them")
       ++ " meanwhile (changed-meanwhile). Nothing of the change was written;"
       ++ " run the command again"
-  show (DataNotWritten failed) =
+  show (DataNotWritten failed asBefore) =
     intercalate "\n" $
       [ "the data of "
           ++ (if length failed == 1 then "a node" else "some nodes")
@@ -318,6 +330,10 @@ instance Show UserError where
                  (if change == DeletingFile then "remove" else "write")
                  e
            | (change, nid, e) <- toList failed
+           ]
+        ++ [ "- so that no data is lost, the change left these files as they were: "
+               ++ intercalate ", " asBefore
+           | not (null asBefore)
            ]
   -- \| The damage that an error says a command was refused for. A command line
   -- doesn't warn of that damage as well ('Error.Warn.warningOfDamageReadPast').

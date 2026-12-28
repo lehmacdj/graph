@@ -2328,7 +2328,7 @@ dataToShow ::
   (CommandEffects effs) => Maybe VersionName -> Eff effs (Maybe ByteString)
 dataToShow version = do
   n <- currentLocation
-  readingGraph do
+  sayingUnreadable . readingGraph $ do
     _ <- subsumeUserError @Missing (getNodeSem @LabelRef n)
     case version of
       Nothing -> getRawData n
@@ -2341,6 +2341,12 @@ dataToShow version = do
                 <> " that has no data, so there is nothing to show"
                 <> " (deleted-version)"
           content -> readContent n content
+  where
+    -- nothing is written that this could harm, so at goes on to the other nodes
+    sayingUnreadable reading =
+      reading `catchError` \_ -> \case
+        e@UnreadableNodeData {} -> warnText ("warning: " <> tshow e) $> Nothing
+        e -> throwError e
 
 -- | What a command that sets the data of the current node knows of its types: the
 -- contents that it has now, for 'examined'. Nothing if it has no types.

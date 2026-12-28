@@ -2,6 +2,8 @@
 -- in files: through 'GraphDataFilesystemOperations'.
 module DAL.Interpreters.GraphDataEditing where
 
+import Control.Exception qualified as E
+import DAL.DirectoryFormat (nodeDataFile)
 import DAL.FileSystemOperations.Data
 import Data.List.NonEmpty qualified as NonEmpty
 import Effectful.State.Dynamic
@@ -41,14 +43,20 @@ runGraphDataEditing = interpret \_ -> \case
   EditingDataOutside _ -> pure ()
   PendingDataChanges -> pure mempty
 
+-- | What a transaction does to the data of a node
+data DataChange
+  = -- | what it has now, if it has data, and what it gets
+    WritingData (Maybe ByteString) ByteString
+  | DeletingData
+
 -- | Hold all writes in memory until the action finishes and then write them
 -- to the filesystem. Reads see the writes made so far. If the action throws,
--- nothing is written. If the data of a node can't be written or removed,
--- the data of the others is all the same, and then 'DataNotWritten' says
--- which could not be: by then the rest of the change is written (the node
+-- nothing is written; it does if data that it replaces can't be read. If the
+-- data of a node can't be written or removed, 'DataNotWritten' says so
+-- ('writeDataChanges'): by then the rest of the change is written (the node
 -- files, which the action writes when it finishes).
 runGraphDataEditingTransactionally ::
-  (Members [GraphDataFilesystemOperations, Error UserError] r) =>
+  (Members [GraphDataFilesystemOperations, Error UserError, IOE] r) =>
   Eff (GraphDataEditing : r) a ->
   Eff r a
 runGraphDataEditingTransactionally action = do
@@ -56,35 +64,94 @@ runGraphDataEditingTransactionally action = do
     action
       & reinterpret
         ( runStateLocal @(Set NID) mempty
-            . runStateLocal @(Map NID (Maybe ByteString)) mempty
+            . runStateLocal @(Map NID DataChange) mempty
         )
         \_ ->
           let current nid =
-                gets @(Map NID (Maybe ByteString)) (lookup nid) >>= \case
-                  Just d -> pure d
+                gets @(Map NID DataChange) (lookup nid) >>= \case
+                  Just (WritingData _ new) -> pure (Just new)
+                  Just DeletingData -> pure Nothing
                   Nothing -> readNodeData nid legacyDataExtension
+              give nid = \case
+                Nothing -> modify @(Map NID DataChange) $ insertMap nid DeletingData
+                Just new -> do
+                  held <-
+                    gets @(Map NID DataChange) (lookup nid) >>= \case
+                      Just (WritingData held _) -> pure held
+                      _ -> readNodeData nid legacyDataExtension
+                  modify @(Map NID DataChange) $ insertMap nid (WritingData held new)
            in \case
                 GetRawData nid -> current nid
                 GetRawDataSize nid -> fmap length <$> current nid
-                CopyRawData source target ->
-                  current source >>= modify @(Map NID (Maybe ByteString)) . insertMap target
+                CopyRawData source target -> current source >>= give target
                 SwapRawData a b -> do
                   da <- current a
                   db <- current b
-                  modify @(Map NID (Maybe ByteString)) $
-                    insertMap a db . insertMap b da
-                WriteRawData nid d ->
-                  modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
-                WriteHashedData nid _ d ->
-                  modify @(Map NID (Maybe ByteString)) $ insertMap nid (Just d)
-                DeleteRawData nid ->
-                  modify @(Map NID (Maybe ByteString)) $ insertMap nid Nothing
-                EditingDataOutside nid -> modify @(Set NID) $ insertSet nid
+                  give a db
+                  give b da
+                WriteRawData nid d -> give nid (Just d)
+                WriteHashedData nid _ d -> give nid (Just d)
+                DeleteRawData nid -> give nid Nothing
+                -- (an editor shows a file that it can't read as empty, and
+                -- many save by putting a new file in its place)
+                EditingDataOutside nid -> current nid >> modify @(Set NID) (insertSet nid)
                 PendingDataChanges ->
-                  (<>) <$> gets @(Map NID (Maybe ByteString)) keysSet <*> get @(Set NID)
-  failed <- fmap catMaybes . for (mapToList pending) $ \(nid, d) ->
-    tryError @UserError (runGraphDataEditing (setRawData nid d)) <&> \case
-      Left (_, e) -> Just (maybe DeletingFile (const ReplacingFile) d, nid, e)
-      Right () -> Nothing
-  for_ (NonEmpty.nonEmpty failed) (throwError . DataNotWritten)
+                  (<>) <$> gets @(Map NID DataChange) keysSet <*> get @(Set NID)
+  writeDataChanges pending
   pure result
+
+-- | Write the data of the nodes that have none, each that can be written, then
+-- replace data, and delete data last. What is replaced or deleted may be nowhere
+-- else than in this change, which has it for another node (@swd@, @mg@), so that
+-- is only done if all before it was. If all of the data is new, an interrupt can
+-- stop this between two nodes: so @:i@ of a large directory can be stopped, whose
+-- files are still there.
+writeDataChanges ::
+  (Members [GraphDataFilesystemOperations, Error UserError, IOE] r) =>
+  Map NID DataChange ->
+  Eff r ()
+writeDataChanges changes = do
+  notCreated <-
+    failures ReplacingFile $
+      [ (nid, unless isFirst betweenNew >> create nid new)
+      | (isFirst, (nid, new)) <- zip (True : repeat False) created
+      ]
+  notReplaced <-
+    if null notCreated && not (null replaced)
+      then replaceNodeData legacyDataExtension replaced
+      else pure Nothing
+  let failed = notCreated <> [(ReplacingFile, nid, e) | NotReplaced (nid, e) _ <- toList notReplaced]
+      lost = foldMap (.notPutBack) notReplaced
+  notDeleted <-
+    if null failed
+      then failures DeletingFile [(nid, deleteNodeData nid legacyDataExtension) | nid <- deleted]
+      else pure []
+  kept <- if null failed then pure [] else filterM hasData deleted
+  for_ (NonEmpty.nonEmpty (failed <> [(ReplacingFile, nid, notPutBackEither) | nid <- lost] <> notDeleted)) \failed' ->
+    throwError . DataNotWritten failed' $
+      [ nodeDataFile "" nid legacyDataExtension
+      | not (null failed),
+        nid <- filter (`notElem` lost) (map fst replaced) <> kept
+      ]
+  where
+    nodes = mapToList changes
+    created = [(nid, new) | (nid, WritingData Nothing new) <- nodes]
+    -- (data that stays the same is not written)
+    replaced = [(nid, (old, new)) | (nid, WritingData (Just old) new) <- nodes, old /= new]
+    deleted = [nid | (nid, DeletingData) <- nodes]
+    failures change attempts =
+      fmap catMaybes . for attempts $ \(nid, attempt) ->
+        either (\(_, e) -> Just (change, nid, e)) (const Nothing)
+          <$> tryError @UserError attempt
+    betweenNew = when (null replaced && null deleted) $ liftIO E.allowInterrupt
+    -- a part of the data would count as data of the node
+    create nid new =
+      writeNodeData nid legacyDataExtension new `catchError` \_ e -> do
+        written <- readAgain nid
+        when (either (const False) (maybe False (`isPrefixOf` new)) written) $
+          deleteNodeData nid legacyDataExtension `catchError` \_ (_ :: UserError) -> pure ()
+        throwError (e :: UserError)
+    readAgain nid = tryError @UserError (readNodeData nid legacyDataExtension)
+    hasData nid = either (const True) isJust <$> readAgain nid
+    notPutBackEither =
+      OtherError "what it held could not be put back either (data-not-put-back)"

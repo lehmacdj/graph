@@ -17,6 +17,7 @@ module DAL.Serialization
     deserializeNode,
     withSerializedNode,
     doesNodeExist,
+    readFileIfThere,
     removeNode,
     readGraph,
     initializeGraph,
@@ -33,6 +34,8 @@ import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Error.Catching
 import Error.UserError
+import Foreign.C.Error (Errno (..), eNOENT)
+import GHC.IO.Exception (IOException (ioe_errno))
 import Models.Connect
 import Models.Graph
 import Models.NID
@@ -130,11 +133,13 @@ doesNodeExist base nid = liftIO $ do
     False -> pathIsSymbolicLink file `catch` \(_ :: IOError) -> pure False
 
 -- | initializes graph with a single node with id 0 with no edges, if the
--- directory doesn't exist, this creates one
+-- directory doesn't exist, this creates one. Data that the node 0 has stays: a
+-- directory that has lost only the node's own file is not empty.
 initializeGraph :: (MonadIO m) => FilePath -> m ()
 initializeGraph base = liftIO $ do
   createDirectoryIfMissing True base
-  serializeNodeEx (emptyNode @() @String nilNID $> Nothing) base
+  B.writeFile (metadataFile base nilNID) . toStrict . Aeson.encode $
+    nodeToDTO (emptyNode @() @String nilNID)
 
 removeNode :: (MonadIO m) => FilePath -> NID -> m ()
 removeNode base nid = do
@@ -196,4 +201,18 @@ spec_nodesWithPrefix =
       listed "n" `shouldReturn` []
 
 tryGetBinaryData :: FilePath -> NID -> IO (Maybe ByteString)
-tryGetBinaryData = (ioErrorToMaybe .) . (B.readFile .) . legacyNodeDataFile
+tryGetBinaryData = (readFileIfThere .) . legacyNodeDataFile
+
+-- | What a file of the graph holds, or 'Nothing' if there is none. Only that
+-- the system knows no such file counts as that. Whatever else keeps the file
+-- from being read is thrown (no permission, a disk that fails or is gone, a
+-- file in iCloud that can't be downloaded, a symbolic link to a file that isn't
+-- there): whoever took it for a missing file would write over what is there, or
+-- delete it.
+readFileIfThere :: FilePath -> IO (Maybe ByteString)
+readFileIfThere path =
+  (Just <$> B.readFile path) `catch` \e -> do
+    -- (not 'isDoesNotExistError', which also holds for a disk that is gone)
+    let noSuchFile = (Errno <$> ioe_errno e) == Just eNOENT
+    isLink <- pathIsSymbolicLink path `catch` \(_ :: IOError) -> pure False
+    if noSuchFile && not isLink then pure Nothing else throwIO e

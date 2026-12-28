@@ -1,5 +1,7 @@
 module DAL.Interpreters.GraphEditingSpec where
 
+import Control.Concurrent (forkIO, myThreadId, threadDelay)
+import Control.Exception qualified as E
 import DAL.DTO (nodeToDTO)
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.FileSystemOperations.Data
@@ -36,6 +38,7 @@ import System.Directory
     setOwnerWritable,
     setPermissions,
   )
+import System.FilePath (takeFileName)
 import Utils.Testing
 import Utils.Testing.TempGraph
 
@@ -473,7 +476,7 @@ spec_runGraphEditingTransactionally = do
           writeRawData n2 "two"
           deleteNode @Text n1
         endsWith result \e -> case e of
-          DataNotWritten ((DeletingFile, nid, IOFail io) :| []) -> do
+          DataNotWritten ((DeletingFile, nid, IOFail io) :| []) [] -> do
             nid `shouldBe` n1
             ioeGetFileName io `shouldBe` Just (legacyNodeDataFile dir n1)
             lines (show e)
@@ -490,6 +493,86 @@ spec_runGraphEditingTransactionally = do
         -- the node is deleted, and the other node's data is written
         doesFileExist (metadataFile dir n1) `shouldReturn` False
         runOnDisk dir (getRawData n2) `shouldReturn` Just "two"
+  describe "data that a change has for another node" do
+    let n3 = smallNID 3
+        -- n1 and n2 with data, n3 without
+        withThree test = withEmptyTempGraph \dir -> do
+          runOnDisk dir do
+            for_ [n1, n2, n3] (touchNode @Text)
+            writeRawData n1 "one"
+            writeRawData n2 "two"
+          test dir
+        dataOf dir =
+          for [n1, n2, n3] \n -> do
+            let path = legacyNodeDataFile dir n
+            doesFileExist path >>= bool (pure Nothing) (Just <$> B.readFile path)
+        -- until it has arrived, which nothing but the change can end then
+        interrupting main = do
+          _ <- forkIO $ E.throwTo main E.UserInterrupt
+          E.uninterruptibleMask_ $ threadDelay 100000
+    it "is not deleted if the node that it is for could not get it" $
+      withThree \dir -> do
+        let -- the disk is full once a part is written
+            writingAPart = interpose @GraphDataFilesystemOperations \_ -> \case
+              ReadNodeData n extension -> readNodeData n extension
+              ReplaceNodeData extension nodes -> replaceNodeData extension nodes
+              DeleteNodeData n extension -> deleteNodeData n extension
+              WriteNodeData n extension d -> do
+                writeNodeData n extension (take 1 d)
+                throwError . IOFail $
+                  mkIOError fullErrorType "writing" Nothing (Just (show n <> extension))
+            failsAt source action =
+              runCommandLine False dir (writingAPart (runGraphEditingTransactionally action)) >>= \case
+                (Left (DataNotWritten ((ReplacingFile, nid, _) :| []) kept), _) ->
+                  (nid, kept) `shouldBe` (n3, [takeFileName (legacyNodeDataFile dir source)])
+                (result, _) -> expectationFailure ("ended with " <> show result)
+        failsAt n2 (swapRawData n2 n3)
+        -- as mg does it
+        failsAt n1 (copyRawData n1 n3 >> deleteNode @Text n1)
+        dataOf dir `shouldReturn` [Just "one", Just "two", Nothing]
+    it "is written for all of them before an interrupt ends the change" $
+      withThree \dir -> do
+        main <- myThreadId
+        let interrupted = interpose @GraphDataFilesystemOperations \_ -> \case
+              ReadNodeData n extension -> readNodeData n extension
+              ReplaceNodeData extension nodes -> do
+                liftIO (interrupting main)
+                replaceNodeData extension nodes
+              DeleteNodeData n extension -> deleteNodeData n extension
+              WriteNodeData n extension d -> writeNodeData n extension d
+        runCommandLine False dir (interrupted (runGraphEditingTransactionally (swapRawData n1 n2)))
+          `shouldThrow` (== E.UserInterrupt)
+        dataOf dir `shouldReturn` [Just "two", Just "one", Nothing]
+    for_
+      [ ("mg", copyRawData n1 n3 >> deleteNode @Text n1, [Nothing, Just "two", Just "one"]),
+        -- its data is nowhere else
+        ( "text",
+          insertEdge (Edge n1 ("note" :: Text) n3) >> writeRawData n3 "typed",
+          [Just "one", Just "two", Just "typed"]
+        )
+      ]
+      \(command, action, expected) ->
+        it ("is written if an interrupt arrives when the node files are, as by " <> command) $
+          withThree \dir -> do
+            main <- myThreadId
+            sent <- newIORef False
+            let interruptingOnce =
+                  liftIO $ atomicModifyIORef' sent (True,) >>= (`unless` interrupting main)
+            ( runEff
+                . runErrorNoCallStack @UserError
+                . interpret @(Warn UserError) (\_ (Warn _) -> pure ())
+                . evalStateLocal noDamageReadPast
+                . runRawGraphWithPath dir
+                . runGraphDataFilesystemOperationsIO
+                . writingGraphDiffsWith
+                  (\path node -> interruptingOnce >> writeNodeMetadata_ False path node)
+                  (\path -> interruptingOnce >> deleteNodeMetadata_ False path)
+                  (liftIO . removeFile)
+                . runGraphMetadataFilesystemOperationsIO True
+                $ runGraphEditingTransactionally action
+              )
+              `shouldThrow` (== E.UserInterrupt)
+            dataOf dir `shouldReturn` expected
   it "is refused when a file that it read was changed meanwhile, naming it" do
     withEmptyTempGraph \dir -> do
       runOnDisk dir $ insertEdge @Text (Edge nilNID "a" n1)

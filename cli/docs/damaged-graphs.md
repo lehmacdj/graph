@@ -15,10 +15,9 @@ for it: `fsck` lists it and `fix` repairs it.
 The graph is what the node files say. A file that is not a node file, such
 as `<id>.data` for a node that has no `<id>.json`, is no part of the graph:
 it is not damage, `fsck` doesn't report it, and `fix` leaves it where it is.
-Nor is a node without data. The data of a node is written or deleted after
-its node files, as a change of its own, so an interrupted `rmnf` can leave
-data files without their nodes, and an interrupted `text` a text node
-without its text (a known bug, `commands.md` section 8).
+Nor is a node without data. The data of a new node is written after the node
+files, so an interrupted `:i` can leave nodes without it (`commands.md`
+section 8).
 
 ## What counts as damage
 
@@ -257,7 +256,23 @@ advice to run `fsck` and `fix`, since the graph may be damaged where the
 change applies), or that none was (`change-not-written`). The data of
 nodes is written after the node files; if that fails, the change of the
 nodes stays, and the message says whose data could not be changed
-(`data-not-written`).
+(`data-not-written`). Data that the change had for another node may be
+nowhere else then, so the files whose data was replaced get it back, and no
+data is deleted: after a `mg` that could not write the survivor's data, the
+data file of the node that was merged away is still there, and the message
+names it. The same happens if another program changed one of the files after
+the change had read it. An interrupt that arrives while data is replaced or
+deleted waits for the end of the change.
+
+### Data that can't be read
+
+A node has no data only if there is no file for it. If the file is there and
+can't be read (no permission, a failing disk, a file in iCloud that can't be
+downloaded, no access from the system), a command that would change the data
+or merge the node (`swd`, `sd`, `mg`, `vi`, `:i` of the same content) does nothing and names the file
+with the system's reason (`unreadable-node-data`). `cat` and `si` show
+nothing for such a node and warn, so an `at` around them goes on. `rm` and
+`sd ^deleted` delete the data without reading it.
 
 ### Several programs writing at once
 

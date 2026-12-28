@@ -31,13 +31,15 @@ data GraphStore = NodeFiles | SQLiteStore LogGraph
 --   after ('graphFilesChanged'): an interrupted command line says what it
 --   left behind by that, and not by what its commands are known to do.
 -- * A lock that is held while files are being changed, so that the program
---   can end without cutting a change short ('noMoreGraphChanges').
+--   can end without cutting a change short ('noMoreGraphChanges'), and one
+--   that a transaction holds from its node files to the last of its data.
 -- * Which of the changes the user has been told of when a command line was
 --   last stopped ('untoldGraphChanges'): the ones from the first of these
 --   counts on, as they were when the count was the second. And the same of
 --   the targets that @at@ named ('unnamedAtTargetChanges').
 data GraphWrites = GraphWrites
   { changing :: MVar (),
+    betweenFiles :: MVar (),
     changed :: IORef Int,
     told :: IORef (Int, Int),
     named :: IORef (Int, Int)
@@ -47,7 +49,7 @@ makeEffect ''RawGraph
 
 newGraphWrites :: IO GraphWrites
 newGraphWrites =
-  GraphWrites <$> newMVar () <*> newIORef 0 <*> newIORef (0, 0) <*> newIORef (0, 0)
+  GraphWrites <$> newMVar () <*> newMVar () <*> newIORef 0 <*> newIORef (0, 0) <*> newIORef (0, 0)
 
 -- | Run what changes files of the graph and belongs together (the files of
 -- one change): 'noMoreGraphChanges' waits for it to be over, and no
@@ -142,7 +144,8 @@ untoldIn record since = do
 -- half written. Whatever goes on to change the graph afterwards waits for
 -- good.
 noMoreGraphChanges :: GraphWrites -> IO ()
-noMoreGraphChanges writes = takeMVar writes.changing
+noMoreGraphChanges writes =
+  takeMVar writes.betweenFiles >> takeMVar writes.changing
 
 runRawGraphWithPath :: FilePath -> Eff (RawGraph : r) a -> Eff r a
 runRawGraphWithPath p action = do

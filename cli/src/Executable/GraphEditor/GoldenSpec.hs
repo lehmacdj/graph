@@ -21,13 +21,15 @@ import Models.NID
 import Models.Node (Node, Node' (..), emptyNode)
 import MyPrelude
 import System.Directory
-  ( canonicalizePath,
+  ( Permissions,
+    canonicalizePath,
     createDirectory,
     createDirectoryIfMissing,
     createFileLink,
     doesPathExist,
     getPermissions,
     listDirectory,
+    pathIsSymbolicLink,
     removeFile,
     renameFile,
     setOwnerExecutable,
@@ -36,12 +38,21 @@ import System.Directory
     setPermissions,
   )
 import System.Environment (getEnvironment)
+import System.FileCoordination
 import System.FilePath
 import System.FilePath.Glob
-import System.Posix.Signals (sigKILL, signalProcessGroup)
+import System.Posix.Signals
+  ( sigHUP,
+    sigINT,
+    sigKILL,
+    sigTERM,
+    signalProcess,
+    signalProcessGroup,
+  )
 import System.Process.Typed
 import Test.Hspec (around_)
 import Test.Tasty.Golden
+import UnliftIO.Concurrent (threadDelay)
 import Utils.Testing
 import Utils.Testing.TempGraph
 
@@ -1010,6 +1021,201 @@ spec_writeFailures = againIfGeIsKilled do
       out `shouldNotContain` "000000000001"
       (checked, _, _) <- ge directory "fsck"
       checked `shouldBe` 0
+
+spec_unreadableData :: Spec
+spec_unreadableData = againIfGeIsKilled do
+  let one = smallNID 1
+      two = smallNID 2
+      -- a graph with data at 1 and 2, or only at 2
+      withData ones test = withTempGraph Nothing \directory -> do
+        writeBaseGraph directory $
+          "0 -a-> 1\n0 -b-> 2\n0 -c-> 3\n"
+            <> (if ones then "1 data \"one\"\n" else "")
+            <> "2 data \"two\"\n"
+        -- the system nodes are there from now on
+        _ <- ge directory "nid"
+        test directory
+      ge = geEditing "false"
+      geEditing editor directory command = do
+        (code, out, err) <- runGeWith [("EDITOR", editor)] directory ["-e", command] ""
+        pure (code, unpack (decodeUtf8 out), unpack (decodeUtf8 err))
+      -- the file has no permissions of these while the action runs
+      without :: (Permissions -> Permissions) -> FilePath -> IO a -> IO a
+      without change path action = do
+        was <- getPermissions path
+        bracket_ (setPermissions path (change was)) (setPermissions path was) action
+      unreadable = without (setOwnerReadable False . setOwnerWritable False)
+      readOnly = without (setOwnerWritable False)
+      cannotRead path why =
+        path <> " is there but cannot be read (unreadable-node-data): " <> why
+      noPermission = "there is no permission for it (errno 13)"
+      -- an editor that saves by putting a new file in the place of the old
+      replacing = "sh -c 'echo new > \"$0.new\"; mv -f \"$0.new\" \"$0\"'"
+  describe "changes nothing if data that it needs can't be read" do
+    for_
+      [ (True, one, "at @000000000001 swd @000000000002"),
+        (True, two, "at @000000000001 swd @000000000002"),
+        (False, two, "at @000000000001 swd @000000000002"),
+        (False, two, "at @000000000002 swd @000000000001"),
+        (True, one, "at @000000000001 sd @000000000002"),
+        (True, two, "at @000000000001 sd @000000000002"),
+        (True, one, "mg a b"),
+        (True, two, "mg a b"),
+        (False, two, "mg a b"),
+        (True, two, "mg --keep a b"),
+        (True, one, "mg --keep a b"),
+        (True, two, "at @000000000002 vi")
+      ]
+      \(ones, nid, command) ->
+        it (command <> ", " <> show nid <> (if ones then "" else ", no data at 1")) $
+          withData ones \directory -> do
+            let file = legacyNodeDataFile directory nid
+            before <- directoryAsItIs directory
+            (code, out, err) <- unreadable file (geEditing replacing directory command)
+            directoryAsItIs directory `shouldReturn` before
+            (code, out, lines err) `shouldBe` (1, "", [cannotRead file noPermission])
+  it "takes a link that leads nowhere for data that can't be read" $
+    withData True \directory -> do
+      let file = legacyNodeDataFile directory two
+      removeFile file
+      createFileLink (directory </> "nowhere") file
+      (code, _, err) <- ge directory "at @000000000001 swd @000000000002"
+      (code, lines err) `shouldBe` (1, [cannotRead file "it leads to a file that isn't there"])
+      B.readFile (legacyNodeDataFile directory one) `shouldReturn` "one"
+      pathIsSymbolicLink file `shouldReturn` True
+  it "swaps no data if one of the two files can't be written" $
+    for_ [one, two] \nid -> withData True \directory -> do
+      let file = legacyNodeDataFile directory nid
+      before <- directoryAsItIs directory
+      (code, _, err) <- readOnly file (ge directory "at @000000000001 swd @000000000002")
+      directoryAsItIs directory `shouldReturn` before
+      code `shouldBe` 1
+      err `shouldContain` "(data-not-written)"
+      err
+        `shouldContain` ("\n- so that no data is lost, the change left these files as they were: 000000000001.data, 000000000002.data\n")
+  describe "loses no data if a write fails halfway" do
+    -- ge can write no more than a few KB to a file, as on a full disk
+    let big = replicate 20000 65
+        limited directory command = withSystemTempDirectory "ge-data" \dataHome -> do
+          environment <- geEnvironment dataHome <$> getEnvironment
+          (code, _, err) <-
+            readGeProcess $
+              proc "sh" ["-c", "trap '' XFSZ; ulimit -f 8; exec ge \"$0\" -e \"$1\"", directory, command]
+                & setStdin nullStream
+                & setEnv environment
+          pure (code, unpack (decodeUtf8 (toStrict err)))
+    it "of a swap" $
+      for_ [one, two] \nid -> withData True \directory -> do
+        B.writeFile (legacyNodeDataFile directory nid) big
+        before <- directoryAsItIs directory
+        (code, err) <- limited directory "at @000000000001 swd @000000000002"
+        directoryAsItIs directory `shouldReturn` before
+        code `shouldBe` ExitFailure 1
+        err `shouldContain` "the change left these files as they were: 000000000001.data, 000000000002.data\n"
+    it "of a merge" $
+      withData True \directory -> do
+        let file = legacyNodeDataFile directory one
+        B.writeFile file big
+        (code, err) <- limited directory "mg c a"
+        code `shouldBe` ExitFailure 1
+        err `shouldContain` "the change left these files as they were: 000000000001.data\n"
+        B.readFile file `shouldReturn` big
+        -- and no part of it for data of the node that could not get it
+        doesPathExist (legacyNodeDataFile directory (smallNID 3)) `shouldReturn` False
+  describe "loses no data while file coordination holds a file back" do
+    let -- Run the line while this process holds the file; once the line has
+        -- changed the graph so, do this, and let go of the file: how it ends
+        whileHeld directory file line changed act = do
+          held <- newEmptyMVar
+          release <- newEmptyMVar
+          withAsync
+            ( coordinateReading file False defaultReadingOptions \_ ->
+                putMVar held () >> takeMVar release
+            )
+            \holder -> withSystemTempDirectory "ge-data" \dataHome -> do
+              takeMVar held
+              environment <- geEnvironment dataHome <$> getEnvironment
+              withProcessTerm
+                ( proc "ge" [directory, "-e", line]
+                    & setStdin nullStream
+                    & setStdout nullStream
+                    & setStderr nullStream
+                    & setEnv environment
+                )
+                \running -> do
+                  let waitUntil :: Int -> IO ()
+                      waitUntil n =
+                        unlessM changed do
+                          -- (if the system killed it, the test runs again)
+                          getExitCode running >>= traverse_ \code -> do
+                            _ <- notKilled code
+                            expectationFailure ("ge ended before: " <> show code)
+                          when (n == 0) $ expectationFailure "the line changed nothing"
+                          threadDelay 10000 >> waitUntil (n - 1)
+                  waitUntil 3000 `E.onException` putMVar release ()
+                  act running
+                  putMVar release ()
+                  wait holder
+                  waitForGe running
+        signalled signals running = for_ signals \signal -> do
+          getPid running >>= traverse_ (signalProcess signal)
+          -- longer than ge takes to end when it waits for nothing
+          threadDelay 800000
+        by signal = ExitFailure (negate (fromIntegral signal))
+        holds file content = doesPathExist file >>= bool (pure False) ((== content) <$> B.readFile file)
+        swap = "at @000000000001 swd @000000000002"
+        -- the first is written first, since it grows
+        withSwap test = withData True \directory -> do
+          let [first', second] = map (legacyNodeDataFile directory) [one, two]
+          B.writeFile first' "1"
+          B.writeFile second "the longer one"
+          test directory first' second
+    for_ [[sigINT], [sigINT, sigINT], [sigTERM], [sigTERM, sigTERM]] \signals ->
+      it ("of a swap, at the signals " <> show signals) $
+        withSwap \directory first' second -> do
+          whileHeld directory second swap (holds first' "the longer one") (signalled signals)
+            `shouldReturn` by (headEx signals)
+          traverse B.readFile [first', second] `shouldReturn` ["the longer one", "1"]
+    for_ [[sigINT, sigINT], [sigTERM], [sigHUP]] \signals ->
+      it ("of a merge, at the signals " <> show signals) $
+        withData True \directory -> do
+          let [merged, survivor] = map (legacyNodeDataFile directory) [one, smallNID 3]
+              nodeIsGone = not <$> doesPathExist (metadataFile directory one)
+          whileHeld directory survivor "mg c a" nodeIsGone (signalled signals)
+            `shouldReturn` by (headEx signals)
+          B.readFile survivor `shouldReturn` "one"
+          doesPathExist merged `shouldReturn` False
+    it "of another program that changes it meanwhile" $
+      withSwap \directory first' second -> do
+        whileHeld directory second swap (holds first' "the longer one") (\_ -> B.writeFile second "edited")
+          `shouldReturn` ExitFailure 1
+        traverse B.readFile [first', second] `shouldReturn` ["1", "edited"]
+  it "imports nothing if data that the import would replace can't be read" $
+    withData False \directory -> withSystemTempDirectory "import" \scratch -> do
+      B.writeFile (scratch </> "x") "content"
+      (0, _, _) <- ge directory (":i " <> scratch)
+      [imported] <-
+        filter (`notElem` ["000000000002.data"]) . filter (".data" `isSuffixOf`)
+          <$> listDirectory directory
+      B.writeFile (scratch </> "y") "more"
+      before <- directoryAsItIs directory
+      let file = directory </> imported
+      (code, _, err) <- unreadable file (ge directory (":i " <> scratch))
+      directoryAsItIs directory `shouldReturn` before
+      (code, lines err) `shouldBe` (1, [cannotRead file noPermission])
+  it "shows the data that it can read, and warns of the rest" $
+    withData True \directory -> do
+      let file = legacyNodeDataFile directory one
+      unreadable file (ge directory "at (a | b) cat")
+        `shouldReturn` (0, "two", "warning: " <> cannotRead file noPermission <> "\n")
+  it "keeps the origin's data when --new makes the origin's lost file again" $
+    withData True \directory -> do
+      let file = legacyNodeDataFile directory nilNID
+      B.writeFile file "origin"
+      removeFile (metadataFile directory nilNID)
+      _ <- runGe directory ["--new", "-e", "nid"] ""
+      doesPathExist (metadataFile directory nilNID) `shouldReturn` True
+      B.readFile file `shouldReturn` "origin"
 
 spec_noGraphDirectory :: Spec
 spec_noGraphDirectory = againIfGeIsKilled do

@@ -5,7 +5,7 @@ module DAL.FileSystemOperations.Metadata where
 import DAL.DTO
 import DAL.DirectoryFormat
 import DAL.RawGraph
-import DAL.Serialization (getAllNodeIds)
+import DAL.Serialization (getAllNodeIds, readFileIfThere)
 import Data.Char (isDigit)
 import Error.Catching
 import Error.UserError
@@ -49,25 +49,17 @@ readNodeMetadata_ ::
   FilePath ->
   Eff effs (Maybe (Node Text ()))
 readNodeMetadata_ shouldCoordinate nid path = withEarlyReturn do
-  result <- embedCatchingErrors $
-    (if shouldCoordinate then coordinateReading path False defaultReadingOptions else ($ path)) $
-      \path' ->
-        try @IO @IOError (readFile path') >>= \case
-          Right bytes -> pure (Right bytes)
-          Left e
-            | isDoesNotExistError e ->
-                -- nothing is there, unless it is a symbolic link to a file
-                -- that isn't there
-                Left . bool Nothing (Just e)
-                  <$> (pathIsSymbolicLink path' `catch` \(_ :: IOError) -> pure False)
-            | otherwise -> pure (Left (Just e))
+  result <-
+    embedCatchingErrors
+      $ (if shouldCoordinate then coordinateReading path False defaultReadingOptions else ($ path))
+      $ try @IO @IOError . readFileIfThere
   serialized <- case result of
-    Right bytes -> pure bytes
-    Left Nothing -> returnEarly @(Maybe (Node Text ())) Nothing
+    Right (Just bytes) -> pure bytes
+    Right Nothing -> returnEarly @(Maybe (Node Text ())) Nothing
     -- What is there but can't be read (a file without the permission, a
     -- directory, a link that leads nowhere) is not a missing node: taking it
     -- for one would have the node created over it, or through the link.
-    Left (Just e) -> throwError (UnreadableNodeFile nid e)
+    Left e -> throwError (UnreadableNodeFile nid e)
   Just <$> decodeNode nid serialized
 
 -- | Each of the functions below that changes a file of the graph does it
@@ -199,9 +191,9 @@ runGraphMetadataFilesystemOperationsIO useCoordination = interpret \_ -> \case
     writes <- getGraphWrites
     -- what is there under the name by now may be no copy any more (a
     -- directory, say), or nothing: that stays
-    embedCatchingErrors $
-      whenM (isKeptNodeFile (directory </> name)) $
-        changingGraphFile writes (removeFile (directory </> name))
+    embedCatchingErrors
+      $ whenM (isKeptNodeFile (directory </> name))
+      $ changingGraphFile writes (removeFile (directory </> name))
   ListNodeMetadata -> setFromList <$> (getAllNodeIds =<< getGraphFilePath)
   OnlyDescribesWrites -> pure False
 
