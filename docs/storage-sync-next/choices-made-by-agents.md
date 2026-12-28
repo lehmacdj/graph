@@ -732,8 +732,8 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## listing-age-limit
 
-- **Chosen:** A listing of segments that took more than an hour isn't used and begins again.
-- **Instead of:** No limit. Version 1 is complete without one, since nothing is deleted. But a later program that replaces small segments could then not know how long to wait before it deletes the old ones, since a device can sleep in the middle of a listing and go on days later.
+- **Chosen:** A listing of segments that took more than an hour isn't used, and counts as one that failed. The next discovery lists again.
+- **Instead of:** (a) Listing again at once, which needs rules for what the unused listing has already queued or counted, to save the time until the next discovery in a rare case. (b) No limit. Version 1 is complete without one, since nothing is deleted. But a later program that replaces small segments could then not know how long to wait before it deletes the old ones, since a device can sleep in the middle of a listing and go on days later.
 - **Why:** With the limit, that program only has to leave the new segment in the bucket for clearly longer than an hour, such as a day. It costs one check. A year of changes takes about 75 requests, so work alone never reaches an hour.
 - **Checked:** That a device is complete after a complete listing, as long as no segment goes meanwhile, is proved in Lean (`verification/lean/Join.lean`).
 - **To change it later:** The hour can be shortened at any time. Once a later program relies on it, it can't be made longer, or left out.
