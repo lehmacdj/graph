@@ -294,6 +294,26 @@ import Testing
         #expect(try await plainLabels(text) == [label])
     }
 
+    /// It counts as missing, whether the file holds something else or can't be opened.
+    @Test(arguments: [true, false]) func unreadableLabelTexts(isDamaged: Bool) async throws {
+        let text = String(repeating: "x", count: 2_000)
+        try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
+        let label = try await plainLabels(text)[0]
+        let file = store.blobs.url(for: ContentHash(of: Data(text.utf8)))
+        if isDamaged {
+            try Data("other".utf8).write(to: file)
+        } else {
+            try #require(chmod(file.path, 0) == 0)
+        }
+        #expect(try await outgoing(node(1)) == ["*@\(label) \(node(2))"])
+        #expect(try await plainLabels(text) == [label])
+        try await store.edit {
+            try $0.insertEdge(from: node(1), .text(text), to: node(3))
+            try $0.removeEdge(from: node(1), .plain(text: text), to: node(2))
+        }
+        #expect(try await outgoing(node(1)) == ["*@\(label) \(node(3))"])
+    }
+
     /// The label is shown by its id, and all else goes by the hash of its text.
     @Test func textsThatAreNotRead() async throws {
         let texts = [65_536, 65_537].map { String(repeating: "x", count: $0) }

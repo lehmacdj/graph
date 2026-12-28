@@ -842,6 +842,31 @@ gap = "The test has a node that is no plain label, and none whose creation is st
 
 [[rule]]
 section = "label-texts-on-a-device"
+text = "counts as one that is missing, so it never stops a command that doesn't ask for the text itself. The label is shown by its id, typed text still finds it by its hash, and a regex step skips it."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts",
+]
+gap = "Not built in ge."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "The note says why, with the path and the system's reason for a file that can't be read."
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Nothing is fetched for such a file, since it is there."
+gap = "Not built. The app asks for the file, and shows the cloud symbol."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Only `label-texts = wait` fails, and reading the label's data, as with `cat` or `vi`."
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "label-texts-on-a-device"
 text = "Data that is not valid UTF-8, or not in NFC, counts as no text."
 ge = [
   "cli/src/DAL/Log/LabelsSpec.hs#tells a text that is missing from data that is no text",
