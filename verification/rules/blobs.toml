@@ -765,7 +765,14 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
-text = "The engine only looks whether a file is there, since checking the content would mean reading every file at each start."
+text = "The engine only looks whether a file is there, and makes its name durable before it sets `present_at`"
+formal = ["engine/swift/Power.swift#checkKills"]
+ge = "-"
+gap = "The engine doesn't make the name durable yet, and the runs with kills fail for that."
+
+[[rule]]
+section = "wants-and-pins"
+text = "It doesn't check the content, since that would mean reading every file at each start."
 ge = "-"
 
 [[rule]]
