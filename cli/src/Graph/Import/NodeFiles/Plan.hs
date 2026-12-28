@@ -128,7 +128,8 @@ data Use
     -- source has it as 'UsedByEdge'.
     FromLeftOut (Edge Text)
   | -- | A system node with uses, which only this edge makes a date
-    SystemNodeAsDate (Edge Text)
+    -- With the nodes that have a time by this date, and that time.
+    SystemNodeAsDate (Edge Text) [(NID, Text)]
   deriving stock (Eq, Ord, Show, Generic)
 
 usesByNode :: Set InUse -> Map NID [InUse]
@@ -158,8 +159,8 @@ labelsWanted found =
     let days = datesOf uses
   ]
 
--- | A label for each node that differs from the ones in use and from the others
-newLabels :: Set Text -> [(NID, Text)] -> Map NID Text
+-- | A label for each of these that differs from the ones in use and from the others
+newLabels :: (Ord a) => Set Text -> [(a, Text)] -> Map a Text
 newLabels used = \case
   [] -> mempty
   (n, wanted) : others ->
@@ -192,7 +193,7 @@ describeInUse dataAside labels attributes found =
                <> ["- " <> quoteLabel e.transition <> " from " <> tshow e.source | e <- into]
                <> ["- it has data" <> lacking (findWithDefault [] n attributes) | hasData]
                <> concat [wrongDate date edge | InUse _ date (AlsoAtNoDate edge) <- uses]
-               <> asDate [e | SystemNodeAsDate e <- map (.use) uses]
+               <> asDate [(e, times) | SystemNodeAsDate e times <- map (.use) uses]
                <> if
                  | not (hasEdges || hasData) -> []
                  | isIndex && null out && not hasData ->
@@ -244,7 +245,15 @@ describeInUse dataAside labels attributes found =
       [] -> []
       es ->
         ["- it is a system node, which is a date only because of an edge that leads to it"]
-          <> withHeading "to take the date from it, after which its other edges and data can stay:" (map removingEdge es)
+          <> withHeading
+            ( "to take the date from it, after which its other edges and data can stay"
+                <> losing (ordNub (concatMap snd es))
+                <> ":"
+            )
+            (map (removingEdge . fst) es)
+    losing = \case
+      [] -> ""
+      times -> ". These nodes then lose the time that the date gives them: " <> intercalate ", " [tshow n <> " (" <> time <> ")" | (n, time) <- times]
     wrongDate date edge =
       ("- it has times, and beside a date that exists it stands for " <> fromMaybe "" date <> ", which doesn't")
         : case edge of
@@ -374,7 +383,7 @@ planImport graph withData latest
   | not (null systemNodesAsDates) =
       let without = map (\n -> n & #outgoing %~ filterSet (\c -> Edge n.nid c.transition c.node `notElem` map fst systemNodesAsDates)) graph
           found = either id (const (Obstacles mempty mempty mempty mempty)) (planImport without withData latest)
-       in Left found {inUse = found.inUse <> setFromList [InUse e.sink (Just d) (SystemNodeAsDate e) | (e, d) <- systemNodesAsDates]}
+       in Left found {inUse = found.inUse <> setFromList [InUse e.sink (Just d) (SystemNodeAsDate e (timesBy e)) | (e, d) <- systemNodesAsDates]}
   | null inUse && null withNul && null namesInUse && null tooLate = Right plan
   | otherwise = Left Obstacles {inUse, withNul, namesInUse, tooLate}
   where
@@ -426,6 +435,15 @@ planImport graph withData latest
     -- nodes, also one that is used as a date
     gone = leftOut `difference` (systemNodeNIDs `difference` setFromList [importDatesNID, fileHashesNID])
 
+    -- the nodes that have a time on a day to which this edge of the tree leads
+    timesBy e =
+      [ (n, date <> " " <> l)
+      | (day, date, Just _) <- days,
+        e == day || or [e == month || e `elem` yearsOf month m | (month, m, _) <- months, month.sink == day.source, m == take 7 date],
+        (l, n) <- outOf day.sink,
+        isJust (timeOfDay l)
+      ]
+    yearsOf month m = [year | (year, y, _) <- years, year.sink == month.source, y == take 4 m]
     -- the edges that make a system node with uses a date
     systemNodesAsDates =
       [ (e, d)
@@ -757,7 +775,15 @@ spec_planImport = do
   it "names the edge that makes a system node with other uses a date" do
     let note = Edge systemNodeNID "note" (n 9)
     first (.inUse) (planImport (graphOf [Edge importDatesNID "2025" systemNodeNID, note]) mempty Nothing)
-      `shouldBe` Left (singletonSet (InUse systemNodeNID (Just "2025") (SystemNodeAsDate (Edge importDatesNID "2025" systemNodeNID))))
+      `shouldBe` Left (singletonSet (InUse systemNodeNID (Just "2025") (SystemNodeAsDate (Edge importDatesNID "2025" systemNodeNID) [])))
+  it "names the times that go with the date of a system node" do
+    let dating = Edge (n 2) "02" nilNID
+        time = "12:34:56.123456789012"
+        tree = [Edge importDatesNID "2021" (n 1), Edge (n 1) "04" (n 2), dating, Edge nilNID time (n 5), Edge nilNID "a" (n 5)]
+        found = singletonSet (InUse nilNID (Just "2021-04-02") (SystemNodeAsDate dating [(n 5, "2021-04-02 " <> time)]))
+    first (.inUse) (planImport (graphOf tree) mempty Nothing) `shouldBe` Left found
+    describeInUse (const "") mempty mempty found
+      `shouldSatisfy` any (isInfixOf ("lose the time that the date gives them: @000000000005 (2021-04-02 " <> time <> "):\n  rm @000000000002/\"02\"/@000000000000"))
   it "names what else is wrong with a system node that an edge makes a date" do
     let dating = Edge importDatesNID "2025" importUrlsNID
         wrong = Edge importUrlsNID "ftp://a.com" (n 1)
@@ -765,7 +791,7 @@ spec_planImport = do
     first (.inUse) (planImport (graphOf [dating, wrong, below, Edge (n 2) "a" (n 3)]) mempty Nothing)
       `shouldBe` Left
         ( setFromList
-            [ InUse importUrlsNID (Just "2025") (SystemNodeAsDate dating),
+            [ InUse importUrlsNID (Just "2025") (SystemNodeAsDate dating []),
               InUse importUrlsNID Nothing (NotAnImportableURL wrong),
               InUse importUrlsNID Nothing (NotAnImportableURL below)
             ]

@@ -43,9 +43,10 @@ import Models.NID
 import Models.Node
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
-import System.Directory (doesDirectoryExist, findExecutable, listDirectory, makeAbsolute)
-import System.FilePath (dropTrailingPathSeparator, takeFileName)
+import System.Directory (doesDirectoryExist, findExecutable, getHomeDirectory, listDirectory, makeAbsolute)
+import System.FilePath (dropTrailingPathSeparator, splitExtension, takeFileName)
 import System.IO.Error (modifyIOError)
+import System.Info (os)
 import System.Posix.Files (fileAccess)
 import System.Random (getStdRandom, uniform)
 
@@ -156,14 +157,42 @@ timesInTheFuture now tooLate = do
 
 -- | Say what stops the import, in paragraphs
 refuse :: FilePath -> [Text] -> IO a
-refuse source problems =
+refuse source problems = do
+  copying <- copyFirst source
   failWith . intercalate "\n\n" $
-    ["the graph at " <> pack source <> " wasn't imported. This has to be settled first, in the order in which it is here. Stop at the first step that gives an error:"]
+    [ "the graph at "
+        <> pack source
+        <> " wasn't imported. This has to be settled first. Do the steps once each, in the order in \
+           \which they are here. If one gives an error, or you skip one, stop there, import again and \
+           \follow the new list.",
+      copying
+    ]
       <> problems
       <> [ "Nothing was written, and nothing in "
              <> pack source
-             <> " was changed. Once all of this is settled, import it again with the same command."
+             <> " was changed. Once all of this is settled, import the graph in which you did the steps with the \
+                \same command, so with the path of the copy if you made one."
          ]
+
+-- | What to do before any step that changes the graph
+copyFirst :: FilePath -> IO Text
+copyFirst source = do
+  home <- getHomeDirectory
+  there <- listDirectory home `catch` \(_ :: IOError) -> pure []
+  let (name, extension) = splitExtension (takeFileName source)
+      names = [name <> "-copy" <> number <> extension | number <- "" : ["-" <> show i | i <- [2 :: Int ..]]]
+      copy = home </> fromMaybe name (find (`notElem` there) names)
+      -- on macOS, a copy that takes no space
+      program = if os == "darwin" then "cp -Rpc " else "cp -Rp "
+  pure $
+    "Don't do this in the only copy of the graph. If this is it, make another first, outside iCloud \
+    \Drive, in a shell: "
+      <> program
+      <> shellWord (pack (source </> "."))
+      <> " "
+      <> shellWord (pack copy)
+      <> "\nThen import that copy, follow the list that this prints, and keep the original as it is \
+         \until you have checked the new graph."
 
 -- | What to import, and the nodes with data. All that stops the import and can
 -- be known without the contents of data files is said at once, but for damage,
@@ -172,11 +201,13 @@ readSource :: IO POSIXTime -> (Stage -> IO ()) -> Bool -> FilePath -> SourceFile
 readSource clock reached cutFutureTimes source noted = do
   let unknown = unknownFiles noted
   asideAlready <- listDirectory asideDirectory `catch` \(_ :: IOError) -> pure []
-  let aside name =
+  let -- one for each file, so that no two steps have the same target
+      asideNames = newLabels (setFromList (map pack asideAlready)) [(name, pack name) | name <- keys noted]
+      aside name =
         "mv -n "
           <> inShell (source </> name)
           <> " "
-          <> inShell (asideDirectory </> unpack (unusedLabel (setFromList (map pack asideAlready)) (pack name)))
+          <> inShell (asideDirectory </> unpack (findWithDefault (pack name) name asideNames))
   described <- traverse (uncurry (describeUnknownIn aside source noted)) (mapToList unknown)
   let withDirectory problems
         | any (pack asideSuffix `isInfixOf`) problems =
@@ -201,17 +232,19 @@ readSource clock reached cutFutureTimes source noted = do
       >>= either throwIO pure
   reached NodeFilesRead
   let damage = length (scanDamage scan.files)
+  copying <- copyFirst source
   when (damage > 0) . failWith $
     "the graph at "
       <> pack source
       <> " is damaged ("
       <> counted damage "problem"
       <> "), so it wasn't imported (damaged-graph); `fsck` lists what is wrong with it, and \
-         \`fix` repairs it"
+         \`fix` repairs it\n\n"
+      <> copying
       <> if null unknown
         then ""
         else
-          ". There "
+          "\n\nThere "
             <> (if length unknown == 1 then "is " else "are ")
             <> counted (length unknown) "file"
             <> " in it that ge doesn't know, such as one that iCloud hasn't downloaded. Look at \
@@ -302,9 +335,10 @@ readSource clock reached cutFutureTimes source noted = do
           <> ( if null forGe
                  then []
                  else
-                   ( "The rest can be settled in ge. This opens the graph, and then the commands below \
-                     \can be typed as they are: ge "
+                   ( "The rest can be settled in ge. This opens the graph: ge "
                        <> inShell source
+                       <> "\nThe indented lines below are commands for ge, to be typed as they are, but \
+                          \for those marked as for a shell."
                    )
                      : forGe
              )
@@ -336,8 +370,8 @@ readSource clock reached cutFutureTimes source noted = do
                    "a SQLite graph has no nodes for days, months and years, only the times that they \
                    \give to other nodes. It has no index of file hashes, and stores imported URLs by \
                    \their domains. So these edges and data would be lost (nodes-left-out-in-use). For \
-                   \each node, either move them to a new node or remove them. To move its edges to a \
-                   \node of yours, type the mv only up to the ;, with the id of that node in place of the new one:"
+                   \each node, choose one of the two blocks, to move them to a new node or to \
+                   \remove them:"
                      : describeInUse (aside . dataFile) inUseLabels attributes inUse
              )
           -- last, since edges of the nodes above can lead to them
@@ -345,16 +379,18 @@ readSource clock reached cutFutureTimes source noted = do
             "these nodes have ids that a SQLite graph gives to nodes of its own \
             \(fixed-ids-in-use). These commands move all that they hold to new nodes. The one for a \
             \shell then moves the node's file aside, which ge itself doesn't do for such nodes, \
-            \unless there is still something in it"
+            \but only if nothing is left in it"
             [ withCommands (tshow n <> lackingOn n) $
                 [making new (justIfTrue (n `member` withData) n)]
                   -- first the ends that lead to it, also of its edges to itself
                   <> ["mv " <> tshow n <> "/~* " <> new, "mv " <> tshow n <> "/* " <> new]
-                  <> [ "in a shell: [ -e "
+                  <> [ "in a shell: [ ! -e "
                          <> inShell (file n)
-                         <> " ] || grep -q '\"n\"' "
+                         <> " ] && tr -d '[:space:]' < "
                          <> inShell (source </> nodeFile n)
-                         <> " || "
+                         <> " | grep -qxF '{\"id\":\""
+                         <> nidRepresentation n
+                         <> "\",\"incoming\":[],\"outgoing\":[]}' && "
                          <> aside (nodeFile n)
                      ]
             | n <- toList ownIds,

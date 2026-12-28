@@ -195,7 +195,7 @@ describeUnknownIn aside dir files name f = case conflictCopyOf name of
               <> pack original
               <> " has "
               <> first'
-              <> (if isNodeFile original then ". An edge may be only in the copy, so read both: diff " else ". Compare them, such as with cmp ")
+              <> (if isNodeFile original then ". An edge may be only in the copy, so read both (that they differ is no error): diff " else ". Compare them, such as with this (that they differ is no error): cmp ")
               <> path name
               <> " "
               <> path original

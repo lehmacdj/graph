@@ -240,6 +240,19 @@ spec_importNodeFiles = do
     importing' `shouldThrow` says ["damaged-graph", "2.json\" is all that there is of the file of " <> show (n 1)]
     writeFile (source </> ("." <> digits (n 3) <> ".data.icloud")) "x"
     importing' `shouldThrow` says [digits (n 3) <> ".data, which iCloud hasn't downloaded: download that first"]
+  it "says to work in a copy, and moves no two files aside to one name" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        aside = source <> ".moved-aside"
+    write source [] []
+    createDirectory aside
+    for_ [aside </> "x", source </> "x", source </> "x (2)"] (`writeFile` "x")
+    importNodeFiles "ge test" False source (dir </> "new.g")
+      `shouldThrow` says
+        [ "If this is it, make another first, outside iCloud Drive, in a shell: cp -Rp",
+          source <> "/. ",
+          source </> "x" <> " '" <> aside </> "x (2)'\n",
+          "'" <> source </> "x (2)' '" <> aside </> "x (2) (2)'\n"
+        ]
   it "gives no new node a label that another command gives to an edge" $ inDirectory \dir -> do
     let source = dir </> "source.g"
     write source [Edge nilNID "2025\0" (n 1), Edge importDatesNID "2025" (n 2), Edge (n 2) "a" (n 3)] []
@@ -278,7 +291,7 @@ spec_importNodeFiles = do
     let source = dir </> "source.g"
         Just label = lookup "tags" hierarchyLabels
     write source [Edge nilNID "a" (n 1)] [(label, "strangers")]
-    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label, "/~* ", "|| grep -q '\"n\"' ", digits label <> ".json"]
+    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label, "/~* ", "| grep -qxF '{\"id\":\"" <> digits label <> "\",\"incoming\":[],\"outgoing\":[]}' && mv -n "]
     -- which is said once, also of a node with data that can't be changed
     let Just name = find (\s -> s.nid `notMember` systemNodeNIDs) systemNodes
     removePathForcibly source
