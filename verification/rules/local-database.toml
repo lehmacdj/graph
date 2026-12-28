@@ -267,8 +267,8 @@ text = "A program flushes a commit in the same way before it does anything outsi
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#isFlushed",
-  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#order",
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#request",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
 ]
 gap = "The step to a new place is checked, and not a new device id before its status is written."
 

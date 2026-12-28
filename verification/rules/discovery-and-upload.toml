@@ -871,10 +871,10 @@ section = "upload"
 text = "A pause, a rejoin or repair that is only requested, a merge that has to come first, and edits made during the sync are no such error."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#saysThatItWasCutOff",
-  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#isSilentWhileAMergeWaits",
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsAfterTheBound",
 ]
 ge = "-"
+gap = "No merge waits in these tests, since no engine starts then."
 
 [[rule]]
 section = "upload"

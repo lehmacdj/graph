@@ -49,20 +49,18 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#runs"]
 [[rule]]
 section = "the-repair"
 text = "Such a request never sends the graph to another bucket."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#entryChangedByHand",
+]
 formal = ["test_places.py#test_nothing_goes_wrong"]
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#entryChangedAfterTheRequest",
-]
-gap = "Older Swift tests also use a database request naming a destination."
+gap = "The changed entry is tried with a move and a merge that wait, not with a repair."
 
 [[rule]]
 section = "the-repair"
 text = "If the graph has gone to one meanwhile, the engine repairs that one, which is harmless."
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#correctedEntry",
-]
+gap = "No test has a request that is older than a step to another bucket."
 
 [[rule]]
 section = "the-repair"
@@ -355,11 +353,11 @@ gap = "The resume instruction is unchecked."
 [[rule]]
 section = "the-repair"
 text = "While a move or a merge waits, it refuses with `move-pending`"
-ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#configurationIsBehind",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#nothingElseBegins",
 ]
-gap = "Only for a pending merge, with the older code `merge-pending`."
+ge = "-"
 
 [[rule]]
 section = "the-repair"
@@ -614,41 +612,61 @@ formal = ["test_places.py#test_nothing_goes_wrong"]
 [[rule]]
 section = "the-place-of-a-graph"
 text = "A move or a merge writes the new place and its **origin** into the entry, in one write"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
-gap = "The Swift tests expect the database to hold the request first."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Before that write, nothing has happened."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
-gap = "Older tests expect database changes even if writing the new entry fails."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "the place that the graph comes from: the graph id, and the bucket if the database records one"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "the place that it leads to, which must be the entry's."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#entryChangedByHand",
+]
 formal = ["test_places.py#test_each_rule_is_needed"]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "If somebody then changes the entry by hand, the origin no longer fits and is removed, so a mistyped bucket never gets the graph;"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#entryChangedByHand",
+]
 formal = ["test_places.py#test_each_rule_is_needed"]
 ge = "-"
-gap = "The model detects a wrong destination but does not require removal of a stale origin."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "the device id of the database;"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#anotherDatabaseWhileItWaits",
+]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "whether it is a move or a merge, and for a merge the key id of the target."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
 
 [[rule]]
@@ -665,46 +683,64 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedWhileTheServiceWaits",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#waitsForResume",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedMergeWaitsForResume",
 ]
-gap = "No move or merge waits in these tests."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "If the entry has an origin, the step comes before the engine"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#nothingElseBegins",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+]
 formal = ["test_places.py#test_nothing_goes_wrong"]
 ge = "-"
-gap = "Swift tests of interrupted merges expect resume to finish the database request."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Take the file's lock and read the entry again."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#entryChangedBeforeTheStep",
+]
 formal = ["test_places.py#test_each_rule_is_needed"]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Go on only if it still names that place and that origin, and is neither paused nor marked."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#entryChangedBeforeTheStep",
+]
 formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
 ge = "-"
-gap = "The model tests the pause but not every origin field."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Flush the configuration file."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 formal = ["test_places.py#test_each_rule_is_needed"]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "If that fails, the step isn't done and no engine starts: the error is reported, and the next start tries again."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#fileThatCanNotBeFlushed",
+]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "If the origin leads to the entry's place, and the database is at the origin and has its device id"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#anotherDatabaseWhileItWaits",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#copyThatWentElsewhere",
+]
 formal = ["test_places.py#test_each_rule_is_needed"]
 ge = "-"
-gap = "The destination is varied independently, not the source device id."
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -714,39 +750,61 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting",
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#stopsAnywhere",
   "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#stopsAnywhere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#stopsAnywhere",
 ]
-gap = "With the older request in the database, not with the origin in the entry."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Remove the origin from the entry, also if it doesn't match the database."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#anotherDatabaseWhileItWaits",
+]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Then let go of the file's lock, and start the engine."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
+gap = "The locks are checked, not the start after them."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "The next start sees this and only removes the origin."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#stopsAnywhere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#requestThatCanNotBeRemoved",
+]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "**If the origin can't be removed,** for example on a full disk, the engine starts all the same and the graph syncs."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#requestThatCanNotBeRemoved",
+]
 ge = "-"
-gap = "The model permits startup but does not require progress."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "The error is reported, and the engine tries again after each discovery until it succeeds, first checking that the database is still at the place that the entry names."
-gap = "Not built."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#requestIsRemovedLater",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#requestStaysForAnotherDatabase",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceRemovesTheRequestLater",
+]
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "it says that the move or the merge isn't finished, that the sync service finishes it, and, except on iOS, that the service's log has the reason if that takes long."
-gap = "Not built."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+]
+gap = "That the service's log has the reason isn't checked."
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -786,12 +844,53 @@ gap = "Only pause is tested and the one-second delay is unchecked."
 [[rule]]
 section = "the-place-of-a-graph"
 text = "A backup that is put back while the origin is still there goes to the new place by itself, with everything that it holds."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#olderBackupWhileItWaits",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#interruptedRebuild",
+]
 formal = ["test_places.py#test_nothing_goes_wrong"]
 ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
+text = "A database that is still joining never matches an origin, since a move or a merge would take it for complete at the new place."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#unfinishedJoin",
+]
+formal = ["engine/swift/main.swift#checkJoined"]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The origin is removed, and the engine stops with `remote-changed`, with the message for an unfinished join"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#unfinishedJoin",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unfinishedJoinWhileItWaits",
+]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "It names first the way back, `ge sync add <dir>` with the old place, where the join goes on and the user then asks for the move or the merge again"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unfinishedJoinWhileItWaits",
+]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "The other way is to move the directory away and to join the entry's graph."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unfinishedJoinWhileItWaits",
+]
+ge = "-"
+
+[[rule]]
+section = "the-place-of-a-graph"
 text = "If the origin of another entry fits the database, that is, if the database is at the place that the origin comes from and has its device id, `ge sync add` refuses with `move-pending` and names that path."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#takenAwayWhileItWaits",
+]
 ge = "-"
 
 [[rule]]
@@ -811,7 +910,11 @@ gap = "Not after a move that waited."
 [[rule]]
 section = "the-place-of-a-graph"
 text = "`ge` and `ge sync status` say that the move or the merge isn't finished (`move-pending`), and that the sync service finishes it, or that it needs `ge sync resume` if the entry is paused or marked."
-gap = "Both older test suites expect a separate merge-pending message."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedMergeWaitsForResume",
+]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -823,9 +926,10 @@ text = "Another move or merge, and requests to retire a device or to rejoin, are
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#moveThatNoEngineHasBegun",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#whileAMoveIsPending",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#nothingElseBegins",
 ]
 ge = "-"
-gap = "Only the older database-backed move is exercised."
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -929,8 +1033,10 @@ ge = "-"
 section = "merging-graphs"
 text = "**The request.** The program writes the target's place, the region included, and the origin into the configuration entry"
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
-gap = "The place with its region is checked. The origin isn't built yet."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 
 [[rule]]
 section = "merging-graphs"
@@ -941,8 +1047,10 @@ ge = "-"
 [[rule]]
 section = "merging-graphs"
 text = "**The step to the target** follows when the engine next starts"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
-gap = "Tests expect the graph id to change even without a running service."
 
 [[rule]]
 section = "merging-graphs"
@@ -951,8 +1059,9 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
   "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#stopsAnywhere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#stopsAnywhere",
 ]
-gap = "With the older request in the database, not with the origin in the entry."
 
 [[rule]]
 section = "merging-graphs"
@@ -1081,8 +1190,10 @@ gap = "The question is checked without verifying the full report and both names.
 [[rule]]
 section = "moving-a-graph"
 text = "Then it writes the new bucket and the origin into the configuration entry"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
-gap = "The older move tests persist a destination in the database before writing the entry."
 
 [[rule]]
 section = "moving-a-graph"
@@ -1912,11 +2023,10 @@ gap = "Only the general sync launcher is checked."
 section = "running-a-recovery"
 text = "The program that runs a recovery holds the graph's engine lock during its **local step**."
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#order",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildGivesUp",
 ]
 ge = "-"
-gap = "The test observes the lock during entry writes, not throughout rebuilding."
+gap = "No test looks at the lock during the whole step."
 
 [[rule]]
 section = "running-a-recovery"
@@ -2096,7 +2206,7 @@ section = "running-a-recovery"
 text = "**Resume.** Remove the program's own mark, save, post the notification, and only then release the lock."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#marksOfOthers",
-  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
 ]
 ge = "-"
 gap = "Notification ordering is unchecked."
@@ -2217,8 +2327,9 @@ ge = "-"
 [[rule]]
 section = "running-a-recovery"
 text = "If a recovery is still running, it loses only its mark"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#resumeAfterTheRequest",
+]
 formal = ["test_recovery_marks.py#test_only_the_accepted_cases_occur"]
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#resumeDuringAMerge",
-]
+gap = "The recovery was killed in the test, and doesn't run any more."

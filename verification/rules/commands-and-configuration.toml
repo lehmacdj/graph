@@ -207,10 +207,10 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 [[rule]]
 section = "how-ge-behaves"
 text = "If a move or a merge waits, it says so (`move-pending`)."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration"]
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
 ]
-gap = "The programs and their tests still say `merge-pending`, and take it from the database."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -508,17 +508,26 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithThe
 [[rule]]
 section = "ge-sync"
 text = "`add` names both graphs and the merge, and asks whether to sync this one as a graph of its own. The default is no, which changes nothing"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#asksAboutAnotherGraph",
+]
 ge = "-"
 
 [[rule]]
 section = "ge-sync"
 text = "`add` removes the entry's origin only as the user's own decision"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addEndsARequest",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addAsksAgain",
+]
 ge = "-"
-gap = "Entries have no origin in the programs yet."
 
 [[rule]]
 section = "ge-sync"
 text = "On a local graph it refuses with `move-pending`."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addKeepsTheMergeOfALocalGraph",
+]
 ge = "-"
 
 [[rule]]
@@ -585,11 +594,12 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 [[rule]]
 section = "ge-sync"
 text = "a move or a merge that waits, with both places (`move-pending`)"
-ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pendingMergeWithoutAnEntry",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedMergeWaitsForResume",
 ]
-gap = "The test has the older code `merge-pending`."
+ge = "-"
+gap = "That both places are shown is checked for the graph's own place only."
 
 [[rule]]
 section = "ge-sync"
@@ -780,6 +790,9 @@ gap = "Entries do not have the graph id yet."
 [[rule]]
 section = "sync-configuration"
 text = "`origin`, only while a move or a merge waits"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 ge = "-"
 
 [[rule]]
