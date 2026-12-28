@@ -740,8 +740,13 @@ gap = "The model permits startup but does not require progress."
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "The error is reported, and the next start tries again."
-ge = "-"
+text = "The error is reported, and the engine tries again after each discovery until it succeeds, first checking that the database is still at the place that the entry names."
+gap = "Not built."
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "Until then, a message with `move-pending` says that the graph is already at its new place and that only the note in the configuration can't be removed, with the error."
+gap = "Not built."
 
 [[rule]]
 section = "the-place-of-a-graph"
