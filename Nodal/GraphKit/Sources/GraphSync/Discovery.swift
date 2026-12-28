@@ -230,7 +230,7 @@ actor Discovery {
         var listed: [LogStore.UnreadLog] = []
         for log in try await store.unreadLogs() {
             do {
-                try await list(log.device, above: log.readTo, upTo: log.count)
+                try await list(log.device, above: log.readTo)
                 listed.append(log)
             } catch {
                 try note(error, of: "the listing of ops/v1/\(log.device.hex)/", in: &report)
@@ -240,14 +240,12 @@ actor Discovery {
         try await store.finishReading(listed)
     }
 
-    private func list(
-        _ device: DeviceID, above position: UInt64, upTo end: UInt64?
-    ) async throws {
+    private func list(_ device: DeviceID, above position: UInt64) async throws {
         counter += 1
         let listing = counter
         var otherNames: [String] = []
         try await forEachSegmentPage(of: device, above: position) { segments, others in
-            try await store.add(segments, listing: listing, upTo: end)
+            try await store.add(segments, listing: listing)
             otherNames += unreported(others)
         }
         if try await store.finishListing(listing, of: device, above: position) {
@@ -286,7 +284,7 @@ actor Discovery {
         try await store.prepareListings()
         let own = try await store.deviceID()
         let known = try await store.devices().first { $0.device == own }?.count ?? 0
-        try await list(own, above: 0, upTo: nil)
+        try await list(own, above: 0)
         var report = Report()
         try await fetchAll(of: own, &report)
         if try await store.isWaiting(for: own) {
@@ -344,7 +342,7 @@ actor Discovery {
             for (device, last) in gone {
                 do {
                     // What holds the changes now ends there or later.
-                    try await list(device, above: last - 1, upTo: nil)
+                    try await list(device, above: last - 1)
                 } catch {
                     try note(error, of: "the listing of ops/v1/\(device.hex)/", in: &report)
                 }

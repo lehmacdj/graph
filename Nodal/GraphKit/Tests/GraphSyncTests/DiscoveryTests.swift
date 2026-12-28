@@ -154,19 +154,19 @@ import Testing
 
     // MARK: Logs
 
-    /// A log is listed only when its status shows something new, and only what
-    /// is announced is read from it.
+    /// A log is listed only when its status shows something new. Then everything in it
+    /// is read, also what isn't announced yet.
     @Test func readsWhatIsAnnounced() async throws {
         _ = try await discovery.run()
         let all = try changes(1, 1...4)
         try await remote.putSegment(1, from: 1, Array(all[..<2]))
         try await remote.putSegment(1, from: 3, [all[2]])
-        let later = try await remote.putSegment(1, from: 4, [all[3]])
+        try await remote.putSegment(1, from: 4, [all[3]])
         try await announce(testStatus(1, count: 3))
         #expect(try await discovery.run() == .init())
         #expect(try await readTo(1) == 3)
         #expect(try await holds(all[2]))
-        #expect(try await !holds(all[3]))
+        #expect(try await holds(all[3]))
 
         // A status with a new ETag and an old count costs its own request.
         try await announce(testStatus(1, count: 3))
@@ -179,9 +179,54 @@ import Testing
         try await announce(testStatus(1, count: 4))
         let again = await bucket.requestCounts
         _ = try await discovery.run()
-        #expect(try await holds(all[3]))
-        #expect(await requests(since: again) == [.get: 4, .list: 1])
-        #expect(await bucket.object(remote.key(later)) != nil)
+        #expect(try await readTo(1) == 4)
+        #expect(await requests(since: again) == [.get: 3, .list: 1])
+    }
+
+    /// A later program has put an announced change into a segment that ends above the count
+    /// that this device knows. The log isn't read to the count before that one is.
+    @Test(arguments: [false, true]) func replacementAboveTheCount(fails: Bool) async throws {
+        _ = try await discovery.run()
+        let all = try changes(1, 1...2)
+        let replacement = try await remote.putSegment(1, from: 1, all)
+        try await announce(testStatus(1, count: 1))
+        if fails {
+            await bucket.inject(.init(.get, keyPrefix: remote.key(replacement)))
+            #expect(try await discovery.run().failureCount == 1)
+            #expect(try await readTo(1) == 0)
+        }
+        #expect(try await discovery.run() == .init())
+        #expect(try await readTo(1) == 1)
+        for change in all { #expect(try await holds(change)) }
+    }
+
+    /// A new device has listed everything. Before it lists one log, a later program replaces
+    /// two segments by one that ends above the count. The join doesn't end without it.
+    @Test func segmentsMergedDuringAJoin() async throws {
+        let box = clock
+        let store = try LogStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
+            remote: testRemote, isJoining: true, options: .test(now: { box.wall }))
+        let discovery = Discovery(remote: remote, store: store, options: testOptions(box))
+        let all = try changes(1, 1...3)
+        var names: [ObjectName] = []
+        for (index, change) in all.enumerated() {
+            names.append(try await remote.putSegment(1, from: UInt64(index + 1), [change]))
+        }
+        var status = testStatus(1, count: 1)
+        status.lastIDs = [try LogOperation.read(ByteSource(all[0])).id!]
+        try await announce(status)
+        let log = remote.root + "ops/v1/\(testDevice(1).hex)/"
+        front.before { [front, bucket, remote, names] request, key in
+            guard request == .list, key == log else { return }
+            front.before(nil)
+            try await remote.putSegment(1, from: 2, Array(all[1...]))
+            for name in names[1...] { try await bucket.delete(remote.key(name)) }
+        }
+        #expect(try await discovery.run() == .init())
+        #expect(try await store.syncState().maintenance == nil)
+        #expect(try await store.readTo(testDevice(1)) == 1)
+        #expect(try await store.changeIDs().count == 3)
     }
 
     /// A log whose count is lower than what was read is read again, and what

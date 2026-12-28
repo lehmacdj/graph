@@ -146,21 +146,9 @@ extension LogStore {
     }
 
     /// Adds a page of a listing.
-    /// - Parameter end: segments that end above it aren't announced, and are
-    ///   left out.
-    public func add(
-        _ segments: [RemoteSegment], listing: Int64, upTo end: UInt64? = nil
-    ) throws {
+    public func add(_ segments: [RemoteSegment], listing: Int64) throws {
         try db.savepoint {
             for segment in segments {
-                if let end, segment.positions.upperBound > end {
-                    try db.run(
-                        """
-                        UPDATE temp.listed SET listing = ?5
-                        WHERE device = ?1 AND first = ?2 AND last = ?3 AND tag = ?4
-                        """, segment.key + [listing])
-                    continue
-                }
                 try db.run(
                     """
                     INSERT INTO temp.listed (device, first, last, tag, size, listing, state)
@@ -289,15 +277,12 @@ extension LogStore {
     }
 
     /// Records for each of these logs that it has been read as far as it is
-    /// announced, unless one of its segments still waits. Ends the use of a
-    /// listing.
+    /// announced, unless one of its segments still waits, also one that ends above
+    /// that: a later program may have put announced changes into it. Ends the use of
+    /// a listing.
     public func finishReading(_ logs: [UnreadLog]) async throws {
         try db.run("DELETE FROM temp.listed WHERE state = 1")
-        let read = try logs.filter {
-            try db.row(
-                "SELECT 1 FROM temp.listed WHERE device = ? AND last <= ? AND state = 0 LIMIT 1",
-                [$0.device, $0.count]) == nil
-        }
+        let read = try logs.filter { try !isWaiting(for: $0.device) }
         if read.isEmpty { return }
         try await transaction(by: .engine) {
             for log in read {
