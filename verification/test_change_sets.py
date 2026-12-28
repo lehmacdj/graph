@@ -46,6 +46,12 @@ Options
   daily     the daily listing of all names
   contents  merging deletes by contents. Off: by the range of positions
   delete    merging deletes at all
+  patient   merging deletes only after each listing has ended that was under
+            way when the merged segment was there. Off: at once
+  past      merging takes segments above the count too, which a refused
+            upload leaves behind
+  above     a discovery also reads the listed segments that end above the
+            count. Off: it skips them
   snapshots devices can join from a snapshot, and read the log afterwards
   tombstones  a snapshot holds the tombstones of changes that it lacks
   sent      only a device that has sent all its changes builds a snapshot
@@ -106,6 +112,7 @@ Snapshot = namedtuple("Snapshot", "version applied facts dead missing")
 OPTIONS = dict(daily=True, random=True, alone=True, all_held=True,
                previous=True, quiet=True, flush=True, formats=True,
                merge=False, holds=False, delete=True, contents=True,
+               patient=False, past=False, above=False,
                snapshots=False, tombstones=True, sent=True, restore=True,
                onward=True, known=True, opened=True, waits=True)
 TRUSTED = "copy", "disk", "power", "junk", "union"
@@ -200,6 +207,8 @@ class Run:
         self.before = {}        # Devices before an edit that isn't sent yet
         self.destroyed, self.names, self.time = set(), {}, 0
         self.bad = set()
+        self.listings = set()   # Those under way
+        self.announced = []     # A log, a count, and a change that it covers
         self.seen = Counter()
 
     def bucket(self):
@@ -363,6 +372,7 @@ class Run:
             if done:
                 d.status = new
                 d.count[log] = last
+                self.announced += [(log, last, i) for i in ids]
                 d.unsent -= ids
                 d.read.add(self.name(segment))
                 if not status or d.position.get(log, 0) == first - 1:
@@ -382,9 +392,14 @@ class Run:
         def page(k):
             return [s for s in self.segments if s.log == log and
                     s.last > after and hash(s) % 2 == k]
-        names = page(0)
-        yield
-        return names + page(1)
+        this = object()
+        self.listings.add(this)
+        try:
+            names = page(0)
+            yield
+            return names + page(1)
+        finally:                # Also if the program stops
+            self.listings.discard(this)
 
     def in_order(self, segments):
         return sorted(segments, key=lambda s: (
@@ -417,7 +432,8 @@ class Run:
                 names.sort(key=lambda s: s.first - s.last)
             for s in names:
                 yield
-                if s.last > count and not everything:
+                if s.last > count and not everything and \
+                        not self.options["above"]:
                     continue
                 if s not in self.segments or self.name(s) not in d.read \
                         and self.fails():
@@ -440,9 +456,11 @@ class Run:
                 if s.first <= reached + 1 and s.last <= count:
                     reached = max(reached, s.last)
             d.gap |= reached < count
-            if whole:
-                reached = count     # Everything that was listed is read.
-            d.position[log] = max(d.position.get(log, 0), reached)
+            if whole:               # Everything that was listed is read.
+                d.position[log] = max(d.position.get(log, 0), count)
+                self.seen["counts that pass an unread change"] += any(
+                    i not in d.log for l, n, i in self.announced
+                    if l == log and n <= count)
             yield
         d.joining &= not (everything and whole)
         losses = {*LOSSES, "log", "plant"}
@@ -481,6 +499,8 @@ class Run:
         count = self.statuses[log].count
         yield
         names = yield from self.listing(log)
+        if self.options["past"]:
+            count = max([count] + [s.last for s in names])
         span = 2 ** self.rng.randint(1, 2)
         if count < span:
             return
@@ -512,9 +532,12 @@ class Run:
         if self.write(lambda: self.put(new)) is None:
             return
         self.seen["merges"] += 1
+        before = set(self.listings) if self.options["patient"] else set()
 
         def rank(s):
             return len(s.ids), s.first, s.last, sorted(s.ids), len(s.holds)
+        while before & self.listings:
+            yield
         for s in opened if self.options["delete"] else ():
             yield
             there = [t for t in opened + [new] if t in self.segments]
@@ -879,6 +902,15 @@ CASES = [
     ("LATER merging that deletes", TRUSTED, MERGE),
     ("LATER merging that deletes nothing", TRUSTED,
      dict(MERGE, delete=False, holds=True)),
+] + [
+    # Here no daily listing finds what a discovery has passed.
+    ("%s merging that waits, no daily listing, %s, %s" % (
+        "LATER" if above else "CONTROL",
+        "also above the count" if past else "up to the count",
+        "all is read" if above else "read up to the count"), ("fetch",),
+     dict(MERGE, daily=False, patient=True, past=past, above=above))
+    for past in (False, True) for above in (False, True)
+] + [
     ("LATER repair, merging that deletes", TRUSTED + LOSSES,
      dict(REPAIR, **MERGE)),
     ("LATER repair, merging that deletes nothing", TRUSTED + LOSSES,
@@ -910,6 +942,19 @@ class ChangeSets(unittest.TestCase):
         failed, kinds, first, seen = survey(400, TRUSTED + LOSSES, **REPAIR)
         self.assertEqual((failed, first), (0, []), kinds)
         self.assertGreater(seen["joins that lack something"], 0)
+
+    def test_a_merged_segment_that_ends_above_the_count(self):
+        """A discovery that skips it passes the changes in it, although the
+        merging waits, and only a daily listing would find them."""
+        for above in False, True:
+            failed, kinds, first, seen = survey(
+                400, ("fetch",), merge=True, patient=True, past=True,
+                daily=False, above=above)
+            passed = seen["counts that pass an unread change"]
+            if above:
+                self.assertEqual((failed, passed), (0, 0), kinds)
+            else:
+                self.assertGreater(min(failed, passed), 0)
 
     def test_joining_devices_notice_lost_segments(self):
         seen = survey(400, ("segment", "copy"), **REPAIR)[3]
