@@ -816,7 +816,7 @@ public actor SyncEngine {
         }
         try Task.checkCancellation()
         if cycle.state == .syncing, cycle.error == nil, occasion == .now || isCutOff,
-            let newest, try await leavesSomething(through: newest)
+            try await leavesSomething(through: newest ?? .max)
         {
             cycle.errors = ["\(NotAllSent())"]
             try await store.setLastErrors(cycle.errors)
