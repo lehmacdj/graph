@@ -286,12 +286,12 @@ containsEdge ::
   sink <- unwrapReturningDefault False $ maybeLookupNode g e.sink
   let outConnectExists = outConnect e `member` source.outgoing
   let inConnectExists = inConnect e `member` sink.incoming
-  when (outConnectExists /= inConnectExists) $
-    error $
-      "graph inconsistent, containsEdge"
-        ++ show e.source
-        ++ " "
-        ++ show e.sink
+  when (outConnectExists /= inConnectExists)
+    $ error
+    $ "graph inconsistent, containsEdge"
+      ++ show e.source
+      ++ " "
+      ++ show e.sink
   pure outConnectExists
 
 insertEdge ::

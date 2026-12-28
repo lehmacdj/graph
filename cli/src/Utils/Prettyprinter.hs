@@ -374,9 +374,9 @@ test_goldenRenders =
               $ "bolded red blue black text followed by normal colored text",
             Weighted 1.0
           ),
-          ( annotate (colorDull Green) $
-              fillSep . map pretty . words . asText $
-                "Green column text that also wraps",
+          ( annotate (colorDull Green)
+              $ fillSep . map pretty . words . asText
+              $ "Green column text that also wraps",
             Weighted 1.0
           )
         ],
@@ -395,9 +395,9 @@ test_goldenRenders =
                     (pretty '3')
               )
         ),
-    goldenRenders "streamToDoc.preserves-annotation" [80] $
-      streamToDoc $
-        SChar 'a' (SAnnPush (color Red) (SChar 'b' (SAnnPop (SChar 'c' SEmpty)))),
+    goldenRenders "streamToDoc.preserves-annotation" [80]
+      $ streamToDoc
+      $ SChar 'a' (SAnnPush (color Red) (SChar 'b' (SAnnPop (SChar 'c' SEmpty)))),
     goldenRenders "streamToDoc.preserves-nested-annotations" [80] $
       streamToDoc
         ( SChar '0'

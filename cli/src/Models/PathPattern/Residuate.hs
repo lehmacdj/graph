@@ -411,9 +411,9 @@ patchShape p =
           | e <- toList p.edges
           ],
       freshKinds =
-        sort . toList $
-          map sort $
-            Map.unionWith (<>) (mapFromList [(k, []) | k <- nodes]) edgesAt
+        sort . toList
+          $ map sort
+          $ Map.unionWith (<>) (mapFromList [(k, []) | k <- nodes]) edgesAt
     }
   where
     fresh = \case

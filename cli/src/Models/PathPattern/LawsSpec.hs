@@ -1035,11 +1035,12 @@ spec_lawEmptySide = describe "4.3: the empty side" do
           ]
     length cases `shouldSatisfy` (> 150)
     allSame "exactly" compiledAlike cases
-  it "a side that is not empty is another matter: p ++ q does not compile to p" $
+  it "a side that is not empty is another matter: p ++ q does not compile to p"
+    $
     -- (the law has no condition to drop; this shows that the comparison
     -- can fail)
-    findsOneWithin 5 . firstOther compiledAlike $
-      [plugBoth context (p P.:++ q, p) | (context, p, q) <- holed 20261104 60, small 60 (plug p context)]
+    findsOneWithin 5 . firstOther compiledAlike
+    $ [plugBoth context (p P.:++ q, p) | (context, p, q) <- holed 20261104 60, small 60 (plug p context)]
   it "the example of the document: (a | b | %never)/(c & d)" do
     compiledAlike ([path| (a | b | %never)/(c & d) |], [path| (a | b)/(c & d) |]) `shouldBe` True
     compiledAlike ([path| (a | %never)/(c & d) |], [path| a/(c & d) |]) `shouldBe` True

@@ -955,16 +955,16 @@ relabelPath removeOriginal cur source destination = do
   (edges, needsOne) <- case destination of
     UnderOne q -> (,True) <$> resolvingOne OneNode q edgesTo
     UnderAll q -> (,False) <$> edgesTo q
-  when (null edges) $
-    throwError . OtherError $
-      command
-        <> " found no node to put the new edge under: the path of its "
-        <> "destination before the last label reaches no node, or a node "
-        <> "test after that label fails; nothing was changed. "
-        <> "(NoDestinationParent)"
-  when (needsOne && length edges > 1) $
-    throwError . OtherError $
-      renderSeveralParents command (keys edges)
+  when (null edges)
+    $ throwError . OtherError
+    $ command
+      <> " found no node to put the new edge under: the path of its "
+      <> "destination before the last label reaches no node, or a node "
+      <> "test after that label fails; nothing was changed. "
+      <> "(NoDestinationParent)"
+  when (needsOne && length edges > 1)
+    $ throwError . OtherError
+    $ renderSeveralParents command (keys edges)
   -- a destination that is the original stays as it is: adding it again would
   -- undo a concurrent removal. The others are added also when they are there
   -- already, so that a concurrent removal of them can't lose the connection
@@ -976,9 +976,9 @@ relabelPath removeOriginal cur source destination = do
           | otherwise -> o == (l <$ d.edge)
         NewPlain _ -> False
       new = [d.edge | d <- toList edges, not (any (isOriginal d) originals)]
-  when removeOriginal $
-    for_ (filter (\o -> not (any (`isOriginal` o) edges)) originals) $
-      deleteEdge . fmap withoutInfo
+  when removeOriginal
+    $ for_ (filter (\o -> not (any (`isOriginal` o) edges)) originals)
+    $ deleteEdge . fmap withoutInfo
   for_ new $ traverse labelToWrite >=> insertEdge
   where
     readsAs route =

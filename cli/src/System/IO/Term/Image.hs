@@ -20,6 +20,6 @@ printImage d = do
 -- (the next image, the prompt) was drawn over it.
 printImageKitten :: LByteString -> IO ()
 printImageKitten d =
-  runProcess_ $
-    setStdin (byteStringInput d) $
-      proc "kitten" ["icat", "--stdin=yes", "--fit=both"]
+  runProcess_
+    $ setStdin (byteStringInput d)
+    $ proc "kitten" ["icat", "--stdin=yes", "--fit=both"]

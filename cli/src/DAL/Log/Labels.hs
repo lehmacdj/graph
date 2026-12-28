@@ -113,23 +113,24 @@ longestShownText :: Int64
 longestShownText = 64 * 1024
 
 labelInfo :: Transaction -> NID -> IO LabelInfo
-labelInfo tx n = rememberingLabel tx n $
-  isPlainLabel conn n >>= \case
-    True -> PlainLabel <$> texts n
-    False -> do
-      nameNodes <-
-        query
-          conn
-          "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ?"
-          [nidValue n, nidValue nameLabelNID]
-          >>= traverse toNID . concat
-      -- also the keys of what was merged into it
-      stubs <- filterM leadsHere . toList =<< everySurvivor (redirectsTo conn) n
-      keyNodes <- foldMapM keysOf (n : stubs) >>= filterM (isPlainLabel conn)
-      OtherLabel
-        <$> foldMapM texts nameNodes
-        <*> foldMapM texts keyNodes
-        <*> (setFromList <$> filterM isDisputed nameNodes)
+labelInfo tx n =
+  rememberingLabel tx n $
+    isPlainLabel conn n >>= \case
+      True -> PlainLabel <$> texts n
+      False -> do
+        nameNodes <-
+          query
+            conn
+            "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ?"
+            [nidValue n, nidValue nameLabelNID]
+            >>= traverse toNID . concat
+        -- also the keys of what was merged into it
+        stubs <- filterM leadsHere . toList =<< everySurvivor (redirectsTo conn) n
+        keyNodes <- foldMapM keysOf (n : stubs) >>= filterM (isPlainLabel conn)
+        OtherLabel
+          <$> foldMapM texts nameNodes
+          <*> foldMapM texts keyNodes
+          <*> (setFromList <$> filterM isDisputed nameNodes)
   where
     conn = connection tx
     foldMapM f = fmap concat . traverse f

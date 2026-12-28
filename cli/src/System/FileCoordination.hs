@@ -521,6 +521,14 @@ spec_peekNSError = do
   pure ()
 #endif
 
+-- | What the call autoreleased is freed before its result is looked at.
+afterwards :: (HasCallStack, Eq a, Show a) => IO a -> a -> IO ()
+#ifdef darwin_HOST_OS
+afterwards call expected = inOwnAutoreleasePool call `shouldReturn` expected
+#else
+afterwards call expected = call `shouldReturn` expected
+#endif
+
 -- | The path that a body is given is the body's to keep: it can be looked at
 -- after the coordinated call has returned, and after the Objective-C string
 -- that it was read from is freed.
@@ -535,14 +543,6 @@ spec_coordinatedPathKept = do
       keeping = pure
       keepingBoth :: FilePath -> FilePath -> IO (FilePath, FilePath)
       keepingBoth = curry pure
-      -- what the call autoreleased is freed before its result is looked at
-      afterwards :: (HasCallStack, Eq a, Show a) => IO a -> a -> IO ()
-      afterwards call expected =
-#ifdef darwin_HOST_OS
-        inOwnAutoreleasePool call `shouldReturn` expected
-#else
-        call `shouldReturn` expected
-#endif
   it "after reading" $ inTempFile \file ->
     coordinateReading file False defaultReadingOptions keeping
       `afterwards` file

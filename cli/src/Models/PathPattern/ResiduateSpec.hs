@@ -1211,9 +1211,9 @@ spec_repairsLimit = describe "the limit on walks" do
       result `shouldBe` Just (Right ((tooManyChildren - 1) ^ (4 :: Int)))
     it "no limit allows the first" do
       result <-
-        finishing 30000000 . repairCount $
-          residuateUpTo P.UnlimitedRepairs (children tooManyChildren) $
-            anyChild 4
+        finishing 30000000 . repairCount
+          $ residuateUpTo P.UnlimitedRepairs (children tooManyChildren)
+          $ anyChild 4
       result `shouldBe` Just (Right (tooManyChildren ^ (4 :: Int)))
   describe "a path that resolves is a no-op whatever the limit" do
     it "with more walks than the default" do

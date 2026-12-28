@@ -187,9 +187,9 @@ writeGraphDiff_
             [(change, nid) | (nid, (change, _)) <- mapToList fileChanges, change /= ReplacingFile] of
             Nothing -> pure Nothing
             Just inDirectory -> fmap (,inDirectory) <$> cannotWrite directory
-        unless (null unwritableFiles && isNothing unwritableDirectory) $
-          unliftIO . throwError $
-            UnwritableChange unwritableFiles unwritableDirectory
+        unless (null unwritableFiles && isNothing unwritableDirectory)
+          $ unliftIO . throwError
+          $ UnwritableChange unwritableFiles unwritableDirectory
         -- The files of the change are written as one: the program does not
         -- end between two of them ('noMoreGraphChanges'). A file that fails
         -- to be written all the same (no space is left, file coordination

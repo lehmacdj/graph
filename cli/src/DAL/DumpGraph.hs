@@ -40,14 +40,14 @@ nodeDebugRepresentation base nid = do
     Right n ->
       pure $ toBuilder $ encodeUtf8 $ nshowSettings defaultCompactNodeShowSettings {showIncoming = True} n <> "\n"
     Left e ->
-      pure $
-        toBuilder $
-          encodeUtf8 $
-            "couldn't deserialize node "
-              <> tshow nid
-              <> "; failed with error "
-              <> pack e
-              <> "\n"
+      pure
+        $ toBuilder
+        $ encodeUtf8
+        $ "couldn't deserialize node "
+          <> tshow nid
+          <> "; failed with error "
+          <> pack e
+          <> "\n"
 
 -- | Dumps all nodes in a graph directory to a ByteString Builder.
 -- Nodes are sorted to ensure consistent ordering across different systems.

@@ -27,11 +27,11 @@ import Data.Function ((&))
 import Foreign.C.Types (CInt)
 import Language.Haskell.TH.Quote (QuasiQuoter (..))
 import Language.Haskell.TH.Syntax (Lift (..))
+import Prelude (fail)
 import Text.Regex.PCRE.Light as X (PCREOption, Regex)
 import Text.Regex.PCRE.Light qualified as PCRE
 import Unsafe.Coerce (unsafeCoerce)
 import Utils.Testing.External
-import Prelude (fail)
 
 -- | What a regex does with a label whose text it can't test
 data MissingTexts = SkipLabels | WaitForTexts
