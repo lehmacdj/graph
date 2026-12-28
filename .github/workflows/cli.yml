@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - 'cli/**'
+      - 'shared/**'
+      - 'scripts/*sqlite*'
       - '.github/workflows/cli.yml'
   push:
     branches: [main]
     paths:
       - 'cli/**'
+      - 'shared/**'
+      - 'scripts/*sqlite*'
       - '.github/workflows/cli.yml'
   issue_comment:
     types: [created]

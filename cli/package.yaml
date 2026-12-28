@@ -190,12 +190,17 @@ library:
       else:
         exposed-modules: []
 
+# Our copy of SQLite is an object of each program, so the linker takes it and leaves
+# the copy in the library direct-sqlite where it is. (In a library of ours, that
+# would depend on the order in which the linker reads the libraries.) No options:
+# it is built as it is released (sqlite/README.md). ghci uses that of direct-sqlite.
 executables:
   ge:
     main:                Main.hs
     source-dirs:         app/ge
     c-sources:
     - app/ge/standard-descriptors.c
+    - sqlite/sqlite3.c
     # No -with-rtsopts=-N: Haskell code must run on one core at a time. On
     # ARM, GHC's runtime can crash when two cores enter the same top-level
     # value for the first time (see System.OneCapabilitySpec), which ended ge
@@ -211,6 +216,8 @@ tests:
   graph-test:
     main:                Main.hs
     source-dirs:         test
+    c-sources:
+    - sqlite/sqlite3.c
     ghc-options:
     - -threaded
     - -rtsopts

@@ -73,6 +73,7 @@ library
       DAL.SQLite.CBOR
       DAL.SQLite.ChangeNotification
       DAL.SQLite.Database
+      DAL.SQLite.LibrarySpec
       DAL.SQLite.Operation
       Effect.Input
       Effect.IOWrapper.DisplayImage
@@ -461,6 +462,7 @@ executable ge
   cpp-options: -DDEBUG
   c-sources:
       app/ge/standard-descriptors.c
+      sqlite/sqlite3.c
   build-depends:
       Glob
     , QuickCheck
@@ -615,6 +617,8 @@ test-suite graph-test
       ViewPatterns
   ghc-options: -Wall -flate-specialise -fspecialise-aggressively -threaded -rtsopts -with-rtsopts=-N
   cpp-options: -DDEBUG
+  c-sources:
+      sqlite/sqlite3.c
   build-depends:
       Glob
     , QuickCheck

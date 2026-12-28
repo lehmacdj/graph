@@ -83,8 +83,10 @@ openDatabase dir = do
   conn <- openConnection (dir </> databaseFileName)
   flip onException (closeDatabase conn) . executeScript conn $
     "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
-      <> " PRAGMA synchronous = FULL; PRAGMA fullfsync = 1;"
-      <> " PRAGMA checkpoint_fullfsync = 1;"
+      -- before synchronous, which reads the database, and so finishes what a
+      -- program left that was cut short
+      <> " PRAGMA fullfsync = 1; PRAGMA checkpoint_fullfsync = 1;"
+      <> " PRAGMA synchronous = FULL;"
       <> " PRAGMA journal_size_limit = 67108864"
   pure conn
 

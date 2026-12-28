@@ -108,11 +108,12 @@ An import of a generated graph of 25,000 nodes, 75,000 edges and 12,000 files of
 - `DAL.SQLite` has what these build on: statements, `meta` and the errors of the database (`Database`), deterministic CBOR (`CBOR`), and tags and the clock (`Operation`).
 - Every change says which `ge` wrote it, such as `ge 48ab4576+`: `Utils.ProgramAtBuild` finds the newest commit that the checkout has in common with `main` when `app/ge/Main.hs` is compiled, and whether source files differ from it. Without a commit there is only `ge`. Only that module is compiled again after a commit. The library gets the text as an argument (`openLogGraph`), so its tests don't depend on the build.
 
-The library is `direct-sqlite`, which bundles SQLite 3.45, new enough for `STRICT` tables.
+The library is `direct-sqlite`, but SQLite itself is [our copy](../../shared/sqlite/README.md): `package.yaml` makes `sqlite3.c` an object of `ge` and of the tests, which the linker takes instead of the copy that the library has. ghci runs with the library's own copy, 3.45.0, so no test may need ours there.
 
 ## Tests
 
 - `Executable.GraphEditor.BackupSpec`: `ge backup` of a graph that another program goes on writing, what it leaves out and says, and that an interruption leaves nothing.
+- `DAL.SQLite.LibrarySpec`: our copy of SQLite is as it was released, `ge` and the tests have it and no other, and the scripts that check this notice when it isn't so.
 - `DAL.Log.StoreSpec`, `DAL.Log.LabelsSpec` and `DAL.Log.MergeSpec`: transactions, the operations that they write, labels and merges, on the store itself.
 - `DAL.Interpreters.SQLiteGraphEditingSpec`: random sequences of changes give the same reads and the same graph through the SQLite interpreter as through the interpreters in memory, in one transaction and in several; the dualized view; blobs stored between two runs; labels; and what is refused.
 - `DAL.Log.ReplaySpec.logGivesTables`: checks that the log of a graph gives its tables back. The tests of `DAL.Log`, and those of labels, merging and versions in `SQLiteGraphSpec`, run it on their graphs at their end. To run it on another graph, such as one that GraphKit wrote, name its directory (an absolute path) in `GRAPH_TO_CHECK`: `GRAPH_TO_CHECK=<dir> stack test --fast --ta '-p "/GRAPH_TO_CHECK/"'`. It works on a copy of the database.

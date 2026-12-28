@@ -20,6 +20,7 @@ import DAL.SQLite.Database
     executeScript,
     openConnection,
     openDatabase,
+    openDatabaseReadOnly,
     ownDevice,
     query,
   )
@@ -489,13 +490,24 @@ spec_logStore = do
 
   it "sets on every connection what makes commits durable" $
     withSystemTempDirectory "log-store" \dir -> do
+      let names = ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit", "foreign_keys"]
+          settings conn = concat <$> for names \name -> query conn ("PRAGMA " <> name) []
+          durable = map (pure . SQLInteger) [5000, 2, 1, 1, 67108864, 0]
       createLogGraph dir
+      -- those that create a graph, write a backup or look at a graph are made
+      -- by this function too
       bracket (openDatabase dir) closeDatabase \conn -> do
-        settings <-
-          for ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit", "foreign_keys"] \name ->
-            query conn ("PRAGMA " <> name) []
-        concat settings `shouldBe` map (pure . SQLInteger) [5000, 2, 1, 1, 67108864, 0]
+        settings conn `shouldReturn` durable
         query conn "PRAGMA journal_mode" [] `shouldReturn` [[SQLText "wal"]]
+      withLogGraph "ge test" (pure ()) dir \g -> do
+        settings g.database `shouldReturn` durable
+        withTransaction g Writing id \_ -> pure ()
+        settings g.database `shouldReturn` durable
+      -- the source of a backup is never written, so it only has to wait
+      bracket (openDatabaseReadOnly dir) closeDatabase \conn -> do
+        query conn "PRAGMA busy_timeout" [] `shouldReturn` [[SQLInteger 5000]]
+        executeScript conn "CREATE TABLE t (a)"
+          `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorReadOnly
 
   it "keeps one prepared statement for a text, also if it failed or the tables changed" $
     bracket (openConnection ":memory:") closeDatabase \conn -> do
