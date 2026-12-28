@@ -32,6 +32,7 @@
 		0310B0A42D472C75003D9F28 /* NID+ComputeNodeWithTags.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A32D472C6F003D9F28 /* NID+ComputeNodeWithTags.swift */; };
 		0310B0A62D473879003D9F28 /* Dictionary+Frequencies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A52D473871003D9F28 /* Dictionary+Frequencies.swift */; };
 		0310B0A82D473DBC003D9F28 /* SortOrderIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0310B0A72D473DB7003D9F28 /* SortOrderIcon.swift */; };
+		03F38392308B00000000A1F1 /* NodalAppIntentsPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308B00000000A1F0 /* NodalAppIntentsPackage.swift */; };
 		031367E32713FCF200E69F83 /* NodalApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031367E22713FCF200E69F83 /* NodalApp.swift */; };
 		031367E72713FCF200E69F83 /* RootScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031367E62713FCF200E69F83 /* RootScreen.swift */; };
 		031367E92713FCF400E69F83 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 031367E82713FCF400E69F83 /* Assets.xcassets */; };
@@ -202,6 +203,7 @@
 		0310B0A52D473871003D9F28 /* Dictionary+Frequencies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Dictionary+Frequencies.swift"; sourceTree = "<group>"; };
 		0310B0A72D473DB7003D9F28 /* SortOrderIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SortOrderIcon.swift; sourceTree = "<group>"; };
 		031367DF2713FCF200E69F83 /* Nodal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nodal.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		03F38392308B00000000A1F0 /* NodalAppIntentsPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodalAppIntentsPackage.swift; sourceTree = "<group>"; };
 		031367E22713FCF200E69F83 /* NodalApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodalApp.swift; sourceTree = "<group>"; };
 		031367E62713FCF200E69F83 /* RootScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootScreen.swift; sourceTree = "<group>"; };
 		031367E82713FCF400E69F83 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -439,6 +441,7 @@
 				0351022D2BF1B9A2000F3E1E /* Components */,
 				032959EE29CA997A00FDE138 /* Utils */,
 				031367E22713FCF200E69F83 /* NodalApp.swift */,
+				03F38392308B00000000A1F0 /* NodalAppIntentsPackage.swift */,
 				031367E82713FCF400E69F83 /* Assets.xcassets */,
 				031367ED2713FCF400E69F83 /* Info.plist */,
 				0368D1E829976B4C0026D9EE /* Nodal.entitlements */,
@@ -983,6 +986,7 @@
 				034856AD2D40C19B00223C1A /* PreventSleeping.swift in Sources */,
 				03D1D8DE28FB559B00E76F27 /* NodeScreen.swift in Sources */,
 				031367E32713FCF200E69F83 /* NodalApp.swift in Sources */,
+				03F38392308B00000000A1F1 /* NodalAppIntentsPackage.swift in Sources */,
 				0375E7C82782C06000FB6548 /* SafariView.swift in Sources */,
 				0357C4CF2D2B724A00F7D03A /* Base62Id.swift in Sources */,
 				03A3AA9D2D49EB3100961792 /* NodeMetadataPresenter.swift in Sources */,

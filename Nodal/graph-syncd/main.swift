@@ -1,3 +1,4 @@
+import AppIntents // else Xcode warns that it finds none in this target
 import Darwin
 import SyncService
 

@@ -5,6 +5,7 @@
 //  Created by Devin Lehmacher on 10/10/21.
 //
 
+import AppIntents // else Xcode warns that it finds none in this target
 import XCTest
 
 class NodalUITests: XCTestCase {
