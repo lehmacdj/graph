@@ -47,7 +47,7 @@ Applying an action:
 - **set data:** kill each tag in its replaces list, and insert the version, with its tag, hash, size and inline content if it has any, unless its own tag is tombstoned.
 Killing a tag deletes its row wherever it is (`edge`, `node` or `data`). If the tag's change isn't in state 3 or 4, it also inserts the tag into `tombstone`. For a tag of the change that is being applied, it inserts none, since step 4 would delete it. The tag may be one that hasn't arrived or never will. No step compares timestamps to choose a version.
 
-The engine posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches of about a second. A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
+The engine posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches whose size is limited (see Waiting writers). A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
 
 A later engine may apply each round's downloaded changes in the order of their timestamps, so that a label's use rarely arrives before the label. This is engine policy, not part of version 1.
 
@@ -67,7 +67,7 @@ These transactions may hold the write lock for longer than about a second, becau
 - emptying the tables for a rebuild;
 - dropping the records of segments that are gone from the bucket.
 
-A **large** change is one that is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches of about a second, which are limited by the number of changes as well as by their size, so that thousands of tiny ones, or entries without an id, don't make one long transaction. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
+A **large** change is one that is larger than the item cap. [AGENT CHOICE: large-change-threshold] All other long work is split. Small changes are applied in batches, which are limited by the number of changes as well as by their size (see Waiting writers), so that thousands of tiny ones, or entries without an id, don't make one long transaction. An import of node files writes its graph in a directory that no other process opens until the graph is complete, so it blocks nobody.
 
 **Disk space.** A long transaction can grow the WAL to about twelve times the size of the change, if the changed rows are spread over a large graph. Before the engine applies a large change, it checks that the volume has about that much free space. If not, it records a readable error, such as "applying a change of 540 MB from <device> needs about 6.5 GB of free space", and retries with the download backoff. [AGENT CHOICE: long-write-lock] Other changes go on applying meanwhile, since changes apply in any order. The same holds for any change that can't be applied now, for example because its stored bytes are damaged.
 
@@ -85,14 +85,17 @@ A **large** change is one that is larger than the item cap. [AGENT CHOICE: large
 - before it marks what has to be sent again or looked at, empties the tables for a rebuild, or drops the records of segments that are gone;
 - when a change it writes grows beyond the item cap.
 
-Only the holder of the write lock asks for the file exclusively, and no process holds the file shared while it waits for the database. So taking it can't deadlock. [AGENT CHOICE: long-write-lock]
+**An edit that waits is announced too,** through a second lock file, `<graph>/waiting-edit.lock`. A process whose edit finds the database busy holds it shared until its transaction has begun. SQLite's waiting writers have no queue: they sleep between their tries, and can miss each moment between two transactions of the engine. [AGENT CHOICE: blocked-writers-wait]
 
-A process whose `BEGIN IMMEDIATE` fails after the busy timeout tries to take the file shared, without blocking: [AGENT CHOICE: blocked-writers-wait]
+**The engine lets a waiting edit go first.** Once its transaction for received changes has begun, and before it writes, it looks whether somebody holds that lock. If so, it rolls back and tries again. After 5 seconds it stops looking, so that neither a stopped program nor edits without end hold up sync for good, and has another 5 seconds to begin. It then gives up until its next round. While others may write, one of its transactions has at most 100 changes or 128 KiB, unless a single change is larger. A join and a rebuild keep transactions of about a second and look for no edit, since nobody else may write then. [AGENT CHOICE: blocked-writers-wait]
 
-- **If it gets the lock,** no long write is running. It releases the lock at once and fails with the error "database is locked". Ordinary contention thus still fails quickly, so a transaction that is long by mistake gets noticed.
-- **Otherwise,** it says "waiting for a large change to the graph to finish being written; this can take minutes". It waits for a shared lock, and the user can interrupt the wait. When it gets the lock, it releases it at once and begins again.
+**All writers wait in the same way.** They try to begin again and again, and look at the lock files between the tries: [AGENT CHOICE: blocked-writers-wait]
 
-Readers never wait. The kernel releases the lock if its holder crashes, which is why it is a file. It isn't a channel between processes. `flock` locks belong to an open file description, so every connection that may wait must open the file itself. The iOS app's own connection and its engine are in one process, and wouldn't exclude each other through a shared descriptor. If a command computes for more than 5 seconds before its change grows beyond the item cap, writers that wait for it still fail with "database is locked". [AGENT CHOICE: long-write-lock]
+- **An edit** says after 5 seconds that it waits, and fails after about 30 seconds with a readable error. Only the time counts in which it is the next one of its program, since a program's edits keep their order. Other writers fail after 5 seconds. So a transaction that is long by mistake still gets noticed.
+- **While a long write is announced,** nobody gives up. The message says that a lot is being written to the graph and that this can take minutes. The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet. On iOS, the app asks for time in the background until it is.
+- **Ending the wait.** In `ge`, the user can interrupt it. In the app, an edit that waits can't be cancelled. Whoever is cancelled while it waits writes nothing, except a rebuild that has begun, which goes on.
+
+**The locks are only advice.** No process waits for one of the two files, since a stopped program could hold it for good. A program that can't make or lock a file goes on without it. The kernel releases a lock if its holder crashes, which is why they are files. They aren't channels between processes. `flock` locks belong to an open file description, so every connection opens the files itself. The iOS app's own connection and its engine are in one process, and wouldn't see each other through a shared descriptor. Readers never wait. [AGENT CHOICE: long-write-lock]
 
 `ge sync status` and the app show waiting changes by reason, and whether a long write is running.
 

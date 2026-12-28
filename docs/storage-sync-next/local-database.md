@@ -7,6 +7,7 @@ Each device keeps one copy of each graph, as a directory. It can be moved as one
   graph.sqlite3        the database (plus -wal and -shm while open)
   sync.lock            the engine lock (see Processes on one device)
   long-write.lock      held during long writes (see Processes on one device)
+  waiting-edit.lock    held by edits that wait for the database (likewise)
   blobs/<aa>/<hash>    content-addressed blobs; <hash> is 64 lowercase hex digits, <aa> its first two
 ```
 
@@ -20,9 +21,9 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 
 - The database is in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`, except for transactions that write changes of this device (see Durability).
 - Every connection that can write sets `PRAGMA checkpoint_fullfsync = 1`, so that a checkpoint that any process runs moves commits into `graph.sqlite3` with `F_FULLFSYNC`. Otherwise a checkpoint could move an edit out of the WAL, where it was flushed, with only a plain `fsync`. Both flush settings come before the first statement that reads the database, since that one can already recover what an interrupted program left.
-- Every connection sets a busy timeout of 5 seconds, and every one that can write also `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it. [AGENT CHOICE: long-write-lock]
+- Every connection sets a busy timeout of 5 seconds for what doesn't wait by the rules of Waiting writers, and every one that can write also `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it. [AGENT CHOICE: long-write-lock]
 - Every write transaction starts with `BEGIN IMMEDIATE`. A transaction that only reads starts with a deferred `BEGIN`. Concurrent writers therefore wait, and none fails while upgrading a read lock.
-- A writer that outwaits the busy timeout behaves as described under Waiting writers (see Writing and applying changes: Waiting writers).
+- A writer that finds the database busy waits as described in Writing and applying changes: Waiting writers.
 
 **Every write transaction checks the database first.** After `BEGIN IMMEDIATE`, a writer reads `user_version`, `meta.mode` and `meta.maintenance`. It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress. Checking only on opening isn't enough, because another process may migrate the database or start a rebuild while a client has it open. A transaction that only reads checks `user_version` in the same way, so that a program that has been open for long doesn't misread what a newer one wrote. The mode tells it whether an engine syncs the graph, for example before it asks for blobs (see Modes). The writer also reads the device id, the clock and its previous change inside the transaction, since another process may have changed them.
 

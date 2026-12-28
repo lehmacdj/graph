@@ -13,7 +13,7 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 - The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error. This changes `data_version`, which a blob file on its own wouldn't.
 - A client that waits registers for the notification before it commits what it waits on. After it registers, it checks the state once, so it can't miss a notification in between.
 
-`sync.lock` and `long-write.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` keeps engines and recoveries apart, and shows clients whether one of them is running. `long-write.lock` is described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
+`sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` keeps engines and recoveries apart, and shows clients whether one of them is running. The other two are described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
 
 ## One engine per database
 
