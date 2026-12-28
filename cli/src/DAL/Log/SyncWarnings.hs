@@ -193,14 +193,16 @@ warningsOf dir now s
 commandOf :: Text -> Text -> Text -> Text
 commandOf name dir options = shellCommand ("ge sync " <> name <> " " <> shellWord dir <> options)
 
--- | What waits for the next engine of the graph in this directory, and whether
--- that takes a `ge sync resume`
+-- | The move or merge that isn't finished, and what finishes it. It is also
+-- true once the graph is at its new place and only the request is left, which
+-- nobody but the service can tell why.
 waitingRequest :: Text -> Bool -> Origin -> Text
 waitingRequest dir isStopped o =
   what
+    <> " isn't finished yet. "
     <> if isStopped
-      then " waits until " <> commandOf "resume" dir "" <> " starts syncing again"
-      else " waits for the sync service"
+      then commandOf "resume" dir "" <> " starts syncing again, which finishes it"
+      else "The sync service finishes it, and its log has the reason if that takes long"
   where
     what
       | o.kind == "move" =

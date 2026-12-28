@@ -149,7 +149,7 @@ private struct RecordingEntry: GraphEntry {
                 let text = "\($0)"
                 return text.contains("(move-pending)") && text.contains("a merge of this graph")
                     && text.contains(testRemote.endpoint) && text.contains(otherRemote.endpoint)
-                    && text.contains("waits for the sync service")
+                    && text.contains("isn't finished yet. The sync service finishes it")
             }
         }
         #expect(await source.entry == entry)

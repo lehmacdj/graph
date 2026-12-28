@@ -180,12 +180,13 @@ extension GraphOrigin {
         }
     }
 
-    /// What waits, and for what, without a code.
+    /// What isn't finished, and what finishes it, without a code. It is also true once the graph is at
+    /// its new place and only the request is left, which nobody but the service can tell why.
     /// - Parameter isStopped: whether the graph is paused or has a recovery's mark.
     func text(_ directory: URL, isStopped: Bool) -> String {
-        what + (isStopped
-            ? " waits until \(shellCommand("ge sync resume", shellQuoted(directory.path))) starts "
-                + "syncing again"
-            : " waits for the sync service")
+        "\(what) isn't finished yet. " + (isStopped
+            ? "\(shellCommand("ge sync resume", shellQuoted(directory.path))) starts syncing "
+                + "again, which finishes it"
+            : "The sync service finishes it, and its log has the reason if that takes long")
     }
 }

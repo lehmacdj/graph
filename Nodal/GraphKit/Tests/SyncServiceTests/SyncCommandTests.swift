@@ -2374,7 +2374,8 @@ func eventually(
                 .move, from: place, to: $0.graphs[0].graph.place, device: state.device)
         }
         let status = try await mac.run(["status", "g"]).text
-        #expect(status.contains("waits until `ge sync resume \(mac.path("g"))` starts syncing again"))
+        #expect(status.contains(
+            "isn't finished yet. `ge sync resume \(mac.path("g"))` starts syncing again, which finishes it"))
         try await mac.whileServing {
             _ = try await mac.create("h")
             _ = try await mac.run(["add", "h"] + mac.remote)
@@ -2382,7 +2383,7 @@ func eventually(
             #expect(try await store.syncState().place == state.place)
             let resumed = try await mac.run(["resume", "g"])
             #expect(resumed.status == 0)
-            #expect(resumed.text.contains("The move that waits begins"), "\(resumed.text)")
+            #expect(resumed.text.contains("The move that waits ends"), "\(resumed.text)")
             try await eventually { try await store.syncState().remote?.prefix == "q" }
         }
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.origin == nil)

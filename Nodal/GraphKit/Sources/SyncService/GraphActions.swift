@@ -699,7 +699,7 @@ public struct GraphActions: Sendable {
         say(before?.isStopped == true
             ? "Resumed syncing \(path)" : "Syncing \(path) isn't paused")
         if let origin = before?.origin {
-            say("The \(origin.kind.name) that waits begins when the sync service next syncs the graph")
+            say("The \(origin.kind.name) that waits ends when the sync service next syncs the graph")
         }
     }
 

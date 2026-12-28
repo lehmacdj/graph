@@ -52,6 +52,8 @@ extension SyncAdvice {
         }
         replace(": give --merge to do that\\b", ". Choose another name for the new one")
         replace("--force\\b", "“Retire without sending”")
+        // On iOS nobody can read it.
+        replace(", and its log has the reason if that takes long", "")
         replace("\\bon this Mac\\b", "on this device")
         replace(path, NSRegularExpression.escapedTemplate(for: "“\(directory.lastPathComponent)”"))
         return text
@@ -100,7 +102,7 @@ extension GraphSyncState {
         let places = {
             if let origin {
                 let isStopped = pausedSince != nil || !recoveries.isEmpty
-                add("move-pending", isStopped ? .notSyncing : .repair, "A \(origin.kind.name) waits",
+                add("move-pending", isStopped ? .notSyncing : .repair, "A \(origin.kind.name) isn't finished",
                     advice.adapted(origin.text(directory, isStopped: isStopped), of: directory) + waiting)
             }
             if let remoteHasChanged {

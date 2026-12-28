@@ -320,7 +320,7 @@ spec_backup = do
     (0, waiting, "") <- backupAt [("HOME", dir)] graph (dir </> "waiting")
     says "move-pending" waiting
     waiting `shouldSatisfy` ("let this end: a merge of this graph, aaaa" `isInfixOf`)
-    waiting `shouldSatisfy` ("waits for the sync service" `isInfixOf`)
+    waiting `shouldSatisfy` ("isn't finished yet. The sync service finishes it" `isInfixOf`)
     waiting `shouldSatisfy` (("`ge sync add " <> pack graph <> "`") `isInfixOf`)
     for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild " <> pack graph <> "`"), ("migrating", "may be")] \(what, hint) -> do
       setMeta graph "maintenance" what

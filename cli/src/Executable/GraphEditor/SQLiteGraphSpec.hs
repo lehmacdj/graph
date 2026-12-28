@@ -2450,13 +2450,14 @@ spec_labelsInCommands = do
           moved = entryWith (", " <> place "q" <> ", \"region\": \"auto\"")
           origin =
             ", \"origin\": {\"kind\": \"move\", \"device\": \"" <> graph <> "\", \"from\": {" <> place "p" <> "}, \"to\": {" <> place "q" <> "}}"
-          move = "warning: a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q waits "
+          move = "warning: a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. "
+          byService = "The sync service finishes it, and its log has the reason if that takes long"
       configure (moved dir origin)
-      opening dir `shouldReturn` (move <> "for the sync service; 1 change waits to be sent (move-pending)\n")
+      opening dir `shouldReturn` (move <> byService <> "; 1 change waits to be sent (move-pending)\n")
       configure (moved dir (origin <> marked))
       opening dir
         >>= ( `shouldSatisfy`
-                ( (move <> "until " <> command "resume" <> " starts syncing again; 1 change waits to be sent (move-pending)\nwarning: syncing this graph waits for the end of a rebuild")
+                ( (move <> command "resume" <> " starts syncing again, which finishes it; 1 change waits to be sent (move-pending)\nwarning: syncing this graph waits for the end of a rebuild")
                     `isPrefixOf`
                 )
             )
@@ -2471,7 +2472,7 @@ spec_labelsInCommands = do
         execute g.database "DELETE FROM sync_state WHERE key = 'remote'" []
       opening dir >>= (`shouldSatisfy` (("warning: this graph isn't synced, but its configuration names " :: Text) `isPrefixOf`))
       configure (moved dir origin)
-      opening dir `shouldReturn` (move <> "for the sync service (move-pending)\n")
+      opening dir `shouldReturn` (move <> byService <> " (move-pending)\n")
       configure "{\"graphs\": []}"
       opening dir `shouldReturn` ""
       withLogGraph "ge test" (pure ()) dir \g ->
