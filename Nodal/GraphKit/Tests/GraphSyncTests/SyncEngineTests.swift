@@ -1001,6 +1001,8 @@ extension LogStore {
         for name in ["segment-1", "sealed-1", "plaintext-1", "other"] {
             try Data().write(to: device.cache.appending(path: name))
         }
+        // Only an engine downloads, and none runs but this one.
+        try Data().write(to: blobs.appending(path: ".tmp-download-1"))
         for name in [".tmp-1", "blob12.tmp", "other"] {
             for isOld in [true, false] {
                 let url = blobs.appending(path: (isOld ? name : name.replacing("1", with: "9")))

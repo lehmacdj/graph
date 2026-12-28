@@ -61,7 +61,7 @@ import Testing
         try Data().write(to: store.url(for: hashes[0]).deletingLastPathComponent())
         var files: [(hash: ContentHash, writer: ContentStore.Writer?)] = [(there, nil)]
         for (hash, content) in zip(hashes, contents) {
-            let writer = try store.writer()
+            let writer = try store.writer(isDownload: true)
             try writer.write(content)
             files.append((hash, writer))
         }

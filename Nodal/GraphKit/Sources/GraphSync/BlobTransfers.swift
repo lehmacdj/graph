@@ -447,7 +447,7 @@ private struct Download: Sendable {
         case .object(let object):
             // The name of the object is made from the content's hash, and is checked.
             let content = try remote.keys.open(object.data, as: name)
-            writer = try blobs.writer()
+            writer = try blobs.writer(isDownload: true)
             try writer!.write(content)
             hasArrived = true
         case .tooLarge(let info):
@@ -458,7 +458,7 @@ private struct Download: Sendable {
 
     private mutating func readNextPart(_ remote: RemoteGraph, _ blobs: ContentStore) async throws {
         // Not before, as any number of large files can wait for their first part.
-        if writer == nil { writer = try blobs.writer() }
+        if writer == nil { writer = try blobs.writer(isDownload: true) }
         let answer = try await parts!.readNext(from: remote, write: writer!.write)
         wasAnswered = true
         switch answer {

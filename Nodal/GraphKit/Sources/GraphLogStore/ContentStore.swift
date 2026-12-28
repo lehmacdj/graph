@@ -145,9 +145,10 @@ public struct ContentStore: Sendable {
         guard bytes <= maximumSize else { throw LogStoreError.blobTooLarge(bytes: bytes) }
     }
 
-    /// Deletes the temporary files that nobody has written to since `date`:
-    /// what is left of programs that were stopped. `ge` calls its own
-    /// `blob<number>.tmp`.
+    /// Deletes what is left of programs that were stopped: all downloads, and the other temporary
+    /// files that nobody has written to since `date`, as nothing tells whether a program still
+    /// writes one. `ge` calls its own `blob<number>.tmp`. Only for an engine that has begun no
+    /// download: no other program downloads while it has its lock.
     public func deleteTemporaryFiles(olderThan date: Date) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         for name in names
@@ -155,7 +156,8 @@ public struct ContentStore: Sendable {
             let path = root.appending(path: name).path
             var status = stat()
             guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
-                TimeInterval(status.st_mtimespec.tv_sec) < date.timeIntervalSince1970
+                name.hasPrefix(Self.downloadPrefix)
+                    || TimeInterval(status.st_mtimespec.tv_sec) < date.timeIntervalSince1970
             else { continue }
             unlink(path)
         }
@@ -172,8 +174,13 @@ public struct ContentStore: Sendable {
         } ?? false
     }
 
+    private static let downloadPrefix = ".tmp-download-"
+
     /// Takes content that arrives in pieces.
-    public func writer() throws -> Writer { try Writer(self) }
+    /// - Parameter isDownload: only for the engine that has the graph's lock.
+    public func writer(isDownload: Bool = false) throws -> Writer {
+        try Writer(self, prefix: isDownload ? Self.downloadPrefix : ".tmp-")
+    }
 
     /// Writes content to a temporary file, which gets its name at the end and
     /// is deleted if that doesn't come. One task at a time may use it.
@@ -186,10 +193,10 @@ public struct ContentStore: Sendable {
         private var hasher = SHA256()
         public private(set) var size: UInt64 = 0
 
-        fileprivate init(_ store: ContentStore) throws {
+        fileprivate init(_ store: ContentStore, prefix: String) throws {
             self.store = store
             try ContentStore.makeDirectory(store.root)
-            path = store.root.appending(path: ".tmp-\(UUID().uuidString)").path
+            path = store.root.appending(path: "\(prefix)\(UUID().uuidString)").path
             file = try LocalFile(path, O_WRONLY | O_CREAT | O_EXCL)
         }
 
