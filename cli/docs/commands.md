@@ -2113,15 +2113,22 @@ reached (2.6). An unknown key or value (`max-repairs` among them,
 ### 5.4 `%override({label-texts = …}, p)`
 
 On a synced SQLite graph the text of a long label can be missing from
-this device. A regex can't test such a label. With `label-texts = skip`,
+this device, and on any SQLite graph the file of such a text can be
+unreadable. A regex can't test such a label. With `label-texts = skip`,
 the default, it skips the label, and the command says how many labels
-were skipped (`label-text-missing`). With `label-texts = wait` the
+were skipped (`label-text-missing`, or `label-text-not-readable` with
+what is wrong with each file). A command that needs one match, such as
+`rn`, doesn't count a skipped label. With `label-texts = wait` the
 command has the sync service download the texts that the regexes in `p`
 need, and waits for them, also for a regex inside a `%targets(…)` in
 `p`. Around the whole path of an `ls`, it also waits for the texts of
-the labels that are listed. If a text doesn't come within 30 seconds, or
-the sync service isn't running, the command fails and changes nothing.
-The innermost override wins.
+the labels that are listed. If a text doesn't come within 30 seconds, if
+the sync service isn't running, or if nothing can bring the text (its
+file can't be read, or the graph isn't synced), the command fails and
+changes nothing. The innermost override wins.
+
+A text over 64 KiB is never read for a regex, so that label is skipped
+and counted too, also with `label-texts = wait` (`label-text-too-long`).
 
 ## 6. When a command fails
 

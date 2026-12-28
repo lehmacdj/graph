@@ -304,7 +304,7 @@ reportUntested reader spec n = case spec.matcher of
                 Out -> n.outgoing
                 In -> n.incoming,
               let l = c.transition,
-              not (null (textsNotHere l)),
+              not (null (unreadTexts l)),
               not (any (matcherAccepts spec.matcher) (labelTexts l))
             ]
      in unless (null lacking) (reader.untested (waitsForTexts r) lacking)

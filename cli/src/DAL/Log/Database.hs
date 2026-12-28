@@ -31,6 +31,7 @@ module DAL.Log.Database
     isImporting,
     record,
     rememberingLabel,
+    rememberedMode,
     nodesWithNewData,
     storedOperation,
 
@@ -399,7 +400,9 @@ data Pending = Pending
     blobs :: Map ByteString ByteString,
     -- | what is known of the labels that were read since the last action
     -- ('rememberingLabel')
-    labels :: Map NID LabelInfo
+    labels :: Map NID LabelInfo,
+    -- | 'rememberedMode'
+    mode :: Maybe Mode
   }
 
 connection :: Transaction -> Connection
@@ -432,6 +435,16 @@ rememberingLabel tx n readIt =
       info <- readIt
       modifyIORef' tx.pending \p -> p {labels = insertMap n info p.labels}
       pure info
+
+-- | 'graphMode', read once in the transaction
+rememberedMode :: Transaction -> IO Mode
+rememberedMode tx =
+  (.mode) <$> readIORef tx.pending >>= \case
+    Just mode -> pure mode
+    Nothing -> do
+      mode <- graphMode (connection tx)
+      modifyIORef' tx.pending \p -> p {mode = Just mode}
+      pure mode
 
 -- | The nodes whose data the transaction has set or deleted so far
 nodesWithNewData :: Transaction -> IO (Set NID)
@@ -506,7 +519,7 @@ withTransaction g access committing action = withRunInIO \run -> do
       traverse_ say wouldChange
       when isLarge g.onLargeChange
       pure result
-    nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty mempty
+    nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty mempty Nothing
 
 -- | Whether this thread has a transaction of the graph in progress
 inTransaction :: LogGraph -> IO Bool

@@ -28,14 +28,16 @@ module DAL.Log.Labels
   )
 where
 
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobMissing)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.Log.Store
-import DAL.SQLite.Database (Connection, SQLData (..), query)
+import DAL.SQLite.Database (Connection, Mode (..), SQLData (..), query)
 import Data.Text.Normalize qualified as Normalize
 import Error.UserError
 import Graph.Stubs
 import Graph.SystemNodes.Shared
+import Graph.Versions (ContentHere (..))
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -144,16 +146,29 @@ labelInfo tx n = rememberingLabel tx n $
         >>= traverse toNID . concat
     texts node = do
       versions <- dataVersions conn node
-      setFromList . catMaybes <$> for versions \version ->
-        withLengthOfFile tx version.content >>= \case
+      setFromList . catMaybes <$> for versions \version -> do
+        content <- withLengthOfFile tx version.content
+        case content of
           Deleted -> pure Nothing
-          Content digest size _ | size > longestShownText -> pure (Just (TooLong digest))
-          content@(Content digest _ _) ->
-            Just . maybe (NotOnDevice digest) toText
-              <$> contentBytes tx content
-    toText bytes = case eitherDecodeUtf8 bytes of
-      Right text | toNFC text == text -> LabelText text
-      _ -> NotText
+          Content digest size _
+            -- a file that is longer than its version says may be a damaged one,
+            -- which only reading it tells
+            | size > longestShownText, content == version.content -> pure (Just (NotRead digest TooLong))
+            | otherwise ->
+                contentHere tx node content >>= \case
+                  Here bytes -> pure (Just (toText digest bytes))
+                  NotHere -> lost digest (blobMissing (graphDirectory tx) (BlobNotDownloaded node digest))
+                  Damaged e -> lost digest e
+                  NotReadable e -> pure (Just (NotRead digest (AtFault (tshow e))))
+    -- the sync service can bring what a synced graph lacks
+    lost digest e =
+      rememberedMode tx <&> \mode ->
+        Just . NotRead digest $ if mode == Synced then NotOnDevice else AtFault (tshow e)
+    toText digest bytes
+      | fromIntegral (length bytes) > longestShownText = NotRead digest TooLong
+      | otherwise = case eitherDecodeUtf8 bytes of
+          Right text | toNFC text == text -> LabelText text
+          _ -> NotText
 
 -- | The plain label for a text, for a new edge: the first one by id, and a new
 -- one if there is none, whose id the action gives, and

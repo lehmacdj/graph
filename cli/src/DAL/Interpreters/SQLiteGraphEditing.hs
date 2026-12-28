@@ -19,7 +19,7 @@ import DAL.Log.Database
 import DAL.Log.Labels hiding (plainLabelFor)
 import DAL.Log.Labels qualified as Labels
 import DAL.Log.Merge qualified as Merge
-import DAL.Log.Operation (Content (..))
+import DAL.Log.Operation (Content (..), contentHash)
 import DAL.Log.Store qualified as Store
 import DAL.Log.Unreached (unreachedNodes)
 import DAL.Log.Versions qualified as Versions
@@ -32,7 +32,6 @@ import DAL.SQLite.Database
     databaseFailure,
   )
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Text.Normalize qualified as Normalize
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Effect.IOWrapper.Echo
 import Effectful.State.Dynamic (State, state)
@@ -69,15 +68,20 @@ runGraphEditingSQLite ::
 runGraphEditingSQLite g access action = do
   writes <- getGraphWrites
   created <- newIORef (0 :: Int)
-  skipped <- newIORef (mempty :: Set NID)
+  skipped <- newIORef (mempty :: Set KnownLabel)
   let noteSkipped = do
-        n <- length <$> readIORef skipped
-        when (n > 0) . warn . OtherError $
-          "a regex skipped "
-            <> tshow n
-            <> (if n == 1 then " label whose text is" else " labels whose texts are")
+        labels <- readIORef skipped
+        let toFetch = length (filter (not . null . textsToFetch) (toList labels))
+            skippedLabels n =
+              "a regex skipped "
+                <> tshow n
+                <> if n == 1 then " label whose text " else " labels whose texts "
+        when (toFetch > 0) . warnText $
+          skippedLabels toFetch
+            <> (if toFetch == 1 then "is" else "are")
             <> " not on this device (label-text-missing); "
             <> "%override({label-texts = wait}, …) around it waits for them"
+        traverse_ warnText $ faultNote ((<> "can't be read") . skippedLabels) labels
   -- what the transaction itself fails with (beginning, finishing the
   -- operation) is the command's error, as what its steps fail with is
   (`catch` (throwError . databaseFailure))
@@ -103,10 +107,14 @@ runGraphEditingSQLite g access action = do
                 db $ mapFromList <$> for (toList ns) \n -> (n,) <$> labelInfo tx n
               FindLabels typed -> db (labelsTyped tx typed)
               TextsNotRead waits labels
-                | waits ->
-                    liftIO . throwIO . TextsNotDownloaded $
-                      mapFromList [(digest, l.nid) | l <- toList labels, digest <- textsNotHere l]
-                | otherwise -> modifyIORef' skipped (<> setFromList (map (.nid) (toList labels)))
+                -- (what is too long is skipped all the same)
+                | waits,
+                  wanted@(_ : _) <- filter canBeWaitedFor (toList labels) -> liftIO do
+                    -- no download helps these
+                    for_ (headMay [why | l <- wanted, (_, AtFault why) <- unreadTexts l]) (throwIO . OtherError)
+                    throwIO . TextsNotDownloaded $
+                      mapFromList [(digest, l.nid) | l <- wanted, digest <- textsToFetch l]
+                | otherwise -> modifyIORef' skipped (<> labels)
               PlainLabelFor t -> do
                 (n, isNew) <- withRunInIO \run ->
                   run . db . Labels.plainLabelFor tx (run (state @StdGen uniform)) $ t
@@ -193,7 +201,11 @@ labelsTyped tx = \case
       True -> do
         for_ text \t -> do
           label <- Label n <$> labelInfo tx n
-          unless (Normalize.normalize Normalize.NFC t `elem` labelTexts label)
+          let typed = toNFC t
+              hasIt =
+                typed `elem` labelTexts label
+                  || contentHash (encodeUtf8 typed) `elem` map fst (unreadTexts label)
+          unless hasIt
             . throwIO
             . OtherError
             $ "the label "

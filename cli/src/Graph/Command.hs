@@ -2086,11 +2086,9 @@ data Listing = Listing
   { nonexistent :: Set NID,
     -- | the labels on the way to each node, and the node if it exists
     targets :: [([TypedLabel], NID, Maybe (Node LabelRef PreviewAugmentation))],
-    -- | the labels that are listed by their ids because their texts are not on
-    -- this device
-    withoutText :: Set NID,
-    -- | the hashes of those texts
-    wantedTexts :: Set ByteString,
+    -- | the labels that are listed by their ids because their texts can't be
+    -- had
+    withoutText :: Set KnownLabel,
     -- | the labels with a name in conflict, as they are listed, each with the
     -- node of the name and its contents
     nameConflicts :: [(Text, NID, [DataContent])]
@@ -2102,7 +2100,7 @@ data Listing = Listing
 -- plain labels with a text their edges have are one), and the node with its tags and timestamps, if it is there.
 -- Of the nodes that tag and date a target it reads only the few edges
 -- that lead there, not their others, which can be many. Last, the labels that
--- are listed by their ids because their texts are not on this device.
+-- are listed by their ids because their texts can't be had.
 listingOf ::
   (LabelledReading r) =>
   -- | whether to wait for the texts of the labels that it lists
@@ -2117,8 +2115,8 @@ listingOf waits nid p = do
       labels = [h.label | route <- routes, h <- route.hops]
       typed = typedIn labels
       listed route = (route.root, [(typed h.label, h.target) | h <- route.hops])
-      lacking = setFromList (filter lacksText labels) :: Set KnownLabel
-  when (waits && not (null lacking)) $ textsNotRead True lacking
+      withoutText = setFromList (filter lacksText labels)
+  when (waits && not (null withoutText)) $ textsNotRead True withoutText
   let listedNodes =
         [ (map fst hops, maybe root snd (lastMay hops))
         | (root, hops) <- ordNub (map listed routes)
@@ -2136,8 +2134,7 @@ listingOf waits nid p = do
     Listing
       { nonexistent = mp.nonexistentNodes,
         targets,
-        withoutText = setFromList [l.nid | l <- labels, lacksText l],
-        wantedTexts = setFromList (concatMap missingTexts labels),
+        withoutText,
         nameConflicts
       }
   where
@@ -3052,17 +3049,18 @@ runCommand' open = \case
               <> "led to nonexistent node "
               <> PP.pretty (tshow lnid)
       (ts, _, Just n) -> say . listing $ \tz now -> docNodeListing tz now ts n
-    unless (null withoutText) do
-      engineRuns <- wantingTexts wantedTexts
+    let textOfLabels n = "the text of " <> tshow n <> if n == 1 then " label" else " labels"
+        toFetch = filter (not . null) (map textsToFetch (toList withoutText))
+    unless (null toFetch) do
+      engineRuns <- wantingTexts (setFromList (concat toFetch))
       warnText $
-        "the text of "
-          <> tshow (length withoutText)
-          <> (if length withoutText == 1 then " label" else " labels")
+        textOfLabels (length toFetch)
           <> " is not on this device (label-text-missing)"
           <> case engineRuns of
             Just True -> "; it is being fetched"
             Just False -> "; no sync service is running"
             Nothing -> ""
+    traverse_ warnText $ faultNote ((<> " can't be read") . textOfLabels) withoutText
     unless (null nameConflicts) do
       now <- currentLocalTime
       for_ nameConflicts \(label, n, contents) ->

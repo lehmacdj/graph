@@ -18,9 +18,12 @@ module Models.Label
     labelTexts,
     twinKey,
     shownText,
+    WhyNotRead (..),
     lacksText,
-    missingTexts,
-    textsNotHere,
+    unreadTexts,
+    canBeWaitedFor,
+    textsToFetch,
+    faultNote,
     renderKnownLabel,
     labelAsTyped,
     typedLabel,
@@ -114,10 +117,18 @@ data LabelText
   = LabelText Text
   | -- | the data isn't UTF-8 in NFC, so it counts as no text
     NotText
-  | -- | the data is a blob, with this hash, that is not on this device
-    NotOnDevice ByteString
-  | -- | the data, with this hash, is so long that it isn't read to show it
-    TooLong ByteString
+  | -- | the data, with this hash, wasn't read
+    NotRead ByteString WhyNotRead
+  deriving stock (Eq, Ord, Show, Generic)
+  deriving anyclass (NFData)
+
+data WhyNotRead
+  = -- | it isn't on this device, and the sync service can bring it
+    NotOnDevice
+  | -- | it is so long that it isn't read to show or test it
+    TooLong
+  | -- | something is wrong with its file: what to tell the user
+    AtFault Text
   deriving stock (Eq, Ord, Show, Generic)
   deriving anyclass (NFData)
 
@@ -141,8 +152,12 @@ labelTexts l = case l.augmentation of
 twinKey :: Label LabelInfo -> Either NID (Set LabelText)
 twinKey l = case l.augmentation of
   -- texts that aren't known differ, as far as anyone can tell
-  PlainLabel texts | not (null texts), NotText `notMember` texts -> Right texts
+  PlainLabel texts | not (null texts), NotText `notMember` texts -> Right (Set.map byHash texts)
   _ -> Left l.nid
+  where
+    byHash = \case
+      NotRead hash _ -> NotRead hash NotOnDevice
+      text -> text
 
 -- | The text that a label is shown by, if one is known: of a system label the
 -- one that this program has for it unless the user has given it another
@@ -154,22 +169,44 @@ shownText l = case l.augmentation of
   OtherLabel nameTexts keyTexts _ ->
     systemText l <|> headMay (known nameTexts) <|> headMay (known keyTexts)
 
--- | Whether the label is shown by its id because a text of it is not on this
--- device
+-- | Whether the label is shown by its id because a text of it can't be had. (Of
+-- one that is too long, a listing says nothing.)
 lacksText :: KnownLabel -> Bool
-lacksText = not . null . missingTexts
+lacksText l = isNothing (shownText l) && canBeWaitedFor l
 
--- | The hashes of the texts for want of which the label is shown by its id
-missingTexts :: KnownLabel -> [ByteString]
-missingTexts l = if isJust (shownText l) then [] else textsNotHere l
-
--- | The hashes of all of its texts that aren't on this device
-textsNotHere :: KnownLabel -> [ByteString]
-textsNotHere l = [hash | NotOnDevice hash <- toList texts]
-  where
-    texts = case l.augmentation of
+-- | The hashes of all of its texts that weren't read, and why
+unreadTexts :: KnownLabel -> [(ByteString, WhyNotRead)]
+unreadTexts l =
+  [ (hash, why)
+  | NotRead hash why <- toList case l.augmentation of
       PlainLabel own -> own
       OtherLabel nameTexts keyTexts _ -> nameTexts <> keyTexts
+  ]
+
+-- | Whether a text of it would be read if its file were there and right
+canBeWaitedFor :: KnownLabel -> Bool
+canBeWaitedFor = any ((/= TooLong) . snd) . unreadTexts
+
+-- | The hashes of its texts that the sync service can bring
+textsToFetch :: KnownLabel -> [ByteString]
+textsToFetch l = [hash | (hash, NotOnDevice) <- unreadTexts l]
+
+-- | What to tell the user of the labels whose texts can't be read, if there are
+-- any, given what to say of that many labels: what is wrong with each text, up to
+-- ten
+faultNote :: (Int -> Text) -> Set KnownLabel -> Maybe Text
+faultNote ofLabels labels =
+  justIfTrue (not (null faults)) . intercalate "\n" $
+    (ofLabels (length faults) <> " (label-text-not-readable):")
+      : map ("  " <>) (take 10 (concat faults))
+        <> ["  ... and " <> tshow more <> " more" | more > 0]
+  where
+    faults = filter (not . null) [mapMaybe (fault l . snd) (unreadTexts l) | l <- toList labels]
+    fault l = \case
+      NotOnDevice -> Nothing
+      TooLong -> Just $ "the text of " <> tshow l <> " is too long: over 64 KiB (label-text-too-long)"
+      AtFault why -> Just why
+    more = length (concat faults) - 10
 
 known :: Set LabelText -> [Text]
 known texts = [t | LabelText t <- toList texts]
@@ -293,6 +330,24 @@ spec_label = do
     [plain 1 "a", plain 2 "a", plain 3 "."] `areWritten` ["\"a\"", "\"a\"", "\".\""]
     [other 1 mempty mempty, Label (smallNID 2) (PlainLabel (singletonSet NotText))]
       `areWritten` ["*" <> at 1, "*" <> at 2]
+  it "counts as one with a twin whose text can't be had for another reason" do
+    let lacking i hash why = Label (smallNID i) (PlainLabel (singletonSet (NotRead hash why)))
+    twinKey (lacking 1 "hash" NotOnDevice) `shouldBe` twinKey (lacking 2 "hash" (AtFault "damaged"))
+    twinKey (lacking 1 "hash" NotOnDevice) `shouldNotBe` twinKey (lacking 2 "other" NotOnDevice)
+  it "says what is wrong with up to ten texts" do
+    let l i = Label (smallNID i) (PlainLabel (singletonSet (NotRead (tshowBytes i) (AtFault ("why " <> tshow i)))))
+        tshowBytes = encodeUtf8 . tshow
+        long = Label (smallNID 1) (PlainLabel (singletonSet (NotRead "hash" TooLong)))
+        note ls = lines <$> faultNote ((<> " labels") . tshow) (setFromList ls)
+    note [] `shouldBe` Nothing
+    note [Label (smallNID 1) (PlainLabel (singletonSet (NotRead "hash" NotOnDevice)))] `shouldBe` Nothing
+    note [long]
+      `shouldBe` Just
+        [ "1 labels (label-text-not-readable):",
+          "  the text of " <> tshow long <> " is too long: over 64 KiB (label-text-too-long)"
+        ]
+    note [l 1, l 2] `shouldBe` Just ["2 labels (label-text-not-readable):", "  why 1", "  why 2"]
+    (drop 11 <$> note (map l [1 .. 12])) `shouldBe` Just ["  ... and 2 more"]
   it "is sorted by the text it is shown by, and last without one" do
     let l i t = Label (smallNID i) (PlainLabel (maybe mempty (singletonSet . LabelText) t))
     map (.nid) (sortOn listingOrder [l 1 Nothing, l 2 (Just "b"), l 4 (Just "a"), l 3 (Just "b")])

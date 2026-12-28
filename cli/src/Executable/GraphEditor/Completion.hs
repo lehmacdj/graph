@@ -6,6 +6,7 @@ import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, threadDelay)
 import Control.Exception qualified as E
 import Control.Lens
 import DAL.Interpreters.SQLiteGraphEditing (readingSQLiteGraph)
+import DAL.Log.Blobs (blobPath, storeBlob)
 import DAL.Log.Database
   ( Access (..),
     Transaction,
@@ -15,6 +16,7 @@ import DAL.Log.Database
     withTransaction,
   )
 import DAL.Log.Labels (ensureSystemNodes, plainLabelFor, toNFC)
+import DAL.Log.Operation (Content (..), contentHash)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (GraphStore (..))
 import DAL.Serialization (nodesWithPrefix, serializeNodeEx)
@@ -32,7 +34,7 @@ import Graph.Labels (getRedirects)
 import Graph.NodeLocated
 import Graph.PathPattern.Execution (completionTransitions)
 import Graph.Stubs (meantBy, resolvingStubsWith, survivorOf)
-import Graph.SystemNodes.Shared (mergedIntoNID)
+import Graph.SystemNodes.Shared (mergedIntoNID, plainLabelsNID)
 import Models.Command.Parse (commandNames)
 import Models.Completion (Candidate (..), CompletionLookups (..), Completions (..))
 import Models.Completion qualified as Core
@@ -51,6 +53,7 @@ import System.Directory
     listDirectory,
     withCurrentDirectory,
   )
+import System.Posix.Files (setFileMode)
 import System.Random (getStdRandom, mkStdGen, uniform)
 import Utils.Testing
 import Utils.Testing.TempGraph
@@ -384,6 +387,22 @@ spec_graphLookups = do
         taken "ls \"e\769te" `shouldReturn` []
         -- without quotes a path can't have the accent on its own
         taken "ls e\769" `shouldReturn` []
+  it "offers the other labels at a node with one whose text can't be read" do
+    let long = replicate 1100 120 :: ByteString
+        label = smallNID 60
+    withSQLiteGraph
+      ( \tx -> do
+          Store.insertEdge tx (Edge plainLabelsNID label label)
+          Store.setData tx label (Content (contentHash long) 1100 Nothing)
+          Store.insertEdge tx (Edge nilNID label (smallNID 1))
+          addEdge tx nilNID "xy" (smallNID 2)
+      )
+      \env -> do
+        dir <- readIORef $ env ^. #filePath
+        _ <- storeBlob dir (fromStrict long)
+        length <$> offeredBy env "ls " `shouldReturn` 2
+        setFileMode (blobPath dir (contentHash long)) 0
+        offeredBy env "ls " `shouldReturn` ["xy", "*" <> show label]
   it "compares the labels of node files as they are typed" $
     withEmptyTempGraph \dir -> do
       let n1 = smallNID 1

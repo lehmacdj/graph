@@ -78,7 +78,7 @@ the history at that moment:
 |---|---|
 | `%targets(p)` | the nodes `ls p` finds, as a `+` union of `@N` (`%never` when there are none; if the command then fails, its error says so). `p` is a query of its own: a `+` in it is `\|` unless an `%override` written inside `p` says otherwise (2.9) |
 | `%all(p)` | the fork of every match of `p` from the node the walk is at, each match written as a route with its nodes: `l1/@N1 & l2/@N2 & …` (2.11). `p` is a query of its own, as the argument of a `%targets(…)` is |
-| `%override({key = value, …}, p)` | `p` with these settings changed inside it: `plus = shared` or `plus = relational`, how `+` is read, and `label-texts = wait` or `label-texts = skip`, what a regex does with a label whose text isn't on this device ([commands.md](commands.md#5-settings-and-limits)). `%override({}, p)` is `p` |
+| `%override({key = value, …}, p)` | `p` with these settings changed inside it: `plus = shared` or `plus = relational`, how `+` is read, and `label-texts = wait` or `label-texts = skip`, what a regex does with a label whose text it can't read ([commands.md](commands.md#5-settings-and-limits)). `%override({}, p)` is `p` |
 | `%history(n)` | `@N` for the node `n` steps back in the history; `%history(0)` is the current node, a negative `n` goes forward (after `back`), and an `n` beyond either end of the history gives the node at that end |
 | `%last` | `%history(1)` |
 | `https://…`, `http://…` | imports the resource and becomes its node; a URL extends to the next space, `{`, `}` or `|` ([commands.md](commands.md#27-history-and-urls)) |

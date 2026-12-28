@@ -9,6 +9,7 @@ module DAL.Log.Blobs
     contentOfNewGraph,
     flushNewBlobs,
     readBlob,
+    tryReadBlob,
     blobLength,
     blobIsIntact,
     listBlobs,
@@ -23,6 +24,7 @@ module DAL.Log.Blobs
     BlobNotDownloaded (..),
     TextsNotDownloaded (..),
     blobGone,
+    blobLost,
     blobMissing,
     blobDamaged,
 
@@ -46,12 +48,14 @@ import Models.NID
 import MyPrelude
 import System.Directory
   ( createDirectoryIfMissing,
+    doesFileExist,
     listDirectory,
     removeFile,
     renameFile,
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile, openBinaryTempFile)
+import System.IO.Error (isFullError)
 import System.IO.Unsafe (unsafeInterleaveIO)
 import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode, setFileMode)
 import System.Posix.IO
@@ -271,7 +275,13 @@ copyBlob graphDir newDir digest =
 -- | The content of the blob with this hash, unless it is absent or damaged
 readBlob :: FilePath -> ByteString -> IO (Maybe ByteString)
 readBlob graphDir digest =
-  ifPresent path $ withBinaryFile path ReadMode \h -> do
+  tryReadBlob graphDir digest >>= either throwIO pure
+
+-- | 'readBlob', giving the error of a file that is there and can't be read. An
+-- error that isn't about the file, as when too many are open, still fails.
+tryReadBlob :: FilePath -> ByteString -> IO (Either UserError (Maybe ByteString))
+tryReadBlob graphDir digest =
+  tryIfPresent path $ withBinaryFile path ReadMode \h -> do
     bytes <- hGetContents h
     pure (justIfTrue (contentHash bytes == digest) bytes)
   where
@@ -286,11 +296,19 @@ blobLength graphDir digest =
     path = blobPath graphDir digest
 
 ifPresent :: FilePath -> IO (Maybe a) -> IO (Maybe a)
-ifPresent path action =
-  action `catch` \e ->
-    if isDoesNotExistError e
-      then pure Nothing
-      else throwIO . OtherError $ "can't read " <> pack path <> " (blob-not-readable): " <> systemReason e
+ifPresent path action = tryIfPresent path action >>= either throwIO pure
+
+tryIfPresent :: FilePath -> IO (Maybe a) -> IO (Either UserError (Maybe a))
+tryIfPresent path action =
+  (Right <$> action) `catch` failed
+  where
+    failed e
+      | isDoesNotExistError e = pure (Right Nothing)
+      | isFullError e = throwIO notReadable
+      | otherwise = pure (Left notReadable)
+      where
+        notReadable =
+          OtherError $ "can't read " <> pack path <> " (blob-not-readable): " <> systemReason e
 
 -- | The data of the node is a blob that is not on this device
 data BlobNotDownloaded = BlobNotDownloaded NID ByteString
@@ -324,7 +342,13 @@ blobGone graphDir digest =
       <> ")"
 
 -- | What 'BlobNotDownloaded' is in a graph in this directory that isn't
--- synced, if there is no file for the blob: damage, which this can't repair
+-- synced: damage, which this can't repair
+blobLost :: FilePath -> BlobNotDownloaded -> IO UserError
+blobLost graphDir missing@(BlobNotDownloaded _ digest) = do
+  isThere <- doesFileExist (blobPath graphDir digest)
+  pure ((if isThere then blobDamaged else blobMissing) graphDir missing)
+
+-- | If there is no file for the blob
 blobMissing :: FilePath -> BlobNotDownloaded -> UserError
 blobMissing graphDir (BlobNotDownloaded nid digest) =
   OtherError $
@@ -334,7 +358,7 @@ blobMissing graphDir (BlobNotDownloaded nid digest) =
       <> pack (blobPath graphDir digest)
       <> " (blob-missing)"
 
--- | The same if there is a file for the blob that doesn't hold it
+-- | If there is a file for the blob that doesn't hold it
 blobDamaged :: FilePath -> BlobNotDownloaded -> UserError
 blobDamaged graphDir (BlobNotDownloaded nid digest) =
   OtherError $

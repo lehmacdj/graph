@@ -25,6 +25,7 @@ module DAL.Log.Store
     contentDigest,
     nodeTimes,
     contentBytes,
+    contentHere,
     withLengthOfFile,
 
     -- * Rows
@@ -53,7 +54,7 @@ module DAL.Log.Store
   )
 where
 
-import DAL.Log.Blobs (blobLength, readBlob)
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobLength, tryReadBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -71,6 +72,7 @@ import DAL.SQLite.Database
   )
 import DAL.SQLite.Operation (nid)
 import Error.UserError
+import Graph.Versions (ContentHere (..))
 import Models.Connect
 import Models.Edge
 import Models.Label (Label (..), LabelRef, labelRef)
@@ -299,13 +301,33 @@ nodeTimes conn n =
 
 -- | The content, unless it is a blob that is not on this device
 contentBytes :: Transaction -> Content -> IO (Maybe ByteString)
-contentBytes tx = \case
-  Deleted -> pure Nothing
-  Content _ _ (Just bytes) -> pure (Just bytes)
+contentBytes tx content = tryContentBytes tx content >>= either throwIO pure
+
+-- | 'contentBytes', giving the error of a file that can't be read
+-- ('tryReadBlob')
+tryContentBytes :: Transaction -> Content -> IO (Either UserError (Maybe ByteString))
+tryContentBytes tx = \case
+  Deleted -> pure (Right Nothing)
+  Content _ _ (Just bytes) -> pure (Right (Just bytes))
   Content digest _ Nothing ->
     pendingBlob tx digest >>= \case
-      Just bytes -> pure (Just bytes)
-      Nothing -> readBlob (graphDirectory tx) digest
+      Just bytes -> pure (Right (Just bytes))
+      Nothing -> tryReadBlob (graphDirectory tx) digest
+
+-- | What this device has of a content of the node's data. An error that isn't
+-- about the file still fails ('tryReadBlob').
+contentHere :: Transaction -> NID -> Content -> IO ContentHere
+contentHere tx n content =
+  tryContentBytes tx content >>= \case
+    Left e -> pure (NotReadable (OtherError ("the data of " <> tshow n <> ": " <> tshow e)))
+    Right (Just bytes) -> pure (Here bytes)
+    Right Nothing -> case content of
+      Content digest _ Nothing -> do
+        isThere <- isJust <$> blobLength dir digest
+        pure (if isThere then Damaged (blobDamaged dir (BlobNotDownloaded n digest)) else NotHere)
+      _ -> pure NotHere
+  where
+    dir = graphDirectory tx
 
 -- | The content with the length of its file, if that is here. The size that a
 -- change gives can be wrong, and only the hash decides which file is right.

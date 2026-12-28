@@ -65,12 +65,17 @@ import Utils.Testing
 -- variables: its exit code, stdout and stderr
 geWith ::
   [(String, String)] -> FilePath -> [String] -> IO (Int, ByteString, ByteString)
-geWith variables dir arguments =
+geWith variables dir arguments = runningGe variables (proc "ge" (dir : arguments))
+
+-- | 'geWith', given how to start @ge@
+runningGe ::
+  [(String, String)] -> ProcessConfig () () () -> IO (Int, ByteString, ByteString)
+runningGe variables process =
   withSystemTempDirectory "ge-data" \dataHome -> do
     environment <- geEnvironment dataHome <$> getEnvironment
     (code, out, err) <-
       readGeProcess $
-        proc "ge" (dir : arguments)
+        process
           & setStdin (byteStringInput "")
           & setEnv (variables <> filter ((`notElem` map fst variables) . fst) environment)
     pure
@@ -1565,6 +1570,80 @@ spec_changesOfCommands = do
     actions <- actionsOf dir "mv (m | o)/n o"
     actions `shouldBe` [Removed (Edge m "n" n), Added (Edge o "n" n)]
 
+-- | What can be wrong with the file of a label's text
+data Fault = Fault
+  { name :: Text,
+    -- | what makes it so, given the file
+    breakFile :: FilePath -> IO (),
+    -- | what the note about it says, given the graph
+    reason :: FilePath -> Text,
+    -- | what the error of a command that needs the text has
+    code :: Text
+  }
+
+faults :: [Fault]
+faults =
+  [ Fault
+      "missing"
+      removeFile
+      (\dir -> dataOf <> " is missing: there is no file " <> file dir <> " (blob-missing)")
+      "(blob-missing)",
+    Fault
+      "damaged"
+      (`writeFile` "wrong")
+      ( \dir ->
+          dataOf
+            <> " is damaged on this device: "
+            <> file dir
+            <> " doesn't hold what its name says (blob-damaged "
+            <> hashHex (contentHash longBytes)
+            <> ")"
+      )
+      "(blob-damaged ",
+    Fault
+      "no permission"
+      (`setFileMode` 0)
+      (unreadable "there is no permission for it (errno 13)")
+      "(blob-not-readable)",
+    Fault
+      "a directory"
+      (\path -> removeFile path >> createDirectory path)
+      (unreadable "the system could not do it: is a directory (inappropriate type)")
+      "(blob-not-readable)"
+  ]
+  where
+    file dir = pack (blobPath dir (contentHash longBytes))
+    dataOf = "the data of " <> tshow longLabel
+    unreadable why dir = dataOf <> ": can't read " <> file dir <> " (blob-not-readable): " <> why
+
+breaking :: Fault -> FilePath -> IO ()
+breaking fault dir = fault.breakFile (blobPath dir (contentHash longBytes))
+
+-- | The label in 'withLongLabel' whose text is a blob, and the text
+longLabel :: NID
+longLabel = smallNID 60
+
+longBytes :: ByteString
+longBytes = replicate 1100 120
+
+-- | A graph in which the origin has the edges "hub" to @10 and "other" to @11,
+-- and @10 has 'longLabel' to @1 and "xy" to @2
+withLongLabel :: (FilePath -> IO a) -> IO a
+withLongLabel action = withSystemTempDirectory "ge-long-label" \scratch -> do
+  let dir = scratch </> "g"
+  createLogGraph dir
+  withLogGraph "ge test" (pure ()) dir \g -> do
+    storeBlobsFor g [longBytes]
+    withTransaction g Writing id \tx -> do
+      ensureSystemNodes tx
+      Store.insertEdge tx (Edge plainLabelsNID longLabel longLabel)
+      Store.setBytes tx longLabel longBytes
+      link tx nilNID "hub" (smallNID 10)
+      link tx nilNID "other" (smallNID 11)
+      Store.insertEdge tx (Edge (smallNID 10) longLabel (smallNID 1))
+      link tx (smallNID 10) "xy" (smallNID 2)
+  action dir
+
 -- | How commands treat labels, which are nodes in a SQLite graph
 -- (docs/storage-sync-next/labels-and-system-nodes.md)
 spec_labelsInCommands :: Spec
@@ -1768,7 +1847,7 @@ spec_labelsInCommands = do
       (_, out, note) <- ge dir "ls"
       decodeUtf8 out `shouldSatisfy` (("*@" :: Text) `isInfixOf`)
       decodeUtf8 note
-        `shouldSatisfy` (("the text of 1 label is not on this device (label-text-missing)\n" :: Text) `isInfixOf`)
+        `shouldSatisfy` (("the text of 1 label can't be read (label-text-not-readable):\n" :: Text) `isInfixOf`)
       -- a synced graph's texts are fetched
       withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
@@ -1801,6 +1880,139 @@ spec_labelsInCommands = do
       (code', err') `shouldSatisfy` ((== 0) . fst)
       listed dir ("ls y/" <> long) `shouldReturn` ["y/*" <> tshow label]
       labels `shouldReturn` [label]
+  it "goes on without a label text that it can't read, and says why" $
+    for_ faults \fault -> withLongLabel \dir -> do
+      breaking fault dir
+      let says part text = (fault.name, decodeUtf8 text) `shouldSatisfy` ((part :: Text) `isInfixOf`) . snd
+          why = " can't be read (label-text-not-readable):\n  " <> fault.reason dir <> "\n"
+          failing line = do
+            (code, out, err) <- ge dir line
+            (fault.name, line, code, out) `shouldBe` (fault.name, line, 1, "")
+            says fault.code err
+      (code, _, note) <- ge dir "ls hub/*"
+      (fault.name, code) `shouldBe` (fault.name, 0)
+      says ("the text of 1 label" <> why) note
+      decodeUtf8 note `shouldNotSatisfy` (("not on this device" :: Text) `isInfixOf`)
+      listed dir "ls hub/*" `shouldReturn` ["hub/xy", "hub/*" <> tshow longLabel]
+      (code', _, note') <- ge dir "ls hub/regex:'^x'"
+      code' `shouldBe` 0
+      says ("a regex skipped 1 label whose text" <> why) note'
+      listed dir "ls hub/regex:'^x'" `shouldReturn` ["hub/xy"]
+      -- only what asks for the text fails
+      failing "ls hub/%override({label-texts = wait}, regex:'^x')"
+      failing "ls %override({label-texts = wait}, hub/*)"
+      failing ("at " <> show longLabel <> " cat")
+  it "has the sync service bring a missing or damaged label text, not one it can't read" $
+    for_ faults \fault -> withLongLabel \dir -> do
+      breaking fault dir
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      let isThere = fault.code == "(blob-not-readable)"
+      (code, _, note) <- ge dir "ls hub/*"
+      let has text = text `isInfixOf` (decodeUtf8 note :: Text)
+      (fault.name, code) `shouldBe` (fault.name, 0)
+      (fault.name, has "(label-text-missing); no sync service", has fault.code)
+        `shouldBe` (fault.name, not isThere, isThere)
+      (code', _, err) <- ge dir "ls hub/%override({label-texts = wait}, regex:'^x')"
+      code' `shouldBe` 1
+      decodeUtf8 err `shouldSatisfy` ((if isThere then fault.code else "(sync-service-not-running)") `isInfixOf`)
+      wants <- withLogGraph "ge test" (pure ()) dir \g -> query g.database "SELECT hash FROM blob_want" []
+      (fault.name, wants) `shouldBe` (fault.name, [[SQLBlob (contentHash longBytes)] | not isThere])
+  it "has the sync service bring only the label texts that it can" $ withLongLabel \dir -> do
+    let other = big "xyz"
+    withLogGraph "ge test" (pure ()) dir \g -> do
+      storeBlobsFor g [other]
+      withTransaction g Writing id \tx -> link tx (smallNID 10) (decodeUtf8 other) (smallNID 3)
+      execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+    traverse_ (`breaking` dir) (find ((== "no permission") . (.name)) faults)
+    removeFile (blobPath dir (contentHash other))
+    (code, _, note) <- ge dir "ls hub/*"
+    code `shouldBe` 0
+    for_ ["the text of 1 label is not on this device", "the text of 1 label can't be read"] \part ->
+      decodeUtf8 note `shouldSatisfy` ((part :: Text) `isInfixOf`)
+    withLogGraph "ge test" (pure ()) dir \g ->
+      query g.database "SELECT hash FROM blob_want" [] `shouldReturn` [[SQLBlob (contentHash other)]]
+  it "fails if too many files are open to read a label text" $ withLongLabel \dir -> do
+    -- with fewer files ge doesn't come to the text, and with more it reads it
+    results <- for [4 .. 32 :: Int] \files ->
+      runningGe [] $
+        proc "sh" ["-c", "ulimit -n " <> show files <> " && exec ge \"$@\"", "sh", dir, "-e", "ls hub/*"]
+    [err | (0, _, err) <- results, "label-text" `isInfixOf` err] `shouldBe` []
+    [err | (1, _, err) <- results, "(blob-not-readable)" `isInfixOf` err] `shouldNotBe` []
+  it "skips a label whose text is too long in a regex, and says so only there" $ withLongLabel \dir -> do
+    let tooLong = smallNID 61
+        text = replicate 70000 120 :: ByteString
+        note = "a regex skipped 1 label whose text can't be read (label-text-not-readable):\n  the text of *" <> tshow tooLong <> " is too long: over 64 KiB (label-text-too-long)\n"
+    withLogGraph "ge test" (pure ()) dir \g -> do
+      storeBlobsFor g [text]
+      withTransaction g Writing id \tx -> do
+        Store.insertEdge tx (Edge plainLabelsNID tooLong tooLong)
+        Store.setBytes tx tooLong text
+        Store.insertEdge tx (Edge (smallNID 10) tooLong (smallNID 3))
+    for_ ["ls hub/*", "ls %override({label-texts = wait}, hub/*)"] \line -> do
+      (code, out, err) <- ge dir line
+      (line, code, decodeUtf8 err) `shouldBe` (line, 0, "" :: Text)
+      decodeUtf8 out `shouldSatisfy` (("*" <> tshow tooLong) `isInfixOf`)
+    for_ ["ls hub/regex:'^x'", "ls hub/%override({label-texts = wait}, regex:'^x')", "rm hub/regex:'^x'"] \line -> do
+      (code, _, err) <- ge dir line
+      (line, code, decodeUtf8 err) `shouldBe` (line, 0, note)
+    listed dir "ls hub/*" `shouldReturn` ["hub/*" <> tshow tooLong]
+  it "finds a label by its text and id also without the file of the text" $
+    for_ faults \fault -> withLongLabel \dir -> do
+      breaking fault dir
+      let long = unpack (decodeUtf8 longBytes :: Text)
+      listed dir ("ls hub/" <> long <> show longLabel) `shouldReturn` ["hub/*" <> tshow longLabel]
+      for_ ["y" <> long, "xy"] \other -> do
+        (code, _, err) <- ge dir ("ls hub/" <> other <> show longLabel)
+        code `shouldBe` 1
+        decodeUtf8 err `shouldSatisfy` (("(label-has-other-text)" :: Text) `isInfixOf`)
+  it "finds a label by its id and a text that is too long to be read" $
+    withAuthors \dir _ -> do
+      let long = replicate 65537 'a'
+      withLogGraph "ge test" (pure ()) dir \g -> do
+        storeBlobsFor g [encodeUtf8 (pack long)]
+        withTransaction g Writing id \tx -> do
+          Store.insertEdge tx (Edge plainLabelsNID longLabel longLabel)
+          Store.setBytes tx longLabel (encodeUtf8 (pack long))
+          Store.insertEdge tx (Edge nilNID longLabel (smallNID 3))
+      listed dir ("ls " <> long <> show longLabel) `shouldReturn` ["*" <> tshow longLabel]
+  it "changes and deletes edges only by what it knows of a label without its text" do
+    let (hub, other, a, b) = (smallNID 10, smallNID 11, smallNID 1, smallNID 2)
+        -- the edges that aren't of labels, with new nodes and labels as such
+        edgesIn :: FilePath -> IO (Set (NID, Text, Maybe NID))
+        edgesIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+          edges <- filter ((/= plainLabelsNID) . (.source)) . toList <$> Store.allEdges (connection tx)
+          setFromList <$> for edges \e -> do
+            text <-
+              if e.transition == longLabel
+                then pure "long"
+                else labelAsTyped . Label e.transition <$> labelInfo tx e.transition
+            pure (e.source, text, justIfTrue (e.sink `elem` map smallNID [0 .. 99]) e.sink)
+        long = (hub, "long", Just a)
+        short = (hub, "xy", Just b)
+        -- what each command removes and adds; one that changes nothing fails,
+        -- but for rm and mv
+        cases =
+          [ ("rm hub/regex:'^x'", 0, [short], []),
+            ("rm hub/regex:'^xx'", 0, [], []),
+            ("mv hub/regex:'^x' other", 0, [short], [(other, "xy", Just b)]),
+            ("mv hub/regex:'^xx' other", 0, [], []),
+            ("rn hub/regex:'^xx' new", 1, [], []),
+            ("cl hub/regex:'^xx' new", 1, [], []),
+            ("mk hub/regex:'^xx'/child", 1, [], []),
+            ("rm hub/*", 0, [long, short], []),
+            ("mv hub/* other", 0, [long, short], [(other, "long", Just a), (other, "xy", Just b)]),
+            ("rn hub/*/" <> show a <> " new", 0, [long], [(nilNID, "new", Just a)]),
+            ("cl hub/*/" <> show a <> " new", 0, [], [(nilNID, "new", Just a)]),
+            ("mk hub/*/" <> show a <> "/child", 0, [], [(a, "child", Nothing)])
+          ]
+    for_ cases \(line, exits, removed, added) -> withLongLabel \dir -> do
+      traverse_ (`breaking` dir) (find ((== "no permission") . (.name)) faults)
+      before <- edgesIn dir
+      (code, _, _) <- ge dir line
+      after <- edgesIn dir
+      (line, code, before `difference` after, after `difference` before)
+        `shouldBe` (line, exits, setFromList removed, setFromList added)
   it "finds a label whose text hasn't arrived by its id, and by no text" $
     withAuthors \dir _ -> do
       let unknown = smallNID 60
@@ -1827,7 +2039,7 @@ spec_labelsInCommands = do
       -- the label that has its text is found, and the other one is skipped
       (code, out, note) <- ge dir skipping
       (code, length (lines (decodeUtf8 out))) `shouldBe` (0, 1)
-      has "a regex skipped 1 label whose text is not on this device (label-text-missing)" note
+      has "a regex skipped 1 label whose text can't be read (label-text-not-readable)" note
       -- nothing can bring the text of a local graph's label
       (code', out', err') <- ge dir waiting
       (code', out') `shouldBe` (1, "")
@@ -1840,7 +2052,7 @@ spec_labelsInCommands = do
       -- a part that waits doesn't change what the others do, and the
       -- innermost setting counts
       (_, _, note') <- ge dir ("ls %override({label-texts = wait}, %override({label-texts = skip}, regex:'x'))")
-      has "a regex skipped 1 label" note'
+      has "a regex skipped 1 label whose text is not on this device (label-text-missing)" note'
       (_, _, note'') <- ge dir ("ls regex:'x' | %override({label-texts = wait}, xy)")
       has "a regex skipped 1 label" note''
       -- the listing waits for the texts that it shows

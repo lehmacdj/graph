@@ -12,7 +12,7 @@ module DAL.Log.Versions
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobLength, hashHex)
+import DAL.Log.Blobs (BlobNotDownloaded (..), hashHex)
 import DAL.Log.Database
 import DAL.Log.Labels (toNFC)
 import DAL.Log.Operation (Content (..))
@@ -100,19 +100,6 @@ contentsHere tx n = do
   versions <- dataVersions (connection tx) n
   mapFromList <$> for (ordNub (mapMaybe (contentDigest . (.content)) versions)) \digest ->
     (digest,) <$> (versionContent tx n (Just digest) >>= contentHere tx n)
-
-contentHere :: Transaction -> NID -> Content -> IO ContentHere
-contentHere tx n content =
-  try (contentBytes tx content) >>= \case
-    Left (e :: UserError) -> pure (NotReadable (OtherError ("the data of " <> tshow n <> ": " <> tshow e)))
-    Right (Just bytes) -> pure (Here bytes)
-    Right Nothing -> case content of
-      Content digest _ Nothing -> do
-        isThere <- isJust <$> blobLength dir digest
-        pure (if isThere then Damaged (blobDamaged dir (BlobNotDownloaded n digest)) else NotHere)
-      _ -> pure NotHere
-  where
-    dir = graphDirectory tx
 
 -- | How many different contents the node's data is in conflict between, 0 if it
 -- is not in conflict

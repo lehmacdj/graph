@@ -1,12 +1,13 @@
 module DAL.Log.LabelsSpec where
 
+import DAL.Log.Blobs (blobPath)
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store
 import DAL.Log.Versions (nodeContent)
-import DAL.SQLite.Database (SQLData (..), query)
+import DAL.SQLite.Database (SQLData (..), execute, query)
 import Graph.SystemNodes (memberLabelNID)
 import Graph.SystemNodes.Shared
 import Models.Edge
@@ -133,7 +134,18 @@ spec_logLabels = do
       setData tx n1 (Content missing 2000 Nothing)
       setData tx n2 (inlineContent "\xff")
       setData tx n3 (inlineContent (encodeUtf8 "cafe\769"))
-    info g n1 `shouldReturn` PlainLabel (setFromList [NotOnDevice missing])
+    info g n1
+      `shouldReturn` PlainLabel
+        ( singletonSet . NotRead missing . AtFault $
+            "the data of "
+              <> tshow n1
+              <> " is missing: there is no file "
+              <> pack (blobPath g.directory missing)
+              <> " (blob-missing)"
+        )
+    -- the sync service can bring it
+    execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+    info g n1 `shouldReturn` PlainLabel (singletonSet (NotRead missing NotOnDevice))
     for_ [n2, n3] \n -> do
       info g n `shouldReturn` PlainLabel (singletonSet NotText)
     -- its hash is enough to find it
@@ -146,8 +158,35 @@ spec_logLabels = do
     shownText . Label longest <$> info g longest `shouldReturn` headMay texts
     known <- Label over <$> info g over
     shownText known `shouldBe` Nothing
-    missingTexts known `shouldBe` []
+    map snd (unreadTexts known) `shouldBe` [TooLong]
     (.plain) <$> reading g (`labelsWithText` replicate 65537 'a') `shouldReturn` [over]
+
+  it "tells a long text from a damaged file that is long" $ inSystemGraph \g -> do
+    let longText = replicate 70000 'a'
+        ofSize size text' = Content (contentHash (encodeUtf8 text')) size Nothing
+        reasons n = map snd . unreadTexts . Label n <$> info g n
+        damage = replicate 70000 'b' :: Text
+    storeBlobsFor g (map encodeUtf8 [longText, "short"])
+    writing g \tx -> for_ [n1, n2] \n -> insertEdge tx (Edge plainLabelsNID n n)
+    writing g \tx -> do
+      -- also if the version gives a wrong size
+      setData tx n1 (ofSize 2000 longText)
+      setData tx n2 (ofSize 5 "short")
+    writeFile (blobPath g.directory (contentHash "short")) (encodeUtf8 damage)
+    reasons n1 `shouldReturn` [TooLong]
+    reasons n2 >>= \case
+      [AtFault why] -> why `shouldSatisfy` ("(blob-damaged " `isInfixOf`)
+      other -> expectationFailure (show other)
+    execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+    reasons n1 `shouldReturn` [TooLong]
+    reasons n2 `shouldReturn` [NotOnDevice]
+
+  it "knows a long text that the transaction has set and that isn't stored yet" $ inSystemGraph \g -> do
+    let long = replicate 2000 'a'
+    known <- newIORef Nothing
+    writing g (\tx -> labelFor tx long >>= labelInfo tx >>= writeIORef known . Just)
+      `shouldThrow` \(BlobsNotStored blobs) -> toList blobs == [encodeUtf8 long]
+    readIORef known `shouldReturn` Just (PlainLabel (singletonSet (text long)))
 
   it "goes by the hash of a file, also if its version gives another size" $ inSystemGraph \g -> do
     let long = replicate 2000 'a'

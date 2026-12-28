@@ -25,7 +25,7 @@ import Database.SQLite3 (createFunction, funcResultNull)
 import Error.UserError
 import Models.NID
 import MyPrelude
-import System.Directory (doesFileExist, removeFile)
+import System.Directory (removeFile)
 import System.Flock
 import System.Posix.IO
   ( OpenFileFlags (..),
@@ -47,9 +47,7 @@ fetchBlob = fetchBlobWithin 30
 fetchBlobWithin :: Int -> LogGraph -> BlobNotDownloaded -> IO ()
 fetchBlobWithin seconds g missing@(BlobNotDownloaded nid digest) =
   withMVar g.lock (\_ -> graphMode g.database) >>= \case
-    Local -> do
-      isThere <- doesFileExist (blobPath g.directory digest)
-      throwIO $ (if isThere then blobDamaged else blobMissing) g.directory missing
+    Local -> blobLost g.directory missing >>= throwIO
     -- listening begins before the want is written, so that no change after
     -- that is missed
     Synced -> listeningForChanges \nextChange -> do
