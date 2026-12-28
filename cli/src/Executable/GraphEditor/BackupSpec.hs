@@ -28,6 +28,7 @@ import System.Posix.Files
     getFileStatus,
     setFdSize,
     setFileMode,
+    setFileSize,
   )
 import System.Posix.IO
   ( OpenFileFlags (..),
@@ -327,16 +328,22 @@ spec_backup = do
     names `shouldReturn` 2
   it "makes no backup of a graph that was moved or replaced meanwhile" $ inScratch \dir -> do
     let graph = dir </> "g"
-        built = dir </> ".copy*.backing-up*" </> "graph" </> "graph.sqlite3"
-        untilBuilt = whenM (null <$> glob built) (threadDelay 500 >> untilBuilt)
-    graphWith 40 graph
-    opened graph \g -> executeScript g.database "CREATE TABLE large AS SELECT zeroblob(100000000)"
+        -- so long that the backup is still copying it when the graph is moved,
+        -- and cut off then
+        long in' = blobPath in' (replicate 32 0)
+        untilCopying = whenM (null <$> glob (long (dir </> ".copy*.backing-up*" </> "graph"))) (threadDelay 500 >> untilCopying)
+    graphWith 2 graph
+    graphWith 2 (dir </> "other")
+    createDirectoryIfMissing True (graph </> "blobs" </> "00")
+    writeFile (long graph) ("" :: ByteString)
     for_ [False, True] \isReplaced -> do
       let copy = dir </> ("copy" <> show isReplaced)
+      setFileSize (long graph) 60000000000
       (code, out, err) <- withAsync (backup graph copy) \running -> do
-        timeout 30000000 untilBuilt `shouldReturn` Just ()
+        timeout 30000000 untilCopying `shouldReturn` Just ()
         renameDirectory graph (dir </> "away")
-        when isReplaced (graphWith 2 graph)
+        when isReplaced (renameDirectory (dir </> "other") graph)
+        setFileSize (long (dir </> "away")) 0
         wait running
       (code, out) `shouldBe` (1, "")
       says "graph-moved" err
