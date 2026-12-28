@@ -15,6 +15,7 @@ import DAL.SQLite.Database
     Hlc (..),
     SQLData (..),
     closeDatabase,
+    connectionSettings,
     databaseFileName,
     execute,
     executeScript,
@@ -577,6 +578,17 @@ spec_logStore = do
         query conn "PRAGMA busy_timeout" [] `shouldReturn` [[SQLInteger 5000]]
         executeScript conn "CREATE TABLE t (a)"
           `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorReadOnly
+
+  -- That statement can already recover what an interrupted program left. It
+  -- fails here, and ends the script.
+  it "sets both flushes before the first statement that reads the database" $
+    withSystemTempDirectory "log-store" \dir -> do
+      writeFile (dir </> "no database") (replicate 4096 1)
+      bracket (openConnection (dir </> "no database")) closeDatabase \conn -> do
+        executeScript conn connectionSettings
+          `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorNotADatabase
+        for_ ["fullfsync", "checkpoint_fullfsync"] \name ->
+          query conn ("PRAGMA " <> name) [] `shouldReturn` [[SQLInteger 1]]
 
   it "keeps one prepared statement for a text, also if it failed or the tables changed" $
     bracket (openConnection ":memory:") closeDatabase \conn -> do

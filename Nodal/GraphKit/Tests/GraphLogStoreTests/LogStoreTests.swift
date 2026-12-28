@@ -164,6 +164,23 @@ import Testing
         }
     }
 
+    /// The first statement that reads the database can already recover what an interrupted
+    /// program left, so both are set by then. It fails here, and ends the script.
+    @Test func flushesFullyBeforeTheFirstRead() throws {
+        let file = scratch.root.appending(path: "no database")
+        try Data(repeating: 1, count: 4_096).write(to: file)
+        let db = try SQLiteConnection(path: file.path, create: false)
+        #expect {
+            try db.execute(LogStore.settings)
+        } throws: {
+            guard case GraphStoreError.sqlite(26 /* SQLITE_NOTADB */, _, _) = $0 else { return false }
+            return true
+        }
+        for name in ["fullfsync", "checkpoint_fullfsync"] {
+            #expect(try #require(try db.row("PRAGMA \(name)")).int(0) == 1, "\(name)")
+        }
+    }
+
     /// What decides whether commits and checkpoints reach stable storage, how large the WAL
     /// stays, how long a program waits for another one, and how much it keeps in memory.
     private static func settings(_ db: SQLiteConnection) throws -> [String: Int64] {

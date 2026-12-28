@@ -7,6 +7,7 @@ module DAL.SQLite.Database
     openDatabase,
     openDatabaseReadOnly,
     openConnection,
+    connectionSettings,
     closeDatabase,
     isUnfinished,
     ownDevice,
@@ -74,21 +75,26 @@ isSQLiteGraph dir =
   (isRegularFile <$> getFileStatus (dir </> databaseFileName)) `catch` \e ->
     if isPermissionError e then throwIO e {ioe_filename = Just dir} else pure False
 
--- | A connection to the database of the graph in this directory, with what
--- every connection sets: every commit is on stable storage before the command
--- returns (only plain fsync would not get it there on Apple platforms), and so
--- are checkpoints; the WAL shrinks again after a long transaction
+-- | A connection to the database of the graph in this directory, with the
+-- 'connectionSettings'
 openDatabase :: FilePath -> IO Connection
 openDatabase dir = do
   conn <- openConnection (dir </> databaseFileName)
-  flip onException (closeDatabase conn) . executeScript conn $
-    "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
-      -- before synchronous, which reads the database, and so finishes what a
-      -- program left that was cut short
-      <> " PRAGMA fullfsync = 1; PRAGMA checkpoint_fullfsync = 1;"
-      <> " PRAGMA synchronous = FULL;"
-      <> " PRAGMA journal_size_limit = 67108864"
+  executeScript conn connectionSettings `onException` closeDatabase conn
   pure conn
+
+-- | What every connection that can write sets: every commit is on stable
+-- storage before the command returns (only plain fsync would not get it there
+-- on Apple platforms), and so are checkpoints; the WAL shrinks again after a
+-- long transaction
+connectionSettings :: Text
+connectionSettings =
+  "PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;"
+    -- before synchronous, which reads the database, and so finishes what a
+    -- program left that was cut short
+    <> " PRAGMA fullfsync = 1; PRAGMA checkpoint_fullfsync = 1;"
+    <> " PRAGMA synchronous = FULL;"
+    <> " PRAGMA journal_size_limit = 67108864"
 
 -- | A connection that can't change the database, not even by a checkpoint when
 -- it is closed

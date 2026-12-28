@@ -230,19 +230,20 @@ public actor LogStore {
     static func openDatabase(in directory: URL, create: Bool) throws -> SQLiteConnection {
         let db = try SQLiteConnection(
             path: directory.appending(path: databaseFileName).path, create: create)
-        // Checkpoints reach stable storage whichever program runs them, and
-        // the WAL shrinks again after a long transaction. With the default cache of
-        // 2 MB, receiving many changes writes twice as much: pages that don't fit go
-        // to the WAL before the commit, and again later. SQLite is built with its
-        // default options, so whatever has to be otherwise is set here.
-        try db.execute(
-            """
-            PRAGMA checkpoint_fullfsync = 1; \(flushing);
-            PRAGMA foreign_keys = OFF; PRAGMA journal_size_limit = 67108864;
-            PRAGMA cache_size = -8000;
-            """)
+        try db.execute(settings)
         return db
     }
+
+    /// What every connection sets when it opens a graph. Checkpoints reach stable storage
+    /// whichever program runs them, and the WAL shrinks again after a long transaction. With
+    /// the default cache of 2 MB, receiving many changes writes twice as much: pages that don't
+    /// fit go to the WAL before the commit, and again later. SQLite is built with its default
+    /// options, so whatever has to be otherwise is set here.
+    static let settings = """
+        PRAGMA checkpoint_fullfsync = 1; \(flushing);
+        PRAGMA foreign_keys = OFF; PRAGMA journal_size_limit = 67108864;
+        PRAGMA cache_size = -8000;
+        """
 
     /// Opens an existing graph, unless it is being removed from this device. This writes
     /// nothing, and with `readOnly` nothing else does either.
