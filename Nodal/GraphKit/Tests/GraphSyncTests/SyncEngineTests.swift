@@ -1062,6 +1062,15 @@ extension LogStore {
         #expect(try await device.store.unsentChanges().count == 0)
     }
 
+    /// While what is left is sent, a change of the database begins no downloads.
+    @Test func noDownloadsAfterAStop() async throws {
+        let (_, device) = try await devicesWithFiles(3)
+        await device.engine.stop()
+        #expect(try await device.engine.serveWants() == nil)
+        #expect(try await device.store.filesToDownload().all.files == 3)
+        #expect(!front.gets.keys.contains { $0.contains("/blobs/") })
+    }
+
     /// A bucket that never answers doesn't keep the engine from stopping.
     @Test(.timeLimit(.minutes(5))) func lastUploadHasALimit() async throws {
         let device = try await TestDevice(front, clock) {

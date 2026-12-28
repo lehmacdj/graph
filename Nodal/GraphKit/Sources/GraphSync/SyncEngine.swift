@@ -751,6 +751,7 @@ public actor SyncEngine {
     /// Downloads the blobs that programs want. It can run beside `cycle`.
     /// - Returns: when to call this again because of blobs that failed.
     public func serveWants() async throws -> ContinuousClock.Instant? {
+        if isStopping { return nil }
         let task = Task { () async throws -> ContinuousClock.Instant? in
             if try await store.syncState().isRetired {
                 try await store.refuseWants("\(DeviceIsRetired())")
@@ -936,6 +937,8 @@ public actor SyncEngine {
         if isStopping { return }
         isStopping = true
         current?.cancel()
+        // What is left to send doesn't share the connection with downloads.
+        wants?.cancel()
         cycleSignals.continuation.yield()
     }
 

@@ -60,10 +60,14 @@ private struct App {
     }
 }
 
-/// A bucket in memory whose uploads never end while `hangs`.
+/// A bucket in memory whose uploads never end while `hangs`, and whose files can't be downloaded
+/// any more after `filesToRead`.
 private final class HangingBucket: ObjectStore {
     let objects = InMemoryObjectStore()
     let hangs = Mutex(false)
+    let filesToRead = Mutex(Int.max)
+    /// How many of those requests hang now.
+    let hangingReads = Mutex(0)
     let isHanging = Mutex(false)
 
     func put(
@@ -77,7 +81,12 @@ private final class HangingBucket: ObjectStore {
         return try await objects.put(key, content, if: condition, onProgress: onProgress)
     }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
-        try await objects.get(key, unless: known, limit: limit)
+        if key.contains("/blobs/"), filesToRead.withLock({ $0 -= 1; return $0 < 0 }) {
+            hangingReads.withLock { $0 += 1 }
+            defer { hangingReads.withLock { $0 -= 1 } }
+            try await Task.sleep(for: .seconds(1_000))
+        }
+        return try await objects.get(key, unless: known, limit: limit)
     }
     func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
         try await objects.get(key, range: range, of: etag)
@@ -175,6 +184,66 @@ private final class HangingBucket: ObjectStore {
         app.bucket.hangs.withLock { $0 = false }
         await service.start().value
         try await eventually("it is sent later") { try await store.unsentChanges().count == 0 }
+        await service.stop().value
+    }
+
+    private enum Ending: CaseIterable { case pause, background, endOfTime }
+
+    /// Each way to end it that the app has ends many downloads at once, and the next start goes on
+    /// with them.
+    @Test(arguments: Ending.allCases) private func endsDownloads(by ending: Ending) async throws {
+        let app = App(), store = try await app.create("g")
+        try await store.write { transaction in
+            for i in 0..<60 {
+                let content = try store.content(Data(repeating: UInt8(i), count: 2_000))
+                try transaction.setData(content, of: try transaction.createNode())
+            }
+        }
+        await app.service.refresh().value
+        let other = App(sharing: app), service = other.service
+        try FileManager.default.createDirectory(
+            at: other.support.appending(path: "Graphs"), withIntermediateDirectories: true)
+        let copy = try await SyncSetup(remote: app.remote.remote, keys: app.keys).join(
+            store.graphID(), at: other.graph("g"), in: app.bucket, options: .test)
+        let entry = other.configuration.entry(directory: other.path("g"))
+        try await entry.change { $0 = ConfiguredGraph(remote: app.remote) }
+        await service.refresh().value
+        try await copy.keepAllFiles(true)
+
+        app.bucket.filesToRead.withLock { $0 = 30 }
+        await service.start().value
+        try await eventually("downloads hang") { app.bucket.hangingReads.withLock { $0 } == 16 }
+        let recovery = GraphRecovery(copy, entry: entry)
+        let start = ContinuousClock.now
+        switch ending {
+        case .pause:
+            try await recovery.pause()
+            try await recovery.waitForPause()
+        case .background: await service.stop().value
+        case .endOfTime:
+            app.bucket.hangs.withLock { $0 = true }
+            try await copy.write { _ = try $0.createNode() }
+            let stopped = service.stop()
+            try await eventually("the last upload hangs") { app.bucket.isHanging.withLock { $0 } }
+            // It doesn't share the connection with downloads.
+            #expect(app.bucket.hangingReads.withLock { $0 } == 0)
+            service.hurry()
+            await stopped.value
+            app.bucket.hangs.withLock { $0 = false }
+        }
+        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(try !EngineLock.isHeld(graph: copy.directory))
+        let left = try FileManager.default.contentsOfDirectory(atPath: copy.blobs.root.path)
+        #expect(left.allSatisfy { !$0.hasPrefix(".") })
+        let wants = try await copy.wants()
+        #expect(wants.count >= 30 && wants.allSatisfy { $0.error == nil && $0.attempts == 0 })
+        // What isn't wanted any more is here.
+        #expect(try await copy.filesToDownload().all.files <= wants.count)
+
+        app.bucket.filesToRead.withLock { $0 = .max }
+        if ending == .pause { try await recovery.resume() } else { await service.start().value }
+        try await eventually("all are here") { try await copy.wants().isEmpty }
+        #expect(try await copy.filesToDownload().all.files == 0)
         await service.stop().value
     }
 
