@@ -11,7 +11,7 @@ section = "local-database"
 text = "nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph in iCloud Drive, by any name",
-  "cli/src/DAL/Log/PlacesSpec.hs#refuses iCloud Drive and warns of folders in the shared words",
+  "cli/src/DAL/Log/PlacesSpec.hs#refuses iCloud Drive and network drives and warns of folders in the shared words",
 ]
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#placesOfGraphs",
@@ -22,16 +22,25 @@ app = [
 [[rule]]
 section = "local-database"
 text = "a network drive with `target-on-network-drive`"
-gap = "Neither program has this code yet."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph on a network drive",
+  "cli/src/DAL/Log/PlacesSpec.hs#refuses iCloud Drive and network drives and warns of folders in the shared words",
+]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#placesOfGraphs",
+  "Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#refusesNetworkDrivesByAnyName",
+  "Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#knowsLocalDisks",
+]
+gap = "The tests use the automounter's directory or a stand-in, and no real network drive."
 
 [[rule]]
 section = "local-database"
 text = "`ge backup` refuses both too"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph in iCloud Drive, by any name",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph on a network drive",
 ]
 app = "-"
-gap = "Only iCloud Drive is checked, and no program knows network drives."
 
 [[rule]]
 section = "connections-and-transactions"
