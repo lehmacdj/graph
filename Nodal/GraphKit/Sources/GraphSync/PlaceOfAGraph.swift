@@ -13,7 +13,9 @@ extension GraphEntry {
     /// holds the graph's engine lock and starts its engine next.
     ///
     /// If it throws, no engine may start. Once the database is where the request leads, the engine
-    /// may, also if the request couldn't be removed: `removeRequest` tries that again.
+    /// may, also if the request couldn't be removed: `removeRequest` tries that again. If it isn't
+    /// there, since the request is about another database, the engine would never get as far as that,
+    /// so this throws, and the next start tries again.
     /// - Parameter entry: as it was read under the engine lock.
     /// - Parameter willChange: called before the request is removed, with what the entry is then,
     ///   so that a service doesn't take that for a change by someone else.
@@ -42,6 +44,7 @@ extension GraphEntry {
                 current = after
             }
         } catch where isDone.withLock({ $0 }) {
+            guard try await store.syncState().place == entry.place else { throw error }
             return (entry, error)
         }
         return (after, nil)

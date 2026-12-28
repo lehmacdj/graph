@@ -2780,6 +2780,54 @@ func eventually(
         #expect((entry.origin != nil) == (change == "request"))
     }
 
+    /// The request is about another device of the graph, and can't be removed at first. No engine runs
+    /// until then, since it would do nothing, and the service tries the start again after its pause.
+    @Test func serviceRemovesTheRequestOfAnotherDatabase() async throws {
+        let pauses = Mutex<[Duration]>([]), isFixed = Mutex(false)
+        let (mac, store) = try await configured {
+            let support = $0.configuration.url.deletingLastPathComponent().path
+            $0.sleep = { time in
+                pauses.withLock { $0.append(time) }
+                if pauses.withLock({ $0.count }) == 3 {
+                    chmod(support, 0o700)
+                    isFixed.withLock { $0 = true }
+                }
+            }
+        }
+        // This also makes what the service needs beside the file.
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        try mac.configuration.change {
+            let from = $0.graphs[0].graph.place
+            $0.graphs[0].prefix = "q"
+            $0.graphs[0].origin = GraphOrigin(
+                .move, from: from, to: $0.graphs[0].graph.place, device: .random())
+        }
+        let support = mac.configuration.url.deletingLastPathComponent().path
+        #expect(chmod(support, 0o500) == 0)
+        defer { chmod(support, 0o700) }
+        #expect(try await mac.run(["status", "g"]).text.contains("(move-pending)"))
+        let before = mac.log
+        try await mac.whileServing {
+            let end = ContinuousClock.now + .seconds(30)
+            // Nothing tells the service to look again.
+            while try mac.configuration.load().graphs[0].origin != nil, ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            try await eventually {
+                try await store.syncState().lastError?.contains("(remote-changed)") == true
+            }
+        }
+        #expect(isFixed.withLock { $0 })
+        #expect(pauses.withLock { $0.prefix(3) } == [.seconds(30), .seconds(60), .seconds(120)])
+        let log = mac.log.dropFirst(before.count)
+        #expect(log.contains("Can't sync \(mac.path("g")), and will try again: "), "\(log)")
+        #expect(log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == 2, "\(log)")
+        #expect(try mac.configuration.load().graphs[0].origin == nil)
+        #expect(try await store.syncState().remote == mac.place)
+    }
+
     /// The file can't be written when the step is done. The service removes the request while its
     /// engine runs, and goes on with that one.
     @Test func serviceRemovesTheRequestLater() async throws {

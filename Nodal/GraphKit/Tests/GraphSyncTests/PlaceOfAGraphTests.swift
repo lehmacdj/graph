@@ -440,6 +440,11 @@ private struct RecordingEntry: GraphEntry {
 
         await backup.set(entry)
         let counts = await requests()
+        // An engine that runs there would never try again to remove the request.
+        await backup.setCanRemoveRequests(false)
+        await #expect(throws: POSIXError.self) { try await backup.cycle() }
+        #expect(await backup.entry == entry)
+        await backup.setCanRemoveRequests(true)
         let cycle = try #require(try await backup.cycle())
         #expect(cycle.state == .remoteChanged)
         #expect(cycle.error?.contains("hasn't read the whole history") == true)
