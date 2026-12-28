@@ -384,7 +384,7 @@ library
     , xdg-basedir
   default-language: Haskell2010
   if os(darwin)
-    ghc-options: -fobject-code -framework Foundation
+    ghc-options: -fobject-code
     extra-libraries:
         objc
     frameworks:
@@ -544,7 +544,7 @@ executable ge
     , xdg-basedir
   default-language: Haskell2010
   if os(darwin)
-    ghc-options: -fobject-code -framework Foundation
+    ghc-options: -fobject-code
     extra-libraries:
         objc
     frameworks:
@@ -698,7 +698,7 @@ test-suite graph-test
     , xdg-basedir
   default-language: Haskell2010
   if os(darwin)
-    ghc-options: -fobject-code -framework Foundation
+    ghc-options: -fobject-code
     extra-libraries:
         objc
     frameworks:

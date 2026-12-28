@@ -1678,9 +1678,8 @@ path `p` and the target `T` (a `Construction`): it estimates the size of
   (`spec_compileContradictions` and others) have an allowance of a
   minute for work that takes a fraction of a second; the allowance
   measures nothing.
-- Build and test: `stack test --fast --ghc-options '-framework Foundation'`
-  from `cli/`; [Testing.md](Testing.md#tasty) says how to give a `-p`
-  pattern.
+- Build and test: `stack test --fast` from `cli/`; [Testing.md](Testing.md#tasty)
+  says how to give a `-p` pattern.
 
 ## 7. Modules
 
