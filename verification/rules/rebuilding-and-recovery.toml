@@ -60,7 +60,9 @@ gap = "The changed entry is tried with a move and a merge that wait, not with a 
 section = "the-repair"
 text = "If the graph has gone to one meanwhile, the engine repairs that one, which is harmless."
 ge = "-"
-gap = "No test has a request that is older than a step to another bucket."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#repairFromBefore",
+]
 
 [[rule]]
 section = "the-repair"
@@ -432,10 +434,22 @@ gap = "The model covers both ordering and durability, without a program-level cr
 
 [[rule]]
 section = "new-devices"
-text = "An entry that is left from a graph that was there before is replaced, with its pause, marks and origin"
+text = "It holds the file's lock until the database is there, so that two joins into one directory can't mix."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#twoGraphsIntoOneDirectory"]
+
+[[rule]]
+section = "new-devices"
+text = "An entry that is left from a graph that was there before is replaced, with its pause and marks."
 ge = "-"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#replacesAnOldEntry"]
-gap = "The test has no origin, since that isn't built yet."
+
+[[rule]]
+section = "new-devices"
+text = "the join is refused, since the move or the merge would be forgotten."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addEndsARequest"]
+gap = "Tried with a graph in the directory, not with an entry that is left alone."
 
 [[rule]]
 section = "new-devices"
@@ -791,12 +805,19 @@ ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "The error is reported, and the engine tries again after each discovery until it succeeds, first checking that the database is still at the place that the entry names."
+text = "The error is reported, and the engine tries again after each cycle until it succeeds, also if the bucket can't be reached, first checking that the database is still at the place that the entry names."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#requestIsRemovedLater",
   "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#requestStaysForAnotherDatabase",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceRemovesTheRequestLater",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceRemovesTheRequestWithoutTheBucket",
 ]
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "If the origin means another database and can't be removed, no engine starts, and the service tries again."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceRemovesTheRequestOfAnotherDatabase"]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -918,7 +939,7 @@ app = [
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "They read this from the entry."
+text = "They read this from the entry: `ge sync status` and the app always, and `ge` at its start only when no engine runs."
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -1991,10 +2012,13 @@ app = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#waitsForOthers"]
+text = "While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification, and no request is taken: neither a move or a merge, nor retiring, rejoining or dismissing notices."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#waitsForOthers",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#databaseThatMigrates",
+]
 ge = "-"
-gap = "The wait is checked but waking on notification is unchecked."
+gap = "The wait and a move or a merge are checked, not waking on the notification nor the other requests."
 
 [[rule]]
 section = "rebuilding"
@@ -2329,7 +2353,7 @@ section = "running-a-recovery"
 text = "If a recovery is still running, it loses only its mark"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#resumeAfterTheRequest",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#resumedMeanwhile",
 ]
 formal = ["test_recovery_marks.py#test_only_the_accepted_cases_occur"]
 ge = "-"
-gap = "The recovery was killed in the test, and doesn't run any more."

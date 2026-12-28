@@ -197,7 +197,7 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 
 [[rule]]
 section = "how-ge-behaves"
-text = "If the device is retired, it says so instead, and names `ge sync rejoin <dir>`. If the graph is paused, it says since when"
+text = "If the device is retired, it says so instead, and names `ge sync rejoin <dir>`, except for the cases of `move-pending` and `remote-changed` below, which come first. If the graph is paused, it says since when"
 ge = [
   "cli/src/DAL/Log/SyncWarningsSpec.hs#has the shared cases",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
@@ -519,6 +519,20 @@ text = "`add` removes the entry's origin only as the user's own decision"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addEndsARequest",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addAsksAgain",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "If the step to the new place was done while it asked, it changes nothing and fails with `configuration-changed`."
+ge = "-"
+gap = "addAsksAgain has other changes during the question."
+
+[[rule]]
+section = "ge-sync"
+text = "A database that is still joining is the exception: it doesn't ask, since the origin can't mean it."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unfinishedJoinWhileItWaits",
 ]
 ge = "-"
 

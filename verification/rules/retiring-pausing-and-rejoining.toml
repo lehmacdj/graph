@@ -774,3 +774,12 @@ text = "The status object has no field for pausing, so other devices see a pause
 formal = ["encryption.json#live"]
 ge = "-"
 gap = "The vector checks the fields, not how another device displays inactivity."
+
+[[rule]]
+section = "rejoining"
+text = "**While the entry names another place than the database,** retiring this device, retiring another one and rejoining all refuse with `remote-changed`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#rejoinsOnlyInItsPlace",
+]
+ge = "-"
+gap = "Only rejoining is tried."
