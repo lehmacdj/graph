@@ -4,7 +4,7 @@
 // draw at times that depend on the load, and would shift what follows. They
 // keep the system's sources.
 //
-// The queues of the stores run on the main queue, as all tasks do (see
+// The queues of the stores can run on the main queue, as all tasks then do (see
 // runTasksInTurn in main.swift), so that a run is the same each time.
 #include "seeded.h"
 #include <Security/SecRandom.h>
@@ -54,14 +54,20 @@ static int seeded_SecRandomCopyBytes(SecRandomRef source, size_t count, void *by
   fill(bytes, count);
   return errSecSuccess;
 }
+
+static int is_on_main_queue;
+void run_stores_on_main_queue(void) { is_on_main_queue = 1; }
+static int is_store(const char *label) {
+  return is_on_main_queue && label && !strncmp(label, "LogStore ", 9);
+}
 static dispatch_queue_t seeded_dispatch_queue_create_with_target(
     const char *label, dispatch_queue_attr_t attributes, dispatch_queue_t target) {
-  if (label && !strncmp(label, "LogStore ", 9)) target = dispatch_get_main_queue();
+  if (is_store(label)) target = dispatch_get_main_queue();
   return dispatch_queue_create_with_target(label, attributes, target);
 }
 static dispatch_queue_t seeded_dispatch_queue_create(
     const char *label, dispatch_queue_attr_t attributes) {
-  if (label && !strncmp(label, "LogStore ", 9))
+  if (is_store(label))
     return dispatch_queue_create_with_target(label, attributes, dispatch_get_main_queue());
   return dispatch_queue_create(label, attributes);
 }

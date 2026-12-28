@@ -7,7 +7,8 @@
 //              [gone] [status] [plant] [back] [older] [empty]
 //              [loss] [ends] [files] [repair] [first] [keys] [merge] [retire] [pause]
 //              [edges] [same] [move] [clocks] [rebuild]
-//              [drift] [hidden] [merged] [many] [parallel] [stopped] [unstored] [trace]
+//              [drift] [hidden] [merged] [many] [parallel] [stopped] [unstored]
+//              [threads] [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   outages   during some cycles, half of the requests fail
@@ -57,6 +58,7 @@
 //   stopped   a cycle is cancelled at a request
 //   unstored  during some cycles, a database refuses some or all segments, as
 //             if its disk was full
+//   threads   tasks and stores run on several threads, so a seed doesn't repeat its run
 //
 // At the end the faults stop. If the bucket lost something, every device is
 // asked for a repair. Then all sync, some start again, and a new device joins.
@@ -73,8 +75,9 @@
 //
 // A seed repeats its run exactly, but for the names of its folders: the program's
 // random numbers come from it, sets have the same order each time, and one thread
-// runs all tasks. So a run doesn't show what only happens if two threads work at
-// the same moment.
+// runs all tasks. Use this by default, and always to compare two versions or to look
+// into a failure. It doesn't show what only happens if two threads work at the same
+// moment, so give a share of the long runs `threads`.
 import Foundation
 import GraphEncryption
 import GraphLog
@@ -263,6 +266,7 @@ final class World: @unchecked Sendable {
     var devices: [Device] = []
     static let newOptions = RemoteOptions(endpoint: "test", bucket: "test", prefix: "")
     static let isSame = CommandLine.arguments.contains("same")
+    static let hasThreads = CommandLine.arguments.contains("threads")
     static let oldOptions = isSame
         ? newOptions : RemoteOptions(endpoint: "test", bucket: "old", prefix: "")
     static let remote = newOptions.remote
@@ -1395,7 +1399,11 @@ final class World: @unchecked Sendable {
         options.sleep = { [unowned self] in
             if isParallel {
                 // Others can be answered meanwhile. Nothing happens in a program that was killed.
-                for _ in 0..<Int.random(in: 0...30) { await Task.yield() }
+                if World.hasThreads {
+                    try await Task.sleep(for: .microseconds(.random(in: 0...3_000)))
+                } else {
+                    for _ in 0..<Int.random(in: 0...30) { await Task.yield() }
+                }
                 if requests.isDead { try await Task.sleep(for: .seconds(1_000_000)) }
                 // The clock stands still, since something else may use it now.
                 return
@@ -1984,18 +1992,23 @@ func seedRandomSources() -> @convention(c) (UInt64) -> Void {
 /// become ready, which would depend on the load with several threads. The stores have
 /// queues of their own, which seeded.c puts there too.
 func runTasksInTurn() {
+    let library = UnsafeMutableRawPointer(bitPattern: -2)
+    guard let stores = dlsym(library, "run_stores_on_main_queue") else {
+        fatalError("libSeeded.dylib is older than this program")
+    }
+    unsafeBitCast(stores, to: (@convention(c) () -> Void).self)()
     typealias Original = @convention(thin) (UnownedJob) -> Void
     typealias Hook = @convention(thin) (UnownedJob, Original) -> Void
-    guard let hook = dlsym(
-        UnsafeMutableRawPointer(bitPattern: -2), "swift_task_enqueueGlobal_hook")
-    else { fatalError("the Swift runtime has no hook for its tasks") }
+    guard let hook = dlsym(library, "swift_task_enqueueGlobal_hook") else {
+        fatalError("the Swift runtime has no hook for its tasks")
+    }
     hook.assumingMemoryBound(to: Hook?.self).pointee = { job, _ in
         MainActor.shared.enqueue(job)
     }
 }
 
 let seedRandom = seedRandomSources()
-runTasksInTurn()
+if !World.hasThreads { runTasksInTurn() }
 let arguments = Array(CommandLine.arguments.dropFirst())
 let first = UInt64(arguments.first ?? "0")!, runs = UInt64(arguments.dropFirst().first ?? "20")!
 let faults = Set(arguments.dropFirst(2))
@@ -2004,7 +2017,8 @@ let known: Set = [
     "requests", "outages", "crash", "between", "copy", "restore", "gone", "status", "plant",
     "back", "older", "empty", "loss", "ends", "files", "repair", "first", "keys", "merge",
     "retire", "pause", "edges", "same", "move", "clocks", "rebuild", "drift", "hidden", "merged",
-    "many", "parallel", "stopped", "unstored", "trace",
+    "many", "parallel", "stopped", "unstored", "threads",
+    "trace",
 ]
 let wrong = [
     faults.isSubset(of: known) ? nil : "unknown: \(faults.subtracting(known).sorted())",
