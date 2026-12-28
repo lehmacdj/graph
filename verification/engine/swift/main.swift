@@ -243,7 +243,11 @@ final class Device {
 /// The entry of a device, as programs change it. A program can stop beside each write.
 final class Entry: GraphEntry, @unchecked Sendable {
     let world: World, device: Device
-    init(_ world: World, _ device: Device) { (self.world, self.device) = (world, device) }
+    /// Whether the change comes from the program that runs the engine, which goes on then
+    let isOwn: Bool
+    init(_ world: World, _ device: Device, isOwn: Bool = false) {
+        (self.world, self.device, self.isOwn) = (world, device, isOwn)
+    }
 
     func read() -> ConfiguredGraph? { device.entry }
 
@@ -253,10 +257,11 @@ final class Entry: GraphEntry, @unchecked Sendable {
         try await world.beforeRequest("entry")
         var entry = Optional(device.entry)
         let result = try await body(&entry)
-        if device.entry.origin != nil, entry?.origin == nil, world.failsNow(0.1) {
+        if device.entry.origin != nil, entry?.origin == nil, world.failsNow(0.3) {
             throw POSIXError(.ENOSPC)
         }
         if let entry { device.entry = entry }
+        if isOwn { return result }
         // The service can end its engine well, which sends what it can.
         if device.entry.isStopped, world.random.chance(0.5) { await device.engine?.stop() }
         device.engine = nil
@@ -744,6 +749,9 @@ final class World: @unchecked Sendable {
             note("\(d.name) isn't served: \(error)")
             let code = "\(error)".split(separator: "(").last?.prefix { $0 != ")" }
             count("refused requests: \(code ?? "?")")
+            if code == "move-pending", d.entry.origin == nil {
+                early.append("\(d.name) is refused with move-pending without a request")
+            }
         }
     }
 
@@ -998,13 +1006,25 @@ final class World: @unchecked Sendable {
         try await askFor(d, store)
     }
 
+    /// After each discovery, the engine tries again to remove a request that stayed.
+    func removeRequest(
+        _ d: Device, _ engine: SyncEngine, after cycle: SyncEngine.Cycle
+    ) async throws {
+        guard cycle.hasDiscovered, d.entry.origin != nil, d.engine === engine else { return }
+        do {
+            _ = try await Entry(self, d, isOwn: true).removeRequest(of: open(d), as: d.entry)
+            count("requests removed while the engine runs")
+        } catch is EntryHasChanged {
+            // Whoever changed it has ended this engine.
+            if d.engine === engine { early.append("\(d.name) can't remove its request") }
+        } catch let error as POSIXError {
+            note("\(d.name) still keeps its request: \(error)")
+            count("requests that couldn't be removed again")
+        }
+    }
+
     /// Nil if the program crashed, or if the step to a new place failed.
     func start(_ d: Device, _ store: LogStore) async throws -> SyncEngine? {
-        // A request that couldn't be removed stays until the next start.
-        if d.entry.origin != nil, d.engine != nil, isCalm || random.chance(0.3) {
-            d.engine = nil
-            count("starts for a request that stayed")
-        }
         guard d.engine == nil, d.entry.origin != nil else { return try await engine(of: d, store) }
         if !isCalm, depth == 1, faults.contains("crash"), random.chance(0.3) {
             crashIn = .random(in: 0..<4, using: &random)
@@ -1330,7 +1350,7 @@ final class World: @unchecked Sendable {
                 "(SELECT count(*) FROM segment) >= \(Int.random(in: 0..<30, using: &random))",
             ].randomElement(using: &random)!)
         }
-        let ended = try await cycle(engine, occasion)
+        let ended = try await cycle(d, engine, occasion)
         if refuses { try refuseSegments(d, nil) }
         if let now = try? await open(d).deviceID(), now != id,
             !isWaitedFor(Ask(by: id, of: id, isRejoin: true), at: start) {
@@ -1342,6 +1362,9 @@ final class World: @unchecked Sendable {
             // It can have ended its join before.
             if startsLocal, try await open(d).historyProgress() == nil { d.hasJoined = true }
             return
+        }
+        if isCalm, cycle.hasDiscovered, d.engine === engine, d.entry.origin != nil {
+            early.append("\(d.name) keeps its request after a discovery")
         }
         if let add = d.add, try await takesPart(d) { claims.insert(add) }
         if startsLocal, try await takesPart(d) { everShown.formUnion(try await facts(d)) }
@@ -1402,10 +1425,18 @@ final class World: @unchecked Sendable {
 
     /// Nil if the engine crashed.
     func cycle(
-        _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
+        _ d: Device, _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
     ) async throws -> SyncEngine.Cycle? {
-        guard depth == 1 else { return try await engine.completeCycle(occasion) }
-        return try await crashable(isStoppable: true) { try await self.steps(engine, occasion) }
+        guard depth == 1 else {
+            let cycle = try await engine.completeCycle(occasion)
+            try await removeRequest(d, engine, after: cycle)
+            return cycle
+        }
+        return try await crashable(isStoppable: true) {
+            let cycle = try await self.steps(d, engine, occasion)
+            try await self.removeRequest(d, engine, after: cycle)
+            return cycle
+        }
     }
 
     /// Nil if the program crashed.
@@ -1433,7 +1464,7 @@ final class World: @unchecked Sendable {
 
     /// Everything that can be done, or some of it in another order
     func steps(
-        _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
+        _ d: Device, _ engine: SyncEngine, _ occasion: SyncEngine.Occasion
     ) async throws -> SyncEngine.Cycle {
         // What a client or the pins want, as the engine's other task does
         if faults.contains("kills") { _ = try await engine.serveWants() }
@@ -1444,6 +1475,7 @@ final class World: @unchecked Sendable {
         let cycle = await engine.cycle(occasion)
         beside = nil
         if random.chance(0.3) { return cycle }
+        try await removeRequest(d, engine, after: cycle)
         _ = try await engine.serveFiles()
         beside = engine
         return await engine.cycle(occasion)
