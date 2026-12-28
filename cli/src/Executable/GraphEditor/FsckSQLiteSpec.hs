@@ -1,23 +1,31 @@
 -- | @fsck@ on a SQLite graph, run as a program on graphs that are really damaged
 module Executable.GraphEditor.FsckSQLiteSpec where
 
+import Control.Concurrent (threadDelay)
 import DAL.Log.Blobs
+import DAL.Log.Check (Trial (..), checkSQLiteGraphWith)
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
 import DAL.Log.Operation
 import DAL.Log.ReplaySpec (applyStored)
 import DAL.Log.Store qualified as Store
 import DAL.SQLite.Database
+import Data.Bits (xor)
+import Data.Bits qualified as Bits
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
+import Error.UserError
 import Executable.GraphEditor.SQLiteGraphSpec (big, geWith, link)
 import Models.NID
 import MyPrelude hiding (link)
 import System.Directory
-import System.Environment (lookupEnv)
+import System.Environment (getEnvironment, lookupEnv)
+import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile)
-import System.Posix.Files (setFileMode)
+import System.Posix.Files (createNamedPipe, fileMode, getFileStatus, setFileMode)
+import System.Posix.Signals (sigINT, sigTERM, signalProcess)
+import System.Process.Typed
 import Utils.Testing hiding (edge)
 
 -- | What helps against the damage of a case
@@ -53,25 +61,43 @@ spec_fsckSQLite = do
       -- on the database itself, which nothing has open
       sql dir statements = bracket (openConnection (dir </> databaseFileName)) closeDatabase (`executeScript` statements)
       select dir statement = bracket (openDatabaseReadOnly dir) closeDatabase \conn -> query conn statement []
-      fsck dir = do
-        (code, out, err) <- geWith [] dir ["-e", "fsck"]
+      fsck = fsckWith (const [])
+      -- with these variables, given the home directory. The temporary directory is
+      -- one of its own, where nothing may stay
+      fsckWith variables dir = withSystemTempDirectory "ge-home" \home -> do
+        createDirectory (home </> "tmp")
+        (code, out, err) <- geWith (variables home <> [("HOME", home), ("TMPDIR", home </> "tmp")]) dir ["-e", "fsck"]
+        listDirectory (home </> "tmp") `shouldReturn` []
         pure (code, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
+      -- in this process: what it says, and what it fails with
+      checked trial dir = do
+        said <- newIORef []
+        result <- try (checkSQLiteGraphWith trial (\line -> modifyIORef said (line :)) Nothing dir)
+        (,either (\(e :: UserError) -> tshow e) (const "") result) . reverse <$> readIORef said
+      untouched = Trial {onPart = const (pure ()), maxPages = Nothing}
       saysAll texts printed = for_ texts \t -> printed `shouldSatisfy` (t `isInfixOf`)
+      quoted t = "'" <> t <> "'"
       rebuildCommand dir = "`ge sync rebuild " <> pack dir <> "`"
-      isDamaged helps texts dir = do
+      isDamaged helps texts dir = isDamagedWith (const (pure [])) helps texts dir
+      isDamagedWith prepareHome helps texts dir = do
         path <- canonicalizePath dir
         before <- contentsOf dir
-        (code, out, err) <- fsck path
+        (code, out, err) <- withSystemTempDirectory "ge-home" \home -> do
+          variables <- prepareHome home
+          fsckWith (const variables) path
         (code, out) `shouldSatisfy` ((== 1) . fst)
         saysAll texts out
         err `shouldSatisfy` ("the graph is damaged (damage-found): fsck found " `isPrefixOf`)
         out `shouldNotSatisfy` ("no damage" `isInfixOf`)
+        ((", which keeps" `isInfixOf` out) || ("That keeps all edits" `isInfixOf` out)) `shouldBe` (helps == Rebuilding)
         (rebuildCommand path `isInfixOf` out) `shouldBe` (helps == Rebuilding)
         contentsOf dir `shouldReturn` before
-      -- that the cure works, or that no rebuild is one, if there is a program to
-      -- try it with
-      tryRebuild helps dir =
+      -- that the cure works and loses no change, or that a rebuild leaves the same
+      -- damage, if there is a program to try it with
+      tryRebuild helps texts dir =
         lookupEnv "GRAPH_SYNCD_FOR_TESTS" >>= traverse_ \program -> withSystemTempDirectory "ge-rebuild" \home -> do
+          let log' = select dir "SELECT n, id, not_sent, length, bytes FROM change ORDER BY n"
+          before <- if helps == Rebuilding then log' else pure []
           for_ ["keys.json", "credentials.json"] \name -> writeFile (home </> name) ("{}" :: ByteString)
           (code, _, err) <-
             geWith [("GRAPH_SYNCD", program)] "sync" $
@@ -80,19 +106,21 @@ spec_fsckSQLite = do
           (codeAfter, out, _) <- fsck dir
           (helps, code, codeAfter, err, out) `shouldSatisfy` \_ -> case helps of
             Rebuilding -> (code, codeAfter) == (0, 0)
-            NoRebuild -> codeAfter == 1
+            NoRebuild -> codeAfter == 1 && all (`isInfixOf` out) (take 1 texts)
+          when (helps == Rebuilding) $ log' `shouldReturn` before
       damagedBy title statements helps texts =
         it title $ inGraph \dir -> do
           () <- sql dir statements
           isDamaged helps texts dir
-          tryRebuild helps dir
+          tryRebuild helps texts dir
       contentsOf dir = do
-        names <- sort <$> listDirectory dir
+        -- (SQLite leaves an empty WAL and its index, also when it only reads)
+        names <- filter (not . ("-shm" `isSuffixOf`)) . sort <$> listDirectory dir
         concat <$> for names \name -> do
           isDirectory <- doesDirectoryExist (dir </> name)
           if isDirectory
             then ((name, "") :) <$> contentsOf (dir </> name)
-            else (\bytes -> [(name, contentHash bytes)]) <$> readFile (dir </> name)
+            else (\bytes -> [(name, contentHash bytes) | not ("-wal" `isSuffixOf` name && null bytes)]) <$> readFile (dir </> name)
       -- write over the file of the database from this place on
       overwrite dir place bytes =
         bracket (openBinaryFile (dir </> databaseFileName) ReadWriteMode) hClose \h -> do
@@ -135,16 +163,19 @@ spec_fsckSQLite = do
         store g 2 waiting
         store g 4 (invalid 15)
         store g 4 (invalid 0)
+        -- which a newer program can judge
+        store g 4 otherWaiting
         execute g.database "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)" [SQLBlob named]
         -- a removal of what only that one adds
         execute g.database "INSERT INTO tombstone SELECT max(n), 3 FROM change" []
-        (n, _) <- receive g [RemoveNode n1 [TagOf named 3]]
-        n `shouldBe` 10
+        n <- arrived g 1 [RemoveNode n1 [TagOf named 3]]
+        applyStored g.database n
+        n `shouldBe` 11
       (code, out, err) <- fsck dir
       (code, err) `shouldBe` (0, "")
-      saysAll ["1 change waits for an update", "(upgrade-needed)", "2 changes are invalid, and are kept"] out
+      saysAll ["1 change waits for an update", "(upgrade-needed)", "2 changes are invalid, and are kept", "1 change is kept as an invalid one, which only a newer ge"] out
     it "where a synced graph lacks files" $ inGraph \dir -> do
-      sql dir "UPDATE meta SET value = 'synced' WHERE key = 'mode'"
+      sql dir "UPDATE meta SET value = 'synced' WHERE key = 'mode'; UPDATE change SET not_sent = 0"
       removeFile (file dir)
       (code, out, err) <- fsck dir
       (code, err) `shouldBe` (0, "")
@@ -174,59 +205,313 @@ spec_fsckSQLite = do
     it "an invalid change that was applied" $ inGraph \dir -> do
       opened dir \g -> store g 3 (invalid 15)
       isDamaged Rebuilding ["(invalid-change-applied)"] dir
-      tryRebuild Rebuilding dir
+      tryRebuild Rebuilding [] dir
     it "an index that lacks a row" $ inGraph \dir -> do
-      -- the row is removed while the database doesn't know of the index
+      -- an edge is removed with its rows of the indexes, and added again while the
+      -- database doesn't know of this index
       [[SQLInteger page, SQLText definition]] <- select dir "SELECT rootpage, sql FROM sqlite_schema WHERE name = 'edge_slo'"
+      [[SQLInteger change', SQLInteger index', SQLText s, SQLText l, SQLText o]] <-
+        select dir "SELECT change, idx, s, l, o FROM edge WHERE o = '000000000001'"
+      sql dir "DELETE FROM edge WHERE o = '000000000001'"
       sql dir "PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'edge_slo'"
-      sql dir "INSERT INTO edge VALUES (2, 999, '000000000001', '000000000002', '000000000003')"
+      sql dir $
+        "INSERT INTO edge VALUES (" <> intercalate ", " [tshow change', tshow index', quoted s, quoted l, quoted o] <> ")"
       sql dir $
         "PRAGMA writable_schema = ON; INSERT INTO sqlite_schema VALUES ('index', 'edge_slo', 'edge', "
           <> tshow page
-          <> ", '"
-          <> definition
-          <> "')"
-      sql dir "DELETE FROM edge WHERE change = 2 AND idx = 999 AND 0"
+          <> ", "
+          <> quoted definition
+          <> ")"
+      (_, out, _) <- fsck dir
+      out `shouldNotSatisfy` ("tables-differ" `isInfixOf`)
       isDamaged Rebuilding ["index edge_slo", "(database-damaged)"] dir
-      tryRebuild Rebuilding dir
+      tryRebuild Rebuilding [] dir
     it "many, of which it names a few" $ inGraph \dir -> do
       sql
         dir
         "WITH RECURSIVE i(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM i WHERE k < 5000)\
         \ INSERT INTO node SELECT 2, 1000 + k, '000000000001' FROM i"
-      isDamaged Rebuilding ["… and 4990 more problems like these (tables-differ: node)"] dir
+      isDamaged Rebuilding ["… and 4990 more like these (tables-differ: node)"] dir
       (_, out, err) <- fsck dir
       length (T.lines out) `shouldSatisfy` (< 20)
       err `shouldSatisfy` ("found 5000 problems" `isInfixOf`)
 
   describe "finds damage that no rebuild cures:" do
     let lost title statements = damagedBy title statements NoRebuild
-        skipsTables = "not checked: whether the tables have what the log gives"
-        backup = "use a backup if you have one"
+        skipsTables = "could not check whether the tables have what the log gives"
+        backup = "Use a backup if you have one; what was edited since it was made is missing from it"
     lost
       "a change with another byte"
       "UPDATE change SET bytes = CAST(substr(bytes, 1, 20) || x'ff' || substr(bytes, 22) AS BLOB) WHERE n = 2"
       ["the change ", " in the log is damaged", "(damaged-change)", skipsTables, backup]
     lost "a change that is cut off" "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2" ["(damaged-change)", skipsTables]
-    lost "a change that is gone" "DELETE FROM change WHERE n = 2" ["(tables-differ: ", "the log lacks changes that were in it", "names a previous one that isn't there"]
+    lost "a change that is gone" "DELETE FROM change WHERE n = 2" ["the numbers of the log's changes", "names a previous one that the log doesn't have", "names a change that the log doesn't have", "(log-incomplete)"]
     lost "a state that there isn't" "UPDATE change SET state = 9 WHERE n = 2" ["(invalid-row)"]
-    lost "a graph without a mode" "DELETE FROM meta WHERE key = 'mode'" ["it has no mode", "(database-damaged)"]
+    lost "a graph without a mode" "DELETE FROM meta WHERE key = 'mode'" ["lacks a valid mode", "(invalid-row)", "If the graph is synced"]
     lost "a graph without a device" "DELETE FROM meta WHERE key = 'device_id'" ["device_id", "(invalid-row)"]
     lost "an index that is gone" "DROP INDEX edge_slo" ["edge_slo", "(schema-damaged)"]
     lost "a table that is gone" "DROP TABLE edge" ["edge", "(schema-damaged)"]
     lost "a segment with a change that isn't there" "INSERT INTO segment_change VALUES (1, 99)" ["(invalid-row)"]
+    lost
+      "a change with the number 0"
+      "UPDATE change SET n = 0 WHERE n = 1; UPDATE change SET previous = 0 WHERE previous = 1;\
+      \ UPDATE node SET change = 0 WHERE change = 1; UPDATE edge SET change = 0 WHERE change = 1;\
+      \ UPDATE data SET change = 0 WHERE change = 1; UPDATE change SET hlc_wall = 5 WHERE n = 3"
+      ["the numbers of the log's changes aren't those from 1 on"]
+    lost
+      "a unique index that no graph has, which would stop a rebuild halfway"
+      "DELETE FROM node WHERE n = '000000000001'; CREATE UNIQUE INDEX one ON node (change) WHERE change = 99"
+      ["the database has something that no graph has: index \"one\"", "(tables-differ: node)"]
+    lost
+      "a trigger"
+      "CREATE TRIGGER t AFTER DELETE ON edge BEGIN SELECT 1; END"
+      ["the database has something that no graph has: trigger \"t\""]
+    lost "a previous change that is a text" "UPDATE meta SET value = '5' WHERE key = 'previous'" ["the previous change that the table meta names"]
+    lost "a graph without pin_all" "DELETE FROM meta WHERE key = 'pin_all'" ["lacks a valid pin_all"]
+    lost "a change that is only named and has bytes" "INSERT INTO change (id, state, not_sent, bytes) VALUES (zeroblob(16), 0, 0, x'00')" ["is only named, and its row says more"]
+    lost
+      "parts that aren't numbered from 0"
+      "INSERT INTO change_part SELECT n, 1, bytes FROM change WHERE n = 5; UPDATE change SET bytes = NULL WHERE n = 5"
+      ["the parts of a large change aren't numbered from 0 on"]
+    it "an invalid change with a device id that is too short" $ inGraph \dir -> do
+      opened dir \g -> store g 4 (invalid 15)
+      sql dir "UPDATE change SET device = x'01' WHERE n = 6"
+      isDamaged NoRebuild ["a row of the table change is invalid"] dir
+      tryRebuild NoRebuild ["a row of the table change is invalid"] dir
+    lost "a segment before the first position" "INSERT INTO segment VALUES (1, zeroblob(16), 0, 1, zeroblob(16))" ["the table segment is invalid"]
+    lost "a wanted file with fewer than no attempts" "INSERT INTO blob_want VALUES (zeroblob(32), 1, 1, NULL, NULL, -1)" ["the table blob_want is invalid"]
+    lost
+      "half a retirement"
+      "INSERT INTO device (device, count, read_to, retired_ms) VALUES (zeroblob(16), 1, 0, 4)"
+      ["the table device is invalid"]
+    -- (a rebuild would make fsck content, and drop what the lost change did)
+    it "a row of a change after the last" $ inGraph \dir -> do
+      sql dir "INSERT INTO node VALUES (99, 0, '000000000001')"
+      isDamaged NoRebuild ["names a change that the log doesn't have, so the log may have lost its last changes"] dir
+    it "a change that another one names, and that the log doesn't know" $ inGraph \dir -> do
+      let (ghost, _) = received 17 [AddNode n1 Nothing Nothing]
+      opened dir \g -> do
+        n <- arrived g 1 [RemoveNode n1 [TagOf ghost 3]]
+        execute g.database "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)" [SQLBlob ghost]
+        applyStored g.database n
+      (code, _, err) <- fsck dir
+      (code, err) `shouldBe` (0, "")
+      sql dir "DELETE FROM change WHERE n = 7"
+      isDamaged NoRebuild ["the change 6 of the log names the change " <> hashHex ghost, "(log-incomplete)", "the table tombstone names a change"] dir
+    it "the file of a change that isn't applied yet" $ inGraph \dir -> do
+      let other = big "another text"
+      opened dir \g -> do
+        storeBlobsFor g [other]
+        void $ arrived g 1 [SetData n1 (Content (contentHash other) (fromIntegral (length other)) Nothing) []]
+      (0, out, "") <- fsck dir
+      saysAll ["1 change is still to be applied", "in 6 changes and 2 files"] out
+      writeFile (blobPath dir (contentHash other)) ("damaged" :: ByteString)
+      isDamaged NoRebuild ["(blob-damaged)"] dir
+    it "what is no file in the place of one, which it doesn't follow or read" $ inGraph \dir -> do
+      let database = dir </> databaseFileName
+          places =
+            [ createFileLink database,
+              createFileLink (dir </> "text"),
+              createDirectory,
+              (`createNamedPipe` 0o600)
+            ]
+      writeFile (dir </> "text") text
+      before <- readFile database
+      for_ places \place -> do
+        removePathForcibly (file dir)
+        place (file dir)
+        (code, out, _) <- fsck dir
+        code `shouldBe` 1
+        saysAll ["(blob-not-a-file)", "has to be moved away first. Copy nothing onto it"] out
+        out `shouldNotSatisfy` ("can be copied from a backup" `isInfixOf`)
+      readFile database `shouldReturn` before
+    it "that the directory of files is missing" $ inGraph \dir -> do
+      removeDirectoryRecursive (dir </> "blobs")
+      isDamaged NoRebuild ["(blobs-directory-missing)", "with it 1 file", "`mkdir "] dir
+    it "damaged pages of a WAL that another program uses" $ inGraph \dir -> do
+      -- (closing it would write them into the database)
+      opened dir \g -> do
+        for_ [n1, n2, n3] \n -> withTransaction g Writing id \tx -> Store.setBytes tx n "three"
+        size <- length <$> readFile (dir </> databaseFileName <> "-wal")
+        bracket (openBinaryFile (dir </> databaseFileName <> "-wal") ReadWriteMode) hClose \h ->
+          for_ [0 .. (size - 32) `div` 4120 - 1] \frame -> do
+            hSeek h AbsoluteSeek (toInteger (32 + frame * 4120 + 24 + 200))
+            hPut h (B.replicate 3800 0x5a)
+        (code, out, _) <- fsck dir
+        (code, out) `shouldSatisfy` ((== 1) . fst)
+        saysAll ["(database-damaged)"] out
+
+  describe "loses sight of the last changes," do
+    -- as after a crash, SQLite drops what follows the first invalid frame of a
+    -- WAL that nobody has open
+    let crashed damage =
+          inGraph \dir -> do
+            let copy = dir <> ".copy"
+                wal = databaseFileName <> "-wal"
+            createDirectory copy
+            createDirectoryIfMissing True (takeDirectory (file copy))
+            writeFile (file copy) text
+            opened dir \g -> do
+              for_ ["three", "four"] \t -> withTransaction g Writing id \tx -> Store.setBytes tx n1 t
+              for_ [databaseFileName, wal] \name -> readFile (dir </> name) >>= writeFile (copy </> name)
+            bytes <- readFile (copy </> wal)
+            writeFile (copy </> wal) (damage bytes)
+            fsck copy
+        flipped place bytes = take place bytes <> B.map (xor 255) (take 1 (drop place bytes)) <> drop (place + 1) bytes
+        sees count = (0, "no damage found in " <> tshow (count :: Int) <> " changes and 1 file\n", "")
+    it "but not where the WAL is as it was" $ crashed id `shouldReturn` sees 7
+    it "if the last frame of the WAL was changed" $ crashed (\b -> flipped (length b - 100) b) `shouldReturn` sees 6
+    it "if the WAL was cut off" $ crashed (\b -> take (length b - 5000) b) `shouldReturn` sees 6
+    it "if the first frame of the WAL was changed" $ crashed (flipped 1000) `shouldReturn` sees 5
+
+  describe "names only what isn't refused:" do
+    let synced = "UPDATE meta SET value = 'synced' WHERE key = 'mode';"
+        damagedChange = "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2;"
+        repairCommand dir = "`ge sync repair " <> pack dir <> "`"
+        -- given what the entry says besides
+        entryIn more dir home = do
+          let service = home </> "Library/Application Support/graph-syncd"
+          createDirectoryIfMissing True service
+          writeFile (service </> "config.json") . encodeUtf8 $
+            "{\"graphs\": [{\"directory\": "
+              <> tshow dir
+              <> ", \"region\": \"auto\", \"graph\": \""
+              <> pack (replicate 32 'a')
+              <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"p\""
+              <> more
+              <> "}]}"
+          pure [("HOME", home)]
+        refused title statements entry why = it title $ inGraph \dir' -> do
+          dir <- canonicalizePath dir'
+          sql dir (synced <> damagedChange <> statements)
+          isDamagedWith (entry dir) NoRebuild ["not now, since " <> why, "join the graph again"] dir
+          (_, out, _) <- fsck dir
+          out `shouldNotSatisfy` (repairCommand dir `isInfixOf`)
+    it "a repair of a graph that syncs" $ inGraph \dir' -> do
+      dir <- canonicalizePath dir'
+      sql dir (synced <> damagedChange)
+      isDamagedWith (entryIn "" dir) NoRebuild ["While the sync service runs, " <> repairCommand dir] dir
+    refused "no repair of one that has no entry" "" (\_ _ -> pure []) "the graph isn't set up"
+    refused "no repair of one that is paused" "" (entryIn ", \"pausedSince\": \"2027-01-15T08:00:00Z\"") "its syncing is paused"
+    refused "no repair of one that is being joined" "INSERT INTO meta VALUES ('maintenance', 'joining')" (entryIn "") "the graph is being changed"
+    refused
+      "no repair of a retired device"
+      "INSERT INTO device (device, count, read_to, retired_ms, retired_by) SELECT value, 1, 0, 4, value FROM meta WHERE key = 'device_id'"
+      (entryIn "")
+      "this device is retired"
+    it "no rebuild that can't go on" $ inGraph \dir -> do
+      sql dir ("INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> damagedChange)
+      isDamaged NoRebuild ["(graph-in-maintenance: rebuilding)", "(damaged-change)"] dir
+      tryRebuild NoRebuild ["(damaged-change)"] dir
+    it "a rebuild of a synced graph, which keeps what wasn't sent" $ inGraph \dir -> do
+      sql dir (synced <> "UPDATE change SET not_sent = 0 WHERE n < 4; DELETE FROM edge; DELETE FROM data")
+      isDamaged Rebuilding ["That keeps all edits, also those that aren't uploaded yet: `ge sync rebuild "] dir
+      tryRebuild Rebuilding [] dir
+      select dir "SELECT count(*) FROM change WHERE not_sent = 1" `shouldReturn` [[SQLInteger 2]]
+
+  describe "is not misled by what the database holds:" do
+    it "control characters, invalid UTF-8 and a maintenance that there isn't" $ inGraph \dir -> do
+      sql dir "INSERT INTO meta VALUES ('maintenance', char(27) || '[31m' || char(10) || 'no damage found')"
+      isDamaged NoRebuild ["a maintenance that there isn't", "(graph-in-maintenance: unknown)"] dir
+      sql dir "DELETE FROM meta WHERE key = 'maintenance'; UPDATE node SET n = CAST(x'ff1b' AS TEXT) WHERE n = '000000000001'; DELETE FROM edge WHERE o = '000000000001'"
+      isDamaged Rebuilding ["that \"\\255\\ESC\" was added", "(tables-differ: edge)"] dir
+      tryRebuild Rebuilding [] dir
+    it "values that are too long" $ inGraph \dir -> do
+      sql dir "UPDATE node SET n = hex(zeroblob(1000000)) WHERE n = '000000000001'"
+      isDamaged Rebuilding ["that (2000000 bytes) was added"] dir
+      sql dir "UPDATE change SET id = zeroblob(3000000) WHERE n = 2; CREATE TABLE t (c DEFAULT 'x' /* long */)"
+      (1, out, _) <- fsck dir
+      length out `shouldSatisfy` (< 5000)
+    it "a wrong hash in the tables, for which it asks for no file" $ inGraph \dir -> do
+      sql dir "UPDATE data SET hash = zeroblob(32) WHERE inline IS NULL"
+      isDamaged Rebuilding ["(tables-differ: data)"] dir
+      (_, out, _) <- fsck dir
+      out `shouldNotSatisfy` ("(blob-" `isInfixOf`)
+    it "in a line with others, of which it stops none" $ inGraph \dir -> do
+      removeFile (file dir)
+      (code, out, err) <- geWith [] dir ["-e", "fsck; nid"]
+      (code, "(damage-found)" `isInfixOf` (decodeUtf8 err :: Text)) `shouldBe` (1, True)
+      saysAll ["(blob-missing)", "\n@000000000000"] (decodeUtf8 out)
+
+  describe "holds up no other program, and stays in its place:" do
+    it "a writer that commits during the copy and the check" $ inGraph \dir -> do
+      sql dir "INSERT INTO sync_state VALUES ('test', zeroblob(150000000))"
+      commits <- newIORef (0 :: Int)
+      counted' <- newIORef []
+      let trial =
+            untouched
+              { onPart = \what -> do
+                  when (what `elem` ["the copy", "SQLite's own check"]) $
+                    readIORef commits >>= \n -> modifyIORef counted' (n :)
+                  when (what == "what the log gives") $ change dir \tx -> Store.setBytes tx n1 "three"
+              }
+          write' conn = forever do
+            execute conn "INSERT OR REPLACE INTO sync_state VALUES ('commits', 1)" []
+            atomicModifyIORef' commits \n -> (n + 1, ())
+      (said, err) <-
+        bracket (openConnection (dir </> databaseFileName)) closeDatabase \conn -> do
+          executeScript conn "PRAGMA synchronous = OFF; PRAGMA busy_timeout = 5000"
+          withAsync (write' conn) \writer -> do
+            result <- checked untouched {onPart = trial.onPart} dir
+            result <$ cancel writer
+      (said, err) `shouldBe` (["no damage found in 5 changes and 1 file"], "")
+      [afterCopy, beforeCopy] <- readIORef counted'
+      afterCopy - beforeCopy `shouldSatisfy` (> 0)
+      (0, out, _) <- fsck dir
+      out `shouldBe` "no damage found in 6 changes and 1 file\n"
+    it "says nothing of another graph that took the place, and makes none there" $ inGraph \dir -> do
+      let moving takes = untouched {onPart = \what -> when (what == "the copy") $ renameDirectory dir (dir <> ".old") >> takes}
+          back = removeDirectoryRecursive dir >> renameDirectory (dir <> ".old") dir
+      (said, err) <- checked (moving (createLogGraph dir)) dir
+      (said, "(graph-moved)" `isInfixOf` err) `shouldBe` ([], True)
+      back
+      _ <- try (checked (moving (createDirectory dir)) dir) :: IO (Either SomeException ([Text], Text))
+      listDirectory dir `shouldReturn` []
+      back
+    it "a full disk" $ inGraph \dir -> do
+      (said, err) <- checked untouched {maxPages = Just 10} dir
+      saysAll ["could not check the graph: ", "too little space in ", "set TMPDIR", "(disk-full)"] (unlines said)
+      err `shouldSatisfy` ("(check-incomplete)" `isInfixOf`)
+    it "a temporary directory where the copy can't be" $ inGraph \dir -> withSystemTempDirectory "ge-home" \home -> do
+      let drive = home </> "Library/Mobile Documents/folder"
+      createDirectoryIfMissing True drive
+      for_ [(drive, "(target-in-icloud)"), (dir </> "blobs", "(target-in-graph)"), (home </> "none", "(no-temporary-directory)")] \(place, code) -> do
+        (1, "", err) <- geWith [("HOME", home), ("TMPDIR", place)] dir ["-e", "fsck"]
+        saysAll [code, "Set TMPDIR to another directory"] (decodeUtf8 err)
+    it "a signal, after which the copy is gone" $ inGraph \dir -> do
+      sql dir "WITH RECURSIVE i(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM i WHERE k < 400000) INSERT INTO node SELECT 2, 1000 + k, '000000000001' FROM i"
+      for_ [sigINT, sigTERM] \signal -> withSystemTempDirectory "ge-home" \home -> do
+        environment <- filter ((`notElem` ["TMPDIR", "XDG_DATA_HOME"]) . fst) <$> getEnvironment
+        let ge =
+              proc "ge" [dir, "-e", "fsck"]
+                & setEnv ([("TMPDIR", home), ("XDG_DATA_HOME", home </> "data")] <> environment)
+                & setStdout nullStream
+                & setStderr nullStream
+            appears =
+              filter ("ge-fsck" `isPrefixOf`) <$> listDirectory home >>= \case
+                name : _ -> pure (home </> name)
+                [] -> threadDelay 1000 >> appears
+        withProcessWait ge \running -> do
+          Just copy <- timeout 20000000 appears
+          mode <- fileMode <$> getFileStatus copy
+          mode Bits..&. 0o77 `shouldBe` 0
+          threadDelay 20000
+          getPid running >>= traverse_ (signalProcess signal)
+          waitExitCode running >>= (`shouldNotBe` ExitFailure 1)
+        filter ("ge-fsck" `isPrefixOf`) <$> listDirectory home `shouldReturn` []
     it "a page of a table" $ for_ ["edge", "change", "node_time", "meta"] \table -> inGraph \dir -> do
       page <- rootOf dir table
       overwrite dir ((page - 1) * 4096) (B.replicate 4096 0x5a)
-      isDamaged NoRebuild ["(database-damaged)", "not checked: "] dir
-      tryRebuild NoRebuild dir
+      isDamaged NoRebuild ["(database-damaged)", "could not check "] dir
+      tryRebuild NoRebuild ["(database-damaged)"] dir
     it "the beginning of the file" $ inGraph \dir -> do
       overwrite dir 0 (B.replicate 4096 0x5a)
-      isDamaged NoRebuild ["is not a database", "not checked: all the rest"] dir
+      isDamaged NoRebuild ["is not a database", "could not check the rest of the graph"] dir
     it "a file that is cut off" $ inGraph \dir -> do
       bytes <- readFile (dir </> databaseFileName)
-      writeFile (dir </> databaseFileName) (take (length bytes `div` 2) bytes)
-      isDamaged NoRebuild ["(database-damaged)"] dir
+      for_ [length bytes `div` 2, length bytes - 2000] \size -> do
+        writeFile (dir </> databaseFileName) (take size bytes)
+        isDamaged NoRebuild ["(database-damaged)"] dir
     it "a file that is missing or damaged, which a copy of it cures" $ inGraph \dir -> do
       for_ [(removeFile, "(blob-missing)"), ((`writeFile` ("other" :: ByteString)), "(blob-damaged)")] \(damage, code) -> do
         damage (file dir)
@@ -242,6 +527,7 @@ spec_fsckSQLite = do
           saysAll texts out
           out `shouldNotSatisfy` ("no damage" `isInfixOf`)
           err `shouldSatisfy` ("(check-incomplete)" `isInfixOf`)
+          err `shouldSatisfy` ("fsck could not check all of the graph" `isPrefixOf`)
           err `shouldNotSatisfy` ("(damage-found)" `isInfixOf`)
         maintained what = incomplete ("a graph in maintenance: " <> unpack what) \dir ->
           sql dir ("INSERT INTO meta VALUES ('maintenance', '" <> what <> "')")
@@ -249,11 +535,25 @@ spec_fsckSQLite = do
     incomplete
       "changes that a newer program applied"
       (`opened` \g -> store g 3 waiting)
-      ["1 change that a newer program applied", "whether the tables have what the log gives"]
+      ["could not check 1 change that a newer program applied", "whether the tables have what the log gives", "files that only the changes name"]
     maintained "joining" ["(graph-in-maintenance: joining)"]
-    maintained "rebuilding" ["(graph-in-maintenance: rebuilding)", "`ge sync rebuild "]
+    maintained "rebuilding" ["(graph-in-maintenance: rebuilding)", " goes on with it, and keeps all edits", "`ge sync rebuild "]
+    incomplete
+      "a missing file that only this device may have had"
+      (\dir -> sql dir "UPDATE meta SET value = 'synced' WHERE key = 'mode'" >> removeFile (file dir))
+      ["may have had the only copy", "(blob-missing)", "can be copied from a backup"]
+    incomplete
+      "many files, of which it names a few"
+      ( \dir -> do
+          let texts = [big (encodeUtf8 (tshow n)) | n <- [1 .. 15 :: Int]]
+          opened dir \g -> do
+            storeBlobsFor g texts
+            withTransaction g Writing id \tx -> for_ (zip [10 ..] texts) \(n, t) -> Store.setBytes tx (smallNID n) t
+          for_ texts \t -> setFileMode (blobPath dir (contentHash t)) 0
+      )
+      ["… and 5 more like these (blob-not-readable)"]
     maintained "removing" ["(graph-in-maintenance: removing)"]
-    incomplete "a file that can't be read" (\dir -> setFileMode (file dir) 0) ["not checked: ", "(blob-not-readable)"]
+    incomplete "a file that can't be read" (\dir -> setFileMode (file dir) 0) ["could not check ", "(blob-not-readable)"]
   where
     received device actions = encoded (operationOf device actions)
     encoded op = either (error . show) id (encodeOperation op)
@@ -270,6 +570,7 @@ spec_fsckSQLite = do
         }
     -- of format version 2
     waiting = "\xa3\x00\x02\x05\x80\x07\x48\&12345678" :: LByteString
+    otherWaiting = "\xa3\x00\x02\x05\x80\x07\x48\&87654321" :: LByteString
     -- with a device that is too short
     invalid device = snd (received device [])
     -- keep a change, in this state
@@ -283,14 +584,14 @@ spec_fsckSQLite = do
           SQLInteger (L.length bytes),
           SQLBlob (toStrict bytes)
         ]
-    -- apply a change of another device
-    receive g actions = do
+    -- store a change of another device, which is still to be applied; its number
+    arrived g state actions = do
       let (name, bytes) = received 16 actions
-      store g 1 bytes
+      store g state bytes
       execute
         g.database
         "UPDATE change SET device = ?, hlc_wall = 5, hlc_counter = 0 WHERE id = ?"
         [SQLBlob (replicate 16 8), SQLBlob name]
       query g.database "SELECT n FROM change WHERE id = ?" [SQLBlob name] >>= \case
-        [[SQLInteger n]] -> applyStored g.database n $> (n, name)
+        [[SQLInteger n]] -> pure n
         rows -> fail (show rows)

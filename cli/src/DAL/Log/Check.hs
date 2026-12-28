@@ -7,34 +7,49 @@
 -- All but the files is checked on a copy of the database in a temporary
 -- directory. So the graph is held in one read transaction only for as long as
 -- copying its pages takes: a longer one would keep the WAL from being reset, and
--- it would grow with all that other programs write meanwhile. What is read of the
--- copy is read piece by piece, so that memory doesn't grow with the graph.
+-- it would grow with all that other programs write meanwhile.
+--
+-- Nothing that the database holds is taken to be what it should be. A value is
+-- read only once SQL has said that it isn't too long ('cell'), lists are read
+-- piece by piece or up to a limit, and what is printed is escaped.
 module DAL.Log.Check
   ( checkSQLiteGraph,
     applyStored,
+
+    -- * Tests
+    Trial (..),
+    checkSQLiteGraphWith,
   )
 where
 
 import DAL.Log.Backup (copyDatabase, counted, damageOf, needingFiles)
 import DAL.Log.Blobs
 import DAL.Log.Database
+import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
+import DAL.Log.Places (isInICloudDrive, isWithin)
+import DAL.Log.ServiceConfiguration (Configured (Configured), Entry (..), configured)
 import DAL.Log.Store (applyAction, nidValue, toNID)
 import DAL.SQLite.Database
+import Data.ByteString qualified as B
+import Data.Char (isControl)
+import Data.Foldable qualified as Foldable
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
+import Data.Text.Encoding (decodeLatin1, decodeUtf8')
+import Data.Text.Encoding.Error (UnicodeException)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.SystemFailure (systemReason)
 import Error.UserError
+import Models.NID
 import MyPrelude hiding (index, say)
 import System.Directory
-import System.FilePath (takeDirectory)
-import System.Posix.Files (getFileStatus, isRegularFile)
+import System.Posix.Files (getSymbolicLinkStatus, isRegularFile)
 import System.Posix.Types (DeviceID, FileID)
 import Utils.PrintedCommand (shellCommand, shellWord)
 
--- | What helps against a kind of damage
+-- | What helps against a problem
 data Cure
   = -- | making the tables again from the log
     Rebuild
@@ -42,15 +57,30 @@ data Cure
     Replace
   | -- | getting the file again
     GetFile
+  | -- | that too, once what is in its place has been moved away
+    MoveAway
+  | -- | making the directory of files again
+    MakeDirectory
+  | -- | It is no damage, but something that couldn't be checked.
+    Unchecked
   deriving stock (Eq, Ord, Show)
 
 -- | What was found so far, and how it is said
 data Report = Report
   { say :: Text -> IO (),
+    trial :: Trial,
+    -- | where the copy is made
+    temporary :: FilePath,
     -- | how many problems there are of each kind, which its code names
-    problems :: IORef (Map (Cure, Text) Int),
-    -- | how many parts couldn't be checked, but for what is normal
-    unchecked :: IORef Int
+    problems :: IORef (Map (Cure, Text) Int)
+  }
+
+-- | What tests do to a check
+data Trial = Trial
+  { -- | run when a part begins, given what it is
+    onPart :: Text -> IO (),
+    -- | the most pages that the copy may have, as on a disk with too little space
+    maxPages :: Maybe Int64
   }
 
 -- | Of each kind of problem, so many are described
@@ -62,40 +92,64 @@ found :: Report -> Cure -> Text -> Int -> [Text] -> IO ()
 found report cure code count descriptions = do
   before <- findWithDefault 0 (cure, code) <$> readIORef report.problems
   for_ (take (mostDescribed - before) descriptions) \description ->
-    report.say (description <> " (" <> code <> ")")
+    report.say (shortened 3000 description <> " (" <> code <> ")")
   modifyIORef' report.problems (Map.insertWith (+) (cure, code) count)
 
 foundOne :: Report -> Cure -> Text -> Text -> IO ()
 foundOne report cure code description = found report cure code 1 [description]
 
-notChecked :: Report -> Text -> IO ()
-notChecked report what = do
-  report.say ("not checked: " <> what)
-  modifyIORef' report.unchecked (+ 1)
+-- | What is no damage, and should have been checked
+notChecked :: Report -> Text -> Text -> IO ()
+notChecked report code what = foundOne report Unchecked code ("could not check " <> what)
 
--- | Do a part of the check, named as in "… can't be read further". If the
--- database can't be read in it, that is damage, and the other parts go on.
+shortened :: Int -> Text -> Text
+shortened most t = if T.compareLength t most == GT then T.take most t <> "…" else t
+
+-- | Do a part of the check, named as in "… can't be read". If the database can't
+-- be read in it, that is damage, and the other parts go on.
 part :: Report -> Text -> IO a -> IO (Maybe a)
-part report what action =
+part report what action = do
+  report.trial.onPart what
   (Just <$> action)
     `catches` [ Handler \(e :: SQLError) ->
-                  if e.sqlError `elem` [Direct.ErrorCorrupt, Direct.ErrorNotADatabase]
-                    then unreadable (tshow (databaseFailure e))
-                    else Nothing <$ notChecked report (what <> ": " <> tshow (databaseFailure e)),
+                  if
+                    | isDamage e -> unreadable (reasonOf e)
+                    | e.sqlError == Direct.ErrorFull -> Nothing <$ noSpace report what
+                    | otherwise -> Nothing <$ notChecked report "check-incomplete" (what <> ": " <> reasonOf e),
+                Handler \(_ :: UnicodeException) -> unreadable "it has text that is no UTF-8",
                 Handler \(e :: UserError) -> unreadable (tshow e)
               ]
   where
     unreadable why = do
       foundOne report Replace "database-damaged" (what <> " can't be read: " <> why)
-      Nothing <$ notChecked report ("the rest of " <> what)
+      Nothing <$ notChecked report "check-incomplete" ("the rest of " <> what)
+
+isDamage :: SQLError -> Bool
+isDamage e = e.sqlError `elem` [Direct.ErrorCorrupt, Direct.ErrorNotADatabase]
+
+-- | (This has none of the advice of 'databaseFailure', which is given at the end.)
+reasonOf :: SQLError -> Text
+reasonOf e = shortened 300 e.sqlErrorDetails <> " (" <> databaseCode e <> ")"
+
+noSpace :: Report -> Text -> IO ()
+noSpace report what =
+  notChecked report "disk-full" $
+    what
+      <> ": fsck checks a copy of the graph's database, for which there is too little space in "
+      <> pack report.temporary
+      <> ". Free some, or set TMPDIR to a directory with more"
 
 -- | Check the graph in this directory, and say what is found and what couldn't be
 -- checked. Fails if there is either. The graph is only read. Which file its database
 -- is can be given, if it is open.
 checkSQLiteGraph :: (Text -> IO ()) -> Maybe (DeviceID, FileID) -> FilePath -> IO ()
-checkSQLiteGraph say opened directory = do
+checkSQLiteGraph = checkSQLiteGraphWith Trial {onPart = const (pure ()), maxPages = Nothing}
+
+checkSQLiteGraphWith :: Trial -> (Text -> IO ()) -> Maybe (DeviceID, FileID) -> FilePath -> IO ()
+checkSQLiteGraphWith trial say' opened directory = do
   source <- makeAbsolute directory
-  report <- Report say <$> newIORef mempty <*> newIORef 0
+  temporary <- placeForCopy source
+  report <- Report (say' . printable) trial temporary <$> newIORef mempty
   file <- databaseFileIn source
   let checkThere = do
         now <- databaseFileIn source
@@ -105,150 +159,212 @@ checkSQLiteGraph say opened directory = do
             <> " was moved away or replaced, so fsck stopped; run it again where the graph is"
             <> " now (graph-moved)"
   checkThere
-  outcome <- withSystemTempDirectory "ge-fsck" \scratch -> do
-    isCopied <- copyForCheck report source scratch
+  outcome <- withTempDirectory temporary "ge-fsck" \scratch -> do
+    isCopied <- copyForCheck report checkThere source scratch
     if isCopied
       then bracket (openDatabaseReadOnly scratch) closeDatabase (checkCopy report source scratch)
       else pure noOutcome
   checkThere
   problems <- readIORef report.problems
-  unchecked <- readIORef report.unchecked
   for_ (mapToList problems) \((_, code), count) ->
-    when (count > mostDescribed) . say $
-      "… and " <> tshow (count - mostDescribed) <> " more problems like these (" <> code <> ")"
-  traverse_ say (advice (pack source) outcome (map fst (keys problems)))
-  if null problems && unchecked == 0
-    then say $ "no damage found in " <> counted outcome.changes "change" <> " and " <> counted outcome.files "file"
-    else throwIO (SQLiteCheckFailed (sum (toList problems)) unchecked)
+    when (count > mostDescribed) . report.say $
+      "… and " <> tshow (count - mostDescribed) <> " more like these (" <> code <> ")"
+  -- (a command in it is escaped already)
+  traverse_ report.say (advice (pack source) outcome (keys problems))
+  let (unchecked, damage) = partition ((== Unchecked) . fst . fst) (mapToList problems)
+  if null problems
+    then report.say $ "no damage found in " <> counted outcome.changes "change" <> " and " <> counted outcome.files "file"
+    else throwIO (SQLiteCheckFailed (sum (map snd damage)) (sum (map snd unchecked)))
+
+-- | Without what a terminal would do something for
+printable :: Text -> Text
+printable = concatMap \c -> if isControl c then T.dropEnd 1 (T.drop 1 (tshow (singleton c :: Text))) else singleton c
+
+-- | The directory for temporary files, unless the copy would be synced from there
+-- or be a part of the graph
+placeForCopy :: FilePath -> IO FilePath
+placeForCopy source = do
+  temporary <- getTemporaryDirectory >>= makeAbsolute
+  let refuse why =
+        throwIO . OtherError $
+          "fsck checks a copy of the graph's database in the directory for temporary files, and "
+            <> pack temporary
+            <> why
+            <> ". Set TMPDIR to another directory"
+  unlessM (doesDirectoryExist temporary) $ refuse " isn't there (no-temporary-directory)"
+  whenM (isInICloudDrive temporary) $ refuse " is in iCloud Drive, which would upload it (target-in-icloud)"
+  whenM (temporary `isWithin` source) $ refuse " is in the graph's own directory (target-in-graph)"
+  pure temporary
 
 -- | What the advice and the last line go by
 data Outcome = Outcome
-  { mode :: Maybe Mode,
-    -- | how many changes of the log, and how many files, were checked
+  { -- | how many changes of the log, and how many files, were checked
     changes :: Int,
     files :: Int,
-    -- | whether a rebuild can read all that it has to
-    canRebuild :: Bool
+    mode :: Maybe Mode,
+    -- | whether a rebuild can read all that it has to, and isn't refused
+    canRebuild :: Bool,
+    -- | why @ge sync repair@ would be refused, if it would
+    noRepair :: Maybe Text
   }
 
 noOutcome :: Outcome
-noOutcome = Outcome {mode = Nothing, changes = 0, files = 0, canRebuild = False}
+noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, noRepair = Just "its database can't be read"}
 
--- | What helps against these kinds of damage, for the graph in this directory
-advice :: Text -> Outcome -> [Cure] -> [Text]
-advice dir outcome cures =
-  [ if outcome.canRebuild && Replace `notElem` cures
+-- | What helps against these problems, for the graph in this directory. A command is
+-- named only if it isn't refused.
+advice :: Text -> Outcome -> [(Cure, Text)] -> [Text]
+advice dir outcome problems =
+  [ if outcome.canRebuild && not (helps Replace)
       then
-        "What the tables have wrong is cured by "
+        "The tables can be made again from the log. That keeps all edits"
+          <> (if outcome.mode == Just Synced then ", also those that aren't uploaded yet: " else ": ")
           <> shellCommand ("ge sync rebuild " <> shellWord dir)
-          <> ", which makes them again from the log. It needs the sync service of the Nodal app,"
-          <> " also for a graph that isn't synced"
+          <> ". It needs the sync service of the Nodal app, also for a graph that isn't synced"
       else
-        "What the tables have wrong could be made again from the log, but not in this database,"
-          <> " where more is damaged or can't be read"
-  | Rebuild `elem` cures
+        "The tables could be made again from the log, but not now: more of the database is damaged or"
+          <> " can't be read, or the graph is being changed"
+  | helps Rebuild
   ]
-    <> [ "Nothing repairs a damaged log or database file, and ge sync rebuild can't either. Keep the"
-           <> " graph's directory as it is, and "
+    <> [ "Nothing repairs a damaged log or database file in place. Keep the graph's directory. "
            <> case outcome.mode of
              Just Synced -> joinAgain
              Just Local -> useBackup
-             Nothing -> useBackup <> ". If the graph is synced, " <> joinAgain
-       | Replace `elem` cures
+             Nothing -> useBackup <> ". If the graph is synced: " <> joinAgain
+       | helps Replace
        ]
     <> [ "A file that is missing or damaged here can be copied from a backup of the graph, to the"
            <> " same place in blobs/"
-           <> case outcome.mode of
-             Just Synced -> ". The sync service also downloads it again when something reads that data"
-             _ -> ""
-       | GetFile `elem` cures
+           <> if outcome.mode == Just Synced
+             then ". If the bucket has it, the sync service also downloads it when something reads that data"
+             else ""
+       | helps GetFile || (Unchecked, "blob-missing") `elem` problems
+       ]
+    <> [ "What is in the place of a file has to be moved away first. Copy nothing onto it: that could"
+           <> " overwrite what it leads to. Then the file can be copied there from a backup of the graph"
+       | helps MoveAway
+       ]
+    <> [ shellCommand ("mkdir " <> shellWord (dir <> "/blobs"))
+           <> " makes the directory of files again. The files that were in it have to come from a backup"
+       | helps MakeDirectory
        ]
   where
-    useBackup = "use a backup if you have one"
+    helps cure = cure `elem` map fst problems
+    useBackup = "Use a backup if you have one; what was edited since it was made is missing from it"
     joinAgain =
-      "run "
-        <> shellCommand ("ge sync repair " <> shellWord dir)
-        <> ", which sends what only this device has, as far as it can be read. Then move the directory"
-        <> " away as a whole and join the graph again with ge sync join"
+      sendUnsent <> ". Then move the directory away as a whole and join the graph again with ge sync join"
+    sendUnsent = case outcome.noRepair of
+      Nothing ->
+        "While the sync service runs, "
+          <> shellCommand ("ge sync repair " <> shellWord dir)
+          <> " sends what only this device has, as far as it can be read"
+      Just why -> "What only this device has could be sent by ge sync repair, but not now, since " <> why
 
 -- | Copy the graph's database to this directory, in one read transaction. Whether
--- that worked.
-copyForCheck :: Report -> FilePath -> FilePath -> IO Bool
-copyForCheck report source scratch = do
-  hadWAL <- doesFileExist (source </> databaseFileName <> "-wal")
-  let look conn = query conn "SELECT count(*) FROM sqlite_schema" []
-      copyIt = bracket (needingFiles source (openDatabaseReadOnly source)) closeDatabase \conn -> do
-        -- (before the copy is opened, whose errors have other reasons)
-        _ <- needingFiles source (look conn)
-        bracket (openConnection (scratch </> databaseFileName)) closeDatabase (copyDatabase conn)
-      -- a connection that only reads leaves an empty WAL and its index where
-      -- there were none, and the last one that can write removes them
-      tidy = unless hadWAL . void . tryAny $ bracket (openDatabase source) closeDatabase look
-  copied <- try (copyIt `finally` tidy)
+-- that worked. The action fails if the graph isn't at its place any more.
+--
+-- A connection that only reads leaves an empty WAL and its index where there were
+-- none. They stay: only a connection that can write could remove them, and that
+-- could change the graph, or make one where it was moved away.
+copyForCheck :: Report -> IO () -> FilePath -> FilePath -> IO Bool
+copyForCheck report checkThere source scratch = do
+  report.trial.onPart "the copy"
+  copied <- try $ bracket (needingFiles source (openDatabaseReadOnly source)) closeDatabase \conn -> do
+    -- (before the copy is opened, whose errors have other reasons)
+    _ <- needingFiles source (query conn "SELECT count(*) FROM sqlite_schema" [])
+    bracket (openConnection (scratch </> databaseFileName)) closeDatabase \copy -> do
+      for_ report.trial.maxPages \most -> executeScript copy ("PRAGMA max_page_count = " <> tshow most)
+      copyDatabase conn copy
+  checkThere
   case copied of
     Right () -> pure True
-    Left (e :: SQLError)
-      | e.sqlError `elem` [Direct.ErrorCorrupt, Direct.ErrorNotADatabase] -> do
-          foundOne report Replace "database-damaged" (tshow (databaseFailure e))
-          False <$ notChecked report "all the rest of the graph, since nothing of its database can be read"
-      | e.sqlError == Direct.ErrorFull ->
-          throwIO . OtherError $
-            "fsck checks a copy of the graph's database, for which there is too little space in "
-              <> pack (takeDirectory scratch)
-              <> ". Free some, or set TMPDIR to a directory with more (disk-full)"
-      | otherwise -> throwIO (databaseFailure e)
+    Left (e :: SQLError) ->
+      False
+        <$ if
+          | isDamage e -> do
+              foundOne report Replace "database-damaged" ("the graph's database can't be read: " <> reasonOf e)
+              notChecked report "check-incomplete" "the rest of the graph, since nothing of its database can be read"
+          | e.sqlError == Direct.ErrorFull -> noSpace report "the graph"
+          | otherwise ->
+              notChecked report "check-incomplete" $
+                "the graph: reading its database, or writing a copy in "
+                  <> pack report.temporary
+                  <> ", failed: "
+                  <> reasonOf e
 
 -- | Check the graph by the copy of its database, given the graph's directory, the
 -- scratch directory and the copy in it
 checkCopy :: Report -> FilePath -> FilePath -> Connection -> IO Outcome
 checkCopy report source scratch copy = do
-  checkDatabase report copy
+  _ <- part report "SQLite's own check" (checkDatabase report copy)
   try (handle (throwIO . databaseFailure) (checkGraph source copy)) >>= \case
-    Left (e :: UserError) -> noOutcome <$ notChecked report ("what the database holds: " <> tshow e)
-    Right () -> do
+    Left (e :: UserError) -> noOutcome <$ notChecked report "check-incomplete" ("what the database holds: " <> tshow e)
+    Right () -> withReplay scratch \replay -> do
       _ <- part report "the schema of the database" (checkSchema report copy)
-      (mode, maintenance) <-
-        fromMaybe (Nothing, Nothing)
-          <$> part report "the table meta" ((,) . Just <$> graphMode copy <*> graphMaintenance copy)
+      (mode, maintenance, isRetired) <- fromMaybe (Nothing, Nothing, False) <$> part report "the table meta" (stateOf copy)
       _ <- part report "the tables beside the log" (checkRows report copy)
-      logged <- part report "the log" (checkLog report copy)
-      damagedBefore <- any ((== Replace) . fst) . keys <$> readIORef report.problems
+      logged <- part report "the log" (checkLog report copy replay)
+      isDamaged <- any ((== Replace) . fst) . keys <$> readIORef report.problems
+      entry <- configured source
       let readsAll = maybe False (\l -> l.unusable == 0 && l.newer == 0) logged
-      withReplay scratch \replay -> do
-        _ <- part report "the names of files in the data of the graph" (currentFiles replay)
-        isReplayed <-
-          if
-            | Just what <- maintenance -> do
-                notChecked report $
-                  "whether the tables have what the log gives, since the graph is being changed"
-                    <> " (graph-in-maintenance: "
-                    <> what
-                    <> ")"
-                    <> if what == "rebuilding"
-                      then
-                        ". If that was interrupted, "
-                          <> shellCommand ("ge sync rebuild " <> shellWord (pack source))
-                          <> " goes on with it"
-                      else ""
-                pure False
-            | not readsAll -> do
-                notChecked report "whether the tables have what the log gives, since not all of the log can be read"
-                pure False
-            | otherwise ->
-                isJust <$> part report "what the log gives" do
-                  replayLog copy replay
-                  for_ comparedTables \table ->
-                    part report ("the table " <> table.name) (compareTable report replay table)
-        unless isReplayed $
-          report.say "not checked: files that only replaced versions of data have"
-        files <- fromMaybe 0 <$> part report "the names of files" (checkFiles report source mode replay)
-        pure
-          Outcome
-            { mode,
-              changes = maybe 0 (.count) logged,
-              files,
-              canRebuild = readsAll && not damagedBefore
-            }
+          canRebuild = readsAll && not isDamaged && maintenance `elem` [Nothing, Just "rebuilding"]
+          tables = "whether the tables have what the log gives, since "
+      if
+        | Just what <- maintenance ->
+            notChecked report ("graph-in-maintenance: " <> what) $
+              tables
+                <> "the graph is being changed"
+                <> if canRebuild && what == "rebuilding"
+                  then
+                    ". If that was interrupted, "
+                      <> shellCommand ("ge sync rebuild " <> shellWord (pack source))
+                      <> " goes on with it, and keeps all edits"
+                  else ""
+        | not readsAll -> notChecked report "check-incomplete" (tables <> "not all of the log can be read")
+        | maybe False (.lacksChanges) logged -> notChecked report "check-incomplete" (tables <> "the log isn't whole")
+        | otherwise -> void $ part report "what the log gives" do
+            replayLog copy replay
+            for_ comparedTables \table ->
+              part report ("the table " <> table.name) (compareTable report replay table)
+      unless readsAll $ notChecked report "check-incomplete" "files that only the changes name which can't be read"
+      files <- fromMaybe 0 <$> part report "the names of files" (checkFiles report source mode replay)
+      pure
+        Outcome
+          { changes = maybe 0 (.count) logged,
+            files,
+            mode,
+            canRebuild,
+            noRepair =
+              if
+                | isRetired -> Just "this device is retired"
+                | isJust maintenance -> Just "the graph is being changed"
+                | Configured e <- entry ->
+                    justIfTrue
+                      (isJust e.pausedSince || isJust e.origin || not (null e.recoveries))
+                      "its syncing is paused, or a move or a merge isn't finished"
+                | otherwise -> Just "the graph isn't set up to sync on this device"
+          }
+
+-- | The graph's mode, its maintenance, and whether its device is retired. What isn't
+-- valid of them is found by 'checkRows'.
+stateOf :: Connection -> IO (Maybe Mode, Maybe Text, Bool)
+stateOf copy = do
+  mode <- one "SELECT value FROM meta WHERE key = 'mode' AND value IN ('local', 'synced')"
+  maintenance <-
+    one $
+      "SELECT CASE WHEN value IN ("
+        <> maintenances
+        <> ") THEN value ELSE 'unknown' END FROM meta WHERE key = 'maintenance'"
+  retired <-
+    one
+      "SELECT 'retired' FROM device WHERE retired_ms IS NOT NULL\
+      \ AND device = (SELECT value FROM meta WHERE key = 'device_id')"
+  pure (mode <&> \m -> if m == "local" then Local else Synced, maintenance, isJust retired)
+  where
+    one statement = (\rows -> headMay [t | [SQLText t] <- rows]) <$> query copy statement []
+
+maintenances :: Text
+maintenances = "'joining', 'rebuilding', 'migrating', 'removing'"
 
 -- | SQLite's own check, of its pages and of what it knows of the rows and indexes
 checkDatabase :: Report -> Connection -> IO ()
@@ -259,7 +375,7 @@ checkDatabase report copy = do
       report
       (if any (`isSuffixOf` problem) curedIndexes then Rebuild else Replace)
       "database-damaged"
-      ("SQLite's check of the database found: " <> intercalate ", " (T.lines problem))
+      ("SQLite's check of the database found: " <> shortened 300 (intercalate ", " (T.lines problem)))
   when (length damage >= most) $
     report.say "SQLite's check stopped there, and there may be more"
   where
@@ -271,75 +387,118 @@ checkDatabase report copy = do
       [" index " <> index | index <- ["edge_slo", "edge_los", "edge_ols", "node_n", "data_n", "data_hash"]]
 
 -- | Compare the tables and indexes with those that every graph has. SQLite's check
--- doesn't miss one that is gone.
+-- doesn't miss one that is gone. One that is too much, such as a unique index or a
+-- trigger, can make a rebuild fail once it has emptied the tables.
 checkSchema :: Report -> Connection -> IO ()
 checkSchema report copy = do
-  expected <- bracket (openConnection ":memory:") closeDatabase \conn ->
-    executeScript conn schema >> definitions conn
-  actual <- definitions copy
-  for_ (mapToList expected) \(name, definition) ->
-    when (lookup name actual /= Just definition) . foundOne report Replace "schema-damaged" $
+  expected <- bracket (openConnection ":memory:") closeDatabase \conn -> do
+    executeScript conn schema
+    query conn "SELECT name, CAST(sql AS BLOB) FROM sqlite_schema WHERE sql IS NOT NULL" []
+  names <- for [(name, sql) | [SQLText name, SQLBlob sql] <- expected] \(name, sql) -> do
+    actual <-
+      query
+        copy
+        "SELECT CASE WHEN octet_length(sql) <= 10000 THEN CAST(sql AS BLOB) END FROM sqlite_schema WHERE name = ?"
+        [SQLText name]
+    unless (map (map inWords) actual == [[inWords (SQLBlob sql)]]) . foundOne report Replace "schema-damaged" $
       "the table or index " <> name <> " of the database is missing, or isn't as every graph has it"
+    pure name
+  -- (SQLite's own have names that nobody else can give)
+  others <-
+    query
+      copy
+      ( "SELECT type, "
+          <> cell "name"
+          <> " FROM sqlite_schema WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT IN ("
+          <> intercalate ", " (map (const "?") names)
+          <> ") LIMIT "
+          <> tshow (mostDescribed + 1)
+      )
+      (map SQLText names)
+  for_ others \row ->
+    foundOne report Replace "schema-damaged" $
+      "the database has something that no graph has: " <> unwords (map shownCell row)
   where
-    definitions :: Connection -> IO (Map Text Text)
-    definitions conn =
-      query conn "SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL" [] <&> \rows ->
-        mapFromList [(name, unwords (T.words sql)) | [SQLText name, SQLText sql] <- rows]
+    inWords = \case
+      SQLBlob sql -> Just (words (decodeLatin1 sql))
+      _ -> Nothing
 
 -- | Check what other tables than those that the log gives have, as far as
 -- docs/storage-sync-next/local-database.md says what it must be
 checkRows :: Report -> Connection -> IO ()
 checkRows report copy =
-  for_ checks \(what, condition) ->
+  for_ checks \(code, what, condition) ->
     query copy ("SELECT count(*) FROM " <> condition) [] >>= \case
       [[SQLInteger 0]] -> pure ()
-      [[SQLInteger count]] ->
-        found report Replace "invalid-row" (fromIntegral count) [what <> ": " <> counted (fromIntegral count) "time"]
-      rows -> throwIO . invalidDatabase $ "a count is " <> intercalate ", " (map shownValue (concat rows))
+      rows ->
+        foundOne report Replace code $
+          what <> ": " <> intercalate ", " [counted (fromIntegral count) "time" | [SQLInteger count] <- rows]
   where
     metaRow key valid =
-      ( "the table meta lacks a valid " <> key,
+      ( "invalid-row",
+        "the table meta lacks a valid " <> key,
         "(SELECT 1) WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = '" <> key <> "' AND " <> valid <> ")"
       )
+    invalid table condition =
+      ("invalid-row", "a row of the table " <> table <> " is invalid", table <> " WHERE " <> condition)
     -- a rebuild would drop these
-    ofLostChange table =
-      ( "the table " <> table <> " has something of a change that isn't in the log",
-        table <> " t LEFT JOIN change c ON c.n = t.change WHERE c.n IS NULL OR c.state IN (0, 2)"
+    ofLostChange table states =
+      ( "log-incomplete",
+        "the table " <> table <> " names a change that the log doesn't have, so the log may have lost its last changes",
+        table <> " t LEFT JOIN change c ON c.n = t.change WHERE c.n IS NULL" <> states
       )
-    checks :: [(Text, Text)]
+    ofUnapplied = " OR c.state IN (0, 2)"
+    checks :: [(Text, Text, Text)]
     checks =
-      [ metaRow "graph_id" "typeof(value) = 'blob' AND length(value) = 16",
-        metaRow "device_id" "typeof(value) = 'blob' AND length(value) = 16",
+      [ metaRow "graph_id" "typeof(value) = 'blob' AND octet_length(value) = 16",
+        metaRow "device_id" "typeof(value) = 'blob' AND octet_length(value) = 16",
+        metaRow "mode" "value IN ('local', 'synced')",
         metaRow "hlc_wall" "typeof(value) = 'integer'",
         metaRow "hlc_counter" "typeof(value) = 'integer' AND value BETWEEN 0 AND 4294967295",
-        ( "the previous change that the table meta names isn't in the log",
-          "meta WHERE key = 'previous' AND NOT EXISTS (SELECT 1 FROM change WHERE n = value AND state <> 0)"
+        metaRow "pin_all" "typeof(value) = 'integer' AND value IN (0, 1)",
+        ( "invalid-row",
+          "the table meta has a maintenance that there isn't",
+          "meta WHERE key = 'maintenance' AND (value IS NULL OR value NOT IN (" <> maintenances <> "))"
+        ),
+        ( "log-incomplete",
+          "the previous change that the table meta names isn't in the log, which may have lost its last changes",
+          "meta WHERE key = 'previous' AND (typeof(value) <> 'integer'\
+          \ OR NOT EXISTS (SELECT 1 FROM change WHERE n = value AND state <> 0))"
         ),
         -- (nor does any program delete a change, or write one with another number
-        -- than the next)
-        ( "the log lacks changes that were in it, by their numbers",
-          "(SELECT max(n) AS last, count(*) AS count FROM change) WHERE last <> count"
+        -- than the next. What applies them begins after 0.)
+        ( "log-incomplete",
+          "the numbers of the log's changes aren't those from 1 on, so it lacks some that were in it",
+          "(SELECT min(n) AS first, max(n) AS last, count(*) AS count FROM change) WHERE first <> 1 OR last <> count"
         ),
-        ( "a change names a previous one that isn't there",
+        ( "log-incomplete",
+          "a change names a previous one that the log doesn't have, which may have lost its last changes",
           "change c LEFT JOIN change p ON p.n = c.previous WHERE c.previous IS NOT NULL AND p.n IS NULL"
         ),
-        ofLostChange "edge",
-        ofLostChange "node",
-        ofLostChange "data",
-        ( "a part of a large change is there without its change",
+        ofLostChange "edge" ofUnapplied,
+        ofLostChange "node" ofUnapplied,
+        ofLostChange "data" ofUnapplied,
+        ofLostChange "tombstone" "",
+        invalid "change" "state = 4 AND octet_length(device) <> 16",
+        ( "invalid-row",
+          "a part of a large change is there without its change",
           "change_part p LEFT JOIN change c ON c.n = p.change WHERE c.length IS NULL OR c.bytes IS NOT NULL"
         ),
-        ( "a row of the table segment is invalid",
-          "segment WHERE length(device) <> 16 OR length(tag) <> 16 OR first > last"
+        ( "invalid-row",
+          "the parts of a large change aren't numbered from 0 on",
+          "(SELECT min(part) AS first, max(part) AS last, count(*) AS count FROM change_part GROUP BY change)\
+          \ WHERE first <> 0 OR last <> count - 1"
         ),
-        ( "a segment that was read names a change that isn't there, or a change a segment",
+        invalid "segment" "octet_length(device) <> 16 OR octet_length(tag) <> 16 OR first < 1 OR first > last",
+        ( "invalid-row",
+          "a segment that was read names a change that isn't there, or a change a segment",
           "segment_change x LEFT JOIN segment s ON s.n = x.segment LEFT JOIN change c ON c.n = x.change\
           \ WHERE s.n IS NULL OR c.n IS NULL OR c.state = 0"
         ),
-        ("a row of the table device is invalid", "device WHERE length(device) <> 16"),
-        ( "a row of the table blob_want is invalid",
-          "blob_want WHERE length(hash) <> 32 OR pinned NOT BETWEEN 1 AND 7"
-        )
+        invalid
+          "device"
+          "octet_length(device) <> 16 OR (retired_ms IS NULL) <> (retired_by IS NULL) OR octet_length(retired_by) <> 16",
+        invalid "blob_want" "octet_length(hash) <> 32 OR pinned NOT BETWEEN 1 AND 7 OR attempts < 0"
       ]
 
 -- * The log
@@ -351,25 +510,56 @@ data Logged = Logged
     -- | the damaged ones that a rebuild needs
     unusable :: Int,
     -- | applied ones that only a newer program can read
-    newer :: Int
+    newer :: Int,
+    -- | whether an applied one names a change that has no row
+    lacksChanges :: Bool
   }
 
--- | Check each change: that its bytes give its id, and that its row says what they
--- do
-checkLog :: Report -> Connection -> IO Logged
-checkLog report copy = do
+-- | What a valid change names
+data Named = Named
+  { -- | files, each with a node whose data is in it
+    files :: !(Map ByteString NID),
+    -- | other changes, by their tags
+    changes :: !(Set ByteString)
+  }
+
+namedIn :: Named -> Action LogTag -> Named
+namedIn named action =
+  Named
+    { files = case action of
+        SetData n (Content digest _ Nothing) _ -> insertMap (B.copy digest) n named.files
+        _ -> named.files,
+      changes = Foldable.foldl' add named.changes action
+    }
+  where
+    add names = \case
+      TagOf name _ | name `notMember` names -> insertSet (B.copy name) names
+      _ -> names
+
+-- | Check each change: that its bytes give its id, that its row says what they do,
+-- and that the log knows what it names. The files that a valid one names are noted
+-- in the second database.
+checkLog :: Report -> Connection -> Connection -> IO Logged
+checkLog report copy replay = do
   counts <- newIORef (mempty :: Map Text Int)
   let count key = modifyIORef' counts (Map.insertWith (+) key 1)
+      noted n notSent verdict named = do
+        for_ (mapToList named.files) \(digest, node) ->
+          execute
+            replay
+            "INSERT INTO named VALUES (?, ?, ?) ON CONFLICT (hash) DO UPDATE SET not_sent = max(not_sent, excluded.not_sent)"
+            [SQLBlob digest, nidValue node, SQLInteger notSent]
+        for_ (setToList (maybe id insertSet verdict named.changes)) \name -> do
+          rows <- query copy "SELECT 1 FROM change WHERE id = ?" [SQLBlob name]
+          when (null rows) do
+            count "lacking"
+            foundOne report Replace "log-incomplete" $
+              "the change " <> tshow n <> " of the log names the change " <> hashHex name <> ", which the log doesn't know"
       go after = do
-        rows <-
-          query
-            copy
-            "SELECT c.n, c.id, c.state, c.not_sent, c.length, c.previous, p.id, c.device, c.hlc_wall, c.hlc_counter\
-            \ FROM change c LEFT JOIN change p ON p.n = c.previous WHERE c.n > ? ORDER BY c.n LIMIT 256"
-            [SQLInteger after]
+        rows <- query copy rowsOfChanges [SQLInteger after]
         for_ rows \case
-          SQLInteger n : name : SQLInteger state : SQLInteger notSent : size : columns ->
-            checkChange report copy count n name state notSent size columns
+          SQLInteger n : SQLInteger isTooLarge : name : SQLInteger state : SQLInteger notSent : size : columns ->
+            checkChange report copy count (noted n notSent) n (isTooLarge /= 0) name state notSent size columns
           row -> throwIO . invalidDatabase $ "a change has the row " <> intercalate ", " (map shownValue row)
         case lastMay rows of
           Just (SQLInteger n : _) -> go n
@@ -392,35 +582,87 @@ checkLog report copy = do
     "invalid"
     "is invalid, and is kept without an effect, as it should be"
     "are invalid, and are kept without an effect, as they should be"
-  when (number "newer" > 0) . notChecked report $
-    counted (number "newer") "change"
-      <> " that a newer program applied, which this ge can't read; use a newer ge (upgrade-needed)"
-  pure Logged {count = number "all", unusable = number "unusable", newer = number "newer"}
+  note
+    "unjudged"
+    "is kept as an invalid one, which only a newer ge can judge (upgrade-needed)"
+    "are kept as invalid ones, which only a newer ge can judge (upgrade-needed)"
+  when (number "newer" > 0) . notChecked report "upgrade-needed" $
+    counted (number "newer") "change" <> " that a newer program applied, which this ge can't read; use a newer ge"
+  pure
+    Logged
+      { count = number "all",
+        unusable = number "unusable",
+        newer = number "newer",
+        lacksChanges = number "lacking" > 0
+      }
+  where
+    -- whether its bytes are in pieces that no program writes, which aren't read
+    -- then; ids come shorter if they are too long
+    rowsOfChanges =
+      "SELECT c.n, coalesce(octet_length(c.bytes), 0) > "
+        <> cap
+        <> " OR EXISTS (SELECT 1 FROM change_part WHERE change = c.n AND octet_length(bytes) > "
+        <> cap
+        <> ") OR (SELECT count(*) FROM (SELECT 1 FROM change_part WHERE change = c.n LIMIT 100001)) > 100000, "
+        <> shortName "c.id"
+        <> ", c.state, c.not_sent, c.length, c.previous, "
+        <> shortName "p.id"
+        <> ", "
+        <> shortName "c.device"
+        <> ", c.hlc_wall, c.hlc_counter\
+           \ FROM change c LEFT JOIN change p ON p.n = c.previous WHERE c.n > ? ORDER BY c.n LIMIT 256"
+    cap = tshow itemCap
+    shortName column = "CASE WHEN octet_length(" <> column <> ") > 16 THEN x'' ELSE " <> column <> " END"
 
--- | Check a change by its row: its number, id, state, whether it isn't sent, its
--- length, and the columns that its bytes give
+-- | Check a change by its row: its number, whether its bytes can't be read, its id,
+-- state, whether it isn't sent, its length, and the columns that its bytes give. The
+-- first actions count it as something, and note what it names, given the one before.
 checkChange ::
-  Report -> Connection -> (Text -> IO ()) -> Int64 -> SQLData -> Int64 -> Int64 -> SQLData -> [SQLData] -> IO ()
-checkChange report copy count n name state notSent size columns = do
+  Report ->
+  Connection ->
+  (Text -> IO ()) ->
+  (Maybe ByteString -> Named -> IO ()) ->
+  Int64 ->
+  Bool ->
+  SQLData ->
+  Int64 ->
+  Int64 ->
+  SQLData ->
+  [SQLData] ->
+  IO ()
+checkChange report copy count noted n isTooLarge name state notSent size columns = do
   unless (state `elem` [0 .. 4] && notSent `elem` [0, 1] && isId) $
     damaged Replace "invalid-row" "has a row that no change has"
   if state == 0
-    then
-      unless (size == SQLNull && all (== SQLNull) columns && notSent == 0) $
+    then do
+      hasBytes <- query copy "SELECT 1 FROM change WHERE n = ? AND bytes IS NOT NULL" [SQLInteger n]
+      unless (size == SQLNull && null hasBytes && all (== SQLNull) columns && notSent == 0) $
         damaged Replace "invalid-row" "is only named, and its row says more"
     else do
       count "all"
-      verdict <-
-        try (storedOperation copy n >>= evaluate . maybe (NoId "it has no bytes") checkOperation)
-          `catch` \(e :: SQLError) ->
-            if e.sqlError == Direct.ErrorCorrupt then pure (Left (databaseFailure e)) else throwIO e
-      case verdict of
-        Left why -> unusable (tshow why)
-        Right (NoId why) -> unusable ("its bytes are no change: " <> why)
-        Right v
+      read' <-
+        if isTooLarge
+          then pure (Left "its bytes are in pieces that are too large or too many")
+          else
+            (Right <$> (storedOperation copy n >>= evaluate . maybe (nothing, NoId "it has no bytes") (foldOperation namedIn nothing)))
+              `catches` [ Handler \(e :: SQLError) -> if isDamage e then pure (Left (reasonOf e)) else throwIO e,
+                          Handler \(e :: UserError) -> pure (Left (tshow e))
+                        ]
+      case read' of
+        Left why -> unusable why
+        Right (_, NoId why) -> unusable ("its bytes are no change: " <> why)
+        Right (named, v)
           | (SQLBlob <$> verdictId v) /= Just name -> unusable "its bytes don't give its id"
-          | otherwise -> judged v
+          | otherwise -> do
+              case v of
+                -- (only what was applied has given rows to what it names)
+                Valid _ header
+                  | state == 3 -> noted header.previous named
+                  | otherwise -> noted Nothing (Named named.files mempty)
+                _ -> pure ()
+              judged v
   where
+    nothing = Named mempty mempty
     isId = case name of
       SQLBlob bytes -> length bytes == 16
       _ -> False
@@ -432,10 +674,14 @@ checkChange report copy count n name state notSent size columns = do
     judged v = case (state, v) of
       (2, _) -> count "waiting" >> fits []
       (4, Invalid _ _) -> count "invalid" >> fits []
+      (4, Waits _ _) -> count "unjudged" >> fits []
       (4, _) -> damaged Rebuild "change-not-applied" "is kept as an invalid one, and isn't one"
       (_, Waits _ _) -> count "newer"
       (3, Invalid _ why) -> damaged Rebuild "invalid-change-applied" ("is invalid, and was applied: " <> why)
-      (3, Valid _ header) -> fits (columnsOf header)
+      (_, Valid _ header) -> do
+        when (state == 1) (count "pending")
+        -- (a rebuild that was interrupted leaves some that it has not written yet)
+        unless (state == 1 && all (== SQLNull) columns) $ fits (columnsOf header)
       _ -> count "pending"
     columnsOf header =
       let Hlc wall counter = header.hlc
@@ -452,7 +698,7 @@ checkChange report copy count n name state notSent size columns = do
 
 shownChange :: SQLData -> Int64 -> Text
 shownChange name n = case name of
-  SQLBlob bytes -> hashHex bytes
+  SQLBlob bytes | length bytes == 16 -> hashHex bytes
   _ -> "number " <> tshow n
 
 -- * The tables
@@ -500,44 +746,39 @@ withReplay scratch action =
         executeScript replay statement
     executeScript
       replay
-      "CREATE TABLE named (hash BLOB PRIMARY KEY, node TEXT NOT NULL, current INTEGER NOT NULL) WITHOUT ROWID"
+      "CREATE TABLE named (hash BLOB PRIMARY KEY, node TEXT NOT NULL, not_sent INTEGER NOT NULL) WITHOUT ROWID"
     action replay
   where
     made = "change" : map (.name) comparedTables
 
 -- | Apply all that the graph has applied to the empty tables of the second
--- database, and note which files it names
+-- database
 replayLog :: Connection -> Connection -> IO ()
 replayLog copy replay = do
   executeScript replay "BEGIN"
-  -- those that aren't applied yet when a removal names them leave a tombstone
+  -- those that the graph hasn't applied stay in state 0, in which a removal of what
+  -- they add leaves a tombstone too
   execute
     replay
     "INSERT INTO main.change (n, id, state, not_sent)\
-    \ SELECT n, id, CASE state WHEN 3 THEN 1 ELSE state END, 0 FROM graph.change"
+    \ SELECT n, id, CASE state WHEN 3 THEN 1 WHEN 1 THEN 0 ELSE state END, 0 FROM graph.change"
     []
   let go after =
         query replay "SELECT n FROM main.change WHERE state = 1 AND n > ? ORDER BY n LIMIT 1000" [SQLInteger after] >>= \case
           [] -> pure ()
           rows -> do
             let numbers = [n | [SQLInteger n] <- rows]
-            for_ numbers \n ->
-              whenM (isApplied n) $ applyStored copy replay noteFile n
+            for_ numbers (applyStored copy replay)
             traverse_ go (lastMay numbers)
-      isApplied n = (== [[SQLInteger 3]]) <$> query copy "SELECT state FROM change WHERE n = ?" [SQLInteger n]
-      noteFile = \case
-        SetData n (Content digest _ Nothing) _ ->
-          execute replay "INSERT OR IGNORE INTO named VALUES (?, ?, 0)" [SQLBlob digest, nidValue n]
-        _ -> pure ()
   go minBound
   executeScript replay "COMMIT"
 
 -- | Settle a change that this program can read, as the sync engine does: apply it
 -- to the tables, or if it is invalid, note that it has no effect. The first
--- database has the log, and the second the tables, with a row for each change. The
--- action is run for each of the change's actions.
-applyStored :: Connection -> Connection -> (Action Tag -> IO ()) -> Int64 -> IO ()
-applyStored stored tables onAction n = do
+-- database has the log, and the second the tables, with a row for each change, also
+-- those that this one names.
+applyStored :: Connection -> Connection -> Int64 -> IO ()
+applyStored stored tables n = do
   -- (read twice, so that a large change isn't kept in memory between)
   verdict <- maybe (NoId "it has no bytes") checkOperation <$> storedOperation stored n
   state <- case verdict of
@@ -545,7 +786,6 @@ applyStored stored tables onAction n = do
       actions <- maybe [] operationActions <$> storedOperation stored n
       for_ (zip [0 ..] actions) \(index, action) -> do
         action' <- traverse local action
-        onAction action'
         applyAction tables header.isImport (Tag n index) header.hlc action'
       pure 3
     Invalid _ _ -> pure 4
@@ -558,11 +798,7 @@ applyStored stored tables onAction n = do
       TagOf name index ->
         query tables "SELECT n FROM change WHERE id = ?" [SQLBlob name] >>= \case
           [[SQLInteger number]] -> pure (Tag number index)
-          _ ->
-            -- the graph lacks the row of a change that this one names
-            query tables "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0) RETURNING n" [SQLBlob name] >>= \case
-              [[SQLInteger number]] -> pure (Tag number index)
-              other -> throwIO . invalidDatabase $ "a new change has the number " <> intercalate ", " (map shownValue (concat other))
+          _ -> throwIO . invalidDatabase $ "its change " <> tshow n <> " names one that has no row: " <> hashHex name
 
 -- | Compare a table of the graph with what the log gives
 compareTable :: Report -> Connection -> ComparedTable -> IO ()
@@ -584,7 +820,7 @@ compareTable report replay table = do
             query
               replay
               ( "SELECT "
-                  <> intercalate ", " [side <> "." <> c | c <- table.shown]
+                  <> intercalate ", " [cell (side <> "." <> c) | c <- table.shown]
                   <> " FROM "
                   <> rows
                   <> " WHERE "
@@ -599,75 +835,106 @@ compareTable report replay table = do
     "the tables have something else than the log gives: " <> what
   look "r" ofLog (noKey "g") \what -> "the tables lack something that the log gives: " <> what
 
--- | An id as it is written, and anything else so that it can't harm a terminal
+-- | A column of a statement's result: a text or bytes as they are, which can be
+-- anything, unless they are too long to be read
+cell :: Text -> Text
+cell column =
+  "CASE WHEN typeof(@) NOT IN ('text', 'blob') THEN @ WHEN octet_length(@) <= 100 THEN CAST(@ AS BLOB)\
+  \ ELSE '(' || octet_length(@) || ' bytes)' END"
+    & T.replace "@" column
+
+-- | A 'cell': an id as it is written, and other texts and bytes quoted
 shownCell :: SQLData -> Text
-shownCell value = case value of
-  SQLText t | length t == 12, all (`elem` (['0' .. '9'] <> ['A' .. 'Z'] <> ['a' .. 'z'] :: String)) t -> "@" <> t
-  _ -> shownValue value
+shownCell = \case
+  SQLBlob bytes -> case decodeUtf8' bytes of
+    Right t
+      | length t == 12, all (`elem` (['0' .. '9'] <> ['A' .. 'Z'] <> ['a' .. 'z'] :: String)) t -> "@" <> t
+      | otherwise -> tshow t
+    Left _ -> tshow bytes
+  SQLText t -> t
+  value -> shownValue value
 
 -- * Files
 
--- | Note the files of the current versions of data, as the graph's table has them
-currentFiles :: Connection -> IO ()
-currentFiles replay =
-  execute
-    replay
-    "INSERT OR IGNORE INTO named SELECT hash, n, 1 FROM graph.data NOT INDEXED\
-    \ WHERE length(hash) = 32 AND inline IS NULL AND length(n) = 12 AND n NOT GLOB '*[^0-9A-Za-z]*'"
-    []
-
--- | What there is of a file
-data FileState = Intact | Absent | Damaged | Unreadable Text
+-- | What there is in the place of a file
+data FileState = Intact | Absent | Damaged | NoFile | Unreadable Text
 
 -- | Read the files that are noted, and check that each holds what its name says.
 -- How many do.
 checkFiles :: Report -> FilePath -> Maybe Mode -> Connection -> IO Int
 checkFiles report source mode replay = do
-  counts <- newIORef (0 :: Int, 0 :: Int, 0 :: Int)
-  let go after =
-        query replay "SELECT hash, node, current FROM named WHERE hash > ? ORDER BY hash LIMIT 1000" [SQLBlob after] >>= \case
-          [] -> pure ()
-          rows -> do
-            files <- for rows \case
-              [SQLBlob digest, node, current] -> (digest,,current == SQLInteger 1) <$> toNID node
-              row -> throwIO . invalidDatabase $ "a file is " <> intercalate ", " (map shownValue row)
-            states <- pooledForConcurrentlyN 8 files \(digest, _, _) -> fileState digest
-            for_ (zip files states) \((digest, n, isCurrent), state) -> do
-              let which = BlobNotDownloaded n digest
-              case state of
-                Intact -> modifyIORef' counts \(a, b, c) -> (a + 1, b, c)
-                -- a synced graph has only the files that were wanted here
-                Absent
-                  | mode == Just Local -> foundOne report GetFile "blob-missing" (without (blobMissing source which))
-                  | otherwise -> modifyIORef' counts \(a, b, c) -> (a, b + 1, if isCurrent then c else c + 1)
-                Damaged -> foundOne report GetFile "blob-damaged" (without (blobDamaged source which))
-                Unreadable why ->
-                  notChecked report (pack (blobPath source digest) <> ": " <> why <> " (blob-not-readable)")
-            traverse_ (\(digest, _, _) -> go digest) (lastMay files)
-  go ""
-  (intact, absent, replaced) <- readIORef counts
-  when (absent > 0) . report.say $
-    "not checked: "
-      <> counted absent "file"
-      <> " that "
-      <> (if absent == 1 then "isn't" else "aren't")
-      <> " on this device, as is normal for a synced graph"
-      <> (if replaced > 0 then ", " <> tshow replaced <> " of them only of replaced versions" else "")
-      <> " (files-not-on-device). "
-      <> shellCommand ("ge sync status " <> shellWord (pack source))
-      <> " shows whether the bucket lacks any"
-  pure intact
+  hasDirectory <- doesDirectoryExist (blobsDirectory source)
+  if hasDirectory
+    then checkEach
+    else do
+      named <- query replay "SELECT count(*) FROM named" []
+      foundOne report MakeDirectory "blobs-directory-missing" $
+        "the directory of files, "
+          <> pack (blobsDirectory source)
+          <> ", is missing, and with it "
+          <> intercalate ", " [counted (fromIntegral count) "file" | [SQLInteger count] <- named]
+          <> " that the log names"
+      pure 0
   where
+    checkEach = do
+      intact <- newIORef 0
+      absent <- newIORef 0
+      let go after =
+            query replay "SELECT hash, node, not_sent FROM named WHERE hash > ? ORDER BY hash LIMIT 1000" [SQLBlob after] >>= \case
+              [] -> pure ()
+              rows -> do
+                files <- sequence [(digest,,notSent == SQLInteger 1) <$> toNID node | [SQLBlob digest, node, notSent] <- rows]
+                states <- pooledForConcurrentlyN 8 files \(digest, _, _) -> fileState digest
+                for_ (zip files states) \((digest, n, isUnsent), state) -> do
+                  let which = BlobNotDownloaded n digest
+                      path = pack (blobPath source digest)
+                  case state of
+                    Intact -> modifyIORef' intact (+ 1)
+                    Absent
+                      | mode == Just Local -> foundOne report GetFile "blob-missing" (without (blobMissing source which))
+                      -- (also ge backup calls that a loss)
+                      | isUnsent ->
+                          notChecked report "blob-missing" $
+                            "the data of "
+                              <> tshow n
+                              <> ", whose file isn't here. This device hasn't sent the change that names it, so it may"
+                              <> " have had the only copy: "
+                              <> path
+                      -- a synced graph has only the files that were wanted here
+                      | otherwise -> modifyIORef' absent (+ 1)
+                    Damaged -> foundOne report GetFile "blob-damaged" (without (blobDamaged source which))
+                    NoFile ->
+                      foundOne report MoveAway "blob-not-a-file" $
+                        "in the place of the file with the data of " <> tshow n <> " is a link or something else: " <> path
+                    Unreadable why -> notChecked report "blob-not-readable" (path <> ": " <> why)
+                traverse_ (\(digest, _, _) -> go digest) (lastMay files)
+      go ""
+      absent' <- readIORef absent
+      let notHere =
+            counted absent' "file" <> " that " <> (if absent' == 1 then "isn't" else "aren't") <> " on this device"
+      when (absent' > 0) case mode of
+        Nothing ->
+          notChecked report "files-not-on-device" $
+            notHere <> ". Whether that is normal isn't known without the graph's mode"
+        _ ->
+          report.say $
+            "not checked: "
+              <> notHere
+              <> ", as is normal for a synced graph (files-not-on-device). "
+              <> shellCommand ("ge sync status " <> shellWord (pack source))
+              <> " shows those that are known to be missing in the bucket"
+      readIORef intact
     -- ('foundOne' adds the code)
     without = fst . T.breakOn " (blob-" . tshow
-    fileState digest = do
-      let path = blobPath source digest
-      -- (reading a pipe could wait for ever)
-      try (isRegularFile <$> getFileStatus path) >>= \case
+    fileState digest =
+      -- what is there itself, and not what a link leads to, which could be the
+      -- database, that only SQLite may open. (And reading a pipe could wait for
+      -- ever.)
+      try (isRegularFile <$> getSymbolicLinkStatus (blobPath source digest)) >>= \case
         Left e
           | isDoesNotExistError e -> pure Absent
           | otherwise -> pure (Unreadable (systemReason e))
-        Right False -> pure Damaged
+        Right False -> pure NoFile
         Right True ->
           try (blobIsIntact source digest) <&> \case
             Right isIntact -> if isIntact then Intact else Damaged

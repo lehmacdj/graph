@@ -2858,8 +2858,10 @@ runCommand' open = \case
     count Misfit "file has a type that its data contradicts" "files have types that their data contradicts"
     count DataAbsent "file couldn't be checked: its data isn't on this device" "files couldn't be checked: their data isn't on this device"
     count InConflict "file couldn't be checked: its data is in conflict" "files couldn't be checked: their data is in conflict"
-  Check -> byStore fsck \g -> withRunInIO \run ->
-    checkSQLiteGraph (run . echo . unpack) g.databaseFile g.directory
+  Check -> byStore fsck \g -> do
+    checked <- withRunInIO \run ->
+      try (checkSQLiteGraph (run . echo . unpack) g.databaseFile g.directory)
+    either (throwError @UserError) pure checked
   Fix mode scope -> flip byStore (const (echo nothingToFix)) do
     result <- tryError @UserError (fix mode scope)
     -- Neither the node files that a command which fix is part of read

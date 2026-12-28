@@ -51,12 +51,25 @@ logGivesTables dir = do
   void (changesGivingTables dir)
   -- and fsck raises no false alarm (some tests take files away)
   said <- newIORef []
-  Check.checkSQLiteGraph (\line -> modifyIORef said (line :)) Nothing dir
-    `catch` \(_ :: UserError) -> pure ()
-  let isExpected line =
-        any (`isInfixOf` line) ["not checked: ", "(blob-", "copied from a backup", "no damage"]
+  parts <- newIORef []
+  let trial = Check.Trial {onPart = \what -> modifyIORef parts (what :), maxPages = Nothing}
+      isExpected line =
+        any (`isInfixOf` line) (uncompared <> ["(blob-", "(files-not-on-device)", "copied from a backup"])
           || any (`isPrefixOf` line) (["1 change ", "… and "] <> map tshow [2 .. 9 :: Int])
-  readIORef said >>= (`shouldSatisfy` all isExpected)
+  result <- try (Check.checkSQLiteGraphWith trial (\line -> modifyIORef said (line :)) Nothing dir)
+  lines' <- readIORef said
+  case (result, lines') of
+    (Right (), final : others) -> do
+      final `shouldSatisfy` ("no damage found in " `isPrefixOf`)
+      others `shouldSatisfy` all isExpected
+    (Left (_ :: UserError), _) -> lines' `shouldSatisfy` all isExpected
+    _ -> expectationFailure "fsck said nothing"
+  -- it checked them all, up to the last of the tables, unless a test has given the
+  -- database another version, or a maintenance
+  unless (any (\line -> any (`isInfixOf` line) uncompared) lines') $
+    readIORef parts >>= (`shouldSatisfy` ("the table tombstone" `elem`))
+  where
+    uncompared = ["(newer-database)", "(prototype-database)", "(graph-in-maintenance: "]
 
 -- | 'logGivesTables', which gives the number of the changes in each state
 changesGivingTables :: FilePath -> IO [(Int64, Int64)]
@@ -119,4 +132,4 @@ rowFitsBytes conn n = do
 
 -- | Apply a valid change of the log to the tables, as the sync engine does
 applyStored :: Connection -> Int64 -> IO ()
-applyStored conn = Check.applyStored conn conn (const (pure ()))
+applyStored conn = Check.applyStored conn conn

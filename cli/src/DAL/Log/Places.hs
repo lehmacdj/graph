@@ -5,6 +5,7 @@ module DAL.Log.Places
   ( refuseUnfitPlace,
     warnOfProtectedFolder,
     isWithin,
+    isInICloudDrive,
 
     -- * Tests
     inICloudDrive,
@@ -26,11 +27,13 @@ import System.Posix.Files (deviceID, fileID, getFileStatus)
 -- name. Nothing has to be at the path yet.
 refuseUnfitPlace :: FilePath -> IO ()
 refuseUnfitPlace target = do
-  drive <- (</> "Library/Mobile Documents") <$> getHomeDirectory
-  whenM (target `isWithin` drive) . throwIO . OtherError $ inICloudDrive target
+  whenM (isInICloudDrive target) . throwIO . OtherError $ inICloudDrive target
   -- what isn't there yet will be on the disk of the directory it is made in
   known <- traverse isOnLocalDisk . reverse =<< withParents target
   when (headMay (catMaybes known) == Just False) . throwIO . OtherError $ onNetworkDrive target
+
+isInICloudDrive :: FilePath -> IO Bool
+isInICloudDrive target = isWithin target . (</> "Library/Mobile Documents") =<< getHomeDirectory
 
 inICloudDrive :: FilePath -> Text
 inICloudDrive target =

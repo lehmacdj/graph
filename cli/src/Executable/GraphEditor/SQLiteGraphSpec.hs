@@ -2502,8 +2502,8 @@ spec_labelsInCommands = do
       withLogGraph "ge test" (pure ()) dir \g ->
         execute
           g.database
-          "INSERT INTO device (device, count, read_to, retired_ms) \
-          \SELECT value, 0, 0, 5 FROM meta WHERE key = 'device_id'"
+          "INSERT INTO device (device, count, read_to, retired_ms, retired_by) \
+          \SELECT value, 0, 0, 5, value FROM meta WHERE key = 'device_id'"
           []
       let retired =
             "warning: this device is retired from the graph, so changes made here\

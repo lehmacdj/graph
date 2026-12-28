@@ -218,8 +218,9 @@ instance Show UserError where
       ++ (if count == 1 then " problem" else " problems")
       ++ ", listed above; fix repairs what it can and says what it can't"
   show (SQLiteCheckFailed 0 _) =
-    "fsck found no damage in what it checked, but couldn't check all that it should"
-      ++ " (check-incomplete); what is listed above as not checked may be damaged"
+    "fsck could not check all of the graph, so it can't say whether it is damaged"
+      ++ " (check-incomplete): what it could not check is listed above, and it found no damage in"
+      ++ " the rest"
   show (SQLiteCheckFailed count unchecked) =
     "the graph is damaged (damage-found): fsck found "
       ++ show count
@@ -227,7 +228,7 @@ instance Show UserError where
       ++ ", listed above with what helps"
       ++ ( if unchecked == 0
              then ""
-             else "; there may be more, since it couldn't check everything (check-incomplete)"
+             else "; there may be more, since it could not check all of the graph (check-incomplete)"
          )
   show (DamageNotRepaired count) =
     "the graph is still damaged (damage-not-repaired): fix did not repair "
