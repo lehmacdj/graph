@@ -299,12 +299,14 @@ public struct GraphActions: Sendable {
         var graph = entry ?? ConfiguredGraph(state.graph, remote: remote)
         // The switch would give the database another device id, and so the request would be lost.
         if state.mode == .local { try graph.checkNothingWaits(store.directory) }
-        let replaced = graph.graph == state.graph ? nil
+        // One that is still joining has no edits that the other graph could lack, and can't merge.
+        let isSame = graph.graph == state.graph
+        let replaced = isSame || state.maintenance == .joining ? nil
             : Replaced(
                 graph: state.graph, remote: graph.remote, configured: graph.place,
                 origin: graph.origin)
         // A request that waits ends only by the user's decision.
-        if replaced != nil || (given != nil && given?.remote != graph.remote.remote) {
+        if !isSame || (given != nil && given?.remote != graph.remote.remote) {
             graph.origin = nil
         }
         (graph.graph, graph.remote) = (state.graph, remote)

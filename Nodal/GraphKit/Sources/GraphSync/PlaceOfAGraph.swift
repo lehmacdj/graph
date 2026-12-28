@@ -157,8 +157,10 @@ private func command(_ program: String, _ arguments: String..., at remote: SyncR
 }
 
 extension GraphOrigin {
-    /// Whether it is about a database in this state, which hasn't gone yet.
-    package func fits(_ state: SyncState) -> Bool { from == state.place && device == state.device }
+    /// Whether it is about a database in this state, which hasn't gone yet (`LogStore.go`).
+    package func fits(_ state: SyncState) -> Bool {
+        from == state.place && device == state.device && state.maintenance != .joining
+    }
 
     /// What asks for the same in this directory.
     func command(_ directory: URL) -> String {

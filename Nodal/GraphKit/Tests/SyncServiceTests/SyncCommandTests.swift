@@ -2463,6 +2463,101 @@ func eventually(
         #expect(try await mac.run(["add", "moved"]).status == 0)
     }
 
+    /// A backup of a device that was still joining is put back while a move or a merge waits, and the
+    /// request goes. Both ways that the message names lead on: back to the old place, where the join
+    /// ends and the same can be asked for again, and to the new one as a new device.
+    @Test(arguments: [false, true], [false, true])
+    func unfinishedJoinWhileItWaits(isMerge: Bool, goesBack: Bool) async throws {
+        let (mac, store) = try await configured()
+        let old = try await store.graphID(), target = mac.remote.dropLast() + ["q"]
+        let there = isMerge ? try await mac.create("h") : store
+        if isMerge { _ = try await mac.run(["add", "h"] + target) }
+        try await mac.whileServing {
+            try await eventually {
+                let left = (try await store.unsentChanges(), try await there.unsentChanges())
+                return left.0.count == 0 && left.1.count == 0
+            }
+        }
+        let graph = try await there.graphID(), key = try await there.syncState().key
+        let device = Mac(bucketOf: mac)
+        #expect(try await device.run(["join", "d", old.hex] + mac.remote).status == 0)
+        // Until the command has closed the database, its files are SQLite's.
+        try await eventually {
+            !FileManager.default.fileExists(atPath: device.path("d") + "/graph.sqlite3-shm")
+        }
+        try FileManager.default.copyItem(atPath: device.path("d"), toPath: device.path("backup"))
+        // What this device sent later is only in the old bucket.
+        try await device.whileServing {
+            let joined = try device.store("d")
+            try await eventually { try await joined.historyProgress() == nil }
+            try await joined.write { _ = try $0.createNode() }
+            try await eventually { try await joined.unsentChanges().count == 0 }
+        }
+        let state = try await device.store("d").syncState()
+        let nodes = try await device.store("d").nodes()
+        try device.configuration.change {
+            let from = $0.graphs[0].graph.place
+            ($0.graphs[0].graphID, $0.graphs[0].prefix) = (graph, "q")
+            $0.graphs[0].origin = GraphOrigin(
+                isMerge ? .merge(key: try #require(key)) : .move, from: from,
+                to: $0.graphs[0].graph.place, device: state.device)
+        }
+        try FileManager.default.moveItem(atPath: device.path("d"), toPath: device.path("later"))
+        try FileManager.default.moveItem(atPath: device.path("backup"), toPath: device.path("d"))
+        let backup = try device.store("d")
+        if goesBack {
+            // The same before the service has seen it.
+            let before = try device.configuration.load()
+            let (status, text) = try await device.run(["add", "d"] + (isMerge ? [] : mac.remote))
+            #expect(status == 0 && text.contains("doesn't ask any more for a m"), "\(text)")
+            #expect(try device.configuration.load().graphs[0].origin == nil)
+            try device.configuration.change { $0 = before }
+        }
+        try await device.whileServing {
+            try await eventually {
+                try await backup.syncState().lastError?.contains("(remote-changed)") == true
+            }
+        }
+        let text = try await device.run(["status", "d"]).text
+        #expect(try await backup.maintenance() == .joining)
+        #expect(try device.configuration.load().graphs[0].origin == nil)
+
+        if goesBack {
+            let add = (["add", device.path("d")] + mac.remote).joined(separator: " ")
+            #expect(text.contains("`ge sync \(add)`"), "\(text)")
+            // Nobody is asked, as without a terminal.
+            let added = try await device.run(["add", "d"] + mac.remote)
+            #expect(added.status == 0 && added.text.contains("Syncing \(device.path("d")) (graph "))
+            try await device.whileServing {
+                try await eventually { try await backup.historyProgress() == nil }
+                #expect(try await backup.nodes() == nodes)
+                let words = isMerge ? ["join", "--merge", "d", graph.hex] : ["repair", "d"]
+                let again = try await device.run(words + target + ["--yes"])
+                #expect(again.status == 0, "\(again.text)")
+            }
+            #expect(try await backup.nodes().isSuperset(of: nodes))
+        } else {
+            #expect(text.contains("Otherwise move the directory away, and join"), "\(text)")
+            if !isMerge {
+                let moved = try await mac.whileServing {
+                    try await mac.run(["repair", "g", "--yes"] + target)
+                }
+                #expect(moved.status == 0, "\(moved.text)")
+            }
+            try FileManager.default.moveItem(atPath: device.path("d"), toPath: device.path("backup"))
+            let joined = try await device.run(["join", "d", graph.hex] + target)
+            #expect(joined.status == 0, "\(joined.text)")
+            let new = try device.store("d")
+            try await device.whileServing {
+                try await eventually { try await new.historyProgress() == nil }
+            }
+            #expect(try await new.nodes() == there.nodes())
+        }
+        let entry = try device.configuration.load().graphs[0]
+        #expect(entry.origin == nil && entry.graphID == graph && entry.prefix == "q")
+        #expect(try await device.store("d").syncState().place == entry.graph.place)
+    }
+
     /// The directory holds another graph than its entry names. Nothing tells a backup from before a
     /// merge from a graph that the user means to sync here, so `add` asks.
     @Test(arguments: [false, true]) func asksAboutAnotherGraph(isLocal: Bool) async throws {

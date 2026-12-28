@@ -24,7 +24,9 @@ extension LogStore {
     /// The step of a move or a merge (docs/storage-sync-next/rebuilding-and-recovery.md, The place
     /// of a graph). It takes the database to its new place, which a repair then fills. Nothing
     /// happens if the database isn't at the origin any more, as after an earlier call that was
-    /// interrupted, or if it is another device's.
+    /// interrupted, or if it is another device's. Nor if it is still joining, as a backup from
+    /// before the request can be: at the new place, it would count as complete once it has read
+    /// that, and what it lacks of the old one would be missing without a word.
     ///
     /// When this returns, whatever the database says of its place is on stable storage, so the
     /// request can go.
@@ -37,7 +39,7 @@ extension LogStore {
         // Also during a rebuild, which goes on afterwards.
         let hasGone = try await transaction(by: .request, isFlushed: true) {
             let state = try syncState()
-            guard state.place == origin, state.device == device else {
+            guard state.place == origin, state.device == device, state.maintenance != .joining else {
                 // SQLite flushes only what it writes, and with it all that came before.
                 try tables.setSyncState(SyncStateKey.flush, 1)
                 try tables.dropSyncState(SyncStateKey.flush)

@@ -421,6 +421,65 @@ private struct RecordingEntry: GraphEntry {
         #expect(await copy.entry == ConfiguredGraph(entry.graph, remote: entry.remote))
     }
 
+    /// A backup of a device that was still joining is put back while the request waits. At the new
+    /// place it would count as complete, without what it hadn't read. So it stays where it is, and
+    /// reads the rest once the entry is corrected.
+    @Test(arguments: [Way.move, .merge]) func unfinishedJoin(way: Way) async throws {
+        let other = try await world.synced(testGraph, oldOptions, 50)
+        if way == .merge { _ = try await world.synced(targetGraph, newOptions, 60) }
+        let store = try await world.setup(oldOptions).join(
+            testGraph, at: temporaryGraphDirectory(), in: world.old, options: world.options)
+        let old = ConfiguredGraph(testGraph, remote: oldOptions)
+        let source = try Machine(world, store.directory, old)
+        let backup = try source.copied()
+        try await source.cycle()
+        try await ask(source, way)
+        let entry = try #require(await source.entry)
+        #expect(entry.origin?.fits(try await source.store.syncState()) == true)
+        #expect(entry.origin?.fits(try await backup.store.syncState()) == false)
+
+        await backup.set(entry)
+        let counts = await requests()
+        let cycle = try #require(try await backup.cycle())
+        #expect(cycle.state == .remoteChanged)
+        #expect(cycle.error?.contains("hasn't read the whole history") == true)
+        #expect(await requests() == counts)
+        #expect(await backup.entry == ConfiguredGraph(entry.graph, remote: entry.remote))
+        #expect(try await backup.store.maintenance() == .joining)
+        await backup.set(old)
+        #expect(try await backup.cycle()?.error == nil)
+        #expect(try await backup.store.maintenance() == nil)
+        #expect(try await backup.store.contents() == other.store.contents())
+    }
+
+    /// A backup that was made during a rebuild lacks facts, but no changes. It goes to the new place,
+    /// and finishes the rebuild before anything else.
+    @Test(arguments: Way.allCases) func interruptedRebuild(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        let backup = try source.copied()
+        let contents = try await source.store.contents()
+        world.commit.change { $0 = { throw Stopped() } }
+        await #expect(throws: Stopped.self) { try await backup.store.rebuildFromLog() }
+        world.commit.change { $0 = {} }
+        try await ask(source, way)
+        await backup.set(await source.entry)
+        _ = try await backup.device()
+        #expect(try await backup.store.syncState().place == GraphPlace(way.target, otherRemote))
+        #expect(try await backup.store.maintenance() == .rebuilding)
+        #expect(try await backup.store.contents() != contents)
+
+        let tooEarly = Shared(0)
+        for bucket in [world.old, world.new] {
+            bucket.before { [store = backup.store] _, _ in
+                if try await store.maintenance() != nil { tooEarly.change { $0 += 1 } }
+            }
+        }
+        #expect(try await backup.cycle()?.error == nil)
+        #expect(tooEarly.value == 0)
+        #expect(try await backup.store.maintenance() == nil)
+        try await expectWhole([other, backup], way)
+    }
+
     /// Once the graph has gone, a backup from before that doesn't follow by itself. Its edits wait,
     /// and come along if the user asks for the same again.
     @Test(arguments: Way.allCases) func olderBackupAfterwards(way: Way) async throws {
