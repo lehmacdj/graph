@@ -16,7 +16,7 @@ func withPushLogContext<T>(_ context: String..., @_implicitSelfCapture operation
     try $taskLogContext.withValue(taskLogContext + context, operation: operation)
 }
 
-func withPushLogContext<T>(_ context: String..., @_implicitSelfCapture operation: () async throws -> T) async rethrows {
+nonisolated(nonsending) func withPushLogContext<T>(_ context: String..., @_implicitSelfCapture operation: nonisolated(nonsending) () async throws -> T) async rethrows {
     try await $taskLogContext.withValue(taskLogContext + context, operation: operation)
 }
 
