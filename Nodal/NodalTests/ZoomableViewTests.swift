@@ -102,6 +102,8 @@ private final class Toggle {
 @MainActor
 private final class AppearanceCounter {
     var count = 0
+    /// What the content was last drawn with.
+    var isOn: Bool?
 }
 
 private struct PreventSleepingHost: View {
@@ -109,7 +111,8 @@ private struct PreventSleepingHost: View {
     let counter: AppearanceCounter
 
     var body: some View {
-        Color.red
+        counter.isOn = toggle.isOn
+        return Color.red
             .onAppear { counter.count += 1 }
             .preventSleeping(toggle.isOn)
     }
@@ -121,6 +124,7 @@ private struct PreventSleepingHost: View {
 /// discarding its zoom and scroll position.
 @MainActor
 @Test func togglingPreventSleepingPreservesContentIdentity() async throws {
+    #expect(!UIApplication.shared.isIdleTimerDisabled, "something else prevents sleep")
     let toggle = Toggle()
     let counter = AppearanceCounter()
     let host = UIHostingController(
@@ -144,5 +148,10 @@ private struct PreventSleepingHost: View {
     while UIApplication.shared.isIdleTimerDisabled, ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(5))
     }
-    #expect(UIApplication.shared.isIdleTimerDisabled == false)
+    #expect(UIApplication.shared.isIdleTimerDisabled == false, """
+        the view was last drawn with \(String(describing: counter.isOn)); \
+        app \(UIApplication.shared.applicationState.rawValue), \
+        scene \(String(describing: window.windowScene?.activationState.rawValue)), \
+        window \(window.isKeyWindow ? "key" : "not key")\(window.isHidden ? ", hidden" : "")
+        """)
 }
