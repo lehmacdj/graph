@@ -1185,6 +1185,15 @@ spec_unreadableData = againIfGeIsKilled do
             `shouldReturn` by (headEx signals)
           B.readFile survivor `shouldReturn` "one"
           doesPathExist merged `shouldReturn` False
+    -- it has read both files by then and waits to write the first (a signal that
+    -- arrives earlier ends it as well)
+    for_ [[sigINT, sigINT], [sigTERM], [sigHUP]] \signals ->
+      it ("and ends while nothing is changed yet, at the signals " <> show signals) $
+        withSwap \directory first' _ -> do
+          before <- directoryAsItIs directory
+          whileHeld directory first' swap (threadDelay 2000000 $> True) (signalled signals)
+            `shouldReturn` by (headEx signals)
+          directoryAsItIs directory `shouldReturn` before
     it "of another program that changes it meanwhile" $
       withSwap \directory first' second -> do
         whileHeld directory second swap (holds first' "the longer one") (\_ -> B.writeFile second "edited")

@@ -3,7 +3,6 @@
 module DAL.FileSystemOperations.Data where
 
 import DAL.DirectoryFormat
-import DAL.Interpreters (withUnliftIORawGraphUserError)
 import DAL.RawGraph
 import DAL.Serialization (readFileIfThere)
 import Error.Catching
@@ -68,11 +67,12 @@ writeNodeData_ nid extension rawData = do
 
 -- | Replace the data of these nodes as one change: what a file held may be
 -- nowhere else than in this change, which has it for another of the nodes
--- (@swd@). So nothing ends the program between two of the files, as with the
--- node files of a change, and if one can't be written, the others aren't, and
--- the ones that were get back what they held. The files that grow the most come
--- first: if the disk is full, that fails before another one is emptied. A file
--- that no longer holds what the change read counts as one that can't be written.
+-- (@swd@). So if one can't be written, the others aren't, and the ones that
+-- were get back what they held, and nothing ends the program between two of
+-- them (that is for the caller to see to: 'holdingBetweenFiles'). The files that
+-- grow the most come first: if the disk is full, that fails before another one
+-- is emptied. A file that no longer holds what the change read counts as one
+-- that can't be written.
 replaceNodeData_ ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
   String ->
@@ -86,7 +86,7 @@ replaceNodeData_ extension nodes = do
         embedCatchingErrors . coordinateWriting path False defaultWritingOptions $
           \path' -> do
             asExpected <- maybe False isExpected <$> readFileIfThere path'
-            when asExpected $ writeFile path' new >> graphFileChanged writes
+            when asExpected $ changingGraphFile writes (writeFile path' new)
             pure asExpected
       replacing written = \case
         [] -> pure Nothing
@@ -109,9 +109,7 @@ replaceNodeData_ extension nodes = do
           "something else, another program or a sync, changed it after this"
             <> " change had read it (changed-meanwhile)"
       growth (_, (old, new)) = length new - length old
-  -- (what runs in there has a lock of its own)
-  withUnliftIORawGraphUserError \(UnliftIO run) ->
-    changingGraphFiles writes . run $ replacing [] (sortOn (Down . growth) nodes)
+  uninterruptibleMask_ $ replacing [] (sortOn (Down . growth) nodes)
 
 deleteNodeData_ ::
   (Members [RawGraph, IOE, Error UserError] effs) =>

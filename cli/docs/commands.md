@@ -2409,5 +2409,5 @@ section 1, is meant, and no bug.)
 - **Ctrl-C does not stop a command that waits for a node file** that
   another program holds, or that is not downloaded: the interrupt
   takes effect once the system gives the file (5.1). SIGTERM and SIGHUP
-  end `ge` within about half a second there too, unless a change is being
-  written and waits for the file.
+  end `ge` within about half a second there too, and a second Ctrl-C at once,
+  unless a part of the change is written already.

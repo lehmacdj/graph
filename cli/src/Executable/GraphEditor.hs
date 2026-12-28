@@ -548,7 +548,8 @@ noGraphDirectory graphDir = do
 --
 -- A second SIGTERM or SIGHUP ends the process without waiting for anything
 -- but a change in progress, and so does one that arrives after the program.
--- (A change waits without limit for a file that file coordination holds back.)
+-- (A change of which a part is written waits without limit for a file that file
+-- coordination holds back.)
 --
 -- The first SIGINT is the usual exception, and a second one ends the process
 -- like a second SIGTERM. The runtime's own handler is gone after the first, and

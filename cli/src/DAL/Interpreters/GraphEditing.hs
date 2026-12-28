@@ -27,7 +27,7 @@ import MyPrelude
 -- ('DataNotWritten'). A change to data alone is refused like any other change
 -- if the node files that the action read are damaged.
 --
--- An interrupt or a signal that arrives once the node files are being written
+-- An interrupt or a signal that arrives once the first file is being written
 -- waits until the data is written too: a node that @mg@ merged away would be
 -- gone, and its data in a file that no node has. (It doesn't if all of the data
 -- is new: 'writeDataChanges'.)
@@ -52,17 +52,14 @@ runGraphEditingTransactionally action = do
         | state == E.Unmasked = withRunInIO \run -> E.interruptible (run act)
         | otherwise = act
   writes <- getGraphWrites
-  holding <- newIORef False
-  let -- asked once the action is done, before its node files are written
-      changesData = do
-        changes <- not . null <$> pendingDataChanges
-        when changes $ takeMVar writes.betweenFiles >> writeIORef holding True
-        pure changes
-  mask_ $
-    ( runGraphDataEditingTransactionally
-        . runGraphMetadataEditingTransactionally changesData
-        . deletingDataWithNodes
-        . copyingDataToNodesThatAreThere
-        $ asBefore action
-    )
-      `finally` whenM (readIORef holding) (putMVar writes.betweenFiles ())
+  mask_ $ holdingBetweenFiles writes \holdFromFirstFile -> do
+    let -- asked once the action is done, before its node files are written
+        changesData = do
+          changes <- not . null <$> pendingDataChanges
+          when changes $ liftIO holdFromFirstFile
+          pure changes
+    runGraphDataEditingTransactionally
+      . runGraphMetadataEditingTransactionally changesData
+      . deletingDataWithNodes
+      . copyingDataToNodesThatAreThere
+      $ asBefore action

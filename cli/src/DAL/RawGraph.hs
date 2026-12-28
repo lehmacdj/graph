@@ -32,7 +32,8 @@ data GraphStore = NodeFiles | SQLiteStore LogGraph
 --   left behind by that, and not by what its commands are known to do.
 -- * A lock that is held while files are being changed, so that the program
 --   can end without cutting a change short ('noMoreGraphChanges'), and one
---   that a transaction holds from its node files to the last of its data.
+--   that a transaction holds from the first file that it changes to the last
+--   of its data, with what takes that one ('holdingBetweenFiles').
 -- * Which of the changes the user has been told of when a command line was
 --   last stopped ('untoldGraphChanges'): the ones from the first of these
 --   counts on, as they were when the count was the second. And the same of
@@ -40,6 +41,7 @@ data GraphStore = NodeFiles | SQLiteStore LogGraph
 data GraphWrites = GraphWrites
   { changing :: MVar (),
     betweenFiles :: MVar (),
+    beforeFile :: IORef (IO ()),
     changed :: IORef Int,
     told :: IORef (Int, Int),
     named :: IORef (Int, Int)
@@ -49,7 +51,7 @@ makeEffect ''RawGraph
 
 newGraphWrites :: IO GraphWrites
 newGraphWrites =
-  GraphWrites <$> newMVar () <*> newMVar () <*> newIORef 0 <*> newIORef (0, 0) <*> newIORef (0, 0)
+  GraphWrites <$> newMVar () <*> newMVar () <*> newIORef (pure ()) <*> newIORef 0 <*> newIORef (0, 0) <*> newIORef (0, 0)
 
 -- | Run what changes files of the graph and belongs together (the files of
 -- one change): 'noMoreGraphChanges' waits for it to be over, and no
@@ -61,7 +63,26 @@ newGraphWrites =
 -- write the files in between two files.) The files that it changes are
 -- counted one by one, with 'graphFileChanged'.
 changingGraphFiles :: GraphWrites -> IO a -> IO a
-changingGraphFiles writes = withMVar writes.changing . const . E.uninterruptibleMask_
+changingGraphFiles writes change = do
+  E.mask_ (join (readIORef writes.beforeFile))
+  withMVar writes.changing . const $ E.uninterruptibleMask_ change
+
+-- | Run an action that changes files in several steps which belong together
+-- (the node files, then the data) once it has run what it is given: from the
+-- first file that is changed then, 'noMoreGraphChanges' waits for the end of the
+-- action. Before that nothing is half done, so the program can still end,
+-- also while the action waits for that first file, which another program can
+-- hold for as long as it likes. The caller masks exceptions.
+holdingBetweenFiles :: (IOE :> es) => GraphWrites -> (IO () -> Eff es a) -> Eff es a
+holdingBetweenFiles writes action = do
+  holding <- newIORef False
+  let hold = do
+        takeMVar writes.betweenFiles
+        writeIORef writes.beforeFile (pure ())
+        writeIORef holding True
+  action (writeIORef writes.beforeFile hold) `finally` do
+    writeIORef writes.beforeFile (pure ())
+    whenM (readIORef holding) (putMVar writes.betweenFiles ())
 
 -- | A file of the graph was changed. To be said where it was, in such a way
 -- that nothing can stop the thread between the change and this
@@ -228,6 +249,16 @@ spec_graphWrites = do
     -- and of nothing at a stop of a line that changed nothing
     third <- graphFilesChanged
     liftIO . (`shouldBe` 0) =<< untoldGraphChanges third
+  it "lets the program end before the first file of several steps, not between two" do
+    writes <- newGraphWrites
+    let canEnd = isJust <$> tryReadMVar writes.betweenFiles
+    runEff . mask_ $ holdingBetweenFiles writes \holdFromFirstFile -> liftIO do
+      holdFromFirstFile
+      canEnd `shouldReturn` True
+      changingGraphFile writes canEnd `shouldReturn` False
+      canEnd `shouldReturn` False
+      changingGraphFile writes canEnd `shouldReturn` False
+    canEnd `shouldReturn` True
   it "waits for a change in progress before no more are let in" do
     writes <- newGraphWrites
     started <- newEmptyMVar
