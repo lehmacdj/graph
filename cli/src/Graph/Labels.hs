@@ -156,13 +156,17 @@ childrenNamed parent text = do
   there <- getNodeEdges parent Out (Just labels)
   pure . sort . ordNub $ maybe [] (map (.node) . toList . (.outgoing)) there
 
+-- | What a path has to lead to. The id of a node can stand for a way to it, but
+-- not for the edge that a path ends with.
+data OnePlace = OneNode | OneEdge
+
 -- | Resolve a path that has to lead to one node or edge, for a command that
 -- changes the graph: refused if a regex skips a label whose text can't be had,
 -- since that one could match too, unless the path says to skip it
 -- (docs/storage-sync-next/labels-and-system-nodes.md, "Label texts on a
 -- device")
-needingOne :: (Labels :> r, Error UserError :> r) => Eff r a -> Eff r a
-needingOne = interpose \env -> \case
+needingOne :: (Labels :> r, Error UserError :> r) => OnePlace -> Eff r a -> Eff r a
+needingOne place = interpose \env -> \case
   TextsNotRead setting labels
     | isNothing setting || (setting == Just WaitForTexts && not (any canBeWaitedFor labels)) ->
         throwError (OtherError (refusal labels))
@@ -176,8 +180,12 @@ needingOne = interpose \env -> \case
             <> " whose text can't be had, and which could match too: "
             <> intercalate ", " (map renderKnownLabel (take 5 (toList labels)))
             <> (if length labels > 5 then ", …" else "")
-            <> "; nothing was changed. Write the id (@N) of the label or of the"
-            <> " node instead of the regex, "
+            <> "; nothing was changed. Write the id of the label (*@N)"
+            <> ( case place of
+                   OneNode -> " or of the node (@N)"
+                   OneEdge -> ""
+               )
+            <> " instead of the regex, "
             <> ( if all ((== NotOnDevice) . snd) (concatMap unreadTexts labels)
                    then
                      "put %override({label-texts = wait}, …) around the regex to"

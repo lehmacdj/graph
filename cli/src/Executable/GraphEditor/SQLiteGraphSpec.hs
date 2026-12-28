@@ -2077,6 +2077,9 @@ spec_labelsInCommands = do
             -- waiting is advised only where it can help
             let advised = "%override({label-texts = wait}, …)" `isInfixOf` decodeUtf8 @Text err
             (fault.name, line, advised) `shouldBe` (fault.name, line, fault.name == "missing")
+            -- and the id of a node only where it can stand for the path
+            let takesEdge = any (`isPrefixOf` line) [c <> one | c <- ["rn ", "cl ", "rn --all-parents "]]
+            says $ "the id of the label (*@N)" <> (if takesEdge then "" else " or of the node (@N)") <> " instead of the regex"
             unless advised $ says (fault.reason dir)
             (line,) <$> edgesIn dir `shouldReturn` (line, before)
         withLogGraph "ge test" (pure ()) dir \g ->

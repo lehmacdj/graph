@@ -892,7 +892,7 @@ construct ::
   Eff r Constructed
 construct construction maxRepairs prompt cur asTyped p = do
   (planned, notes) <-
-    needingOne (planConstruction construction maxRepairs prompt cur asTyped p)
+    needingOne OneNode (planConstruction construction maxRepairs prompt cur asTyped p)
   traverse_ warnText notes
   case planned of
     Nothing -> pure (Constructed mempty 0)
@@ -927,7 +927,7 @@ relabelPath ::
   UnderParents ->
   Eff r ()
 relabelPath removeOriginal cur source destination = do
-  rs <- resolvingOne source (resolveCommandQuery cur)
+  rs <- resolvingOne OneEdge source (resolveCommandQuery cur)
   let command = if removeOriginal then "rn" else "cl"
   -- routes that differ only in which twins label their edges are one
   (selected, twins) <- case NE.groupAllWith readsAs (selectedConcreteRoutes rs) of
@@ -953,7 +953,7 @@ relabelPath removeOriginal cur source destination = do
         )
   let edgesTo q = prospectiveEdges command cur q hop.target
   (edges, needsOne) <- case destination of
-    UnderOne q -> (,True) <$> resolvingOne q edgesTo
+    UnderOne q -> (,True) <$> resolvingOne OneNode q edgesTo
     UnderAll q -> (,False) <$> edgesTo q
   when (null edges) $
     throwError . OtherError $

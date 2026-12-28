@@ -121,7 +121,7 @@ singleErr cmd xs =
 
 targetsForOne ::
   (Paths.PathReading effs, Error UserError :> effs) => NID -> ForOne -> Eff effs (Set NID)
-targetsForOne nid p = resolvingOne p (Paths.queryTargets nid)
+targetsForOne nid p = resolvingOne OneNode p (Paths.queryTargets nid)
 
 -- | The node that the path leads to
 targetOf ::
@@ -334,8 +334,8 @@ expandWith use p0 = do
       -- mk chooses one node of a %targets(…), but takes each match of a
       -- %all(…)
       (expandingTargets, expandingAllOf) = case use of
-        QueriedForOne -> (needingOne, needingOne)
-        Built _ -> (needingOne, id)
+        QueriedForOne -> (needingOne OneNode, needingOne OneNode)
+        Built _ -> (needingOne OneNode, id)
         _ -> (id, id)
   p <- expandingTargets (handleDirectivesWith (pure plus) interpretDirective marked)
   if null marks

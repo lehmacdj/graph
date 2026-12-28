@@ -12,7 +12,7 @@ module Graph.PathPattern.ForOne
 where
 
 import Error.UserError
-import Graph.Labels (Labels, needingOne)
+import Graph.Labels (Labels, OnePlace, needingOne)
 import Models.Path.Simple (Path)
 import MyPrelude
 
@@ -32,8 +32,12 @@ expandedForOne expand = ForOne <$> expand QueriedForOne
 
 -- | Resolve the path in this way
 resolvingOne ::
-  (Labels :> r, Error UserError :> r) => ForOne -> (Path -> Eff r a) -> Eff r a
-resolvingOne (ForOne p) resolve = needingOne (resolve p)
+  (Labels :> r, Error UserError :> r) =>
+  OnePlace ->
+  ForOne ->
+  (Path -> Eff r a) ->
+  Eff r a
+resolvingOne place (ForOne p) resolve = needingOne place (resolve p)
 
 -- | The path, to say something about it: 'resolvingOne' is what resolves it
 expandedPath :: ForOne -> Path
