@@ -104,6 +104,7 @@ import System.Posix.Process
     executeFile,
     exitImmediately,
     forkProcess,
+    getProcessID,
     getProcessStatus,
   )
 import System.Posix.Signals qualified as Signals
@@ -477,6 +478,12 @@ cleaningUpAtSignal action = do
 -- handler before, the runtime's own, which such a one then goes to. That is
 -- for one signal, so that a second Ctrl-C ends a program that is stuck, but
 -- 'Signals.installHandler' returns it as one for all.
+--
+-- To be run by the main thread. While the runtime installs a handler for a
+-- signal, it blocks that signal with @sigprocmask@, which on macOS blocks it in
+-- every thread of the process, and the system holds one that arrives then for
+-- the main thread. That gets it at once if it is what installed the handler,
+-- and otherwise only when it next wakes (see "System.HeldSignals").
 endedBySignals ::
   [Signals.Signal] -> (Signals.Signal -> UntilSignal -> IO ()) -> IO () -> IO a -> IO a
 endedBySignals signals arrives doneLast action = do
@@ -1061,7 +1068,11 @@ spec_repl = do
                     whenM ((== nullFunPtr) <$> systemHandler Signals.sigINT) $
                       yield >> untilInstalled
               untilInstalled
-              Signals.raiseSignal Signals.sigINT
+              -- to the process, as one from outside is. What 'raiseSignal'
+              -- sends is for the calling thread alone: macOS shows the handler
+              -- while installing it still blocks the signal, and a signal to
+              -- this thread was then held for good
+              Signals.signalProcess Signals.sigINT =<< getProcessID
             isReady
             cleaningUpAtSignal asleep
         )
