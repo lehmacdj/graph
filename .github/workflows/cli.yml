@@ -4,12 +4,12 @@ on:
   pull_request:
     paths:
       - 'cli/**'
-      - '.github/workflows/ormolu.yml'
+      - '.github/workflows/cli.yml'
   push:
     branches: [main]
     paths:
       - 'cli/**'
-      - '.github/workflows/ormolu.yml'
+      - '.github/workflows/cli.yml'
   issue_comment:
     types: [created]
 
@@ -23,10 +23,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     if: github.event_name != 'issue_comment'
     strategy:
+      # each system's result is worth having when the other fails
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # ubuntu-26.04 has no libpcre3-dev, which pcre-light needs
+        os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true # cli/haskeline
       - name: Install system dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -74,7 +79,7 @@ jobs:
       - name: Setup git user info
         run: |
           app_name='${{ steps.app-token.outputs.app-slug }}[bot]'
-          app_id="$(gh api "/users/$app_name" --jq .id)"
+          user_id="$(gh api "/users/$app_name" --jq .id)"
           app_email="${user_id}+${app_name}@users.noreply.github.com"
           git config --global user.name "$app_name"
           git config --global user.email "$app_email"
@@ -116,6 +121,8 @@ jobs:
       - uses: haskell-actions/run-ormolu@v17
         with:
           mode: ${{ github.event_name == 'issue_comment' && 'inplace' || 'check' }}
+          # versions format differently: keep this the one that `jj fix` runs
+          version: 0.9.0.0
           pattern: |
             cli/**/*.hs
 
