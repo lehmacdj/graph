@@ -798,6 +798,24 @@ app = "-"
 
 [[rule]]
 section = "label-texts-on-a-device"
+text = "If a command that changes the graph needs a single node or edge there, as `rn` does, and a step skipped a label, it refuses, since the skipped one could match too."
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "The error says why, and names the ways out: the id, or waiting for the texts."
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Commands that take many go on with those that match."
+app = "-"
+gap = "Not tried with a command that changes the graph."
+
+[[rule]]
+section = "label-texts-on-a-device"
 text = "the command fails with the error of the wanted file, before it writes anything"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
