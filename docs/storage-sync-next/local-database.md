@@ -14,6 +14,8 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 
 ## Connections and transactions
 
+**SQLite itself.** `ge`, the sync service and the app hold the same SQLite, compiled from the source that sqlite.org releases, which is never patched. Only compile options are ours. No program opens a graph through the system's library: Apple's flushes with `F_BARRIERFSYNC` where `fullfsync = 1` asks for `F_FULLFSYNC`, so a power failure can undo edits that a user saw succeed. And versions before 3.51.3, but for the backports 3.44.6 and 3.50.7, can lose committed pages if two processes write at the same instant ([WAL-reset bug](https://sqlite.org/wal.html)). A program has only one copy, since closing a file through a second one would drop the first one's locks.
+
 - The database is in WAL mode, with `foreign_keys` off and `synchronous = NORMAL`, except for transactions that write changes of this device (see Durability).
 - Every connection that can write sets `PRAGMA checkpoint_fullfsync = 1`, so that a checkpoint that any process runs moves commits into `graph.sqlite3` with `F_FULLFSYNC`. Otherwise a checkpoint could move an edit out of the WAL, where it was flushed, with only a plain `fsync`.
 - Every connection sets a busy timeout of 5 seconds, and every one that can write also `PRAGMA journal_size_limit = 67108864` (64 MiB). The size limit truncates the WAL after the checkpoint that follows a long transaction, since SQLite otherwise reuses the file without shrinking it. [AGENT CHOICE: long-write-lock]
