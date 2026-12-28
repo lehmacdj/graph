@@ -740,9 +740,9 @@ formal = ["import/check.py#check_cases"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses places that can't be used, without leaving anything",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph in iCloud Drive, by any name",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes no SQLite graph on a network drive",
 ]
 app = "-"
-gap = "Network drives are not refused yet."
 
 [[rule]]
 section = "importing-node-files"
@@ -815,7 +815,35 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "stops the import before it reads any data (`unknown-files`)"
+text = "**Files that the import doesn't know** don't stop it. It leaves them out, and they stay with the old graph."
+formal = ["import/check.py#check_seeds", "import/source.py#snapshot"]
+app = "-"
+gap = "Not built yet: `ge` still refuses."
+
+[[rule]]
+section = "importing-node-files"
+text = "It says nothing about them, whether `.gitignore`, `.git` or any other name."
+formal = ["import/check.py#check_skipped"]
+app = "-"
+gap = "Not built yet: `ge` still refuses."
+
+[[rule]]
+section = "importing-node-files"
+text = "Only a conflict copy of iCloud (`<id> 2.data`, `<id> 2.json`) gets a warning, at the end of the summary"
+formal = ["import/check.py#check_report"]
+app = "-"
+gap = "Not built yet: `ge` still refuses."
+
+[[rule]]
+section = "importing-node-files"
+text = "whether it is the same as the file without the number, differs from it, or is the only one"
+formal = ["import/source.py#compare_copy", "import/check.py#check_report"]
+app = "-"
+gap = "Not built yet: `ge` still refuses."
+
+[[rule]]
+section = "importing-node-files"
+text = "What belongs to a node but can't be read still stops the import (`unreadable-files`), with a list of all of it: a placeholder of iCloud (`.<id>.json.icloud`, `.<id>.data.icloud`), which has to be downloaded first"
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
@@ -824,16 +852,37 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "That includes a pipe, a socket or a device with such a name"
+text = "a directory, a broken link, a pipe, a socket or a device with the name of a data file"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses data that is no file, and takes links to files",
+]
 app = "-"
-ge = ["cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data","cli/src/Graph/Import/NodeFilesSpec.hs#refuses data that is no file, and takes links to files"]
+gap = "The random graphs have no socket and no device."
 
 [[rule]]
 section = "importing-node-files"
-text = "says of those whose name holds a node id that they may be that node's data"
+text = "One with the name of a node file is damage (`damaged-graph`)."
+formal = ["import/check.py#check_refusal"]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If a node file is missing and its placeholder or a conflict copy of it is there, the message on the damage names that too"
 formal = ["import/check.py#check_refusal"]
 ge = [
-  "cli/src/Graph/Import/NodeFiles/Source.hs#says whose data a file may be, and shows characters that can't be seen",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#names the placeholders of node files beside damage",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#names the conflict copies of a missing node file beside damage",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "A link that leads to a file counts as that file."
+formal = []
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#refuses data that is no file, and takes links to files",
 ]
 app = "-"
 
@@ -1096,7 +1145,7 @@ section = "importing-node-files"
 text = "The list begins by telling the user to make a copy of the graph, to tidy up and import there, and to keep the original until the new graph has been checked"
 formal = ["import/check.py#check_refusal"]
 ge = [
-  "cli/src/Graph/Import/NodeFilesSpec.hs#says to work in a copy, and moves no two files aside to one name",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#says to work in a copy, and moves no file aside to a name that is in use",
 ]
 app = "-"
 

@@ -108,6 +108,7 @@ importNodeFilesWith clock reached program cutFutureTimes source' target' = reada
       orChanged action =
         readably Import action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
   (plan, withData) <- orChanged (readSource clock reached importing cutFutureTimes source noted)
+  copies <- describeConflictCopies source noted
   attributes <- orChanged . for (toList withData) $ \n ->
     (n,) <$> userAttributes (legacyNodeDataFile source n)
   sayErr $
@@ -124,7 +125,7 @@ importNodeFilesWith clock reached program cutFutureTimes source' target' = reada
         pure (lostEdges plan typesGiven)
       naming path e = e {ioe_filename = ioe_filename e <|> Just path}
   buildInPlace Import target buildUnchanged $ \lost ->
-    sayErr (summary plan lost attributes)
+    sayErr (summary plan lost attributes copies)
 
 failWith :: Text -> IO a
 failWith = throwIO . OtherError
@@ -207,7 +208,6 @@ copyFirst importing source = do
 -- with which the rest can't be told.
 readSource :: IO POSIXTime -> (Stage -> IO ()) -> (Bool -> FilePath -> Text) -> Bool -> FilePath -> SourceFiles -> IO (Plan, Set NID)
 readSource clock reached importing cutFutureTimes source noted = do
-  let unknown = unknownFiles noted
   asideAlready <- listDirectory asideDirectory `catch` \(_ :: IOError) -> pure []
   let -- one for each file, so that no two steps have the same target
       asideNames = newLabels (setFromList (map pack asideAlready)) [(name, pack name) | name <- keys noted]
@@ -217,7 +217,6 @@ readSource clock reached importing cutFutureTimes source noted = do
           <> inShell (source </> name)
           <> " "
           <> inShell (asideDirectory </> unpack (findWithDefault (pack name) name asideNames))
-  described <- traverse (uncurry (describeUnknownIn aside source noted)) (mapToList unknown)
   let withDirectory problems
         | any (pack asideSuffix `isInfixOf`) problems =
             ( "No step here deletes a file. Those that aren't needed are moved aside, to a directory \
@@ -226,42 +225,34 @@ readSource clock reached importing cutFutureTimes source noted = do
             )
               : problems
         | otherwise = problems
-      ofUnknown =
-        listing
-          ( "ge knows only the node files (<id>.json) and data files (<id>.data) of a graph, so \
-            \nothing of these would be in the new graph (unknown-files)"
-          )
-          described
-  -- reading a pipe would wait for good
-  when (any (\(name, f) -> isNodeFile name && f.kind == Waiting) (mapToList unknown)) $ refuse (importing cutFutureTimes) source (withDirectory ofUnknown)
+      damaged what = do
+        copying <- copyFirst (importing cutFutureTimes) source
+        failWith . intercalate "\n\n" $
+          [ "the graph at "
+              <> pack source
+              <> " is damaged ("
+              <> what
+              <> "), so it wasn't imported (damaged-graph). In ge, `fsck` lists what is wrong with it, and \
+                 \`fix` repairs it.\nThis opens the graph: "
+              <> opening,
+            copying
+          ]
+            <> listing
+              "look at these before you run fix, which removes the edges to a node whose file is \
+              \missing"
+              (besideMissingNodeFiles source noted)
+  -- reading one would wait for good, also in ge
+  for_ [name | (name, f) <- mapToList noted, isNodeFile name, f.kind == Waiting] \name ->
+    damaged (pack name <> " is a pipe, a socket or a device, which has to go first")
   scan <-
     runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source scanGraph))
       >>= either throwIO pure
   reached NodeFilesRead
   let damage = length (scanDamage scan.files)
-  copying <- copyFirst (importing cutFutureTimes) source
-  when (damage > 0) . failWith $
-    "the graph at "
-      <> pack source
-      <> " is damaged ("
-      <> counted damage "problem"
-      <> "), so it wasn't imported (damaged-graph). In ge, `fsck` lists what is wrong with it, and \
-         \`fix` repairs it.\nThis opens the graph: "
-      <> opening
-      <> "\n\n"
-      <> copying
-      <> if null unknown
-        then ""
-        else
-          "\n\nThere "
-            <> (if length unknown == 1 then "is " else "are ")
-            <> counted (length unknown) "file"
-            <> " in it that ge doesn't know, such as one that iCloud hasn't downloaded. Look at \
-               \that first, since fix removes the edges to a node whose file is missing:\n- "
-            <> intercalate "\n- " (withDirectory described)
+  when (damage > 0) $ damaged (counted damage "problem")
   now <- clock
   let nodes = readableNodes scan.files
-      dataFiles = setFromList [n | n <- keys scan.files.others, dataFile n `member` noted, dataFile n `notMember` unknown]
+      dataFiles = setFromList [n | n <- keys scan.files.others, ((.kind) <$> lookup (dataFile n) noted) == Just File]
       withData = dataFiles `Set.intersection` Map.keysSet nodes
       orphans = dataFiles `difference` Map.keysSet scan.files.nodes
       -- where the file system ignores capitals, the old ge reads these files
@@ -311,7 +302,9 @@ readSource clock reached importing cutFutureTimes source noted = do
     fmap (mapFromList @(Map NID [Text])) . for (toList (withData `Set.intersection` (systemData <> ownIds <> setFromList [u.node | u <- toList inUse]))) $ \n ->
       (n,) <$> (userAttributes (file n) `catch` \(_ :: IOError) -> pure [])
   let problems =
-        ofUnknown
+        listing
+          "these belong to nodes, but can't be read (unreadable-files)"
+          (unreadableFiles noted)
           <> listing
             "fields that ge doesn't know, or that are there twice, of which ge reads only one, \
             \so they would be lost (unknown-fields). Remove them from the node files with a text \
@@ -545,8 +538,8 @@ writePlan tx plan contents = do
       if taken then freshNode else pure n
 
 -- | What was imported, and what looks different in the new graph
-summary :: Plan -> [Edge Text] -> [(NID, [Text])] -> Text
-summary plan lost attributes =
+summary :: Plan -> [Edge Text] -> [(NID, [Text])] -> [Text] -> Text
+summary plan lost attributes copies =
   intercalate "\n" $
     ( "imported "
         <> counted (length plan.nodes) "node"
@@ -590,3 +583,7 @@ summary plan lost attributes =
           \of favorites or worse nodes, whose edges without a label make members, so the new graph \
           \shows the name of these tags as \".\" (tags-without-name)"
           (map tshow (toList plan.namelessTags))
+        <> listing
+          "warning: iCloud made these copies when a file was changed in two places at once. They \
+          \weren't imported, and stay with the old graph"
+          copies

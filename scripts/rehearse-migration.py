@@ -481,7 +481,7 @@ stopped-waiting sync-error sync-notice sync-service-not-found sync-service-not-r
 sync-service-not-started sync-service-stopped system-node-data tags-without-name target-exists
 target-in-icloud target-inside-source target-not-writable times-in-the-future
 type-contradicts-data uncaught-exception unfinished-backup unfinished-import unknown-fields
-unknown-files unreadable-files wrong-graph-key
+unreadable-files wrong-graph-key
 '''.split())
 # what stops the import and is for the user to change
 REFUSALS = {
@@ -493,7 +493,7 @@ REFUSALS = {
     'system-node-data': 'system nodes with data',
     'times-in-the-future': 'nodes with a time in the future',
     'unknown-fields': 'fields in node files that ge does not know',
-    'unknown-files': 'files that ge does not know',
+    'unreadable-files': 'files of nodes that are not downloaded or no files',
 }
 # the label of a member edge, which no text can be
 MEMBER = '\0member'

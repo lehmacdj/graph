@@ -107,6 +107,14 @@ def check_named(said, must, may):
             yield "NAMED WRONGLY: " + line
 
 
+def check_skipped(want, said):
+    damage = {d[0] for d in want.source.damage}
+    for f in want.source.skipped - damage:
+        if any(re.search(r"(?<!\w)%s(?!\w)" % re.escape(name), said)
+               for name in (f, rules.quoted(f)[1:-1])):
+            yield "NAMED a file to skip: %r: %s" % (f, said)
+
+
 def check_refusal(want, said, src):
     codes = set(re.findall(r"\(([a-z]+(?:-[a-z]+)+)\)", said))
     must = [c for c in want.refusals if c.code in codes]
@@ -116,19 +124,17 @@ def check_refusal(want, said, src):
         yield "REFUSED WRONGLY %s: %s" % (code, said)
     yield from check_named(in_full(said), must, want.beside)
     for m in re.finditer(
-            r"^to take the date from it(.*):\n(?:  rm .*/@(\w{12})\n?)+",
+            r"^to take the date from it(.*):\n(?:  `?rm .*/@(\w{12})`?\n?)+",
             said, re.M):
         ids = set(re.findall(r"@(\w{12}) \(", m[1]))
         if ids != want.losing(m[2]):
             yield "LOSE A TIME by %s: %s, not %s" % (
                 m[2], ids, want.losing(m[2]))
-    # It compares a conflict copy itself, if there is a file to compare it with
-    for word, name in ("download", r"\.\w{12}\.data\.icloud"), (
-            r"compare|has the same bytes as|differs from|is the only data of",
-            r"\w{12} 2\.data"):
-        if "unknown-files" in codes and not re.search(word, said) and any(
-                re.fullmatch(name, f) for f in want.source.unknown_files):
-            yield "NO ADVICE to %s: %s" % (word, said)
+    yield from check_skipped(want, said)
+    if "download" not in said and any(
+            f.endswith(".json.icloud") or "unreadable-files" in codes and
+            source.PLACEHOLDER.match(f) for f in want.source.unreadable):
+        yield "NO ADVICE to download: " + said
     if "times-in-the-future" in codes and not (
             "--cut-future-times" in said and
             time.strftime("%Y-%m-%d") in said):
@@ -157,7 +163,7 @@ def commands(said, choice):
     one that is chosen."""
     todo, use = [], True
     for line in said.splitlines():
-        shell = line.partition("in a shell: ")[2]
+        shell = typed(line.partition("in a shell: ")[2])
         if line.startswith("No step here deletes a file"):
             todo.append((True, shell))
         elif not line.startswith("  "):
@@ -168,8 +174,13 @@ def commands(said, choice):
         elif use and line.startswith("  in a shell: "):
             todo.append((True, shell))
         elif use:
-            todo.append((False, line.strip()))
+            todo.append((False, typed(line)))
     return todo
+
+
+def typed(line):
+    """A printed command, without the backticks around it"""
+    return re.sub(r"\A`(.*)`\Z", r"\1", line.strip())
 
 
 def in_shell(command, folder):
@@ -254,6 +265,12 @@ def check_commands(want, said, src, choice):
 
 def check_report(want, said):
     yield from check_named(said, want.said, [])
+    yield from check_skipped(want, said)
+    summary = re.search(r"imported \d+ node", said)
+    for case in want.warned:
+        if summary and any(rules.names(case, line) for line in
+                           said[:summary.start()].splitlines()):
+            yield "WARNED before the summary: %r: %s" % (case.parts, said)
     # Labels can hold any words, so the counts are looked for without them
     text = re.sub(STRING, "", said)
     for what, words in {
@@ -302,7 +319,8 @@ def check_reading(want, got, folder, said):
     src = want.source
     # Opening the graph adds the system nodes that it lacks, and with them
     # edges that an import has to carry over
-    copy = shutil.copytree(folder + "/s.g", folder + "/full.g")
+    copy = shutil.copytree(folder + "/s.g", folder + "/full.g",
+                           symlinks=True)
     ge(copy, "-e", "nid")
     full = source.Source(copy)
     old = list(listings(copy, sorted(full.nodes)))

@@ -8,6 +8,11 @@ import stat
 ORIGIN = "000000000000"
 FILE = re.compile(r"([0-9A-Za-z]{12})\.(json|data)\Z")
 KEPT = re.compile(r"([0-9A-Za-z]{12})\.json\.unparsable(-[0-9]+)?\Z")
+# What iCloud Drive makes: a stand-in for a file that isn't downloaded, and a
+# second version of one
+PLACEHOLDER = re.compile(r"\.([0-9A-Za-z]{12})\.(json|data)\.icloud\Z")
+COPY = re.compile(
+    r"([0-9A-Za-z]{12}) (?:[2-9]|[1-9][0-9]+)(\.(?:json|data))\Z")
 
 
 class Source:
@@ -17,7 +22,10 @@ class Source:
         self.damage = []            # what a message has to name, for each
         self.orphans = set()        # data files without a node file
         self.bad_data = set()       # nodes whose data can't be read
-        self.unknown_files, self.unknown_fields = set(), set()
+        self.unreadable = set()     # files of a node that are no files
+        self.skipped = set()        # to be left out without a word
+        self.copies = {}            # conflict copy -> what it is, if known
+        self.unknown_fields = set()
         out, into, data = {}, {}, set()
         names = sorted(os.listdir(path))
         for name in names:
@@ -25,8 +33,10 @@ class Source:
             # A directory or a broken link isn't a data file either
             if not m or m[2] == "data" and not os.path.isfile(
                     os.path.join(path, name)):
-                if name != ".DS_Store":
-                    self.unknown_files.add(name)
+                if m or PLACEHOLDER.match(name):
+                    self.unreadable.add(name)
+                elif not self.compare_copy(name):
+                    self.skipped.add(name)
             elif m[2] == "data":
                 data.add(m[1])
             else:
@@ -50,6 +60,23 @@ class Source:
                     self.data[n] = f.read()
             except OSError:
                 self.bad_data.add(n)
+
+    def compare_copy(self, name):
+        """Whether it is a conflict copy"""
+        full, m = os.path.join(self.path, name), COPY.match(name)
+        if not m or not os.path.isfile(full):
+            return False
+        original = os.path.join(self.path, m[1] + m[2])
+        if not os.path.isfile(original):
+            self.copies[name] = "only"
+            return True
+        try:
+            with open(full, "rb") as a, open(original, "rb") as b:
+                self.copies[name] = "same" if a.read() == b.read() \
+                    else "differs"
+        except OSError:
+            self.copies[name] = None
+        return True
 
     def data_file(self, n):
         return os.path.join(self.path, n + ".data")

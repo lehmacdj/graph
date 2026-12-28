@@ -159,18 +159,17 @@ spec_importNodeFiles = do
       ]
       [(nilNID, "text"), (tagsNID, "text"), (n 1, "secret")]
     setFileMode (legacyNodeDataFile source (n 1)) 0
-    writeFile (source </> (digits (n 2) <> " 2.data")) "x"
-    writeFile (source </> "notes.txt") "x"
-    writeFile (source </> ".DS_Store") "x"
-    createDirectory (source </> "folder")
+    for_ ["." <> digits (n 2) <> ".data.icloud", "." <> digits (n 7) <> ".json.icloud", "notes.txt"] \name ->
+      writeFile (source </> name) "x"
+    createDirectory (legacyNodeDataFile source (n 3))
     node <- readFile (metadataFile source (n 3))
     writeFile (metadataFile source (n 3)) ("{\"title\":1," <> drop 1 node)
     importing'
       `shouldThrow` says
-        [ "unknown-files",
-          "notes.txt",
-          "\"folder\" is a directory",
-          "is the only data of " <> show (n 2) <> ", which has none now",
+        [ "unreadable-files",
+          "." <> digits (n 2) <> ".data.icloud\" stands for the data of " <> show (n 2) <> ", which iCloud hasn't downloaded: download it",
+          "." <> digits (n 7) <> ".json.icloud\" stands for the node file of " <> show (n 7) <> ", which iCloud hasn't downloaded: download it",
+          digits (n 3) <> ".data\" is no file but a directory",
           "unknown-fields",
           show (n 3) <> " has the field \"title\"",
           "system-node-data",
@@ -189,96 +188,92 @@ spec_importNodeFiles = do
           "The rest can be settled in ge",
           "Nothing was written"
         ]
-    writeFile (metadataFile source (n 3)) "not a node"
-    importing' `shouldThrow` says ["1 problem", "damaged-graph", "3 files in it that ge doesn't know"]
-    removeFile (metadataFile source (n 3))
-    createDirectory (metadataFile source (n 3))
-    importing' `shouldThrow` says ["1 problem", "damaged-graph", "4 files in it that ge doesn't know"]
-    -- a pipe would never be read to its end
-    removePathForcibly (metadataFile source (n 3))
-    createNamedPipe (metadataFile source (n 3)) 0o600
-    importing' `shouldThrow` says ["unknown-files", digits (n 3) <> ".json\" is no file"]
-    listDirectory dir `shouldReturn` ["source.g"]
-  it "compares the copies that iCloud makes of files in conflict" $ inDirectory \dir -> do
+    importing' `shouldThrow` (not . says ["notes.txt"])
+  it "names the placeholders of node files beside damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         importing' = importNodeFiles "ge test" False source (dir </> "new.g")
-        copyOf m = digits m <> " 2.data"
-        putting m = "mv -n " <> source' (copyOf m) <> " " <> source' (digits m <> ".data")
-        source' name = (if ' ' `elem` name then "'" <> source </> name <> "'" else source </> name)
-    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2), Edge nilNID "c" (n 3)] [(n 1, "same"), (n 2, "more")]
-    writeFile (source </> copyOf (n 1)) "same"
-    writeFile (source </> copyOf (n 2)) "mare"
-    writeFile (source </> (digits (n 2) <> " 3.data")) "longer"
-    writeFile (source </> copyOf (n 3)) "only"
-    writeFile (source </> copyOf (n 4)) "nobody's"
+        placeholder = "." <> digits (n 1) <> ".json.icloud"
+    simple source
+    for_ ["notes.txt", "." <> digits (n 1) <> ".data.icloud", placeholder] \name ->
+      writeFile (source </> name) "x"
+    removeFile (metadataFile source (n 1))
     importing'
       `shouldThrow` says
-        [ show (copyOf (n 1)) <> " has the same bytes as " <> digits (n 1) <> ".data, so it isn't needed",
-          "mkdir -p " <> source <> ".moved-aside`\n",
-          "mv -n " <> source' (copyOf (n 1)) <> " '" <> source <> ".moved-aside" </> copyOf (n 1) <> "'`\n",
-          "cmp " <> source' (copyOf (n 2)) <> " " <> source' (digits (n 2) <> ".data"),
-          show (copyOf (n 2)) <> " differs from " <> digits (n 2) <> ".data. It has 4 bytes of ",
-          "3.data\" differs from " <> digits (n 2) <> ".data. It has 6 bytes of ",
-          show (copyOf (n 3)) <> " is the only data of " <> show (n 3) <> ", which has none now",
-          putting (n 3),
-          show (copyOf (n 4)) <> " is data of " <> show (n 4) <> ", but there is no such node"
+        [ "1 problem",
+          "damaged-graph",
+          "before you run fix, which removes the edges",
+          show placeholder <> " stands for the node file of " <> show (n 1) <> ", which iCloud hasn't downloaded: download it"
         ]
-    -- no step deletes a file
-    importing' `shouldThrow` (not . says ["`rm "])
-    -- one more copy without the first, and data beside a copy of the node's file
-    writeFile (source </> (digits (n 3) <> " 3.data")) "or this"
-    writeFile (source </> (digits (n 4) <> " 2.json")) "{}"
+    importing' `shouldThrow` (not . says ["notes.txt"])
+    importing' `shouldThrow` (not . says [".data.icloud"])
+    listDirectory dir `shouldReturn` ["source.g"]
+  it "names the conflict copies of a missing node file beside damage" $ inDirectory \dir -> do
+    let source = dir </> "it's.g"
+        importing' = importNodeFiles "ge test" False source (dir </> "new.g")
+        nodeFile = metadataFile source (n 1)
+        copyOf m number = digits m <> " " <> number <> ".json"
+        command = "mv -n " <> unwords [unpack (shellWord (pack file)) | file <- [source </> copyOf (n 1) "2", nodeFile]]
+    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2)] []
+    -- one of a file that is there says nothing about the damage
+    writeFile (source </> copyOf (n 2) "2") "{}"
+    renameFile nodeFile (source </> copyOf (n 1) "2")
     importing'
       `shouldThrow` says
-        [ show (copyOf (n 3)) <> " and " <> show (digits (n 3) <> " 3.data") <> " are copies of " <> digits (n 3) <> ".data, which isn't there",
-          show (copyOf (n 4)) <> " is data of " <> show (n 4) <> ", whose own file " <> digits (n 4) <> ".json isn't there, but only " <> show (digits (n 4) <> " 2.json")
-        ]
-    -- a file that is only a link to its copy
-    removeFile (legacyNodeDataFile source (n 1))
-    createFileLink (copyOf (n 1)) (legacyNodeDataFile source (n 1))
-    importing' `shouldThrow` says [show (copyOf (n 1)) <> " may be what " <> digits (n 1) <> ".data leads to, which is only a link"]
-    -- the file of a node, without which the graph is damaged
-    renameFile (metadataFile source (n 1)) (source </> (digits (n 1) <> " 2.json"))
-    importing' `shouldThrow` says ["damaged-graph", "2.json\" is all that there is of the file of " <> show (n 1)]
-    writeFile (source </> ("." <> digits (n 3) <> ".data.icloud")) "x"
-    importing' `shouldThrow` says [digits (n 3) <> ".data, which iCloud hasn't downloaded: download that first"]
-  it "says to work in a copy, and moves no two files aside to one name" $ inDirectory \dir -> do
+        ["1 problem", "damaged-graph", show (copyOf (n 1) "2") <> " may hold the node of " <> digits (n 1) <> ".json, which is missing", "in a shell: `" <> command <> "`"]
+    importing' `shouldThrow` (not . says [copyOf (n 2) "2"])
+    writeFile (source </> copyOf (n 1) "3") "{}"
+    importing' `shouldThrow` says [show (copyOf (n 1) "2") <> " and " <> show (copyOf (n 1) "3") <> " may hold the node", "Compare all"]
+    importing' `shouldThrow` (not . says ["mv -n"])
+    removeFile (source </> copyOf (n 1) "3")
+    void $ readProcess_ (proc "bash" ["-c", command])
+    importing'
+  it "takes a node file that is no file for damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
-        aside = source <> ".moved-aside"
-    write source [] []
-    createDirectory aside
-    for_ [aside </> "x", source </> "x", source </> "x (2)"] (`writeFile` "x")
+        nodeFile = metadataFile source (n 1)
+        refusedWith problem make = do
+          removePathForcibly nodeFile
+          () <- make
+          importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["damaged-graph", problem]
+    simple source
+    refusedWith "1 problem" (writeFile nodeFile "not a node")
+    refusedWith "1 problem" (createDirectory nodeFile)
+    -- a pipe would never be read to its end
+    refusedWith (digits (n 1) <> ".json is a pipe") (createNamedPipe nodeFile 0o600)
+  it "says to work in a copy, and moves no file aside to a name that is in use" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        moved = source <> ".moved-aside"
+        dataFile = digits (n 1) <> ".data"
+    write source [Edge importDatesNID "2025" (n 1)] [(n 1, "text")]
+    createDirectory moved
+    writeFile (moved </> dataFile) "x"
     importNodeFiles "ge test" False source (dir </> "new.g")
       `shouldThrow` says
         [ "If this is it, make another first, outside iCloud Drive, in a shell: `cp -Rp",
           source <> "/. ",
-          source </> "x" <> " '" <> aside </> "x (2)'`\n",
-          "'" <> source </> "x (2)' '" <> aside </> "x (2) (2)'`\n"
+          "mkdir -p " <> moved <> "`\n",
+          "mv -n " <> source </> dataFile <> " '" <> moved </> dataFile <> " (2)'`"
         ]
   it "prints commands that a shell runs as they stand" $ inDirectory \dir -> do
     let (source, target) = (dir </> "it's `a` b.g", dir </> "new `.g")
         importing' = importNodeFiles "ge test" False source target
-        source' = shellWord (pack source)
-    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2)] [(n 1, "same")]
-    for_ ["x", "y`z", "line\nbreak", digits (n 1) <> " 2.data", digits (n 2) <> " 2.data"] \name ->
-      writeFile (source </> name) "same"
+        importCommand directory = "ge --import-node-files " <> directory <> " " <> shellWord (pack target)
+    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2)] [(n 1, "one"), (n 2, "two")]
+    for_ [n 1, n 2] \m -> setFileMode (legacyNodeDataFile source m) 0
     message <- (importing' *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
     -- (the first line has the path of the graph as it is)
     let commands = concatMap (spans . T.splitOn "`") (drop 1 (lines message))
         spans = \case
           _ : command : others' -> command : spans others'
           _ -> []
-        importCommand directory = "ge --import-node-files " <> directory <> " " <> shellWord (pack target)
-        (steps, others) = partition (\c -> any (`isPrefixOf` c) ["mkdir ", "mv "]) commands
-    length steps `shouldBe` 6
+        (steps, others) = partition ("chmod " `isPrefixOf`) commands
+    length steps `shouldBe` 2
     case others of
       [copying, importingCopy, importing] -> do
         copying `shouldSatisfy` isInfixOf (" " <> shellWord (pack (source </> ".")) <> " ")
         importingCopy `shouldSatisfy` isPrefixOf "ge --import-node-files "
-        importing `shouldBe` importCommand source'
+        importing `shouldBe` importCommand (shellWord (pack source))
       _ -> expectationFailure (show others)
     for_ steps \step -> readProcess_ (proc "bash" ["-c", unpack step])
-    listDirectory (source <> ".moved-aside") >>= (`shouldMatchList` ["x", "y`z", "line\nbreak", digits (n 1) <> " 2.data"])
     importing'
   it "gives no new node a label that another command gives to an edge" $ inDirectory \dir -> do
     let source = dir </> "source.g"
@@ -393,7 +388,7 @@ spec_importNodeFiles = do
     let refusedWith make = do
           removePathForcibly dataFile
           make
-          importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["unknown-files", digits (n 1)]
+          importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["unreadable-files", digits (n 1)]
     refusedWith (createDirectory dataFile)
     refusedWith (createNamedPipe dataFile 0o600)
     refusedWith (createFileLink "nowhere" dataFile)

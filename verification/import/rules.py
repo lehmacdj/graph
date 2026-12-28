@@ -273,6 +273,8 @@ class Types:
 # What a message has to name. Each part is a tuple of ways to write it.
 
 Case = collections.namedtuple("Case", "code parts")
+COPIES = {"same": ("same", "identical"), "only": ("only",),
+          "differs": ("differs", "differ", "different")}
 
 
 def node_part(n):
@@ -426,14 +428,20 @@ class Expected:
         cases += [Case("data-without-node", ((o + ".data",), node_part(n)))
                   for o in src.orphans for n in src.nodes - set(src.data)
                   - src.bad_data if o.lower() == n.lower()]
-        cases += [Case("unknown-files", ((f, quoted(f)[1:-1]),))
-                  for f in src.unknown_files]
+        cases += [Case("unreadable-files", ((f, quoted(f)[1:-1]),))
+                  for f in src.unreadable]
+        # These stop nothing, so no code may go with them
+        beside += [Case("", ((f, quoted(f)[1:-1]),)) for f in src.copies]
         cases += [Case("unknown-fields", (node_part(n), (f, quoted(f))))
                   for n, f in src.unknown_fields]
         if src.damage:
-            cases, beside = [Case("damaged-graph", ())], [
-                c for c in cases if c.code == "unknown-files"] + [
-                Case("unknown-files", ((d[0],),)) for d in src.damage]
+            # The download may cure the damage
+            cases, beside = [Case("damaged-graph", ())] + [
+                Case("damaged-graph", ((f,),)) for f in src.unreadable
+                if f.endswith(".json.icloud")], [
+                c for c in cases + beside
+                if c.code in ("unreadable-files", "")] + [
+                Case("", ((d[0],),)) for d in src.damage]
         # Data is read last
         (beside if cases else cases).extend(
             Case("data-not-imported", (("@" + n, n + ".data"),))
@@ -533,6 +541,10 @@ class Expected:
             Case("", (node_part(o),)) for s, t, o in self.kept
             if s == TAGS and t == "" and (s, MEMBER, o) in self.edges] + [
             edge_case("", e) for e in self.lost()]
+        self.warned = [Case("", ((f, quoted(f)[1:-1]), *(
+            [COPIES[what]] if what else [])))
+            for f, what in self.source.copies.items()]
+        self.said += self.warned
         self.counts = {
             "added": len(self.added),
             "one with another": len(self.kept) - self.edge_count,

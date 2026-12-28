@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import random
+import shutil
 import string
 
 from rules import (BY_NAME, DATES, EXTENSIONS, FILE_TYPES, HASHES, LISTS,
@@ -135,7 +136,8 @@ class Spec:
         self.data = {}
         self.only = []          # (edge, "out" or "in"): in one file only
         self.no_file = set()    # nodes whose file is missing
-        self.files = {}         # other files
+        self.files = {}         # other files, also in folders
+        self.copies = []        # (name, of which file): the same bytes
         self.replaced = {}      # node -> the bytes of its file instead
         self.fields = []        # (node, name, of an edge)
         self.odd = []           # (what, name): what a file is at the end
@@ -167,7 +169,8 @@ class Spec:
         new.edges = {e: None for e in new.edges if has(e[0]) and has(e[2])}
         new.only = [e for e in new.only if has(e[0][0]) and has(e[0][2])]
         new.data = {n: d for n, d in new.data.items() if has(n)}
-        new.odd = [e for e in new.odd if has(e[1][:12])]
+        new.odd = [e for e in new.odd
+                   if has(e[1][:12]) or e[1] in new.files]
         return new
 
     def write(self, path):
@@ -200,8 +203,14 @@ class Spec:
                     r.choice([b"", b"\n"]))
         for name, content in [*((n + ".data", x) for n, x in
                                 self.data.items()), *self.files.items()]:
-            with open(os.path.join(path, name), "wb") as f:
+            full = os.path.join(path, name)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "wb") as f:
                 f.write(content)
+        for name, original in self.copies:
+            if os.path.isfile(os.path.join(path, original)):
+                shutil.copyfile(os.path.join(path, original),
+                                os.path.join(path, name))
         for what, name in self.odd:
             full = os.path.join(path, name)
             if os.path.isfile(full) and what == "unreadable":
@@ -210,6 +219,8 @@ class Spec:
                 os.remove(full)
                 if what == "directory":
                     os.mkdir(full)
+                elif what == "pipe":
+                    os.mkfifo(full)
                 else:
                     os.symlink("nowhere", full)
 
@@ -314,6 +325,45 @@ def refused(r, spec, users, levels):
             n + ".data.tmp", "x" + n + ".data", "b\xfc.txt", ".hidden",
             "a\nb"])] = content(r)
     spec.nodes.update(spec.data)
+
+
+def not_known(r, spec, users):
+    """Files that the import leaves out, and now and then one that belongs to
+    a node and can't be read"""
+    n = r.choice(users)
+    lost = "".join(r.choices(B62, k=12))
+    kind = r.choice(["copy", "copy", "same", "same", "only", "hidden",
+                     "hidden", "folder", "link", "name", "stops"])
+    if kind == "copy":
+        spec.files[n + r.choice([" 2", " 3", " 12"]) + r.choice(
+            [".data", ".json"])] = content(r)
+    elif kind == "same":
+        end = r.choice([".data", ".json"])
+        spec.copies.append((n + " 2" + end, n + end))
+    elif kind == "only":
+        spec.files[lost + " 2" + r.choice([".data", ".json"])] = content(r)
+    elif kind == "hidden":
+        spec.files[r.choice([
+            ".gitignore", ".git/HEAD", ".localized", ".DS_Store",
+            ".old/%s.data" % n, "._%s.data" % n])] = content(r)
+    elif kind == "folder":
+        spec.files[r.choice(["photos/a.jpg", "older/%s.data" % n,
+                             n + " notes/x"])] = content(r)
+    elif kind == "link":
+        spec.files["a-link"] = b""
+        spec.odd.append(("dangling", "a-link"))
+    elif kind == "name":
+        spec.files[r.choice(["notes.txt", n + ".jpg", "my notes",
+                             "it's.txt",
+                             "b\xfc.txt", n + ".data.tmp"])] = content(r)
+    elif r.random() < .5:
+        spec.files[".%s.%s.icloud" % (r.choice([n, lost]), r.choice(
+            ["data", "json"]))] = b"x"
+    else:
+        name = r.choice([n if n != ORIGIN else lost, lost]) + ".data"
+        spec.data.pop(name[:12], None)
+        spec.files[name] = b"x"
+        spec.odd.append((r.choice(["directory", "dangling", "pipe"]), name))
 
 
 def damage(r, spec, users):
@@ -476,6 +526,12 @@ def generate(seed, size=None):
         spec.edge(names.choice(levels[1]), "0%d" % names.randrange(1, 9), day)
         for _ in range(names.choice([1, 2])):
             spec.edge(day, clock(names), names.choice(users))
+    for n in sorted(spec.no_file):  # what is missing isn't downloaded
+        if names.random() < .5:
+            spec.files[".%s.json.icloud" % n] = b"x"
+    if not size and names.random() < .25:
+        for _ in range(names.choice([1, 1, 2, 3])):
+            not_known(names, spec, users)
     if size:
         spec.edges = {(s, t, o): None for s, t, o in spec.edges
                       if s != ROOT or UNDER_ROOT.get(t, o) == o}

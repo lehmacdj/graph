@@ -2,7 +2,8 @@
 
 -- | The files in the directory of a graph of node files, as its import checks
 -- them (docs/storage-sync-next/imports-types-and-migration.md, "Importing node
--- files"): whether one changed meanwhile, and which it doesn't know
+-- files"): whether one changed meanwhile, which can't be read, and what the
+-- conflict copies are, which it leaves out
 module Graph.Import.NodeFiles.Source
   ( SourceFiles,
     SourceFile (..),
@@ -11,28 +12,28 @@ module Graph.Import.NodeFiles.Source
     changesBetween,
     isNodeFile,
     isDataFile,
-    unknownFiles,
-    describeUnknown,
-    describeUnknownIn,
+    besideMissingNodeFiles,
+    unreadableFiles,
+    describeConflictCopies,
     shownTime,
     userAttributes,
-    spec_unknownFiles,
+    spec_sourceFiles,
   )
 where
 
-import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
+import DAL.DirectoryFormat (legacyNodeDataFile)
 import Data.ByteString.Lazy qualified as L
 import Data.Char (isDigit)
-import Data.Text qualified as T
+import Data.Map.Strict qualified as Map
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, posixSecondsToUTCTime)
 import Graph.Fsck (classifyFileName)
 import Models.NID
 import Models.Path.Parse (quoteLabel)
-import MyPrelude hiding (aside)
-import System.Directory (listDirectory, pathIsSymbolicLink)
+import MyPrelude
+import System.Directory (listDirectory)
 import System.Directory.ExtendedAttributes (extendedAttributes)
-import System.FilePath (takeFileName)
+import System.FilePath (splitExtension, takeFileName)
 import System.Posix.Files
   ( FileStatus,
     fileID,
@@ -45,7 +46,6 @@ import System.Posix.Files
     modificationTimeHiRes,
   )
 import System.Posix.Types (FileID)
-import Utils.Base62 (isBase62Char)
 import Utils.PrintedCommand (shellCommand, shellWord)
 import Utils.Testing
 
@@ -60,7 +60,7 @@ data SourceFile = SourceFile
 
 data Kind
   = File
-  | -- | a pipe or a device, which reading would wait for
+  | -- | a pipe, a socket or a device, which reading would wait for
     Waiting
   | Directory
   | -- | a link that leads to nothing
@@ -69,14 +69,15 @@ data Kind
 
 type SourceFiles = Map FilePath SourceFile
 
--- | What is in the directory now, by name. None if it is gone.
+-- | The node files and data files that are in the directory now, by name, with
+-- iCloud's placeholders and conflict copies of them. None if it is gone.
 sourceFiles :: FilePath -> IO SourceFiles
 sourceFiles dir = do
   names <- fromMaybe [] <$> unlessMissing (listDirectory dir)
-  -- which Finder adds
-  mapFromList . catMaybes <$> for (filter (/= ".DS_Store") names) \name ->
+  mapFromList . catMaybes <$> for (filter ofNode names) \name ->
     fmap (name,) <$> look (dir </> name)
   where
+    ofNode name = isJust (nodeOfFile name <|> placeholderOf name <|> (nodeOfFile =<< originalOf name))
     -- a link counts as the file that it leads to, if it does
     look path =
       (Just . fileOf <$> getFileStatus path) `catch` \(_ :: IOError) ->
@@ -124,138 +125,103 @@ isDataFile :: FilePath -> Bool
 isDataFile name =
   any ((== name) . takeFileName . legacyNodeDataFile "" . fst) (classifyFileName name)
 
--- | What is neither a node file nor a data file
-unknownFiles :: SourceFiles -> SourceFiles
-unknownFiles = filterWithKey \name f -> not (f.kind == File && (isNodeFile name || isDataFile name))
+-- | The node whose node file or data file has this name
+nodeOfFile :: FilePath -> Maybe NID
+nodeOfFile name = guard (isNodeFile name || isDataFile name) *> (fst <$> classifyFileName name)
 
--- | What the file with this name is, as far as that can be told, and what to do
--- about it. Of the files' contents, only a conflict copy is read, and what it is
--- a copy of.
---
--- Given the command that moves the file with this name aside: none here may
--- delete or overwrite a file.
-describeUnknownIn :: (FilePath -> Text) -> FilePath -> SourceFiles -> FilePath -> SourceFile -> IO Text
-describeUnknownIn aside dir files name f = case conflictCopyOf name of
-  Just (original, n) | f.kind == File -> (shownName name <>) <$> compared original n
-  _
-    | ".icloud" `isSuffixOf` name || isNodeFile name -> pure (describeUnknown name f.kind)
-    | otherwise -> pure (describeUnknown name f.kind <> ". This moves it aside, in a shell: " <> aside name)
+-- | The node whose file iCloud hasn't downloaded, if this is the name of what
+-- stands for that file
+placeholderOf :: FilePath -> Maybe NID
+placeholderOf = stripPrefix "." >=> stripSuffix ".icloud" >=> nodeOfFile
+
+-- | The name without the number that iCloud puts before the extension of a
+-- second version of a file, a conflict copy
+originalOf :: FilePath -> Maybe FilePath
+originalOf name = do
+  let (stem, extension) = splitExtension name
+      (first', rest) = break (== ' ') stem
+  number <- stripPrefix " " rest
+  guard (not (null number) && all isDigit number)
+  pure (first' <> extension)
+
+-- | The node files that iCloud hasn't downloaded
+nodeFilePlaceholders :: SourceFiles -> [Text]
+nodeFilePlaceholders files =
+  [ shownName name <> " stands for the node file of " <> tshow n <> ", which iCloud hasn't downloaded: download it first"
+  | (name, n) <- placeholders files,
+    ".json.icloud" `isSuffixOf` name
+  ]
+
+placeholders :: SourceFiles -> [(FilePath, NID)]
+placeholders files = [(name, n) | name <- keys files, Just n <- [placeholderOf name]]
+
+-- | What may hold nodes whose files are missing: placeholders, and conflict
+-- copies without the file that they are copies of. The first argument is the
+-- directory.
+besideMissingNodeFiles :: FilePath -> SourceFiles -> [Text]
+besideMissingNodeFiles dir files = nodeFilePlaceholders files <> map (uncurry copied) (mapToList copies)
   where
-    compared original n
-      | Just o <- lookup original files,
-        o.kind == File = do
-          isLink <- pathIsSymbolicLink (dir </> original)
-          if isLink
-            then pure (" may be what " <> pack original <> " leads to, which is only a link. Make that a file of its own first")
-            else comparedWith original o
-      | ("." <> original <> ".icloud") `member` files =
-          pure (" is a copy of " <> pack original <> ", which iCloud hasn't downloaded: download that first")
-      | original `member` files =
-          pure (" is a copy of " <> pack original <> ", which is no file itself. See to that first")
-      | isNodeFile original = pure $ case otherCopies original of
-          [] -> " is all that there is of the file of " <> tshow n <> ". This makes it that file, in a shell: " <> putting original
-          others -> oneOf original others
-      | isFile (nodeFile n) = pure $ case otherCopies original of
-          [] -> " is the only data of " <> tshow n <> ", which has none now. This makes it its data, in a shell: " <> putting original
-          others -> oneOf original others
-      | (_ : _) <- nodeCopies =
-          pure (" is data of " <> tshow n <> ", whose own file " <> nodeFile' <> " isn't there, but only " <> quoted nodeCopies <> ". See to that first, and then import again to see what to do with the data")
-      | otherwise =
-          pure (" is data of " <> tshow n <> ", but there is no such node, so nothing in the graph uses it. This moves it aside, in a shell: " <> aside name)
-      where
-        nodeFile' = pack (nodeFile n)
-        nodeCopies =
-          otherCopies (nodeFile n) <> filter (`member` files) [nodeFile n, "." <> nodeFile n <> ".icloud"]
-    isFile other = maybe False ((== File) . (.kind)) (lookup other files)
-    otherCopies original = [other | other <- keys files, other /= name, (fst <$> conflictCopyOf other) == Just original]
-    quoted = intercalate " and " . map shownName
-    oneOf original others =
-      " and "
-        <> quoted others
-        <> " are copies of "
+    copies =
+      Map.fromListWith
+        (flip (<>))
+        [ (original, [name])
+        | (name, f) <- mapToList files,
+          f.kind == File,
+          Just original <- [originalOf name],
+          isNodeFile original,
+          original `notMember` files
+        ]
+    copied original names =
+      intercalate " and " (map shownName names)
+        <> " may hold the node of "
         <> pack original
-        <> ", which isn't there. Look at them, and make only the right one that file, in a shell: "
-        <> putting original
-    comparedWith original o = do
-      same <-
-        if o.size == f.size
-          then try (sameBytes (dir </> name) (dir </> original))
-          else pure (Right False)
-      case same of
-        Right True ->
-          pure (" has the same bytes as " <> pack original <> ", so it isn't needed. This moves it aside, in a shell: " <> aside name)
-        Right False -> do
-          (copy, first') <- (,) <$> sizeAndDate f <*> sizeAndDate o
-          pure $
-            " differs from "
-              <> pack original
-              <> ". It has "
-              <> copy
-              <> ", and "
-              <> pack original
-              <> " has "
-              <> first'
-              <> (if isNodeFile original then ". An edge may be only in the copy, so read both (that they differ is no error): " else ". Compare them, such as with this (that they differ is no error): ")
-              <> shellCommand (unwords [if isNodeFile original then "diff" else "cmp", path name, path original])
-              <> ". If the copy isn't needed, this moves it aside, in a shell: "
-              <> aside name
-        Left (e :: IOException) ->
-          pure (" can't be compared with " <> pack original <> " (" <> tshow e <> "). Compare them yourself")
-    putting original = shellCommand (unwords ["mv -n", path name, path original])
-    path = shellWord . pack . (dir </>)
-    nodeFile = takeFileName . metadataFile dir
-    sizeAndDate file = do
-      date <- shownTime file.modified
-      pure (tshow file.size <> " bytes of " <> date)
+        <> ", which is missing. "
+        <> case names of
+          [name]
+            | ("." <> original <> ".icloud") `notMember` files ->
+                "Compare it with what you know of the node. If it is right, this gives it the name without the number, in a shell: "
+                  <> shellCommand (unwords ("mv -n" : map (shellWord . pack . (dir </>)) [name, original]))
+          _ -> "Compare all that there is of it, and give the right one the name without the number"
+
+-- | What belongs to a node by its name, but can't be read
+unreadableFiles :: SourceFiles -> [Text]
+unreadableFiles files =
+  nodeFilePlaceholders files
+    <> [ shownName name <> " stands for the data of " <> tshow n <> ", which iCloud hasn't downloaded: download it first"
+       | (name, n) <- placeholders files,
+         ".data.icloud" `isSuffixOf` name
+       ]
+    <> [ shownName name <> " is no file but " <> what
+       | (name, f) <- mapToList files,
+         isJust (nodeOfFile name),
+         Just what <- [insteadOfFile f.kind]
+       ]
+  where
+    insteadOfFile = \case
+      File -> Nothing
+      Waiting -> Just "a pipe, a socket or a device"
+      Directory -> Just "a directory"
+      BrokenLink -> Just "a link that leads to no file"
+
+-- | What each conflict copy is
+describeConflictCopies :: FilePath -> SourceFiles -> IO [Text]
+describeConflictCopies dir files =
+  for
+    [(name, f, original) | (name, f) <- mapToList files, f.kind == File, Just original <- [originalOf name]]
+    \(name, f, original) ->
+      (shownName name <>) <$> case lookup original files of
+        Nothing -> pure (" is only a copy, since there is no " <> pack original <> ", so the new graph has nothing of it")
+        Just o ->
+          try (if o.size == f.size then sameBytes (dir </> name) (dir </> original) else pure False) <&> \case
+            Right True -> " has the same content as " <> pack original
+            Right False -> " differs from " <> pack original
+            Left (e :: IOException) -> " can't be compared with " <> pack original <> " (" <> tshow e <> ")"
+  where
     sameBytes a b = withBinaryFile a ReadMode \h -> withBinaryFile b ReadMode \h' ->
       evaluate =<< (==) <$> L.hGetContents h <*> L.hGetContents h'
 
--- | What iCloud calls a second version of a file: a number before the
--- extension. With the name of the first, and its node.
-conflictCopyOf :: FilePath -> Maybe (FilePath, NID)
-conflictCopyOf name = listToMaybe do
-  extension <- [".data", ".json"]
-  stem <- maybeToList (stripSuffix extension name)
-  (digits, ' ' : number) <- [break (== ' ') stem]
-  guard (not (null number) && all isDigit number)
-  let original = digits <> extension
-  guard (isNodeFile original || isDataFile original)
-  (n, _) <- maybeToList (classifyFileName original)
-  pure (original, n)
-
--- | The name of a file in quotes. A backtick would begin or end a command
--- ('shellCommand') that stands on the same line.
 shownName :: FilePath -> Text
-shownName = T.replace "`" "\\96" . quoteLabel . pack
-
-describeUnknown :: FilePath -> Kind -> Text
-describeUnknown name kind
-  | isNodeFile name || isDataFile name = shown <> " is no file but " <> what
-  | kind == Directory = shown <> " is a directory, and what is in it isn't listed"
-  | Just n <- nodeInName =
-      shown
-        <> " may be the "
-        <> (if ".json" `isInfixOf` name then "node file" else "data")
-        <> " of "
-        <> tshow n
-        <> ( if ".icloud" `isSuffixOf` name
-               then ", which iCloud hasn't downloaded: download it first"
-               else ": compare it with the file of that node, if there is one"
-           )
-  | otherwise = shown
-  where
-    shown = shownName name
-    what = case kind of
-      File -> "a file"
-      Waiting -> "a pipe or a device"
-      Directory -> "a directory"
-      BrokenLink -> "a link that leads to no file"
-    nodeInName =
-      headMay
-        [ n
-        | word <- T.split (not . isBase62Char) (pack name),
-          Just n <- [readMay ('@' : unpack word) :: Maybe NID]
-        ]
+shownName = quoteLabel . pack
 
 -- | The extended attributes of the file that a user sets: Finder's tags and
 -- comments, and all that aren't Apple's, which programs may have set too. The
@@ -272,26 +238,21 @@ attributeOfUser = \case
     | "com.apple." `isPrefixOf` name -> Nothing
     | otherwise -> Just name
 
-spec_unknownFiles :: Spec
-spec_unknownFiles = do
-  let file = SourceFile {kind = File, size = 1, modified = 0, inode = 1}
-      id' = "zzzzzzzzzzzz"
+spec_sourceFiles :: Spec
+spec_sourceFiles = do
+  let id' = "zzzzzzzzzzzz"
+      n = unsafeNID "zzzzzzzzzzzz"
   it "knows node files and data files under their exact names only" do
-    let known = [id' <> ".json", id' <> ".data"]
-        others =
-          [id' <> ".DATA", id' <> ".png", id' <> ".data.tmp", id' <> " 2.data", id' <> " .json"]
-            <> [id' <> ".json.unparsable", "." <> id' <> ".data.icloud", id', "notes.txt"]
-    keys (unknownFiles (mapFromList (map (,file) (known <> others)))) `shouldMatchList` others
-    keys (unknownFiles (mapFromList (map (,file {kind = Directory}) known))) `shouldMatchList` known
-  it "says whose data a file may be, and shows characters that can't be seen" do
-    describeUnknown ("." <> id' <> ".data.icloud") File
-      `shouldBe` "\".zzzzzzzzzzzz.data.icloud\" may be the data of @zzzzzzzzzzzz, which iCloud hasn't downloaded: download it first"
-    describeUnknown (id' <> " 2.json") File `shouldSatisfy` isInfixOf "may be the node file of @zzzzzzzzzzzz: compare"
-    conflictCopyOf (id' <> " 12.json") `shouldBe` Just (id' <> ".json", unsafeNID "zzzzzzzzzzzz")
+    for_ [".json", ".data"] \extension -> nodeOfFile (id' <> extension) `shouldBe` Just n
+    for_ [id' <> ".DATA", id' <> ".png", id' <> ".data.tmp", id' <> " .json", id' <> ".json.unparsable", id', "notes.txt"] \name -> do
+      nodeOfFile name `shouldBe` Nothing
+      placeholderOf name `shouldBe` Nothing
+      (nodeOfFile =<< originalOf name) `shouldBe` Nothing
+  it "knows what iCloud makes of them" do
+    placeholderOf ("." <> id' <> ".data.icloud") `shouldBe` Just n
+    placeholderOf ("." <> id' <> ".json.icloud") `shouldBe` Just n
+    for_ ["." <> id' <> ".png.icloud", id' <> ".data.icloud", "." <> id' <> ".data"] \name ->
+      placeholderOf name `shouldBe` Nothing
+    originalOf (id' <> " 12.json") `shouldBe` Just (id' <> ".json")
     for_ [id' <> " x.data", id' <> " .data", "notes 2.data", id' <> " 2.png"] \name ->
-      conflictCopyOf name `shouldBe` Nothing
-    describeUnknown "caf\233" File `shouldBe` "\"caf\233\""
-    describeUnknown "Icon\r" File `shouldBe` "\"Icon\\r\""
-    describeUnknown "old" Directory `shouldBe` "\"old\" is a directory, and what is in it isn't listed"
-    describeUnknown (id' <> ".data") BrokenLink
-      `shouldBe` "\"zzzzzzzzzzzz.data\" is no file but a link that leads to no file"
+      (nodeOfFile =<< originalOf name) `shouldBe` Nothing

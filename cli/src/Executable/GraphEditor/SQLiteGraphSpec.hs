@@ -424,6 +424,58 @@ spec_sqliteGraph = againIfGeIsKilled do
     filter ("(attributes-not-imported)" `isInfixOf`) said `shouldSatisfy` all ("2 data files" `isPrefixOf`)
     filter ("- " `isPrefixOf`) said
       `shouldBe` ["- Finder tags: " <> intercalate ", " (sort [a, b]), "- mine: " <> b]
+  it "leaves out files that it doesn't know, and says what conflict copies are" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        at name = source </> name
+        importing target = geNew ["--import-node-files", source, scratch </> target, "-e", "nid"]
+        filesBelow dir =
+          listDirectory dir >>= fmap concat . traverse \name -> do
+            isDirectory <- doesDirectoryExist (dir </> name)
+            if isDirectory
+              then ((dir </> name, "") :) <$> filesBelow (dir </> name)
+              else (\bytes -> [(dir </> name, bytes)]) <$> readFile (dir </> name)
+    _ <- geNew ["--new", source, "-e", "mk a; mk b; mk c"]
+    [a, b, c] <- for ["a", "b", "c"] \name -> do
+      (_, out, _) <- geNew [source, "-e", "at " <> name <> " nid"]
+      pure (headEx [unpack n | w <- words (decodeUtf8 out), Just n <- [stripPrefix "@" w]])
+    writeFile (at (a <> ".data")) "same"
+    writeFile (at (b <> ".data")) "more"
+    (0, _, _) <- importing "without"
+    copyFile (at (a <> ".json")) (at (a <> " 2.json"))
+    for_
+      [ (a <> " 2.data", "same"),
+        (b <> " 2.data", "less"),
+        (b <> " 12.data", "longer"),
+        (c <> " 2.data", "only"),
+        ("zzzzzzzzzzzz 2.json", "{}")
+      ]
+      \(name, bytes) -> writeFile (at name) bytes
+    createDirectoryIfMissing True (at ".git/refs/heads")
+    createDirectory (at "folder")
+    let skipped =
+          [".DS_Store", ".gitignore", ".git/HEAD", ".git/refs/heads/main", "README.md"]
+            <> ["folder/" <> a <> ".data", a <> ".png", a <> ".data.tmp", "notes 2.data"]
+    for_ skipped \name -> writeFile (at name) "skipped"
+    before <- filesBelow source
+    (code, _, err) <- importing "with"
+    code `shouldBe` 0
+    filesBelow source `shouldReturn` before
+    contents <- sqliteContents (scratch </> "without")
+    sqliteContents (scratch </> "with") `shouldReturn` contents
+    let said = lines (decodeUtf8 err)
+        (summary, warned) = break ("warning: " `isPrefixOf`) said
+        about name what = tshow name <> " " <> what
+    summary `shouldSatisfy` any ("imported " `isPrefixOf`)
+    drop 1 warned
+      `shouldMatchList` map
+        ("- " <>)
+        [ about (a <> " 2.data") ("has the same content as " <> pack a <> ".data"),
+          about (a <> " 2.json") ("has the same content as " <> pack a <> ".json"),
+          about (b <> " 2.data") ("differs from " <> pack b <> ".data"),
+          about (b <> " 12.data") ("differs from " <> pack b <> ".data"),
+          about (c <> " 2.data") ("is only a copy, since there is no " <> pack c <> ".data, so the new graph has nothing of it"),
+          about ("zzzzzzzzzzzz 2.json" :: String) "is only a copy, since there is no zzzzzzzzzzzz.json, so the new graph has nothing of it"
+        ]
   it "names what a failed import can't remove" $ inScratch \scratch -> do
     let (source, bin, parent) = (scratch </> "s.g", scratch </> "bin", scratch </> "parent")
     _ <- geNew ["--new", source, "-e", "mk a"]
