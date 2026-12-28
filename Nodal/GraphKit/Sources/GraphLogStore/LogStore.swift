@@ -147,8 +147,8 @@ public actor LogStore {
         let db = try openDatabase(in: directory, create: true)
         guard try isEmpty(db) else { throw GraphStoreError.alreadyExists(directory) }
         try useWAL(db)
-        // Others learn the device's id from the bucket, so it has to last.
-        try db.execute(flushing)
+        // Others learn the device's id from the bucket, so it has to last, as a
+        // commit of a new connection does.
         try db.immediateTransaction {
             // Another program may have been faster. Its file stays as it is.
             guard try isEmpty(db) else { throw GraphStoreError.alreadyExists(directory) }
@@ -214,11 +214,15 @@ public actor LogStore {
         let db = try SQLiteConnection(
             path: directory.appending(path: databaseFileName).path, create: create)
         // Checkpoints reach stable storage whichever program runs them, and
-        // the WAL shrinks again after a long transaction.
+        // the WAL shrinks again after a long transaction. With the default cache of
+        // 2 MB, receiving many changes writes twice as much: pages that don't fit go
+        // to the WAL before the commit, and again later. SQLite is built with its
+        // default options, so whatever has to be otherwise is set here.
         try db.execute(
             """
-            PRAGMA foreign_keys = OFF; PRAGMA checkpoint_fullfsync = 1;
-            PRAGMA journal_size_limit = 67108864;
+            PRAGMA checkpoint_fullfsync = 1; \(flushing);
+            PRAGMA foreign_keys = OFF; PRAGMA journal_size_limit = 67108864;
+            PRAGMA cache_size = -8000;
             """)
         return db
     }
@@ -257,8 +261,10 @@ public actor LogStore {
 
     // MARK: Transactions
 
-    /// Makes the commits that follow reach stable storage.
-    private static let flushing = "PRAGMA synchronous = FULL; PRAGMA fullfsync = 1"
+    /// Makes the commits that follow reach stable storage. `synchronous` reads the database if
+    /// the connection is new, and so finishes what a program left that was cut short. So it
+    /// comes last.
+    private static let flushing = "PRAGMA fullfsync = 1; PRAGMA synchronous = FULL"
 
     enum Writer {
         case client

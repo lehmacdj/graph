@@ -1,5 +1,5 @@
+import CSQLite
 import Foundation
-import SQLite3
 
 public enum GraphStoreError: Error, Equatable, CustomStringConvertible, LocalizedError {
     /// A SQLite call failed; `code` is the (extended) SQLite result code.

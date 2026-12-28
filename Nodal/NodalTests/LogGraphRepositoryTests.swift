@@ -5,19 +5,60 @@
 //  Created by Devin Lehmacher on 12/23/26.
 //
 
+import CSQLite
 import Foundation
 import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
+import MachO
 @testable import Nodal
-import SQLite3
 import Testing
 import UIKit
 
 /// GraphStore has a `NID` of its own (text helpers); these tests mean the app's.
 private typealias NID = Nodal.NID
 private typealias SystemNodes = GraphLogStore.SystemNodes
+
+/// The app and these tests are one process, which may have only our copy of SQLite, and only once
+/// (shared/sqlite/README.md). Only the code in the bundle of the app counts: Core Data and the like
+/// load the system's for databases of their own.
+@Test func processHasOnlyOurSQLite() throws {
+    #expect(String(cString: sqlite3_sourceid()) == SQLITE_SOURCE_ID)
+    let bundle = try #require(realpath(Bundle.main.bundlePath, nil).map { path in
+        defer { free(path) }
+        return String(cString: path) + "/"
+    })
+    var copies: [String] = []
+    for index in 0..<_dyld_image_count() {
+        guard let name = _dyld_get_image_name(index), let header = _dyld_get_image_header(index),
+            let path = realpath(name, nil)
+        else { continue }
+        defer { free(path) }
+        let image = String(cString: path)
+        guard image.hasPrefix(bundle) else { continue }
+        // RTLD_FIRST: without the libraries that it loads
+        let handle = try #require(dlopen(name, RTLD_LAZY | RTLD_NOLOAD | RTLD_FIRST))
+        defer { dlclose(handle) }
+        if dlsym(handle, "sqlite3_open_v2") != nil { copies.append(image) }
+        #expect(!libraries(of: header).contains { $0.contains("libsqlite3") }, "\(image)")
+    }
+    #expect(copies.count == 1, "\(copies)")
+}
+
+/// The libraries that a loaded program or library is linked with.
+private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
+    var place = UnsafeRawPointer(header) + MemoryLayout<mach_header_64>.size
+    return (0..<header.pointee.ncmds).compactMap { _ in
+        let command = place
+        let kind = command.load(as: load_command.self)
+        place += Int(kind.cmdsize)
+        let kinds = [UInt32(LC_LOAD_DYLIB), LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB]
+        guard kinds.contains(kind.cmd) else { return nil }
+        let name = command.load(as: dylib_command.self).dylib.name.offset
+        return String(cString: (command + Int(name)).assumingMemoryBound(to: CChar.self))
+    }
+}
 
 @Suite struct LogGraphRepositoryTests {
     let store: LogStore

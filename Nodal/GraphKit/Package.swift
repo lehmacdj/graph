@@ -12,8 +12,23 @@ let package = Package(
         .library(name: "SyncService", targets: ["SyncService"]),
     ],
     targets: [
+        // A link to our copy of SQLite, which every implementation compiles. No options that
+        // change what is built: it is as it is released (shared/sqlite/README.md). Its source is
+        // never patched, so nobody can fix what the compiler warns of in it. Only the warnings
+        // that it gives are off, since `everything` would let errors pass too.
         .target(
-            name: "GraphStore"
+            name: "CSQLite",
+            exclude: ["README.md", "SHA3-256"],
+            publicHeadersPath: ".",
+            cSettings: [
+                .disableWarning("shorten-64-to-32"),
+                .disableWarning("ambiguous-macro"),
+                .disableWarning("#warnings"),  // for iOS, without gethostuuid()
+            ]
+        ),
+        .target(
+            name: "GraphStore",
+            dependencies: ["CSQLite"]
         ),
         .target(
             name: "GraphEncryption",
@@ -86,7 +101,7 @@ let package = Package(
             name: "EndToEndTests",
             dependencies: [
                 "graph-syncd-for-tests", "GraphLogStore", "GraphLog", "GraphEncryption",
-                "GraphStore",
+                "GraphStore", "CSQLite",
             ]
         ),
     ],

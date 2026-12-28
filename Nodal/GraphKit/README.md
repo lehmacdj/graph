@@ -1,6 +1,6 @@
 # GraphKit
 
-The Swift implementation of SQLite graphs, shared by the Nodal app (iOS 26, Mac Catalyst) and the macOS sync service `graph-syncd`. Swift 6 language mode; no third-party dependencies.
+The Swift implementation of SQLite graphs, shared by the Nodal app (iOS 26, Mac Catalyst) and the macOS sync service `graph-syncd`. Swift 6 language mode; no third-party dependencies but SQLite, whose source is in this repository.
 
 The service runs the engine, `SyncEngine`. The app runs the same code inside itself on iOS (`EmbeddedService`), and turns the service on for a Mac when a graph begins to sync there. Nothing has used the real Keychain yet, so graphs sync only in trials (see [Trying the service](#trying-the-service)). The modules for [the design to build](../../docs/storage-sync-next.md) are `GraphEncryption`, `GraphLog` and `GraphLogStore`. Every SQLite graph that Nodal creates or opens has `GraphLogStore`'s format, which `ge --new --sqlite` creates too. The prototype that the design replaces was removed; commit 809106c0 is the last one with its sync engine, its recovery commands and their tests.
 
@@ -60,7 +60,7 @@ The service runs the engine, `SyncEngine`. The app runs the same code inside its
   - Fields of the configuration that this version doesn't know stay when it rewrites the file (`UnknownFields`). A new field of an entry, of a mark or of the file has to be added to its `CodingKeys`, `init(from:)` and `encode(to:)`.
   - The Mac app registers the service with launchd when the user turns it on in the sync settings, or lets a graph begin to sync (`SyncServiceAgent`), which hasn't been tried with a signed build. On iOS, `refresh` syncs once in the background when iOS allows it, which hasn't been tried on a device.
 
-SQLite is the system `SQLite3` library: it is on every Apple platform, needs no dependency, and a thin wrapper gives the exact control the spec asks for (`BEGIN IMMEDIATE`, pragmas, one connection per store on the store's own serial executor, so a write waiting on another process's lock never blocks the cooperative thread pool).
+SQLite is [our copy](../../shared/sqlite/README.md), the C target `CSQLite`, so the app, the service and `ge` have the same version. Never `import SQLite3`, which is the system's library: a process may have only one copy that opens our files. (Core Data and other frameworks go on using the system's for theirs.) `scripts/check-sqlite.sh` looks for this in built programs, and a test of NodalTests in the app that runs it. A thin wrapper gives the exact control the spec asks for (`BEGIN IMMEDIATE`, pragmas, one connection per store on the store's own serial executor, so a write waiting on another process's lock never blocks the cooperative thread pool).
 
 ## Trying the service
 

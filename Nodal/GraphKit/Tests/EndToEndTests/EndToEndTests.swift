@@ -1,9 +1,9 @@
+import CSQLite
 import Foundation
 import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
-import SQLite3
 import Testing
 
 /// Locates this test bundle, next to which the program is built. It isn't the app: macOS checks
@@ -240,6 +240,30 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         if sqlite3_exec(db, "BEGIN IMMEDIATE; ROLLBACK", nil, nil, nil) == SQLITE_OK { return true }
         kill(service.processIdentifier, SIGCONT)
         return false
+    }
+}
+
+/// What `swift test` has built: the service, and the bundles of tests, each a process of its own.
+@Suite struct ProgramTests {
+    @Test func haveOnlyOurSQLite() throws {
+        var root = URL(filePath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let products = executable.deletingLastPathComponent()
+        let bundles = try FileManager.default.contentsOfDirectory(
+            at: products, includingPropertiesForKeys: nil
+        ).filter { $0.pathExtension == "xctest" }
+        #expect(!bundles.isEmpty)
+        for program in [executable] + bundles {
+            let process = Process(), output = Pipe()
+            process.executableURL = root.appending(path: "scripts/check-sqlite.sh")
+            process.arguments = [program.path]
+            (process.standardOutput, process.standardError) = (output, output)
+            try process.run()
+            let said = try output.fileHandleForReading.readToEnd() ?? Data()
+            let text = String(decoding: said, as: UTF8.self)
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0, "\(text)")
+        }
     }
 }
 

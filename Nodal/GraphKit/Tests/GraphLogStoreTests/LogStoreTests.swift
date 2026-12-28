@@ -160,9 +160,47 @@ import Testing
         for create in [true, false] {
             let db = try LogStore.openDatabase(
                 in: scratch.root.appending(path: "g"), create: create)
-            #expect(try db.row("PRAGMA checkpoint_fullfsync")?.int(0) == 1)
-            #expect(try db.row("PRAGMA journal_size_limit")?.int(0) == 67_108_864)
+            #expect(try Self.settings(db) == Self.flushed)
         }
+    }
+
+    /// What decides whether commits and checkpoints reach stable storage, how large the WAL
+    /// stays, how long a program waits for another one, and how much it keeps in memory.
+    private static func settings(_ db: SQLiteConnection) throws -> [String: Int64] {
+        let names = [
+            "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit",
+            "foreign_keys", "busy_timeout", "cache_size",
+        ]
+        return try Dictionary(uniqueKeysWithValues: names.map {
+            ($0, try #require(try db.row("PRAGMA \($0)")).int(0))
+        })
+    }
+    private static let flushed: [String: Int64] = [
+        "synchronous": 2, "fullfsync": 1, "checkpoint_fullfsync": 1,
+        "journal_size_limit": 67_108_864, "foreign_keys": 0, "busy_timeout": 5000,
+        "cache_size": -8000,
+    ]
+
+    /// SQLite's own defaults would flush nothing fully, so each kind of connection sets it: one
+    /// that creates a graph, opens it, or only reads, and each before it commits.
+    @Test func everyConnectionFlushesFully() async throws {
+        func settings(_ store: isolated LogStore) throws -> [String: Int64] {
+            try Self.settings(store.db)
+        }
+        let store = try scratch.store("g")
+        #expect(try await settings(store) == Self.flushed)
+        for readOnly in [false, true] {
+            let other = try LogStore(
+                at: store.directory, options: scratch.options, readOnly: readOnly)
+            #expect(try await settings(other) == Self.flushed)
+        }
+        // What can be received or made again waits for no flush, but its checkpoints do.
+        _ = try await store.transaction(by: .engine) {}
+        #expect(
+            try await settings(store)
+                == Self.flushed.merging(["synchronous": 1, "fullfsync": 0]) { $1 })
+        try await store.write { try $0.addNode(node(1)) }
+        #expect(try await settings(store) == Self.flushed)
     }
 
     /// A program that shows the error may go on, and then there is no change.

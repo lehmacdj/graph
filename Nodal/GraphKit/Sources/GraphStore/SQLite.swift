@@ -1,6 +1,6 @@
+import CSQLite
 import Foundation
 import OSLog
-import SQLite3
 
 /// A value in a SQLite column or parameter.
 package enum SQLValue: Hashable {

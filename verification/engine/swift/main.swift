@@ -87,7 +87,7 @@ import GraphLog
 import GraphLogStore
 import GraphStore
 import GraphSync
-import SQLite3
+import CSQLite
 
 struct Random: RandomNumberGenerator {
     var state: UInt64
