@@ -44,12 +44,13 @@ import Testing
         try await other.setLastErrors(["no network (test)"])
         try await eventually(status, "the error") { $0.state?.lastError == "no network (test)" }
 
+        let graph = try await store.graphID()
         let since = Date(timeIntervalSince1970: 1_700_000_000)
         try configuration.change {
             $0.set(GraphConfiguration(
                 directory: store.directory.path,
                 ConfiguredGraph(
-                    remote: RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p"),
+                    graph, remote: RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p"),
                     pausedSince: since)))
         }
         try await eventually(status, "the pause") { $0.state?.pausedSince == since }
@@ -60,9 +61,10 @@ import Testing
         let remote = RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p")
         _ = try await SyncSetup(remote: remote.remote, keys: InMemoryGraphKeyStore())
             .add(store, to: InMemoryObjectStore())
+        let graph = try await store.graphID()
         try configuration.change {
             $0.set(GraphConfiguration(
-                directory: store.directory.path, ConfiguredGraph(remote: remote)))
+                directory: store.directory.path, ConfiguredGraph(graph, remote: remote)))
         }
         var engine: EngineLock? = try await .acquire(graph: store.directory)
         let status = GraphSyncStatus(
@@ -82,11 +84,12 @@ import Testing
             endpoint: directory.appending(path: "remote").absoluteString, bucket: "b", prefix: "p")
         let keys = InMemoryGraphKeyStore()
         _ = try await SyncSetup(remote: remote.remote, keys: keys).add(store, to: InMemoryObjectStore())
+        let graph = try await store.graphID()
         var other = remote
         other.prefix = "other"
         try configuration.change { [other] in
             $0.set(GraphConfiguration(
-                directory: store.directory.path, ConfiguredGraph(remote: other)))
+                directory: store.directory.path, ConfiguredGraph(graph, remote: other)))
         }
         let service = EmbeddedService(
             configuration: configuration, keys: keys, credentials: InMemoryCredentialStore(),

@@ -38,12 +38,17 @@ public enum DurableFile {
             unlink(temporary.path)
             throw .fileSystem(path: destination.path, errno: code)
         }
-        for directory in directories {
-            let directoryFD = open(directory.path, O_RDONLY | O_CLOEXEC)
-            if directoryFD >= 0 {
-                if fcntl(directoryFD, F_FULLFSYNC) != 0 { fsync(directoryFD) }
-                close(directoryFD)
-            }
+        for directory in directories { try? flush([directory]) }
+    }
+
+    /// Flushes files and directories that exist, whoever wrote them.
+    public static func flush(_ paths: [URL]) throws(GraphStoreError) {
+        for path in paths {
+            let fd = open(path.path, O_RDONLY | O_CLOEXEC)
+            guard fd >= 0 else { throw .fileSystem(path: path.path, errno: errno) }
+            let failure = fcntl(fd, F_FULLFSYNC) != 0 && fsync(fd) != 0 ? errno : nil
+            close(fd)
+            if let failure { throw .fileSystem(path: path.path, errno: failure) }
         }
     }
 }

@@ -94,7 +94,7 @@ struct World: Sendable {
     func joined(_ graph: GraphID, _ remote: RemoteOptions) async throws -> Machine {
         let store = try await setup(remote).join(
             graph, at: temporaryGraphDirectory(), in: bucket(remote.remote), options: options)
-        let machine = try Machine(self, store.directory, ConfiguredGraph(remote: remote))
+        let machine = try Machine(self, store.directory, ConfiguredGraph(graph, remote: remote))
         try await machine.cycle()
         return machine
     }
@@ -242,7 +242,8 @@ actor Machine: GraphEntry {
     func add(to remote: RemoteOptions, canLook: Bool = true) async throws {
         _ = try await world.setup(remote).add(
             store, to: canLook ? world.bucket(remote.remote) : nil)
-        try await change { $0 = ConfiguredGraph(remote: remote) }
+        let graph = try await store.graphID()
+        try await change { $0 = ConfiguredGraph(graph, remote: remote) }
     }
 
     func look() async throws -> LeavingReport {

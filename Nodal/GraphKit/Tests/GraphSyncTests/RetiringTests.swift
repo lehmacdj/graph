@@ -409,7 +409,7 @@ struct Statuses: Sendable {
         world.old.after { request, asked in
             if copy.value != nil { throw Stopped() }
             guard request == .put, asked == key else { return }
-            let now = try a.copied(ConfiguredGraph(remote: oldOptions))
+            let now = try a.copied(ConfiguredGraph(testGraph, remote: oldOptions))
             copy.change { $0 = now }
             throw Stopped()
         }
@@ -795,7 +795,7 @@ struct Statuses: Sendable {
         world.commit.change {
             $0 = {
                 if copy.value != nil { throw Stopped() }
-                let now = try a.copied(ConfiguredGraph(remote: oldOptions))
+                let now = try a.copied(ConfiguredGraph(testGraph, remote: oldOptions))
                 if try now.idOnDisk() == old { return }
                 copy.change { $0 = now }
                 throw Stopped()
@@ -819,7 +819,7 @@ struct Statuses: Sendable {
     /// Of two copies with one id, both stop, and each can rejoin with an id of its own.
     @Test func copies() async throws {
         let (a, b) = try await pair()
-        let copy = try a.copied(ConfiguredGraph(remote: oldOptions))
+        let copy = try a.copied(ConfiguredGraph(testGraph, remote: oldOptions))
         try await copy.addFile(9)
         try await a.addNode()
         try await a.perform(.retireThis(isForced: false))
@@ -945,7 +945,7 @@ struct Statuses: Sendable {
         }
         let store = try await world.setup(oldOptions).join(
             testGraph, at: temporaryGraphDirectory(), in: world.old, options: world.options)
-        let b = try Machine(world, store.directory, ConfiguredGraph(remote: oldOptions))
+        let b = try Machine(world, store.directory, ConfiguredGraph(testGraph, remote: oldOptions))
         /// Segments can't be fetched after so many, nor can anything be written.
         func fail(after count: Int, canWrite: Bool) {
             let fetched = Shared(0)
@@ -1044,7 +1044,7 @@ struct Statuses: Sendable {
             ? "(look-again)" : name == "this" && !isMerge ? "(device-retired)" : nil
         if let failure {
             await expectFailure(failure) { try await a.recovery.carryOut(plan, after: report) }
-            #expect(await a.entry == ConfiguredGraph(remote: oldOptions))
+            #expect(await a.entry == ConfiguredGraph(testGraph, remote: oldOptions))
             #expect(try await a.store.syncState().repairRemote != otherRemote)
             #expect(try await a.id() == id)
         } else {
@@ -1193,7 +1193,7 @@ struct Statuses: Sendable {
         #expect(try await !a.store.isAsked())
         let id = try await a.id()
         try await a.recovery.resume()
-        #expect(await a.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await a.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         #expect(try await a.cycle()?.sent == 1)
         #expect(try await a.id() == id)
         try await expectWhole([a, b])
@@ -1236,7 +1236,7 @@ struct Statuses: Sendable {
         for kind in [
             DeviceRequest.Kind.retire(try await b.id()), .retireThis(isForced: false), .rejoin,
         ] {
-            let alone = try a.copied(ConfiguredGraph(remote: oldOptions))
+            let alone = try a.copied(ConfiguredGraph(testGraph, remote: oldOptions))
             await expectFailure("(sync-service-not-running)") {
                 _ = try await DeviceRequest.begin(kind, alone.store, entry: alone).run()
             }
@@ -1309,7 +1309,7 @@ struct Statuses: Sendable {
             let stop: @Sendable () throws -> Void = {
                 guard isOn.value else { return }
                 if copy.value == nil, events.change({ $0 += 1; return $0 }) > last {
-                    let now = try original.copied(ConfiguredGraph(remote: oldOptions))
+                    let now = try original.copied(ConfiguredGraph(testGraph, remote: oldOptions))
                     copy.change { $0 = now }
                 }
                 if copy.value != nil { throw Stopped() }
@@ -1418,7 +1418,7 @@ struct Statuses: Sendable {
                 _ = try? await machine.recovery.pause()
             default:
                 guard machines.count < 5 else { break }
-                machines.append(try machine.copied(ConfiguredGraph(remote: oldOptions)))
+                machines.append(try machine.copied(ConfiguredGraph(testGraph, remote: oldOptions)))
             }
             faults.change { ($0.percent, $0.left) = (0, .max) }
             if isStopped { machines[index] = try await machine.restarted() }

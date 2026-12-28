@@ -81,7 +81,7 @@ extension LogStore {
         try await actions.configure(old)
         // As by `ge sync add`, or in a backup from before a move.
         try mac.configuration.change {
-            $0.graphs[0] = GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(remote: new))
+            $0.graphs[0] = GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(testGraph, remote: new))
         }
         await #expect(throws: ServiceError.declined) { try await actions.repair() }
         // The graph isn't configured any more, and "Enable sync" gets the new bucket.

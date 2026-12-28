@@ -330,7 +330,7 @@ private actor EntryRunner {
     private func sync() async throws {
         directory = FileID(entry.directory)
         defer { directory = nil }
-        try checkGraph(at: entry.directory)
+        try checkGraph(of: entry)
         let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
         // Before the lock, which would make its file where there is no graph.
         let store = try LogStore(at: url, options: context.storeOptions)

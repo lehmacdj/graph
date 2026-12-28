@@ -32,6 +32,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case notASQLiteGraph(String)
     /// Nothing at the path.
     case noGraphDirectory(String)
+    /// Nothing where the entry says that a graph is.
+    case noGraphOfEntry(GraphConfiguration)
     /// A graph that is not configured, without remote options.
     /// - Parameter unreadable: why the graph's entry can't be read, if it has one.
     case needsRemote(String, unreadable: String? = nil)
@@ -107,6 +109,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
             return "There is nothing at \(directory). \(shellCommand("ge --new --sqlite", word)) creates a graph, "
                 + "and ge sync join \(word) <graph id> makes it a device of a synced graph "
                 + "(no-graph-directory)"
+        case .noGraphOfEntry(let entry):
+            return "There is no graph at \(entry.directory). If a join was interrupted, \(entry.joinCommand) "
+                + "goes on with it. If the graph was moved away, ge sync add configures it where it "
+                + "is now (no-graph-directory)"
         case .needsRemote(let directory, let reason?):
             return "The sync configuration has an entry for \(directory) that can't be read, since "
                 + "\(reason), and nothing else says which bucket the graph syncs with. So this needs "

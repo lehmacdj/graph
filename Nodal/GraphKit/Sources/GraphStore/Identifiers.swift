@@ -20,6 +20,12 @@ extension FixedBytesIdentifier {
         self.init(bytes: bytes)
     }
 
+    /// Nil also if it isn't spelled as `hex` is.
+    public init?(lowercaseHex text: String) {
+        self.init(hex: text)
+        guard hex.utf8.elementsEqual(text.utf8) else { return nil }
+    }
+
     public static func random() -> Self {
         var generator = SystemRandomNumberGenerator()
         let bytes = (0..<byteCount).map { _ in UInt8.random(in: .min ... .max, using: &generator) }

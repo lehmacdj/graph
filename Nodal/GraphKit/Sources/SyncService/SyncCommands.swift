@@ -198,6 +198,13 @@ struct SyncCommands {
     }
 }
 
+/// Throws unless the directory of an entry holds a graph. A join that was stopped leaves the entry
+/// alone, perhaps with a database that is still empty.
+func checkGraph(of entry: GraphConfiguration) throws {
+    if (try? LogStore.isFree(entry.url)) == true { throw ServiceError.noGraphOfEntry(entry) }
+    try checkGraph(at: entry.directory)
+}
+
 /// Throws unless the directory holds a SQLite graph.
 func checkGraph(at path: String) throws {
     if LogStore.isGraph(URL(filePath: path, directoryHint: .isDirectory)) { return }

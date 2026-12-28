@@ -2382,7 +2382,8 @@ spec_labelsInCommands = do
           configure text = writeFile (service </> "config.json") (encodeUtf8 text)
           entryWith fields at more =
             "{\"graphs\": [{\"directory\": \"/none\"}, {\"directory\": \"/a\\u0000\"}, 1, {\"directory\": \"" <> pack at <> "\"" <> fields <> more <> "}]}"
-          entry = entryWith ", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"region\": \"auto\", \"prefix\": \"p\""
+          named = ", \"graph\": \"0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071\""
+          entry = entryWith $ named <> ", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"region\": \"auto\", \"prefix\": \"p\""
           paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\""
           ordinary = ("(sync-service-not-running)" `isInfixOf`)
       for_ [linked, other] (createDirectoryLink dir)
@@ -2400,7 +2401,7 @@ spec_labelsInCommands = do
                            <> "'` configures it (not-configured)\n"
                        )
       -- an entry that can't be read, beside others
-      configure (entryWith ", \"endpoint\": \"https://e\"" dir paused)
+      configure (entryWith (named <> ", \"endpoint\": \"https://e\"") dir paused)
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
                          \ since it has no bucket; 1 change waits to be sent. ge sync add "
@@ -2414,7 +2415,7 @@ spec_labelsInCommands = do
       configure (T.replace "]}" (", {\"directory\": \"" <> pack dir <> "\"}]}") (entry dir ""))
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
-                         \ since it has no endpoint; 1 change waits to be sent. `ge sync add "
+                         \ since it has no graph; 1 change waits to be sent. `ge sync add "
                            <> pack dir
                            <> "` replaces it (unreadable-entry)\n"
                        )

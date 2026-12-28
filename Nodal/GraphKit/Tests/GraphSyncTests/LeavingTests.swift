@@ -189,7 +189,7 @@ import Testing
             b = try b.copied()
             code = "(test)"
         case "other entry":
-            b = try b.copied(ConfiguredGraph(remote: newOptions))
+            b = try b.copied(ConfiguredGraph(testGraph, remote: newOptions))
             code = "remote-changed"
         case "no remote":
             try await b.store.run("DELETE FROM sync_state WHERE key = 'remote'")
@@ -335,7 +335,7 @@ import Testing
         await #expect(throws: LogStoreError.lookAgain) {
             try await b.recovery.carryOut(plan, after: report)
         }
-        #expect(await b.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await b.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         let again = try await b.look()
         #expect(!again.isComplete)
         try await b.recovery.carryOut(plan, after: again)
@@ -538,7 +538,7 @@ import Testing
         await #expect(throws: RecoveryError.placeChanged(b.store.directory)) {
             try await b.recovery.carryOut(plan, after: report)
         }
-        #expect(await b.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await b.entry == ConfiguredGraph(testGraph, remote: oldOptions))
     }
 
     @Test func graphChangesDuringTheLook() async throws {
@@ -590,7 +590,7 @@ import Testing
         let ids = [try await a.store.deviceID(), try await b.store.deviceID()]
         let report = try #require(try await a.leave(into: nil))
         #expect(report.isComplete)
-        #expect(await a.entry == ConfiguredGraph(remote: newOptions))
+        #expect(await a.entry == ConfiguredGraph(testGraph, remote: newOptions))
         let old = await world.old.bucket.objects()
         try await a.addNode()
         try await a.cycle()
@@ -628,7 +628,7 @@ import Testing
         try await expectRefusal(a, "already-that-graph") { try await plan(a, to: oldOptions) }
         let local = try await world.local()
         try await expectRefusal(local, "not-synced") { try await plan(local) }
-        let paused = try b.copied(ConfiguredGraph(remote: oldOptions, pausedSince: .distantPast))
+        let paused = try b.copied(ConfiguredGraph(testGraph, remote: oldOptions, pausedSince: .distantPast))
         try await expectRefusal(paused, "graph-paused") { try await plan(paused) }
         let busy = try b.copied()
         try await busy.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
@@ -690,7 +690,7 @@ import Testing
             try await b.recovery.carryOut(plan, after: report)
         }
         try other?.execute("ROLLBACK")
-        #expect(await b.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await b.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         if reason == "locked" { #expect(try await b.cycle()?.state == .syncing) }
     }
 
@@ -724,7 +724,7 @@ import Testing
         await #expect(throws: Stopped.self) {
             try await a.recovery.carryOut(plan, after: report)
         }
-        #expect(await a.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await a.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         #expect(try await a.store.syncState().repairRemote == otherRemote)
         // Before an engine has run, and after it.
         _ = try await a.recovery.planMove(to: newOptions, in: world.new)
@@ -804,7 +804,7 @@ private struct DiskFull: Error, CustomStringConvertible {
 
 /// Can be stopped, and not resumed.
 private actor StuckEntry: GraphEntry {
-    private var entry = ConfiguredGraph(remote: oldOptions)
+    private var entry = ConfiguredGraph(testGraph, remote: oldOptions)
 
     func read() -> ConfiguredGraph? { entry }
 

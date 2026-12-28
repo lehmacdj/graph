@@ -14,6 +14,8 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     var userInfo: [CodingUserInfoKey: any Sendable] = [:]
     /// Called when a change has waited a second for another program's.
     var onWait: @Sendable () -> Void = {}
+    /// Flushes files and directories.
+    var flushFiles: @Sendable ([URL]) throws -> Void = { try DurableFile.flush($0) }
 
     private var directory: URL { url.deletingLastPathComponent() }
     private var lockURL: URL { directory.appending(path: ".\(url.lastPathComponent).lock") }
@@ -100,6 +102,12 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
                 try encoder.encode(content), via: temporary, to: url,
                 flushing: [directory, directory.deletingLastPathComponent()], mode: mode)
         }
+    }
+
+    /// Makes sure that what the file holds is on stable storage. Whoever wrote it may not have
+    /// done that, such as an editor.
+    func flush() throws {
+        try readable { try flushFiles([url, directory]) }
     }
 
     /// Runs `body`, and names the file in its errors.

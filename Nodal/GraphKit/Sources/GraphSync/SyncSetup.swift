@@ -102,22 +102,34 @@ public struct SyncSetup: Sendable {
         }
     }
 
-    /// Creates a new device of a graph that is in the bucket. The engine then reads
-    /// the history. Until `LogStore.historyProgress` is nil, the graph is
-    /// incomplete, and can't be written.
-    /// - Parameter directory: missing or empty, or with a device of the same graph,
-    ///   which another call has made. Its join goes on if it hasn't ended.
+    /// What a join finds.
+    public enum Joining: Sendable {
+        /// Another call has made the device. Its join goes on if it hasn't ended.
+        case device(LogStore)
+        /// `create` makes the device, with this key of the graph.
+        case free(KeyID)
+    }
+
+    /// Checks whether a directory can become a new device of a graph that is in the
+    /// bucket. The configuration has to name the graph before `create`.
+    /// - Parameter directory: missing or empty, or with a device of the same graph.
     /// - Parameter code: as for `find`.
-    public func join(
+    public func checkJoin(
         _ graph: GraphID, at directory: URL, in bucket: any ObjectStore, code: String? = nil,
         options: LogStore.Options
-    ) async throws -> LogStore {
+    ) async throws -> Joining {
         if let store = try await joined(graph, at: directory, options) {
             if code != nil { _ = try await find(graph, in: bucket, code: code) }
-            return store
+            return .device(store)
         }
-        let key = try await find(graph, in: bucket, code: code)
-        try Task.checkCancellation()
+        return .free(try await find(graph, in: bucket, code: code))
+    }
+
+    /// Creates the new device. The engine then reads the history. Until
+    /// `LogStore.historyProgress` is nil, the graph is incomplete, and can't be written.
+    public func create(
+        _ graph: GraphID, key: KeyID, at directory: URL, options: LogStore.Options
+    ) async throws -> LogStore {
         do {
             return try LogStore.create(
                 at: directory, mode: .synced, graph: graph, remote: remote, key: key,

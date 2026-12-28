@@ -213,9 +213,10 @@ public struct GraphRecovery: Sendable {
     }
 
     private func configure(_ remote: RemoteOptions) async throws {
+        let id = try await store.syncState().graph
         try await entry.change {
-            var graph = $0 ?? ConfiguredGraph(remote: remote)
-            graph.remote = remote
+            var graph = $0 ?? ConfiguredGraph(id, remote: remote)
+            (graph.graph, graph.remote) = (id, remote)
             $0 = graph
         }
     }

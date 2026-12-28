@@ -9,6 +9,8 @@ import GraphSync
 public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// The graph directory, as `realPath` has it. An entry made by hand can spell it otherwise.
     public var directory: String
+    /// The graph that the directory syncs with, in `graph` of the file.
+    public var graphID: GraphID
     /// An `https:` URL of an S3-compatible service or an Azure storage account, or a `file:`
     /// URL of a directory holding buckets (`FileSystemObjectStore`).
     public var endpoint: String
@@ -16,14 +18,17 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// `auto` for R2.
     public var region: String
     public var prefix: String
+    /// Absent unless a move or a merge waits.
+    public var origin: GraphOrigin?
     /// Since when the user has paused the graph. Absent if it isn't paused.
     public var pausedSince: Date?
     /// The marks of recoveries. Absent if there are none.
     public var recoveries: [RecoveryMark]
     fileprivate var unknown = UnknownFields()
 
-    fileprivate enum CodingKeys: CodingKey, CaseIterable {
-        case directory, endpoint, bucket, region, prefix, pausedSince, recoveries
+    fileprivate enum CodingKeys: String, CodingKey, CaseIterable {
+        case directory, graphID = "graph", endpoint, bucket, region, prefix, origin, pausedSince,
+            recoveries
     }
 
     /// The fields of an entry. What it throws is an `UnreadableEntry.Reason`.
@@ -69,15 +74,22 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     public init(from decoder: any Decoder) throws {
         let fields = try Fields(of: decoder)
         directory = try Self.directory(from: decoder)
+        guard let graph = GraphID(lowercaseHex: try fields.text(.graphID)) else {
+            throw UnreadableEntry.Reason(text: "its graph can't be read")
+        }
+        graphID = graph
         endpoint = try fields.text(.endpoint)
         bucket = try fields.text(.bucket)
         region = try fields.text(.region)
         prefix = try fields.text(.prefix)
+        origin = try fields.optional(.origin, GraphOrigin.self)
         pausedSince = try fields.optional(.pausedSince, Date.self)
         recoveries = try fields.optional(.recoveries, [RecoveryMark].self) ?? []
         unknown = try UnknownFields(of: decoder, besides: CodingKeys.allCases)
         // Everything shows these.
-        guard (try? remote.checkForSecrets()) != nil else {
+        let shown = [remote] + [origin?.from.remote, origin?.to.remote].compactMap(\.self)
+            .map { RemoteOptions(endpoint: $0.endpoint, bucket: $0.bucket, prefix: $0.prefix) }
+        guard (try? shown.forEach { try $0.checkForSecrets() }) != nil else {
             throw UnreadableEntry.Reason(
                 text: "it has a query or a signature, which only credentials may have")
         }
@@ -86,10 +98,12 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
     public func encode(to encoder: any Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(directory, forKey: .directory)
+        try fields.encode(graphID.hex, forKey: .graphID)
         try fields.encode(endpoint, forKey: .endpoint)
         try fields.encode(bucket, forKey: .bucket)
         try fields.encode(region, forKey: .region)
         try fields.encode(prefix, forKey: .prefix)
+        try fields.encodeIfPresent(origin, forKey: .origin)
         try fields.encodeIfPresent(pausedSince, forKey: .pausedSince)
         if !recoveries.isEmpty { try fields.encode(recoveries, forKey: .recoveries) }
         try unknown.encode(to: encoder)
@@ -97,10 +111,12 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
 
     public init(directory: String, _ graph: ConfiguredGraph) {
         self.directory = directory
+        graphID = graph.graph
         endpoint = graph.remote.endpoint
         bucket = graph.remote.bucket
         region = graph.remote.region
         prefix = graph.remote.prefix
+        origin = graph.origin
         pausedSince = graph.pausedSince?.wholeSeconds
         recoveries = graph.recoveries
     }
@@ -111,10 +127,18 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
 
     /// What a recovery reads of it.
     public var graph: ConfiguredGraph {
-        ConfiguredGraph(remote: remote, pausedSince: pausedSince, recoveries: recoveries)
+        ConfiguredGraph(
+            graphID, remote: remote, origin: origin, pausedSince: pausedSince, recoveries: recoveries)
     }
 
     public var isPaused: Bool { graph.isPaused }
+
+    var url: URL { URL(filePath: directory, directoryHint: .isDirectory) }
+
+    /// What joins the graph again.
+    var joinCommand: String {
+        "ge sync join \(shellQuoted(directory)) \(graphID.hex) \(remote.arguments)"
+    }
 
     /// Strings are also equal if they only look the same, which is another place in the bucket.
     public static func == (one: GraphConfiguration, other: GraphConfiguration) -> Bool {
@@ -137,6 +161,8 @@ public struct UnreadableEntry: Sendable, Equatable {
     public let reason: String
     /// Whether it seems to say that the user has paused the graph, or that a recovery stops it.
     fileprivate let isPaused: Bool, hasMarks: Bool
+    /// Whether it seems to have the request of a move or a merge.
+    fileprivate let hasOrigin: Bool
     /// Nil if it has none that can be shown.
     fileprivate let region: String?
     fileprivate let value: JSONValue
@@ -146,11 +172,12 @@ public struct UnreadableEntry: Sendable, Equatable {
         reason = (error as? Reason)?.text ?? describe(error)
         value = try JSONValue(from: decoder)
         guard case .object(let fields) = value else {
-            (isPaused, hasMarks, region) = (false, false, nil)
+            (isPaused, hasMarks, hasOrigin, region) = (false, false, false, nil)
             return
         }
         isPaused = fields["pausedSince"].map { $0 != .null } ?? false
         hasMarks = fields["recoveries"].map { $0 != .null && $0 != .array([]) } ?? false
+        hasOrigin = fields["origin"].map { $0 != .null } ?? false
         region = if case .string(let region) = fields["region"], !region.contains("?"),
             !RemoteOptions.hasSignature(region) { region } else { nil }
         directory = try? GraphConfiguration.directory(from: decoder)
@@ -355,6 +382,10 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
             losses.append(unread + "\(lost), which is lost, so nothing keeps the graph from syncing "
                 + "now. \(shellCommand("ge sync pause", shellQuoted(directory))) pauses it (stop-lost)")
         }
+        if old.contains(where: \.hasOrigin) || others.contains(where: { $0.origin != nil }) {
+            losses.append(unread + "the request of a move or a merge that was waiting, which is "
+                + "lost. If the graph is still to go there, ask for it again (stop-lost)")
+        }
         // The database doesn't have it either.
         if let region = old.compactMap(\.region).first(where: { $0 != remote.region }) {
             var corrected = remote
@@ -365,6 +396,12 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
                 + " puts it back (region-lost)")
         }
         return losses
+    }
+
+    /// The entries whose directories hold no graph, as a join leaves one that is stopped before it
+    /// creates the graph.
+    public var withoutAGraph: [GraphConfiguration] {
+        graphs.filter { (try? LogStore.isFree($0.url)) == true }
     }
 
     /// The same once another step has replaced the entry in the file. Nothing if none has.
@@ -408,13 +445,16 @@ public struct ConfigurationFile: Sendable {
     public let url: URL
     /// Called when a change has waited a second for another program's.
     public var onWait: @Sendable () -> Void = {}
+    /// Flushes files and directories. A test can make it fail.
+    var flushFiles: @Sendable ([URL]) throws -> Void = { try DurableFile.flush($0) }
     /// The file names graphs inside of this directory relative to it, for one whose path can
     /// change. Everybody else sees whole paths.
     private let base: String?
     private var file: LockedFile<ServiceConfiguration> {
         LockedFile(
             url: url, empty: ServiceConfiguration(),
-            userInfo: base == nil ? [:] : [.mayBeRelative: true], onWait: onWait)
+            userInfo: base == nil ? [:] : [.mayBeRelative: true], onWait: onWait,
+            flushFiles: flushFiles)
     }
 
     public init(url: URL = defaultURL, base: URL? = nil) {
@@ -473,6 +513,9 @@ public struct ConfigurationFile: Sendable {
         DarwinNotification.post(Self.changedNotification)
         return result
     }
+
+    /// Makes sure that what `load` gives is on stable storage, whoever wrote it.
+    func flush() throws { try file.flush() }
 
     /// The entry of the graph in this directory.
     public func entry(directory: String) -> any GraphEntry {

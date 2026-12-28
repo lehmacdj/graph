@@ -19,7 +19,7 @@ import Testing
         try await writer.store.write { try $0.insertEdge(edge) }
         try await writer.cycle()
         let other = try await world.joined(testGraph, oldOptions)
-        let backup = try writer.copied(ConfiguredGraph(remote: oldOptions))
+        let backup = try writer.copied(ConfiguredGraph(testGraph, remote: oldOptions))
         let before = Set(await world.old.bucket.keys)
 
         try await writer.store.write { _ = try $0.deleteNode(removed) }

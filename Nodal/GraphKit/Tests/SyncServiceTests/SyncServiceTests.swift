@@ -1,5 +1,6 @@
 import Foundation
 @testable import GraphEncryption
+import GraphLogStore
 import GraphStore
 import GraphSync
 import Security
@@ -166,11 +167,11 @@ func temporaryDirectory() -> URL {
 
     @Test func changesAreRead() throws {
         #expect(try file.load().graphs.isEmpty)
-        let a = GraphConfiguration(directory: "/g/a", ConfiguredGraph(remote: remote))
+        let a = GraphConfiguration(directory: "/g/a", ConfiguredGraph(testGraph, remote: remote))
         // The file has whole seconds.
         let b = GraphConfiguration(
             directory: "/g/b",
-            ConfiguredGraph(remote: remote, pausedSince: Date(timeIntervalSince1970: 1_800_000_000.7)))
+            ConfiguredGraph(testGraph, remote: remote, pausedSince: Date(timeIntervalSince1970: 1_800_000_000.7)))
         try file.change {
             $0.set(a)
             $0.set(b)
@@ -194,7 +195,7 @@ func temporaryDirectory() -> URL {
                     // Another value has another lock, as another program does.
                     try ConfigurationFile(url: file.url).change {
                         $0.set(GraphConfiguration(
-                            directory: "/g/\(i)", ConfiguredGraph(remote: remote)))
+                            directory: "/g/\(i)", ConfiguredGraph(testGraph, remote: remote)))
                     }
                 }
             }
@@ -207,7 +208,7 @@ func temporaryDirectory() -> URL {
     @Test func entriesAtOnce() async throws {
         let entry = file.entry(directory: "/g")
         #expect(try await entry.read() == nil)
-        try await entry.change { [remote] in $0 = ConfiguredGraph(remote: remote) }
+        try await entry.change { [remote] in $0 = ConfiguredGraph(testGraph, remote: remote) }
         let marks = (0..<20).map { _ in RecoveryMark(.rebuild) }
         try await withThrowingTaskGroup(of: Void.self) { group in
             for mark in marks {
@@ -233,7 +234,7 @@ func temporaryDirectory() -> URL {
     /// A newer version can have other kinds of recoveries, and more to say of them.
     @Test func marks() async throws {
         let text = """
-            {"graphs": [{"directory": "/g", "endpoint": "https://e", "bucket": "b", "region": "auto",
+            {"graphs": [{"directory": "/g", "graph": "\(testGraph.hex)", "endpoint": "https://e", "bucket": "b", "region": "auto",
               "prefix": "p", "recoveries": [
                 {"id": "one", "kind": "polish", "since": "2027-01-15T08:00:00Z", "future": [1]}]}]}
             """
@@ -294,24 +295,54 @@ func temporaryDirectory() -> URL {
         }
     }
 
+    @Test func origins() async throws {
+        typealias Object = [String: Any]
+        let place = GraphPlace(testGraph, remote.remote)
+        let entry = file.entry(directory: "/g"), other = GraphID.random()
+        for origin in [
+            GraphOrigin(.move, from: GraphPlace(testGraph, remote.remote), to: place, device: .random()),
+            GraphOrigin(
+                .merge(key: .random()), from: GraphPlace(other, nil), to: place, device: .random()),
+        ] {
+            try await entry.change { [remote] in
+                $0 = ConfiguredGraph(testGraph, remote: remote, origin: origin)
+            }
+            #expect(try await entry.read()?.origin == origin)
+        }
+        // What a newer version has there stays, until the origin goes.
+        var json = try #require(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: file.url)) as? Object)
+        var graphs = try #require(json["graphs"] as? [Object])
+        var origin = try #require(graphs[0]["origin"] as? Object)
+        origin["future"] = [1]
+        graphs[0]["origin"] = origin
+        json["graphs"] = graphs
+        try write(json)
+        try await entry.change { $0?.pausedSince = .now }
+        #expect(try String(contentsOf: file.url, encoding: .utf8).contains("future"))
+        try await entry.change { $0?.origin = nil }
+        #expect(try !String(contentsOf: file.url, encoding: .utf8).contains("origin"))
+    }
+
     /// Nobody knows what the one that can't be read meant.
     @Test(arguments: [false, true]) func entryBesideAnUnreadableOne(isFirst: Bool) throws {
         let good: [String: Any] = [
-            "directory": "/g", "endpoint": "https://e", "bucket": "b", "region": "auto", "prefix": "p",
+            "directory": "/g", "graph": testGraph.hex, "endpoint": "https://e", "bucket": "b",
+            "region": "auto", "prefix": "p",
             "recoveries": [["id": "x", "kind": "move", "since": "2027-01-15T08:00:00Z"]],
         ]
         let bad: [String: Any] = ["directory": "/g", "pausedSince": 1]
         try write(["graphs": isFirst ? [bad, good] : [good, bad]])
         var read = try file.load()
         #expect(read.graph(directory: "/g") == nil)
-        #expect(read.unreadable(directory: "/g")?.reason == "it has no endpoint")
+        #expect(read.unreadable(directory: "/g")?.reason == "it has no graph")
         #expect(read.directories == ["/g"])
         let remote = read.graphs[0].remote
         let losses = read.losses("/g", replacedBy: remote)
         #expect(losses.count == 1)
         #expect(losses[0].contains("It had a pause and the mark of a recovery, which is lost"))
         #expect(read.losses("/h", replacedBy: remote).isEmpty)
-        read.set(GraphConfiguration(directory: "/g", ConfiguredGraph(remote: read.graphs[0].remote)))
+        read.set(GraphConfiguration(directory: "/g", ConfiguredGraph(testGraph, remote: read.graphs[0].remote)))
         #expect(read.graphs.count == 1 && read.unreadable.isEmpty)
         #expect(read.graph(directory: "/g")?.graph.isStopped == false)
         #expect(read.losses("/g", replacedBy: remote).isEmpty)
@@ -354,7 +385,8 @@ func temporaryDirectory() -> URL {
     @Test func unreadableEntries() throws {
         typealias Object = [String: Any]
         let good: Object = [
-            "directory": "/g", "endpoint": "https://e", "bucket": "b", "region": "auto", "prefix": "p",
+            "directory": "/g", "graph": testGraph.hex, "endpoint": "https://e", "bucket": "b",
+            "region": "auto", "prefix": "p",
         ]
         let bad: Object = [
             "directory": "/bad", "bucket": ["x", 1.5, NSNull()], "pausedSince": "?", "future": [1],
@@ -368,17 +400,17 @@ func temporaryDirectory() -> URL {
         let read = try file.load()
         #expect(read.graphs.map(\.directory) == ["/g"])
         #expect(read.unreadable.map(\.directory) == ["/bad", nil, nil])
-        #expect(read.unreadable(directory: "/bad")?.reason == "it has no endpoint")
+        #expect(read.unreadable(directory: "/bad")?.reason == "it has no graph")
         #expect(read.unreadable(directory: "/g") == nil && read.graph(directory: "/bad") == nil)
 
         let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "new")
-        try file.change { $0.set(GraphConfiguration(directory: "/h", ConfiguredGraph(remote: remote))) }
+        try file.change { $0.set(GraphConfiguration(directory: "/h", ConfiguredGraph(testGraph, remote: remote))) }
         #expect(try entries().filter { [bad as NSObject, nameless as NSObject, "text" as NSObject].contains($0) }
             .count == 3)
         #expect(try file.load().graphs.map(\.directory) == ["/g", "/h"])
 
         // Its successor has what a newer version wrote there.
-        try file.change { $0.set(GraphConfiguration(directory: "/bad", ConfiguredGraph(remote: remote))) }
+        try file.change { $0.set(GraphConfiguration(directory: "/bad", ConfiguredGraph(testGraph, remote: remote))) }
         #expect(try file.load().unreadable.map(\.directory) == [nil, nil])
         let new = try #require(try entries().compactMap { $0 as? Object }
             .first { $0["directory"] as? String == "/bad" })

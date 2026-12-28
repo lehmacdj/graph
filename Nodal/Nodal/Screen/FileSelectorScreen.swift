@@ -5,7 +5,10 @@
 //  Created by Devin Lehmacher on 1/7/23.
 //
 
+import GraphStore
+import GraphSync
 import SwiftUI
+import SyncService
 
 struct FileSelectorScreen: View {
     @State var location: GraphLocation? = nil
@@ -155,11 +158,15 @@ private struct GraphPickerView: View {
 
     @State private var appGraphs = [URL]()
     @State private var creating = false
+    /// The entries of the sync configuration whose directories hold no graph.
+    @State private var unfinishedJoins = [GraphConfiguration]()
     @State private var joining = false
+    @State private var bucketToJoin = RemoteOptions.empty
 
     var body: some View {
         NavigationStack {
             List {
+                if !unfinishedJoins.isEmpty { unfinished }
                 #if !targetEnvironment(macCatalyst)
                 Section {
                     ForEach(appGraphs, id: \.self) { url in
@@ -190,13 +197,47 @@ private struct GraphPickerView: View {
             .sheet(isPresented: $creating) {
                 NewGraphSheet(onCreated: openAppGraph)
             }
-            .sheet(isPresented: $joining) { JoinScreen(onJoined: openJoined) }
+            .sheet(isPresented: $joining, onDismiss: look) {
+                JoinScreen(remote: bucketToJoin, onJoined: openJoined)
+            }
         }
-        .onAppear { appGraphs = AppGraphs.list() }
+        .onAppear(perform: look)
+    }
+
+    private func look() {
+        appGraphs = AppGraphs.list()
+        unfinishedJoins = (try? ConfigurationFile.app.load().withoutAGraph) ?? []
+    }
+
+    /// A join that was stopped leaves its entry alone.
+    private var unfinished: some View {
+        Section {
+            ForEach(unfinishedJoins, id: \.directory) { entry in
+                VStack(alignment: .leading) {
+                    Text(URL(filePath: entry.directory).lastPathComponent)
+                    Text("Graph \(entry.graphID.hex) in \(entry.remote.remote.description)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("Join it again…") {
+                        bucketToJoin = entry.remote
+                        joining = true
+                    }
+                }
+            }
+        } header: {
+            Text("Not on this device yet")
+        } footer: {
+            Text("""
+                The sync settings name these graphs, but there is no graph in their folders. If joining one \
+                was interrupted, join it again under the same name.
+                """)
+        }
     }
 
     private var joinButton: some View {
-        Button("Join a synced graph…", systemImage: "arrow.triangle.2.circlepath") { joining = true }
+        Button("Join a synced graph…", systemImage: "arrow.triangle.2.circlepath") {
+            bucketToJoin = .empty
+            joining = true
+        }
     }
 }
 

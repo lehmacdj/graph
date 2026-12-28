@@ -596,9 +596,10 @@ import Testing
     @Test func secretsAreEnteredInSecureFields() async throws {
         let (store, _) = try await graphWithoutKey()
         let far = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        let graphID = try await store.graphID()
         try context.configuration.change {
             $0.set(GraphConfiguration(
-                directory: store.directory.path, ConfiguredGraph(remote: far, pausedSince: .now)))
+                directory: store.directory.path, ConfiguredGraph(graphID, remote: far, pausedSince: .now)))
         }
         let settings = await settings(store)
 

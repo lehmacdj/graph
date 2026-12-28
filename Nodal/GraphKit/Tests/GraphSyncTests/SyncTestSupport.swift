@@ -18,6 +18,20 @@ extension RemoteGraph {
     }
 }
 
+extension SyncSetup {
+    /// The whole of a join but for the configuration.
+    func join(
+        _ graph: GraphID, at directory: URL, in bucket: any ObjectStore, code: String? = nil,
+        options: LogStore.Options
+    ) async throws -> LogStore {
+        switch try await checkJoin(graph, at: directory, in: bucket, code: code, options: options) {
+        case .device(let store): return store
+        case .free(let key):
+            return try await create(graph, key: key, at: directory, options: options)
+        }
+    }
+}
+
 extension LogStore.Options {
     static func test(now: @escaping @Sendable () -> Int64 = systemNow) -> LogStore.Options {
         LogStore.Options(now: now, program: "test")

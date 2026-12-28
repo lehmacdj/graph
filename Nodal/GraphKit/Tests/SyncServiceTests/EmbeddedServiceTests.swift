@@ -48,11 +48,25 @@ private struct App {
         try await store.write { _ = try $0.createNode() }
         if isSynced {
             _ = try await SyncSetup(remote: remote.remote, keys: keys).add(store, to: bucket)
+            let graph = try await store.graphID()
             try configuration.change {
-                $0.set(GraphConfiguration(directory: path(name), ConfiguredGraph(remote: remote)))
+                $0.set(GraphConfiguration(directory: path(name), ConfiguredGraph(graph, remote: remote)))
             }
         }
         return store
+    }
+
+    /// Another device's copy of a graph in the bucket.
+    func join(_ graph: GraphID, at name: String) async throws -> LogStore {
+        try FileManager.default.createDirectory(
+            at: support.appending(path: "Graphs"), withIntermediateDirectories: true)
+        let setup = SyncSetup(remote: remote.remote, keys: keys)
+        let copy = try await setup.create(
+            graph, key: try await setup.find(graph, in: bucket), at: self.graph(name), options: .test)
+        try configuration.change {
+            $0.set(GraphConfiguration(directory: path(name), ConfiguredGraph(graph, remote: remote)))
+        }
+        return copy
     }
 
     func entry(_ name: String) throws -> ConfiguredGraph? {
@@ -138,7 +152,7 @@ private final class HangingBucket: ObjectStore {
         #expect(try moved.configuration.load().graphs.count == 1)
         // One that is somewhere else keeps its path.
         try moved.configuration.change {
-            $0.set(GraphConfiguration(directory: "/else/g", ConfiguredGraph(remote: app.remote)))
+            $0.set(GraphConfiguration(directory: "/else/g", ConfiguredGraph(testGraph, remote: app.remote)))
         }
         #expect(try String(contentsOf: moved.file, encoding: .utf8).contains("\"/else/g\""))
     }
@@ -201,12 +215,8 @@ private final class HangingBucket: ObjectStore {
         }
         await app.service.refresh().value
         let other = App(sharing: app), service = other.service
-        try FileManager.default.createDirectory(
-            at: other.support.appending(path: "Graphs"), withIntermediateDirectories: true)
-        let copy = try await SyncSetup(remote: app.remote.remote, keys: app.keys).join(
-            store.graphID(), at: other.graph("g"), in: app.bucket, options: .test)
+        let copy = try await other.join(store.graphID(), at: "g")
         let entry = other.configuration.entry(directory: other.path("g"))
-        try await entry.change { $0 = ConfiguredGraph(remote: app.remote) }
         await service.refresh().value
         try await copy.keepAllFiles(true)
 
@@ -254,13 +264,7 @@ private final class HangingBucket: ObjectStore {
         try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
         await service.stop().value
         let other = App(sharing: app)
-        try FileManager.default.createDirectory(
-            at: other.support.appending(path: "Graphs"), withIntermediateDirectories: true)
-        let copy = try await SyncSetup(remote: app.remote.remote, keys: app.keys).join(
-            store.graphID(), at: other.graph("g"), in: app.bucket, options: .test)
-        try other.configuration.change {
-            $0.set(GraphConfiguration(directory: other.path("g"), ConfiguredGraph(remote: app.remote)))
-        }
+        let copy = try await other.join(store.graphID(), at: "g")
         await other.service.refresh().value
         #expect(try await copy.nodes() == store.nodes())
 
@@ -327,14 +331,15 @@ private final class HangingBucket: ObjectStore {
         for store in [merging, local] {
             let state = try await store.syncState()
             let key = try await merging.syncState().key!
-            try await store.merge(into: .random(), at: target, key: key, from: state)
+            try await store.merge(into: testGraph, at: target, key: key, from: state)
         }
 
         let before = try app.entry("untouched")
         await app.service.finishInterrupted(in: ["moving", "merging", "local", "untouched"].map(app.graph)).value
-        #expect(try app.entry("moving") == ConfiguredGraph(remote: app.remote, pausedSince: since))
-        #expect(try app.entry("merging") == ConfiguredGraph(remote: target, pausedSince: since))
-        #expect(try app.entry("local") == ConfiguredGraph(remote: target))
+        let graph = try await moving.graphID()
+        #expect(try app.entry("moving") == ConfiguredGraph(graph, remote: app.remote, pausedSince: since))
+        #expect(try app.entry("merging") == ConfiguredGraph(testGraph, remote: target, pausedSince: since))
+        #expect(try app.entry("local") == ConfiguredGraph(testGraph, remote: target))
         #expect(try app.entry("untouched") == before)
         for store in [moving, merging, local] { #expect(try await store.pendingMerge() == nil) }
     }
@@ -351,10 +356,10 @@ private final class HangingBucket: ObjectStore {
         var target = app.remote
         target.prefix = "q"
         let state = try await store.syncState()
-        try await store.merge(into: .random(), at: target, key: state.key!, from: state)
+        try await store.merge(into: testGraph, at: target, key: state.key!, from: state)
         // Only the first start finds something to end.
         for _ in 0..<2 { await app.service.finishInterrupted(in: [app.graph("g")]).value }
-        #expect(try app.entry("g") == ConfiguredGraph(remote: target))
+        #expect(try app.entry("g") == ConfiguredGraph(testGraph, remote: target))
         let notices = try await store.notices()
         #expect(notices.count == 2 && notices.allSatisfy { $0.hasPrefix("entry replaced: ") })
         #expect(notices.first?.contains("It had a pause, which is lost") == true)

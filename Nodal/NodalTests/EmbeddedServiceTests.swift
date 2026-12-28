@@ -51,8 +51,9 @@ import Testing
 
         let one = try await LogGraphRepository.createGraph(at: firstGraph, options: .app)
         _ = try await setup.add(one, to: bucket)
+        let graph = try await one.graphID()
         try firstFile.change {
-            $0.set(GraphConfiguration(directory: firstGraph.path, ConfiguredGraph(remote: remote)))
+            $0.set(GraphConfiguration(directory: firstGraph.path, ConfiguredGraph(graph, remote: remote)))
         }
         let status = GraphSyncStatus(store: one, configuration: firstFile)
         first.start()
@@ -62,9 +63,10 @@ import Testing
 
         let node = try await one.edit { try $0.createNode() }
         await first.stop().value
-        let two = try await setup.join(one.graphID(), at: secondGraph, in: bucket, options: .app)
+        let two = try await setup.create(
+            graph, key: try await setup.find(graph, in: bucket), at: secondGraph, options: .app)
         try secondFile.change {
-            $0.set(GraphConfiguration(directory: secondGraph.path, ConfiguredGraph(remote: remote)))
+            $0.set(GraphConfiguration(directory: secondGraph.path, ConfiguredGraph(graph, remote: remote)))
         }
         second.start()
         try await eventually("the second device has the last edit") {
@@ -83,8 +85,9 @@ import Testing
         let setup = SyncSetup(remote: remote.remote, keys: keys)
         let one = try await LogGraphRepository.createGraph(at: firstGraph, options: .app)
         _ = try await setup.add(one, to: bucket)
+        let graph = try await one.graphID()
         try firstFile.change {
-            $0.set(GraphConfiguration(directory: firstGraph.path, ConfiguredGraph(remote: remote)))
+            $0.set(GraphConfiguration(directory: firstGraph.path, ConfiguredGraph(graph, remote: remote)))
         }
         let contents = (1...3).map { Data(repeating: $0, count: 3_000) }
         var nodes: [Nodal.NID] = []
@@ -105,12 +108,13 @@ import Testing
         try await eventually("the first device has sent all") { try await one.unsentChanges().count == 0 }
         await first.stop().value
 
-        let two = try await setup.join(one.graphID(), at: secondGraph, in: bucket, options: .app)
+        let two = try await setup.create(
+            graph, key: try await setup.find(graph, in: bucket), at: secondGraph, options: .app)
         let repository = await LogGraphRepository(store: two, configuration: secondFile)
         func configure(pausedSince: Date?) throws {
             try secondFile.change {
                 $0.set(GraphConfiguration(
-                    directory: secondGraph.path, ConfiguredGraph(remote: remote, pausedSince: pausedSince)))
+                    directory: secondGraph.path, ConfiguredGraph(graph, remote: remote, pausedSince: pausedSince)))
             }
         }
         // the changes, without their files

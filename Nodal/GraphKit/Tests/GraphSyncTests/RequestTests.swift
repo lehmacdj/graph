@@ -176,7 +176,7 @@ private actor SlowEntry: GraphEntry {
         await base.expectFailure("(device-retired)") {
             try await a.recovery.carryOut(plan, after: report)
         }
-        #expect(await a.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await a.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         try await a.perform(.rejoin)
         #expect(try await a.cycle()?.state == .syncing)
     }
@@ -395,7 +395,7 @@ private actor SlowEntry: GraphEntry {
             request, asked in
             if copy.value != nil { throw Stopped() }
             guard request == .put, asked == key else { return }
-            let now = try a.copied(ConfiguredGraph(remote: oldOptions))
+            let now = try a.copied(ConfiguredGraph(testGraph, remote: oldOptions))
             copy.change { $0 = now }
             throw Stopped()
         }
@@ -408,7 +408,7 @@ private actor SlowEntry: GraphEntry {
         let again = try #require(copy.value)
         #expect(try await again.store.syncState().retiring == device)
         // If somebody still waits and the bucket can't be reached, nobody can tell.
-        let offline = try again.copied(ConfiguredGraph(remote: oldOptions))
+        let offline = try again.copied(ConfiguredGraph(testGraph, remote: oldOptions))
         world.old.before { request, _ in throw InMemoryObjectStore.Fault(request).error }
         _ = try await offline.device()?.engine.cycle(.now)
         world.old.before(nil)

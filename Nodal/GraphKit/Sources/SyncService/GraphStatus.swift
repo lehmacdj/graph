@@ -36,7 +36,7 @@ public enum GraphStatus {
                 .problems(of: directory, advice: advice).map { "problem: \($0.text)" }
                 + ["the directory is gone, so there is nothing to sync"]
         }
-        try checkGraph(at: path)
+        if let entry { try checkGraph(of: entry) } else { try checkGraph(at: path) }
         let store = try LogStore(at: directory, options: .service, readOnly: true)
         let state = try await store.syncState()
         let short = try await GraphSyncState(of: store, configuration)

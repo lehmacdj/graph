@@ -28,6 +28,23 @@ public struct SyncRemote: Codable, Sendable, Equatable, CustomStringConvertible 
     }
 }
 
+/// A graph and where it syncs (docs/storage-sync-next/rebuilding-and-recovery.md, The place of a
+/// graph). Two are the same only if all parts are, byte by byte.
+public struct GraphPlace: Sendable, Equatable, CustomStringConvertible {
+    public var graph: GraphID
+    /// Nil if a database records none, as that of a local graph.
+    public var remote: SyncRemote?
+
+    public init(_ graph: GraphID, _ remote: SyncRemote?) {
+        self.graph = graph
+        self.remote = remote
+    }
+
+    public var description: String {
+        "graph \(graph.hex)" + (remote.map { " with \($0)" } ?? ", which no bucket holds")
+    }
+}
+
 extension RemoteOptions {
     /// What tells this place from others. The region doesn't.
     public var remote: SyncRemote { SyncRemote(endpoint: endpoint, bucket: bucket, prefix: prefix) }

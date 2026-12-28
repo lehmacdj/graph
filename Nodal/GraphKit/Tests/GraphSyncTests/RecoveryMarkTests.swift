@@ -139,7 +139,7 @@ private struct EntryThatCantChange: GraphEntry {
         } _: { recovery in
             await expect("pause-ended") { try await recovery.waitForPause() }
         }
-        #expect(await source.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
     }
 
     /// Nothing was tried while the graph was stopped, so that isn't time for which syncing failed.
@@ -151,13 +151,13 @@ private struct EntryThatCantChange: GraphEntry {
         world.clock.advance(by: .seconds(100))
         let stop = Date(timeIntervalSince1970: Double(world.clock.wall) / 1_000)
         await source.set(ConfiguredGraph(
-            remote: oldOptions, pausedSince: isMark ? nil : stop,
+            testGraph, remote: oldOptions, pausedSince: isMark ? nil : stop,
             recoveries: isMark ? [RecoveryMark(.rebuild, since: stop)] : []))
         world.clock.advance(by: .seconds(86_400))
         try await source.recovery.resume()
         #expect(try await since() == start + 86_400_000)
         // One that fails before the end leaves nothing out, so the next one leaves it out once.
-        await source.set(ConfiguredGraph(remote: oldOptions, pausedSince: stop + 86_400))
+        await source.set(ConfiguredGraph(testGraph, remote: oldOptions, pausedSince: stop + 86_400))
         world.clock.advance(by: .seconds(100))
         let failing = GraphRecovery(source.store, entry: EntryThatCantChange(entry: source))
         await #expect(throws: POSIXError.self) { try await failing.resume() }
@@ -176,12 +176,12 @@ private struct EntryThatCantChange: GraphEntry {
     @Test func marksOfOthers() async throws {
         let source = try await world.synced(testGraph, oldOptions)
         let other = RecoveryMark(.move)
-        await source.set(ConfiguredGraph(remote: oldOptions, recoveries: [other]))
+        await source.set(ConfiguredGraph(testGraph, remote: oldOptions, recoveries: [other]))
         try await source.recovery.rebuild()
         #expect(await source.entry?.recoveries == [other])
         #expect(try await source.cycle() == nil)
         try await source.recovery.resume()
-        #expect(await source.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         #expect(try await source.cycle()?.state == .syncing)
     }
 
@@ -191,7 +191,7 @@ private struct EntryThatCantChange: GraphEntry {
         let request = try await DeviceRequest.begin(
             .retireThis(isForced: true), source.store, entry: source)
         await source.set(
-            ConfiguredGraph(remote: oldOptions, recoveries: [RecoveryMark(.rebuild)]))
+            ConfiguredGraph(testGraph, remote: oldOptions, recoveries: [RecoveryMark(.rebuild)]))
         for body in [
             { _ = try await source.plan(into: nil) },
             { _ = try await source.plan(into: targetGraph) },
@@ -245,7 +245,7 @@ private struct EntryThatCantChange: GraphEntry {
                 }
             }
         }
-        #expect(await source.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         #expect(try await store.syncState().maintenance == (other == "merge" ? nil : .rebuilding))
     }
 
@@ -277,7 +277,7 @@ private struct EntryThatCantChange: GraphEntry {
             await expect("configuration-changed") { try await prepared.carryOut() }
         }
         #expect(await source.entry
-            == ConfiguredGraph(remote: isDatabase ? oldOptions : third))
+            == ConfiguredGraph(testGraph, remote: isDatabase ? oldOptions : third))
         let state = try await source.store.syncState()
         #expect(state.graph == testGraph && !state.isMergePending)
         #expect(state.repairRemote != otherRemote)
@@ -298,7 +298,7 @@ private struct EntryThatCantChange: GraphEntry {
         #expect(await source.entry?.recoveries.map(\.kind) == [.rebuild])
         rebuild.cancel()
         await #expect(throws: CancellationError.self) { try await rebuild.value }
-        #expect(await source.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         withExtendedLifetime(lock) {}
     }
 
@@ -313,7 +313,7 @@ private struct EntryThatCantChange: GraphEntry {
         }
         await #expect(throws: CancellationError.self) { try await command.value }
         #expect(entry.hasInterrupted.value)
-        #expect(await source.entry == ConfiguredGraph(remote: oldOptions))
+        #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
         let state = try await source.store.syncState()
         #expect(state.graph == testGraph && !state.isMergePending)
         #expect(state.repairRemote != otherRemote)
@@ -325,7 +325,7 @@ private struct EntryThatCantChange: GraphEntry {
     @Test func resumeAlwaysTells() async throws {
         let source = try await world.synced(testGraph, oldOptions)
         let changes = Shared(0)
-        let entry = InMemoryGraphEntry(ConfiguredGraph(remote: oldOptions)) { _ in
+        let entry = InMemoryGraphEntry(ConfiguredGraph(testGraph, remote: oldOptions)) { _ in
             changes.change { $0 += 1 }
         }
         #expect(try await !GraphRecovery(source.store, entry: entry).resume())
@@ -345,12 +345,12 @@ private struct EntryThatCantChange: GraphEntry {
         let source = try await interruptedMerge()
         try await whileWaiting(source) { [third] in
             try await source.store.endMerge()
-            await source.set(ConfiguredGraph(remote: third))
+            await source.set(ConfiguredGraph(testGraph, remote: third))
         } _: { recovery in
             let hasFinished = try await recovery.resume()
             #expect(!hasFinished)
         }
-        #expect(await source.entry == ConfiguredGraph(remote: third))
+        #expect(await source.entry == ConfiguredGraph(testGraph, remote: third))
     }
 
     /// A merge that is running does its step after `resume` has looked for one, and is
@@ -362,7 +362,7 @@ private struct EntryThatCantChange: GraphEntry {
         let lock = Shared(try await EngineLock.tryAcquire(graph: store.directory))
         try #require(lock.value != nil)
         let entry = InMemoryGraphEntry(
-            ConfiguredGraph(remote: oldOptions, recoveries: [RecoveryMark(.merge)])
+            ConfiguredGraph(testGraph, remote: oldOptions, recoveries: [RecoveryMark(.merge)])
         ) { _ in
             guard lock.value != nil else { return }
             try await store.merge(
@@ -371,7 +371,7 @@ private struct EntryThatCantChange: GraphEntry {
             lock.change { $0 = nil }
         }
         #expect(try await GraphRecovery(store, entry: entry).resume())
-        #expect(await entry.read() == ConfiguredGraph(remote: newOptions))
+        #expect(await entry.read() == ConfiguredGraph(targetGraph, remote: newOptions))
         #expect(try await store.pendingMerge() == nil)
     }
 
@@ -388,6 +388,6 @@ private struct EntryThatCantChange: GraphEntry {
         withExtendedLifetime(lock) {}
         _ = consume lock
         #expect(try await source.recovery.resume())
-        #expect(await source.entry == ConfiguredGraph(remote: newOptions))
+        #expect(await source.entry == ConfiguredGraph(targetGraph, remote: newOptions))
     }
 }

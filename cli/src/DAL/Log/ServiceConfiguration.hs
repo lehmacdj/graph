@@ -5,6 +5,9 @@ module DAL.Log.ServiceConfiguration
     configured,
     Entry (..),
     Mark (..),
+    Origin (..),
+    Place (..),
+    Remote (..),
     parseEntry,
     timeOf,
     serviceFile,
@@ -19,16 +22,69 @@ import Data.Attoparsec.Text (Parser, char, count, endOfInput, option, parseOnly,
 import Data.Char (digitToInt)
 import Data.Text qualified as T
 import Data.Time (fromGregorianValid)
-import MyPrelude hiding (second)
+import MyPrelude hiding (from, second, to)
 import System.Directory (canonicalizePath, getHomeDirectory)
 
 -- | What the configuration has of a graph, as far as @ge@ needs it
 data Entry = Entry
   { directory :: FilePath,
+    -- | the graph and the bucket that the directory syncs with
+    place :: Place,
+    origin :: Maybe Origin,
     pausedSince :: Maybe UTCTime,
     recoveries :: [Mark]
   }
   deriving stock (Show, Eq)
+
+-- | A graph and where it syncs (docs/storage-sync-next/rebuilding-and-recovery.md,
+-- The place of a graph)
+data Place = Place
+  { graph :: Text,
+    -- | nothing if a database records none, as that of a local graph
+    remote :: Maybe Remote
+  }
+  deriving stock (Show, Eq)
+
+instance FromJSON Place where
+  parseJSON = withObject "place" \o -> do
+    graph <- idOf =<< o .: "graph"
+    (,,) <$> o .:? "endpoint" <*> o .:? "bucket" <*> o .:? "prefix" >>= \case
+      (Just endpoint, Just bucket, Just prefix) -> pure Place {remote = Just Remote {..}, ..}
+      (Nothing, Nothing, Nothing) -> pure Place {remote = Nothing, ..}
+      _ -> fail "a part of a bucket"
+
+-- | The database has it in the same form.
+data Remote = Remote {endpoint :: Text, bucket :: Text, prefix :: Text}
+  deriving stock (Show, Eq, Generic)
+  deriving anyclass (FromJSON)
+
+-- | The request of a move or a merge, which waits for the next start of an engine
+data Origin = Origin
+  { -- | "move" or "merge"
+    kind :: Text,
+    from :: Place,
+    to :: Place
+  }
+  deriving stock (Show, Eq)
+
+instance FromJSON Origin where
+  parseJSON = withObject "origin" \o -> do
+    kind <- o .: "kind"
+    case kind :: Text of
+      "move" -> pure ()
+      "merge" -> void $ idOf =<< o .: "key"
+      _ -> fail "no such kind"
+    from <- o .: "from"
+    to <- o .: "to"
+    when (isNothing to.remote) $ fail "it leads to no bucket"
+    _ <- idOf =<< o .: "device"
+    pure Origin {..}
+
+-- | An id of 16 bytes in lowercase hex
+idOf :: (MonadFail m) => Text -> m Text
+idOf text
+  | length text == 32 && all (`elem` (['0' .. '9'] <> ['a' .. 'f'] :: String)) text = pure text
+  | otherwise = fail "no id"
 
 -- | A recovery that waits, runs, or was interrupted. Nothing syncs the graph
 -- until it ends.
@@ -98,13 +154,23 @@ parseEntry value = do
   let text = textOf o
       field :: (FromJSON a) => Text -> Either Text (Maybe a)
       field = fieldOf o
-  addresses <- traverse text ["endpoint", "bucket", "region", "prefix"]
+  graph <- text "graph" >>= maybe (Left "its graph can't be read") Right . idOf
+  endpoint <- text "endpoint"
+  bucket <- text "bucket"
+  region <- text "region"
+  prefix <- text "prefix"
+  origin <- field "origin"
   pausedSince <- fmap (\(Time time) -> time) <$> field "pausedSince"
   recoveries <- fromMaybe [] <$> field "recoveries"
-  when (any ("?" `isInfixOf`) (take 2 addresses) || any hasSignature addresses) $
+  let own = Remote {..}
+      remotes = own : maybe [] (\o' -> mapMaybe (.remote) [o'.from, o'.to]) origin
+  when (hasSignature region || any hasSecret remotes) $
     Left "it has a query or a signature, which only credentials may have"
-  pure Entry {..}
+  pure Entry {place = Place {remote = Just own, ..}, ..}
   where
+    hasSecret remote =
+      any ("?" `isInfixOf`) [remote.endpoint, remote.bucket]
+        || any hasSignature [remote.endpoint, remote.bucket, remote.prefix]
     hasSignature address = "=" `isSuffixOf` address || "sig=" `isInfixOf` T.toLower address
 
 -- | The entry's directory, also if something else of the entry can't be read

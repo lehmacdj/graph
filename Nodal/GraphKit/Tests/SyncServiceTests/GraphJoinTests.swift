@@ -205,13 +205,18 @@ import Testing
             $0.set(GraphConfiguration(
                 directory: other.path("new"),
                 ConfiguredGraph(
-                    remote: old, pausedSince: .now, recoveries: [RecoveryMark(.merge)])))
+                    testGraph, remote: old,
+                    origin: GraphOrigin(
+                        .move, from: GraphPlace(testGraph, nil),
+                        to: GraphPlace(testGraph, old.remote), device: .random()),
+                    pausedSince: .now, recoveries: [RecoveryMark(.merge)])))
         }
         let (copy, isNew, _) = try await GraphJoin(from: remote(mac), other.context)
             .join(try await store.graphID(), at: directory("new", other))
         #expect(isNew)
+        let graph = try await store.graphID()
         #expect(try other.configuration.load().graphs.map(\.graph)
-            == [ConfiguredGraph(remote: remote(mac))])
+            == [ConfiguredGraph(graph, remote: remote(mac))])
         try await other.whileServing {
             try await eventually("the history") { try await copy.historyProgress() == nil }
         }
@@ -219,6 +224,51 @@ import Testing
     }
 
     // MARK: Interruptions
+
+    /// Stopped after the entry was written. An older entry can't stay beside the new graph.
+    @Test func entryComesFirst() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let graph = try await sync(["g"], mac)[0].graphID()
+        try other.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: other.path("p/new"),
+                ConfiguredGraph(testGraph, remote: remote(mac, prefix: "q"), pausedSince: .now)))
+        }
+        // Its parent is a file, so no directory can be made there.
+        try Data().write(to: directory("p", other))
+        let join = try GraphJoin(from: remote(mac), other.context)
+        await #expect(throws: GraphStoreError.self) {
+            try await join.join(graph, at: directory("p/new", other))
+        }
+        #expect(try other.configuration.load().graphs.map(\.graph)
+            == [ConfiguredGraph(graph, remote: remote(mac))])
+        let (status, text) = try await other.run(["status"])
+        #expect(status == 1)
+        #expect(text.contains(
+            "ge sync join \(other.path("p/new")) \(graph.hex) "
+                + "\(remote(mac).arguments) goes on with it"), "\(text)")
+        #expect(text.contains("(no-graph-directory)"))
+        #expect(try other.configuration.load().withoutAGraph.map(\.graphID) == [graph])
+        try FileManager.default.removeItem(at: directory("p", other))
+        #expect(try await join.join(graph, at: directory("p/new", other)).isNew)
+        #expect(try other.configuration.load().graphs.count == 1)
+        #expect(try await other.run(["status"]).status == 0)
+        #expect(try other.configuration.load().withoutAGraph == [])
+    }
+
+    /// The database would outlast an entry that a power failure takes.
+    @Test func entryIsFlushedFirst() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let graph = try await sync(["g"], mac)[0].graphID()
+        var context = other.context
+        context.configuration.flushFiles = { _ in throw POSIXError(.ENOSPC) }
+        let new = directory("new", other)
+        await #expect(throws: ServiceError.self) {
+            try await GraphJoin(from: remote(mac), context).join(graph, at: new)
+        }
+        #expect(!FileManager.default.fileExists(atPath: new.path))
+        #expect(try other.configuration.load().withoutAGraph.count == 1)
+    }
 
     /// While it lists, while it reads the directory, and when that has just come.
     @Test func givenUp() async throws {

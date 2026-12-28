@@ -38,18 +38,28 @@ public struct GraphJoin: Sendable {
     ) async throws -> (store: LogStore, isNew: Bool, losses: [String]) {
         try context.places.check(directory)
         let path = realPath(directory.path)
-        // As in `add`, others see the graph and its entry, or neither.
-        return try await context.configuration.change { configuration in
-            let isNew = try LogStore.isFree(directory)
-            let store = try await setup.join(
+        let (joining, losses) = try await context.configuration.change { configuration in
+            let joining = try await setup.checkJoin(
                 graph, at: directory, in: bucket, code: code, options: .service)
-            // An old entry can be of a graph that was here before.
-            var graph = (isNew ? nil : configuration.graph(directory: path)?.graph)
-                ?? ConfiguredGraph(remote: remote)
-            graph.remote = remote
+            try Task.checkCancellation()
+            var entry = ConfiguredGraph(graph, remote: remote)
+            // An entry that is left from a graph that was here before says nothing of the new one.
+            if case .device = joining, let old = configuration.graph(directory: path)?.graph {
+                (entry.pausedSince, entry.recoveries) = (old.pausedSince, old.recoveries)
+            }
             let losses = configuration.losses(path, replacedBy: remote)
-            configuration.set(GraphConfiguration(directory: path, graph))
-            return (store, isNew, losses)
+            configuration.set(GraphConfiguration(directory: path, entry))
+            return (joining, losses)
+        }
+        switch joining {
+        case .device(let store): return (store, false, losses)
+        case .free(let key):
+            // The entry comes first. Otherwise an old one could stay beside the new graph after a
+            // stop here, and lead it to the graph that was here before.
+            try context.configuration.flush()
+            let store = try await setup.create(graph, key: key, at: directory, options: .service)
+            DarwinNotification.post(ConfigurationFile.changedNotification)
+            return (store, true, losses)
         }
     }
 }

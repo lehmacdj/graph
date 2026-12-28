@@ -249,8 +249,8 @@ public struct GraphActions: Sendable {
             throw GraphStoreError.inMaintenance(maintenance)
         }
         // What stops the graph isn't for this command to end.
-        var graph = entry?.graph ?? ConfiguredGraph(remote: remote)
-        graph.remote = remote
+        var graph = entry?.graph ?? ConfiguredGraph(state.graph, remote: remote)
+        (graph.graph, graph.remote) = (state.graph, remote)
         return (graph, state)
     }
 

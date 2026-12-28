@@ -4,6 +4,7 @@
       "name": "an entry",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -15,6 +16,7 @@
       "name": "fields of a newer version",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -29,6 +31,7 @@
       "name": "paused",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -38,9 +41,107 @@
       "reason": null
     },
     {
+      "name": "a move that waits",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "a merge of a local graph that waits",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "91d27f3c5b8a4e60a1c4d7e2f9b03586",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "merge",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071"
+          },
+          "to": {
+            "graph": "91d27f3c5b8a4e60a1c4d7e2f9b03586",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f",
+          "key": "c3d4e5f607182930a1b2c3d4e5f60718"
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "an origin that leads elsewhere, with fields of a newer version",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "c",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f",
+          "future": 1,
+          "key": null
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "no origin",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": null
+      },
+      "reason": null
+    },
+    {
       "name": "a recovery of an unknown kind",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -60,6 +161,7 @@
       "name": "nulls where nothing is needed",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -73,6 +175,7 @@
       "name": "times with fractions of a second",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -92,6 +195,7 @@
       "name": "a time of another zone",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -103,6 +207,7 @@
     {
       "name": "no directory",
       "entry": {
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -111,9 +216,69 @@
       "reason": "it has no directory"
     },
     {
+      "name": "no graph",
+      "entry": {
+        "directory": "/graphs/notes",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "it has no graph"
+    },
+    {
+      "name": "a graph in capitals",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0C1F2A9B3D4C6E8F7A1B2C3D4E5F6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its graph can't be read"
+    },
+    {
+      "name": "a graph that is too short",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its graph can't be read"
+    },
+    {
+      "name": "a graph with other letters",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "xy1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its graph can't be read"
+    },
+    {
+      "name": "a graph that is no text",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": 7,
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p"
+      },
+      "reason": "its graph can't be read"
+    },
+    {
       "name": "no endpoint",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "bucket": "b",
         "region": "auto",
         "prefix": "p"
@@ -124,6 +289,7 @@
       "name": "no bucket",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "region": "auto",
         "prefix": "p"
@@ -134,6 +300,7 @@
       "name": "no region",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "prefix": "p"
@@ -144,6 +311,7 @@
       "name": "no prefix",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto"
@@ -154,6 +322,7 @@
       "name": "the first of several",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "region": 1
       },
       "reason": "it has no endpoint"
@@ -162,6 +331,7 @@
       "name": "null for the bucket",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": null,
         "region": "auto",
@@ -173,6 +343,7 @@
       "name": "a number for the bucket",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": 7,
         "region": "auto",
@@ -184,6 +355,7 @@
       "name": "a pause without a time",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -196,6 +368,7 @@
       "name": "a time with twelve digits after the point",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -208,6 +381,7 @@
       "name": "the 29th of February in a leap year",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -220,6 +394,7 @@
       "name": "an offset without minutes",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -232,6 +407,7 @@
       "name": "an offset without a colon",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -244,6 +420,7 @@
       "name": "an offset of more than a day",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -256,6 +433,7 @@
       "name": "a zone by its name",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -268,6 +446,7 @@
       "name": "text after the time",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -280,6 +459,7 @@
       "name": "a space before the time",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -292,6 +472,7 @@
       "name": "a month and a day of one digit",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -304,6 +485,7 @@
       "name": "a day that February doesn't have",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -316,6 +498,7 @@
       "name": "the 29th of February in another year",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -328,6 +511,7 @@
       "name": "month 13",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -340,6 +524,7 @@
       "name": "hour 25",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -352,6 +537,7 @@
       "name": "hour 24",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -364,6 +550,7 @@
       "name": "second 60",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -376,6 +563,7 @@
       "name": "a small t",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -388,6 +576,7 @@
       "name": "a small z",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -400,6 +589,7 @@
       "name": "a point without a fraction",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -412,6 +602,7 @@
       "name": "a comma before the fraction",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -424,6 +615,7 @@
       "name": "digits of another script",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -436,6 +628,7 @@
       "name": "no text for a time",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -448,6 +641,7 @@
       "name": "a pause since a day",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -460,6 +654,7 @@
       "name": "a time without seconds",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -472,6 +667,7 @@
       "name": "a time with a space",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -484,6 +680,7 @@
       "name": "a time without a zone",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -496,6 +693,7 @@
       "name": "a directory that no file system can have",
       "entry": {
         "directory": "/graphs/a\u0000b",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -507,6 +705,7 @@
       "name": "an empty directory",
       "entry": {
         "directory": "",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -518,6 +717,7 @@
       "name": "a relative directory",
       "entry": {
         "directory": "graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -529,6 +729,7 @@
       "name": "a directory from the home directory",
       "entry": {
         "directory": "~/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -539,14 +740,320 @@
     {
       "name": "a relative directory and nothing else",
       "entry": {
-        "directory": "notes"
+        "directory": "notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071"
       },
       "reason": "its directory is no absolute path"
+    },
+    {
+      "name": "an origin that is no object",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": "b"
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin of an unknown kind",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "swap",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin without a kind",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "a merge without a key",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "merge",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "a merge with a key that is too short",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "merge",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f",
+          "key": "c3"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin without a device",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          }
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin with a device in capitals",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7A1B2C3D4E5F60710C1F2A9B3D4C6E8F"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin without the place that it leads to",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin that leads to no bucket",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin without the place that it comes from",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin with a part of a bucket",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
+    },
+    {
+      "name": "an origin with a graph in capitals",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0C1F2A9B3D4C6E8F7A1B2C3D4E5F6071",
+            "endpoint": "https://e",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
+      },
+      "reason": "its origin can't be read"
     },
     {
       "name": "a recovery since a day that is none",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -565,6 +1072,7 @@
       "name": "a recovery without an id",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -582,6 +1090,7 @@
       "name": "recoveries that are no list",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -594,6 +1103,7 @@
       "name": "a query in the endpoint",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e/b?x=1",
         "bucket": "b",
         "region": "auto",
@@ -605,6 +1115,7 @@
       "name": "a query in the bucket",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b?x",
         "region": "auto",
@@ -616,6 +1127,7 @@
       "name": "a signature in the prefix",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "auto",
@@ -627,10 +1139,39 @@
       "name": "a signature alone",
       "entry": {
         "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
         "endpoint": "https://e",
         "bucket": "b",
         "region": "x=",
         "prefix": "p"
+      },
+      "reason": "it has a query or a signature, which only credentials may have"
+    },
+    {
+      "name": "a signature in the origin",
+      "entry": {
+        "directory": "/graphs/notes",
+        "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+        "endpoint": "https://e",
+        "bucket": "b",
+        "region": "auto",
+        "prefix": "p",
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e?sig=x",
+            "bucket": "a",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "device": "7a1b2c3d4e5f60710c1f2a9b3d4c6e8f"
+        }
       },
       "reason": "it has a query or a signature, which only credentials may have"
     },

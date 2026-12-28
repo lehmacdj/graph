@@ -12,6 +12,9 @@ extension LogStore.Options {
     static let test = LogStore.Options(program: "test")
 }
 
+/// For entries whose directory holds nothing that a test looks at.
+let testGraph = GraphID(uncheckedBytes: Data(repeating: 7, count: 16))
+
 extension LogStore {
     fileprivate func setState(of change: Int, _ state: Int) async throws {
         try await transaction(by: .engine) {
@@ -324,7 +327,7 @@ func eventually(
         try mac.configuration.change {
             $0.set(GraphConfiguration(
                 directory: mac.path("g"),
-                ConfiguredGraph(remote: RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p"))))
+                ConfiguredGraph(testGraph, remote: RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p"))))
         }
         #expect(try await mac.run(["status"]).text.contains("(keychain-group-missing"))
     }
@@ -448,7 +451,7 @@ func eventually(
 
         // Or someone wrote it into the file.
         let entry = GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(
-            remote: RemoteOptions(endpoint: url, bucket: "graphs", prefix: "p")))
+            testGraph, remote: RemoteOptions(endpoint: url, bucket: "graphs", prefix: "p")))
         try FileManager.default.createDirectory(
             at: mac.root.appending(path: "support"), withIntermediateDirectories: true)
         try JSONEncoder().encode(ServiceConfiguration(graphs: [entry]))
@@ -506,7 +509,7 @@ func eventually(
         written["graphs"] = graphs + [["directory": mac.path("g"), "bucket": 1]]
         try JSONSerialization.data(withJSONObject: written).write(to: mac.configuration.url)
         let beside = try await mac.run(["status"]).text
-        #expect(beside.components(separatedBy: "since it has no endpoint; ").count == 2)
+        #expect(beside.components(separatedBy: "since it has no graph; ").count == 2)
         // The service begins with g first, so an engine of it would hold its lock long since.
         let bad = try mac.store("bad")
         for store in [store, bad] { try await store.write { _ = try $0.createNode() } }
@@ -542,7 +545,7 @@ func eventually(
         default: ["join", "--merge", "--yes", name, graph]
         }
         let refusal = try await other.run(words)
-        #expect(refusal.status == 1 && refusal.text.contains("can't be read, since it has no endpoint"))
+        #expect(refusal.status == 1 && refusal.text.contains("can't be read, since it has no graph"))
         #expect(refusal.text.contains("(needs-remote)") && !refusal.text.contains("isn't configured yet"))
         if command == "add" {
             let status = try await other.run(["status", name]).text
@@ -779,7 +782,7 @@ func eventually(
         let store = try await mac.create("g")
         let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
         try mac.configuration.change {
-            $0.set(GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(remote: remote)))
+            $0.set(GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(testGraph, remote: remote)))
         }
         let (status, text) = try await mac.run(["add", "g"], answers: ["ONE", "TWO"])
         #expect(status == 0, "\(text)")
@@ -1611,7 +1614,7 @@ func eventually(
         _ = try FileManager.default.moveItem(atPath: mac.path("g"), toPath: mac.path("moved-g"))
         let broken = try await mac.run(["status"])
         #expect(broken.status == 1)
-        #expect(broken.text.contains("  error: There is nothing at "))
+        #expect(broken.text.contains("  error: There is no graph at "))
     }
 
     /// By their reasons: an update, or what the error says.
@@ -2032,7 +2035,7 @@ func eventually(
             $0.set(GraphConfiguration(
                 directory: mac.path("gone"),
                 ConfiguredGraph(
-                    remote: RemoteOptions(endpoint: "file:///x", bucket: "b", prefix: "p"),
+                    testGraph, remote: RemoteOptions(endpoint: "file:///x", bucket: "b", prefix: "p"),
                     pausedSince: .now)))
         }
         try await mac.whileServing {
@@ -2250,7 +2253,7 @@ func eventually(
                 try configuration.change {
                     $0.set(GraphConfiguration(
                         directory: realPath(directory.path),
-                        ConfiguredGraph(remote: remote, pausedSince: .now)))
+                        ConfiguredGraph(testGraph, remote: remote, pausedSince: .now)))
                 }
                 return InMemoryObjectStore()
             }
@@ -2277,7 +2280,7 @@ func eventually(
             $0.set(GraphConfiguration(
                 directory: other.path("g"),
                 ConfiguredGraph(
-                    remote: RemoteOptions(
+                    testGraph, remote: RemoteOptions(
                         endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "p"))))
         }
         try await other.whileServing {

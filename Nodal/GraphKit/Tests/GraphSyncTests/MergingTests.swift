@@ -80,7 +80,7 @@ import Testing
         }
         #expect(try await source.store.deviceID() != id)
         #expect(try await source.store.syncState().lastError == nil)
-        #expect(await source.entry == ConfiguredGraph(remote: newOptions))
+        #expect(await source.entry == ConfiguredGraph(targetGraph, remote: newOptions))
         #expect(try await source.store.pendingMerge() == nil)
         let left = await world.old.bucket.objects()
         try await source.addFile(10)
@@ -160,7 +160,7 @@ import Testing
         #expect(await world.new.bucket.objects() == objects)
 
         try await restored.leave(into: targetGraph)
-        #expect(await restored.entry == ConfiguredGraph(remote: newOptions))
+        #expect(await restored.entry == ConfiguredGraph(targetGraph, remote: newOptions))
         #expect(try await restored.id() != source.id())
         try await world.expectWhole([target, source, restored], holding: changes, files: files)
     }
@@ -259,7 +259,7 @@ import Testing
     @Test func sources() async throws {
         let (target, source) = try await setup(.synced)
         try await expectRefusal(target, "(already-that-graph)") { _ = try await target.planMerge() }
-        let paused = try source.copied(ConfiguredGraph(remote: oldOptions, pausedSince: .distantPast))
+        let paused = try source.copied(ConfiguredGraph(testGraph, remote: oldOptions, pausedSince: .distantPast))
         try await expectRefusal(paused, "(graph-paused)") { _ = try await paused.planMerge() }
         let busy = try source.copied()
         try await busy.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
@@ -355,7 +355,7 @@ import Testing
             entry.recoveries = []
             await source.set(entry)
         } else {
-            await source.set(ConfiguredGraph(remote: oldOptions))
+            await source.set(ConfiguredGraph(testGraph, remote: oldOptions))
         }
         let requests = await [world.old.bucket.requestCounts, world.new.bucket.requestCounts]
         #expect(try await source.cycle()?.state == .waiting)
@@ -372,7 +372,7 @@ import Testing
         // As the service does while the merge isn't finished.
         await source.stopEngine()
         try await source.recovery.resume()
-        #expect(await source.entry == ConfiguredGraph(remote: newOptions))
+        #expect(await source.entry == ConfiguredGraph(targetGraph, remote: newOptions))
         #expect(try await source.store.pendingMerge() == nil)
         try await world.expectWhole([target, source], holding: changes, files: files)
     }
