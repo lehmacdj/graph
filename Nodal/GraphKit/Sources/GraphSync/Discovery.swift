@@ -243,8 +243,13 @@ actor Discovery {
     private func list(
         _ device: DeviceID, above position: UInt64, upTo end: UInt64?
     ) async throws {
-        let (listing, otherNames, _) = try await listSegments(
-            of: device, above: position, upTo: end)
+        counter += 1
+        let listing = counter
+        var otherNames: [String] = []
+        try await forEachSegmentPage(of: device, above: position) { segments, others in
+            try await store.add(segments, listing: listing, upTo: end)
+            otherNames += unreported(others)
+        }
         if try await store.finishListing(listing, of: device, above: position) {
             hasLostSegments = true
         }
@@ -252,41 +257,23 @@ actor Discovery {
         try await report(otherNames, .invalidSegment)
     }
 
-    /// The longest time from the first request of a listing of segments to its last page.
-    /// A program that replaces segments by others relies on it before it deletes the old
-    /// ones, so it can be made shorter, but not longer.
+    /// The longest time from before the first request of a listing of segments to its last
+    /// page. A program that replaces segments by others relies on it before it deletes the
+    /// old ones, so it can be made shorter, but not longer.
     static let listingTime = Duration.seconds(3_600)
 
-    /// Adds the segments in the log of a device, or in every log, to those that are listed.
-    /// A listing that takes too long, for example because the device sleeps, could lack
-    /// changes that moved to another segment meanwhile. So it is never finished, and the
-    /// next one takes its place.
-    /// - Parameter keys: objects to look for.
-    /// - Returns: the number of the listing, names that no segment has, and those of
-    ///   `keys` that it didn't show.
-    private func listSegments(
-        of device: DeviceID?, above position: UInt64 = 0, upTo end: UInt64? = nil,
-        lookingFor keys: Set<String> = []
-    ) async throws -> (listing: Int64, otherNames: [String], gone: Set<String>) {
-        for _ in 0..<2 {
-            counter += 1
-            let listing = counter
-            var otherNames: [String] = []
-            var gone = keys
-            let start = options.now()
-            var last = start
-            try await remote.forEachSegmentPage(of: device, above: position) { segments, others in
-                last = options.now()
-                try await store.add(segments, listing: listing, upTo: end)
-                if !gone.isEmpty {
-                    gone.subtract(segments.map { remote.key($0.name) })
-                    gone.subtract(others.map { remote.root + $0 })
-                }
-                otherNames += unreported(others)
-            }
-            if last - start <= Self.listingTime { return (listing, otherNames, gone) }
+    /// Hands on a listing of segments page by page, and throws if it takes too long, for
+    /// example because the device sleeps. It could lack changes that moved to another
+    /// segment meanwhile.
+    private func forEachSegmentPage(
+        of device: DeviceID?, above position: UInt64 = 0,
+        _ body: (_ segments: [RemoteSegment], _ otherNames: [String]) async throws -> Void
+    ) async throws {
+        let start = options.now()
+        try await remote.forEachSegmentPage(of: device, above: position) { segments, others in
+            guard options.now() - start <= Self.listingTime else { throw ListingTooSlow() }
+            try await body(segments, others)
         }
-        throw ListingTooSlow()
     }
 
     /// Reads what is new in this device's whole log, where a copy of its database
@@ -615,8 +602,18 @@ actor Discovery {
     /// status announces.
     private func listAll() async throws {
         listedAll = nil
-        let (listing, otherNames, gone) = try await listSegments(
-            of: nil, lookingFor: try await reportedKeys())
+        counter += 1
+        let listing = counter
+        var otherNames: [String] = []
+        var gone = try await reportedKeys()
+        try await forEachSegmentPage(of: nil) { segments, others in
+            try await store.add(segments, listing: listing)
+            if !gone.isEmpty {
+                gone.subtract(segments.map { remote.key($0.name) })
+                gone.subtract(others.map { remote.root + $0 })
+            }
+            otherNames += unreported(others)
+        }
         if try await store.finishListing(listing) { hasLostSegments = true }
         try await store.recordJoiningTotal()
         listedAll = options.now()
@@ -713,12 +710,12 @@ struct RemoteChangesTooFast: Error, CustomStringConvertible {
     }
 }
 
-/// Two listings of segments in a row took too long to be used.
+/// A listing of segments took too long to be used.
 struct ListingTooSlow: Error, CustomStringConvertible {
     var description: String {
-        "Listing the changes in the bucket took more than an hour, twice in a row, so what it "
-            + "showed may be out of date. This can happen if the device sleeps meanwhile. It is "
-            + "tried again later (listing-too-slow)"
+        "Listing the changes in the bucket took more than an hour, so what it showed may be out "
+            + "of date. This can happen if the device sleeps meanwhile. It is tried again later "
+            + "(listing-too-slow)"
     }
 }
 
