@@ -200,6 +200,13 @@ extension LogStore {
             }
             #expect(await keys.items(of: graph).isEmpty)
         }
+        // Without a bucket in the entry, there is nobody to ask.
+        let written = try Data(contentsOf: mac.configuration.url)
+        try changeEntry(in: mac.configuration.url) { $0["bucket"] = nil }
+        await #expect { try await actions.enterKeyCode(code) } throws: {
+            describe($0).contains("since it has no bucket") && describe($0).contains("(unreadable-entry)")
+        }
+        try written.write(to: mac.configuration.url)
         try await actions.enterKeyCode(code)
         #expect(await keys.items(of: graph).count == 1)
     }

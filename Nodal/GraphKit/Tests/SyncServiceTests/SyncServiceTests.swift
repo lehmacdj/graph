@@ -563,3 +563,15 @@ final class FakeLaunchctl: Launchctl {
         #expect(ProgramLink.target(link) == nil)
     }
 }
+
+/// Changes the only entry of a configuration file as an edit by hand does.
+func changeEntry(in url: URL, _ change: (inout [String: Any]) -> Void) throws {
+    typealias Object = [String: Any]
+    var file = try #require(
+        try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? Object)
+    var graphs = try #require(file["graphs"] as? [Object])
+    #expect(graphs.count == 1)
+    change(&graphs[0])
+    file["graphs"] = graphs
+    try JSONSerialization.data(withJSONObject: file).write(to: url)
+}

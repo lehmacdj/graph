@@ -331,8 +331,9 @@ public struct GraphActions: Sendable {
             try await context.keys.store(code: code, of: state.graph, needed: id)
         } else {
             // The engine hasn't found out yet which key it is, so the bucket has to say.
-            guard let remote = try context.configuration.load().graph(directory: path)?.remote
-            else { throw RecoveryError.notConfigured(store.directory) }
+            let configuration = try context.configuration.load()
+            guard let remote = configuration.graph(directory: path)?.remote
+            else { throw try await lacksEntry(configuration) }
             // It says at once if it isn't one.
             _ = try GraphKey(code: code)
             try requireCredentials(remote)
