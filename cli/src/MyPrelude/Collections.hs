@@ -108,6 +108,7 @@ import Data.Map.Strict qualified as Map
 import Data.Profunctor.Rep as X (Representable)
 import Data.Set qualified as Set
 import Data.Set.Lens as X (setmapped)
+import Data.Type.Equality (type (~))
 import GHC.Stack (HasCallStack)
 import MyPrelude.Collections.Ordered as X
 import MyPrelude.Orphans ()
