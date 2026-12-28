@@ -240,6 +240,14 @@ spec_importNodeFiles = do
     importing' `shouldThrow` says ["damaged-graph", "2.json\" is all that there is of the file of " <> show (n 1)]
     writeFile (source </> ("." <> digits (n 3) <> ".data.icloud")) "x"
     importing' `shouldThrow` says [digits (n 3) <> ".data, which iCloud hasn't downloaded: download that first"]
+  it "gives no new node a label that another command gives to an edge" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+    write source [Edge nilNID "2025\0" (n 1), Edge importDatesNID "2025" (n 2), Edge (n 2) "a" (n 3)] []
+    importNodeFiles "ge test" False source (dir </> "new.g")
+      `shouldThrow` says
+        [ "rn " <> show nilNID <> "/\"2025\\0\"/" <> show (n 1) <> " " <> show nilNID <> "/\"2025\"\n",
+          "mk " <> show nilNID <> "/\"2025 (2)\"\n"
+        ]
   it "refuses an edge from system-nodes that has the name of another system node" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         names = [s.name | s <- systemNodes, s.parent == Just "system-nodes"]

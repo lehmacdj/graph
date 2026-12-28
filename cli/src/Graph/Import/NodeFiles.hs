@@ -33,7 +33,7 @@ import Graph.Fsck
 import Graph.Import.NodeFiles.Plan
 import Graph.Import.NodeFiles.Source
 import Graph.SystemNodes
-import Graph.SystemNodes.Shared (fixedNodes, kindOfNID, nodesWithFixedData, systemNodeNamed)
+import Graph.SystemNodes.Shared (SystemNode (..), fixedNodes, kindOfNID, nodesWithFixedData, systemNodeNamed, systemNodes)
 import Graph.TypeTree
 import Models.Connect
 import Models.ContentType (Evidence)
@@ -250,7 +250,13 @@ readSource clock reached cutFutureTimes source noted = do
       systemData = (withData `Set.intersection` nodesWithFixedData) `difference` ownIds
       inUse = filterSet ((`notMember` ownIds) . (.node)) obstacles.inUse
       -- of one message, all new nodes get different labels
-      atOrigin = labelsFrom nilNID
+      -- also those that the commands give
+      atOrigin = labelsFrom nilNID <> setFromList [label | (e, label) <- withoutNul, e.source == nilNID]
+      withoutNul = labelsWithoutNul labelsBetween (toList obstacles.withNul)
+      -- the names of system nodes are theirs alone
+      labelsBetween source sink
+        | source == systemNodeNID = labelsFrom source <> setFromList (map (.name) systemNodes)
+        | otherwise = setFromList [c.transition | Just node <- [lookup source nodes], c <- toList node.outgoing, c.node == sink]
       dataLabels = newLabels atOrigin [(n, "data of " <> nidRepresentation n) | n <- toList systemData]
       ownLabels = newLabels (atOrigin <> setFromList (toList dataLabels)) [(n, "instead of " <> nidRepresentation n) | n <- toList ownIds]
       inUseLabels = newLabels (atOrigin <> setFromList (toList dataLabels <> toList ownLabels)) (labelsWanted inUse)
@@ -312,8 +318,8 @@ readSource clock reached cutFutureTimes source noted = do
           ]
           <> listing
             "labels can't have the character U+0000 (label-with-nul). These commands take it out"
-            [ withCommands (shownEdge e) ["rn " <> path e.transition <> "/" <> tshow e.sink <> " " <> path (filter (/= '\0') e.transition)]
-            | e <- toList obstacles.withNul,
+            [ withCommands (shownEdge e) ["rn " <> path e.transition <> "/" <> tshow e.sink <> " " <> path label']
+            | (e, label') <- withoutNul,
               let path label = tshow e.source <> "/" <> quoteLabel label
             ]
           <> listing

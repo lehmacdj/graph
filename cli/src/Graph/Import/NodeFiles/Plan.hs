@@ -14,6 +14,7 @@ module Graph.Import.NodeFiles.Plan
     describeInUse,
     lostEdges,
     unusedLabel,
+    labelsWithoutNul,
     newNode,
     making,
     lacking,
@@ -259,6 +260,19 @@ lacking :: [Text] -> Text
 lacking = \case
   [] -> ""
   names -> " (the new node won't have what you set on its file: " <> intercalate ", " names <> ")"
+
+-- | New labels without U+0000 for these edges. None is the label of another edge
+-- between the same nodes, with which it would become one edge. Given are the
+-- labels that an edge can't have, by its source and its sink.
+labelsWithoutNul :: (NID -> NID -> Set Text) -> [Edge Text] -> [(Edge Text, Text)]
+labelsWithoutNul used = go mempty
+  where
+    go _ [] = []
+    go new (e : others) =
+      let ends = (e.source, e.sink)
+          taken = used e.source e.sink <> findWithDefault mempty ends new
+          label = unusedLabel taken (filter (/= '\0') e.transition)
+       in (e, label) : go (Map.insertWith (<>) ends (singletonSet label) new) others
 
 -- | This label, or if it is one of those in use, the label with a number
 unusedLabel :: Set Text -> Text -> Text
@@ -767,6 +781,11 @@ spec_planImport = do
     let wrong = [url "ftp://a.com/x", url "", url "https://me@a.com/x", url "https:///x"]
     first (map (.use) . toList . (.inUse)) (planImport (graphOf wrong) mempty Nothing)
       `shouldBe` Left (map NotAnImportableURL (sort wrong))
+  it "makes no two edges one when it takes U+0000 out of labels" do
+    let e label sink = Edge (n 1) label (n sink)
+        used _ sink = if sink == n 2 then setFromList ["a", "b"] else mempty
+    map snd (labelsWithoutNul used [e "a\0" 2, e "\0a" 2, e "\0" 2, e "a\0" 3])
+      `shouldBe` ["a (2)", "a (3)", "", "a"]
   it "names every edge whose label has U+0000" do
     let wrong = [Edge (n 1) "a\0" (n 2), Edge (n 2) "\0" (n 3)]
     first (.withNul) (planImport (graphOf (Edge (n 1) "a" (n 3) : wrong)) mempty Nothing)
