@@ -5,7 +5,7 @@ module Utils.Parsing.Common
 where
 
 import Models.NID
-import MyPrelude
+import MyPrelude hiding (first, second)
 import Text.Megaparsec
 import Text.Megaparsec as X hiding (getSourcePos, runParser, runParser', try)
 import Text.Megaparsec.State as X (initialPosState)

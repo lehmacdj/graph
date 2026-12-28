@@ -14,7 +14,7 @@ import Graph.SystemNodes
 import Models.MimeType
 import Models.NID
 import Models.Path.ParsedPath
-import MyPrelude
+import MyPrelude hiding (member)
 import Utils.Testing
 
 data TypeName = ByMimeType MimeType | ByExtension Text

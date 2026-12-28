@@ -22,7 +22,7 @@ import Data.Text qualified as T
 import Error.UserError
 import Models.Command (VersionName (..))
 import Models.NID
-import MyPrelude
+import MyPrelude hiding (at)
 import Text.Printf (printf)
 import Utils.Testing
 

@@ -23,7 +23,7 @@ import Data.Text.Lazy qualified as TL
 import Data.Text.Lazy.Encoding qualified as TL
 import Data.Text.Normalize qualified as Normalize
 import Models.MimeType
-import MyPrelude
+import MyPrelude hiding (is, shows)
 import Utils.Testing
 
 -- | What is known of a content before the transaction that writes it. It

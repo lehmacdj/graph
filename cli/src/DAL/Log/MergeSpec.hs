@@ -1,6 +1,6 @@
 module DAL.Log.MergeSpec where
 
-import DAL.Log.Database
+import DAL.Log.Database hiding (writing)
 import DAL.Log.Labels
 import DAL.Log.LabelsSpec (labelFor)
 import DAL.Log.Merge
@@ -13,7 +13,7 @@ import Graph.SystemNodes.Shared
 import Models.Edge
 import Models.Label
 import Models.NID
-import MyPrelude
+import MyPrelude hiding (empty, set)
 import Utils.Testing
 
 spec_merge :: Spec

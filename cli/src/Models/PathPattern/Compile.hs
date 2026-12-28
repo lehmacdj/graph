@@ -40,8 +40,8 @@ import Data.IntMap.Strict qualified as IntMap
 import Data.List (scanl, scanr)
 import Data.Map.Strict qualified as Map
 import Models.Path.Simple
-import Models.PathPattern
-import MyPrelude
+import Models.PathPattern hiding (out)
+import MyPrelude hiding (left, right)
 
 compilePath :: Path -> PathQuery
 compilePath = queryOf . alternatives

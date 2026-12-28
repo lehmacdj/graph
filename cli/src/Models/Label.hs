@@ -47,7 +47,7 @@ import Models.Connect
 import Models.NID
 import Models.Node
 import Models.Path (TypedLabel, TypedLabel' (..), memberLabel)
-import MyPrelude
+import MyPrelude hiding (at, first, hash, keys)
 import Utils.Testing
 
 -- | The node that labels an edge, with what this layer knows of it. (Not a
@@ -82,10 +82,10 @@ labelsWith ::
 labelsWith f n =
   fetchAll f (labelIds n.incoming <> labelIds n.outgoing) <&> \found ->
     let -- a fetcher has a value for every node that it is asked about
-        known l = Label l.nid (findWithDefault (missing l) l.nid found)
+        fetched l = Label l.nid (findWithDefault (missing l) l.nid found)
         missing l = error ("nothing was fetched for the label " <> show l)
      in -- the ids are the same, so the order is
-        mapLabels known n
+        mapLabels fetched n
   where
     labelIds = Set.map \c -> c.transition.nid
 
@@ -305,10 +305,10 @@ spec_label = do
             }
         fetch = fetcher "" \ns ->
           modifyIORef' asked (ns :) $> mapFromList [(smallNID 2, "two" :: Text)]
-    known <- labelsWith fetch n
+    labelled <- labelsWith fetch n
     readIORef asked `shouldReturn` [setFromList [smallNID 1, smallNID 2]]
-    map (.transition.augmentation) (toList known.outgoing) `shouldBe` ["", "two"]
-    map (.transition.augmentation) (toList known.incoming) `shouldBe` ["two"]
+    map (.transition.augmentation) (toList labelled.outgoing) `shouldBe` ["", "two"]
+    map (.transition.augmentation) (toList labelled.incoming) `shouldBe` ["two"]
 
   it "is written in a listing as typing it back needs" do
     let text = singletonSet . LabelText

@@ -14,7 +14,7 @@ import Effect.IOWrapper.Echo
 import Error.UserError
 import Error.Warn
 import Graph.Fix
-import Graph.Fsck
+import Graph.Fsck hiding (leftOver)
 import Graph.FsckSpec (allRecords, genPlant, genUndamaged, plant)
 import Graph.GraphMetadataEditing (deleteNode)
 import Models.Command (FixMode (..), FixScope (..))
@@ -1029,8 +1029,8 @@ spec_fix = do
       (_, first') <- runFix False ApplyRepairs AllDamage dir
       succeeds first'
       B.writeFile (metadataFile dir n3) "{nor this"
-      (_, second) <- runFix False ApplyRepairs AllDamage dir
-      succeeds second
+      (_, repaired) <- runFix False ApplyRepairs AllDamage dir
+      succeeds repaired
       kept <- filter ("000000000003.json." `isPrefixOf`) . keys <$> directoryContents dir
       kept
         `shouldBe` ["000000000003.json.unparsable", "000000000003.json.unparsable-2"]

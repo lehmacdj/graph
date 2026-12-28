@@ -23,7 +23,7 @@ import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
 import Models.NID
-import MyPrelude
+import MyPrelude hiding (from, to)
 import System.Directory (canonicalizePath, createDirectory, doesDirectoryExist, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, takeDirectory)
 import System.Posix.Files (accessModes, fileMode, getFileStatus, ownerModes, setFileMode)

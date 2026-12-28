@@ -17,7 +17,7 @@ import Database.SQLite3 qualified as Direct
 import Executable.GraphEditor.GoldenSpec (geEnvironment)
 import Executable.GraphEditor.SQLiteGraphSpec (big, geWith, link)
 import Models.NID
-import MyPrelude hiding (link)
+import MyPrelude hiding (at, from, is, link, second, send, to)
 import System.Directory
 import System.Environment (getEnvironment)
 import System.FilePath.Glob (glob)
@@ -146,8 +146,8 @@ spec_backup = do
       let config = proc "ge" ["backup", graph, copy] & setEnv environment & setStdin nullStream
       out <- withProcessTerm (config & setStdout byteStringOutput & setStderr nullStream) \p -> do
         Just pid <- getPid p
-        let wait = doesPathExist copy >>= \is -> unless is wait
-        timeout 30000000 wait `shouldReturn` Just ()
+        let waitForCopy = doesPathExist copy >>= \is -> unless is waitForCopy
+        timeout 30000000 waitForCopy `shouldReturn` Just ()
         void . tryAny $ Signals.signalProcess signal pid
         _ <- waitExitCode p
         atomically (getStdout p)

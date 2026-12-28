@@ -44,7 +44,7 @@ import Models.NID
 import Models.Node
 import Models.Path.Here
 import Models.Path.Simple qualified as P
-import Models.PathPattern
+import Models.PathPattern hiding (route)
 import Models.PathPattern.Admit (Shrinking (..), checkExpansion, expansionLimit, refusalCode, refusals, shrinking)
 import Models.PathPattern.Compile (checkCopies, compilePath)
 import Models.PathPattern.Match

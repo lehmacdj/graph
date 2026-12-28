@@ -41,7 +41,7 @@ import Models.MimeType
 import Models.NID
 import Models.Node
 import Models.Path.Parse (quoteLabel)
-import MyPrelude
+import MyPrelude hiding (aside)
 import System.Directory (doesDirectoryExist, findExecutable, getHomeDirectory, listDirectory, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, splitExtension, takeFileName)
 import System.Info (os)
@@ -285,9 +285,9 @@ readSource clock reached cutFutureTimes source noted = do
       atOrigin = labelsFrom nilNID <> setFromList [label | (e, label) <- withoutNul, e.source == nilNID]
       withoutNul = labelsWithoutNul labelsBetween (toList obstacles.withNul)
       -- the names of system nodes are theirs alone
-      labelsBetween source sink
-        | source == systemNodeNID = labelsFrom source <> setFromList (map (.name) systemNodes)
-        | otherwise = setFromList [c.transition | Just node <- [lookup source nodes], c <- toList node.outgoing, c.node == sink]
+      labelsBetween start sink
+        | start == systemNodeNID = labelsFrom start <> setFromList (map (.name) systemNodes)
+        | otherwise = setFromList [c.transition | Just node <- [lookup start nodes], c <- toList node.outgoing, c.node == sink]
       dataLabels = newLabels atOrigin [(n, "data of " <> nidRepresentation n) | n <- toList systemData]
       ownLabels = newLabels (atOrigin <> setFromList (toList dataLabels)) [(n, "instead of " <> nidRepresentation n) | n <- toList ownIds]
       inUseLabels = newLabels (atOrigin <> setFromList (toList dataLabels <> toList ownLabels)) (labelsWanted inUse)

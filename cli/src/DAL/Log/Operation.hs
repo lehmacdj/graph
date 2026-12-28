@@ -61,8 +61,8 @@ import Data.List (unsnoc)
 import Data.Map.Strict qualified as Map
 import Models.Edge
 import Models.NID
-import MyPrelude hiding (unsnoc)
-import Utils.Testing.External
+import MyPrelude hiding (empty, optional, unsnoc)
+import Utils.Testing.External hiding (elements)
 
 data Operation = Operation
   { device :: ByteString,

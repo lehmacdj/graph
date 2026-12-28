@@ -29,7 +29,7 @@ import Models.Path.Parse
 import Models.Path.ParsedPath (ParsedPath)
 import Models.Path.Simple
 import Models.PathPattern.Compile (checkCopies)
-import MyPrelude
+import MyPrelude hiding (at, words)
 import Text.Megaparsec (bundleErrors, errorBundlePretty, errorOffset, match)
 import Utils.Parsing (unlexedStringLiteral)
 import Utils.Parsing.Marks
@@ -467,20 +467,20 @@ spec_complete = do
       for_ paths \p ->
         (p, null (takenIn p)) `shouldBe` (p, False)
     it "offers only candidates that parse in place, as the label" $
-      for_ paths \p -> for_ (takenIn p) \(taken, candidate) ->
-        case (parsePath taken, candidate) of
+      for_ paths \p -> for_ (takenIn p) \(taken, parsed') ->
+        case (parsePath taken, parsed') of
           (Right parsed, Right (Literal (ByText l))) ->
             (taken, l `elem` literals parsed) `shouldBe` (taken, True)
           (Left e, _) ->
             expectationFailure (unpack taken <> ": " <> errorBundlePretty e)
           (_, c) -> expectationFailure (unpack taken <> ": " <> show c)
     it "offers a label by its id, and one without a text before a text is typed" do
-      let labels =
+      let lookups =
             withoutGraph
               { labelsAt = \_ ->
                   Identity [ById (Just "a b") (smallNID 1), ById Nothing (smallNID 2), memberLabel]
               }
-          offered before = map (.text) (runIdentity (complete labels before "")).candidates
+          offered before = map (.text) (runIdentity (complete lookups before "")).candidates
           at i = tshow (smallNID i)
       offered "ls " `shouldBe` ["\"a b\"" <> at 1, "*" <> at 2, "."]
       offered "ls a" `shouldBe` ["\"a b\"" <> at 1]
@@ -489,8 +489,8 @@ spec_complete = do
       offered "text " `shouldBe` ["\"a b\"" <> at 1, "."]
       offered "dd " `shouldBe` []
     it "completes a word up to the cursor as it is written, though others need quotes" do
-      let labels = withoutGraph {labelsAt = \_ -> Identity ["ab", "a b"]}
-          offered before = map (.text) . (.candidates) . runIdentity . complete labels before
+      let lookups = withoutGraph {labelsAt = \_ -> Identity ["ab", "a b"]}
+          offered before = map (.text) . (.candidates) . runIdentity . complete lookups before
       offered "ls a" "b/c" `shouldBe` ["a"]
       for_ ["", "/c", " & b"] \rest ->
         offered "ls a" rest `shouldBe` ["\"ab\"", "\"a b\""]

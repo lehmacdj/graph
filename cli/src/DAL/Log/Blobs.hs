@@ -45,7 +45,7 @@ import Error.UserError
 import Foreign.C.Error (eINTR, getErrno, throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
 import Models.NID
-import MyPrelude
+import MyPrelude hiding (from, openFile)
 import System.Directory
   ( createDirectoryIfMissing,
     doesFileExist,

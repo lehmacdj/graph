@@ -19,7 +19,7 @@ import Models.Edge
 import Models.Graph
 import Models.NID
 import Models.Node (Node, Node' (..), emptyNode)
-import MyPrelude
+import MyPrelude hiding (group, second, set, swap)
 import System.Directory
   ( Permissions,
     canonicalizePath,
@@ -53,7 +53,7 @@ import System.Process.Typed
 import Test.Hspec (around_)
 import Test.Tasty.Golden
 import UnliftIO.Concurrent (threadDelay)
-import Utils.Testing
+import Utils.Testing hiding (edge)
 import Utils.Testing.TempGraph
 
 data GoldenTest = GoldenTest

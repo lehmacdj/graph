@@ -11,9 +11,9 @@ where
 import ClassyPrelude
 import Test.Hspec as X (Spec, describe, it)
 import Test.Hspec.Expectations as X
-import Test.Tasty as X
+import Test.Tasty as X hiding (after)
 import Test.Tasty.HUnit as X
-import Test.Tasty.QuickCheck as X hiding (Fixed (..), Witness (..), label, witness, witnesses)
+import Test.Tasty.QuickCheck as X hiding (Fixed (..), Witness (..), again, label, total, within, witness, witnesses)
 
 -- | Tests that need something that only macOS has, which don't run elsewhere:
 -- @onMacOS . it "does this" $ ...@

@@ -60,7 +60,7 @@ import Models.PathPattern.CompileSpec
 import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import Models.PathPattern.TestCorpus (fewAlternatives)
-import MyPrelude
+import MyPrelude hiding (second)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
 import Utils.Testing

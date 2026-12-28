@@ -19,7 +19,7 @@ import Data.Attoparsec.Text (Parser, char, count, endOfInput, option, parseOnly,
 import Data.Char (digitToInt)
 import Data.Text qualified as T
 import Data.Time (fromGregorianValid)
-import MyPrelude
+import MyPrelude hiding (second)
 import System.Directory (canonicalizePath, getHomeDirectory)
 
 -- | What the configuration has of a graph, as far as @ge@ needs it

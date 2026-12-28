@@ -46,8 +46,8 @@ import Models.Edge
 import Models.NID
 import Models.Node
 import Models.Path.Parse (quoteLabel)
-import MyPrelude
-import Utils.Testing
+import MyPrelude hiding (second)
+import Utils.Testing hiding (edge)
 
 data Plan = Plan
   { nodes :: Set NID,
@@ -308,8 +308,8 @@ making new = \case
 lostEdges :: Plan -> Map NID NID -> [Edge Text]
 lostEdges plan typesGiven =
   [ e
-  | (e, lacking) <- plan.notMembers,
-    any (\nodes -> maybe True (`notMember` nodes) (lookup e.sink typesGiven)) lacking
+  | (e, groups) <- plan.notMembers,
+    any (\nodes -> maybe True (`notMember` nodes) (lookup e.sink typesGiven)) groups
   ]
 
 -- | An edge with its label as the user wrote it, but for characters that can't
@@ -523,12 +523,12 @@ planImport graph withData latest
           edges,
           membersAdded = length membersAdded,
           notMembers =
-            [ (e, lacking)
+            [ (e, without)
             | e <- allEdges,
               e.sink `notMember` gone,
               let hasMember m = Edge m (SystemLabel memberLabelNID) e.sink `member` edges
-                  lacking = filter (not . any hasMember) (findWithDefault [] e.source groupsOf),
-              not (null lacking)
+                  without = filter (not . any hasMember) (findWithDefault [] e.source groupsOf),
+              not (null without)
             ],
           urls,
           names = Map.fromListWith (<>) [(e.sink, singletonSet (toNFC e.transition)) | e <- kept],

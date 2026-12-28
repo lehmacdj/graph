@@ -22,7 +22,7 @@ import DAL.SQLite.Database
     openConnection,
     query,
   )
-import MyPrelude
+import MyPrelude hiding (index)
 import System.Environment (lookupEnv)
 import Utils.Testing
 

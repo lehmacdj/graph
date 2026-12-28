@@ -35,7 +35,7 @@ import Models.Node
 import Models.Path.Simple (Path)
 import Models.Path.TH
 import Models.PathPattern.Match (targets)
-import MyPrelude
+import MyPrelude hiding (aside, right, swap)
 import System.Directory
   ( createDirectory,
     createDirectoryLink,
@@ -56,7 +56,7 @@ import System.Posix.IO
     openFd,
   )
 import System.Process.Typed (proc, readProcess_)
-import Utils.Testing
+import Utils.Testing hiding (node)
 
 spec_importNodeFiles :: Spec
 spec_importNodeFiles = do
@@ -387,8 +387,8 @@ spec_importNodeFiles = do
           renameFile (dir </> "aside") two
         -- without a handle, since GHC refuses to write a file by one while
         -- another thread of the process, here one of the import, reads it
-        overwrite path text =
-          bracket (openFd path WriteOnly defaultFileFlags {trunc = True}) closeFd \fd ->
+        overwrite file text =
+          bracket (openFd file WriteOnly defaultFileFlags {trunc = True}) closeFd \fd ->
             void (fdWrite fd text)
         changes =
           [ ("swapped", swap, [digits (n 1) <> ".data\" was changed", digits (n 2) <> ".data\" was changed"]),
@@ -413,8 +413,8 @@ spec_importNodeFiles = do
                 -- what is half done and has this one stopped
                 >>= \was -> unless was (uninterruptibleMask_ change)
       importNodeFilesWith getPOSIXTime stage "ge test" False source (dir </> "new.g") `shouldThrow` says ("source-changed" : named)
-      left <- filter (`notElem` ["source.g", "moved.g"]) <$> listDirectory dir
-      left `shouldBe` []
+      remaining <- filter (`notElem` ["source.g", "moved.g"]) <$> listDirectory dir
+      remaining `shouldBe` []
   it "leaves alone what appears at the target during the import" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         stage s = when (s == GraphBuilt) (createDirectory target)
@@ -475,11 +475,11 @@ spec_importNodeFiles = do
     listDirectory dir `shouldReturn` ["source.g"]
   it "names what a killed import left, and leaves it alone" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
-        left = [".new.g.importing123", ".new.g.importing", ".new.g.importing1x"]
+        leftovers = [".new.g.importing123", ".new.g.importing", ".new.g.importing1x"]
     simple source
-    for_ left (createDirectory . (dir </>))
+    for_ leftovers (createDirectory . (dir </>))
     importNodeFiles "ge test" False source target
-    listDirectory dir >>= (`shouldMatchList` (["source.g", "new.g"] <> left))
+    listDirectory dir >>= (`shouldMatchList` (["source.g", "new.g"] <> leftovers))
   it "uses the types given by hand, under any of several nodes" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     write

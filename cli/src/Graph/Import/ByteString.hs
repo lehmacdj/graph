@@ -28,7 +28,7 @@ import Models.Label
 import Models.NID
 import MyPrelude
 import System.Random (mkStdGen)
-import Utils.Testing
+import Utils.Testing hiding (edge)
 
 computeSHA :: ByteString -> Text
 computeSHA = pack . showDigest . sha512 . fromStrict

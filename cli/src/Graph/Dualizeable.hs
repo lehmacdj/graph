@@ -12,7 +12,7 @@ module Graph.Dualizeable
   )
 where
 
-import Control.Lens
+import Control.Lens hiding (flipped)
 import Effectful.State.Dynamic
 import Graph.GraphMetadataEditing
 import Models.Edge

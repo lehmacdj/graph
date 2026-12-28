@@ -6,7 +6,7 @@ import Control.Concurrent (forkIO, myThreadId, threadDelay)
 import Control.Exception qualified as E
 import DAL.Log.Database (LogGraph)
 import Effectful.Dispatch.Static (unsafeEff_)
-import MyPrelude
+import MyPrelude hiding (first, from, second)
 import System.Posix.Files (fileID, fileSize, getFileStatus, modificationTimeHiRes)
 import Utils.Testing.External
 

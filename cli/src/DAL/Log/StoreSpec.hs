@@ -5,7 +5,7 @@ import Control.Exception qualified as E
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Items (itemCap)
-import DAL.Log.Operation
+import DAL.Log.Operation hiding (changeId)
 import DAL.Log.ReplaySpec (applyStored, logGivesTables)
 import DAL.Log.Store
 import DAL.Log.Versions
@@ -41,7 +41,7 @@ import System.Directory
 import System.Flock
 import System.Posix.Files (setFileMode)
 import System.Posix.IO (OpenMode (ReadWrite), closeFd, defaultFileFlags, openFd)
-import Utils.Testing
+import Utils.Testing hiding (edge)
 
 spec_logStore :: Spec
 spec_logStore = do
@@ -500,16 +500,16 @@ spec_logStore = do
   it "keeps one prepared statement for a text, also if it failed or the tables changed" $
     bracket (openConnection ":memory:") closeDatabase \conn -> do
       let add = execute conn "INSERT INTO t VALUES (?)" . pure . SQLInteger
-          rows = query conn "SELECT * FROM t" []
+          inserted = query conn "SELECT * FROM t" []
           prepared = length <$> readIORef conn.statements
       execute conn "CREATE TABLE t (a INTEGER UNIQUE)" []
       traverse_ add [1, 2]
       add 2 `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorConstraint
       add 3
-      rows `shouldReturn` [[SQLInteger n] | n <- [1 .. 3]]
+      inserted `shouldReturn` [[SQLInteger n] | n <- [1 .. 3]]
       prepared `shouldReturn` 3
       executeScript conn "ALTER TABLE t ADD COLUMN b"
-      rows `shouldReturn` [[SQLInteger n, SQLNull] | n <- [1 .. 3]]
+      inserted `shouldReturn` [[SQLInteger n, SQLNull] | n <- [1 .. 3]]
       prepared `shouldReturn` 3
 
   it "writes nothing while another graph is at its path, where a file would go" $
@@ -611,8 +611,8 @@ spec_logStore = do
   it "says that a change is over 64 MiB once its transaction has ended" do
     let whole = 4000000
         dataOf = inlineContent . (`replicate` 7)
-        encoded i size = either (error . show) fst (encodeAction (SetData (smallNID i) (dataOf size) []))
-        besides = length (encoded 1 whole) - whole
+        action i size = either (error . show) fst (encodeAction (SetData (smallNID i) (dataOf size) []))
+        besides = length (action 1 whole) - whole
         -- the actions of 17 nodes whose data these sizes make take so many bytes
         sizes total = replicate 16 whole <> [total - 16 * whole - 17 * besides]
         warns total expected = inGraph \g -> do
@@ -623,7 +623,7 @@ spec_logStore = do
             for_ (zip [1 ..] (sizes total)) \(i, size) -> setData c (smallNID i) (dataOf size)
           readIORef said `shouldReturn` expected
         limit = fromIntegral largeChangeSize
-    sum (zipWith (\i -> length . encoded i) [1 ..] (sizes limit)) `shouldBe` limit
+    sum (zipWith (\i -> length . action i) [1 ..] (sizes limit)) `shouldBe` limit
     -- what the change has besides its actions brings it over the limit
     warns limit [False]
     warns (limit - 1000) []

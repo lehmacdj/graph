@@ -16,10 +16,10 @@ import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID, plainLabelsNID)
 import Graph.Versions (bytesHere)
 import Models.Edge
 import Models.NID
-import MyPrelude hiding (link)
+import MyPrelude hiding (from, link)
 import System.Directory
 import System.Posix.Files (setFileMode)
-import Utils.Testing
+import Utils.Testing hiding (node, variant)
 
 spec_typesOfData :: Spec
 spec_typesOfData = do

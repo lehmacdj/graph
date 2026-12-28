@@ -27,7 +27,7 @@ import Models.Node
 import Models.Path (Path' (..), TypedLabel' (..))
 import Models.Path.Here
 import Models.Path.Parse (quoteLabel)
-import MyPrelude
+import MyPrelude hiding (at)
 import System.Console.Haskeline (Completion (..), defaultSettings)
 import System.Mem (getAllocationCounter, setAllocationCounter)
 import System.Random (mkStdGen)

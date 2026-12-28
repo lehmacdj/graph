@@ -18,7 +18,7 @@ import Models.PathPattern.Match (Lookup (..))
 import Models.PathPattern.Residuate
 import Models.PathPattern.ResiduateSpec
 import Models.PathPattern.TestCorpus
-import MyPrelude
+import MyPrelude hiding (aside, at)
 import System.Mem
   ( disableAllocationLimit,
     enableAllocationLimit,

@@ -39,8 +39,8 @@ import Models.Path.Simple
 import Models.PathPattern.Compile (alternativesApart)
 import Models.PathPattern.Match (ConcreteHop (..), ConcreteRoute (..))
 import Models.PathPattern.Suggest (renderSurfacePath)
-import MyPrelude
-import Utils.Testing
+import MyPrelude hiding (at, left)
+import Utils.Testing hiding (conjoin)
 
 -- | The @%all(q)@ of a path by the label of the step that stands for it:
 -- where it was written, and @q@.

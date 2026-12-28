@@ -5,7 +5,7 @@ module Utils.Parsing
 where
 
 import Models.Path
-import MyPrelude hiding (many, some, try)
+import MyPrelude hiding (at, many, some, try)
 import Text.Megaparsec (try)
 import Text.Megaparsec qualified as Megaparsec
 import Text.Megaparsec.Char

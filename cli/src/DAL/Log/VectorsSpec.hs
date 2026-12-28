@@ -45,10 +45,10 @@ import Error.UserError
 import Graph.Versions (DataContent (..))
 import Models.Edge
 import Models.NID
-import MyPrelude hiding (at, bool)
+import MyPrelude hiding (at, bool, group, is, point)
 import Numeric (readHex, showHex)
 import System.Mem (getAllocationCounter)
-import Utils.Testing
+import Utils.Testing hiding (edge, listOf)
 
 -- | Operations and segments, docs/storage-sync-vectors/operations.json
 test_logVectors :: IO TestTree
@@ -108,9 +108,9 @@ spec_changesInAWindow =
         taken i
           | atEnd i = Just (0 :: Int)
           | otherwise = do
-              (size, i) <- join (either (const Nothing) Just (takeHead 2 i))
-              (_, i) <- takeSlice size i
-              (+ 1) <$> taken i
+              (size, afterHead) <- join (either (const Nothing) Just (takeHead 2 i))
+              (_, afterChange) <- takeSlice size afterHead
+              (+ 1) <$> taken afterChange
     before <- evaluate (L.length items) >> getAllocationCounter
     evaluate (taken (input 10000 items)) `shouldReturn` Just count
     after <- getAllocationCounter
@@ -271,9 +271,9 @@ test_labelTextVectors = do
       points = unwords . map (\c -> pack (showHex (ord c) "")) . unpack
       check o = do
         name <- at "name" o >>= text
-        input <- at "text" o >>= text
+        given <- at "text" o >>= text
         nfc <- at "nfc" o >>= text
-        characters <- for (words input) \point -> case readHex (unpack point) of
+        characters <- for (words given) \point -> case readHex (unpack point) of
           [(n, "")] -> Right (chr n)
           _ -> Left ("not a code point: " <> unpack point)
         pure $ testCase (unpack name) do

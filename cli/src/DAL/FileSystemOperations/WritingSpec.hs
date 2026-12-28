@@ -11,7 +11,7 @@ import Models.Connect
 import Models.NID
 import Models.Node
 import MyPrelude
-import Utils.Testing
+import Utils.Testing hiding (node)
 
 -- | A label that can fail while its node is encoded. (A 'Text' can't: the
 -- fields of a node are strict. But a crash can come at any time.)

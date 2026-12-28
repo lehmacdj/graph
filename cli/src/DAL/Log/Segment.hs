@@ -61,23 +61,23 @@ position = CUInt . fromIntegral
 -- segment of another version is looked at.
 readSegment :: ByteString -> SegmentName -> LByteString -> SegmentVerdict
 readSegment graph name bytes = either InvalidSegment id do
-  (count, i) <- takeHead 4 (input itemCap bytes) >>= (`onNothing` Left "it is not an array")
+  (count, afterCount) <- takeHead 4 (input itemCap bytes) >>= (`onNothing` Left "it is not an array")
   when (count == 0) $ Left "it has no format version"
-  (version, i) <- takeHead 0 i >>= (`onNothing` Left "it has no format version")
+  (version, afterVersion) <- takeHead 0 afterCount >>= (`onNothing` Left "it has no format version")
   if version /= 1
     then pure (NewerSegment version)
     else do
       when (L.length bytes > maximumSize) $ Left "it is larger than 4 GiB"
       when (count /= 6) $ Left "it is not an array of six items"
-      i <- expect (CBytes graph) "it belongs to another graph" i
-      i <- expect (CBytes name.device) "its name gives another device" i
-      i <- expect (position name.firstPosition) "its name gives another first position" i
-      i <- expect (position name.lastPosition) "its name gives another last position" i
+      afterGraph <- expect (CBytes graph) "it belongs to another graph" afterVersion
+      afterDevice <- expect (CBytes name.device) "its name gives another device" afterGraph
+      afterFirst <- expect (position name.firstPosition) "its name gives another first position" afterDevice
+      afterLast <- expect (position name.lastPosition) "its name gives another last position" afterFirst
       when (name.firstPosition < 1 || name.firstPosition > name.lastPosition) $
         Left "its positions are not a range"
-      (operationCount, i) <-
-        takeHead 4 i >>= (`onNothing` Left "its operations are not an array")
-      ValidSegment <$> operations operationCount i
+      (operationCount, afterHead) <-
+        takeHead 4 afterLast >>= (`onNothing` Left "its operations are not an array")
+      ValidSegment <$> operations operationCount afterHead
   where
     maximumSize = 4 * 1024 * 1024 * 1024
 
@@ -92,6 +92,6 @@ readSegment graph name bytes = either InvalidSegment id do
       unless (atEnd i) $ Left "there are bytes after its end"
       pure []
     operations count i = do
-      (size, i) <- takeHead 2 i >>= (`onNothing` Left "an operation is not bytes")
-      (op, i) <- takeSlice size i `onNothing` Left "an operation is cut off"
-      ((checkOperation op, op) :) <$> operations (count - 1) i
+      (size, afterHead) <- takeHead 2 i >>= (`onNothing` Left "an operation is not bytes")
+      (op, afterOperation) <- takeSlice size afterHead `onNothing` Left "an operation is cut off"
+      ((checkOperation op, op) :) <$> operations (count - 1) afterOperation

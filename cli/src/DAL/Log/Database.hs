@@ -69,7 +69,7 @@ import Database.SQLite3 qualified as Direct
 import Error.UserError
 import Models.Label (LabelInfo)
 import Models.NID
-import MyPrelude
+import MyPrelude hiding (index)
 import System.Directory
   ( createDirectoryIfMissing,
     doesDirectoryExist,

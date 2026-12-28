@@ -24,8 +24,8 @@ import Data.ByteArray.Encoding (Base (Base16), convertToBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
-import MyPrelude hiding (at)
-import Utils.Testing hiding ((.&.))
+import MyPrelude hiding (at, from, keys, mapped)
+import Utils.Testing hiding (elements, (.&.))
 
 -- * Keys and names
 
@@ -126,15 +126,15 @@ inChunks size bytes
 -- | The content of the object with this name, or the step of "Opening an
 -- envelope" that finds it to be junk
 open :: Keys -> Text -> ByteString -> Either Int ByteString
-open keys name object = do
+open keys name stored = do
   check 1 $
-    "gso" `B.isPrefixOf` object
-      && length object >= headerSize + 8 + authenticationSize
-      && (kind `notElem` [StatusKind, DirectoryKind] || length object <= 1024 * 1024)
-  check 2 $ B.index object 3 == 1
-  check 3 $ B.index object 4 == kindByte kind
-  check 4 $ B.take 16 (B.drop 5 object) == keys.keyId
-  let (header, body) = B.splitAt headerSize object
+    "gso" `B.isPrefixOf` stored
+      && length stored >= headerSize + 8 + authenticationSize
+      && (kind `notElem` [StatusKind, DirectoryKind] || length stored <= 1024 * 1024)
+  check 2 $ B.index stored 3 == 1
+  check 3 $ B.index stored 4 == kindByte kind
+  check 4 $ B.take 16 (B.drop 5 stored) == keys.keyId
+  let (header, body) = B.splitAt headerSize stored
       sealed = inChunks (chunkSize + authenticationSize) body
       opened i chunk = do
         let (bytes, tag) = B.splitAt (length chunk - authenticationSize) chunk
@@ -171,11 +171,11 @@ open keys name object = do
 -- layout has it (object-storage.md) and its positions are some that a segment has
 segmentNamed :: Text -> Maybe (SegmentName, ByteString)
 segmentNamed name = case T.splitOn "/" name of
-  [_, _, device, file] | [end, start, tag] <- T.splitOn "-" file -> do
+  [_, _, deviceHex, file] | [end, start, tagFile] <- T.splitOn "-" file -> do
     (firstPosition, lastPosition) <- (,) <$> readMay start <*> readMay end :: Maybe (Integer, Integer)
     guard (0 < firstPosition && firstPosition <= lastPosition && lastPosition < 2 ^ (63 :: Int))
-    device <- idOf device
-    tag <- idOf =<< T.stripSuffix ".seg" tag
+    device <- idOf deviceHex
+    tag <- idOf =<< T.stripSuffix ".seg" tagFile
     let written =
           "ops/v1/" <> hexOf device <> "/" <> position lastPosition <> "-" <> position firstPosition
     guard (name == written <> "-" <> hexOf tag <> ".seg")

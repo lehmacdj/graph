@@ -7,7 +7,7 @@ import Error.SystemFailure (systemFailure)
 import Foreign (Ptr, withArray0, withMany)
 import Foreign.C (CInt (..), CString, eNOENT, eNOTDIR, errnoToIOError, getErrno, withCString)
 import Foreign.Ptr (nullPtr)
-import MyPrelude
+import MyPrelude hiding (link)
 import System.Directory
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..), exitWith)

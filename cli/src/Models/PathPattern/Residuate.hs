@@ -999,9 +999,9 @@ walksOf limit lookupNode report named cur p own
                 literalStep acc (_, r) =
                   let y = valueIn w1 r.spec.target
                       going l = acc {went = insertMap r.edge l acc.went}
-                      own = ownOf r.edge
+                      ownEdge = ownOf r.edge
                    in case [l | (l, y', _) <- r.edges, y' == y] of
-                        [] -> addEdge (stored r.spec r.source own y) r.edge (going own)
+                        [] -> addEdge (stored r.spec r.source ownEdge y) r.edge (going ownEdge)
                         ls -> going (minimumEx ls)
                 w2 = foldl' literalStep w1 (filter (isLiteral . snd) steps)
                 -- a step that is no literal label goes along an edge

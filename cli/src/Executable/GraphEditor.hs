@@ -14,7 +14,7 @@ import DAL.FileSystemOperations.MetadataWriteDiff
     writeGraphDiff,
   )
 import DAL.Log.Backup (backUpGraph)
-import DAL.Log.Database
+import DAL.Log.Database hiding (writing)
 import DAL.Log.Labels (describeAction, ensureSystemNodes, lacksSystemNodes)
 import DAL.Log.Places (warnOfProtectedFolder)
 import DAL.Log.SyncWarnings (syncWarnings)
@@ -38,7 +38,7 @@ import Effect.IOWrapper.GetTime
 import Effect.IOWrapper.Web
 import Effectful.Provider.List
 import Effectful.Readline
-import Effectful.State.Dynamic
+import Effectful.State.Dynamic hiding (state)
 import Error.Catching (exceptionAsUserError)
 import Error.Interrupt (EndedBySignal (..))
 import Error.SystemFailure (systemReason)
@@ -130,7 +130,7 @@ import System.Process.Typed
     withProcessTerm,
   )
 import System.Random (initStdGen, mkStdGen)
-import Utils.Testing
+import Utils.Testing hiding (once)
 import Utils.Testing.TempGraph
 
 ioExceptionHandler :: IOError -> IO (Maybe a)
@@ -1030,8 +1030,8 @@ spec_repl = do
                 Signals.signalProcess signal pid
                 _ <- fdWrite tell "s"
                 getProcessStatus True False pid
-          isLeft <- doesPathExist made
-          (outcome, isLeft) `shouldBe` (Just (Terminated signal False), False)
+          remains <- doesPathExist made
+          (outcome, remains) `shouldBe` (Just (Terminated signal False), False)
   it "ends by a signal that arrives as what it stops ends, or after" do
     writes <- newGraphWrites
     let -- the signal, and time for it to be passed on, counted in work

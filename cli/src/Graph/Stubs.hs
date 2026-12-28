@@ -18,7 +18,7 @@ where
 import Error.UserError
 import Models.NID
 import Models.Path.ParsedPath
-import MyPrelude
+import MyPrelude hiding (from)
 import Utils.Parsing.Common (testRange)
 import Utils.Testing
 

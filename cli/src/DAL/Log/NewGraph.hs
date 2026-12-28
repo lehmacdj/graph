@@ -26,7 +26,7 @@ import Database.SQLite3 qualified as Direct
 import Error.SystemFailure
 import Error.UserError
 import GHC.IO.Exception (IOException (..))
-import MyPrelude
+import MyPrelude hiding (isLeft)
 import System.Directory
   ( doesDirectoryExist,
     listDirectory,
@@ -132,7 +132,7 @@ checkPlaces making source target = do
       <> article
       <> " doesn't change (target-inside-source): choose another place"
   refuseUnfitPlace target
-  left <-
+  leftovers <-
     ( do
         withTempDirectory parent (buildPrefix making target) \_ -> pure ()
         filter isLeft . sort <$> listDirectory parent
@@ -146,7 +146,7 @@ checkPlaces making source target = do
                 <> pack target
                 <> " (target-not-writable): "
                 <> systemReason e
-  for_ left \name ->
+  for_ leftovers \name ->
     sayErr $
       "warning: "
         <> pack (parent </> name)

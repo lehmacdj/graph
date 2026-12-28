@@ -65,11 +65,11 @@ alternativesWithin n p =
   where
     listed = alternativeRoutes p
     go :: Set PatternPath -> Int -> [([[Item Int]], PatternPath)] -> Bool
-    go seen listed = \case
+    go seen count = \case
       [] -> True
       (_, pattern') : rest ->
         let seen' = insertSet pattern' seen
-         in listed < 4 * n && length seen' <= n && go seen' (listed + 1) rest
+         in count < 4 * n && length seen' <= n && go seen' (count + 1) rest
 
 -- | A rough count of the ways the routes of a path can choose the sides of
 -- its unions, read off the path as it is written, without compiling it.

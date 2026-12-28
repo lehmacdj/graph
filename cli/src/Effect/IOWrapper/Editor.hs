@@ -6,7 +6,7 @@ import Control.Exception qualified as E
 import Control.Monad (mfilter)
 import Data.Char (isSpace)
 import Error.UserError
-import MyPrelude
+import MyPrelude hiding (set)
 import System.Environment (lookupEnv)
 import System.IO (hGetLine)
 import System.Posix.IO qualified as Posix

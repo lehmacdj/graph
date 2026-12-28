@@ -42,7 +42,7 @@ import Models.Node
 import MyPrelude
 import System.Directory
 import System.FilePath (dropExtension)
-import Utils.Testing
+import Utils.Testing hiding (node)
 
 -- | all of the nodes accessible under a given path
 getAllNodeIds :: (MonadIO m) => FilePath -> m [NID]

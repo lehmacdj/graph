@@ -39,7 +39,7 @@ import System.Directory
     setPermissions,
   )
 import System.FilePath (takeFileName)
-import Utils.Testing
+import Utils.Testing hiding (node)
 import Utils.Testing.TempGraph
 
 n1, n2 :: NID

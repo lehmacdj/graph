@@ -8,12 +8,12 @@ import Data.Functor
 import Graph.SystemNodes (originNID, systemNodeNID, tagsNID)
 import Models.NID
 import Models.Path.Here
-import Models.Path.ParsedPath
-import MyPrelude hiding (many, try)
+import Models.Path.ParsedPath hiding (operand)
+import MyPrelude hiding (join, many, member, try)
 import Text.Megaparsec (try)
 import Text.Megaparsec.Char (char)
 import Utils.Base62 (isBase62Char)
-import Utils.Parsing
+import Utils.Parsing hiding (s)
 import Utils.Testing
 
 -- | The text of a label
@@ -384,7 +384,7 @@ pUnionOperator = do
 -- | A path, given how an id is written
 pPath' :: Parser NID -> Parser ParsedPath
 pPath' pNID = do
-  first <- operand
+  start <- operand
   rest <- many do
     offset <- getOffset
     (range, op, f) <- pUnionOperator
@@ -396,7 +396,7 @@ pPath' pNID = do
           [o | (o@(_, _, op'), _, _) <- more, op' /= op] ->
           refuse offset (MixedUnionOperators range op op')
     _ -> pure ()
-  pure (foldl' (\l (_, f, r) -> f l r) first rest)
+  pure (foldl' (\l (_, f, r) -> f l r) start rest)
   where
     operand = pIntersection pNID
 

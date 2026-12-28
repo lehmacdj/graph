@@ -32,7 +32,7 @@ import Models.PathPattern.LawsSpec
 import Models.PathPattern.ResiduateSpec (Does (..), designExamples, graphOf, typed)
 import Models.PathPattern.TestCorpus (fewAlternatives)
 import Models.PathPattern.WalkSpec (withinAllocation)
-import MyPrelude
+import MyPrelude hiding (choices, to)
 import System.Random (StdGen, mkStdGen)
 import Utils.Testing
 import Utils.Testing.TextLabels ()

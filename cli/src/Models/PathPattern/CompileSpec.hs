@@ -14,7 +14,7 @@ module Models.PathPattern.CompileSpec where
 
 import Control.Monad.State.Strict qualified as S
 import Data.Map.Strict qualified as Map
-import Effectful.State.Dynamic
+import Effectful.State.Dynamic hiding (put)
 import Graph.GraphMetadataEditing (runInMemoryGraphMetadataEditing)
 import Graph.PathPattern.Resolve
 import Graph.TextLabels
@@ -32,14 +32,14 @@ import Models.NID
 import Models.Node
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
-import Models.PathPattern
+import Models.PathPattern hiding (fixed)
 import Models.PathPattern.Compile
 import Models.PathPattern.Match
 import Models.PathPattern.TestCorpus
-import MyPrelude
+import MyPrelude hiding (at, choices, is, left, lefts, many, optional, pre, right, rights, unions)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
-import Utils.Testing
+import Utils.Testing hiding (node)
 import Utils.Testing.TextLabels ()
 
 matchedRoutes :: Graph Text () -> P.Path -> Set [ConcreteRoute]
@@ -1198,10 +1198,10 @@ spec_compileContradictions = describe "choices that contradict each other are no
   it "a union of targets after a join has its targets for alternatives" do
     -- two routes at one joined node cannot choose different nodes there:
     -- 5 alternatives of 5^5 ways to choose, 46 of 46^4
-    let targets n = foldl1Ex' (P.:||) [P.Absolute (smallNID i) | i <- [1 .. n]]
-    alternativesOf ([path| x/@ |] P.:/ targets 5 P.:/ [path| a & b & c & d & e |])
+    let absolutes n = foldl1Ex' (P.:||) [P.Absolute (smallNID i) | i <- [1 .. n]]
+    alternativesOf ([path| x/@ |] P.:/ absolutes 5 P.:/ [path| a & b & c & d & e |])
       `shouldReturn` 5
-    alternativesOf ([path| (c & d)/@ |] P.:/ targets 46 P.:/ [path| a & b |])
+    alternativesOf ([path| (c & d)/@ |] P.:/ absolutes 46 P.:/ [path| a & b |])
       `shouldReturn` 46
   it "joins that contradict each other where written leave no chain" do
     -- no chain is made for them, whatever is before
@@ -1982,7 +1982,7 @@ spec_compileOracle = describe "compiled patterns agree with the interpreter" do
             a `notMember` spelled,
             labels a == [["a", "a", "a"], ["a", "b"], ["b", "b", "a"]]
           ]
-        out t n g =
+        sinks t n g =
           [ c.node
           | Just node <- [maybeNodeLookup n g],
             c <- toList node.outgoing,
@@ -1997,13 +1997,13 @@ spec_compileOracle = describe "compiled patterns agree with the interpreter" do
               ]
             | let cur = corpusCurrent,
               isJust (maybeNodeLookup cur g),
-              n <- out "a" cur g,
-              m <- out "a" n g,
-              k <- out "b" cur g,
-              m' <- out "b" k g,
+              n <- sinks "a" cur g,
+              m <- sinks "a" n g,
+              k <- sinks "b" cur g,
+              m' <- sinks "b" k g,
               m' == m,
-              t <- out "a" m g,
-              u <- out "b" n g
+              t <- sinks "a" m g,
+              u <- sinks "b" n g
             ] ::
             Set [ConcreteRoute]
     length unspelled `shouldBe` 1
@@ -2517,7 +2517,7 @@ spec_compileUnionIsItsChoices =
             ( vectorOf 500 $
                 (,,,,)
                   <$> (choose (1, 4) >>= genPath)
-                  <*> elements marked
+                  <*> elements middles
                   <*> (choose (1, 3) >>= genPath)
                   <*> (choose (1, 3) >>= genPath)
                   <*> choose (0 :: Int, 7)
@@ -2570,7 +2570,7 @@ spec_compileUnionIsItsChoices =
   where
     shouldNotContain' big small = (small `difference` big) `shouldBe` small
     marks = [MLiteral "zq", MLiteral "zr"]
-    marked =
+    middles =
       [ [path| zq |],
         [path| zq/@ |],
         [path| zq & zr |],
@@ -3304,13 +3304,13 @@ gridSpellings pres sides conts =
                           | i <- is,
                             u <- if null pre then [Nothing] else map Just pre
                           ]
-                      out =
+                      after =
                         [ maybe c (P.:/ c) w
                         | j <- js,
                           let c = conts `indexEx` j,
                           w <- if null post then [Nothing] else map Just post
                         ]
-                   in [[conj terms P.:/ node P.:/ conj out | terms <- into]]
+                   in [[conj terms P.:/ node P.:/ conj after | terms <- into]]
 
 -- * Copied meeting points
 

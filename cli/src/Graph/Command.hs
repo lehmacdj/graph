@@ -28,7 +28,7 @@ import Effect.IOWrapper.GetTime
 import Effect.IOWrapper.Web
 import Effectful.Provider.List
 import Effectful.Readline
-import Effectful.State.Dynamic
+import Effectful.State.Dynamic hiding (state)
 import Error.Interrupt (notingWhatInterruptLeaves)
 import Error.Missing
 import Error.UserError
@@ -102,7 +102,7 @@ import Models.PathPattern.Match
     witnesses,
   )
 import Models.PathPattern.Suggest (renderSurfacePath)
-import MyPrelude
+import MyPrelude hiding (at, indexed, to)
 import System.Console.Terminal.Size qualified as Terminal
 import System.Directory (createDirectoryIfMissing, getModificationTime, setModificationTime)
 import System.Environment.XDG.BaseDir (getUserDataDir)
@@ -269,7 +269,7 @@ interpretDirective sourceRange = \case
   -- imported before the transaction that expands the path
   -- ('expandDirectivesAs')
   HttpResource uri ->
-    gets (\(imported :: ImportedUrls) -> lookup uri imported.nodes) >>= \case
+    gets (\(urls :: ImportedUrls) -> lookup uri urls.nodes) >>= \case
       Just nid -> pure (Absolute nid)
       Nothing ->
         throwError . OtherError $
@@ -2433,7 +2433,7 @@ firstTagNode p = case p of
     isOneTag <- labelsAreNodes
     tags <- if isOneTag then Paths.queryTargets root p else pure mempty
     pure case toList tags of
-      first : _ : _ -> p Simple.:/ Simple.Absolute first
+      tag : _ : _ -> p Simple.:/ Simple.Absolute tag
       _ -> p
   _ -> pure p
 

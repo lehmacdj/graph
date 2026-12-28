@@ -1,7 +1,7 @@
 module DAL.Log.LabelsSpec where
 
 import DAL.Log.Blobs (blobPath)
-import DAL.Log.Database
+import DAL.Log.Database hiding (writing)
 import DAL.Log.Labels
 import DAL.Log.Operation
 import DAL.Log.ReplaySpec (logGivesTables)
@@ -13,7 +13,7 @@ import Graph.SystemNodes.Shared
 import Models.Edge
 import Models.Label
 import Models.NID
-import MyPrelude
+import MyPrelude hiding (over)
 import System.Random (getStdRandom, uniform)
 import Utils.Testing
 

@@ -13,7 +13,7 @@ where
 import MyPrelude hiding (SChar, group)
 import Prettyprinter as X
 import Prettyprinter.Render.Terminal as X
-import Utils.Testing hiding (after)
+import Utils.Testing
 
 data HorizontalWidth = Fixed Int | Weighted Double
   deriving (Show, Eq)

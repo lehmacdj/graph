@@ -49,7 +49,7 @@ import Models.Damage
 import Models.Edge
 import Models.NID
 import Models.Node
-import MyPrelude
+import MyPrelude hiding (link)
 import System.Directory
   ( doesPathExist,
     getPermissions,

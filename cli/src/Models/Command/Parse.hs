@@ -14,7 +14,7 @@ import Graph.SystemNodes (tagsNID)
 import Models.Command
 import Models.NID (nidDigits, unsafeNID)
 import Models.Path.Here
-import Models.Path.Parse
+import Models.Path.Parse hiding (unknown)
 import Models.Path.ParsedPath
 import MyPrelude hiding (some, try)
 import Text.Megaparsec (try)

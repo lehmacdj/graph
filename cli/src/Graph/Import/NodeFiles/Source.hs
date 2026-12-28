@@ -30,7 +30,7 @@ import Data.Time.Clock.POSIX (POSIXTime, posixSecondsToUTCTime)
 import Graph.Fsck (classifyFileName)
 import Models.NID
 import Models.Path.Parse (quoteLabel)
-import MyPrelude
+import MyPrelude hiding (aside)
 import System.Directory (listDirectory, pathIsSymbolicLink)
 import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.FilePath (takeFileName)

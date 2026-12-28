@@ -22,7 +22,7 @@ import Models.PathPattern.Compile (compilePath)
 import Models.PathPattern.Match
 import Models.PathPattern.Residuate
 import Models.PathPattern.TestCorpus
-import MyPrelude
+import MyPrelude hiding (from)
 import Utils.Parsing (eof, runParser, whitespace)
 import Utils.Testing
 import Utils.Testing.TextLabels
@@ -697,32 +697,32 @@ spec_walkExamples = describe "what mk creates" do
 spec_labelsThatAreNodes :: Spec
 spec_labelsThatAreNodes = describe "what mk does with labels that are nodes" do
   it "uses the plain label that there is" $
-    mk [plain 20] [] "a" `shouldBe` Creates ["0 -*20-> new1"]
+    mkWithLabels [plain 20] [] "a" `shouldBe` Creates ["0 -*20-> new1"]
   it "creates the plain label if the text finds none" $
-    mk [] [] "a" `shouldBe` Creates ["0 -new a-> new1"]
+    mkWithLabels [] [] "a" `shouldBe` Creates ["0 -new a-> new1"]
   it "prefers the one label that isn't plain" $
-    mk [plain 20, other 21] [] "a" `shouldBe` Creates ["0 -*21-> new1"]
+    mkWithLabels [plain 20, other 21] [] "a" `shouldBe` Creates ["0 -*21-> new1"]
   it "doesn't choose from several that aren't plain" $
-    mk [plain 20, other 21, other 22] [] "a"
+    mkWithLabels [plain 20, other 21, other 22] [] "a"
       `shouldBe` NeedsLabel [["0 -ambiguous *21 *22-> new1"]]
   it "follows an edge with any label that the text finds" do
     for_ [20, 21, 22] \l ->
-      mk [plain 20, other 21, other 22] [(0, l, 1)] "a" `shouldBe` Resolves
-    mk [plain 20, plain 23] [(0, 23, 1)] "a/@1" `shouldBe` Resolves
+      mkWithLabels [plain 20, other 21, other 22] [(0, l, 1)] "a" `shouldBe` Resolves
+    mkWithLabels [plain 20, plain 23] [(0, 23, 1)] "a/@1" `shouldBe` Resolves
   it "doesn't follow an edge with another label" $
-    mk [plain 20] [(0, 24, 1)] "a" `shouldBe` Creates ["0 -*20-> new1"]
+    mkWithLabels [plain 20] [(0, 24, 1)] "a" `shouldBe` Creates ["0 -*20-> new1"]
   it "needs no label for an edge that is there" $
-    mk [other 21, other 22] [(0, 21, 1)] "a/regex:\"b\"/@1"
+    mkWithLabels [other 21, other 22] [(0, 21, 1)] "a/regex:\"b\"/@1"
       `shouldBe` NeedsLabel [["1 -regex:\"b\"-> 1"]]
   it "asks which edge to follow when twins lead to two nodes" $
-    mk [plain 20, plain 23, other 21] [(0, 20, 1), (0, 23, 2)] "a/a"
+    mkWithLabels [plain 20, plain 23, other 21] [(0, 20, 1), (0, 23, 2)] "a/a"
       `shouldBe` Asks [["1 -*21-> new1"], ["2 -*21-> new1"]]
   where
     plain, other :: Int -> KnownLabel
     plain i = Label (smallNID i) (PlainLabel (singletonSet (LabelText "a")))
     other i = Label (smallNID i) (OtherLabel mempty (singletonSet (LabelText "a")) mempty)
-    mk :: [KnownLabel] -> [(Int, Int, Int)] -> Text -> Does
-    mk found edges p =
+    mkWithLabels :: [KnownLabel] -> [(Int, Int, Int)] -> Text -> Does
+    mkWithLabels found edges p =
       shown $
         residuatePure graph (const Nothing) (smallNID 0) (compilePath (typed p))
       where

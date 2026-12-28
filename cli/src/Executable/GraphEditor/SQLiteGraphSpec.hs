@@ -39,7 +39,7 @@ import Graph.SystemNodes.Shared
 import Models.Edge
 import Models.Label
 import Models.NID
-import MyPrelude hiding (link)
+import MyPrelude hiding (at, first, from, has, index, indexed, is, keys, left, link, second, set, to)
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString qualified as Socket
 import System.Directory
@@ -59,7 +59,7 @@ import System.Posix.IO
 import System.Posix.Signals qualified as Signals
 import System.Process.Typed
 import System.Random (getStdRandom, mkStdGen, uniform)
-import Utils.Testing
+import Utils.Testing hiding (edge, node)
 
 -- | @ge@ on this graph with these arguments, in an environment with these
 -- variables: its exit code, stdout and stderr
@@ -328,7 +328,7 @@ spec_sqliteGraph = againIfGeIsKilled do
     let source = scratch </> "s.g"
         graph = scratch </> "g.sqlite"
         drive = scratch </> "Library/Mobile Documents/com~apple~CloudDocs"
-        link = scratch </> "drive"
+        linked = scratch </> "drive"
         refuses arguments = do
           (code, _, err) <- geNewWith [("HOME", scratch)] arguments
           (arguments, code) `shouldBe` (arguments, 1)
@@ -336,13 +336,13 @@ spec_sqliteGraph = againIfGeIsKilled do
     _ <- geNew ["--new", source, "-e", "mk a"]
     _ <- geNew ["--new", "--sqlite", graph, "-e", "mk a"]
     createDirectoryIfMissing True (drive </> "empty")
-    createDirectoryLink drive link
+    createDirectoryLink drive linked
     createDirectoryLink (drive </> "empty") (scratch </> "empty")
-    for_ [drive </> "g", link </> "g"] \dir -> do
+    for_ [drive </> "g", linked </> "g"] \dir -> do
       refuses ["--import-node-files", source, dir, "-e", "nid"]
       refuses ["backup", graph, dir]
       refuses ["--new", "--sqlite", dir, "-e", "nid"]
-    for_ [link </> "missing" </> "g", scratch </> "empty"] \dir ->
+    for_ [linked </> "missing" </> "g", scratch </> "empty"] \dir ->
       refuses ["--new", "--sqlite", dir, "-e", "nid"]
     listDirectory drive `shouldReturn` ["empty"]
     listDirectory (drive </> "empty") `shouldReturn` []
@@ -351,11 +351,11 @@ spec_sqliteGraph = againIfGeIsKilled do
         graph = scratch </> "g.sqlite"
         -- no network drive, but macOS says the same of it (see 'isOnLocalDisk')
         share = "/System/Volumes/Data/home"
-        link = scratch </> "share"
+        linked = scratch </> "share"
     _ <- geNew ["--new", source, "-e", "mk a"]
     _ <- geNew ["--new", "--sqlite", graph, "-e", "mk a"]
-    createDirectoryLink share link
-    for_ [share </> "g", link </> "g"] \dir ->
+    createDirectoryLink share linked
+    for_ [share </> "g", linked </> "g"] \dir ->
       for_ [["--import-node-files", source, dir, "-e", "nid"], ["backup", graph, dir], ["--new", "--sqlite", dir, "-e", "nid"]] \arguments -> do
         (code, _, err) <- geNew arguments
         (arguments, code) `shouldBe` (arguments, 1)
@@ -384,11 +384,11 @@ spec_sqliteGraph = againIfGeIsKilled do
                 & setEnv (("PATH", bin <> ":" <> path) : environment)
         withProcessTerm config \p -> do
           Just pid <- getPid p
-          let wait condition =
+          let waitFor condition =
                 condition >>= \is -> unless is do
                   traverse_ notKilled =<< getExitCode p
                   threadDelay 1000
-                  wait condition
+                  waitFor condition
               -- so that they arrive during all of the end
               signalling =
                 getExitCode p >>= \case
@@ -397,7 +397,7 @@ spec_sqliteGraph = againIfGeIsKilled do
                     void . tryAny $ Signals.signalProcess signal pid
                     threadDelay 1000
                     signalling
-          timeout 60000000 (wait (doesPathExist reached)) `shouldReturn` Just ()
+          timeout 60000000 (waitFor (doesPathExist reached)) `shouldReturn` Just ()
           timeout 60000000 signalling `shouldReturn` Just (ExitFailure (negate (fromIntegral signal)))
         removeFile reached
         listDirectory scratch >>= (`shouldMatchList` ["s.g", "bin"])
@@ -456,11 +456,11 @@ spec_sqliteGraph = againIfGeIsKilled do
                 & setEnv environment
         err <- withProcessTerm config \p -> do
           Just pid <- getPid p
-          let wait =
+          let waitForDir =
                 doesPathExist dir >>= \is -> unless is do
                   traverse_ notKilled =<< getExitCode p
-                  wait
-          timeout 60000000 wait `shouldReturn` Just ()
+                  waitForDir
+          timeout 60000000 waitForDir `shouldReturn` Just ()
           void . tryAny $ Signals.signalProcess signal pid
           _ <- waitExitCode p
           atomically (getStderr p)
@@ -488,12 +488,12 @@ spec_sqliteGraph = againIfGeIsKilled do
               & setEnv environment
       withProcessTerm config \p -> do
         Just pid <- getPid p
-        let wait =
+        let waitForDir =
               doesPathExist dir >>= \is -> unless is do
                 traverse_ notKilled =<< getExitCode p
                 threadDelay 1000
-                wait
-        timeout 60000000 wait `shouldReturn` Just ()
+                waitForDir
+        timeout 60000000 waitForDir `shouldReturn` Just ()
         -- until it waits
         threadDelay 500000
         Signals.signalProcess Signals.sigINT pid
@@ -701,12 +701,12 @@ spec_sqliteGraph = againIfGeIsKilled do
           Socket.listen server 1
           port <- Socket.socketPort server
           let serving = do
-                (connection, _) <- Socket.accept server
-                flip finally (Socket.close connection) do
-                  _ <- Socket.recv connection 4096
+                (client, _) <- Socket.accept server
+                flip finally (Socket.close client) do
+                  _ <- Socket.recv client 4096
                   putMVar requested ()
                   takeMVar respond
-                  Socket.sendAll connection $
+                  Socket.sendAll client $
                     "HTTP/1.1 200 OK\r\nContent-Length: "
                       <> encodeUtf8 (tshow (length fetched))
                       <> "\r\n"
@@ -724,9 +724,9 @@ spec_sqliteGraph = againIfGeIsKilled do
       (map snd <$> dataIn dir) `shouldReturn` [fetched]
   let -- the sync service begins to rebuild the graph
       maintaining :: Connection -> IO ()
-      maintaining connection =
+      maintaining conn =
         execute
-          connection
+          conn
           "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
           []
       inMaintenance :: ByteString -> Bool
@@ -1241,10 +1241,10 @@ servingHttpWith answer action =
       Socket.listen server 5
       port <- Socket.socketPort server
       let serving = forever do
-            (connection, _) <- Socket.accept server
-            flip finally (Socket.close connection) do
-              body <- Socket.recv connection 4096 >>= answer
-              Socket.sendAll connection $
+            (client, _) <- Socket.accept server
+            flip finally (Socket.close client) do
+              body <- Socket.recv client 4096 >>= answer
+              Socket.sendAll client $
                 "HTTP/1.1 200 OK\r\nContent-Length: "
                   <> encodeUtf8 (tshow (length body))
                   <> "\r\nConnection: close\r\n\r\n"
@@ -2238,9 +2238,9 @@ spec_labelsInCommands = do
       withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "DELETE FROM blob_want" []
       asEngine dir . withAsync (bringing dir content) $ \running -> do
-        (found, listed, quiet) <- ge dir waiting
+        (found, listing, quiet) <- ge dir waiting
         (found, quiet) `shouldBe` (0, "")
-        has (pack long) listed
+        has (pack long) listing
         wait running
   it "says why the sync service doesn't sync a graph, by its configuration" $
     withAuthors \dir _ -> withSystemTempDirectory "ge-home" \home -> do
@@ -2248,7 +2248,7 @@ spec_labelsInCommands = do
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
         execute g.database "UPDATE change SET not_sent = n = 1" []
       let service = home </> "Library/Application Support/graph-syncd"
-          (link, other) = (home </> "a link", home </> "other")
+          (linked, other) = (home </> "a link", home </> "other")
           opening at = do
             (code, _, err) <- geWith [("HOME", home), ("TZ", "UTC")] at ["-e", "nid"]
             code `shouldBe` 0
@@ -2260,7 +2260,7 @@ spec_labelsInCommands = do
           entry = entryWith ", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"region\": \"auto\", \"prefix\": \"p\""
           paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\""
           ordinary = ("(sync-service-not-running)" `isInfixOf`)
-      for_ [link, other] (createDirectoryLink dir)
+      for_ [linked, other] (createDirectoryLink dir)
       createDirectoryIfMissing True service
       opening dir >>= (`shouldSatisfy` ordinary)
       configure "{"
@@ -2268,10 +2268,10 @@ spec_labelsInCommands = do
       configure (entry dir "")
       opening dir >>= (`shouldSatisfy` ordinary)
       configure "{\"graphs\": []}"
-      opening link
+      opening linked
         `shouldReturn` ( "warning: this graph is synced, but syncing isn't set up for it on this\
                          \ device; 1 change waits to be sent. `ge sync add '"
-                           <> pack link
+                           <> pack linked
                            <> "'` configures it (not-configured)\n"
                        )
       -- an entry that can't be read, beside others
@@ -2294,7 +2294,7 @@ spec_labelsInCommands = do
                            <> "` replaces it (unreadable-entry)\n"
                        )
       -- through symbolic links on either side
-      for_ [(dir, link), (other, dir), (other, link)] \(at, opened) -> do
+      for_ [(dir, linked), (other, dir), (other, linked)] \(at, opened) -> do
         configure (entry at paused)
         opening opened
           >>= ( `shouldSatisfy`
