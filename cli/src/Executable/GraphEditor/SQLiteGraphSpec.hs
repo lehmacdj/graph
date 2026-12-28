@@ -410,9 +410,9 @@ spec_sqliteGraph = againIfGeIsKilled do
     _ <- geNew ["--new", source, "-e", "mk a; mk b; mk c"]
     ids <- for ["a", "b", "c"] \name -> do
       (_, out, _) <- geNew [source, "-e", "at " <> name <> " nid"]
-      let [n] = [w | w <- words (decodeUtf8 out), "@" `isPrefixOf` w] :: [Text]
+      [n] <- pure ([w | w <- words (decodeUtf8 out), "@" `isPrefixOf` w] :: [Text])
       writeFile (dataFile n) "text" $> n
-    let [a, b, c] = ids
+    [a, b, c] <- pure ids
     for_ [a, b] (`set` "com.apple.metadata:_kMDItemUserTags")
     set b "mine"
     set c "com.apple.metadata:kMDItemWhereFroms"
@@ -846,7 +846,7 @@ spec_sqliteGraph = againIfGeIsKilled do
       for_ [(files, larges), (files </> "large", [files </> "large"])] \(imported, named) -> do
         (code, out, err) <- ge dir ["-e", ":import " <> imported]
         (imported, code, out) `shouldBe` (imported, 1, "")
-        let heading : listed = lines (decodeUtf8 err) :: [Text]
+        heading : listed <- pure (lines (decodeUtf8 err) :: [Text])
         heading `shouldSatisfy` ("nothing was imported (blob-too-large):" `isSuffixOf`)
         listed `shouldBe` ["- " <> pack large | large <- named]
       blobFiles dir `shouldReturn` []
@@ -2440,7 +2440,7 @@ spec_labelsInCommands = do
       take 1 noted
         `shouldBe` ["the name of the label " <> label <> " is in conflict between 2 versions (label-name-conflict):"]
       length noted `shouldBe` 4
-      let Just advice = lastMay noted >>= T.stripPrefix "keep one with `" >>= T.stripSuffix "`"
+      Just advice <- pure (lastMay noted >>= T.stripPrefix "keep one with `" >>= T.stripSuffix "`")
       ge dir (unpack advice) >>= \(done, _, _) -> done `shouldBe` 0
       ge dir "ls" >>= \(_, _, quiet) -> quiet `shouldBe` ""
   it "writes membership as ." $ withAuthors \dir _ -> do

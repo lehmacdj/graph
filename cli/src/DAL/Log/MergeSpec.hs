@@ -97,7 +97,7 @@ spec_merge = do
     toList <$> edgesNow g >>= (`shouldContain` [Edge d a d])
 
   it "gives the survivor what both semantic labels have" $ inGraph \g -> do
-    let [nameOfA, nameOfB, description] = map smallNID [11, 12, 13]
+    let (nameOfA, nameOfB, description) = (smallNID 11, smallNID 12, smallNID 13)
     writing g \tx -> do
       for_ [(nameOfA, "Author"), (nameOfB, "Writer"), (description, "who wrote it")] \(n, text) ->
         setData tx n (inlineContent text)

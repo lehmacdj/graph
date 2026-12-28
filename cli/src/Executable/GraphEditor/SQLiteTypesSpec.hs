@@ -109,10 +109,10 @@ spec_typesOfData = do
     done "text a **b** and [l](t)" dir
     edges <- textEdgesIn dir
     let from n label = [e.sink | e <- edges, e.source == n, e.transition == label]
-        [jpegType] = from mimeTypesNID "image" >>= (`from` "jpeg")
-        [plain] = from mimeTypesNID "text" >>= (`from` "plain")
-        [markdown] = from mimeTypesNID "text" >>= (`from` "markdown")
-        [haskell] = from mimeTypesNID "text" >>= (`from` "x-haskell")
+    [jpegType] <- pure (from mimeTypesNID "image" >>= (`from` "jpeg"))
+    [plain] <- pure (from mimeTypesNID "text" >>= (`from` "plain"))
+    [markdown] <- pure (from mimeTypesNID "text" >>= (`from` "markdown"))
+    [haskell] <- pure (from mimeTypesNID "text" >>= (`from` "x-haskell"))
     for_ ["jpg", "jpeg"] \e -> (e, from fileExtensionsNID e) `shouldBe` (e, [jpegType])
     from fileExtensionsNID "hs" `shouldBe` [haskell]
     map (`from` "kind-of") [jpegType, plain, markdown, haskell] `shouldBe` [[], [], [plain], [plain]]
@@ -458,8 +458,8 @@ spec_typesOfData = do
     done "text a hello\nmk b" dir
     edges <- textEdgesIn dir
     let from n label = [e.sink | e <- edges, e.source == n, e.transition == label]
-        [plain] = from mimeTypesNID "text" >>= (`from` "plain")
-        members = [Edge plain memberLabelNID n | label <- ["a", "b"], n <- from nilNID label]
+    [plain] <- pure (from mimeTypesNID "text" >>= (`from` "plain"))
+    let members = [Edge plain memberLabelNID n | label <- ["a", "b"], n <- from nilNID label]
     done ("rmnf " <> show plain) dir
     changing dir \tx -> traverse_ (Store.insertEdge tx) members
     -- the content says which type it is, and it gets one as if it had none
@@ -486,10 +486,10 @@ spec_typesOfData = do
     done ("tag " <> show fileExtensionsNID <> "/docx b") dir
     edges <- textEdgesIn dir
     let from n label = [e.sink | e <- edges, e.source == n, e.transition == label]
-        [markdown] = from mimeTypesNID "text" >>= (`from` "markdown")
-        [plain] = from mimeTypesNID "text" >>= (`from` "plain")
-        [word] = from fileExtensionsNID "docx"
-        [zipped] = from mimeTypesNID "application" >>= (`from` "zip")
+    [markdown] <- pure (from mimeTypesNID "text" >>= (`from` "markdown"))
+    [plain] <- pure (from mimeTypesNID "text" >>= (`from` "plain"))
+    [word] <- pure (from fileExtensionsNID "docx")
+    [zipped] <- pure (from mimeTypesNID "application" >>= (`from` "zip"))
     from fileExtensionsNID "md" `shouldBe` [markdown]
     from markdown "kind-of" `shouldBe` [plain]
     from word "kind-of" `shouldBe` [zipped]

@@ -1167,7 +1167,8 @@ spec_unreadableData = againIfGeIsKilled do
         swap = "at @000000000001 swd @000000000002"
         -- the first is written first, since it grows
         withSwap test = withData True \directory -> do
-          let [first', second] = map (legacyNodeDataFile directory) [one, two]
+          let first' = legacyNodeDataFile directory one
+              second = legacyNodeDataFile directory two
           B.writeFile first' "1"
           B.writeFile second "the longer one"
           test directory first' second
@@ -1180,7 +1181,8 @@ spec_unreadableData = againIfGeIsKilled do
     for_ [[sigINT, sigINT], [sigTERM], [sigHUP]] \signals ->
       it ("of a merge, at the signals " <> show signals) $
         withData True \directory -> do
-          let [merged, survivor] = map (legacyNodeDataFile directory) [one, smallNID 3]
+          let merged = legacyNodeDataFile directory one
+              survivor = legacyNodeDataFile directory (smallNID 3)
               nodeIsGone = not <$> doesPathExist (metadataFile directory one)
           whileHeld directory survivor "mg c a" nodeIsGone (signalled signals)
             `shouldReturn` by (headEx signals)

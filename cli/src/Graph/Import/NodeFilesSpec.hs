@@ -289,11 +289,11 @@ spec_importNodeFiles = do
     [e.transition | e <- toList contents.edges, length e.transition > 1000] `shouldBe` [domain]
   it "refuses ids that a SQLite graph gives to its own nodes" $ inDirectory \dir -> do
     let source = dir </> "source.g"
-        Just label = lookup "tags" hierarchyLabels
+    Just label <- pure (lookup "tags" hierarchyLabels)
     write source [Edge nilNID "a" (n 1)] [(label, "strangers")]
     importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label, "/~* ", "| grep -qxF '{\"id\":\"" <> digits label <> "\",\"incoming\":[],\"outgoing\":[]}' && mv -n "]
     -- which is said once, also of a node with data that can't be changed
-    let Just name = find (\s -> s.nid `notMember` systemNodeNIDs) systemNodes
+    Just name <- pure (find (\s -> s.nid `notMember` systemNodeNIDs) systemNodes)
     removePathForcibly source
     write source [Edge nilNID "a" name.nid] [(name.nid, "strange")]
     importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` (not . says ["system-node-data"])
