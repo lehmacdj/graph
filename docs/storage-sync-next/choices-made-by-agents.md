@@ -522,6 +522,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change `ge`. Nothing is stored.
 - **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
 
+## skipped-label-and-single-target
+
+- **Chosen:** A command that changes the graph and needs a single target refuses if a regex step skipped a label whose text can't be had. `rm`, `mv` and others that take many targets go on with those that match.
+- **Instead of:** Taking the one that is left. `rn hub/regex:"^a" new` is refused as ambiguous if two labels match. With the text of one missing, it would rename the other, only because a file hadn't arrived.
+- **Why:** Whether a target is the only one can't be known without the texts. Giving the id, or `label-texts = wait`, is easy, and the case is rare.
+- **Checked:** An agent saw the rename happen in `ge` with an unreadable text. It wasn't repeated.
+- **To change it later:** Change `ge`. Nothing is stored.
+- **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
+
 ## unreadable-label-texts
 
 - **Chosen:** A label text whose file is there but can't be read is treated as a missing one: the label is shown by its id, with a note that names the file and the reason. Only what asks for the text itself fails.
