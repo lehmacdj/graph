@@ -12,6 +12,7 @@ It needs Python 3.9 or later and `file`, and exits with 1 if anything differs. R
 
 - `source.py` reads node files, `rules.py` works out what the import has to give, and `result.py` reads the SQLite graph with `verification/graph_log.py` and compares.
 - For each graph, it checks what is refused and named, in both directions, or else every node, edge, data value, time and count, and that the source is unchanged. For every third graph, it also compares what `ge` lists at each node in both graphs, imports it twice, and plants differences to see that they are noticed.
+- A refused import gives commands for `ge` that settle what stops it. Where nothing else stops the import, the check runs them, moving in half of the graphs and removing in the others. The next import then has to go through, and moving may lose no data and no edge to an imported node.
 - Half of the graphs with times later than now are imported with `--cut-future-times`. In some, every time is later than now, as on a device whose clock is far behind.
 
 Not checked: targets in iCloud Drive, changes that keep a file's name, size, date and inode, a full disk, and a kill that can't be caught.

@@ -8,7 +8,8 @@ import random
 import string
 
 from rules import (BY_NAME, DATES, EXTENSIONS, FILE_TYPES, HASHES, LISTS,
-                   MIME, NOT_IN_NODE_FILES, ORIGIN, ROOT, SEQUENCE, TAGS, URLS)
+                   MIME, NOT_IN_NODE_FILES, ORIGIN, ROOT, SEQUENCE, TAGS, URLS,
+                   UNDER_ROOT)
 
 SYSTEM = {n: BY_NAME[n] for n in (
     "origin", "tags", "import-urls", "historical-special-nodes",
@@ -462,4 +463,9 @@ def generate(seed, size=None):
     if not size and r.random() < .1:
         for _ in range(r.choice([1, 1, 2])):
             damage(r, spec, users[1:])
+    # With its own numbers, so that the seeds keep their graphs
+    names = random.Random("names %s" % seed)
+    if not size and names.random() < .1:
+        spec.edge(ROOT, names.choice(sorted(UNDER_ROOT)),
+                  names.choice(users))
     return spec

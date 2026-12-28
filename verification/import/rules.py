@@ -34,6 +34,8 @@ FILE_TYPES = {t["mime"]: (t.get("extensions", []), t.get("kindOf", []))
 SYSTEM_LABELS = {n: BY_NAME[n] for n in (*LISTS, "description")}
 FIXED_NODES = [n for n in TABLE["nodes"] if not n.get("nodeFilesOnly")]
 FIXED_LABELS = {p["text"]: p["id"] for p in TABLE["plainLabels"]}
+UNDER_ROOT = {n["name"]: n["id"] for n in FIXED_NODES
+              if n.get("parent") == "system-nodes"}
 TEXT_OF = {i: t for t, i in FIXED_LABELS.items()}
 FIXED_DATA = {n["id"] for n in FIXED_NODES} | {
     n["description"]["id"] for n in FIXED_NODES if "description" in n}
@@ -346,8 +348,11 @@ class Expected:
                 cases.append(edge_case(in_use, e))
             elif any(d.count("-") == 2 and not exists(d)
                      for d in self.days.get(s, ())):
-                # Also if the day has a date that exists as well
-                cases.append(edge_case(in_use, e, tuple(self.days[s])))
+                # A day that has a date that exists as well has times
+                cases.append(Case(in_use, (node_part(s), tuple(
+                    d for d in self.days[s] if not exists(d))))
+                    if e in self.valid else
+                    edge_case(in_use, e, tuple(self.days[s])))
             elif not self.left_out & {s, o}:
                 if "\0" in t:
                     cases.append(edge_case("label-with-nul", e))
@@ -360,6 +365,8 @@ class Expected:
                     s == HASHES and re.match(r"[0-9a-fA-F]{128}\Z", t)):
                 cases.append(edge_case(in_use, e, *(
                     tuple(self.days[n]) for n in (s, o) if n in self.days)))
+            if s == ROOT and UNDER_ROOT.get(t, o) != o:
+                cases.append(edge_case("system-name-in-use", e))
         has_data = set(src.data) | src.bad_data
         cases += [Case(in_use, (node_part(n), *(
             [tuple(self.days[n])] if n in self.days else [])))
@@ -381,7 +388,9 @@ class Expected:
         cases += [Case("unknown-fields", (node_part(n), (f, quoted(f))))
                   for n, f in src.unknown_fields]
         if src.damage:
-            cases, beside = [Case("damaged-graph", ())], []
+            cases, beside = [Case("damaged-graph", ())], [
+                c for c in cases if c.code == "unknown-files"] + [
+                Case("unknown-files", ((d[0],),)) for d in src.damage]
         # Data is read last
         (beside if cases else cases).extend(
             Case("data-not-imported", (("@" + n, n + ".data"),))
@@ -479,7 +488,8 @@ class Expected:
         # The name "" of a tag becomes the label of members
         self.said = self.orphans + [
             Case("", (node_part(o),)) for s, t, o in self.kept
-            if s == TAGS and t == "" and (s, MEMBER, o) in self.edges]
+            if s == TAGS and t == "" and (s, MEMBER, o) in self.edges] + [
+            edge_case("", e) for e in self.lost()]
         self.counts = {
             "added": len(self.added),
             "one with another": len(self.kept) - self.edge_count,
@@ -490,6 +500,20 @@ class Expected:
                                   for n in self.gone)}
         self.numbers = (len(self.source.nodes - self.gone),
                         self.edge_count, len(self.source.data))
+
+    def lost(self):
+        """Edges that gave a tag or a place in a list, which the node doesn't
+        have any more. Several nodes can stand for a tag or be a list."""
+        same = {}
+        for s, t, o in self.kept:
+            if t in LISTS:
+                same.setdefault((s, t), set()).add(o)
+            # A graph of node files doesn't show these as tags
+            if s == TAGS and o not in (SEQUENCE, URLS, HASHES):
+                same.setdefault(nfc(t), set()).add(o)
+        return [e for e in self.source.edges if e[2] not in self.gone and any(
+            e[0] in ns and not any((n, MEMBER, e[2]) in self.edges
+                                   for n in ns) for ns in same.values())]
 
     def node(self, n, times=None):
         self.nodes.add(n)

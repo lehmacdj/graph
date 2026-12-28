@@ -12,6 +12,7 @@ import multiprocessing
 import os
 import random
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -62,6 +63,29 @@ def run_import(folder, *more, name="out", **options):
               *more, "-e", "nid", **options)
 
 
+def in_full(said):
+    """The lines of a refusal, without the commands. What is listed below a
+    node that is left out gets that node, with its date."""
+    lines, node = [], None
+    for line in said.splitlines():
+        if m := re.match(r"(?:[a-z]+-[a-z]+|the (?:year|month|day|dates) .*), "
+                         r"(@\w{12}):\Z", line):
+            node = m[1]
+            about = " " + line
+        elif not line:
+            node = None
+        elif node and (m := re.match(r"- (%s) (to|from) (@.*)" % STRING,
+                                     line)):
+            for other in re.findall(r"@\w{12}", m[3]):
+                ends = (node, other) if m[2] == "to" else (other, node)
+                lines.append("- %s %s %s%s" % (ends[0], m[1], ends[1], about))
+        elif node and line.startswith("- "):
+            lines.append("- " + node + line[1:] + about)
+        elif not line.startswith("  "):
+            lines.append(line)
+    return "\n".join(lines)
+
+
 def check_named(said, must, may):
     """Both ways: each case is on a line, and each line is of a case"""
     lines = said.splitlines()
@@ -87,10 +111,12 @@ def check_refusal(want, said, src):
         yield "NOT REFUSED %s: only %s" % (code, sorted(codes))
     for code in codes - {c.code for c in want.refusals + want.beside}:
         yield "REFUSED WRONGLY %s: %s" % (code, said)
-    yield from check_named(said, must, want.beside)
+    yield from check_named(in_full(said), must, want.beside)
+    # It compares a conflict copy itself, if there is a file to compare it with
     for word, name in ("download", r"\.\w{12}\.data\.icloud"), (
-            "compare", r"\w{12} 2\.data"):
-        if "unknown-files" in codes and word not in said and any(
+            r"compare|has the same bytes as|differs from|is the only data of",
+            r"\w{12} 2\.data"):
+        if "unknown-files" in codes and not re.search(word, said) and any(
                 re.fullmatch(name, f) for f in want.source.unknown_files):
             yield "NO ADVICE to %s: %s" % (word, said)
     if "times-in-the-future" in codes and not (
@@ -105,6 +131,72 @@ def check_refusal(want, said, src):
         if not (n and "fsck" in said and "fix" in said) or \
                 fsck and n[1] != fsck[1]:
             yield "DAMAGE: %s, but fsck says %s" % (said, fsck)
+
+
+IN_GE = {"nodes-left-out-in-use", "system-name-in-use", "label-with-nul",
+         "system-node-data", "fixed-ids-in-use"}
+
+
+def commands(said, choice):
+    """Those that a refusal gives, for ge and for a shell. Where a node's
+    edges can be moved or removed, it's the one that is chosen."""
+    todo, shell, use = [], [], True
+    for line in said.splitlines():
+        if not line.startswith("  "):
+            use = not re.match("to (move|remove) ", line) or \
+                line.startswith("to %s " % choice)
+            # Only this can be done with the edges of an index
+            use |= "has no node here to lead to" in line
+        elif line.startswith("  and then, in a shell: rm "):
+            shell += shlex.split(line.split(": rm ", 1)[1])
+        elif use:
+            todo.append(line.strip())
+    return todo, shell
+
+
+def held(src, gone):
+    """What has to stay when edges are moved: the data, and how often each
+    label leads from somewhere to a node that is imported"""
+    return (collections.Counter(src.data.values()),
+            collections.Counter((t.replace("\0", ""), o)
+                                for s, t, o in src.edges
+                                if o not in gone and s != rules.ROOT))
+
+
+def check_commands(want, said, src, choice):
+    """Whether the import goes through once the commands were typed"""
+    for tries in range(1, 5):
+        todo, files = commands(said, choice)
+        if any(line.startswith("(") for line in todo):
+            return
+        # In one run, as a user would type them
+        code, _, err = ge(src, "-e", "\n".join(todo))
+        if code:
+            yield "COMMANDS to %s fail: %s: %s" % (choice, err, todo)
+            return
+        for f in files:
+            if os.path.dirname(os.path.realpath(f)) != os.path.realpath(src):
+                raise ValueError("a file elsewhere: " + f)
+            os.remove(f)
+        now = rules.Expected(source.Source(src), want.cut)
+        cut = ["--cut-future-times"] if want.cut else []
+        code, _, said = run_import(os.path.dirname(src), *cut, name="after")
+        if bool(code) != bool(now.refusals):
+            yield "COMMANDS to %s: refused %s, but %s: %s" % (
+                choice, bool(code), now.refusals, said)
+            return
+        if not code:
+            # Not if a system node stands for a date, which ge writes again
+            if tries > 1 and not set(want.days) & rules.OF_NODE_FILES:
+                yield "COMMANDS to %s: it took %d rounds" % (choice, tries)
+            if choice == "move":
+                a = held(want.source, want.gone)
+                b = held(now.source, want.gone)
+                for x, y in zip(a, b):
+                    if x - y:
+                        yield "COMMANDS to move lost %s" % list(x - y)[:3]
+            return
+    yield "COMMANDS to %s don't end: %s" % (choice, said)
 
 
 def check_report(want, said):
@@ -283,6 +375,10 @@ def judge(spec, folder, more=False):
             found.append("LEFT beside the target: %s" % beside)
         if code:
             found += check_refusal(want, said, src)
+            if want.refusals and not want.source.bad_data and {
+                    c.code for c in want.refusals} <= IN_GE:
+                found += check_commands(
+                    want, said, src, ["move", "remove"][spec.style // 2 % 2])
         elif want.refusals:
             found += ["NOT REFUSED %s: %s" % (c, said) for c in sorted(
                 {c.code for c in want.refusals})]
