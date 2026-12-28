@@ -94,7 +94,7 @@ class Result:
                 found[digest.digest()] = content
         beside = {n for n in os.listdir(path)} - {
             "graph.sqlite3", "graph.sqlite3-wal", "graph.sqlite3-shm",
-            "blobs", "sync.lock", "long-write.lock"}
+            "blobs", "sync.lock", "long-write.lock", "waiting-edit.lock"}
         self.check(not beside, "other files: %s" % beside)
         return found
 

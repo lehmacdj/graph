@@ -473,10 +473,9 @@ app = [
 
 [[rule]]
 section = "long-transactions"
-text = "Small changes are applied in batches of about a second"
+text = "Small changes are applied in batches, which are limited by the number of changes as well as by their size (see Waiting writers)"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aBacklogIsAppliedInSeveralTransactions"]
 ge = "-"
-gap = "No duration is asserted."
 
 [[rule]]
 section = "long-transactions"
@@ -607,6 +606,10 @@ gap = "Exclusion is checked without the SQL ordering."
 [[rule]]
 section = "waiting-writers"
 text = "It keeps the lock until the transaction ends."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcementsAreTriedAgain",
+]
 
 [[rule]]
 section = "waiting-writers"
@@ -623,72 +626,202 @@ section = "waiting-writers"
 text = "empties the tables for a rebuild, or drops the records of segments that are gone"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced"]
 ge = "-"
-gap = "The tests check blocking without pinning when the lock is taken."
+gap = "The test looks when the transaction commits, not when the work begins."
 
 [[rule]]
 section = "waiting-writers"
 text = "when a change it writes grows beyond the item cap"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcementsAreTriedAgain",
+]
 
 [[rule]]
 section = "waiting-writers"
-text = "Only the holder of the write lock asks for the file exclusively"
+text = "A process whose edit finds the database busy holds it shared until its transaction has begun."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsThatWaitSaySo",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#says that it waits, so that the engine lets it write first",
+]
 
 [[rule]]
 section = "waiting-writers"
-text = "no process holds the file shared while it waits for the database"
+text = "Once its transaction for received changes has begun, and before it writes, it looks whether somebody holds that lock. If so, it rolls back and tries again."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsBetweenReceivedChanges",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anEditThatWaitsAfterTheEngineWritesBeforeIt",
+]
+ge = "-"
 
 [[rule]]
 section = "waiting-writers"
-text = "tries to take the file shared, without blocking"
-ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
-gap = "Only the two outcomes are observed."
+text = "After 5 seconds it stops looking, so that neither a stopped program nor edits without end hold up sync for good, and has another 5 seconds to begin."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsDoNotHoldUpReceivedChangesForGood",
+]
+ge = "-"
 
 [[rule]]
 section = "waiting-writers"
-text = "releases the lock at once and fails with the error \"database is locked\""
-ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
-gap = "Immediate release is not measured."
+text = "It then gives up until its next round."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#theEngineWaitsForALongWriteToo",
+]
+ge = "-"
+gap = "That the next round tries again isn't checked."
 
 [[rule]]
 section = "waiting-writers"
-text = "waiting for a large change to the graph to finish being written"
-ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
-gap = "Callbacks do not check the displayed wording."
+text = "one of its transactions has at most 100 changes or 128 KiB, unless a single change is larger."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsBetweenReceivedChanges",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aLargerEntryAfterAnEmptyOne",
+]
+ge = "-"
 
 [[rule]]
 section = "waiting-writers"
-text = "It waits for a shared lock, and the user can interrupt the wait."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
-ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
-gap = "Cancellation is exercised only in Swift."
+text = "A join and a rebuild keep transactions of about a second and look for no edit, since nobody else may write then."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsDoNotHoldUpARebuildOrAJoin",
+]
+ge = "-"
+gap = "How long a transaction takes isn't checked."
 
 [[rule]]
 section = "waiting-writers"
-text = "it releases it at once and begins again"
-ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
-gap = "Retry succeeds without directly checking unlock order."
+text = "They try to begin again and again, and look at the lock files between the tries:"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other",
+]
+
+[[rule]]
+section = "waiting-writers"
+text = "**An edit** says after 5 seconds that it waits, and fails after about 30 seconds with a readable error."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads while another program writes, and says to try again a write that waited",
+]
+gap = "The waits are counted at 10 ms each; no clock is read."
+
+[[rule]]
+section = "waiting-writers"
+text = "Only the time counts in which it is the next one of its program, since a program's edits keep their order."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#eachEditHasItsOwnTime",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsKeepTheirOrder",
+]
+ge = "-"
+
+[[rule]]
+section = "waiting-writers"
+text = "Other writers fail after 5 seconds."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#theEngineWaitsForALongWriteToo",
+]
+ge = "-"
+gap = "Only receiving is checked."
+
+[[rule]]
+section = "waiting-writers"
+text = "**While a long write is announced,** nobody gives up."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#theEngineWaitsForALongWriteToo",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other",
+]
+
+[[rule]]
+section = "waiting-writers"
+text = "The message says that a lot is being written to the graph and that this can take minutes."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lets the user interrupt vi's wait for ",
+]
+gap = "Only the start of the message is checked in ge, and nothing in the app."
+
+[[rule]]
+section = "waiting-writers"
+text = "The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet."
+ge = "-"
+
+[[rule]]
+section = "waiting-writers"
+text = "On iOS, the app asks for time in the background until it is."
+ge = "-"
+
+[[rule]]
+section = "waiting-writers"
+text = "In `ge`, the user can interrupt it."
+app = "-"
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#says that it waits, so that the engine lets it write first",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lets the user interrupt vi's wait for ",
+]
+
+[[rule]]
+section = "waiting-writers"
+text = "In the app, an edit that waits can't be cancelled."
+ge = "-"
+
+[[rule]]
+section = "waiting-writers"
+text = "Whoever is cancelled while it waits writes nothing, except a rebuild that has begun, which goes on."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#whoIsCancelledWhileWaitingWritesNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aCancelledRebuildWaits",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#aRebuildGoesOnThoughCancelled",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#says that it waits, so that the engine lets it write first",
+]
+
+[[rule]]
+section = "waiting-writers"
+text = "No process waits for one of the two files, since a stopped program could hold it for good."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsDoNotHoldUpReceivedChangesForGood",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcementsAreTriedAgain",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other",
+]
+
+[[rule]]
+section = "waiting-writers"
+text = "A program that can't make or lock a file goes on without it."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsThatCannotAnnounceThemselves",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcementsAreTriedAgain",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes though it can't say that it waits: ",
+]
+
+[[rule]]
+section = "waiting-writers"
+text = "The kernel releases a lock if its holder crashes, which is why they are files."
+
+[[rule]]
+section = "waiting-writers"
+text = "so every connection opens the files itself."
 
 [[rule]]
 section = "waiting-writers"
 text = "Readers never wait."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#readersSeeTheGraphBefore",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsThatCannotAnnounceThemselves",
 ]
-
-[[rule]]
-section = "waiting-writers"
-text = "every connection that may wait must open the file itself"
-
-[[rule]]
-section = "waiting-writers"
-text = "writers that wait for it still fail with \"database is locked\""
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite"]
-ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
-gap = "The holder never crosses the threshold in this test."
 
 [[rule]]
 section = "waiting-writers"

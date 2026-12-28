@@ -96,7 +96,7 @@ text = "After it registers, it checks the state once, so it can't miss a notific
 
 [[rule]]
 section = "the-database-is-the-channel"
-text = "`sync.lock` and `long-write.lock` aren't channels either."
+text = "`sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either."
 
 [[rule]]
 section = "the-database-is-the-channel"
