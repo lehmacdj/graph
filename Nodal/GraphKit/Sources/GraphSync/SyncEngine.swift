@@ -747,8 +747,11 @@ public actor SyncEngine {
             guard try await maySync(), let parts, wrongKey == nil else {
                 // Such as no key, or no connection to find it with, also before the first sync.
                 // Who waits is to know at once.
-                // Not what the last engine recorded, which can be over.
-                if let problem = wrongKey ?? (nextDiscovery == nil ? nil : problems[.discovery]?.first) {
+                // What the last engine recorded can be over, until this one has tried too.
+                let hasTried = nextDiscovery != nil
+                if let problem = wrongKey
+                    ?? problems[.discovery]?.first(where: { hasTried || !($0 is RecordedProblem) })
+                {
                     try await store.refuseWants("\(problem)", ofClients: true)
                 }
                 return nil

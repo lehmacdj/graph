@@ -605,6 +605,28 @@ extension LogStore {
         #expect(try await again.store.syncText("last_error") == nil)
     }
 
+    /// Who waits for a file learns the reason at once too, except from a new engine that hasn't
+    /// tried anything yet.
+    @Test(arguments: [SyncEngine.Occasion.due, .now])
+    func wantsAreRefused(occasion: SyncEngine.Occasion) async throws {
+        let (copy, keys) = try await stopped()
+        func reason(_ device: TestDevice, _ content: String) async throws -> String? {
+            let file = ContentHash(of: Data(content.utf8))
+            try await device.store.want(file)
+            _ = try await device.engine.serveWants()
+            return try await device.store.want(for: file)?.error
+        }
+        _ = await copy.engine.cycle(occasion)
+        #expect(try await reason(copy, "a")?.contains("(graph-already-exists)") == true)
+
+        let new = try await device(try copy.copy(), keys)
+        _ = await new.engine.cycle(.flush)
+        #expect(try await reason(new, "b") == nil)
+        front.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
+        _ = await new.engine.cycle(occasion)
+        #expect(try await reason(new, "c")?.contains("(graph-already-exists)") == true)
+    }
+
     /// It is about a bucket that the graph has left.
     @Test func reasonGoesWithTheBucket() async throws {
         let (copy, keys) = try await stopped()

@@ -959,6 +959,21 @@ extension LogStore {
         try await expectWhole([a])
     }
 
+    /// Who waits for a file learns at once why it doesn't come, whatever began the cycle.
+    @Test(arguments: [SyncEngine.Occasion.now, .due])
+    func wantWhileTheBucketIsAnother(occasion: SyncEngine.Occasion) async throws {
+        let a = try await device()
+        try await addFile(a, 1)
+        _ = try await a.engine.completeCycle()
+        let wrong = try await moved(a, to: InMemoryObjectStore())
+        #expect(await wrong.engine.cycle(occasion).state == .remoteChanged)
+        let wanted = ContentHash(of: Data("wanted".utf8))
+        try await wrong.store.want(wanted)
+        _ = await wrong.engine.cycle()
+        _ = try await wrong.engine.serveWants()
+        #expect(try await wrong.store.want(for: wanted)?.error?.contains("(remote-changed)") == true)
+    }
+
     // MARK: Interruptions
 
     /// Stops after every single request and transaction of a repair. Then the
