@@ -9,13 +9,15 @@ import MyPrelude
 import System.Directory qualified as Directory
 import System.Directory.CreationDate qualified as Directory
 import System.Directory.Tree hiding (readDirectory, writeDirectory)
+import System.Posix.Files (FileStatus, getFileStatus)
 import Utils.Testing
 
 data FileSystem :: Effect where
   ReadDirectory :: FilePath -> FileSystem m (DirTree ByteString)
   -- | Every file in the directory, or the file itself, by its path, with its
-  -- size. What can't be read is left out.
-  SizesOfFiles :: FilePath -> FileSystem m [(FilePath, Integer)]
+  -- size and which file it is. None is opened, and links are followed. What
+  -- can't be found out is left out.
+  StatusOfFiles :: FilePath -> FileSystem m [(FilePath, FileStatus)]
   WriteDirectory :: FilePath -> DirTree ByteString -> FileSystem m (DirTree ())
   CanonicalizePath ::
     -- | filepath to convert
@@ -35,8 +37,8 @@ runFileSystemIO ::
 runFileSystemIO = interpret \_ -> \case
   ReadDirectory fp ->
     liftIO $ dirTree <$> readDirectoryWithL readFile fp
-  SizesOfFiles fp ->
-    liftIO $ Foldable.toList . zipPaths <$> readDirectoryWith Directory.getFileSize fp
+  StatusOfFiles fp ->
+    liftIO $ Foldable.toList . zipPaths <$> readDirectoryWith getFileStatus fp
   WriteDirectory fp dt ->
     liftIO $ dirTree <$> writeDirectoryWith writeFile (fp :/ dt)
   CanonicalizePath fp ->

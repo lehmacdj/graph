@@ -7,6 +7,7 @@
 module Graph.Import.FileSystem where
 
 import DAL.Log.Blobs (maximumBlobSize)
+import DAL.Log.Database (LogGraph (..))
 import DAL.RawGraph
 import Data.List.NonEmpty qualified as NonEmpty
 import Effect.IOWrapper.FileSystem
@@ -29,6 +30,7 @@ import Models.NID
 import MyPrelude
 import System.Directory.Tree hiding (readDirectory)
 import System.FilePath qualified as FilePath
+import System.Posix.Files (deviceID, fileID, fileSize)
 
 -- | A file or directory to import, with its dates
 data ImportTree a
@@ -43,22 +45,37 @@ withNames = \case
   ImportedDirectory name dates children ->
     ImportedDirectory name dates (map withNames children)
 
--- | Fail if one of the files to import is larger than what a SQLite graph can
--- hold in a node, before any is read. None is skipped, since an import without it
--- would look complete. Node files have no such limit.
-refuseTooLargeFiles ::
+-- | Fail before any file is opened if a SQLite graph can't import one of them.
+-- None is skipped, since an import without it would look complete.
+--
+-- * The files of its own database: only SQLite may open them, since closing one
+--   drops all locks that this process has on it, SQLite's too. Another program
+--   could then write at the same time, and an edit would be lost.
+-- * Files larger than what it can hold in a node. Node files have no such limit.
+refuseUnfitFiles ::
   (Members [FileSystem, RawGraph, Error UserError] effs) => FilePath -> Eff effs ()
-refuseTooLargeFiles base =
+refuseUnfitFiles base =
   getGraphStore >>= \case
     NodeFiles -> pure ()
-    SQLiteStore _ -> do
-      sizes <- sizesOfFiles base
-      let large = sort [path | (path, size) <- sizes, size > toInteger maximumBlobSize]
-      unless (null large) . throwText $
-        (if length large == 1 then "this file is" else "these files are")
-          <> " larger than 4 GiB, the most that a graph can hold in one node, so"
-          <> " nothing was imported (blob-too-large):"
-          <> concatMap (("\n- " <>) . pack) large
+    SQLiteStore g -> do
+      files <- statusOfFiles base
+      refuse
+        [path | (path, status) <- files, (deviceID status, fileID status) `elem` g.openFiles]
+        "part of the database of this graph, which is open"
+        "open-database"
+      refuse
+        [path | (path, status) <- files, toInteger (fileSize status) > toInteger maximumBlobSize]
+        "larger than 4 GiB, the most that a graph can hold in one node"
+        "blob-too-large"
+  where
+    refuse unfit why code =
+      unless (null unfit) . throwText $
+        (if length unfit == 1 then "this file is " else "these files are ")
+          <> why
+          <> ", so nothing was imported ("
+          <> code
+          <> "):"
+          <> concatMap (("\n- " <>) . pack) (sort unfit)
 
 -- | Read the directory to import, before the transaction that imports it
 -- ('addDirectories'): every file, with its hash. A directory that can't be

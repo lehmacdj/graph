@@ -48,7 +48,7 @@ import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
-import System.Posix.Files (fileMode, getFileStatus, setFileMode, setFileSize)
+import System.Posix.Files (createLink, createSymbolicLink, fileMode, getFileStatus, setFileMode, setFileSize)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
@@ -429,11 +429,12 @@ spec_sqliteGraph = againIfGeIsKilled do
         at name = source </> name
         importing target = geNew ["--import-node-files", source, scratch </> target, "-e", "nid"]
         filesBelow dir =
-          listDirectory dir >>= fmap concat . traverse \name -> do
-            isDirectory <- doesDirectoryExist (dir </> name)
-            if isDirectory
-              then ((dir </> name, "") :) <$> filesBelow (dir </> name)
-              else (\bytes -> [(dir </> name, bytes)]) <$> readFile (dir </> name)
+          listDirectory dir
+            >>= fmap concat . traverse \name -> do
+              isDirectory <- doesDirectoryExist (dir </> name)
+              if isDirectory
+                then ((dir </> name, "") :) <$> filesBelow (dir </> name)
+                else (\bytes -> [(dir </> name, bytes)]) <$> readFile (dir </> name)
     _ <- geNew ["--new", source, "-e", "mk a; mk b; mk c"]
     [a, b, c] <- for ["a", "b", "c"] \name -> do
       (_, out, _) <- geNew [source, "-e", "at " <> name <> " nid"]
@@ -903,6 +904,77 @@ spec_sqliteGraph = againIfGeIsKilled do
         listed `shouldBe` ["- " <> pack large | large <- named]
       blobFiles dir `shouldReturn` []
       dataIn dir `shouldReturn` []
+  it "refuses :import of the open graph's own database, by whatever path, before it opens a file" $
+    inScratch \scratch' -> do
+      scratch <- canonicalizePath scratch'
+      let dir = scratch </> "g"
+          files = map (("graph.sqlite3" :: FilePath) <>) ["", "-shm", "-wal"]
+          within directory = map (directory </>) files
+          named name = scratch </> name
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      withLogGraph "ge test" (pure ()) dir \_ -> do
+        for_ ["hard", "symbolic"] (createDirectory . named)
+        for_ files \file -> do
+          createLink (dir </> file) (named "hard" </> file)
+          createSymbolicLink (dir </> file) (named "symbolic" </> file)
+        createSymbolicLink dir (named "directory")
+        createDirectoryIfMissing True (named "around" </> "below")
+        createSymbolicLink dir (named "around" </> "below" </> "g")
+        let imports =
+              [ (dir, within dir),
+                (dir </> ".." </> "g", within dir),
+                (named "directory", within dir),
+                (named "hard", within (named "hard")),
+                (named "symbolic", within (named "symbolic")),
+                (named "around", within (named "around" </> "below" </> "g"))
+              ]
+                <> [(file, [file]) | file <- within dir <> within (named "hard")]
+                <> [(named "symbolic" </> file, [dir </> file]) | file <- files]
+        for_ imports \(imported, refused) -> do
+          (code, out, err) <- ge dir ["-e", ":import " <> imported]
+          (imported, code, out) `shouldBe` (imported, 1, "")
+          heading : listed <- pure (lines (decodeUtf8 err) :: [Text])
+          heading `shouldSatisfy` ("so nothing was imported (open-database):" `isSuffixOf`)
+          listed `shouldBe` ["- " <> pack file | file <- refused]
+      dataIn dir `shouldReturn` []
+      -- another graph's is a file like any other
+      let other = scratch </> "other"
+      _ <- geNew ["--new", "--sqlite", other, "-e", "nid"]
+      (code, _, err) <- ge other ["-e", ":import " <> dir]
+      (code, err) `shouldBe` (0, "")
+  it "keeps the edits of another program after an :import of its own directory" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      environment <- geEnvironment scratch <$> getEnvironment
+      let config =
+            proc "ge" [dir]
+              & setEnv environment
+              & setStdin createPipe
+              & setStdout createPipe
+              & setStderr nullStream
+      withProcessWait config \p -> do
+        let typed line = B.hPut (getStdin p) (line <> "\n") >> hFlush (getStdin p)
+            until' text seen
+              | text `B.isInfixOf` seen = pure ()
+              | otherwise =
+                  B.hGetSome (getStdout p) 4096 >>= \case
+                    "" -> expectationFailure ("ended before it said " <> show text <> ": " <> show seen)
+                    more -> until' text (seen <> more)
+        typed (":import " <> encodeUtf8 (pack dir))
+        typed "mk first"
+        until' "created 1 new node" ""
+        -- if ge had no locks now, this would remove the WAL that it goes on using
+        (0, _, "") <- ge dir ["-e", "ls"]
+        typed "mk second"
+        until' "created 1 new node" ""
+        (0, _, "") <- ge dir ["-e", "mk third"]
+        hClose (getStdin p)
+        waitExitCode p `shouldReturn` ExitSuccess
+      (code, out, err) <- ge dir ["-e", "ls"]
+      (code, err) `shouldBe` (0, "")
+      for_ ["first", "second", "third"] \edge ->
+        (decodeUtf8 out :: Text) `shouldSatisfy` (edge `isInfixOf`)
   it "leaves the blobs that an :import refused in its transaction stored" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

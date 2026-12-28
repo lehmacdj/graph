@@ -98,6 +98,9 @@ data LogGraph = LogGraph
     database :: Connection,
     -- | which file that is, if it was there
     databaseFile :: Maybe (DeviceID, FileID),
+    -- | which files SQLite has open, which nothing else may open: closing one
+    -- drops SQLite's locks on it, as all that this process has
+    openFiles :: [(DeviceID, FileID)],
     -- | what the changes that this writes say of the program
     program :: Text,
     -- | what to do when a write has to wait for another program's large
@@ -297,6 +300,10 @@ openLogGraph program onLongWait directory = do
   flip onException (closeDatabase database) . handle (throwIO . databaseFailure) $ do
     checkGraph directory database
     checkNotRemoved database
+    -- now that it was read, all of them are there
+    openFiles <-
+      catMaybes <$> for ["", "-wal", "-shm"] \suffix ->
+        whichFile (directory </> databaseFileName <> suffix)
     lock <- newMVar ()
     current <- newIORef Nothing
     storedBlobs <- newIORef mempty
@@ -325,8 +332,12 @@ checkGraph directory database = do
 
 -- | Which file is at the path of the database of the graph in this directory
 databaseFileIn :: FilePath -> IO (Maybe (DeviceID, FileID))
-databaseFileIn dir =
-  try (getFileStatus (dir </> databaseFileName)) >>= \case
+databaseFileIn dir = whichFile (dir </> databaseFileName)
+
+-- | Which file is at this path, whatever other paths and links lead to it
+whichFile :: FilePath -> IO (Maybe (DeviceID, FileID))
+whichFile path =
+  try (getFileStatus path) >>= \case
     Right status -> pure (Just (deviceID status, fileID status))
     Left e
       | isDoesNotExistError e -> pure Nothing

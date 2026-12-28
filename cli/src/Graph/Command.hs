@@ -2783,7 +2783,7 @@ runCommand' open = \case
     -- the path as the user writes it, with a ~ for the home directory
     expanded <- subsumeUserError @IOError (expandHome (untry homeDirectory) fp)
     fp' <- subsumeUserError @IOError . untry $ canonicalizePath expanded
-    refuseTooLargeFiles fp'
+    refuseUnfitFiles fp'
     -- read, hashed and stored before the transaction, which may wait for
     -- none of it
     tree <- readImport fp' >>= findingTypes . withNames
