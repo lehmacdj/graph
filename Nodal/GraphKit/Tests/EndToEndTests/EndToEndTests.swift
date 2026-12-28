@@ -1163,8 +1163,9 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         #expect(try await !second.run(["status", "g"]).text.contains("(key-needed)"))
     }
 
-    /// Copies of a local graph are added to one place at once, on devices with the same key
-    /// or with one each. One goes on, and the other stops and is merged.
+    /// Copies of a local graph are added to one place, on devices with the same key or with one
+    /// each, and neither `add` finds anything there, since no service has sent anything yet. The
+    /// services then begin at once. One goes on, and the other stops and is merged.
     @Test(arguments: [true, false]) func copiesAddedAtOnce(sharesKeys: Bool) async throws {
         let first = try Device(), second = try Device(sharing: first, sharesKeys: sharesKeys)
         let devices = [first, second]
@@ -1173,10 +1174,10 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
             at: first.root.appending(path: "g"), to: second.root.appending(path: "g"))
         let stores = try devices.map { try $0.open() }
         let nodes = [try await addNode(stores[0]), try await addNode(stores[1])]
-        let services = try devices.map { try $0.start(["run"]).process }
         let adds = try devices.map { try $0.start(["add", "g"] + $0.remote).process }
         for add in adds { try await end(of: add) }
         #expect(adds.allSatisfy { $0.terminationStatus == 0 })
+        let services = try devices.map { try $0.start(["run"]).process }
 
         func refused() async throws -> [Int] {
             var found: [Int] = []
