@@ -35,11 +35,8 @@ extension LogStore {
 
     /// A merge into another copy of the graph, without its checks.
     func enter(_ remote: SyncRemote, key: KeyID) async throws {
-        let options = RemoteOptions(
-            endpoint: remote.endpoint, bucket: remote.bucket, prefix: remote.prefix)
         let state = try syncState()
-        try await merge(into: state.graph, at: options, key: key, from: state)
-        try await endMerge()
+        try await go(to: remote, of: state.graph, key: key, from: state.place, as: state.device)
     }
 }
 
@@ -208,7 +205,7 @@ extension LogStore {
             let store = a.store
             test.front.after { [step] _, _ in
                 if events.change({ $0 += 1; return $0 }) == step + 1 {
-                    try await store.requestRepair(of: testRemote)
+                    try await store.requestRepair()
                 }
             }
             for _ in 0..<3 {
@@ -227,18 +224,14 @@ extension LogStore {
         #expect(step > 8)
     }
 
-    /// The entry was changed before the engine looked at the place, and a repair of
-    /// the new bucket is asked for. The old engine doesn't take the old place.
+    /// The graph moves before the engine has looked at the place. The old one isn't taken.
     @Test func entryChangedBeforeTheCheck() async throws {
         let keys = InMemoryGraphKeyStore(testKeys())
-        let configured = Shared<SyncRemote?>(otherRemote)
-        let a = try await TestDevice(front, clock, at: try await local(), keys: keys) {
-            $0.configuredRemote = { configured.value }
-        }
+        let a = try await TestDevice(front, clock, at: try await local(), keys: keys)
         // Without a look, so that no request is made.
         _ = try await setup(keys).add(a.store, to: nil)
-        try await a.store.requestRepair(of: otherRemote)
-        #expect(try await a.engine.completeCycle().state == .outOfDate)
+        try await a.store.move(to: otherRemote)
+        #expect(try await a.engine.completeCycle().state == .remoteChanged)
         #expect(await bucket.requestCounts == [:])
         let other = InMemoryObjectStore()
         let moved = try await TestDevice(
@@ -633,7 +626,7 @@ extension LogStore {
     @Test func reasonGoesWithTheBucket() async throws {
         let (copy, keys) = try await stopped()
         let moved = try await device(try copy.copy(), keys, otherRemote)
-        try await moved.store.requestRepair(of: otherRemote)
+        try await moved.store.move(to: otherRemote)
         #expect(await moved.engine.cycle(.flush).error == nil)
         #expect(try await moved.store.syncText("last_error") == nil)
         #expect(try await moved.store.syncState().isFirstSyncPending)
@@ -743,7 +736,7 @@ extension LogStore {
         let moved = try await device(try a.copy(), keys, otherRemote)
         #expect(await moved.engine.cycle(.now).state == .remoteChanged)
         #expect(await bucket.requestCounts == requests)
-        try await moved.store.requestRepair(of: otherRemote)
+        try await moved.store.move(to: otherRemote)
         let cycle = try await moved.engine.completeCycle()
         #expect(cycle.error?.contains("graph-already-exists") == (isTaken ? true : nil))
         #expect(try await moved.store.syncState().isFirstSyncPending == isTaken)

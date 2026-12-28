@@ -48,7 +48,7 @@ import Testing
             else { return }
             #expect(try await store.syncState().repair == .reading)
             try await bucket.delete(segment)
-            try await store.requestRepair(of: testRemote)
+            try await store.requestRepair()
         }
         try await base.repair(device)
         front.after(nil)
@@ -77,7 +77,7 @@ import Testing
             if request == .put { writes.change { $0 += 1 } }
             if request == .get, key == unread { throw InMemoryObjectStore.Fault(.get).error }
         }
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         for _ in 0..<3 {
             let cycle = try await device.engine.completeCycle()
             #expect(cycle.error?.contains("Couldn't read ops/v1/") == true)
@@ -157,79 +157,6 @@ import Testing
         try await base.expectWhole([device, other])
     }
 
-    /// The device whose engine asks what the configuration names now.
-    func device(
-        at directory: URL? = nil, configured: Shared<SyncRemote?>
-    ) async throws -> TestDevice {
-        try await TestDevice(front, clock, at: directory) {
-            $0.configuredRemote = { configured.value }
-        }
-    }
-
-    /// The user changes the entry and asks for a repair of the new bucket while the
-    /// engine of the old entry still runs, also while that one repairs its own.
-    @Test(arguments: [nil, RepairStage.reading, .sending], [false, true])
-    func oldEngineLeavesTheRequest(during stage: RepairStage?, isKnown: Bool) async throws {
-        let configured = Shared<SyncRemote?>(testRemote)
-        let device = try await device(configured: configured)
-        try await device.addNode()
-        try await base.addFile(device, 1)
-        _ = try await device.engine.completeCycle()
-        let store = device.store
-        let isAsked = Shared(false)
-        @Sendable func ask() async throws {
-            configured.change { $0 = isKnown ? otherRemote : nil }
-            isAsked.change { $0 = true }
-            try await store.requestRepair(of: otherRemote)
-        }
-        if let stage {
-            try await base.empty(bucket)
-            try await store.requestRepair(of: testRemote)
-            front.after { _, _ in
-                if !isAsked.value, try await store.syncState().repair == stage { try await ask() }
-            }
-            _ = try await device.engine.completeCycle()
-            front.after(nil)
-        } else {
-            try await ask()
-        }
-        #expect(isAsked.value)
-        _ = try await device.engine.completeCycle()
-        let before = await bucket.requestCounts
-        for occasion in [SyncEngine.Occasion.now, .due, .flush] {
-            let cycle = try await device.engine.completeCycle(occasion)
-            #expect(cycle.state == .outOfDate)
-            #expect(cycle.next == nil && cycle.error == nil)
-        }
-        #expect(await bucket.requestCounts == before)
-        #expect(try await store.syncState().repairRemote == otherRemote)
-        // The service starts the engine of the new entry.
-        let other = InMemoryObjectStore()
-        let moved = try await base.moved(device, to: other)
-        _ = try await base.finish(moved)
-        #expect(try await moved.store.syncState().remote == otherRemote)
-        try await base.expectWhole([moved], other)
-    }
-
-    /// The entry is changed back before another engine takes over, so the old one
-    /// serves the request after all.
-    @Test func oldEngineLooksAgain() async throws {
-        let configured = Shared<SyncRemote?>(otherRemote)
-        let device = try await device(configured: configured)
-        try await device.addNode()
-        try await device.store.requestRepair(of: otherRemote)
-        for _ in 0..<2 {
-            #expect(try await device.engine.completeCycle(.due).state == .outOfDate)
-            #expect(try await device.engine.serveWants() == nil)
-        }
-        #expect(await bucket.requestCounts == [:])
-        #expect(try await device.store.repairReport() == nil)
-        configured.change { $0 = testRemote }
-        #expect(await device.engine.cycle(.due).state == .syncing)
-        _ = try await base.finish(device)
-        try await base.expectWhole([device])
-    }
-
     /// Without the report there is a new request, so none of the writes of the
     /// repair before it counts, and none brings the report back.
     @Test(arguments: [RepairStage.reading, .sending])
@@ -238,11 +165,9 @@ import Testing
         try await base.addFile(device, 1)
         _ = try await device.engine.completeCycle()
         let store = device.store
-        try await store.requestRepair(of: testRemote)
-        try await store.beginRepair(of: testRemote)
-        // A request that names another bucket was never looked at.
-        try await store.requestRepair(of: otherRemote)
-        try await store.beginRepair(of: testRemote)
+        try await store.requestRepair()
+        try await store.beginRepair()
+        try await store.requestRepair()
         #expect(try await store.syncState().isRepairNew)
         try await store.run("UPDATE sync_state SET value = \(stage.rawValue) WHERE key = 'repair'")
         #expect(try await !store.markWhatTheBucketLacks(isAllKnown: true, needsUpgrade: false))
@@ -272,17 +197,6 @@ import Testing
         #expect(requests.value > 2)
     }
 
-    /// The entry was corrected after the request.
-    @Test func correctedEntry() async throws {
-        let device = try await device(configured: Shared(testRemote))
-        try await device.addNode()
-        _ = try await device.engine.completeCycle()
-        try await base.empty(bucket)
-        #expect(try await base.repair(device, otherRemote).changes == 1)
-        #expect(try await device.store.syncState().repairRemote == nil)
-        try await base.expectWhole([device])
-    }
-
     /// Files can't be listed at first, and the changes go meanwhile.
     @Test func countsAfterAFailedListing() async throws {
         let device = try await base.device()
@@ -309,7 +223,7 @@ import Testing
         let hash = try await base.addFile(device, 1)
         _ = try await device.engine.completeCycle()
         try await bucket.delete(base.blobKey(hash))
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         _ = await device.engine.cycle(.now)
         #expect(try await device.store.syncState().repair == .sending)
         try await base.addFile(device, 2)
@@ -323,7 +237,7 @@ import Testing
         _ = try await device.engine.completeCycle()
         try await bucket.delete(base.blobKey(hash))
         try await bucket.put("\(testGraph.hex)/ops/v2/something", .data(Data([1])))
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         _ = await device.engine.cycle(.now)
         #expect(try await device.store.syncState().repair == .sending)
         let second = try await base.device(at: try device.copy())
@@ -344,7 +258,7 @@ import Testing
         front.before { request, key in
             if request == .put, key == slowKey { throw Self.lost }
         }
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         _ = try await device.engine.completeCycle()
         #expect(try await device.store.syncState().repair == .sending)
         try await base.addFile(device, 1)
@@ -373,7 +287,7 @@ import Testing
         }
         #expect(try await device.store.notices().contains { $0.hasPrefix("upload blocked") })
         _ = await device.engine.cycle(.due)
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         let seconds = try await secondsUntilRepaired(device)
         #expect(seconds <= 120)
     }
@@ -394,7 +308,7 @@ import Testing
             clock.advance(by: .seconds(30))
         }
         front.before(nil)
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         let seconds = try await secondsUntilRepaired(device)
         #expect(seconds <= 120)
     }
@@ -440,7 +354,7 @@ import Testing
                 throw Self.lost
             }
         }
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         for _ in 0..<5 {
             _ = try await device.engine.completeCycle()
             clock.advance(by: .seconds(4_000))
@@ -458,7 +372,7 @@ import Testing
         let test = RepairTests(pageSize: 1_000)
         let devices = try await test.twoDevices()
         let writer = try await TestDevice(test.bucket, test.clock, at: try devices[0].copy())
-        try await devices[1].store.requestRepair(of: testRemote)
+        try await devices[1].store.requestRepair()
         let store = devices[1].store
         let listings = Shared(0)
         test.front.after { request, key in
@@ -479,7 +393,7 @@ import Testing
         let test = RepairTests(pageSize: 1_000)
         let devices = try await test.twoDevices()
         let segments = await test.bucket.keys.filter { $0.contains("/ops/v1/") }
-        try await devices[1].store.requestRepair(of: testRemote)
+        try await devices[1].store.requestRepair()
         let listings = Shared(0)
         test.front.after { [bucket = test.bucket] request, key in
             guard request == .list, key.hasSuffix("/ops/v1/") else { return }
@@ -500,7 +414,7 @@ import Testing
         let device = try await base.device()
         try await device.addNode()
         _ = try await device.engine.completeCycle()
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         let store = device.store
         let isThrown = Shared(false)
         let directory = store.directory

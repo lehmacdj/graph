@@ -288,8 +288,8 @@ public actor LogStore {
 
     enum Writer {
         case client
-        /// It asks the engine for something, or takes that back, which changes nothing
-        /// of the graph.
+        /// It asks the engine for something, takes that back, or takes the graph to another
+        /// place, which changes nothing of what the graph holds.
         case request
         /// It also writes while a new device reads the history.
         case engine

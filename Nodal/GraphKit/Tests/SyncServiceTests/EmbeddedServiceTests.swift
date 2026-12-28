@@ -315,57 +315,34 @@ private final class HangingBucket: ObjectStore {
 
     /// Whatever has a mark when the app starts was interrupted. The user's pause stays.
     @Test(arguments: [false, true]) func finishesInterruptedRecoveries(isPaused: Bool) async throws {
-        let app = App(), moving = try await app.create("moving")
-        let merging = try await app.create("merging"), local = try await app.create("local", isSynced: false)
+        let app = App()
+        _ = try await app.create("moving")
+        _ = try await app.create("rebuilding")
         _ = try await app.create("untouched")
         let since = isPaused ? Date(timeIntervalSince1970: 1_700_000_000) : nil
-        for name in ["moving", "merging"] {
-            try await app.configuration.entry(directory: app.path(name)).change {
-                $0?.pausedSince = since
-                $0?.recoveries = [RecoveryMark(name == "moving" ? .move : .merge)]
+        var wanted: [String: ConfiguredGraph] = [:]
+        for name in ["moving", "rebuilding"] {
+            wanted[name] = try await app.configuration.entry(directory: app.path(name)).change {
+                var entry = try #require($0)
+                entry.pausedSince = since
+                if name == "moving" {
+                    // Its request was written before the program was killed, and stays.
+                    let place = entry.place
+                    entry.remote.prefix = "q"
+                    entry.origin = GraphOrigin(
+                        .move, from: place, to: entry.place, device: .random())
+                }
+                let after = entry
+                entry.recoveries = [RecoveryMark(name == "moving" ? .move : .rebuild)]
+                $0 = entry
+                return after
             }
-        }
-        // The step of a merge was done, but not its change of the configuration.
-        var target = app.remote
-        target.prefix = "q"
-        for store in [merging, local] {
-            let state = try await store.syncState()
-            let key = try await merging.syncState().key!
-            try await store.merge(into: testGraph, at: target, key: key, from: state)
         }
 
         let before = try app.entry("untouched")
-        await app.service.finishInterrupted(in: ["moving", "merging", "local", "untouched"].map(app.graph)).value
-        let graph = try await moving.graphID()
-        #expect(try app.entry("moving") == ConfiguredGraph(graph, remote: app.remote, pausedSince: since))
-        #expect(try app.entry("merging") == ConfiguredGraph(testGraph, remote: target, pausedSince: since))
-        #expect(try app.entry("local") == ConfiguredGraph(testGraph, remote: target))
+        await app.service.finishInterrupted().value
+        for (name, entry) in wanted { #expect(try app.entry(name) == entry) }
         #expect(try app.entry("untouched") == before)
-        for store in [moving, merging, local] { #expect(try await store.pendingMerge() == nil) }
-    }
-
-    /// Nobody waits for the end of an interrupted merge, so a notice says what was lost with an entry
-    /// that couldn't be read.
-    @Test func tellsOfALostPause() async throws {
-        let app = App(), store = try await app.create("g")
-        try changeEntry(in: app.file) {
-            $0["bucket"] = nil
-            $0["region"] = "eu-west-1"
-            $0["pausedSince"] = "2027-01-15T08:00:00Z"
-        }
-        var target = app.remote
-        target.prefix = "q"
-        let state = try await store.syncState()
-        try await store.merge(into: testGraph, at: target, key: state.key!, from: state)
-        // Only the first start finds something to end.
-        for _ in 0..<2 { await app.service.finishInterrupted(in: [app.graph("g")]).value }
-        #expect(try app.entry("g") == ConfiguredGraph(testGraph, remote: target))
-        let notices = try await store.notices()
-        #expect(notices.count == 2 && notices.allSatisfy { $0.hasPrefix("entry replaced: ") })
-        #expect(notices.first?.contains("It had a pause, which is lost") == true)
-        #expect(notices.last?.contains("the region eu-west-1") == true)
-        let shown = SyncAdvice.app.adapted(try #require(notices.first), of: app.graph("g"))
-        #expect(shown.contains("“Pause” in the sync settings pauses it (stop-lost)"))
     }
 
     /// A graph that can't be opened doesn't keep the others from it, and stays stopped.
@@ -380,7 +357,7 @@ private final class HangingBucket: ObjectStore {
         }
         let gone = app.path("gone")
         try FileManager.default.removeItem(at: app.graph("gone"))
-        await app.service.finishInterrupted(in: [app.graph("good")]).value
+        await app.service.finishInterrupted().value
         #expect(try app.entry("good")?.isStopped == false)
         #expect(try app.configuration.load().graphs.first { $0.directory == gone }?.graph.isStopped == true)
     }

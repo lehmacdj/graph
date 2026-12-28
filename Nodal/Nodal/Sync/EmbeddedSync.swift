@@ -83,7 +83,7 @@ final class EmbeddedSync {
             configuration: context.configuration, keys: context.keys, credentials: context.credentials,
             options: .app, deviceName: { [name = DeviceName.system] in DeviceName.chosen ?? name },
             program: "Nodal\(version.map { " \($0)" } ?? ""), \(device.systemName) \(device.systemVersion)")
-        service.finishInterrupted(in: AppGraphs.list())
+        service.finishInterrupted()
     }
 
     func start() { service.start() }

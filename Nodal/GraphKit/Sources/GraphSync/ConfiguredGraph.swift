@@ -42,6 +42,11 @@ public struct ConfiguredGraph: Sendable, Equatable {
     public func checkNotStopped(_ directory: URL) throws {
         if let stop = stops(of: directory).first { throw stop }
     }
+
+    /// Throws while a move or a merge waits.
+    public func checkNothingWaits(_ directory: URL) throws {
+        if let origin { throw RecoveryError.movePending(directory, origin, isStopped: isStopped) }
+    }
 }
 
 /// The request of a move or a merge, in the entry that names the new place already
@@ -59,6 +64,8 @@ public struct GraphOrigin: Sendable, Equatable {
             case .merge: "merge"
             }
         }
+
+        var key: KeyID? { if case .merge(let key) = self { key } else { nil } }
     }
 
     public var kind: Kind
@@ -210,12 +217,16 @@ public protocol GraphEntry: Sendable {
     /// of an entry that is stopped or names another bucket, and begins with one that
     /// isn't stopped, which waits for the graph's lock.
     func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
     ) async throws -> T
+    /// Makes sure that what `read` gives is on stable storage, whoever wrote it.
+    func flush() async throws
 }
 
 public actor InMemoryGraphEntry: GraphEntry {
     private var entry: ConfiguredGraph?
+    private var isChanging = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
     private let onChange: @Sendable (ConfiguredGraph?) async throws -> Void
 
     /// - Parameter onChange: stops and starts engines, after each change.
@@ -230,10 +241,25 @@ public actor InMemoryGraphEntry: GraphEntry {
     public func read() -> ConfiguredGraph? { entry }
 
     public func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
     ) async throws -> T {
-        let result = try body(&entry)
+        while isChanging { await withCheckedContinuation { waiters.append($0) } }
+        isChanging = true
+        let result: Result<T, any Error>
+        do {
+            var new = entry
+            result = .success(try await body(&new))
+            entry = new
+        } catch {
+            result = .failure(error)
+        }
+        isChanging = false
+        for waiter in waiters { waiter.resume() }
+        waiters = []
+        let value = try result.get()
         try await onChange(entry)
-        return result
+        return value
     }
+
+    public func flush() {}
 }

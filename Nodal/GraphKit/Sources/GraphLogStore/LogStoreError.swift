@@ -44,11 +44,6 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// The bucket has no status of the device with this label, which could say that it
     /// is retired.
     case deviceHasNoStatus(String)
-    /// The graph was merged into another one, and its configuration doesn't say
-    /// so yet.
-    case mergePending(URL)
-    /// A move to another bucket was asked for, and no engine has begun with it.
-    case movePending(URL)
     /// Something has changed since the caller looked at the graph.
     case lookAgain
 
@@ -112,13 +107,6 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .deviceHasNoStatus(let device):
             "The bucket has no usable status of the device \(device), so there is nothing to retire "
                 + "(device-has-no-status)"
-        case .mergePending(let directory):
-            "This graph was merged into another one, and the merge was interrupted before the "
-                + "graph's configuration was changed. "
-                + "\(shellCommand("ge sync resume", shellQuoted(directory.path))) ends it (merge-pending)"
-        case .movePending(let directory):
-            "\(directory.path) is moving to another bucket, and the sync service hasn't begun with "
-                + "that yet. Let it run first, and then try again (move-pending)"
         case .lookAgain:
             "This graph, or what other devices have sent, has changed since it was looked at, so "
                 + "more could be lost than was said. Nothing was changed. Try again (look-again)"

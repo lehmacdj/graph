@@ -105,7 +105,8 @@ final class GraphSyncStatus {
 extension GraphSyncState {
     /// Whether an engine should sync the graph, and none does.
     fileprivate var awaitsEngine: Bool {
-        isSynced && isConfigured && !isRunning && !isRetired && !isMerging && pausedSince == nil
-            && recoveries.isEmpty
+        // a move or a merge that waits is what the next engine begins with
+        (isSynced && !isRetired || origin != nil) && isConfigured && !isRunning
+            && pausedSince == nil && recoveries.isEmpty
     }
 }

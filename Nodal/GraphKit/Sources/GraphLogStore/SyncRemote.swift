@@ -2,7 +2,7 @@ import Foundation
 import GraphStore
 
 /// A place in object storage that a graph syncs with, as the configuration
-/// names it. `sync_state.remote` and `repair_remote` hold it as JSON.
+/// names it. `sync_state.remote` holds it as JSON.
 public struct SyncRemote: Codable, Sendable, Equatable, CustomStringConvertible {
     public var endpoint: String
     public var bucket: String

@@ -13,6 +13,8 @@ import DAL.Log.Blobs
 import DAL.Log.Database (checkGraph, databaseFileIn, storedOperation)
 import DAL.Log.NewGraph
 import DAL.Log.Operation
+import DAL.Log.ServiceConfiguration
+import DAL.Log.SyncWarnings (waitingRequest)
 import DAL.SQLite.Database
 import DAL.Serialization (doesNodeExist)
 import Data.Bits ((.&.), (.|.))
@@ -49,8 +51,6 @@ data Copied = Copied
 data Facts = Facts
   { mode :: Mode,
     maintenance :: Maybe Text,
-    -- | whether a merge into another graph has begun
-    isMerging :: Bool,
     -- | whether every file is to be kept on this device
     keepsAll :: Bool,
     -- | the files that current versions need
@@ -97,7 +97,12 @@ backUpGraph source' target' = readably Backup do
         Backup
         target
         (copyGraph source conn staysThere)
-        (\copied -> nameForOld given >>= \old -> describe given old target copied)
+        \copied -> do
+          old <- nameForOld given
+          entry <- configured source
+          describe given old target copied case entry of
+            Configured found -> (isJust found.pausedSince || not (null found.recoveries),) <$> found.origin
+            _ -> Nothing
   pure (null copied.unreadable && null copied.damage)
   where
     absolute = fmap dropTrailingPathSeparator . makeAbsolute
@@ -202,7 +207,6 @@ factsOf :: Connection -> IO Facts
 factsOf copy = do
   mode <- graphMode copy
   maintenance <- graphMaintenance copy
-  isMerging <- not . null <$> state "merge_remote"
   keepsAll <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM meta WHERE key = 'pin_all'" []
   rows <- query copy "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
   changes <- query copy "SELECT n, id, state, not_sent FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
@@ -221,7 +225,6 @@ factsOf copy = do
       [(n, name, s, notSent) | [SQLInteger n, name, SQLInteger s, SQLInteger notSent] <- changes]
   pure Facts {..}
   where
-    state key = query copy "SELECT value FROM sync_state WHERE key = ?" [SQLText key]
     -- a change in state 2 waits for an update of the program, so what this one
     -- makes of it doesn't matter, as long as it is the change that was stored
     isIntact name state' verdict =
@@ -267,9 +270,10 @@ nameForOld source = do
   go (name : [name <> "-" <> show n | n <- [2 :: Int ..]])
 
 -- | Say what the copy has, and how to use it: the graph's directory, where to
--- move it, and that of the backup.
-describe :: FilePath -> FilePath -> FilePath -> Copied -> IO ()
-describe source old' target copied = do
+-- move it, and that of the backup. The last is a move or a merge that waits, and
+-- whether for the user.
+describe :: FilePath -> FilePath -> FilePath -> Copied -> Maybe (Bool, Origin) -> IO ()
+describe source old' target copied request = do
   say $ "copied the graph to " <> pack target <> ", with " <> counted copied.files "file"
   unless (null copied.damage) do
     sayErr $
@@ -310,15 +314,16 @@ describe source old' target copied = do
           <> ")"
   when isSynced $
     say "The graph's key isn't in the backup, which needs it to sync"
-  when isMerging . say $
-    "A merge of the graph into another one has begun, which "
-      <> syncing (pack source)
-      <> " goes on with (merge-pending)"
+  -- the request stays with the path, and not with the old directory
+  for_ request \(isStopped, origin) ->
+    say $
+      "Before the backup takes the graph's place, let this end: "
+        <> waitingRequest (pack source) isStopped origin
+        <> " (move-pending)"
   say "To put the backup back:"
   for_ (zip [1 :: Int ..] steps) \(n, step) -> say $ "  " <> tshow n <> ". " <> step
   where
     isSynced = maybe False ((== Synced) . (.mode)) copied.facts
-    isMerging = maybe False (.isMerging) copied.facts
     old = pack old'
     steps =
       [ "Quit all programs that use the graph",
@@ -353,8 +358,7 @@ describe source old' target copied = do
       shellCommand ("[ ! -e " <> shellWord to <> " ] && " <> program <> " " <> unwords (map shellWord [from, to]))
     -- without a bucket: each directory knows its own, also if the graph has moved
     -- since the backup
-    syncing directory =
-      shellCommand ((if isMerging then "ge sync resume " else "ge sync add ") <> shellWord directory)
+    syncing directory = shellCommand ("ge sync add " <> shellWord directory)
 
 counted :: Int -> Text -> Text
 counted 1 what = "1 " <> what

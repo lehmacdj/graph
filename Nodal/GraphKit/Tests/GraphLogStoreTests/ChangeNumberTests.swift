@@ -40,10 +40,11 @@ import Testing
         try await check("a listing without the segments")
 
         let remote = SyncRemote(endpoint: "https://other.example", bucket: "new", prefix: "")
-        try await store.requestRepair(of: remote)
-        try await store.moveToRequestedRemote(remote)
+        let before = try await store.syncState()
+        try await store.go(
+            to: remote, of: before.graph, key: nil, from: before.place, as: before.device)
         #expect(try await store.syncState().remote == remote)
-        try await store.beginRepair(of: remote)
+        try await store.beginRepair()
         #expect(try await store.markWhatTheBucketLacks(isAllKnown: true, needsUpgrade: false))
         try await check("a move and its repair")
 

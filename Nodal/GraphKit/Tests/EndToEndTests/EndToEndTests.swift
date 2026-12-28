@@ -420,12 +420,13 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         #expect(try await source.syncState().isPlace(of: before))
         #expect(!FileManager.default.fileExists(atPath: other.configuration.path))
 
-        // No service runs there yet, and the merge is done all the same.
+        // No service runs there yet, so the merge waits for one.
         let merged = try await other.ask(words).answer("y")
         #expect(merged.status == 0, "\(merged.text)")
-        #expect(merged.text.contains("Merged "))
+        #expect(merged.text.contains("The merge goes on when it does"))
         #expect(merged.text.contains("(sync-service-not-running)"))
-        #expect(try await source.graphID() == id)
+        #expect(try await source.syncState().isPlace(of: before))
+        #expect(try String(contentsOf: other.configuration, encoding: .utf8).contains("\"origin\""))
         _ = try other.start(["run"])
         try await eventually("both have everything") {
             let (here, there) = (try await source.nodes(), try await target.nodes())
@@ -489,7 +490,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         try await eventually("the edit arrives") { try await one.nodes().contains(late) }
         let moved = try await question.answer("y")
         #expect(moved.status == 0, "\(moved.text)")
-        #expect(moved.text.contains("Do the same on the graph's other devices"))
+        #expect(moved.text.contains("Move the graph on its other devices too"))
         #expect(!moved.text.contains("(look-again)"))
         #expect(try await one.syncState().remote?.prefix == "new")
 

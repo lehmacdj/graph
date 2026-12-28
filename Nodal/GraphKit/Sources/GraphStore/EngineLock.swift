@@ -133,7 +133,12 @@ public final class EngineLock: Sendable {
     /// this process. A cancelled waiter stops waiting at once, while the
     /// thread waits on, for later waiters, until the engine stops.
     public static func waitUntilFree(graph directory: URL) async throws {
-        let path = url(forGraph: directory).standardizedFileURL.path
+        try await waitUntilFree(url(forGraph: directory))
+    }
+
+    /// The same for any file that programs lock with an exclusive `flock`.
+    package static func waitUntilFree(_ url: URL) async throws {
+        let path = url.standardizedFileURL.path
         let id = freeWaiters.withLock { state in
             state.next += 1
             return state.next

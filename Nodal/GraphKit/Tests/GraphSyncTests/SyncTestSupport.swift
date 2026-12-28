@@ -1,4 +1,5 @@
 import Foundation
+import GraphEncryption
 import GraphLogStore
 import GraphStore
 import Synchronization
@@ -29,6 +30,26 @@ extension SyncSetup {
         case .free(let key):
             return try await create(graph, key: key, at: directory, options: options)
         }
+    }
+}
+
+let testPlace = GraphPlace(testGraph, testRemote)
+
+extension LogStore {
+    /// The step of a move, without an entry.
+    func move(to remote: SyncRemote) async throws {
+        try await step(to: remote, key: nil)
+    }
+
+    /// The same of a merge.
+    func merge(into graph: GraphID, at remote: SyncRemote) async throws {
+        try await step(to: remote, of: graph, key: testKeys(graph).id)
+    }
+
+    private func step(to remote: SyncRemote, of graph: GraphID? = nil, key: KeyID?) async throws {
+        let state = try syncState()
+        try await go(
+            to: remote, of: graph ?? state.graph, key: key, from: state.place, as: state.device)
     }
 }
 

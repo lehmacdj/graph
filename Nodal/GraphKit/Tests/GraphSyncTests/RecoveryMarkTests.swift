@@ -6,22 +6,24 @@ import Testing
 @testable import GraphLogStore
 @testable import GraphSync
 
-/// The entry of a machine. Reading it under the graph's lock interrupts the reader.
+/// The entry of a machine. Changing it under the graph's lock first interrupts who does it.
 private struct InterruptingEntry: GraphEntry {
     let machine: Machine
     let hasInterrupted = Shared(false)
 
-    func read() async throws -> ConfiguredGraph? {
-        if try EngineLock.isHeld(graph: machine.store.directory) {
+    func read() async throws -> ConfiguredGraph? { await machine.read() }
+
+    func change<T: Sendable>(
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
+    ) async throws -> T {
+        if !hasInterrupted.value, try EngineLock.isHeld(graph: machine.store.directory) {
             withUnsafeCurrentTask { $0?.cancel() }
             hasInterrupted.change { $0 = true }
         }
-        return await machine.read()
+        return try await machine.change(body)
     }
 
-    func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
-    ) async throws -> T { try await machine.change(body) }
+    func flush() async throws { try await machine.flush() }
 }
 
 /// The entry of a machine whose configuration file can't be written.
@@ -30,8 +32,9 @@ private struct EntryThatCantChange: GraphEntry {
 
     func read() async throws -> ConfiguredGraph? { try await entry.read() }
     func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
     ) async throws -> T { throw POSIXError(.ENOSPC) }
+    func flush() async throws { try await entry.flush() }
 }
 
 /// Several recoveries, pauses and `ge sync resume` at once
@@ -94,8 +97,8 @@ private struct EntryThatCantChange: GraphEntry {
 
     // MARK: The user's pause
 
-    /// The pause comes after the question, or while the recovery waits. The step is done, and
-    /// the engine does the rest once the user resumes the graph.
+    /// The pause comes after the question, or while the recovery waits. The request is written,
+    /// and is done once the user resumes the graph.
     @Test(arguments: [RecoveryMark.Kind.merge, .move], [false, true])
     func pausedMeanwhile(kind: RecoveryMark.Kind, isWaiting: Bool) async throws {
         let prepared = try await prepare(kind), source = prepared.source
@@ -221,32 +224,29 @@ private struct EntryThatCantChange: GraphEntry {
 
     // MARK: The look under the lock
 
-    /// A merge was interrupted, or a rebuild, while this one waited.
-    @Test(arguments: [RecoveryMark.Kind.merge, .move, .rebuild], ["merge", "rebuild"])
+    /// Another move was asked for, or a rebuild was interrupted, while this one waited.
+    @Test(arguments: [RecoveryMark.Kind.merge, .move], ["move", "rebuild"])
     func unfinishedMeanwhile(kind: RecoveryMark.Kind, other: String) async throws {
-        // A rebuild goes on with another one.
-        if kind == .rebuild, other == "rebuild" { return }
-        let prepared = try await prepare(kind == .rebuild ? .move : kind)
+        let prepared = try await prepare(kind)
         let source = prepared.source, store = source.store
-        try await whileWaiting(source) {
-            if other == "merge" {
-                try await store.merge(
-                    into: targetGraph, at: newOptions, key: testKeys(targetGraph).id,
-                    from: try await store.syncState())
+        var entry = ConfiguredGraph(testGraph, remote: third)
+        entry.origin = GraphOrigin(
+            .move, from: testPlace, to: entry.place, device: try await source.id())
+        try await whileWaiting(source) { [entry] in
+            if other == "move" {
+                try await source.change { $0 = entry }
             } else {
                 try await store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
             }
         } _: { recovery in
-            await expect(other == "merge" ? "merge-pending" : "graph-in-maintenance") {
-                if kind == .rebuild {
-                    try await recovery.rebuild()
-                } else {
-                    try await prepared.carryOut(recovery)
-                }
+            await expect(other == "move" ? "move-pending" : "graph-in-maintenance") {
+                try await prepared.carryOut(recovery)
             }
         }
-        #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
-        #expect(try await store.syncState().maintenance == (other == "merge" ? nil : .rebuilding))
+        #expect(await source.entry
+            == (other == "move" ? entry : ConfiguredGraph(testGraph, remote: oldOptions)))
+        #expect(try await store.syncState().maintenance == (other == "move" ? nil : .rebuilding))
+        #expect(try await store.syncState().place == testPlace)
     }
 
     /// The entry, or the database, names another bucket than at the check. That was before
@@ -278,9 +278,7 @@ private struct EntryThatCantChange: GraphEntry {
         }
         #expect(await source.entry
             == ConfiguredGraph(testGraph, remote: isDatabase ? oldOptions : third))
-        let state = try await source.store.syncState()
-        #expect(state.graph == testGraph && !state.isMergePending)
-        #expect(state.repairRemote != otherRemote)
+        #expect(try await source.store.graphID() == testGraph)
     }
 
     /// Interrupted while it waits, it gives up like after a timeout.
@@ -314,80 +312,38 @@ private struct EntryThatCantChange: GraphEntry {
         await #expect(throws: CancellationError.self) { try await command.value }
         #expect(entry.hasInterrupted.value)
         #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
-        let state = try await source.store.syncState()
-        #expect(state.graph == testGraph && !state.isMergePending)
-        #expect(state.repairRemote != otherRemote)
+        #expect(try await source.store.graphID() == testGraph)
     }
 
     // MARK: Resuming
 
-    /// An engine that let go for a merge, or that the service hasn't started, hears of it.
+    /// An engine that the service hasn't started hears of it.
     @Test func resumeAlwaysTells() async throws {
         let source = try await world.synced(testGraph, oldOptions)
         let changes = Shared(0)
         let entry = InMemoryGraphEntry(ConfiguredGraph(testGraph, remote: oldOptions)) { _ in
             changes.change { $0 += 1 }
         }
-        #expect(try await !GraphRecovery(source.store, entry: entry).resume())
+        try await GraphRecovery(source.store, entry: entry).resume()
         #expect(changes.value == 1)
     }
 
-    /// A merge was killed after its local step.
-    private func interruptedMerge() async throws -> Machine {
-        let prepared = try await prepare(.merge)
-        await prepared.source.failAfterTheStep()
-        await expect("still-paused") { try await prepared.carryOut() }
-        return try await prepared.source.restarted()
-    }
-
-    /// Another `resume` finishes the merge first, and the graph then moves on.
-    @Test func resumeReadsAgain() async throws {
-        let source = try await interruptedMerge()
-        try await whileWaiting(source) { [third] in
-            try await source.store.endMerge()
-            await source.set(ConfiguredGraph(testGraph, remote: third))
-        } _: { recovery in
-            let hasFinished = try await recovery.resume()
-            #expect(!hasFinished)
-        }
-        #expect(await source.entry == ConfiguredGraph(testGraph, remote: third))
-    }
-
-    /// A merge that is running does its step after `resume` has looked for one, and is
-    /// killed then. Nothing would say any more that the graph doesn't sync.
-    @Test func resumeDuringAMerge() async throws {
-        let source = try await world.synced(testGraph, oldOptions)
-        let store = source.store
-        await source.stopEngine()
-        let lock = Shared(try await EngineLock.tryAcquire(graph: store.directory))
-        try #require(lock.value != nil)
-        let entry = InMemoryGraphEntry(
-            ConfiguredGraph(testGraph, remote: oldOptions, recoveries: [RecoveryMark(.merge)])
-        ) { _ in
-            guard lock.value != nil else { return }
-            try await store.merge(
-                into: targetGraph, at: newOptions, key: testKeys(targetGraph).id,
-                from: try await store.syncState())
-            lock.change { $0 = nil }
-        }
-        #expect(try await GraphRecovery(store, entry: entry).resume())
-        #expect(await entry.read() == ConfiguredGraph(targetGraph, remote: newOptions))
-        #expect(try await store.pendingMerge() == nil)
-    }
-
-    /// The merge that it would finish may still be running.
-    @Test func resumeGivesUp() async throws {
-        let source = try await interruptedMerge()
-        let entry = await source.entry
-        #expect(entry?.recoveries.map(\.kind) == [.merge])
-        let lock = try #require(
-            try await EngineLock.tryAcquire(graph: source.store.directory))
-        await expect("sync-service-busy") { try await source.recovery.resume() }
-        #expect(await source.entry == entry)
-        #expect(try await source.store.pendingMerge() == newOptions)
+    /// The program was killed once the request was written, so its mark is still there. The
+    /// graph needs no engine lock to go on, and then goes to its new place.
+    @Test(arguments: [RecoveryMark.Kind.merge, .move])
+    func resumeAfterTheRequest(kind: RecoveryMark.Kind) async throws {
+        let prepared = try await prepare(kind), source = prepared.source
+        try await prepared.carryOut()
+        try await source.change { $0?.recoveries = [RecoveryMark(kind)] }
+        #expect(try await source.cycle() == nil)
+        #expect(try await source.store.syncState().place == testPlace)
+        let lock = try #require(try await EngineLock.tryAcquire(graph: source.store.directory))
+        try await source.recovery.resume()
+        #expect(await source.entry?.origin != nil)
         withExtendedLifetime(lock) {}
         _ = consume lock
-        #expect(try await source.recovery.resume())
-        #expect(await source.entry == ConfiguredGraph(targetGraph, remote: newOptions))
+        #expect(try await source.cycle()?.state == .syncing)
+        #expect(await source.entry?.origin == nil)
+        #expect(try await source.hasLeft(for: kind == .merge ? targetGraph : testGraph))
     }
 }

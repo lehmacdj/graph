@@ -122,10 +122,8 @@ public actor DeviceRequest {
     ) async throws -> DeviceRequest {
         let request = DeviceRequest(kind, store, entry, try await store.syncState())
         try await request.checkNotPaused()
-        // The engine would first forget what the database says of the other devices.
-        if request.source.isMovePending(to: try await entry.read()?.remote.remote) {
-            throw LogStoreError.movePending(store.directory)
-        }
+        // The step to the new place forgets the other devices, and any request.
+        try await entry.read()?.checkNothingWaits(store.directory)
         if case .retireThis(isForced: false) = kind {
             // A forced one that was interrupted wouldn't wait for the changes.
             try await store.endRetirement(of: request.source.device, error: nil)

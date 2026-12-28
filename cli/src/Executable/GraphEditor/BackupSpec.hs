@@ -47,8 +47,9 @@ spec_backup = do
       inScratch = withSystemTempDirectory "ge-backup"
       opened :: FilePath -> (LogGraph -> IO a) -> IO a
       opened = withLogGraph "ge test" (pure ())
-      backup graph target = do
-        (code, out, err) <- geWith [] "backup" [graph, target]
+      backup = backupAt []
+      backupAt environment graph target = do
+        (code, out, err) <- geWith environment "backup" [graph, target]
         pure (code, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
       -- a graph whose nodes 1 to n have data in blobs
       graphWith n dir = do
@@ -308,11 +309,19 @@ spec_backup = do
     setState "remote" "{\"bucket\":\"b\",\"endpoint\":\"https://x.example\",\"prefix\":\"\"}"
     placed <- run "placed"
     saysNothingOf "x.example" placed
-    setState "merge_remote" "{}"
-    merging <- run "merging"
-    says "merge-pending" merging
-    merging `shouldSatisfy` (("`ge sync resume " <> pack graph <> "`") `isInfixOf`)
-    saysNothingOf "ge sync add" merging
+    -- what waits is in the configuration, and names the path that the backup is to take
+    let place id' prefix = "{\"graph\": \"" <> replicate 32 id' <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"" <> prefix <> "\"}" :: String
+        service = dir </> "Library/Application Support/graph-syncd"
+    createDirectoryIfMissing True service
+    writeFile (service </> "config.json") . encodeUtf8 . pack $
+      "{\"graphs\": [{\"directory\": \"" <> graph <> "\", \"region\": \"auto\", " <> drop 1 (place 'b' "q" & initEx)
+        <> ", \"origin\": {\"kind\": \"merge\", \"key\": \"" <> replicate 32 'c' <> "\", \"device\": \"" <> replicate 32 'd'
+        <> "\", \"from\": " <> place 'a' "p" <> ", \"to\": " <> place 'b' "q" <> "}}]}"
+    (0, waiting, "") <- backupAt [("HOME", dir)] graph (dir </> "waiting")
+    says "move-pending" waiting
+    waiting `shouldSatisfy` ("let this end: a merge of this graph, aaaa" `isInfixOf`)
+    waiting `shouldSatisfy` ("waits for the sync service" `isInfixOf`)
+    waiting `shouldSatisfy` (("`ge sync add " <> pack graph <> "`") `isInfixOf`)
     for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild " <> pack graph <> "`"), ("migrating", "may be")] \(what, hint) -> do
       setMeta graph "maintenance" what
       out <- run (unpack what)

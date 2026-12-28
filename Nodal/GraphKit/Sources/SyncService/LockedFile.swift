@@ -62,9 +62,10 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     }
 
     /// The same for what takes a while. Other programs wait to change the file. So `body`
-    /// may not wait for a graph's engine lock, whose holder can be one of them.
+    /// may not wait for a graph's engine lock, whose holder can be one of them. Its own wait ends
+    /// if the task is cancelled.
     func change<T>(_ body: (inout Content) async throws -> T) async throws -> T {
-        let lock = try lock()
+        let lock = try await waitForLock()
         defer { withExtendedLifetime(lock) {} }
         let old = try read()
         var new = old
@@ -74,23 +75,42 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     }
 
     private func lock() throws -> LocalFileLock {
+        if let lock = try takeLock() { return lock }
+        let notice = noticeOfWait()
+        defer { notice.cancel() }
+        guard let lock = try takeLock(waits: true) else { throw POSIXError(.EWOULDBLOCK) }
+        return lock
+    }
+
+    /// The same without a thread that others need: the lock's holder can be a task of this
+    /// program that waits for a bucket.
+    private func waitForLock() async throws -> LocalFileLock {
+        if let lock = try takeLock() { return lock }
+        let notice = noticeOfWait()
+        defer { notice.cancel() }
+        while true {
+            try await EngineLock.waitUntilFree(lockURL)
+            if let lock = try takeLock() { return lock }
+        }
+    }
+
+    /// Nil if another program holds it, and this doesn't wait.
+    private func takeLock(waits: Bool = false) throws -> LocalFileLock? {
         try readable {
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: true)
-            var lock = try LocalFileLock(lockURL, waits: false)
-            if lock == nil {
-                let notice = DispatchWorkItem(block: onWait)
-                // Not a global queue, for the reason in `DarwinNotification`. It has the queue
-                // to itself, since showing the notice can take long.
-                DispatchSerialQueue(label: "LockedFile")
-                    .asyncAfter(deadline: .now() + 1, execute: notice)
-                defer { notice.cancel() }
-                lock = try LocalFileLock(lockURL, waits: true)
-            }
-            guard let lock else { throw POSIXError(.EWOULDBLOCK) }
+            guard let lock = try LocalFileLock(lockURL, waits: waits) else { return nil }
             _ = unlink(temporary.path)
             return lock
         }
+    }
+
+    private func noticeOfWait() -> DispatchWorkItem {
+        let notice = DispatchWorkItem(block: onWait)
+        // Not a global queue, for the reason in `DarwinNotification`. It has the queue
+        // to itself, since showing the notice can take long.
+        DispatchSerialQueue(label: "LockedFile").asyncAfter(deadline: .now() + 1, execute: notice)
+        return notice
     }
 
     private func write(_ content: Content) throws {

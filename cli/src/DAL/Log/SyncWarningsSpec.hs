@@ -29,7 +29,11 @@ syncState = withObject "state" \o -> do
   isSynced <- o .:? "isSynced" .!= True
   runs <- flag "runs"
   isRetired <- flag "isRetired"
-  isMerging <- flag "isMerging"
+  origin <- o .:? "origin"
+  place <- o .:? "place"
+  configuredPlace <- o .:? "configured"
+  isJoining <- flag "isJoining"
+  isFirstSyncPending <- flag "isFirstSyncPending"
   isConfigured <- flag "isConfigured"
   isBucketKnown <- flag "isBucketKnown"
   unreadableEntry <- o .:? "unreadableEntry"

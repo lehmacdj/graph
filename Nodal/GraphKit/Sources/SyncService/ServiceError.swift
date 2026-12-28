@@ -39,8 +39,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case needsRemote(String, unreadable: String? = nil)
     /// The configuration has an entry for the graph that nobody can go by.
     case unreadableEntry(String, reason: String, isBucketKnown: Bool)
-    /// The graph is to move to the bucket that it hasn't left.
-    case configuredElsewhere(String, database: RemoteOptions, entry: RemoteOptions)
     /// There is no terminal to ask on.
     case needsConfirmation
     case declined
@@ -125,11 +123,6 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
             let command = GraphSyncState.addCommand(directory, isBucketKnown: isBucketKnown)
             return "The sync configuration has an entry for \(directory) that can't be read, since "
                 + "\(reason). \(command) replaces it (unreadable-entry)"
-        case .configuredElsewhere(let directory, let database, let entry):
-            return "\(directory) syncs with \(database.remote) already, but its configuration names "
-                + "\(entry.remote). "
-                + shellCommand("ge sync add", shellQuoted(directory), database.arguments)
-                + " corrects that (already-that-graph)"
         case .needsConfirmation:
             return "This needs an answer to the question above: run it on a terminal, or give --yes "
                 + "to agree. Nothing was changed (needs-confirmation)"

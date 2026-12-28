@@ -2369,9 +2369,16 @@ spec_labelsInCommands = do
         wait running
   it "says why the sync service doesn't sync a graph, by its configuration" $
     withAuthors \dir _ -> withSystemTempDirectory "ge-home" \home -> do
-      withLogGraph "ge test" (pure ()) dir \g -> do
+      graph <- withLogGraph "ge test" (pure ()) dir \g -> do
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
         execute g.database "UPDATE change SET not_sent = n = 1" []
+        execute
+          g.database
+          "INSERT INTO sync_state VALUES ('remote', '{\"endpoint\":\"https://e\",\"bucket\":\"b\",\"prefix\":\"p\"}')"
+          []
+        query g.database "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id'" [] <&> \case
+          [[SQLText found]] -> found
+          _ -> error "no graph id"
       let service = home </> "Library/Application Support/graph-syncd"
           (linked, other) = (home </> "a link", home </> "other")
           opening at = do
@@ -2382,7 +2389,7 @@ spec_labelsInCommands = do
           configure text = writeFile (service </> "config.json") (encodeUtf8 text)
           entryWith fields at more =
             "{\"graphs\": [{\"directory\": \"/none\"}, {\"directory\": \"/a\\u0000\"}, 1, {\"directory\": \"" <> pack at <> "\"" <> fields <> more <> "}]}"
-          named = ", \"graph\": \"0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071\""
+          named = ", \"graph\": \"" <> graph <> "\""
           entry = entryWith $ named <> ", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"region\": \"auto\", \"prefix\": \"p\""
           paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\""
           ordinary = ("(sync-service-not-running)" `isInfixOf`)
@@ -2404,14 +2411,11 @@ spec_labelsInCommands = do
       configure (entryWith (named <> ", \"endpoint\": \"https://e\"") dir paused)
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
-                         \ since it has no bucket; 1 change waits to be sent. ge sync add "
+                         \ since it has no bucket; 1 change waits to be sent. `ge sync add "
                            <> pack dir
-                           <> " --endpoint <url> --bucket <bucket> --prefix <prefix> (and --region if the bucket needs another one than auto)\
-                              \ replaces it (unreadable-entry)\n"
+                           <> "` replaces it (unreadable-entry)\n"
                        )
-      -- beside one of the same graph, and the database knows the bucket
-      withLogGraph "ge test" (pure ()) dir \g ->
-        execute g.database "INSERT INTO sync_state VALUES ('remote', '{}')" []
+      -- beside one of the same graph
       configure (T.replace "]}" (", {\"directory\": \"" <> pack dir <> "\"}]}") (entry dir ""))
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
@@ -2441,17 +2445,38 @@ spec_labelsInCommands = do
                            <> command "resume"
                            <> " starts syncing again (recovery-unfinished)\n"
                        )
-      withLogGraph "ge test" (pure ()) dir \g ->
-        execute g.database "INSERT INTO sync_state VALUES ('merge_remote', '{}')" []
+      -- a move that waits, and then the same entry without its request
+      let place prefix = "\"graph\": \"" <> graph <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"" <> prefix <> "\""
+          moved = entryWith (", " <> place "q" <> ", \"region\": \"auto\"")
+          origin =
+            ", \"origin\": {\"kind\": \"move\", \"device\": \"" <> graph <> "\", \"from\": {" <> place "p" <> "}, \"to\": {" <> place "q" <> "}}"
+          move = "warning: a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q waits "
+      configure (moved dir origin)
+      opening dir `shouldReturn` (move <> "for the sync service; 1 change waits to be sent (move-pending)\n")
+      configure (moved dir (origin <> marked))
       opening dir
         >>= ( `shouldSatisfy`
-                ( ( "warning: a merge of this graph into another one was begun and isn't finished; "
-                      <> command "resume"
-                      <> " goes on with it (merge-pending)\nwarning: syncing this graph waits for the end of a rebuild"
-                  )
+                ( (move <> "until " <> command "resume" <> " starts syncing again; 1 change waits to be sent (move-pending)\nwarning: syncing this graph waits for the end of a rebuild")
                     `isPrefixOf`
                 )
             )
+      configure (moved dir "")
+      let differs = "warning: this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. "
+          waiting n = "Nothing is sent or received; " <> n <> " to be sent. If the graph was moved there, " <> command "repair" <> " moves this copy too."
+      opening dir >>= (`shouldSatisfy` ((differs <> waiting "1 change waits") `isPrefixOf`))
+      opening dir >>= (`shouldSatisfy` ("corrects the configuration (remote-changed)\n" `isSuffixOf`))
+      -- a local graph is at another place than every entry
+      withLogGraph "ge test" (pure ()) dir \g -> do
+        execute g.database "UPDATE meta SET value = 'local' WHERE key = 'mode'" []
+        execute g.database "DELETE FROM sync_state WHERE key = 'remote'" []
+      opening dir >>= (`shouldSatisfy` (("warning: this graph isn't synced, but its configuration names " :: Text) `isPrefixOf`))
+      configure (moved dir origin)
+      opening dir `shouldReturn` (move <> "for the sync service (move-pending)\n")
+      configure "{\"graphs\": []}"
+      opening dir `shouldReturn` ""
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      configure (moved dir origin)
       -- an engine that runs makes the entry not matter
       asEngine dir $ opening dir `shouldReturn` ""
   it "warns of what the sync service recorded, on a synced graph" $

@@ -80,9 +80,7 @@ extension LogStore {
         let old = remote(mac), new = remote(mac, prefix: "q")
         try await actions.configure(old)
         // As by `ge sync add`, or in a backup from before a move.
-        try mac.configuration.change {
-            $0.graphs[0] = GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(testGraph, remote: new))
-        }
+        try mac.configuration.change { $0.graphs[0].prefix = new.prefix }
         await #expect(throws: ServiceError.declined) { try await actions.repair() }
         // The graph isn't configured any more, and "Enable sync" gets the new bucket.
         try mac.configuration.change { $0.graphs = [] }
@@ -90,10 +88,9 @@ extension LogStore {
         let question = try #require(dialog.asked.withLock { $0.first })
         let warning = try #require(
             dialog.said.withLock { $0.first { $0.contains("(remote-changed)") } })
-        #expect(warning.contains("until you choose “Repair the bucket” in the sync settings"))
-        #expect(SyncAdvice.app.adapted(warning, of: store.directory).contains(
-            "“Merge into another graph” in the sync settings merges this copy"))
-        for text in [question, warning].map({ SyncAdvice.app.adapted($0, of: store.directory) }) {
+        #expect(warning.contains("“Repair the bucket” in the sync settings moves this copy too"))
+        let advice = try #require(dialog.said.withLock { $0.last { $0.contains("To look in") } })
+        for text in [question, warning + advice].map({ SyncAdvice.app.adapted($0, of: store.directory) }) {
             #expect(!text.contains("ge sync") && !text.contains("--"), "\(text)")
             #expect(!text.contains("Enable sync"), "\(text)")
             #expect(!text.contains("<graph id>") && !text.contains(".."), "\(text)")
@@ -337,8 +334,6 @@ extension LogStore {
             SyncAdvice.app.adapted(describe(error), of: directory)
         }
         #expect(app(RecoveryError.notConfigured(directory)).contains("ge sync") == false)
-        #expect(app(LogStoreError.mergePending(directory)).contains(
-            "“Resume” in the sync settings ends it (merge-pending)"))
         let missing = app(ServiceError.noCredentials(
             BucketID(endpoint: "https://e", bucket: "a b")))
         #expect(missing == "No credentials for bucket a b are stored on this device. “Credentials” in "
@@ -348,7 +343,7 @@ extension LogStore {
             graph: graph, remote: SyncRemote(endpoint: "https://e", bucket: "b", prefix: "p"),
             directory: directory, found: .graph))
         #expect(exists.contains(
-            "run “Merge into another graph” in the sync settings, with the graph id \(graph.hex). "
+            "run “Merge into another graph” in the sync settings (graph id \(graph.hex)). "
                 + "Nothing of this copy was sent (graph-already-exists)"))
         #expect(SyncAdvice.app.adapted(
             "Paused '/graphs/my notes' at /graphs/my notes; --force does it", of: directory)
@@ -373,7 +368,7 @@ extension LogStore {
         #expect(SyncAdvice.app.adapted(
             "`ge sync join --merge '/graphs/my notes' 0a1b --endpoint https://e --bucket b --prefix p` "
                 + "merges it", of: directory)
-            == "“Merge into another graph” in the sync settings, with the graph id 0a1b merges it")
+            == "“Merge into another graph” in the sync settings (graph id 0a1b) merges it")
         let command = "`ge sync resume '/graphs/my notes'` does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }

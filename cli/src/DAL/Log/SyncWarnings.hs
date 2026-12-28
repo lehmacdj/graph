@@ -6,6 +6,7 @@ module DAL.Log.SyncWarnings
   ( syncWarnings,
     SyncState (..),
     warningsOf,
+    waitingRequest,
   )
 where
 
@@ -30,7 +31,16 @@ data SyncState = SyncState
     -- | whether an engine syncs the graph
     runs :: Bool,
     isRetired :: Bool,
-    isMerging :: Bool,
+    -- | a move or a merge that waits for the next engine
+    origin :: Maybe Origin,
+    -- | where the graph is by its database, and by its configuration, which
+    -- matters only without such a request
+    place :: Maybe Place,
+    configuredPlace :: Maybe Place,
+    -- | whether it is a new device that still reads the graph's history
+    isJoining :: Bool,
+    -- | whether the engine has yet to find the graph's place in the bucket empty
+    isFirstSyncPending :: Bool,
     -- | also if the configuration can't be read
     isConfigured :: Bool,
     -- | why the graph's entry in the configuration can't be read
@@ -57,7 +67,7 @@ data SyncState = SyncState
 -- checks both.
 warningsOf :: Text -> UTCTime -> SyncState -> [Text]
 warningsOf dir now s
-  | not s.isSynced = [merging | s.isMerging] <> map (unreadable ". ") (toList s.unreadableEntry)
+  | not s.isSynced = places "" <> map (unreadable ". ") (toList s.unreadableEntry)
   | otherwise = concat [notRunning, clock, failed, map notice s.notices]
   where
     notRunning
@@ -83,7 +93,7 @@ warningsOf dir now s
           ]
     -- each of them alone keeps the graph from syncing
     reasons =
-      [merging | s.isMerging]
+      places waiting'
         <> map paused (toList s.pausedSince)
         <> map unfinished s.recoveries
         <> map (unreadable waiting) (toList s.unreadableEntry)
@@ -117,11 +127,20 @@ warningsOf dir now s
         <> " was interrupted, "
         <> command "resume"
         <> " starts syncing again (recovery-unfinished)"
-    merging =
-      "a merge of this graph into another one was begun and isn't finished; "
-        <> command "resume"
-        <> " goes on with it (merge-pending)"
-    waiting = "; " <> counted s.unsent "waits" "wait" <> " to be sent. "
+    -- both need no engine to be known, and so a local graph has them too
+    places unsentToo =
+      [ waitingRequest dir isStopped request <> unsentToo <> " (move-pending)"
+      | Just request <- [s.origin]
+      ]
+        <> [ remoteChanged dir s recorded wanted unsentToo <> " (remote-changed)"
+           | isNothing s.origin,
+             Just recorded <- [s.place],
+             Just wanted <- [s.configuredPlace],
+             recorded /= wanted
+           ]
+    isStopped = isJust s.pausedSince || not (null s.recoveries)
+    waiting = waiting' <> ". "
+    waiting' = "; " <> counted s.unsent "waits" "wait" <> " to be sent"
     clock =
       [ "this device's clock is "
           <> tshow (abs ms `div` 1000)
@@ -145,11 +164,15 @@ warningsOf dir now s
     failingForADay = do
       since <- s.failingSince
       -- while nothing tries, the time doesn't count
-      guard (s.runs || isNothing s.pausedSince && null s.recoveries)
+      guard (s.runs || not isStopped)
       guard (diffUTCTime now (zonedTimeToUTC since) >= nominalDay)
       pure (day (zonedTimeToLocalTime since))
-    -- the engine records the retirement too
-    errors = filter (\e -> not (s.isRetired && "(device-retired)" `isSuffixOf` e)) s.lastErrors
+    -- the engine records the retirement too, and that the places differ, which
+    -- can be over since
+    errors = filter (not . isSaidAlready) s.lastErrors
+    isSaidAlready e =
+      s.isRetired && "(device-retired)" `isSuffixOf` e
+        || (s.isRetired || not s.runs) && "(remote-changed)" `isSuffixOf` e
     notice text =
       text
         <> ( if isInvalid text
@@ -160,11 +183,104 @@ warningsOf dir now s
         <> command "dismiss"
         <> " dismisses the notices (sync-notice)"
     day = pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
-    command name = shellCommand ("ge sync " <> name <> " " <> shellWord dir)
+    command = commandWith ""
+    commandWith options name = commandOf name dir options
     counted n one several =
       (if n == mostUnsentCounted then "at least " else "")
         <> tshow n
         <> (if n == 1 then " change " <> one else " changes " <> several)
+
+commandOf :: Text -> Text -> Text -> Text
+commandOf name dir options = shellCommand ("ge sync " <> name <> " " <> shellWord dir <> options)
+
+-- | What waits for the next engine of the graph in this directory, and whether
+-- that takes a `ge sync resume`
+waitingRequest :: Text -> Bool -> Origin -> Text
+waitingRequest dir isStopped o =
+  what
+    <> if isStopped
+      then " waits until " <> commandOf "resume" dir "" <> " starts syncing again"
+      else " waits for the sync service"
+  where
+    what
+      | o.kind == "move" =
+          "a move of this graph from " <> bucketOf o.from <> " to " <> bucketOf o.to
+      | otherwise =
+          "a merge of this graph, "
+            <> o.from.graph
+            <> ", which "
+            <> maybe "isn't synced" (("syncs with " <>) . shownRemote) o.from.remote
+            <> ", into "
+            <> shownPlace o.to
+    bucketOf = maybe "no bucket" shownRemote . (.remote)
+
+-- | The configuration names another place than the database, so nothing is sent.
+-- The sync service says the same (RemoteHasChanged in GraphSync/PlaceOfAGraph.swift).
+remoteChanged :: Text -> SyncState -> Place -> Place -> Text -> Text
+remoteChanged dir s recorded wanted waiting =
+  subject
+    <> now
+    <> (if isSame then maybe (shownPlace wanted) shownRemote wanted.remote else shownPlace wanted)
+    <> ". Nothing is sent or received"
+    <> waiting
+    <> ". "
+    <> waysOut
+  where
+    isSame = recorded.graph == wanted.graph
+    subject = if isSame then "this graph" else "this graph, " <> recorded.graph <> ","
+    now
+      | not s.isSynced = " isn't synced, but its configuration names "
+      | otherwise = case recorded.remote of
+          Just remote -> " syncs with " <> shownRemote remote <> ", but its configuration names "
+          Nothing -> " doesn't say which bucket it syncs with, and its configuration names "
+    waysOut
+      | s.isJoining =
+          "This device hasn't read the whole history of its graph yet, so the graph can't go there. \
+          \If the configuration is wrong, "
+            <> add
+            <> " corrects it. Otherwise move the directory away, and join the other one again. \
+               \Nothing is lost then, since nothing was written here"
+      | isSame && s.isSynced && not isRefused =
+          "If the graph was moved there, "
+            <> commandOf "repair" dir ""
+            <> " moves this copy too"
+            <> if isNothing recorded.remote
+              then ""
+              else ". If it is to stay where it is, " <> add <> " corrects the configuration"
+      | otherwise =
+          "If it was merged into the graph there, "
+            <> withRemote "join --merge" (" " <> wanted.graph) wanted.remote
+            <> " merges this copy too"
+            <> if isSame then "" else ". If it is to sync as a graph of its own, " <> add <> " does that"
+    -- another copy of the graph was in the bucket first
+    isRefused = s.isFirstSyncPending && any ("(graph-already-exists)" `isInfixOf`) s.lastErrors
+    add = withRemote "add" "" recorded.remote
+    withRemote name more = \case
+      Nothing -> commandOf name dir more
+      Just remote ->
+        commandOf
+          name
+          dir
+          ( more
+              <> " --endpoint "
+              <> shellWord remote.endpoint
+              <> " --bucket "
+              <> shellWord remote.bucket
+              <> " --prefix "
+              <> shellWord remote.prefix
+          )
+          <> " (and --region if the bucket needs another one than auto)"
+
+shownRemote :: Remote -> Text
+shownRemote remote =
+  remote.endpoint
+    <> " bucket "
+    <> remote.bucket
+    <> (if null remote.prefix then "" else " prefix " <> remote.prefix)
+
+shownPlace :: Place -> Text
+shownPlace place =
+  "graph " <> place.graph <> maybe ", which no bucket holds" ((" with " <>) . shownRemote) place.remote
 
 -- | Counting more changes takes too long.
 mostUnsentCounted :: Int64
@@ -178,7 +294,7 @@ syncState :: LogGraph -> IO SyncState
 syncState g = handle (throwIO . databaseFailure) do
   isSynced <- (== Synced) <$> graphMode g.database
   runs <- if isSynced then engineRuns g.directory else pure False
-  -- a local graph can have an entry that can't be read too
+  -- a local graph can have an entry too
   configuration <- if runs then pure Unknown else configured g.directory
   retired <-
     rows
@@ -191,8 +307,10 @@ syncState g = handle (throwIO . databaseFailure) do
             <> tshow mostUnsentCounted
             <> ")"
         )
-  merging <- state "merge_remote"
-  remotes <- (<>) <$> state "repair_remote" <*> state "remote"
+  graph <- rows "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id'"
+  remote <- state "remote"
+  firstSync <- state "first_sync_pending"
+  maintenance <- graphMaintenance g.database
   offset <- state "clock_offset_ms"
   failure <- state "last_error"
   failingSince <- traverse (utcToLocalZonedTime . fromMilliseconds) . number =<< state "failing_since_ms"
@@ -205,13 +323,19 @@ syncState g = handle (throwIO . databaseFailure) do
   let entry = case configuration of
         Configured found -> Just found
         _ -> Nothing
+      place = do
+        id' <- headMay (text graph)
+        pure Place {graph = id', remote = either (const Nothing) Just . eitherDecodeStrict . encodeUtf8 =<< headMay (text remote)}
   pausedSince <- traverse local (entry >>= (.pausedSince))
   recoveries <- for (maybe [] (.recoveries) entry) \mark -> (mark.kind,) <$> local mark.since
   pure
     SyncState
       { isRetired = not (null retired),
-        isMerging = not (null merging),
-        isBucketKnown = isSynced && not (null remotes),
+        origin = entry >>= (.origin),
+        configuredPlace = (.place) <$> entry,
+        isJoining = maintenance == Just "joining",
+        isFirstSyncPending = not (null firstSync),
+        isBucketKnown = isJust (place >>= (.remote)),
         isConfigured = configuration /= NotConfigured,
         unreadableEntry = case configuration of
           Unreadable reason -> Just reason

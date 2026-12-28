@@ -22,41 +22,28 @@ struct RepairProgress: Equatable {
 /// (docs/storage-sync-next/rebuilding-and-recovery.md, The repair).
 extension LogStore {
     /// Asks the engine to put back into the bucket what this device holds and
-    /// the bucket lacks. This doesn't need the engine lock. If the graph synced
-    /// with another bucket before, it moves to this one. The repair is done when
+    /// the bucket lacks. This doesn't need the engine lock. The repair is done when
     /// `syncState().repair` is nil again, and `repairReport()` says what it did.
     ///
-    /// A paused graph is for the caller to refuse, since only the configuration
-    /// knows of that.
-    /// - Parameter remote: what the graph's configuration names now.
-    public func requestRepair(of remote: SyncRemote) async throws {
+    /// A graph that is paused, or waits for a move or a merge, is for the caller to
+    /// refuse, since only the configuration knows of that.
+    public func requestRepair() async throws {
         try await transaction(isFlushed: true) {
             guard try tables.mode() == .synced else { throw LogStoreError.notSynced }
             guard try !tables.isRetired(try tables.deviceID()) else {
                 throw LogStoreError.retiredDevice
             }
-            guard try tables.syncState(SyncStateKey.mergeRemote) == nil else {
-                throw LogStoreError.mergePending(directory)
-            }
             try tables.setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
-            try tables.setRemote(SyncStateKey.repairRemote, remote)
             try tables.dropSyncState(SyncStateKey.repairReport)
-            // It is about the bucket that the graph leaves, or says that it has to move.
-            if try tables.remote(SyncStateKey.remote) != remote {
-                try tables.dropLastError()
-            }
         }
         announceChange()
     }
 
     /// To be called before the listings of the first stage, so that a request that
     /// comes during them is noticed: it drops the report that this writes.
-    /// - Parameter remote: the `repairRemote` of the request.
-    public func beginRepair(of remote: SyncRemote?) async throws {
+    public func beginRepair() async throws {
         try await transaction(by: .engine) {
-            guard try tables.isRepairNew(),
-                try tables.remote(SyncStateKey.repairRemote) == remote
-            else { return }
+            guard try tables.isRepairNew() else { return }
             try tables.setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
             try tables.setJSON(SyncStateKey.repairReport, RepairNumbers())
             // Who asked for that waited for a repair before, and has to wait again.
@@ -69,22 +56,6 @@ extension LogStore {
                     "A repair of the bucket was asked for meanwhile, so this device wasn't retired. "
                         + "Try again (repair-requested)", try tables.deviceID(),
                 ])
-        }
-        announceChange()
-    }
-
-    /// Leaves the bucket that the graph synced with for this one, if the user
-    /// asked for a repair of this one.
-    public func moveToRequestedRemote(_ remote: SyncRemote) async throws {
-        try await transaction(by: .engine, isFlushed: true) {
-            guard try tables.repairStage() != nil,
-                try tables.remote(SyncStateKey.repairRemote) == remote,
-                try tables.remote(SyncStateKey.remote) != remote
-            else { return }
-            announceLongWrite()
-            try tables.forgetBucket(for: remote)
-            // It is about the old bucket.
-            try tables.dropLastError()
         }
         announceChange()
     }
@@ -209,7 +180,6 @@ extension LogStore {
             // The marks may have settled what an upload before them had held back.
             if unsent == 0 { try tables.dropNotices(.uploadBlocked) }
             try tables.dropSyncState(SyncStateKey.repair)
-            try tables.dropSyncState(SyncStateKey.repairRemote)
             let current = try files.union(blocked).filter {
                 try db.row(
                     "SELECT 1 FROM data WHERE hash = ? AND inline IS NULL LIMIT 1", [$0]) != nil
@@ -420,7 +390,6 @@ extension LogTables {
             .repairAgain,
         ] { try dropNotices(kind) }
         try setRemote(SyncStateKey.remote, remote)
-        try setRemote(SyncStateKey.repairRemote, remote)
         try setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
     }
 }

@@ -98,9 +98,10 @@ public struct GraphActions: Sendable {
     /// Waits for the engine, and shows its progress and what is in its way.
     /// - Parameter work: what the engine does, for messages.
     /// - Parameter progress: what to show, or nil when the work is done.
+    /// - Parameter showsProblems: false if what is recorded is about something else.
     /// - Returns: false if no engine runs. Then this has said so.
     func waitForEngine(
-        _ work: String,
+        _ work: String, showsProblems: Bool = true,
         progress: @escaping @Sendable (SyncState) async throws -> String?
     ) async throws -> Bool {
         let name = shellQuoted(path)
@@ -117,10 +118,9 @@ public struct GraphActions: Sendable {
                     self.progress(text)
                     (shown, last) = (text, .now)
                 }
-                if let error = state.lastError, error != problem {
-                    warn(error)
-                }
-                problem = state.lastError
+                let now = showsProblems ? state.lastError : nil
+                if let now, now != problem { warn(now) }
+                problem = now
                 return (.waiting(problem: problem), text)
             }
         }
@@ -194,39 +194,35 @@ public struct GraphActions: Sendable {
             }
         }
         let remote = graph.remote
-        // The engine sends nothing to another bucket by itself.
-        let isElsewhere = state.mode == .synced && state.remote != remote.remote
-            && state.repairRemote != remote.remote
+        // The engine sends nothing to another place by itself.
+        let change = state.mode == .local ? nil
+            : RemoteHasChanged(store.directory, state, configured: graph.place)
         warnOfPlace()
         if !hasCredentials {
             warn(ServiceError.noCredentials(remote.bucketID).description)
         }
-        if isElsewhere, given == nil {
-            let recorded = state.remote.map { "\($0)" } ?? "no bucket that it names"
-            warn("The database of \(path) syncs with \(recorded), and its configuration names "
-                + "\(remote.remote). Nothing was changed, and nothing is sent or received. The "
-                + "database is probably a backup from before the graph was moved or merged. If it was "
-                + "moved, \(shellCommand("ge sync repair", shellQuoted(path))) moves this copy too. If it was merged, "
-                + "\(mergeCommand(at: remote)) merges this copy into that graph (remote-changed)")
-        } else if isElsewhere {
-            let old = state.remote.map { "syncs with \($0)" }
-                ?? "doesn't say which bucket it syncs with"
-            let advice = context.advice == .app
-                ? "choose “Repair the bucket” in the sync settings"
-                    + (state.remote.map { ". " + lookingFirst(in: $0, before: remote) } ?? "")
-                : "run \(shellCommand("ge sync repair", shellQuoted(path))). To move a graph, it is better to leave "
-                    + "its configuration as it is, and to run ge sync repair with the new remote "
-                    + "options, since that looks at the old bucket first"
-            warn("The graph \(old), and is configured for \(remote.remote) now. Nothing is sent or "
-                + "received until you \(advice). If it was merged into another graph, "
-                + "\(mergeCommand(at: remote)) merges this copy into that graph (remote-changed)")
+        if let origin = graph.origin {
+            warn(RecoveryError.movePending(store.directory, origin, isStopped: graph.isStopped)
+                .description)
+        } else if let change {
+            if given == nil {
+                say("The configuration of \(path) stays as it is. The graph's database is probably a "
+                    + "backup from before the graph was moved or merged")
+            }
+            warn(context.advice.adapted(change.description, of: store.directory))
+            if given != nil, !state.isRetired, let old = state.remote {
+                say((context.advice == .app ? ""
+                    : "To move a graph, it is better to leave its configuration as it is, and to run "
+                        + "ge sync repair with the new remote options, since that looks at the old "
+                        + "bucket first. ") + lookingFirst(in: old, before: remote))
+            }
         } else {
             say("Syncing \(path) (graph \(state.graph.hex)) with \(remote.remote)")
         }
         await warnOfCopies(of: state.graph, elsewhereThan: remote.remote)
         for stop in graph.stops(of: store.directory) { warn("\(stop)") }
         losses.forEach(warn)
-        if !isElsewhere {
+        if graph.origin == nil, change == nil {
             say("On another device: " + (context.advice == .app
                 ? "“Join a synced graph…” with \(remote.remote) and the graph id \(state.graph.hex)"
                 : "ge sync join <dir> \(state.graph.hex) \(remote.arguments)"))
@@ -238,18 +234,25 @@ public struct GraphActions: Sendable {
     private func whatToAdd(
         _ given: RemoteOptions?, _ configuration: ServiceConfiguration
     ) async throws -> (graph: ConfiguredGraph, state: SyncState) {
-        let entry = configuration.graph(directory: path)
+        let entry = configuration.graph(directory: path)?.graph
         let state = try await store.syncState()
-        guard let remote = given ?? entry?.remote
-            ?? state.remoteToConfigure.map({ configuration.remote($0) })
+        // The entry of another graph says nothing of where this one is.
+        let known = entry?.graph == state.graph ? entry?.remote : nil
+        guard let remote = given ?? known ?? state.remote.map({ configuration.remote($0) })
+            ?? entry?.remote
         else { throw configuration.needsRemote(path) }
         try remote.checkEndpoint()
-        if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
         if state.mode == .local, let maintenance = state.maintenance {
             throw GraphStoreError.inMaintenance(maintenance)
         }
         // What stops the graph isn't for this command to end.
-        var graph = entry?.graph ?? ConfiguredGraph(state.graph, remote: remote)
+        var graph = entry ?? ConfiguredGraph(state.graph, remote: remote)
+        // A request that waits ends only if the user names another bucket.
+        let isRedirected = given != nil && given?.remote != entry?.remote.remote
+        if state.mode == .local || (graph.graph != state.graph && !isRedirected) {
+            try graph.checkNothingWaits(store.directory)
+        }
+        if isRedirected { graph.origin = nil }
         (graph.graph, graph.remote) = (state.graph, remote)
         return (graph, state)
     }
@@ -362,9 +365,10 @@ public struct GraphActions: Sendable {
         let keys = context.keys
         // Before it asks for anything.
         try context.places.check(store.directory)
+        try configured?.graph.checkNothingWaits(store.directory)
         try configured?.graph.checkNotStopped(store.directory)
         try requireCredentials(remote)
-        // Soon, but also if it fails after the step that replaces the entry.
+        // Soon, but also if it fails after it has replaced the entry.
         var hasWarned = false
         defer { if !hasWarned { warnOfLosses(since: configuration) } }
         try await leave(
@@ -380,25 +384,51 @@ public struct GraphActions: Sendable {
                     """
             },
             plan: { recovery in
-                try await recovery.planMerge(
-                    into: graph, at: remote, in: try context.openBucket(remote), keys: keys)
+                do {
+                    return try await recovery.planMerge(
+                        into: graph, at: remote, in: try context.openBucket(remote), keys: keys)
+                } catch RecoveryError.alreadySyncs {
+                    try await checkEntry(leadsTo: GraphPlace(graph, remote.remote))
+                    throw RecoveryError.alreadySyncs(store.directory, graph, remote.remote)
+                }
             })
-        say("Merged \(path) into graph \(graph.hex), which syncs with \(remote.remote)")
         warnOfLosses(since: configuration)
         hasWarned = true
         warnOfPlace()
+        guard try await waitForStep("merge", to: GraphPlace(graph, remote.remote)) else { return }
+        say("Merged \(path) into graph \(graph.hex), which syncs with \(remote.remote)")
         try await waitForRepair()
     }
 
+    /// For a graph that is at this place already: throws if its entry names another one.
+    private func checkEntry(leadsTo place: GraphPlace) async throws {
+        let state = try await store.syncState()
+        guard let entry = try context.configuration.load().graph(directory: path)?.graph,
+            entry.place != place,
+            let change = RemoteHasChanged(store.directory, state, configured: entry.place)
+        else { return }
+        throw change
+    }
+
+    /// Waits until an engine starts, which first takes the graph to its new place.
+    /// - Returns: false if no engine runs. Then this has said so.
+    private func waitForStep(_ name: String, to place: GraphPlace) async throws -> Bool {
+        try await waitForEngine("The \(name)", showsProblems: false) {
+            $0.place == place ? nil : "Waiting for the sync service to begin the \(name)"
+        }
+    }
+
+    /// - Parameter warning: what the user has to know first, if nothing can look at the old bucket.
     private func move(
-        from old: RemoteOptions, to new: RemoteOptions, isAgreed: Bool
+        from old: RemoteOptions, to new: RemoteOptions, warning: String? = nil, isAgreed: Bool
     ) async throws {
         try new.checkEndpoint()
         try requireCredentials(new)
+        let graph = try await store.syncState().graph
         try await leave(
-            isAgreed: isAgreed,
+            isAgreed: isAgreed, prompt: warning.map { _ in "Go on without that? [y/N] " },
             question: { state in
-                """
+                warning ?? """
                 \(path) syncs with \(state.remote ?? old.remote). The move makes it sync with \
                 \(new.remote), and sends everything there that it holds.
                 """
@@ -408,19 +438,22 @@ public struct GraphActions: Sendable {
                     return try await recovery.planMove(to: new, in: try context.openBucket(new))
                 } catch RecoveryError.alreadySyncs {
                     // Its entry was changed, and nothing has moved.
-                    throw ServiceError.configuredElsewhere(path, database: new, entry: old)
+                    try await checkEntry(leadsTo: GraphPlace(graph, new.remote))
+                    throw RecoveryError.alreadySyncs(store.directory, graph, new.remote)
                 }
             })
-        say("Moved \(path) to \(new.remote). Do the same on the graph's other devices, and keep the "
-            + "old bucket until each of them has synced with the new one")
+        say("Move the graph on its other devices too, and keep the old bucket until each of them has "
+            + "synced with the new one")
+        guard try await waitForStep("move", to: GraphPlace(graph, new.remote)) else { return }
+        say("Moved \(path) to \(new.remote)")
         try await waitForRepair()
     }
 
-    /// Checks, looks at the bucket that the graph leaves, asks, and does the step. If
+    /// Checks, looks at the bucket that the graph leaves, asks, and writes the request. If
     /// something has come up since the look, it begins again.
     /// - Parameter question: what the step does, with both buckets.
     private func leave(
-        isAgreed: Bool,
+        isAgreed: Bool, prompt: String? = nil,
         question: (SyncState) -> String,
         plan: @escaping @Sendable (GraphRecovery) async throws -> GraphRecovery.Plan
     ) async throws {
@@ -435,10 +468,10 @@ public struct GraphActions: Sendable {
             if !isAgreed, !canAsk { try await confirm(text, isAgreed: false) }
             do {
                 let report = plan.needsLook
-                    ? try await look(configured: try await entry.read()?.remote.remote) : nil
+                    ? try await look(configured: try await entry.read()?.place) : nil
                 try await confirm(
                     [report?.description, text].compactMap(\.self).joined(separator: "\n"),
-                    isAgreed: isAgreed)
+                    prompt ?? "Go on? [y/N] ", isAgreed: isAgreed)
                 return try await carryOut(plan, after: report)
             } catch LogStoreError.lookAgain {
                 say("The graph, or what other devices have sent, has changed meanwhile, so this looks "
@@ -448,7 +481,7 @@ public struct GraphActions: Sendable {
     }
 
     /// The look at the bucket that the graph leaves, which the user sees.
-    private func look(configured: SyncRemote?) async throws -> LeavingReport {
+    private func look(configured: GraphPlace?) async throws -> LeavingReport {
         say("Looking whether the old bucket has something that this device lacks")
         return try await interruptible(
             "Nothing was changed, and the graph syncs as before. The sync service still ends the "
@@ -505,8 +538,8 @@ public struct GraphActions: Sendable {
         }
         if isInterrupted {
             throw ServiceError.interrupted(
-                "It was too late to stop the step, which is done. The sync service sends what the "
-                    + "bucket lacks, and \(shellCommand("ge sync status", shellQuoted(path))) shows how far it is")
+                "It was too late to take the request back. The sync service does the rest, and "
+                    + "\(shellCommand("ge sync status", shellQuoted(path))) shows how far it is")
         }
     }
 
@@ -520,8 +553,9 @@ public struct GraphActions: Sendable {
         guard state.mode == .synced else { throw LogStoreError.notSynced }
         if state.isRetired { throw LogStoreError.retiredDevice }
         let device = try await store.device(named: text)
-        try context.configuration.load().graph(directory: path)?.graph
-            .checkNotStopped(store.directory)
+        let entry = try context.configuration.load().graph(directory: path)?.graph
+        try entry?.checkNothingWaits(store.directory)
+        try entry?.checkNotStopped(store.directory)
         try await confirm(
             """
             The device \(try await store.label(of: device)) stops syncing \(path) when it next \
@@ -591,7 +625,7 @@ public struct GraphActions: Sendable {
         guard let entry = configuration.unreadable(directory: path) else {
             return RecoveryError.notConfigured(store.directory)
         }
-        let isBucketKnown = try await store.syncState().remoteToConfigure != nil
+        let isBucketKnown = try await store.syncState().remote != nil
         return ServiceError.unreadableEntry(path, reason: entry.reason, isBucketKnown: isBucketKnown)
     }
 
@@ -610,22 +644,19 @@ public struct GraphActions: Sendable {
     }
 
     public func resume() async throws {
-        let recovery = recovery
         let configuration = try context.configuration.load()
-        let before = configuration.graph(directory: path)
-        if before == nil, try await store.pendingMerge() == nil {
+        guard configuration.graph(directory: path) != nil else {
             throw try await lacksEntry(configuration)
         }
-        // The end of a merge makes the entry anew.
-        defer { warnOfLosses(since: configuration) }
-        let hasFinished = try await interruptible(
+        let recovery = recovery
+        let before = try await interruptible(
             "What stopped the graph stays until \(shellCommand("ge sync resume", shellQuoted(path))) is run again"
         ) { try await recovery.resume() }
-        if hasFinished, let remote = try await store.syncState().remote {
-            say("Finished the merge that was interrupted. \(path) syncs with \(remote) now")
-        }
-        say(hasFinished || before?.graph.isStopped == true
+        say(before?.isStopped == true
             ? "Resumed syncing \(path)" : "Syncing \(path) isn't paused")
+        if let origin = before?.origin {
+            say("The \(origin.kind.name) that waits begins when the sync service next syncs the graph")
+        }
     }
 
     // MARK: Repairing and rebuilding
@@ -681,39 +712,45 @@ public struct GraphActions: Sendable {
         let state = try await store.syncState()
         guard state.mode == .synced else { throw LogStoreError.notSynced }
         if state.isRetired { throw LogStoreError.retiredDevice }
-        if state.isMergePending { throw LogStoreError.mergePending(store.directory) }
         if let maintenance = state.maintenance { throw GraphStoreError.inMaintenance(maintenance) }
         let configuration = try context.configuration.load()
         guard let entry = configuration.graph(directory: path) else {
             throw try await lacksEntry(configuration)
         }
+        try entry.graph.checkNothingWaits(store.directory)
         try entry.graph.checkNotStopped(store.directory)
         if let given, given.remote != entry.remote.remote {
             return try await move(from: entry.remote, to: given, isAgreed: isAgreed)
+        }
+        let place = entry.graph.place
+        if place.graph != state.graph {
+            try await checkEntry(leadsTo: state.place)
+            throw RecoveryError.placeChanged(store.directory)
         }
         if let given, given.region != entry.region {
             warn("The graph is configured with the region \(entry.region), and the repair doesn't "
                 + "change that. ge sync add with the remote options does (region-ignored)")
         }
-        let new = entry.remote.remote
-        if state.remote != new, !state.isMovePending(to: new) {
+        if place != state.place {
+            // Somebody has changed the entry, which was no request.
             let others = try await otherGraphs(than: state.graph, at: entry.remote)
-            let question = question(from: state.remote, to: entry.remote)
-            try await confirm(
-                [others, question].compactMap(\.self).joined(separator: "\n"),
-                "Go on without that? [y/N] ", isAgreed: isAgreed)
+            let warning = question(from: state.remote, to: entry.remote)
+            return try await move(
+                from: entry.remote, to: entry.remote,
+                warning: [others, warning].compactMap(\.self).joined(separator: "\n"),
+                isAgreed: isAgreed)
         }
-        // A move has a mark until the entry names its bucket. So while nobody can change the
-        // entry, this can't write over the request of one.
+        // While nobody can change the entry, no move or merge can come between.
         try await changeConfiguration { configuration in
             guard let now = configuration.graph(directory: path)?.graph else {
                 throw try await lacksEntry(configuration)
             }
+            try now.checkNothingWaits(store.directory)
             try now.checkNotStopped(store.directory)
-            guard now.remote.remote == new else {
+            guard now.place == place, try await store.syncState().place == place else {
                 throw RecoveryError.placeChanged(store.directory)
             }
-            try await store.requestRepair(of: new)
+            try await store.requestRepair()
         }
         try await waitForRepair()
     }

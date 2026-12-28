@@ -1,0 +1,154 @@
+import Foundation
+import GraphLogStore
+import GraphStore
+import Synchronization
+
+/// The entry has changed since it was read, or names a graph that may not sync now. Whoever
+/// starts an engine has to look at it again.
+package struct EntryHasChanged: Error {}
+
+extension GraphEntry {
+    /// The step to a new place, which is part of starting an engine
+    /// (docs/storage-sync-next/rebuilding-and-recovery.md, The place of a graph). Only for whoever
+    /// holds the graph's engine lock and starts its engine next.
+    ///
+    /// If it throws, no engine may start. Once the database is where the request leads, the engine
+    /// may, also if the request couldn't be removed: the next start removes it.
+    /// - Parameter entry: as it was read under the engine lock.
+    /// - Parameter willChange: called before the request is removed, with what the entry is then,
+    ///   so that a service doesn't take that for a change by someone else.
+    /// - Returns: what the entry is now, and why the request is still there.
+    package func finishRequest(
+        of store: LogStore, as entry: ConfiguredGraph,
+        willChange: @Sendable (ConfiguredGraph) async -> Void = { _ in }
+    ) async throws -> (entry: ConfiguredGraph, failure: (any Error)?) {
+        guard let origin = entry.origin else { return (entry, nil) }
+        var after = entry
+        after.origin = nil
+        let isDone = Mutex(false)
+        do {
+            try await change { [after] current in
+                guard current == entry, !entry.isStopped else { throw EntryHasChanged() }
+                // The step is not to outlast the entry that asks for it.
+                try await flush()
+                // Otherwise somebody has changed the entry since.
+                if origin.to == entry.place, let remote = origin.to.remote {
+                    try await store.go(
+                        to: remote, of: origin.to.graph, key: origin.kind.key, from: origin.from,
+                        as: origin.device)
+                }
+                isDone.withLock { $0 = true }
+                await willChange(after)
+                current = after
+            }
+        } catch where isDone.withLock({ $0 }) {
+            return (entry, error)
+        }
+        return (after, nil)
+    }
+}
+
+/// The configuration names another place than the database. No engine makes a request then.
+public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConvertible, LocalizedError {
+    var directory: URL
+    var recorded: GraphPlace
+    var configured: GraphPlace
+    var isSynced: Bool
+    /// Whether the graph is still incomplete, so that it can't go anywhere.
+    var isJoining: Bool
+    /// Whether the device is retired, or another copy of the graph was in the bucket first. Then
+    /// the graph can only get to another place as a new device.
+    var needsMerge: Bool
+
+    /// Nil if the places are the same.
+    public init?(_ directory: URL, _ state: SyncState, configured: GraphPlace) {
+        guard state.place != configured else { return nil }
+        self.init(
+            directory: directory, recorded: state.place, configured: configured,
+            isSynced: state.mode == .synced, isJoining: state.maintenance == .joining,
+            needsMerge: state.isRetired || state.isRefused)
+    }
+
+    init(
+        directory: URL, recorded: GraphPlace, configured: GraphPlace, isSynced: Bool,
+        isJoining: Bool, needsMerge: Bool
+    ) {
+        (self.directory, self.recorded, self.configured) = (directory, recorded, configured)
+        (self.isSynced, self.isJoining, self.needsMerge) = (isSynced, isJoining, needsMerge)
+    }
+
+    static let code = "(remote-changed)"
+
+    /// Without the code. `ge` says the same (DAL/Log/SyncWarnings.hs).
+    /// - Parameter waiting: what isn't sent.
+    func text(waiting: String = "") -> String {
+        let isSame = recorded.graph == configured.graph
+        let word = shellQuoted(directory.path)
+        let add = command("ge sync add", word, at: recorded.remote)
+        var text = isSame ? "this graph" : "this graph, \(recorded.graph.hex),"
+        text += !isSynced ? " isn't synced, but its configuration names "
+            : recorded.remote.map { " syncs with \($0), but its configuration names " }
+            ?? " doesn't say which bucket it syncs with, and its configuration names "
+        text += (isSame ? configured.remote.map { "\($0)" } : nil) ?? "\(configured)"
+        text += ". Nothing is sent or received\(waiting). "
+        if isJoining {
+            return text + "This device hasn't read the whole history of its graph yet, so the graph "
+                + "can't go there. If the configuration is wrong, \(add) corrects it. Otherwise move "
+                + "the directory away, and join the other one again. Nothing is lost then, since "
+                + "nothing was written here"
+        }
+        if isSame, isSynced, !needsMerge {
+            return text + "If the graph was moved there, \(shellCommand("ge sync repair", word)) moves this "
+                + "copy too"
+                + (recorded.remote == nil ? "" : ". If it is to stay where it is, \(add) corrects the "
+                    + "configuration")
+        }
+        let merge = command(
+            "ge sync join --merge", word, configured.graph.hex, at: configured.remote)
+        return text + "If it was merged into the graph there, \(merge) merges this copy too"
+            + (isSame ? "" : ". If it is to sync as a graph of its own, \(add) does that")
+    }
+
+    public var description: String {
+        let text = text()
+        return "\(text.prefix(1).uppercased())\(text.dropFirst()) \(Self.code)"
+    }
+    public var errorDescription: String? { description }
+}
+
+extension SyncState {
+    /// Whether another copy of the graph was in the bucket first. Then nothing was sent from here.
+    var isRefused: Bool {
+        isFirstSyncPending && lastErrors.contains { $0.contains(GraphAlreadyExists.code) }
+    }
+}
+
+/// A command for a user who may have to add a region, which no database records.
+/// - Parameter arguments: as a shell takes them.
+private func command(_ program: String, _ arguments: String..., at remote: SyncRemote?) -> String {
+    let words = arguments.joined(separator: " ")
+    guard let remote else { return shellCommand(program, words) }
+    return shellCommand(
+        program, words, "--endpoint", shellQuoted(remote.endpoint), "--bucket",
+        shellQuoted(remote.bucket), "--prefix", shellQuoted(remote.prefix))
+        + " (and --region if the bucket needs another one than auto)"
+}
+
+extension GraphOrigin {
+    /// What waits, and for what, without a code.
+    /// - Parameter isStopped: whether the graph is paused or has a recovery's mark.
+    func text(_ directory: URL, isStopped: Bool) -> String {
+        let what = switch kind {
+        case .move:
+            "a move of this graph from \(from.remote.map { "\($0)" } ?? "no bucket") to "
+                + "\(to.remote.map { "\($0)" } ?? "no bucket")"
+        case .merge:
+            "a merge of this graph, \(from.graph.hex), which "
+                + (from.remote.map { "syncs with \($0)" } ?? "isn't synced") + ", into \(to)"
+        }
+        return what + (isStopped
+            ? " waits until \(shellCommand("ge sync resume", shellQuoted(directory.path))) starts "
+                + "syncing again"
+            : " waits for the sync service")
+    }
+}

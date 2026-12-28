@@ -132,7 +132,7 @@ import Testing
         front.before { [files] request, key in
             if state == .refused, request == .put, files.isBlob(key) { throw UploaderTests.tooLarge }
         }
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         let cycle = try await device.engine.completeCycle()
         #expect(try await device.store.syncState().repair == nil)
         #expect(cycle.error == nil)
@@ -283,7 +283,7 @@ import Testing
         }
         _ = try await device.engine.completeCycle()
         let store = device.store
-        try await store.requestRepair(of: testRemote)
+        try await store.requestRepair()
         // It finds that this file lacks, and leaves it to the call.
         try await files.addFile(device, 0)
         _ = await device.engine.cycle(.now)
@@ -298,7 +298,7 @@ import Testing
                 case .cutOff, .endsInTheLastRound: break
                 case .paused: isStopped.change { $0 = true }
                 case .rejoin: try? await store.requestRejoin(of: try await store.deviceID())
-                case .repair: try? await store.requestRepair(of: testRemote)
+                case .repair: try? await store.requestRepair()
                 }
             }
         }
@@ -328,20 +328,6 @@ import Testing
         bucket.onCycle.change { $0 = { _ in } }
         #expect(try await device.engine.completeCycle().errors == downloads)
         #expect(try await files.unsent(device) == 0)
-    }
-
-    /// While something else has to come first, nothing went wrong.
-    @Test func isSilentWhileAMergeWaits() async throws {
-        let device = try await TestDevice(front, files.clock), store = device.store
-        try await device.addNode()
-        try await store.run("INSERT INTO sync_state VALUES ('merge_remote', '{}')")
-        let cycle = try await device.engine.completeCycle()
-        #expect(cycle.state == .waiting)
-        #expect(cycle.errors == [])
-        #expect(try await store.syncState().lastErrors == [])
-        #expect(try await files.unsent(device) == 1)
-        try await store.run("DELETE FROM sync_state WHERE key = 'merge_remote'")
-        #expect(try await device.engine.completeCycle().sent == 1)
     }
 
     /// A new engine that hasn't uploaded anything doesn't know what is refused.
@@ -432,7 +418,7 @@ import Testing
                     try await files.addFile(device, .random(in: 0...255, using: &random))
                 }
             }
-            if chance(10) { try await store.requestRepair(of: testRemote) }
+            if chance(10) { try await store.requestRepair() }
             if chance(20) { try await store.requestRejoin(of: try await store.deviceID()) }
             let isPaused = chance(20)
             isStopped.change { $0 = isPaused }
@@ -521,11 +507,11 @@ import Testing
         front.before { request, other in
             if request == .put, other == key { throw UploaderTests.tooLarge }
         }
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         try await expectSaid(try await device.engine.completeCycle(), device)
         #expect(try await device.store.notices().count == 1)
         _ = try await bucket.put(key, .data(data), if: .none)
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         #expect(try await device.engine.completeCycle().error == nil)
         #expect(try await files.unsent(device) == 0)
         #expect(try await device.store.notices() == [])

@@ -43,23 +43,20 @@ public final class EmbeddedService {
         return task
     }
 
-    /// Ends what recoveries have left that were interrupted when the app ended. Only for the
+    /// Removes the marks of recoveries that were interrupted when the app ended. Only for the
     /// app's start, since later a mark can be that of a recovery which still runs. The user's
     /// pause stays.
-    /// - Parameter graphs: all of the app's. A graph that wasn't configured has no mark.
     @discardableResult
-    public func finishInterrupted(in graphs: [URL]) -> Task<Void, Never> {
+    public func finishInterrupted() -> Task<Void, Never> {
         enqueue { [self] in
-            let configured = (try? context.configuration.load().graphs) ?? []
-            var paths = graphs.map { realPath($0.path) }
-            paths += configured.map(\.directory).filter { !paths.contains($0) }
-            for path in paths {
+            for entry in (try? context.configuration.load().graphs) ?? [] where !entry.recoveries.isEmpty {
+                let path = entry.directory
                 do {
-                    guard try await Self.finishInterrupted(path, context) else { continue }
+                    try await Self.finishInterrupted(entry, context)
                     logger.notice("Finished an interrupted recovery of \(path, privacy: .public)")
                 } catch {
                     logger.error("""
-                        Can't look for an interrupted recovery of \(path, privacy: .public): \
+                        Can't finish an interrupted recovery of \(path, privacy: .public): \
                         \(describe(error), privacy: .public)
                         """)
                 }
@@ -67,23 +64,14 @@ public final class EmbeddedService {
         }
     }
 
-    /// - Returns: false if there was none.
     @concurrent private nonisolated static func finishInterrupted(
-        _ path: String, _ context: ServiceContext
-    ) async throws -> Bool {
-        try checkGraph(at: path)
-        let store = try LogStore(
-            at: URL(filePath: path, directoryHint: .isDirectory), options: context.storeOptions)
-        let entry = context.configuration.entry(directory: path)
-        let hasMarks = try await entry.read()?.recoveries.isEmpty == false
-        guard try await store.pendingMerge() != nil || hasMarks else { return false }
-        let before = try context.configuration.load()
-        try await GraphRecovery(store, entry: entry).resume(keepsPause: true)
-        // Nobody waits for this, so it stays until the user has seen it.
-        for loss in before.losses(path, since: context.configuration) {
-            try await store.addNotice(.entryReplaced, loss)
-        }
-        return true
+        _ entry: GraphConfiguration, _ context: ServiceContext
+    ) async throws {
+        try checkGraph(of: entry)
+        let store = try LogStore(at: entry.url, options: context.storeOptions)
+        try await GraphRecovery(
+            store, entry: context.configuration.entry(directory: entry.directory)
+        ).resume(keepsPause: true)
     }
 
     /// Syncs the configured graphs until `stop`. Nothing if it does already.

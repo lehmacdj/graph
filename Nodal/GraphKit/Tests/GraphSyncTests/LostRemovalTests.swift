@@ -33,7 +33,7 @@ import Testing
         for key in lost { try await world.old.bucket.delete(key) }
 
         for machine in [other, backup] {
-            try await machine.store.requestRepair(of: testRemote)
+            try await machine.store.requestRepair()
             try await machine.cycle()
         }
         try await world.settle([other, backup])

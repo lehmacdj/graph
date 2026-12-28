@@ -97,7 +97,7 @@ import Testing
         #expect(try await b.look().otherDevices == [])
         // A local graph has nothing to leave.
         let local = try await world.local()
-        await #expect(throws: LogStoreError.notSynced) { try await LastLook.begin(local.store) }
+        await #expect(throws: LogStoreError.notSynced) { try await LastLook.begin(local.store, configured: nil) }
     }
 
     /// Everything that may be lost is said, and nothing else.
@@ -172,7 +172,7 @@ import Testing
     }
 
     /// The user can go on without the bucket, and learns what is missing here.
-    @Test(arguments: ["offline", "retired", "no engine", "other entry", "no remote", "no key"])
+    @Test(arguments: ["offline", "retired", "no entry", "other entry", "no remote", "no key"])
     func outOfReach(reason: String) async throws {
         let (a, original) = try await pair()
         var b = original
@@ -185,9 +185,9 @@ import Testing
             try await retire(b)
             try await b.cycle()
             code = "device-retired"
-        case "no engine":
+        case "no entry":
             b = try b.copied()
-            code = "(test)"
+            code = "(not-configured)"
         case "other entry":
             b = try b.copied(ConfiguredGraph(testGraph, remote: newOptions))
             code = "remote-changed"
@@ -212,7 +212,7 @@ import Testing
     /// The engine finds out while the user waits.
     @Test func retiredDuringTheLook() async throws {
         let (_, b) = try await pair()
-        let look = try await LastLook.begin(b.store)
+        let look = try await LastLook.begin(b.store, configured: testPlace)
         #expect(try await look.advance() == .waiting(problem: nil))
         try await retire(b)
         try await b.cycle()
@@ -237,7 +237,7 @@ import Testing
     /// device holds back. Nobody else has that one.
     @Test func changeNamedDuringTheLook() async throws {
         let (a, b) = try await pair()
-        let look = try await LastLook.begin(b.store)
+        let look = try await LastLook.begin(b.store, configured: testPlace)
         try await finishRepair(b)
         let before = try await a.files()
         try await a.addFile(5)
@@ -276,7 +276,7 @@ import Testing
         try await a.addNode()
         for machine in [a, b] { try await machine.cycle() }
         try await b.addNode()
-        let look = try await LastLook.begin(b.store)
+        let look = try await LastLook.begin(b.store, configured: testPlace)
         try await finishRepair(b)
         #expect(try await look.advance() == .waiting(problem: nil))
         if wasNamed {
@@ -299,7 +299,7 @@ import Testing
         let (a, _) = try await pair()
         try await plant(isNewer ? 2 : nil)
         if !isDuringTheLook { #expect(try await !a.look().isComplete) }
-        let look = try await LastLook.begin(a.store)
+        let look = try await LastLook.begin(a.store, configured: testPlace)
         if isDuringTheLook { try await finishRepair(a) }
         for kind in [NoticeKind.upgradeNeeded, .invalidSegment] {
             try await a.store.setNotices(kind, [])
@@ -340,7 +340,7 @@ import Testing
         #expect(!again.isComplete)
         try await b.recovery.carryOut(plan, after: again)
         // It was about the old bucket.
-        try await b.store.moveToRequestedRemote(otherRemote)
+        _ = try await b.device()
         #expect(try await b.store.unusable() == UnusableObjects())
         try await b.cycle()
         #expect(try await b.hasLeft())
@@ -385,7 +385,7 @@ import Testing
                 device: testDevice(1), positions: 1...1, tag: TagPrefix(uncheckedBytes: Data(count: 16)),
                 size: 1),
             isNewer: false)
-        let report = try await LastLook.begin(a.store).giveUp("(test)")
+        let report = try await LastLook.begin(a.store, configured: testPlace).giveUp("(test)")
         #expect(report.unreadableSegments == min(before + 1, 1_000))
         #expect("\(report)".split(separator: "\n").contains { $0.hasPrefix(text) }, "\(report)")
     }
@@ -421,7 +421,7 @@ import Testing
         try Data([1]).write(to: piece)
         try FileManager.default.setAttributes(
             [.modificationDate: Date.distantFuture], ofItemAtPath: piece.path)
-        let look = try await LastLook.begin(b.store)
+        let look = try await LastLook.begin(b.store, configured: testPlace)
         let hasEnded = Shared(false)
         async let report = {
             let report = try await look.run(patience: .milliseconds(50))
@@ -533,8 +533,7 @@ import Testing
         let (_, b) = try await pair()
         let plan = try await b.recovery.planMove(to: newOptions, in: world.new)
         let report = try await b.look()
-        try await b.store.requestRepair(of: otherRemote)
-        try await b.store.moveToRequestedRemote(otherRemote)
+        try await b.store.move(to: otherRemote)
         await #expect(throws: RecoveryError.placeChanged(b.store.directory)) {
             try await b.recovery.carryOut(plan, after: report)
         }
@@ -543,9 +542,8 @@ import Testing
 
     @Test func graphChangesDuringTheLook() async throws {
         let (_, b) = try await pair()
-        let look = try await LastLook.begin(b.store)
-        try await b.store.requestRepair(of: otherRemote)
-        try await b.store.moveToRequestedRemote(otherRemote)
+        let look = try await LastLook.begin(b.store, configured: testPlace)
+        try await b.store.move(to: otherRemote)
         await #expect(throws: LogStoreError.lookAgain) { try await look.advance() }
     }
 
@@ -555,13 +553,13 @@ import Testing
         let device = try #require(try await b.device())
         let engine = Task { await device.engine.run() }
         // Beside many other tests, the engine can take long.
-        #expect(try await LastLook.begin(b.store).run(patience: .seconds(280)).isComplete)
+        #expect(try await LastLook.begin(b.store, configured: testPlace).run(patience: .seconds(280)).isComplete)
         #expect(try await b.heldFiles() == a.files())
 
         world.old.before { _, _ in throw InMemoryObjectStore.Fault(.list).error }
         let problems = Shared<[String?]>([])
         let changes = await b.store.changes()
-        let look = try await LastLook.begin(b.store)
+        let look = try await LastLook.begin(b.store, configured: testPlace)
         for await _ in changes where try await b.store.syncState().lastError != nil { break }
         let offline = try await look.run(patience: .milliseconds(200)) { problem in
             problems.change { $0.append(problem) }
@@ -573,7 +571,7 @@ import Testing
         await engine.value
 
         let alone = try b.copied()
-        let report = try await LastLook.begin(alone.store).run()
+        let report = try await LastLook.begin(alone.store, configured: testPlace).run()
         #expect(report.unfinished?.contains("sync-service-not-running") == true)
         // It can't tell why.
         #expect(report.unfinished?.contains("paused or not configured") == true)
@@ -668,68 +666,59 @@ import Testing
         #expect(await world.new.bucket.keys == [])
     }
 
-    /// The local step is refused. Then nothing has changed.
-    @Test(arguments: ["retired", "maintenance", "locked"])
-    func refusedStep(reason: String) async throws {
+    /// The request is refused. Then nothing has changed.
+    @Test(arguments: ["retired", "maintenance"])
+    func refusedRequest(reason: String) async throws {
         let (_, b) = try await pair()
         let plan = try await b.recovery.planMove(to: newOptions, in: world.new)
         let report = try await b.look()
-        var other: SQLiteConnection?
-        switch reason {
-        case "retired":
+        if reason == "retired" {
             try await retire(b)
             try await b.cycle()
-        case "maintenance":
+        } else {
             try await b.store.run("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
-        default:
-            // Another program writes for longer than the 5 seconds.
-            other = try LogStore.openDatabase(in: b.store.directory, create: false)
-            try other?.execute("BEGIN IMMEDIATE")
         }
         await #expect(throws: (any Error).self) {
             try await b.recovery.carryOut(plan, after: report)
         }
-        try other?.execute("ROLLBACK")
         #expect(await b.entry == ConfiguredGraph(testGraph, remote: oldOptions))
-        if reason == "locked" { #expect(try await b.cycle()?.state == .syncing) }
     }
 
     /// The sync service hasn't run since the move. Nothing else begins, and nothing
     /// calls the move off.
     @Test func moveThatNoEngineHasBegun() async throws {
         let (a, _) = try await pair()
-        try await a.leave(into: nil)
-        let settings = try await a.store.settings()
-        let pending = LogStoreError.movePending(a.store.directory)
-        await #expect(throws: pending) { try await a.recovery.planMove(to: oldOptions, in: world.old) }
-        await #expect(throws: pending) { try await a.planMerge() }
-        await #expect(throws: pending) { try await LastLook.begin(a.store) }
-        await #expect(throws: pending) {
-            try await LastLook.begin(a.store, configured: otherRemote)
+        try await a.ask(into: nil)
+        let (settings, entry) = (try await a.store.settings(), await a.entry)
+        for body in [
+            { _ = try await a.recovery.planMove(to: oldOptions, in: a.world.old) },
+            { _ = try await a.planMerge() },
+        ] as [@Sendable () async throws -> Void] {
+            await #expect { try await body() } throws: {
+                "\($0)".contains("a move of this graph from") && "\($0)".contains("(move-pending)")
+            }
         }
         #expect(try await a.store.settings() == settings)
+        #expect(await a.entry == entry)
         #expect(try await a.cycle()?.state == .syncing)
         #expect(try await a.hasLeft())
         // Now it can go back.
         _ = try await a.recovery.planMove(to: oldOptions, in: world.old)
     }
 
-    /// The entry can't be written after the request. The engine repairs the old
-    /// bucket, and the user begins again.
+    /// The request can't be written. Nothing has happened then, and the user begins again.
     @Test func entryStaysBehind() async throws {
         let (a, _) = try await pair()
         let plan = try await a.recovery.planMove(to: newOptions, in: world.new)
         let report = try await a.look()
+        let settings = try await a.store.settings()
         await a.failWrites(to: newOptions)
-        await #expect(throws: Stopped.self) {
+        await #expect(throws: POSIXError.self) {
             try await a.recovery.carryOut(plan, after: report)
         }
         #expect(await a.entry == ConfiguredGraph(testGraph, remote: oldOptions))
-        #expect(try await a.store.syncState().repairRemote == otherRemote)
-        // Before an engine has run, and after it.
-        _ = try await a.recovery.planMove(to: newOptions, in: world.new)
+        #expect(try await a.store.settings() == settings)
         #expect(try await a.cycle()?.state == .syncing)
-        #expect(try await a.store.syncState().repair == nil)
         #expect(await world.new.bucket.keys == [])
         await a.failWrites(to: nil)
         try await a.leave(into: nil)
@@ -754,7 +743,7 @@ import Testing
             let text = "\(error)"
             return text.contains("ge sync resume") && text.contains("still doesn't sync")
                 && text.contains("errno 28") && text.contains("sync-service-busy") != isDone
-                && text.contains("The graph was moved") == isDone
+                && text.contains("The move is asked for") == isDone
         }
         #expect(await entry.read()?.remote == (isDone ? newOptions : oldOptions))
         #expect(await entry.read()?.recoveries.map(\.kind) == [.move])
@@ -783,6 +772,8 @@ import Testing
             try await a.recovery.resume()
             #expect(await a.entry?.isStopped == false)
             try await a.addFile(8)
+            _ = try await a.device()
+            #expect(await a.entry?.origin == nil)
             if await a.entry?.remote == oldOptions {
                 #expect(await world.new.bucket.keys == [])
                 try await a.leave(into: nil)
@@ -809,14 +800,16 @@ private actor StuckEntry: GraphEntry {
     func read() -> ConfiguredGraph? { entry }
 
     func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
-    ) throws -> T {
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
+    ) async throws -> T {
         var new = Optional(entry)
-        let result = try body(&new)
+        let result = try await body(&new)
         guard let new, new.isStopped else { throw DiskFull() }
         entry = new
         return result
     }
+
+    func flush() {}
 }
 
 extension LogStore {

@@ -269,8 +269,7 @@ import Testing
         }
     }
 
-    /// The settings are read as soon as the merge is in the database, before the action ends, or while
-    /// another program merges the graph.
+    /// The merge is done after the action has ended, or while another program asked for it.
     @Test func opensAgainOnceTheGraphIsAnother() async throws {
         let target = try await graph("target"), source = try await graph("source")
         let first = await settings(target)
@@ -284,6 +283,12 @@ import Testing
         var agreeing = context
         agreeing.confirm = { _ in true }
         try await GraphActions(source, agreeing).merge(into: try await target.graphID(), remote: remote)
+        await settings.load().value
+        #expect(opened == [])
+        // the next engine does it
+        try await whileSyncing {
+            try await eventually("the merge") { try await source.graphID() == target.graphID() }
+        }
         #expect(opened == [])
         await settings.load().value
         #expect(opened == [source.directory])

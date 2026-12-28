@@ -530,16 +530,20 @@ private struct FileGraphEntry: GraphEntry {
     func read() throws -> ConfiguredGraph? { try file.load().graph(directory: directory)?.graph }
 
     func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
-    ) throws -> T {
-        try file.change {
-            let old = $0.graph(directory: directory)?.graph
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
+    ) async throws -> T {
+        try await file.change { configuration in
+            let old = configuration.graph(directory: directory)?.graph
             var graph = old
-            let result = try body(&graph)
-            if let graph, graph != old { $0.set(GraphConfiguration(directory: directory, graph)) }
+            let result = try await body(&graph)
+            if let graph, graph != old {
+                configuration.set(GraphConfiguration(directory: directory, graph))
+            }
             return result
         }
     }
+
+    func flush() throws { try file.flush() }
 }
 
 /// An absolute path for one given on the command line. It keeps `..`, since only the file

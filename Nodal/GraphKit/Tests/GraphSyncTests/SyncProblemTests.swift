@@ -19,7 +19,25 @@ import Testing
     }
     private struct State: Decodable {
         struct Mark: Decodable { var kind: String, since: Date }
-        var isSynced, runs, isRetired, isMerging, isConfigured, isBucketKnown: Bool?
+        struct Place: Decodable {
+            var graph: String
+            var endpoint, bucket, prefix: String?
+            var place: GraphPlace {
+                get throws {
+                    GraphPlace(
+                        try #require(GraphID(lowercaseHex: graph)),
+                        try endpoint.map {
+                            SyncRemote(
+                                endpoint: $0, bucket: try #require(bucket),
+                                prefix: try #require(prefix))
+                        })
+                }
+            }
+        }
+        var isSynced, runs, isRetired, isConfigured, isBucketKnown: Bool?
+        var isJoining, isFirstSyncPending: Bool?
+        var place, configured: Place?
+        var origin: GraphOrigin?
         var pausedSince: Date?
         var recoveries: [Mark]?
         var unsent: Int
@@ -45,7 +63,15 @@ import Testing
             state.isSynced = given.isSynced ?? true
             state.isRunning = given.runs ?? false
             state.isRetired = given.isRetired ?? false
-            state.isMerging = given.isMerging ?? false
+            state.origin = given.origin
+            let isRefused = given.isFirstSyncPending == true
+                && given.lastErrors?.contains { $0.contains("graph-already-exists") } == true
+            if let recorded = try given.place?.place, let configured = try given.configured?.place {
+                state.remoteHasChanged = RemoteHasChanged(
+                    directory: URL(filePath: all.directory), recorded: recorded,
+                    configured: configured, isSynced: state.isSynced,
+                    isJoining: given.isJoining ?? false, needsMerge: state.isRetired || isRefused)
+            }
             state.isConfigured = given.isConfigured ?? false
             state.pausedSince = given.pausedSince
             state.recoveries = (given.recoveries ?? []).map {

@@ -28,7 +28,7 @@ import Testing
             front.after(nil)
             #expect(try await store.changeIDs().count < 3)
             try await bucket.delete(segment)
-            try await store.requestRepair(of: testRemote)
+            try await store.requestRepair()
         }
         #expect(try await test.finish(device).changes == 1)
         #expect(await test.bucket.object(segment) == nil)

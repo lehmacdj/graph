@@ -81,7 +81,6 @@ import Testing
         #expect(try await source.store.deviceID() != id)
         #expect(try await source.store.syncState().lastError == nil)
         #expect(await source.entry == ConfiguredGraph(targetGraph, remote: newOptions))
-        #expect(try await source.store.pendingMerge() == nil)
         let left = await world.old.bucket.objects()
         try await source.addFile(10)
         try await source.cycle()
@@ -331,88 +330,11 @@ import Testing
         held.change { $0 = nil }
         _ = consume lock
         try await merged
+        _ = try await source.device()
         #expect(try await source.hasLeft(for: targetGraph))
     }
 
     // MARK: Stops
-
-    /// Between the local step and the configuration, no engine makes a request,
-    /// and nothing else begins, until the graph is resumed.
-    @Test(arguments: [Source.local, .synced, .sameBucket])
-    func configurationIsBehind(kind: Source) async throws {
-        let (target, original) = try await setup(kind)
-        let (changes, files) = try await everything([target, original])
-        let plan = try await original.planMerge()
-        let report = plan.needsLook ? try await original.look() : nil
-        await original.failAfterTheStep()
-        await #expect {
-            try await original.recovery.carryOut(plan, after: report)
-        } throws: { "\($0)".contains("(still-paused)") }
-        #expect(try await original.store.pendingMerge() == newOptions)
-        let source = try await original.restarted()
-        // Someone removes the mark by hand.
-        if var entry = await source.entry {
-            entry.recoveries = []
-            await source.set(entry)
-        } else {
-            await source.set(ConfiguredGraph(testGraph, remote: oldOptions))
-        }
-        let requests = await [world.old.bucket.requestCounts, world.new.bucket.requestCounts]
-        #expect(try await source.cycle()?.state == .waiting)
-        #expect(
-            await [world.old.bucket.requestCounts, world.new.bucket.requestCounts] == requests)
-        try await source.addNode()
-        await #expect(throws: LogStoreError.mergePending(source.store.directory)) {
-            try await source.planMerge()
-        }
-        await #expect(throws: LogStoreError.mergePending(source.store.directory)) {
-            try await source.store.requestRepair(of: otherRemote)
-        }
-        if kind == .local { await source.set(nil) }
-        // As the service does while the merge isn't finished.
-        await source.stopEngine()
-        try await source.recovery.resume()
-        #expect(await source.entry == ConfiguredGraph(targetGraph, remote: newOptions))
-        #expect(try await source.store.pendingMerge() == nil)
-        try await world.expectWhole([target, source], holding: changes, files: files)
-    }
-
-    /// The step is on stable storage before the configuration changes, and the
-    /// configuration before the step's flag goes.
-    /// The mark goes only after that, and before the lock. Without an entry there is none.
-    @Test(arguments: [Source.local, .synced]) func order(kind: Source) async throws {
-        let (_, source) = try await setup(kind)
-        let old = try await source.store.syncState()
-        let other = try source.copied()
-        try await other.leave(into: targetGraph)
-        await #expect(throws: LogStoreError.lookAgain) {
-            try await other.store.merge(
-                into: targetGraph, at: newOptions, key: testKeys(targetGraph).id, from: old)
-        }
-        let writes = Shared<[String]>([])
-        let configured = await source.entry
-        let entry = InMemoryGraphEntry(configured) { [store = source.store] entry in
-            let isPending = try await store.pendingMerge() != nil
-            let isFlushed = try await store.isFlushed()
-            let isHeld = try EngineLock.isHeld(graph: store.directory)
-            // The machine's own engine has the lock before the first change.
-            if entry?.remote == oldOptions { await source.stopEngine() }
-            writes.change {
-                $0.append(
-                    "\(entry?.recoveries.count ?? 0) \(entry?.remote == newOptions) \(isPending) "
-                        + "\(isFlushed) \(isHeld)")
-            }
-        }
-        let plan = try await source.planMerge()
-        let report = plan.needsLook ? try await source.look() : nil
-        try await GraphRecovery(source.store, entry: entry).carryOut(plan, after: report)
-        #expect(
-            writes.value.suffix(2) == (kind == .local
-                ? ["0 true true true true"]
-                : ["1 true true true true", "0 true false true true"]))
-        #expect(writes.value.count == (kind == .local ? 1 : 3))
-        #expect(try !EngineLock.isHeld(graph: source.store.directory))
-    }
 
     /// After a stop at every request, transaction and write of the entry, the user
     /// resumes the graph, and merges it again if it is where it was.
@@ -441,6 +363,8 @@ import Testing
             try await source.recovery.resume()
             #expect(await source.entry?.isStopped != true)
             try await source.addFile(8)
+            _ = try await source.device()
+            #expect(await source.entry?.origin == nil)
             if try await !source.hasLeft(for: targetGraph) {
                 try await source.leave(into: targetGraph)
             }
@@ -515,7 +439,8 @@ import Testing
             $0 = {
                 if isBusy.change({ let was = $0; $0 = true; return was }) { return }
                 defer { isBusy.change { $0 = false } }
-                if try await two.hasLeft(for: targetGraph) {
+                let isAsked = await two.entry?.remote == newOptions
+                if isAsked {
                     try await two.cycle()
                 } else {
                     try await two.recovery.carryOut(plans[1], after: reports[1])
@@ -605,10 +530,10 @@ import Testing
         }
         let (changes, files) = try await everything(machines)
         for machine in machines {
-            if try await machine.hasLeft(for: graph) { continue }
-            // Otherwise its engine has yet to begin with the move.
-            let entry = await machine.entry
-            if !isMove || entry?.remote == oldOptions {
+            // It can have been asked for, and wait for an engine.
+            _ = try await machine.device()
+            #expect(await machine.entry?.origin == nil)
+            if try await !machine.hasLeft(for: graph) {
                 let report = try await machine.leave(into: target)
                 // Another device can have a change that waits for its file, while a later
                 // one that names it was sent.

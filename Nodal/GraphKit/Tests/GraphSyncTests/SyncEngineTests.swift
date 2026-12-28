@@ -19,10 +19,11 @@ struct TestDevice {
     let didCommit: Shared<@Sendable () throws -> Void>
 
     /// - Parameter directory: an existing graph, or nil for a new one.
+    /// - Parameter graph: what the configuration names. By default the one that is there.
     /// - Parameter remote: what the configuration calls the bucket.
     init(
         _ bucket: any ObjectStore, _ clock: TimeBox, at directory: URL? = nil,
-        remote: SyncRemote = testRemote,
+        graph: GraphID? = nil, remote: SyncRemote = testRemote,
         keys: any GraphKeyStore = InMemoryGraphKeyStore(testKeys()), fetches: Int = 1,
         change: (inout EngineOptions) -> Void = { _ in },
         ofStore changeStore: (inout LogStore.Options) -> Void = { _ in }
@@ -39,11 +40,12 @@ struct TestDevice {
                 at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, remote: remote,
                 options: options)
         var engineOptions = testOptions(clock, cache: cache, fetches: fetches)
-        engineOptions.configuredRemote = { remote }
         change(&engineOptions)
+        let there = try await store.graphID()
+        let named = graph ?? there
         engine = SyncEngine(
             store: store, lock: try #require(await EngineLock.tryAcquire(graph: store.directory)),
-            bucket: bucket, remote: remote, keys: keys, options: engineOptions)
+            bucket: bucket, graph: named, remote: remote, keys: keys, options: engineOptions)
     }
 
     /// A copy of the database as it is now.
@@ -949,7 +951,6 @@ extension LogStore {
     @Test func waitsForOthers() async throws {
         for change in [
             "UPDATE meta SET value = 'local' WHERE key = 'mode'",
-            "INSERT INTO sync_state VALUES ('merge_remote', '{}')",
             "INSERT INTO meta VALUES ('maintenance', 'migrating')",
         ] {
             let device = try await TestDevice(front, clock)
@@ -1137,7 +1138,7 @@ extension LogStore {
         let device = try await TestDevice(front, clock)
         defer { withExtendedLifetime(device) {} }
         try await device.addNode()
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         var looks = 0
         let wait = try await LogStore.waitForEngine(
             of: device.store, patience: .milliseconds(1)

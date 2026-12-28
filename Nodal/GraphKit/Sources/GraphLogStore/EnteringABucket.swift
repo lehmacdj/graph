@@ -21,37 +21,39 @@ extension LogStore {
         return isSwitched
     }
 
-    /// The local step of a merge: the database becomes a new device of another
-    /// graph, or of another copy of its own, and a repair sends what it holds there.
-    /// The configuration must follow, and then `endMerge`. Until then no engine
-    /// syncs the graph. `GraphRecovery` does what comes before and after.
-    /// - Parameter source: as it was when the user was asked.
-    /// - Parameter key: that of the target.
-    public func merge(
-        into graph: GraphID, at remote: RemoteOptions, key: KeyID, from source: SyncState
+    /// The step of a move or a merge (docs/storage-sync-next/rebuilding-and-recovery.md, The place
+    /// of a graph). It takes the database to its new place, which a repair then fills. Nothing
+    /// happens if the database isn't at the origin any more, as after an earlier call that was
+    /// interrupted, or if it is another device's.
+    ///
+    /// When this returns, whatever the database says of its place is on stable storage, so the
+    /// request can go.
+    /// - Parameter key: that of the target of a merge, for which the database becomes a new
+    ///   device. Nil for a move.
+    public func go(
+        to remote: SyncRemote, of graph: GraphID, key: KeyID?, from origin: GraphPlace,
+        as device: DeviceID
     ) async throws {
-        try await transaction(isFlushed: true) {
-            guard try syncState().isPlace(of: source) else { throw LogStoreError.lookAgain }
+        // Also during a rebuild, which goes on afterwards.
+        let hasGone = try await transaction(by: .request, isFlushed: true) {
+            let state = try syncState()
+            guard state.place == origin, state.device == device else {
+                // SQLite flushes only what it writes, and with it all that came before.
+                try tables.setSyncState(SyncStateKey.flush, 1)
+                try tables.dropSyncState(SyncStateKey.flush)
+                return false
+            }
             announceLongWrite()
-            try tables.enterBucket(remote.remote, graph: graph, key: key, isFirstSync: false)
-            try tables.setJSON(SyncStateKey.mergeRemote, remote)
+            if let key {
+                try tables.enterBucket(remote, graph: graph, key: key, isFirstSync: false)
+            } else {
+                try tables.forgetBucket(for: remote)
+                // It is about the old bucket.
+                try tables.dropLastError()
+            }
+            return true
         }
-        announceChange()
-    }
-
-    /// What the configuration must name before `endMerge`. Nil if no merge waits
-    /// for that.
-    public func pendingMerge() throws -> RemoteOptions? {
-        try read { try tables.json(SyncStateKey.mergeRemote) }
-    }
-
-    /// Records that the configuration names the target, and is on stable storage.
-    /// This is flushed: if the flag came back later, no engine would start.
-    public func endMerge() async throws {
-        try await transaction(isFlushed: true) {
-            try tables.dropSyncState(SyncStateKey.mergeRemote)
-        }
-        announceChange()
+        if hasGone { announceChange() }
     }
 
     /// Records that the graph's place in the bucket is this device's own. This is
@@ -66,7 +68,7 @@ extension LogStore {
 }
 
 extension LogTables {
-    /// The local step of a switch to synced and of a merge: the database becomes a
+    /// What a switch to synced and a merge do: the database becomes a
     /// new device of this graph in this bucket, which a repair then fills. The
     /// transaction must be flushed.
     /// - Parameter isFirstSync: whether the place must turn out to be empty. For a

@@ -38,7 +38,7 @@ final class SyncSettings: Identifiable {
             }
         }
         /// Whether "Resume" has something to do.
-        var isStopped: Bool { entry?.graph.isStopped == true || state.isMergePending }
+        var isStopped: Bool { entry?.graph.isStopped == true }
         var isKeyNeeded = false
     }
 

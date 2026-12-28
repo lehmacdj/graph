@@ -72,8 +72,17 @@ extension LogStore {
     func repair(_ device: TestDevice, _ remote: SyncRemote = testRemote) async throws
         -> RepairReport
     {
-        try await device.store.requestRepair(of: remote)
+        try await ask(device, remote)
         return try await finish(device)
+    }
+
+    /// Asks for the repair, after the step to that bucket if the graph is elsewhere.
+    func ask(_ device: TestDevice, _ remote: SyncRemote) async throws {
+        if try await device.store.syncState().remote == remote {
+            try await device.store.requestRepair()
+        } else {
+            try await device.store.move(to: remote)
+        }
     }
 
     /// Cycles of all until each has seen what the others sent, with a complete
@@ -165,40 +174,40 @@ extension LogStore {
 
     // MARK: The request
 
+    /// It names no bucket, so it can only be about the one where the graph is.
     @Test func request() async throws {
         let device = try await device()
         let commits = Shared(0)
         device.didCommit.change { $0 = { commits.change { $0 += 1 } } }
-        try await device.store.requestRepair(of: otherRemote)
+        try await device.store.requestRepair()
         #expect(commits.value == 1)
         let state = try await device.store.syncState()
-        #expect(state.repair == .reading)
-        #expect(state.repairRemote == otherRemote)
+        #expect(state.repair == .reading && state.isRepairNew)
         #expect(state.remote == testRemote)
         #expect(try await device.store.isFlushed())
 
         // Without the engine lock, and by another connection.
+        try await device.store.beginRepair()
         let other = try LogStore(at: device.store.directory, options: .test())
-        try await other.requestRepair(of: testRemote)
-        #expect(try await device.store.syncState().repairRemote == testRemote)
+        try await other.requestRepair()
+        #expect(try await device.store.syncState().isRepairNew)
     }
 
     @Test func refusals() async throws {
         let local = try LogStore.create(
             at: temporaryGraphDirectory(), mode: .local, options: .test())
-        await #expect { try await local.requestRepair(of: testRemote) } throws: {
+        await #expect { try await local.requestRepair() } throws: {
             "\($0)".contains("not-synced")
         }
         let retired = try await device()
         let own = try await retired.store.deviceID()
         try await retired.store.record(
             DeviceRecord(testStatusOf(own, retiredAt: clock.wall), seen: Date()))
-        await #expect { try await retired.store.requestRepair(of: testRemote) } throws: {
+        await #expect { try await retired.store.requestRepair() } throws: {
             "\($0)".contains("device-retired")
         }
         for store in [local, retired.store] {
             #expect(try await store.syncState().repair == nil)
-            #expect(try await store.syncState().repairRemote == nil)
         }
     }
 
@@ -222,7 +231,9 @@ extension LogStore {
     // MARK: A changed bucket
 
     /// Every call of an engine that isn't of the recorded bucket.
-    func expectNoRequests(_ device: TestDevice, _ bucket: InMemoryObjectStore) async throws {
+    func expectNoRequests(
+        _ device: TestDevice, _ bucket: InMemoryObjectStore, isRecorded: Bool = true
+    ) async throws {
         let before = await bucket.requestCounts
         for occasion in [SyncEngine.Occasion.now, .due, .flush, .due] {
             let cycle = try await device.engine.completeCycle(occasion)
@@ -231,10 +242,12 @@ extension LogStore {
             #expect(cycle.next == nil)
             let error = try #require(cycle.error)
             for part in [
-                "https://other.example", "remote-changed", "ge sync repair", "ge sync join --merge",
+                "https://other.example", "(remote-changed)", "ge sync repair",
             ] {
                 #expect(error.contains(part))
             }
+            #expect(error.contains("ge sync add") == isRecorded)
+            #expect(!error.contains("--merge"))
             #expect(try await device.store.syncText("last_error") == error)
             #expect(try await device.engine.serveWants() == nil)
             #expect(try await device.engine.serveFiles() == nil)
@@ -252,7 +265,7 @@ extension LogStore {
         if !isRecorded { try await a.store.run("DELETE FROM sync_state WHERE key = 'remote'") }
         let other = InMemoryObjectStore()
         let wrong = try await moved(a, to: other)
-        try await expectNoRequests(wrong, other)
+        try await expectNoRequests(wrong, other, isRecorded: isRecorded)
         #expect(await other.requestCounts == [:])
         #expect(try await wrong.store.unsentIDs().count == 1)
 
@@ -263,14 +276,12 @@ extension LogStore {
             #expect(try await corrected.store.syncText("last_error") == nil)
             #expect(await corrected.engine.cycle().state == .syncing)
         }
-        // Or the user means it. Another part of the program asks.
-        let part = try LogStore(at: wrong.store.directory, options: .test())
-        try await part.requestRepair(of: otherRemote)
+        // Or the user means it.
+        try await wrong.store.move(to: otherRemote)
         let report = try await finish(wrong)
         #expect(report.changes == 2)
         #expect(report.files == 2)
         #expect(try await wrong.store.syncState().remote == otherRemote)
-        #expect(try await wrong.store.syncState().repairRemote == nil)
         #expect(try await wrong.store.syncText("last_error") == nil)
         try await expectWhole([wrong], other)
     }
@@ -290,40 +301,6 @@ extension LogStore {
         #expect(await bucket.requestCounts == [:])
     }
 
-    /// A request for one bucket never sends the graph to another one.
-    @Test func entryChangedAfterTheRequest() async throws {
-        let a = try await device()
-        try await a.addNode()
-        _ = await a.engine.cycle(.now)
-        let third = SyncRemote(endpoint: "https://third.example", bucket: "t", prefix: "")
-        let other = InMemoryObjectStore()
-        for requests in [[third], [otherRemote, third], [testRemote]] {
-            let changed = try await moved(a, to: other)
-            for request in requests { try await changed.store.requestRepair(of: request) }
-            try await expectNoRequests(changed, other)
-            let state = try await changed.store.syncState()
-            #expect(state.remote == testRemote)
-            #expect(state.repair == .reading)
-        }
-        // The last of two requests counts.
-        let changed = try await moved(a, to: other)
-        for request in [third, otherRemote] {
-            try await changed.store.requestRepair(of: request)
-        }
-        _ = try await finish(changed)
-        try await expectWhole([changed], other)
-    }
-
-    /// The user corrects the entry instead of moving.
-    @Test func entryCorrectedAfterTheRequest() async throws {
-        let a = try await device()
-        try await a.addNode()
-        try await a.store.requestRepair(of: otherRemote)
-        _ = try await finish(a)
-        #expect(try await a.store.syncState().remote == testRemote)
-        try await expectWhole([a])
-    }
-
     /// What is about the old bucket goes, and the rest stays.
     @Test func forgetting() async throws {
         let devices = try await twoDevices()
@@ -341,19 +318,25 @@ extension LogStore {
             NoticeKind.changesMissing, .invalidSegment, .invalidDeviceStatus, .retirementLost,
             .repairAgain, .fileMissing, .invalidChange, .upgradeNeeded,
         ] { try await store.addNotice(kind, "test") }
-        // Only when it was asked for.
-        let before = try await store.syncState()
-        try await store.moveToRequestedRemote(otherRemote)
-        #expect(try await store.syncState().version == before.version)
-        try await store.requestRepair(of: otherRemote)
-        try await store.moveToRequestedRemote(testRemote)
-        #expect(try await store.syncState().remote == testRemote)
+        // Not from another place, and not that of another device.
+        let before = try await store.syncState(), settings = try await store.settings()
+        for (graph, remote, device) in [
+            (targetGraph, testRemote, own), (testGraph, otherRemote, own),
+            (testGraph, testRemote, testDevice(9)),
+        ] {
+            try await store.go(
+                to: otherRemote, of: testGraph, key: nil, from: GraphPlace(graph, remote),
+                as: device)
+        }
+        #expect(try await store.settings() == settings)
+        #expect(try await store.unsentIDs() == [])
 
         try await store.run("INSERT INTO sync_state VALUES ('repair_report', '{\"changes\":1}')")
         let commits = Shared(0)
         devices[0].didCommit.change { $0 = { commits.change { $0 += 1 } } }
-        try await store.moveToRequestedRemote(otherRemote)
+        try await store.move(to: otherRemote)
         #expect(commits.value == 1)
+        #expect(try await store.isFlushed())
         #expect(try await store.unsentIDs() == changes)
         #expect(try await store.contents() == contents)
         #expect(try await store.count("segment") == 0)
@@ -377,10 +360,9 @@ extension LogStore {
     @Test func forgettingKeepsTheRetirement() async throws {
         let device = try await device()
         let own = try await device.store.deviceID()
-        try await device.store.requestRepair(of: otherRemote)
         try await device.store.record(
             DeviceRecord(testStatusOf(own, retiredAt: clock.wall), seen: Date()))
-        try await device.store.moveToRequestedRemote(otherRemote)
+        try await device.store.move(to: otherRemote)
         #expect(try await device.store.syncState().isRetired)
         let row = try #require(try await device.store.devices().first)
         #expect(row.name == "")
@@ -612,7 +594,7 @@ extension LogStore {
             try await empty(bucket)
         }
         if isRestarted {
-            try await device.store.requestRepair(of: testRemote)
+            try await device.store.requestRepair()
             _ = await device.engine.cycle(.now)
             #expect(try await device.store.syncState().repair == .sending)
             device = try await self.device(at: try device.copy())
@@ -823,7 +805,7 @@ extension LogStore {
         _ = try await device.engine.completeCycle()
         try await empty(bucket)
         front.before { _, _ in try await device.addNode() }
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         _ = try await device.engine.completeCycle()
         #expect(try await device.store.repairReport()?.files == 1)
         #expect(try await device.store.syncState().repair == nil)
@@ -858,7 +840,7 @@ extension LogStore {
         let devices = try await twoDevices()
         try await empty(bucket)
         try await addFile(devices[0], 9)
-        try await devices[0].store.requestRepair(of: testRemote)
+        try await devices[0].store.requestRepair()
         let store = devices[0].store
         front.before { request, key in
             guard request == .put, !key.hasSuffix("/directory") else { return }
@@ -877,7 +859,7 @@ extension LogStore {
         _ = try await device.engine.completeCycle()
         for _ in 0..<2 {
             try await empty(bucket)
-            try await device.store.requestRepair(of: testRemote)
+            try await device.store.requestRepair()
             #expect(await device.engine.cycle().hasDiscovered)
             #expect(try await device.store.syncState().repair == .sending)
         }
@@ -897,7 +879,7 @@ extension LogStore {
             test.front.after { [step, bucket = test.bucket] _, _ in
                 guard events.change({ $0 += 1; return $0 }) == step + 1 else { return }
                 for key in await bucket.keys { try await bucket.delete(key) }
-                try await store.requestRepair(of: testRemote)
+                try await store.requestRepair()
             }
             try await test.repair(devices[0])
             isDone = events.value <= step
@@ -925,11 +907,12 @@ extension LogStore {
         #expect(try await store.hasListed(.waiting))
         front.before(nil)
         try await empty(bucket)
-        try await store.requestRepair(of: testRemote)
+        try await store.requestRepair()
         let second = SyncEngine(
             store: store,
             lock: try #require(await EngineLock.tryAcquire(graph: try reader.copy())),
-            bucket: front, remote: testRemote, keys: InMemoryGraphKeyStore(testKeys()),
+            bucket: front, graph: testGraph, remote: testRemote,
+            keys: InMemoryGraphKeyStore(testKeys()),
             options: testOptions(clock, cache: reader.cache))
         #expect(try await second.completeCycle().error == nil)
         #expect(try await store.syncState().repair == nil)
@@ -951,7 +934,7 @@ extension LogStore {
         try await empty(bucket)
         let changes = await a.store.changes()
         let running = Task { await a.engine.run() }
-        try await a.store.requestRepair(of: testRemote)
+        try await a.store.requestRepair()
         for await _ in changes where try await a.store.syncState().repair == nil { break }
         #expect(try await a.store.syncState().repair == nil)
         await a.engine.stop()
@@ -1003,7 +986,7 @@ extension LogStore {
                 }
             }
             let a = devices[0]
-            try await a.store.requestRepair(of: remote)
+            try await test.ask(a, remote)
             let events = Shared(0)
             let last = step
             let event: @Sendable () throws -> Void = {
@@ -1023,7 +1006,7 @@ extension LogStore {
             }
 
             devices[0] = try await TestDevice(front, test.clock, at: try a.copy(), remote: remote)
-            if asksAgain { try await devices[0].store.requestRepair(of: remote) }
+            if asksAgain { try await test.ask(devices[0], remote) }
             if try await devices[0].store.syncState().repair != nil {
                 _ = try await test.finish(devices[0])
             }
@@ -1075,7 +1058,7 @@ extension LogStore {
         while !isDone {
             let test = RepairTests()
             let device = try await test.deviceToReport()
-            try await device.store.requestRepair(of: testRemote)
+            try await device.store.requestRepair()
             let events = Shared(0)
             let event: @Sendable () throws -> Void = { [step] in
                 if events.change({ $0 += 1; return $0 }) > step { throw Stopped() }
@@ -1125,7 +1108,7 @@ extension LogStore {
                 throw InMemoryObjectStore.Fault(.list).error
             }
         }
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         for occasion in [SyncEngine.Occasion.now, .flush, .now] {
             _ = try await device.engine.completeCycle(occasion)
         }
@@ -1147,14 +1130,14 @@ extension LogStore {
         #expect(try await program.repairReport() == device.store.repairReport())
         #expect(try await "\(#require(program.repairReport()))"
             .hasPrefix("The bucket lacked 1 change and 1 file that this device holds. They are"))
-        try await program.requestRepair(of: testRemote)
+        try await program.requestRepair()
         #expect(try await device.store.repairReport() == nil)
 
         try await empty(bucket)
         _ = await device.engine.cycle(.now)
         #expect(try await device.store.syncState().repair == .sending)
         #expect(try await "\(#require(program.repairReport()))".contains("still running"))
-        try await program.requestRepair(of: testRemote)
+        try await program.requestRepair()
         #expect(try await program.repairReport() == nil)
         // The files of the second repair count anew.
         try await addFile(device, 2)
@@ -1175,7 +1158,7 @@ extension LogStore {
             #expect(try await device.store.repairReport() == nil)
         }
         try await damage()
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         try await damage()
         _ = await device.engine.cycle(.now)
         #expect(try await device.store.repairReport()?.files == 1)
@@ -1237,7 +1220,7 @@ extension LogStore {
                 faults.change { $0.percent = 0 }
             case ..<76:
                 clock.advance(by: .seconds([1, 40, 86_400].randomElement(using: &random)!))
-            case ..<84: try await some.store.requestRepair(of: testRemote)
+            case ..<84: try await some.store.requestRepair()
             case ..<87: old.append(try some.copy())
             case ..<89:
                 if !old.isEmpty { devices[index] = try await device(at: old.removeFirst()) }

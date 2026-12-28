@@ -32,8 +32,10 @@ public struct GraphSyncState: Sendable, Equatable {
     public var pausedSince: Date?
     /// Of recoveries that keep the graph from syncing.
     public var recoveries: [RecoveryMark] = []
-    /// Whether a merge into another graph was begun and isn't finished.
-    public var isMerging = false
+    /// A move or a merge that waits for the next engine.
+    public var origin: GraphOrigin?
+    /// The configuration names another place than the database, and nothing is to change that.
+    public var remoteHasChanged: RemoteHasChanged?
     public var isRetired = false
     /// How far this device's clock is ahead of the object storage's, in milliseconds.
     public var clockOffset: Int64?
@@ -54,6 +56,7 @@ public struct GraphSyncState: Sendable, Equatable {
         self.unreadableEntry = unreadableEntry
         pausedSince = entry?.pausedSince
         recoveries = entry?.recoveries ?? []
+        origin = entry?.origin
     }
 
     public init(
@@ -62,10 +65,12 @@ public struct GraphSyncState: Sendable, Equatable {
         self.init(entry, unreadableEntry: unreadableEntry)
         let state = try await store.syncState()
         isSynced = state.mode == .synced
-        isMerging = state.isMergePending
+        if let entry, entry.origin == nil {
+            remoteHasChanged = RemoteHasChanged(store.directory, state, configured: entry.place)
+        }
         isRebuilding = state.maintenance == .rebuilding
         isRetired = state.isRetired
-        isBucketKnown = state.remoteToConfigure != nil
+        isBucketKnown = state.remote != nil
         lastErrors = state.lastErrors
         failingSince = state.failingSince.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
         notices = try await store.notices()

@@ -50,7 +50,7 @@ public enum GraphStatus {
             say("graph id: \(state.graph.hex)")
         }
         if state.mode == .local {
-            say("local, not synced" + (state.isMergePending || !isWhole
+            say("local, not synced" + (entry != nil || !isWhole
                 ? "" : " (\(shellCommand("ge sync add", shellQuoted(path))) syncs it)"))
         } else if isWhole {
             say("engine: " + (!short.isRunning ? "not running"

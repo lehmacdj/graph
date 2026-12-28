@@ -172,9 +172,12 @@ private actor Service {
             }
         }
         for (directory, runner) in runners {
-            let isSame = wanted[directory] == runner.entry
-                && credentials[runner.entry.remote.bucketID] == before[runner.entry.remote.bucketID]
-            if isSame, await runner.lookAgain() { continue }
+            let bucket = runner.entry.remote.bucketID
+            if let entry = wanted[directory], credentials[bucket] == before[bucket],
+                await runner.goesOn(with: entry), await runner.lookAgain()
+            {
+                continue
+            }
             runners[directory] = nil
             await runner.stop()
         }
@@ -212,7 +215,11 @@ private actor Service {
 /// Runs the engine of one entry. It waits for the lock of the graph, and tries again if the
 /// graph can't be opened, such as on a volume that isn't there.
 private actor EntryRunner {
+    /// As it was at first.
     nonisolated let entry: GraphConfiguration
+    /// What the entry can be without another runner. After the step to a new place it is without
+    /// the request for that, which this one removes.
+    private var own: [GraphConfiguration]
     private let context: ServiceContext
     private let keys: any GraphKeyStore
     /// Whether to do only what can be done now.
@@ -236,6 +243,7 @@ private actor EntryRunner {
         log: @escaping @Sendable (String) -> Void
     ) {
         self.entry = entry
+        own = [entry]
         self.context = context
         self.keys = keys
         self.isOnce = isOnce
@@ -254,8 +262,9 @@ private actor EntryRunner {
 
     func waitForEnd() async { await task?.value }
 
-    /// Something of the configuration has changed. An engine that found itself out of date
-    /// looks at it again, and what failed can work now.
+    func goesOn(with entry: GraphConfiguration) -> Bool { own.contains(entry) }
+
+    /// Something of the configuration has changed, and what failed can work now.
     /// - Returns: false if another directory is at the path now, which takes another runner.
     func lookAgain() async -> Bool {
         if let directory, directory != FileID(entry.directory) { return false }
@@ -318,11 +327,11 @@ private actor EntryRunner {
         }
     }
 
-    /// Whether time doesn't help: the service reads a changed entry, `ge sync resume` tells it
-    /// when it has finished a merge, and an update of this program starts the service again.
+    /// Whether time doesn't help: the service reads a changed entry, and an update of this program
+    /// starts the service again.
     private static func needsNews(_ error: any Error) -> Bool {
         switch error {
-        case is IsOutOfDate, LogStoreError.mergePending, GraphStoreError.newerSchema: true
+        case is IsOutOfDate, GraphStoreError.newerSchema: true
         default: false
         }
     }
@@ -334,32 +343,28 @@ private actor EntryRunner {
         let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
         // Before the lock, which would make its file where there is no graph.
         let store = try LogStore(at: url, options: context.storeOptions)
-        let remote = entry.remote
-        let bucket = try context.openBucket(remote)
         if try EngineLock.isHeld(graph: url) {
             log("Waiting until another program stops syncing \(entry.directory)")
         }
         let lock = try await EngineLock.acquireCancellably(graph: url)
         // Whoever had the lock can have changed the entry, before the service has seen it, and
         // the user can have paused the graph meanwhile.
-        guard try context.configuration.load().graph(directory: entry.directory) == entry,
-            FileID(entry.directory) == directory
+        guard let now = try context.configuration.load().graph(directory: entry.directory),
+            own.contains(now), FileID(entry.directory) == directory
         else { throw IsOutOfDate() }
         // The app marks a graph that it removes while it has the lock.
         if try await store.maintenance() == .removing { throw GraphStoreError.inMaintenance(.removing) }
-        // Whoever merged the graph held the lock, so this is what it left.
-        if try await store.pendingMerge() != nil { throw LogStoreError.mergePending(url) }
+        try await goToItsPlace(store, now)
+        let remote = entry.remote
+        let bucket = try context.openBucket(remote)
         var options = EngineOptions(
             cache: try cache(), deviceName: context.deviceName, program: context.program)
-        options.configuredRemote = { [configuration = context.configuration, entry] in
-            try? configuration.load().graph(directory: entry.directory)?.remote.remote
-        }
         options.isStopped = { [configuration = context.configuration, entry] in
             (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
         }
         let engine = SyncEngine(
-            store: store, lock: lock, bucket: bucket, remote: remote.remote, keys: keys,
-            options: options)
+            store: store, lock: lock, bucket: bucket, graph: entry.graphID, remote: remote.remote,
+            keys: keys, options: options)
         if isStopping { return }
         self.engine = engine
         defer { self.engine = nil }
@@ -369,6 +374,30 @@ private actor EntryRunner {
         if let newer = await engine.newerDatabase { throw newer }
         log("Stopped syncing \(entry.directory)")
     }
+
+    /// The step to a new place, if the entry asks for one.
+    private func goToItsPlace(_ store: LogStore, _ now: GraphConfiguration) async throws {
+        guard let origin = now.origin else { return }
+        let directory = now.directory
+        do {
+            let (after, failure) = try await context.configuration.entry(directory: directory)
+                .finishRequest(of: store, as: now.graph) { [weak self] in
+                    await self?.expect(GraphConfiguration(directory: directory, $0))
+                }
+            if let failure {
+                return log("The \(origin.kind.name) of \(directory) is done, but its request couldn't "
+                    + "be removed from the configuration. The next start tries that again: "
+                    + describe(failure))
+            }
+            own = [GraphConfiguration(directory: directory, after)]
+        } catch is EntryHasChanged {
+            throw IsOutOfDate()
+        }
+        log("\(directory) is \(now.graph.place) now")
+    }
+
+    /// Another entry that is this runner's.
+    private func expect(_ entry: GraphConfiguration) { own.append(entry) }
 
     /// A directory of this graph's own. The engine puts parts of the graph there that aren't
     /// encrypted, and deletes them.

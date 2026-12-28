@@ -108,8 +108,6 @@ enum SyncStateKey {
     static let failingSince = "failing_since_ms"
     /// 1 until the engine knows what the bucket lacks, and then 2.
     static let repair = "repair"
-    /// The bucket that the user's request is for (see `SyncRemote`).
-    static let repairRemote = "repair_remote"
     /// What the last repair found (see `RepairNumbers`). Absent from a request
     /// until the engine begins with it.
     static let repairReport = "repair_report"
@@ -119,7 +117,6 @@ enum SyncStateKey {
     static let remote = "remote"
     static let key = "key_id"
     static let firstSyncPending = "first_sync_pending"
-    static let mergeRemote = "merge_remote"
     /// When a client that asked for a new device id last said that it waits.
     static let rejoinRequested = "rejoin_requested"
     /// The device whose retired status the engine is writing.
@@ -139,6 +136,8 @@ enum SyncStateKey {
     static let uploadProgress = "upload_progress_ms"
     /// This clock minus the object storage's, in milliseconds.
     static let clockOffset = "clock_offset_ms"
+    /// Only inside of a transaction (see `LogStore.go`).
+    static let flush = "flush"
 }
 
 /// The kinds of `sync_state.notices`: one-off diagnostics that `last_error`
@@ -162,7 +161,4 @@ public enum NoticeKind: String, Sendable {
     /// Changes that waited for an update of this program have applied.
     case appliedAfterUpdate = "applied after update"
     case keyNeeded = "key needed"
-    /// A recovery that ended by itself has replaced an entry of the sync configuration that
-    /// couldn't be read, and something was lost with it.
-    case entryReplaced = "entry replaced"
 }

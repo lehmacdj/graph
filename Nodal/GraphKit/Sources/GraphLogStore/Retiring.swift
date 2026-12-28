@@ -128,9 +128,6 @@ extension LogStore {
 
     private func checkRequest() throws {
         guard try tables.mode() == .synced else { throw LogStoreError.notSynced }
-        guard try tables.syncState(SyncStateKey.mergeRemote) == nil else {
-            throw LogStoreError.mergePending(directory)
-        }
     }
 
     // MARK: Ending requests
@@ -264,8 +261,7 @@ extension LogStore {
             try dropExpired()
             guard try tables.syncState(SyncStateKey.rejoinRequested) != nil,
                 try tables.mode() == .synced,
-                try tables.syncState(SyncStateKey.firstSyncPending) == nil,
-                try tables.syncState(SyncStateKey.mergeRemote) == nil
+                try tables.syncState(SyncStateKey.firstSyncPending) == nil
             else { return false }
             try tables.dropSyncState(SyncStateKey.rejoinRequested)
             // It would retire the old id, which a copy may use.

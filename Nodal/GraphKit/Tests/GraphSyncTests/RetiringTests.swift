@@ -366,7 +366,7 @@ struct Statuses: Sendable {
         try await world.settle([a, b])
         await expectNoDeletion("ordinary cycles")
 
-        try await a.store.requestRepair(of: testRemote)
+        try await a.store.requestRepair()
         try await world.settle([a, b])
         #expect(try await a.store.repairReport()?.finished != nil)
         await expectNoDeletion("a repair")
@@ -484,7 +484,7 @@ struct Statuses: Sendable {
         let id = try await a.id()
         let file = try await a.files().sorted()[0]
         try await statuses.loseFile(file)
-        try await a.store.requestRepair(of: testRemote)
+        try await a.store.requestRepair()
         // Until it is known what the bucket lacks, both wait.
         world.old.before { request, key in
             if request == .list, key.hasSuffix("/ops/v1/") {
@@ -530,7 +530,7 @@ struct Statuses: Sendable {
         let (a, b) = try await pair()
         let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
         #expect(try await a.store.syncState().isRetiring)
-        try await a.store.requestRepair(of: testRemote)
+        try await a.store.requestRepair()
         await expectFailure("(repair-requested)") { _ = try await a.finish(request) }
         #expect(try await !a.store.syncState().isRetired)
         try await a.perform(.retireThis(isForced: false))
@@ -661,7 +661,7 @@ struct Statuses: Sendable {
         world.old.after { [store = a.store] request, asked in
             guard request == .get, asked == key else { return }
             if isRepair {
-                try await store.requestRepair(of: testRemote)
+                try await store.requestRepair()
             } else {
                 try await store.dropRequests()
             }
@@ -919,13 +919,9 @@ struct Statuses: Sendable {
             #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true))
         }
         // This step alone.
-        await a.stopEngine()
-        try await a.recovery.pause()
-        try await a.store.merge(
-            into: targetGraph, at: newOptions, key: testKeys(targetGraph).id,
-            from: try await a.store.syncState())
+        await a.set(ConfiguredGraph(targetGraph, remote: newOptions))
+        try await a.store.merge(into: targetGraph, at: otherRemote)
         #expect(try await !a.store.isAsked())
-        try await a.recovery.resume()
         let id = try await a.id()
         for _ in 0..<2 { #expect(try await a.cycle()?.state == .syncing) }
         #expect(try await a.id() == id)
@@ -1018,6 +1014,8 @@ struct Statuses: Sendable {
         let request = try await DeviceRequest.begin(try await kind(name, b), a.store, entry: a)
         #expect(try await a.store.isAsked())
         try await a.recovery.carryOut(plan, after: report)
+        // The next engine first takes the graph there.
+        _ = try await a.device()
         #expect(try await !a.store.isAsked())
         await expectFailure("(look-again)") { _ = try await request.advance() }
         let id = try await a.id()
@@ -1045,7 +1043,6 @@ struct Statuses: Sendable {
         if let failure {
             await expectFailure(failure) { try await a.recovery.carryOut(plan, after: report) }
             #expect(await a.entry == ConfiguredGraph(testGraph, remote: oldOptions))
-            #expect(try await a.store.syncState().repairRemote != otherRemote)
             #expect(try await a.id() == id)
         } else {
             try await a.recovery.carryOut(plan, after: report)
@@ -1082,7 +1079,7 @@ struct Statuses: Sendable {
     /// This device is retired while the look waits, on the user's own request.
     @Test func retiresItselfDuringTheLook() async throws {
         let (a, _) = try await pair()
-        let look = try await LastLook.begin(a.store, configured: testRemote)
+        let look = try await LastLook.begin(a.store, configured: testPlace)
         for _ in 0..<5 where try await a.store.syncState().repair != nil { try await a.cycle() }
         try await a.perform(.retireThis(isForced: true))
         guard case .ended(let report) = try await look.advance() else { throw Stopped() }
@@ -1097,7 +1094,7 @@ struct Statuses: Sendable {
         let (a, b) = try await pair()
         try await b.leave(into: nil)
         try await b.cycle()
-        try await a.leave(into: nil)
+        try await a.ask(into: nil)
         let kind = try await kind(name, b)
         let id = try await a.id()
         await expectFailure("(move-pending)") { try await a.perform(kind) }
@@ -1130,7 +1127,8 @@ struct Statuses: Sendable {
 
             a = try await a.restarted()
             try await a.recovery.resume()
-            #expect(try await a.store.pendingMerge() == nil)
+            _ = try await a.device()
+            #expect(await a.entry?.origin == nil)
             #expect(await a.entry?.isStopped == false)
             let isMerged = try await a.store.graphID() == targetGraph
             if isMerged { #expect(try await !a.store.isAsked(), "step \(step)") }
@@ -1395,7 +1393,7 @@ struct Statuses: Sendable {
             case ..<55: _ = try? await machine.cycle()
             case ..<62:
                 world.clock.advance(by: .seconds([1, 40, 86_400].randomElement(using: &random)!))
-            case ..<67: try? await machine.store.requestRepair(of: testRemote)
+            case ..<67: try? await machine.store.requestRepair()
             case ..<77:
                 let other = try await machines.randomElement(using: &random)!.id()
                 _ = try? await machine.perform(.retire(other))

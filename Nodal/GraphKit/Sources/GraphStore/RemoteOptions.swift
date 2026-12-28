@@ -1,6 +1,5 @@
 /// Where a graph syncs, as a configuration entry names it and as given on the
 /// command line: `--endpoint`, `--bucket`, `--prefix` and optionally `--region`.
-/// `sync_state.merge_remote` holds it as JSON.
 public struct RemoteOptions: Codable, Sendable, Equatable {
     public var endpoint: String
     public var bucket: String

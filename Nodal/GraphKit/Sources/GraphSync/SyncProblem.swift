@@ -37,13 +37,17 @@ extension SyncAdvice {
         let path = "(?:\(paths))(?!\\w)"
         let region = "(?: \\(and --region[^)]*\\))?"
         let options = "(?: --(?:endpoint|bucket|prefix|region) (?:'[^'`]*'|[^\\s`]+))*" + region
-        replace("ge sync join --merge \(path) ([0-9a-f]+)\(options)",
-            "“Merge into another graph” in the sync settings, with the graph id $1")
+        let end = "[\"`]?\(region)"
+        replace("[\"`]?\\bge sync join --merge \(path) ([0-9a-f]+)\(options)\(end)",
+            "“Merge into another graph” in the sync settings (graph id $1)")
+        // Only a graph that is configured already is told the bucket.
+        replace("[\"`]?\\bge sync add \(path)(?= --endpoint [^<])\(options)\(end)",
+            "“Change the storage” in the sync settings")
         replace("ge sync join --merge\\b(?: \(path) <graph id>\(options))?",
             "“Merge into another graph” in the sync settings")
         replace("\\buntil (ge sync resume(?: \(path))?)$", "until you choose $1")
         for (command, name) in Self.names {
-            replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)[\"`]?\(region)",
+            replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)\(end)",
                 "“\(name)” in the sync settings")
         }
         replace(": give --merge to do that\\b", ". Choose another name for the new one")
@@ -90,13 +94,20 @@ extension GraphSyncState {
             advice.adapted(
                 "\(shellCommand("ge sync", command, shellQuoted(directory.path))) \(does)", of: directory)
         }
-        let merging = {
-            add("merge-pending", .repair, "A merge isn't finished",
-                "a merge of this graph into another one was begun and isn't finished; "
-                + todo("resume", "goes on with it"))
-        }
         let waiting = !isSynced ? ""
             : unsent.map { "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" } ?? ""
+        // Both need no engine to be known, and so a local graph has them too.
+        let places = {
+            if let origin {
+                let isStopped = pausedSince != nil || !recoveries.isEmpty
+                add("move-pending", isStopped ? .notSyncing : .repair, "A \(origin.kind.name) waits",
+                    advice.adapted(origin.text(directory, isStopped: isStopped), of: directory) + waiting)
+            }
+            if let remoteHasChanged {
+                add("remote-changed", .repair, "The sync settings name another place",
+                    advice.adapted(remoteHasChanged.text(waiting: waiting), of: directory))
+            }
+        }
         let unreadable = {
             guard let unreadableEntry else { return }
             add("unreadable-entry", .repair, "The sync configuration can't be read",
@@ -106,7 +117,7 @@ extension GraphSyncState {
                         + " replaces it", of: directory))
         }
         guard isSynced else {
-            if isMerging { merging() }
+            places()
             unreadable()
             return problems
         }
@@ -117,7 +128,7 @@ extension GraphSyncState {
                 + todo("rejoin", "makes it a new device"))
         } else if !isRunning {
             // Each of them alone keeps the graph from syncing.
-            if isMerging { merging() }
+            places()
             if let pausedSince {
                 add("graph-paused", .notSyncing,
                     "Paused since \(Self.day(pausedSince, now: now, in: timeZone))",
@@ -151,8 +162,12 @@ extension GraphSyncState {
                 "this device's clock is \(seconds) \(offset > 0 ? "ahead of" : "behind") the object "
                     + "storage's, so edits made here will show a wrong time")
         }
-        // The engine records the retirement too.
-        let lastErrors = lastErrors.filter { !isRetired || !$0.hasSuffix("(device-retired)") }
+        // The engine records the retirement too, and what `remoteHasChanged` says, which can be over
+        // since.
+        let lastErrors = lastErrors.filter {
+            !(isRetired && $0.hasSuffix("(device-retired)"))
+                && !((isRetired || !isRunning) && $0.hasSuffix(RemoteHasChanged.code))
+        }
         if let lastError = lastErrors.asOneText {
             // An address with a mistake looks like a lost connection too, but doesn't get better.
             // While nothing tries, the time doesn't count.

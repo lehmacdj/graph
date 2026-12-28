@@ -23,8 +23,9 @@ private actor SlowEntry: GraphEntry {
     }
 
     func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
     ) async throws -> T { try await entry.change(body) }
+    func flush() async throws { try await entry.flush() }
 }
 
 /// Requests end with their command, and a retirement says what is only here
@@ -271,7 +272,7 @@ private actor SlowEntry: GraphEntry {
         }
         try FileManager.default.removeItem(at: a.store.blobs.url(for: file))
         try await statuses.loseFile(file)
-        try await a.store.requestRepair(of: testRemote)
+        try await a.store.requestRepair()
         for _ in 0..<2 { try await a.cycle() }
         #expect(try await a.store.syncState().repair == nil)
         #expect(try await a.store.missingFiles() == [file])
@@ -469,8 +470,7 @@ private actor SlowEntry: GraphEntry {
         try await ask(.another, a, b)
         try await a.store.beginRetirement(of: id, isStopped: { false })
         await a.stopEngine()
-        try await a.store.requestRepair(of: otherRemote)
-        try await a.store.moveToRequestedRemote(otherRemote)
+        try await a.store.move(to: otherRemote)
         #expect(try await a.store.syncState().retiring == nil)
         #expect(try await !a.store.isAsked())
     }
@@ -517,6 +517,7 @@ private actor SlowEntry: GraphEntry {
         let report = try await a.look()
         let first = try await DeviceRequest.begin(.rejoin, a.store, entry: a)
         try await a.recovery.carryOut(plan, after: report)
+        _ = try await a.device()
         let merged = try await a.id()
         let second = try await DeviceRequest.begin(.rejoin, a.store, entry: a)
         await #expect(throws: LogStoreError.lookAgain) {
@@ -662,7 +663,7 @@ private actor SlowEntry: GraphEntry {
         let file = try await a.files().sorted()[0]
         try await statuses.loseFile(file)
         let hasRun = base.beforeWriting(statuses.key(try await a.id())) { [store = a.store] in
-            try await store.requestRepair(of: testRemote)
+            try await store.requestRepair()
         }
         let outcome = try await a.perform(.retireThis(isForced: false))
         world.old.before(nil)

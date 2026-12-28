@@ -27,8 +27,8 @@ public actor SyncEngine {
         case syncing
         /// The graph's key isn't known, so nothing is sent or received.
         case lacksKey
-        /// The graph isn't synced, or something has to end first that isn't for
-        /// this engine: a merge or other maintenance.
+        /// Something has to end first that isn't for this engine, such as
+        /// maintenance.
         case waiting
         /// It isn't known yet that the graph's place in the bucket is this
         /// device's own, so nothing of the graph is sent. If something else is
@@ -36,15 +36,10 @@ public actor SyncEngine {
         /// engine looks again.
         case firstSyncPending
         case retired
-        /// The configuration names another bucket than the one that the graph
-        /// syncs with. Nothing is sent or received until the user asks for a
-        /// repair of the new one, or corrects the configuration.
+        /// The configuration names another place than the database, also if the
+        /// graph isn't synced. No request is made until the user asks for a move or
+        /// a merge, or corrects the configuration.
         case remoteChanged
-        /// A repair of another bucket than this engine's is requested, and the
-        /// configuration no longer names this engine's. It does nothing, and the
-        /// next engine serves the request. If the configuration names this
-        /// engine's again after all, the caller has to `wake` it.
-        case outOfDate
     }
 
     public struct Cycle: Sendable {
@@ -76,6 +71,8 @@ public actor SyncEngine {
     private let lock: EngineLock
     private let store: LogStore
     private let bucket: any ObjectStore
+    /// Where the configuration says that the graph is.
+    private let place: GraphPlace
     private let remote: SyncRemote
     private let keyFinder: KeyFinder
     private let options: EngineOptions
@@ -145,16 +142,17 @@ public actor SyncEngine {
     /// - Parameter lock: that of the graph's directory, held as long as this
     ///   exists.
     /// - Parameter bucket: the one that `remote` names.
-    /// - Parameter remote: as the configuration names it now. After a change,
-    ///   another engine has to take this one's place.
+    /// - Parameter graph: as the configuration names it now, like `remote`. After a
+    ///   change, another engine has to take this one's place.
     public init(
-        store: LogStore, lock: EngineLock, bucket: any ObjectStore, remote: SyncRemote,
-        keys: any GraphKeyStore, options: EngineOptions
+        store: LogStore, lock: EngineLock, bucket: any ObjectStore, graph: GraphID,
+        remote: SyncRemote, keys: any GraphKeyStore, options: EngineOptions
     ) {
         self.store = store
         self.lock = lock
         self.bucket = bucket
         self.remote = remote
+        place = GraphPlace(graph, remote)
         keyFinder = KeyFinder(
             store: store, keyStore: keys, bucket: bucket, prefix: remote.prefix,
             retries: options.retries)
@@ -200,7 +198,8 @@ public actor SyncEngine {
         // An older version, or a refused request, records no kinds. Each graph has discoveries.
         let isFitting = state.lastErrorKinds.count == state.lastErrors.count
         var problems: [Work: [any Error]] = [:]
-        for (i, text) in state.lastErrors.enumerated() {
+        // Whether the places differ, this engine sees at once.
+        for (i, text) in state.lastErrors.enumerated() where !text.hasSuffix(RemoteHasChanged.code) {
             let work = isFitting ? Work(rawValue: state.lastErrorKinds[i]) : nil
             problems[work ?? .discovery, default: []].append(RecordedProblem(description: text))
         }
@@ -233,44 +232,24 @@ public actor SyncEngine {
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
         let nextLook = parts == nil ? nextDiscovery : nil
         if occasion == .now { await endWaits() }
-        // An engine that stops carries out no request. A move comes first, and forgets those
-        // from before it.
-        if state.isRejoinRequested, !isStopping, !state.isMovePending(to: remote),
-            !state.isFirstSyncPending, !state.isMergePending,
+        // An engine that stops carries out no request.
+        if state.isRejoinRequested, !isStopping, !state.isFirstSyncPending,
             state.maintenance == nil || state.maintenance == .joining
         {
             try await rejoin(state)
             state = try await store.syncState()
         }
-        if state.mayConnect, isOutOfDate(state) {
-            cycle.state = .outOfDate
-            problems = [:]
-            wants?.cancel()
-            await parts?.files.cancelAll()
-            return
-        }
-        if state.mayConnect, state.remote != remote, state.repair != nil,
-            state.repairRemote == remote
-        {
-            try await store.moveToRequestedRemote(remote)
-            // They are about the bucket that the graph has left.
-            for work in [Work.discovery, .upload, .files, .downloads, .repair] {
-                problems[work] = nil
-            }
-            state = try await store.syncState()
-        }
-        if state.mayConnect, state.remote != remote {
+        if let change = RemoteHasChanged(store.directory, state, configured: place) {
             cycle.state = .remoteChanged
-            problems = [
-                .discovery: [
-                    RemoteHasChanged(
-                        directory: store.directory, recorded: state.remote, configured: remote)
-                ]
-            ]
+            // That the first sync was refused still says how the graph can go on.
+            let refusal = (problems[.discovery] ?? []).filter {
+                describe($0).contains(GraphAlreadyExists.code)
+            }
+            problems = [.discovery: [change] + refusal]
             return
         }
         if state.mayConnect, state.isRepairNew {
-            try await store.beginRepair(of: state.repairRemote)
+            try await store.beginRepair()
             await endWaits()
         }
         if state.mayConnect, state.isFirstSyncPending {
@@ -341,15 +320,7 @@ public actor SyncEngine {
     /// Whether the graph syncs with the bucket of this engine.
     private func maySync() async throws -> Bool {
         let state = try await store.syncState()
-        return state.maySync && state.remote == remote && !isOutOfDate(state)
-    }
-
-    /// Whether a new request is for the bucket that replaced this engine's.
-    private func isOutOfDate(_ state: SyncState) -> Bool {
-        guard state.isRepairNew, let requested = state.repairRemote, requested != remote else {
-            return false
-        }
-        return options.configuredRemote() != remote
+        return state.maySync && state.place == place
     }
 
     private func isDue(_ time: ContinuousClock.Instant?) -> Bool {
@@ -484,7 +455,7 @@ public actor SyncEngine {
     /// Gives the database a new device id. This engine then begins like a new one.
     private func rejoin(_ state: SyncState) async throws {
         problems[.rejoining] = nil
-        if state.remote == remote, let newer = try await newerDirectory() {
+        if state.place == place, let newer = try await newerDirectory() {
             problems[.rejoining] = [newer]
             return try await store.dropRejoinRequest(because: "\(newer)")
         }
@@ -1016,24 +987,6 @@ struct NotAllSent: Error, CustomStringConvertible {
     }
 
     static func isOne(_ error: String) -> Bool { error.hasSuffix("(not-all-sent)") }
-}
-
-/// The configuration names another bucket than the database.
-struct RemoteHasChanged: Error, CustomStringConvertible {
-    var directory: URL
-    /// Nil if the database names none.
-    var recorded: SyncRemote?
-    var configured: SyncRemote
-
-    var description: String {
-        let state = recorded.map { "This graph syncs with \($0), but its configuration names" }
-            ?? "This graph's database doesn't say which bucket it syncs with. Its configuration names"
-        let merge = mergeCommand(directory, into: nil, at: configured)
-        return "\(state) \(configured). Nothing is sent or received. If the graph was moved there, "
-            + "\(shellCommand("ge sync repair", shellQuoted(directory.path))) moves this copy too. If it was merged into another "
-            + "graph, \(merge) merges this copy into that graph. Otherwise correct the configuration "
-            + "(remote-changed)"
-    }
 }
 
 /// What the engine before this one recorded.

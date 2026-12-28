@@ -139,26 +139,28 @@ public actor LastLook {
         (self.store, self.source, self.refusal) = (store, source, refusal)
     }
 
-    /// Asks for the repair. Throws for a graph that isn't synced, during maintenance,
-    /// and while a move waits for an engine. A paused graph is for the caller to
-    /// refuse.
-    /// - Parameter configured: what the graph's configuration names now. Without it,
-    ///   a request for a repair that no engine has carried out counts as that.
+    /// Asks for the repair. Throws for a graph that isn't synced, and during
+    /// maintenance. A graph that is paused, or waits for a move or a merge, is for the
+    /// caller to refuse.
+    /// - Parameter configured: the place that the graph's configuration names, or nil if
+    ///   it has none. An engine looks only where that is the graph's own.
     public static func begin(
-        _ store: LogStore, configured: SyncRemote? = nil
+        _ store: LogStore, configured: GraphPlace?
     ) async throws -> LastLook {
         let source = try await store.syncState()
-        if source.isMovePending(to: configured ?? source.repairRemote ?? source.remote) {
-            throw LogStoreError.movePending(store.directory)
-        }
         var refusal: String?
         if source.isRetired {
             refusal = LogStoreError.retiredDevice.description
         } else if source.mode == .synced, source.remote == nil {
             refusal = "This graph's database doesn't say which bucket it syncs with (no-remote)"
+        } else if source.mode == .synced, configured != source.place {
+            let reason = configured == nil
+                ? "syncing isn't set up for this graph on this device (not-configured)"
+                : "the sync configuration names another place for this directory (remote-changed)"
+            refusal = "Nothing can look there now, since \(reason). To look there first, answer no, "
+                + "sync the graph there with ge sync add, and then try again"
         } else {
-            try await store.requestRepair(
-                of: source.remote ?? SyncRemote(endpoint: "", bucket: "", prefix: ""))
+            try await store.requestRepair()
         }
         return LastLook(store, source, refusal: refusal)
     }

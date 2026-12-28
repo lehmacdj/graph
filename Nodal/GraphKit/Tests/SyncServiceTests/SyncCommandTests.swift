@@ -207,8 +207,8 @@ func eventually(
         let again = try await mac.run(["add", "g"])
         #expect(again.status == 0)
         for part in [
-            "(remote-changed)", "\(mac.place)", "Nothing was changed", "ge sync repair \(mac.path("g"))",
-            "ge sync join --merge \(mac.path("g")) <graph id> --endpoint",
+            "(remote-changed)", "\(mac.place)", "stays as it is", "ge sync repair \(mac.path("g"))",
+            "ge sync add \(mac.path("g")) --endpoint",
         ] { #expect(again.text.contains(part)) }
         // The graph isn't in that bucket.
         #expect(!again.text.contains("On another device"))
@@ -216,9 +216,10 @@ func eventually(
         #expect(graphs.first { $0.directory == mac.path("g") }?.bucket == "c")
         #expect(try await mac.run(["add", "old"]).text.contains("(remote-changed)") == false)
 
-        // During a move, the new bucket is the one, also without an entry.
+        // Without an entry too, after a move.
         let new = SyncRemote(endpoint: mac.bucketURL.absoluteString, bucket: "d", prefix: "p")
-        try await store.requestRepair(of: new)
+        let state = try await store.syncState()
+        try await store.go(to: new, of: state.graph, key: nil, from: state.place, as: state.device)
         _ = try mac.configuration.change { $0.graphs.removeAll { $0.directory == mac.path("g") } }
         #expect(try await mac.run(["add", "g"]).status == 0)
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.bucket == "d")
@@ -1285,8 +1286,8 @@ func eventually(
         withExtendedLifetime(lock) {}
         #expect(status == (isStuck ? 1 : 130))
         if isStuck {
-            #expect(text.contains("The graph wasn't rebuilt: "), "\(text)")
-            #expect(text.contains("It still doesn't sync, "))
+            #expect(text.contains("The rebuild failed: "), "\(text)")
+            #expect(text.contains("The graph still doesn't sync, "))
             #expect(text.contains("`ge sync resume \(mac.path("g"))` starts it again (still-paused)"))
         } else {
             #expect(text.contains("Interrupted. Nothing was changed (interrupted)"), "\(text)")
@@ -1309,8 +1310,9 @@ func eventually(
         // The bucket that the graph hasn't left.
         let corrected = try await mac.run(["repair", "g", "--yes"] + mac.remote)
         #expect(corrected.status == 1)
-        #expect(corrected.text.contains("already, but its configuration names"))
-        #expect(corrected.text.hasSuffix("corrects that (already-that-graph)\n"))
+        #expect(corrected.text.contains("syncs with \(mac.place), but its configuration names"))
+        #expect(corrected.text.contains("`ge sync add \(mac.path("g")) --endpoint"))
+        #expect(corrected.text.hasSuffix("(remote-changed)\n"))
         let refused = try await mac.run(["repair", "g"])
         #expect(refused.status == 1)
         for part in [
@@ -1322,7 +1324,8 @@ func eventually(
         let declined = try await mac.run(["repair", "g"], answers: ["n"])
         #expect(declined.status == 1)
         #expect(declined.text.hasSuffix("Nothing was changed (declined)\n"))
-        #expect(try await store.syncState().repairRemote?.prefix != "new")
+        #expect(try await store.syncState().remote == mac.place)
+        #expect(try mac.configuration.load().graphs[0].origin == nil)
         try await mac.whileServing {
             let agreed = try await mac.run(["repair", "g", "--yes"])
             #expect(agreed.status == 0, "\(agreed.text)")
@@ -1362,7 +1365,8 @@ func eventually(
         let offline = try await mac.run(["repair", "g", "--yes"])
         #expect(offline.status == 1)
         #expect(offline.text.contains("-1009"), "\(offline.text)")
-        #expect(try await store.syncState().repairRemote?.prefix != "new")
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.origin == nil)
+        #expect(try await store.syncState().remote == mac.place)
     }
 
     /// The engine has said that the configuration names another bucket, and how to go there. While
@@ -1380,37 +1384,44 @@ func eventually(
         }
         let repair = try await mac.run(["repair", "g", "--yes"])
         #expect(repair.status == 0)
-        #expect(!repair.text.contains("(remote-changed)"), "\(repair.text)")
+        #expect(repair.text.contains("The move goes on when it does"), "\(repair.text)")
+        let status = try await mac.run(["status", "g"]).text
+        #expect(status.contains("(move-pending)"), "\(status)")
+        for text in [repair.text, status] { #expect(!text.contains("(remote-changed)"), "\(text)") }
+        try await mac.whileServing {
+            try await eventually { try await store.syncState().remote?.prefix == "new" }
+            try await eventually { try await store.syncState().repair == nil }
+        }
         #expect(try await store.syncState().lastError == nil)
+        #expect(!(try await mac.run(["status", "g"]).text.contains("(move-pending)")))
     }
 
-    /// Another program changes the entry after the command has read it, as a move does. The
-    /// request of that one stays.
-    @Test(arguments: [nil, RecoveryMark.Kind.move]) func movedBeforeTheRequest(
-        mark: RecoveryMark.Kind?
-    ) async throws {
+    /// Another program changes the entry after the command has read it. Nothing is asked for then.
+    @Test(arguments: ["entry", "mark", "move"]) func movedBeforeTheRequest(what: String) async throws {
         let (mac, store) = try await configured()
-        var new = mac.place
-        new.prefix = "new"
-        try await store.requestRepair(of: new)
+        let version = try await store.syncState().version
         // The command warns after it has read the entry.
         let (status, text) = try await mac.run(["repair", "g"] + mac.remote + ["--region", "eu"]) {
             guard $0.contains("(region-ignored)") else { return }
             do {
                 try mac.configuration.change {
-                    if let mark {
-                        $0.graphs[0].recoveries = [RecoveryMark(mark)]
+                    let place = $0.graphs[0].graph.place
+                    if what == "mark" {
+                        $0.graphs[0].recoveries = [RecoveryMark(.move)]
                     } else {
                         $0.graphs[0].prefix = "new"
+                    }
+                    if what == "move" {
+                        $0.graphs[0].origin = GraphOrigin(
+                            .move, from: place, to: $0.graphs[0].graph.place, device: .random())
                     }
                 }
             } catch { Issue.record(error) }
         }
         #expect(status == 1)
-        #expect(
-            text.contains(mark == nil ? "(configuration-changed)" : "(recovery-unfinished)"),
-            "\(text)")
-        #expect(try await store.syncState().repairRemote == new)
+        let code = ["entry": "(configuration-changed)", "mark": "(recovery-unfinished)"][what]
+        #expect(text.contains(code ?? "(move-pending)"), "\(text)")
+        #expect(try await store.syncState().version == version)
     }
 
     /// An error of the engine that stays ends the wait.
@@ -1501,10 +1512,18 @@ func eventually(
         #expect(declined.status == 1)
         #expect(declined.text.contains("(old-bucket-unread)"))
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "p")
+        let old = try await source.graphID()
         let merged = try await mac.run(words, answers: ["y"])
         #expect(merged.status == 0, "\(merged.text)")
-        #expect(try await source.graphID() == id)
-        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.prefix == "t")
+        #expect(merged.text.contains("The merge goes on when it does"), "\(merged.text)")
+        #expect(!merged.text.contains("Merged"), "\(merged.text)")
+        #expect(try await source.graphID() == old)
+        let entry = try #require(try mac.configuration.load().graph(directory: mac.path("g")))
+        #expect(entry.prefix == "t" && entry.graphID == id && entry.origin != nil)
+        try await mac.whileServing {
+            try await eventually { try await source.graphID() == id }
+        }
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.origin == nil)
         #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.graph.isStopped == false)
     }
 
@@ -2297,42 +2316,74 @@ func eventually(
         }
     }
 
-    /// Nothing starts for a merge whose configuration isn't changed yet. The service waits for
-    /// `resume` and doesn't try again by itself.
-    @Test func serviceLeavesAPendingMerge() async throws {
+    /// Whatever could end the request, or would sync the graph where it was, refuses until the
+    /// service has done the step. That starts one engine, which the step doesn't stop.
+    @Test(arguments: [false, true]) func serviceDoesTheStep(isLocal: Bool) async throws {
         let sleeps = Mutex(0)
         let mac = Mac { $0.sleep = { _ in sleeps.withLock { $0 += 1 } } }
         let store = try await mac.create("g")
-        _ = try await mac.run(["add", "g"] + mac.remote)
+        if !isLocal { _ = try await mac.run(["add", "g"] + mac.remote) }
         let state = try await store.syncState()
-        let target = RemoteOptions(endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "q")
-        try await store.merge(into: .random(), at: target, key: state.key!, from: state)
-        #expect(try await mac.run(["add", "g"] + mac.remote).text.contains("(merge-pending)"))
-        #expect(try await mac.run(["rebuild", "g"]).text.contains("(merge-pending)"))
-        try await mac.whileServing {
-            try await eventually { mac.log.contains("(merge-pending)") }
-            // It looks again at each notification, and has the lock for a moment then.
-            try await eventually { try !EngineLock.isHeld(graph: store.directory) }
-            let resumed = try await mac.run(["resume", "g"])
-            #expect(resumed.status == 0)
-            #expect(resumed.text.contains("Finished the merge that was interrupted"))
-            #expect(try mac.configuration.load().graphs.first?.remote == target)
-            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+        let target = GraphID.random()
+        let key = GraphKeys(graph: target, key: try GraphKey.random())
+        await mac.keys.add(key)
+        let remote = RemoteOptions(endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "q")
+        var entry = ConfiguredGraph(target, remote: remote)
+        entry.origin = GraphOrigin(
+            .merge(key: key.id), from: state.place, to: entry.place, device: state.device)
+        try mac.configuration.change { [entry] in
+            $0.graphs = [GraphConfiguration(directory: mac.path("g"), entry)]
         }
+        var refused = [["add", "g"], ["join", "--merge", "g", testGraph.hex, "--yes"] + mac.remote]
+        refused += isLocal ? [["add", "g"] + mac.remote]
+            : [["repair", "g"], ["rejoin", "g"], ["retire", "g"]]
+        for words in refused {
+            let (status, text) = try await mac.run(words)
+            #expect(status == 1 && text.contains("(move-pending)"), "\(words): \(text)")
+        }
+        #expect(try mac.configuration.load().graphs.map(\.graph) == [entry])
+        #expect(try await store.syncState().isPlace(of: state))
+        let status = try await mac.run(["status", "g"]).text
+        #expect(status.contains("a merge of this graph, \(state.graph.hex)"), "\(status)")
+        #expect(status.contains("(move-pending)") && !status.contains("ge sync add"), "\(status)")
+
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("Syncing \(mac.path("g"))\n") }
+            #expect(try await store.syncState().place == entry.place)
+            entry.origin = nil
+            #expect(try mac.configuration.load().graphs.map(\.graph) == [entry])
+            // The engine of this one says when the service has read the file again.
+            _ = try await mac.create("h")
+            _ = try await mac.run(["add", "h"] + mac.remote)
+            try await eventually { mac.log.contains("Syncing \(mac.path("h"))\n") }
+        }
+        #expect(mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == 2, "\(mac.log)")
         #expect(sleeps.withLock { $0 } == 0)
     }
 
-    /// Without an entry too, `status` names the way out, and `resume` makes the entry.
-    @Test func pendingMergeWithoutAnEntry() async throws {
+    /// The service starts nothing before the user goes on, and the status says what it takes.
+    @Test func pausedMergeWaitsForResume() async throws {
         let (mac, store) = try await configured()
         let state = try await store.syncState()
-        let target = RemoteOptions(endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "q")
-        try await store.merge(into: .random(), at: target, key: state.key!, from: state)
-        try mac.configuration.change { $0.graphs = [] }
+        try mac.configuration.change {
+            let place = $0.graphs[0].graph.place
+            $0.graphs[0].prefix = "q"
+            $0.graphs[0].pausedSince = .now
+            $0.graphs[0].origin = GraphOrigin(
+                .move, from: place, to: $0.graphs[0].graph.place, device: state.device)
+        }
         let status = try await mac.run(["status", "g"]).text
-        #expect(status.contains("`ge sync resume \(mac.path("g"))` goes on with it (merge-pending)"))
-        #expect(!status.contains("ge sync add"))
-        #expect(try await mac.run(["resume", "g"]).status == 0)
-        #expect(try mac.configuration.load().graphs.map(\.remote) == [target])
+        #expect(status.contains("waits until `ge sync resume \(mac.path("g"))` starts syncing again"))
+        try await mac.whileServing {
+            _ = try await mac.create("h")
+            _ = try await mac.run(["add", "h"] + mac.remote)
+            try await eventually { mac.log.contains("Syncing \(mac.path("h"))\n") }
+            #expect(try await store.syncState().place == state.place)
+            let resumed = try await mac.run(["resume", "g"])
+            #expect(resumed.status == 0)
+            #expect(resumed.text.contains("The move that waits begins"), "\(resumed.text)")
+            try await eventually { try await store.syncState().remote?.prefix == "q" }
+        }
+        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.origin == nil)
     }
 }

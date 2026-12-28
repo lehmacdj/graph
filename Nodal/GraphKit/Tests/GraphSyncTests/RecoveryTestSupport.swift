@@ -155,8 +155,10 @@ actor Machine: GraphEntry {
         set { current.change { $0 = newValue } }
     }
     private var running: TestDevice?
-    private var fails = false
+    private var isChanging = false
     private var failing: RemoteOptions?
+    private var canRemoveRequests = true
+    private var canFlush = true
 
     init(_ world: World, _ directory: URL, _ entry: ConfiguredGraph? = nil) throws {
         self.world = world
@@ -167,28 +169,39 @@ actor Machine: GraphEntry {
     func read() -> ConfiguredGraph? { entry }
 
     func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
     ) async throws -> T {
+        while isChanging { await Task.yield() }
+        isChanging = true
+        defer { isChanging = false }
         try await world.event.value()
-        if fails, try await store.pendingMerge() != nil { throw Stopped() }
         var new = entry
-        let result = try body(&new)
-        if let failing, new?.remote == failing { throw Stopped() }
+        let result = try await body(&new)
+        if let failing, new?.remote == failing { throw POSIXError(.ENOSPC) }
+        if !canRemoveRequests, entry?.origin != nil, new?.origin == nil { throw POSIXError(.ENOSPC) }
         entry = new
         running = nil
         try await world.event.value()
         return result
     }
 
-    /// Nil if none may run.
+    func flush() async throws {
+        try await world.event.value()
+        if !canFlush { throw POSIXError(.EIO) }
+    }
+
+    /// As the service starts an engine, with the step to a new place. Nil if none may run.
     func device() async throws -> TestDevice? {
         if let running { return running }
         guard let entry, !entry.isStopped else { return nil }
         let device = try await TestDevice(
             world.bucket(entry.remote.remote), world.clock, at: store.directory,
-            remote: entry.remote.remote, keys: world.keys,
+            graph: entry.graph, remote: entry.remote.remote, keys: world.keys,
             change: { [current] in $0.isStopped = { current.value?.isStopped ?? true } })
         device.didCommit.change { [commit = world.commit] in $0 = { try commit.value() } }
+        let (_, failure) = try await finishRequest(of: device.store, as: entry)
+        // The program has stopped, and doesn't just fail to write.
+        if let failure = failure as? Stopped { throw failure }
         running = device
         return device
     }
@@ -201,10 +214,9 @@ actor Machine: GraphEntry {
         running = nil
     }
 
-    /// The next write after the local step of a merge fails.
-    func failAfterTheStep() { fails = true }
-
     func failWrites(to remote: RemoteOptions?) { failing = remote }
+    func setCanRemoveRequests(_ can: Bool) { canRemoveRequests = can }
+    func setCanFlush(_ can: Bool) { canFlush = can }
 
     @discardableResult
     func cycle(_ occasion: SyncEngine.Occasion = .now) async throws -> SyncEngine.Cycle? {
@@ -247,7 +259,7 @@ actor Machine: GraphEntry {
     }
 
     func look() async throws -> LeavingReport {
-        let look = try await LastLook.begin(store, configured: entry?.remote.remote)
+        let look = try await LastLook.begin(store, configured: entry?.place)
         var problem: String?
         for _ in 0..<30 {
             switch try await look.advance() {
@@ -283,12 +295,20 @@ actor Machine: GraphEntry {
         return try await recovery.planMove(to: newOptions, in: world.new)
     }
 
-    /// The whole of a merge or a move, for a user who agrees to everything.
+    /// The request of a merge or a move, for a user who agrees to everything.
     @discardableResult
-    func leave(into graph: GraphID?) async throws -> LeavingReport? {
+    func ask(into graph: GraphID?) async throws -> LeavingReport? {
         let plan = try await plan(into: graph)
         let report = plan.needsLook ? try await look() : nil
         try await recovery.carryOut(plan, after: report)
+        return report
+    }
+
+    /// The same, with the start of the next engine, which goes to the new place.
+    @discardableResult
+    func leave(into graph: GraphID?) async throws -> LeavingReport? {
+        let report = try await ask(into: graph)
+        _ = try await device()
         return report
     }
 

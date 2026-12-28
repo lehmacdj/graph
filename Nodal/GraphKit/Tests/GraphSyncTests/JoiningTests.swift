@@ -18,7 +18,7 @@ import Testing
     /// A device that has synced so many changes, each in a segment of its own.
     func first(_ changes: Int = 5) async throws -> TestDevice {
         let device = try await TestDevice(front, clock, keys: keys)
-        try await device.store.requestRepair(of: testRemote)
+        try await device.store.requestRepair()
         for number in 0...changes {
             if number > 0 { try await device.addNode() }
             #expect(try await device.engine.completeCycle().error == nil)
@@ -42,7 +42,7 @@ import Testing
             try await store.want(ContentHash(of: Data()))
         }
         await #expect(throws: GraphStoreError.inMaintenance(.joining)) {
-            try await store.requestRepair(of: testRemote)
+            try await store.requestRepair()
         }
         #expect(try await store.changeIDs() == before)
     }
@@ -189,6 +189,10 @@ import Testing
             let cycle = try await changed.engine.completeCycle(occasion)
             #expect(cycle.state == .remoteChanged)
             #expect(cycle.error?.contains("(remote-changed)") == true)
+            // Both refuse, since the graph is incomplete.
+            for command in ["ge sync repair", "--merge"] {
+                #expect(cycle.error?.contains(command) == false)
+            }
             clock.advance(by: .seconds(86_400))
         }
         #expect(await elsewhere.requestCounts == requests)
@@ -224,7 +228,7 @@ import Testing
         try await b.addNode()
 
         if isDamaged { try await bucket.delete(key) }
-        try await a.store.requestRepair(of: testRemote)
+        try await a.store.requestRepair()
         _ = try await a.engine.completeCycle()
         try await test.expectEqual([a, b])
     }

@@ -44,7 +44,7 @@ import Testing
         for key in await world.old.bucket.keys where key.contains("/ops/") {
             try await world.old.bucket.delete(key)
         }
-        try await machine.store.requestRepair(of: testRemote)
+        try await machine.store.requestRepair()
         for _ in 0..<5 {
             try await machine.cycle()
             world.clock.advance(by: .seconds(40))

@@ -156,7 +156,7 @@ public struct SyncSetup: Sendable {
         let state = try await store.syncState()
         // Before the first-sync check has ended, it may be only a copy.
         guard state.mode == .synced, state.graph == graph, state.remote == remote,
-            !state.isFirstSyncPending, !state.isMergePending
+            !state.isFirstSyncPending
         else { throw SyncSetupError.mergeNeeded(directory, graph) }
         if state.isRetired { throw LogStoreError.retiredDevice }
         return store

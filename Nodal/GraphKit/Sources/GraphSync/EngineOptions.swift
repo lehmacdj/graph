@@ -18,10 +18,6 @@ public struct EngineOptions: Sendable {
     public var filesInFlight = 4
     /// How many files that the bucket lacks a repair takes at once.
     public var filesOfRepair = 1_000
-    /// The bucket that the configuration names at this moment. The engine asks when
-    /// a repair of another bucket than its own is requested. Nil if there is none,
-    /// or it isn't known: then the engine leaves the request to another one.
-    public var configuredRemote: @Sendable () -> SyncRemote? = { nil }
     /// Whether the graph's entry is paused or has a recovery's mark at this moment
     /// (`ConfiguredGraph.isStopped`). The engine asks right before it carries out a request
     /// to retire a device or to rejoin, and leaves the request alone then.

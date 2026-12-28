@@ -15,14 +15,11 @@ public struct SyncState: Sendable {
     public var repair: RepairStage?
     /// Whether that was asked for since `beginRepair`.
     public var isRepairNew: Bool
-    /// The bucket that the repair was asked for.
-    public var repairRemote: SyncRemote?
     /// The bucket that this database syncs with. Nil if none was recorded.
     public var remote: SyncRemote?
     /// The graph's key, once it was found.
     public var key: KeyID?
     public var isFirstSyncPending: Bool
-    public var isMergePending: Bool
     /// Whether the engine is asked to retire this device.
     public var isRetiring: Bool
     /// Whether the engine is asked to give this database a new device id.
@@ -47,11 +44,13 @@ public struct SyncState: Sendable {
     /// one store's values can be compared.
     public var version: [Int64]
 
+    /// Where the graph is. The engine uses a bucket only if the configuration names the same.
+    public var place: GraphPlace { GraphPlace(graph, remote) }
+
     /// Whether the engine may use the bucket at all. Otherwise something else has
     /// to happen first.
     public var mayConnect: Bool {
-        mode == .synced && !isRetired && !isMergePending
-            && (maintenance == nil || maintenance == .joining)
+        mode == .synced && !isRetired && (maintenance == nil || maintenance == .joining)
     }
 
     /// Whether the graph's place in the bucket is known to be right, so that it
@@ -67,20 +66,9 @@ public struct SyncState: Sendable {
     /// it isn't known what the bucket lacks, no status may be written.
     public var mayRetire: Bool { maySync && isRetiring && repair != .reading }
 
-    /// The bucket that an entry of the configuration gets if nobody names one: that of a move that
-    /// was asked for, and otherwise the graph's. Nil if the database names none.
-    public var remoteToConfigure: SyncRemote? { mode == .synced ? repairRemote ?? remote : nil }
-
     /// Whether the graph is still this device of the same graph in the same bucket.
     public func isPlace(of old: SyncState) -> Bool {
-        (graph, device, mode, remote) == (old.graph, old.device, old.mode, old.remote)
-            && isMergePending == old.isMergePending
-    }
-
-    /// Whether a move to the bucket that the configuration names was asked for, and no
-    /// engine has begun with it. None does on a retired device.
-    public func isMovePending(to configured: SyncRemote?) -> Bool {
-        repair != nil && !isRetired && configured != remote && configured == repairRemote
+        (place, device, mode) == (old.place, old.device, old.mode)
     }
 
     /// Once a day. A time that is still to come is from a clock that was wrong.
@@ -98,11 +86,9 @@ extension LogStore {
                 graph: try tables.graphID(), device: device, mode: try tables.mode(),
                 maintenance: try tables.maintenance(), isRetired: try tables.isRetired(device),
                 repair: try tables.repairStage(), isRepairNew: try tables.isRepairNew(),
-                repairRemote: try tables.remote(SyncStateKey.repairRemote),
                 remote: try tables.remote(SyncStateKey.remote),
                 key: try tables.syncState(SyncStateKey.key)?.text.flatMap(KeyID.init(hex:)),
                 isFirstSyncPending: try isSet(SyncStateKey.firstSyncPending),
-                isMergePending: try tables.syncState(SyncStateKey.mergeRemote) != nil,
                 isRetiring: try db.row(
                     "SELECT retire_requested_ms FROM device WHERE device = ?", [device]
                 )?[0].int64 != nil,
