@@ -39,7 +39,7 @@ import Testing
     }
 
     private func settings(
-        _ store: LogStore, onNewGraph: @escaping @MainActor (URL) -> Void = { _ in }
+        _ store: LogStore, onNewGraph: @escaping @MainActor @Sendable (URL) -> Void = { _ in }
     ) async -> SyncSettings {
         let settings = SyncSettings(store: store, context: context, onNewGraph: onNewGraph)
         await settings.load().value
