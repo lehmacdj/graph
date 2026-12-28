@@ -713,6 +713,13 @@ func eventually(
             for (i, id) in ["ONE", "TWO", "THREE"].enumerated() { try await store(i, id, "s") }
             for one in stores { try await eventually { try await one.unsentChanges().count == 0 } }
             #expect(!buckets.wasDenied.withLock { $0 })
+        }
+        // Each engine opens its bucket once if its credentials are there when the service starts.
+        // Above, one that looked again for another bucket's could find its own before the service
+        // did, which then began it again.
+        buckets.opened.withLock { $0 = [] }
+        try await mac.whileServing {
+            try await eventually { buckets.opened.withLock { $0.count } == places.count }
             // Only the engine of that bucket gets another one.
             try await store(1, "TWO", "new")
             try await eventually { buckets.secrets("https://e", "c").last == "new" }
