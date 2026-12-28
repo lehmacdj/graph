@@ -160,8 +160,15 @@ gap = "The proof needs some limit. The hour itself and the engine are unchecked.
 
 [[rule]]
 section = "discovery"
-text = "It begins again at once, and if that happens a second time in a row, the discovery ends with an error."
+text = "It begins again at once, and if that happens a second time in a row, it counts as a listing that failed"
 ge = "-"
+gap = "Not built."
+
+[[rule]]
+section = "discovery"
+text = "the error is recorded, that log or the complete listing waits for the next time, and the discovery goes on with the other logs"
+ge = "-"
+gap = "Not built for a listing that is too old."
 
 [[rule]]
 section = "discovery"

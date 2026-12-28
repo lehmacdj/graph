@@ -1057,6 +1057,33 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "the import refuses and names that edge, and the nodes that lose a time with it"
+formal = ["import/check.py#check_refusal"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#names the edge that makes a system node with other uses a date",
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#names the times that go with the date of a system node",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The system node's own edges and data stay, unless it is one of those left out."
+formal = ["import/check.py#edges_held"]
+app = "-"
+gap = "In ge, the message says so of file-hashes too if that is used as a date."
+
+[[rule]]
+section = "importing-node-files"
+text = "A time that is spelled under such a node counts as a time, also where another label would be refused."
+formal = ["import/rules.py#refuse"]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Plan.hs#keeps the times of a system node that is used as a date",
+]
+app = "-"
+gap = "Not tried under import-urls."
+
+[[rule]]
+section = "importing-node-files"
 text = "The list begins by telling the user to make a copy of the graph, to tidy up and import there, and to keep the original until the new graph has been checked"
 formal = ["import/check.py#check_refusal"]
 ge = [

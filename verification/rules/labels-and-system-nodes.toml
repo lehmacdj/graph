@@ -790,11 +790,12 @@ ge = [
 
 [[rule]]
 section = "label-texts-on-a-device"
-text = "Regex steps skip labels whose texts are missing and say how many they skipped."
+text = "Regex steps skip labels whose texts are missing or over 64 KiB, and say how many they skipped."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
 ]
 app = "-"
+gap = "Not tried with a text over 64 KiB."
 
 [[rule]]
 section = "label-texts-on-a-device"
