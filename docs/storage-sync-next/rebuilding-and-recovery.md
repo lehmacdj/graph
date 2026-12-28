@@ -79,7 +79,7 @@ The message names both places and the ways out: [AGENT CHOICE: remote-changed]
 3. Remove the origin from the entry, also if it doesn't match the database. Then let go of the file's lock, and start the engine.
 
 - **If the step is interrupted** after the transaction, the database is no longer at the origin with that device id. The next start sees this and only removes the origin.
-- **If the origin can't be removed,** for example on a full disk, the engine starts all the same and the graph syncs. The error is reported, and the next start tries again.
+- **If the origin can't be removed,** for example on a full disk, the engine starts all the same and the graph syncs. The error is reported, and the engine tries again after each discovery until it succeeds, first checking that the database is still at the place that the entry names. Until then, a message with `move-pending` says that the graph is already at its new place and that only the note in the configuration can't be removed, with the error.
 - **The engine itself never writes the configuration file.** Its own change would make the service stop it and start another one. On iOS, a background refresh runs an engine once and tries nothing again.
 - **The order of the locks** is always the engine lock, the file's lock, the database transaction. Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it.
 - **What it costs.** The transaction marks every change as not sent, which can take seconds on a large graph, and the file's lock is held meanwhile. Every `ge sync` command that changes the configuration waits for that, also for another graph, and says so after a second. Moves and merges are rare enough for this.
