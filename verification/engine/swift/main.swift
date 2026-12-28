@@ -225,7 +225,7 @@ final class Device {
     var hasJoined = false
 
     /// Its configuration entry, which outlives a crash
-    var entry = ConfiguredGraph(remote: World.newOptions)
+    var entry: ConfiguredGraph
     /// Where it was asked for a repair
     var askedAt: String?
     /// Whether it begins in the graph or bucket that it leaves later
@@ -235,7 +235,9 @@ final class Device {
     /// A file that is elsewhere, or there but can't be read
     var hidden: (hash: ContentHash, file: URL, away: URL?)?
 
-    init(_ name: String, _ directory: URL) { (self.name, self.directory) = (name, directory) }
+    init(_ name: String, _ directory: URL, _ entry: ConfiguredGraph) {
+        (self.name, self.directory, self.entry) = (name, directory, entry)
+    }
 }
 
 /// The entry of a device, as programs change it. A program can stop beside each write.
@@ -246,17 +248,25 @@ final class Entry: GraphEntry, @unchecked Sendable {
     func read() -> ConfiguredGraph? { device.entry }
 
     func change<T: Sendable>(
-        _ body: @Sendable (inout ConfiguredGraph?) throws -> T
+        _ body: @Sendable (inout ConfiguredGraph?) async throws -> T
     ) async throws -> T {
         try await world.beforeRequest("entry")
         var entry = Optional(device.entry)
-        let result = try body(&entry)
+        let result = try await body(&entry)
+        if device.entry.origin != nil, entry?.origin == nil, world.failsNow(0.1) {
+            throw POSIXError(.ENOSPC)
+        }
         if let entry { device.entry = entry }
         // The service can end its engine well, which sends what it can.
         if device.entry.isStopped, world.random.chance(0.5) { await device.engine?.stop() }
         device.engine = nil
         try await world.beforeRequest("entry")
         return result
+    }
+
+    func flush() async throws {
+        try await world.beforeRequest("entry")
+        if world.failsNow(0.1) { throw POSIXError(.EIO) }
     }
 }
 
@@ -483,7 +493,9 @@ final class World: @unchecked Sendable {
 
     func newDevice() -> Device {
         defer { names += 1 }
-        let d = Device("d\(names)", root.appending(path: "d\(names)"))
+        let d = Device(
+            "d\(names)", root.appending(path: "d\(names)"),
+            ConfiguredGraph(graph, remote: World.newOptions))
         if faults.contains("keys") { d.keys = InMemoryGraphKeyStore() }
         if faults.contains("drift") {
             d.offset = .random(in: -30_000...30_000, using: &random)
@@ -506,7 +518,10 @@ final class World: @unchecked Sendable {
         if leaves, !isCalm {
             // At the beginning, two are in each graph that there is.
             let old = devices.count < 2 || devices.count > 3 && random.chance(0.5)
-            if old { (d.entry.remote, d.beginsOld) = (World.oldOptions, true) }
+            if old {
+                d.entry = ConfiguredGraph(oldGraph, remote: World.oldOptions)
+                d.beginsOld = true
+            }
         }
         devices.append(d)
         note("\(d.name) joins\(d.beginsOld ? " the old bucket" : "")")
@@ -542,8 +557,15 @@ final class World: @unchecked Sendable {
         do {
             if !isPresent(d) {
                 let joined = try await crashable {
-                    try await setup.join(
+                    let joining = try await setup.checkJoin(
                         graph, at: directory, in: Requests(self, self.bucket), options: options)
+                    switch joining {
+                    case .device(let store): return store
+                    case .free(let key):
+                        try await self.beforeRequest("entry")
+                        return try await setup.create(
+                            graph, key: key, at: directory, options: options)
+                    }
                 }
                 guard let joined else { return try crashed(d) }
                 d.store = joined
@@ -842,13 +864,12 @@ final class World: @unchecked Sendable {
         guard leaves, isPresent(d) else { return false }
         let state = try await open(d).syncState()
         if merges { return state.graph == oldGraph }
-        if d.entry.remote == World.newOptions, state.repairRemote == World.remote { return false }
         return state.remote == World.oldOptions.remote
     }
 
     /// Whether its configuration names the old place too
     func isSetToOld(_ d: Device) async throws -> Bool {
-        World.isSame ? try await isAtOld(d) : d.entry.remote == World.oldOptions
+        d.entry.place == GraphPlace(oldGraph, World.oldOptions.remote)
     }
 
     func place(_ graph: GraphID, _ remote: SyncRemote) -> String { graph.hex + remote.bucket }
@@ -882,28 +903,27 @@ final class World: @unchecked Sendable {
         return true
     }
 
-    /// Merges or moves the device's graph.
+    /// Merges or moves the device's graph. The next engine takes the step.
     func leave(_ d: Device) async throws {
+        try await askToLeave(d)
+        if d.entry.origin != nil, isCalm || random.chance(0.6) { try await pass(d) }
+    }
+
+    func askToLeave(_ d: Device) async throws {
         depth += 1
         d.isBusy = true
         defer {
             depth -= 1
             d.isBusy = false
         }
-        guard try await resumed(d), try await isAtOld(d) else { return }
+        guard try await resumed(d), try await isAtOld(d), d.entry.origin == nil else { return }
         // Merging would do without that.
         if !merges, try await open(d).syncState().isRetired {
             note("\(d.name) is retired, so it can't move")
             return
         }
-        // A move that stopped between the entry and the request, or an older
-        // database under a newer entry
-        if d.entry.remote == World.newOptions, !merges {
-            try await open(d).requestRepair(of: World.remote)
-            note("\(d.name) goes on with its move")
-            count("moves that a repair goes on with")
-            return try await countLost()
-        }
+        // An older database under a newer entry
+        if try await !isSetToOld(d) { count("graphs behind their entry that leave again") }
         note("\(d.name) begins to \(merges ? "merge" : "move")")
         do {
             let done = try await crashable { try await self.leaving(d) }
@@ -917,7 +937,7 @@ final class World: @unchecked Sendable {
                 : String(text.split(separator: "(").last?.prefix { $0 != ")" } ?? "?")))
             if isCalm { stops[d.name] = text }
         }
-        // It holds after a crash too: the step may have been done.
+        // It holds after a crash too: the request may have been written.
         try await countLost()
     }
 
@@ -953,11 +973,53 @@ final class World: @unchecked Sendable {
         }
         try await recovery.carryOut(plan, after: report)
         if report?.isComplete == true { try await checkLook(d, there) }
-        d.asked = nil
         count(merges ? "merges" : "moves")
-        note("\(d.name) has left")
-        try await askFor(d, store)
+        note("\(d.name) is to leave")
         return true
+    }
+
+    /// The step to a new place, which is part of starting an engine
+    func goToItsPlace(_ d: Device, _ store: LogStore) async throws {
+        guard d.entry.origin != nil else { return }
+        let before = try await store.syncState()
+        let (_, failure) = try await Entry(self, d).finishRequest(of: store, as: d.entry)
+        let after = try await store.syncState()
+        if let failure {
+            note("\(d.name) keeps its request: \(failure)")
+            count("requests that couldn't be removed")
+        }
+        if after.place != d.entry.place { early.append("\(d.name) is at \(after.place)") }
+        if after.place == before.place {
+            if after.device != before.device { early.append("\(d.name) took its step twice") }
+            return count("requests with nothing left to do")
+        }
+        note("\(d.name) has left")
+        count("steps to a new place")
+        try await askFor(d, store)
+    }
+
+    /// Nil if the program crashed, or if the step to a new place failed.
+    func start(_ d: Device, _ store: LogStore) async throws -> SyncEngine? {
+        // A request that couldn't be removed stays until the next start.
+        if d.entry.origin != nil, d.engine != nil, isCalm || random.chance(0.3) {
+            d.engine = nil
+            count("starts for a request that stayed")
+        }
+        guard d.engine == nil, d.entry.origin != nil else { return try await engine(of: d, store) }
+        if !isCalm, depth == 1, faults.contains("crash"), random.chance(0.3) {
+            crashIn = .random(in: 0..<4, using: &random)
+        }
+        do {
+            if let engine = try await crashable({ try await self.engine(of: d, store) }) {
+                return engine
+            }
+            count("crashes during the step to a new place")
+            _ = try crashed(d)
+        } catch let error as POSIXError {
+            note("\(d.name) can't take the step: \(error)")
+            count("steps that failed")
+        }
+        return nil
     }
 
     func engineCycle(_ d: Device, _ store: LogStore) async -> SyncEngine.Cycle? {
@@ -1059,7 +1121,7 @@ final class World: @unchecked Sendable {
     var failsFiles = false
 
     func look(_ d: Device, _ store: LogStore) async throws -> LeavingReport {
-        let look = try await LastLook.begin(store, configured: d.entry.remote.remote)
+        let look = try await LastLook.begin(store, configured: d.entry.place)
         var problem: String?
         for _ in 0..<30 {
             try await others(d)
@@ -1079,9 +1141,9 @@ final class World: @unchecked Sendable {
 
     // MARK: Requests
 
-    func failsNow() -> Bool {
+    func failsNow(_ chance: Double = 0.04) -> Bool {
         guard !isCalm, isOut || faults.contains("requests"),
-            random.chance(isOut ? 0.5 : 0.04)
+            random.chance(isOut ? 0.5 : chance)
         else { return false }
         count("failed requests")
         return true
@@ -1256,7 +1318,7 @@ final class World: @unchecked Sendable {
         if faults.contains("kills"), try await !store.keepsAllFiles() {
             try await store.keepAllFiles(true)
         }
-        let engine = try await engine(of: d, store)
+        guard let engine = try await start(d, store) else { return }
         let id = try await store.deviceID(), start = clock + d.offset
         // A request made before can still be carried out under a newer id.
         ids[d.name, default: []].insert(id)
@@ -1398,6 +1460,7 @@ final class World: @unchecked Sendable {
         guard let lock = free else {
             throw Impossible(what: "the engine's lock of \(d.name) is held")
         }
+        try await goToItsPlace(d, store)
         let cache = d.directory.appending(path: "cache")
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         var options = EngineOptions(cache: cache, deviceName: { "device" }, program: "test")
@@ -1421,10 +1484,9 @@ final class World: @unchecked Sendable {
             }
             clock += Int64($0 / .milliseconds(1))
         }
-        options.configuredRemote = { d.entry.remote.remote }
         options.isStopped = { d.entry.isStopped }
         let engine = SyncEngine(
-            store: store, lock: lock, bucket: requests, remote: remote,
+            store: store, lock: lock, bucket: requests, graph: d.entry.graph, remote: remote,
             keys: d.keys ?? keys, options: options)
         d.engine = engine
         return engine
@@ -1628,13 +1690,14 @@ final class World: @unchecked Sendable {
         guard try await canWrite(d), try await takesPart(d) else { return }
         let store = try open(d)
         if leaves {
-            // Otherwise it would be a move.
-            let state = try await store.syncState()
-            guard state.remote == d.entry.remote.remote, !d.entry.isStopped else { return }
+            // Otherwise a program would refuse, or it would be a move.
+            guard try await store.syncState().place == d.entry.place, d.entry.origin == nil else {
+                return
+            }
         }
         if try await store.syncState().isRetired || d.entry.isStopped { return }
         try await askFor(d, store)
-        try await store.requestRepair(of: d.entry.remote.remote)
+        try await store.requestRepair()
         note("\(d.name) is asked for a repair")
         count("repairs")
     }
@@ -1792,6 +1855,10 @@ final class World: @unchecked Sendable {
         }
         if faults.contains("retire") { try await reviveAll() }
         if leaves {
+            // Nobody can merge into a graph that isn't in the bucket yet.
+            if await bucket.keys.isEmpty {
+                for d in devices where try await !isAtOld(d) { try await pass(d, .now) }
+            }
             for d in devices {
                 for _ in 0..<5 where try await isAtOld(d) {
                     try await leave(d)
