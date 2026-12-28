@@ -42,7 +42,7 @@ import Data.ByteString.Lazy qualified as L
 import Data.Foldable qualified as Foldable
 import Error.SystemFailure (systemReason)
 import Error.UserError
-import Foreign.C.Error (eINTR, getErrno, throwErrnoIfMinus1Retry_)
+import Foreign.C.Error (throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
 import Models.NID
 import MyPrelude hiding (from, openFile)
@@ -68,6 +68,9 @@ import System.Posix.IO
   )
 import System.Posix.Types (Fd (..))
 import Utils.Testing.External
+#if defined(darwin_HOST_OS)
+import Foreign.C.Error (eINTR, getErrno)
+#endif
 
 -- | The 64 lowercase hex digits of a hash
 hashHex :: ByteString -> Text

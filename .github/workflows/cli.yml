@@ -44,7 +44,8 @@ jobs:
       - uses: freckle/stack-action@v5
         with:
           working-directory: cli
-          stack-build-arguments: --fast # i.e. disabling --pedantic
+          # a warning fails the check; local builds only print it
+          stack-build-arguments: --fast --pedantic
 
   hlint:
     name: HLint
