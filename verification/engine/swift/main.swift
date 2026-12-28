@@ -71,7 +71,10 @@
 // Build and run it in this directory. A sandbox may keep the engine from
 // creating files for sealed blobs, and then uploads are blocked.
 //
-//   swift run -c release EngineRuns 0 100 requests crash between copy restore
+//   swift build -c release
+//   .build/release/EngineRuns 0 100 requests crash between copy restore
+//
+// `swift run` doesn't build the library that the program is started with.
 //
 // A seed repeats its run exactly, but for the names of its folders: the program's
 // random numbers come from it, sets have the same order each time, and one thread
@@ -629,10 +632,10 @@ final class World: @unchecked Sendable {
     func syncKeys() async throws {
         let stores = devices.compactMap(\.keys)
         for from in stores {
-            let items = try await from.items(of: graph).sorted { $0.key.hex < $1.key.hex }
+            let items = await from.items(of: graph).sorted { $0.key.hex < $1.key.hex }
             for (id, key) in items {
-                for to in stores where try await to.items(of: graph)[id] == nil {
-                    try await to.add(try GraphKeys(graph: graph, storedKey: key, id: id))
+                for to in stores where await to.items(of: graph)[id] == nil {
+                    await to.add(try GraphKeys(graph: graph, storedKey: key, id: id))
                 }
             }
         }
@@ -1978,7 +1981,7 @@ func seedRandomSources() -> @convention(c) (UInt64) -> Void {
     let program = Bundle.main.executableURL!
     let library = program.deletingLastPathComponent().appending(path: "libSeeded.dylib").path
     guard getenv("DYLD_INSERT_LIBRARIES") == nil, access(library, R_OK) == 0 else {
-        fatalError("\(library) can't be loaded; build the package with swift build")
+        fatalError("\(library) can't be loaded; build it with swift build -c release")
     }
     setenv("DYLD_INSERT_LIBRARIES", library, 1)
     // Otherwise the order of a set depends on its address.
