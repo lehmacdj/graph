@@ -745,7 +745,7 @@ gap = "Not built."
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "Until then, a message with `move-pending` says that the graph is already at its new place and that only the note in the configuration can't be removed, with the error."
+text = "it says that the move or the merge isn't finished, that the sync service finishes it, and that the service's log has the reason if that takes long."
 gap = "Not built."
 
 [[rule]]
