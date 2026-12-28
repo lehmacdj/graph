@@ -856,7 +856,15 @@ gap = "Not built."
 
 [[rule]]
 section = "label-texts-on-a-device"
-text = "Nothing is fetched for such a file, since it is there."
+text = "A damaged file is fetched again like a missing one (see Blobs)."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts",
+]
+gap = "Not built in ge. The test sees only that the app asks for the file."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "One that can't be read isn't, since it is there."
 gap = "Not built. The app asks for the file, and shows the cloud symbol."
 
 [[rule]]

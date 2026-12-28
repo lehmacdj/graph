@@ -299,9 +299,12 @@ import Testing
         let text = String(repeating: "x", count: 2_000)
         try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
         let label = try await plainLabels(text)[0]
-        let file = store.blobs.url(for: ContentHash(of: Data(text.utf8)))
+        let hash = ContentHash(of: Data(text.utf8))
+        let file = store.blobs.url(for: hash)
         if isDamaged {
             try Data("other".utf8).write(to: file)
+            // so that it is fetched again
+            #expect(try await store.label(label).missingText == hash)
         } else {
             try #require(chmod(file.path, 0) == 0)
         }
