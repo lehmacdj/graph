@@ -171,26 +171,35 @@ public struct GraphActions: Sendable {
 
     // MARK: Beginning to sync
 
-    /// Syncs the graph. One that is synced already only gets its configuration.
+    /// Syncs the graph. One that is synced already only gets its configuration. Asks first if that
+    /// names another graph.
     /// - Parameter given: nil for the one that is configured already.
-    public func add(_ given: RemoteOptions?) async throws {
+    public func add(_ given: RemoteOptions?, isAgreed: Bool = false) async throws {
         try context.places.check(store.directory)
-        var (graph, state) = try await whatToAdd(given, context.configuration.load())
+        var (graph, state, replaced) = try await whatToAdd(given, context.configuration.load())
         var (hasCredentials, isAdded) = (false, false)
         var losses: [String] = []
+        var agreed: Replaced?
         while !isAdded {
+            if let replaced, replaced != agreed {
+                try await confirm(replaced, isAgreed: isAgreed)
+                agreed = replaced
+            }
             let asked = graph.remote.bucketID
             // Nobody waits for the user's answer, and the switch looks into the bucket with it.
             hasCredentials = try askForCredentials(graph.remote)
             // Another program that adds the graph meanwhile waits, and then sees what this did.
-            (graph, state, isAdded) = try await changeConfiguration { configuration in
-                let (graph, state) = try await whatToAdd(given, configuration)
-                // One that was faster can have named another bucket, for which nobody was asked.
-                guard graph.remote.bucketID == asked else { return (graph, state, false) }
+            (graph, state, replaced, isAdded) = try await changeConfiguration { [agreed] configuration in
+                let (graph, state, replaced) = try await whatToAdd(given, configuration)
+                // One that was faster can have named another graph or bucket, for which nobody was
+                // asked.
+                guard graph.remote.bucketID == asked, replaced == nil || replaced == agreed else {
+                    return (graph, state, replaced, false)
+                }
                 if state.mode == .local { try await switchToSynced(graph.remote) }
                 losses = configuration.losses(path, replacedBy: graph.remote)
                 configuration.set(GraphConfiguration(directory: path, graph))
-                return (graph, state, true)
+                return (graph, state, replaced, true)
             }
         }
         let remote = graph.remote
@@ -229,11 +238,41 @@ public struct GraphActions: Sendable {
         }
     }
 
-    /// The entry that the graph gets with this configuration, and what the graph is now. Throws
-    /// if it can't be added.
+    /// An entry of another graph than the directory holds. A backup from before a merge was probably
+    /// put there, whose edits nobody would see in a graph of its own.
+    private struct Replaced: Equatable {
+        /// What the directory holds.
+        var graph: GraphID
+        /// What the entry names.
+        var remote: RemoteOptions
+        var configured: GraphPlace
+        var origin: GraphOrigin?
+    }
+
+    private func confirm(_ replaced: Replaced, isAgreed: Bool) async throws {
+        let (graph, other) = (replaced.graph.hex, replaced.configured.graph.hex)
+        let (no, yes) = context.advice == .app ? ("cancel", "Going on") : ("answer no", "A yes")
+        var lines = ["\(path) holds graph \(graph), but its configuration names graph \(other)"]
+        if let origin = replaced.origin {
+            lines.append("A \(origin.kind.name) into the place that it names waits (move-pending). To "
+                + "let that go on, \(no). \(yes) ends it")
+        } else {
+            lines.append("If \(graph) was merged into \(other), \(no) and run this, or its "
+                + "edits reach no device that has merged:")
+            lines.append("  " + mergeCommand(into: replaced.configured.graph, at: replaced.remote))
+        }
+        // There, nothing else asks.
+        if context.advice == .app { lines.append("\(yes) syncs \(graph) as a graph of its own") }
+        try await confirm(
+            lines.joined(separator: "\n"), "Sync \(graph) as a graph of its own instead? [y/N] ",
+            isAgreed: isAgreed)
+    }
+
+    /// The entry that the graph gets with this configuration, what the graph is now, and what the
+    /// user has to agree to. Throws if it can't be added.
     private func whatToAdd(
         _ given: RemoteOptions?, _ configuration: ServiceConfiguration
-    ) async throws -> (graph: ConfiguredGraph, state: SyncState) {
+    ) async throws -> (graph: ConfiguredGraph, state: SyncState, replaced: Replaced?) {
         let entry = configuration.graph(directory: path)?.graph
         let state = try await store.syncState()
         try configuration.checkNothingWaitsElsewhere(state, store.directory)
@@ -248,14 +287,18 @@ public struct GraphActions: Sendable {
         }
         // What stops the graph isn't for this command to end.
         var graph = entry ?? ConfiguredGraph(state.graph, remote: remote)
-        // A request that waits ends only if the user names another bucket.
-        let isRedirected = given != nil && given?.remote != entry?.remote.remote
-        if state.mode == .local || (graph.graph != state.graph && !isRedirected) {
-            try graph.checkNothingWaits(store.directory)
+        // The switch would give the database another device id, and so the request would be lost.
+        if state.mode == .local { try graph.checkNothingWaits(store.directory) }
+        let replaced = graph.graph == state.graph ? nil
+            : Replaced(
+                graph: state.graph, remote: graph.remote, configured: graph.place,
+                origin: graph.origin)
+        // A request that waits ends only by the user's decision.
+        if replaced != nil || (given != nil && given?.remote != graph.remote.remote) {
+            graph.origin = nil
         }
-        if isRedirected { graph.origin = nil }
         (graph.graph, graph.remote) = (state.graph, remote)
-        return (graph, state)
+        return (graph, state, replaced)
     }
 
     /// Copies of a graph on this device exchange their edits only through one bucket.

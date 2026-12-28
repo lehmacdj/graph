@@ -11,7 +11,7 @@ public struct Invocation: Sendable, Equatable {
         /// terminal.
         case setCredentials(bucket: BucketID? = nil, accessKeyID: String?)
         /// Without a remote, the configured one.
-        case add(directory: String, remote: RemoteOptions?)
+        case add(directory: String, remote: RemoteOptions?, isAgreed: Bool = false)
         /// Makes the directory a device of this graph. `merge` is needed when
         /// it holds a graph already.
         case join(
@@ -85,9 +85,10 @@ public struct Invocation: Sendable, Equatable {
                   one that the graphs use; the secret access key is asked for on a
                   terminal, or read from standard input; on Azure, it is a shared
                   access signature (SAS), which has its id in it
-          add <dir> [<remote options>]
+          add <dir> [<remote options>] [--yes]
                   sync the graph in <dir>, switching a local graph to synced; the remote
-                  options can be left out if the graph is synced already
+                  options can be left out if the graph is synced already; --yes also if
+                  another graph is configured there
           join <dir> <graph id> [<remote options>]
                   make <dir>, which is missing or empty, a new device of that graph
           join --merge <dir> <graph id> [<remote options>] [--yes]
@@ -143,7 +144,7 @@ public struct Invocation: Sendable, Equatable {
     private static let specs: [String: Spec] = [
         "help": Spec(),
         "set-credentials": Spec(options: ["--endpoint", "--bucket", "--access-key-id"]),
-        "add": Spec(positionals: ["<dir>"], options: remote),
+        "add": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
         "join": Spec(
             positionals: ["<dir>", "<graph id>"], options: remote, flags: ["--merge", "--yes"]),
         "status": Spec(optionalPositionals: ["<dir>"]),
@@ -238,7 +239,9 @@ public struct Invocation: Sendable, Equatable {
             }
             parsed = .setCredentials(bucket: bucket, accessKeyID: options["--access-key-id"])
         case "add":
-            parsed = .add(directory: positionals[0], remote: try remoteOptions(options, command))
+            parsed = .add(
+                directory: positionals[0], remote: try remoteOptions(options, command),
+                isAgreed: flags.contains("--yes"))
         case "join":
             let hex = positionals[1].lowercased()
             guard let id = GraphID(hex: hex) else {

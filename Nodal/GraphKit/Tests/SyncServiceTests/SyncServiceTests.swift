@@ -54,6 +54,8 @@ func temporaryDirectory() -> URL {
         #expect(try Invocation.parse(["add", "~/Graphs/main"] + remoteWords).command
             == .add(directory: "~/Graphs/main", remote: remote))
         #expect(try Invocation.parse(["add", "g"]).command == .add(directory: "g", remote: nil))
+        #expect(try Invocation.parse(["add", "--yes", "g"]).command
+            == .add(directory: "g", remote: nil, isAgreed: true))
         var regional = remote
         regional.region = "eu"
         #expect(try Invocation.parse(["add", "g", "--region=eu"] + remoteWords).command

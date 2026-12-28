@@ -782,8 +782,9 @@ func eventually(
         }
         let store = try await mac.create("g")
         let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
+        let graph = try await store.graphID()
         try mac.configuration.change {
-            $0.set(GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(testGraph, remote: remote)))
+            $0.set(GraphConfiguration(directory: mac.path("g"), ConfiguredGraph(graph, remote: remote)))
         }
         let (status, text) = try await mac.run(["add", "g"], answers: ["ONE", "TWO"])
         #expect(status == 0, "\(text)")
@@ -2445,5 +2446,121 @@ func eventually(
         #expect(entry.origin == nil && entry.graph.graph == graph)
         // It has another place or device now, so the old entry isn't about it any more.
         #expect(try await mac.run(["add", "moved"]).status == 0)
+    }
+
+    /// The directory holds another graph than its entry names. Nothing tells a backup from before a
+    /// merge from a graph that the user means to sync here, so `add` asks.
+    @Test(arguments: [false, true]) func asksAboutAnotherGraph(isLocal: Bool) async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        if !isLocal { _ = try await mac.run(["add", "g"] + mac.remote) }
+        let state = try await store.syncState()
+        let entry = ConfiguredGraph(testGraph, remote: RemoteOptions(
+            endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "q"))
+        try mac.configuration.change {
+            $0.graphs = [GraphConfiguration(directory: mac.path("g"), entry)]
+        }
+        for words in [["add", "g"], ["add", "g"] + mac.remote] {
+            for answers in [nil, [""], ["n"]] as [[String]?] {
+                let (status, text) = try await mac.run(words, answers: answers)
+                #expect(status == 1, "\(text)")
+                #expect(text.contains(answers == nil ? "(needs-confirmation)" : "(declined)"))
+                #expect(text.contains("holds graph \(state.graph.hex), but its configuration names "
+                    + "graph \(testGraph.hex)\n"), "\(text)")
+                #expect(text.contains("  `ge sync join --merge \(mac.path("g")) \(testGraph.hex) "
+                    + "--endpoint \(mac.bucketURL.absoluteString) --bucket b --prefix q`"), "\(text)")
+            }
+        }
+        #expect(try mac.configuration.load().graphs.map(\.graph) == [entry])
+        #expect(try await store.syncState().isPlace(of: state))
+
+        let (status, text) = isLocal ? try await mac.run(["add", "g"], answers: ["y"])
+            : try await mac.run(["add", "g", "--yes"])
+        #expect(status == 0 && text.contains("Syncing \(mac.path("g"))"), "\(text)")
+        #expect(text.components(separatedBy: "holds graph").count == 2, "\(text)")
+        // A synced one stays where it was, and a local one has only the entry's bucket to go by.
+        let now = try await store.syncState()
+        #expect(now.graph == state.graph && now.remote?.prefix == (isLocal ? "q" : "p"))
+        #expect(try mac.configuration.load().graphs.map(\.graph.place) == [now.place])
+        #expect(try await mac.run(["add", "g"]).status == 0)
+    }
+
+    /// Only a yes, or the options of another bucket, end what waits.
+    @Test func addEndsARequest() async throws {
+        let (mac, store) = try await configured()
+        let state = try await store.syncState()
+        func setRequest(_ graph: GraphID) throws -> ConfiguredGraph {
+            var entry = ConfiguredGraph(graph, remote: RemoteOptions(
+                endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "q"))
+            entry.origin = GraphOrigin(
+                graph == state.graph ? .move
+                    : .merge(key: KeyID(uncheckedBytes: Data(repeating: 1, count: 16))),
+                from: state.place, to: entry.place, device: state.device)
+            try mac.configuration.change { [entry] in
+                $0.graphs = [GraphConfiguration(directory: mac.path("g"), entry)]
+            }
+            return entry
+        }
+        func entry() throws -> ConfiguredGraph? { try mac.configuration.load().graphs.first?.graph }
+        let target = Array(mac.remote.dropLast()) + ["q"]
+
+        let merge = try setRequest(testGraph)
+        for words in [["add", "g"], ["add", "g"] + target, ["add", "g"] + mac.remote] {
+            let (status, text) = try await mac.run(words, answers: ["n"])
+            #expect(status == 1 && text.contains("(move-pending)"), "\(text)")
+            #expect(text.contains("A merge into the place that it names waits"), "\(text)")
+            #expect(!text.contains("join --merge"), "\(text)")
+            #expect(try entry() == merge)
+        }
+        #expect(try await mac.run(["add", "g"], answers: ["yes"]).status == 0)
+        #expect(try entry()?.origin == nil && entry()?.place == state.place)
+
+        let move = try setRequest(state.graph)
+        for words in [["add", "g"], ["add", "g"] + target] {
+            let (status, text) = try await mac.run(words)
+            #expect(status == 0 && text.contains("(move-pending)"), "\(text)")
+            #expect(try entry() == move)
+        }
+        let (status, text) = try await mac.run(["add", "g"] + mac.remote)
+        #expect(status == 0 && !text.contains("(move-pending)"), "\(text)")
+        #expect(try entry()?.origin == nil && entry()?.place == state.place)
+        #expect(try await store.syncState().isPlace(of: state))
+    }
+
+    /// Another program names yet another graph while the user is asked, or asks for the merge. The
+    /// answer isn't about that.
+    @Test(arguments: ["graph", "request"]) func addAsksAgain(change: String) async throws {
+        let asked = Mutex(0), merge = Mutex<GraphOrigin?>(nil)
+        let mac = Mac {
+            let configuration = $0.configuration
+            $0.readLine = { _ in
+                guard asked.withLock({ $0 += 1; return $0 }) == 1 else { return "n" }
+                // (waits for good if the command holds the lock)
+                try! configuration.change {
+                    if change == "graph" {
+                        $0.graphs[0].graphID = GraphID(uncheckedBytes: Data(repeating: 5, count: 16))
+                    } else {
+                        $0.graphs[0].origin = merge.withLock { $0 }
+                    }
+                }
+                return "y"
+            }
+        }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let state = try await store.syncState()
+        try mac.configuration.change { $0.graphs[0].graphID = testGraph }
+        let place = try mac.configuration.load().graphs[0].graph.place
+        merge.withLock {
+            $0 = GraphOrigin(
+                .merge(key: KeyID(uncheckedBytes: Data(repeating: 1, count: 16))),
+                from: state.place, to: place, device: state.device)
+        }
+        let (status, text) = try await mac.run(["add", "g"], answers: [])
+        #expect(status == 1 && text.contains("(declined)"), "\(text)")
+        #expect(asked.withLock { $0 } == 2)
+        let entry = try mac.configuration.load().graphs[0].graph
+        #expect(entry.graph != state.graph)
+        #expect((entry.origin != nil) == (change == "request"))
     }
 }

@@ -19,7 +19,8 @@ struct SyncCommands {
             say(String(decoding: data, as: UTF8.self))
         case .setCredentials(let bucket, let accessKeyID):
             try setCredentials(for: bucket, accessKeyID: accessKeyID)
-        case .add(let directory, let remote): try await actions(directory).add(remote)
+        case .add(let directory, let remote, let isAgreed):
+            try await actions(directory).add(remote, isAgreed: isAgreed)
         case .join(let directory, let graph, let remote, merge: true, let isAgreed):
             try await actions(directory).merge(into: graph, remote: remote, isAgreed: isAgreed)
         case .join(let directory, let graph, let remote, merge: false, _):
