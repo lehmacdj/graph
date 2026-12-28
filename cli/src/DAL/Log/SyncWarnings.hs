@@ -71,8 +71,10 @@ warningsOf dir now s
   | otherwise = concat [notRunning, clock, failed, map notice s.notices]
   where
     notRunning
-      -- its engine runs only to wait for a rejoin
-      | s.isRetired =
+      -- its engine runs only to wait for a rejoin, which is refused while a move
+      -- or a merge waits; after a merge, the device is a new one
+      | s.isRetired,
+        s.runs || isNothing s.origin =
           [ "this device is retired from the graph, so changes made here reach no other device; "
               <> command "rejoin"
               <> " makes it a new device (device-retired)"

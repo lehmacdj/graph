@@ -123,8 +123,9 @@ extension GraphSyncState {
             unreadable()
             return problems
         }
-        // The engine of a retired device runs only to wait for a rejoin.
-        if isRetired {
+        // The engine of a retired device runs only to wait for a rejoin, which is refused while a move
+        // or a merge waits. After a merge, the device is a new one.
+        if isRetired, isRunning || origin == nil {
             add("device-retired", .repair, "This device is retired",
                 "this device is retired from the graph, so changes made here reach no other device; "
                 + todo("rejoin", "makes it a new device"))
