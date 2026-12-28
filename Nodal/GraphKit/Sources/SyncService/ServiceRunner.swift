@@ -359,7 +359,7 @@ private actor EntryRunner {
         options.isStopped = { [configuration = context.configuration, entry] in
             (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
         }
-        options.didDiscover = { [weak self] in await self?.removeRequest(of: store) }
+        options.didCycle = { [weak self] in await self?.removeRequest(of: store) }
         let engine = SyncEngine(
             store: store, lock: lock, bucket: bucket, graph: entry.graphID, remote: remote.remote,
             keys: keys, options: options)
@@ -418,7 +418,10 @@ private actor EntryRunner {
     }
 
     /// Another entry that is this runner's.
-    private func expect(_ entry: GraphConfiguration) { own.append(entry) }
+    private func expect(_ entry: GraphConfiguration) {
+        // Each try to write it says this again.
+        if !own.contains(entry) { own.append(entry) }
+    }
 
     /// A directory of this graph's own. The engine puts parts of the graph there that aren't
     /// encrypted, and deletes them.

@@ -302,7 +302,7 @@ public actor LogStore {
         func mayWrite(during maintenance: Maintenance) -> Bool {
             switch self {
             case .client: false
-            case .request: maintenance != .removing
+            case .request: maintenance == .joining || maintenance == .rebuilding
             case .engine: maintenance == .joining
             case .rebuild: maintenance == .rebuilding
             }

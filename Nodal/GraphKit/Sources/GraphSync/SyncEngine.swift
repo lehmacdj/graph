@@ -928,7 +928,7 @@ public actor SyncEngine {
             nextOccasion = .due
             let task = Task { [options] in
                 let cycle = await self.cycle(occasion)
-                if cycle.hasDiscovered { await options.didDiscover() }
+                await options.didCycle()
                 return cycle
             }
             current = task

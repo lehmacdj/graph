@@ -374,10 +374,9 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
 
     /// Each directory that an entry names, once.
     var directories: [String] {
-        var found: [String] = []
-        for directory in graphs.map(\.directory) + unreadable.compactMap(\.directory)
-        where !found.contains(where: Self.isSame(directory)) { found.append(directory) }
-        return found
+        var seen = SeenDirectories()
+        return (graphs.map(\.directory) + unreadable.compactMap(\.directory))
+            .filter { seen.insert($0) }
     }
 
     /// What to say to someone who has to name the bucket of the graph in `directory`.
@@ -420,8 +419,16 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         return losses
     }
 
-    /// The entries that count: one for each directory.
-    var entries: [GraphConfiguration] { directories.compactMap(graph(directory:)) }
+    /// The entries that count, as `graph(directory:)` says it: one for each directory.
+    var entries: [GraphConfiguration] { entries { FileID($0) } }
+
+    /// - Parameter place: called once for each entry. A second look could find that two paths have
+    ///   come to lead to the same directory, and give one entry twice.
+    func entries(place: @escaping (String) -> FileID?) -> [GraphConfiguration] {
+        var seen = SeenDirectories(place: place)
+        for directory in unreadable.compactMap(\.directory) { seen.insert(directory) }
+        return graphs.filter { seen.insert($0.directory) }
+    }
 
     /// The entries whose directories hold no graph, as a join leaves one that is stopped before it
     /// creates the graph. Not one with a move or a merge that waits: its graph was taken away, and
@@ -585,4 +592,21 @@ private struct FileGraphEntry: GraphEntry {
 func absolutePath(_ path: String, relativeTo base: URL) -> String {
     let expanded = (path as NSString).expandingTildeInPath
     return expanded.hasPrefix("/") ? expanded : "\(base.path)/\(expanded)"
+}
+
+/// Tells which paths lead to directories that others before them lead to.
+private struct SeenDirectories {
+    private let place: (String) -> FileID?
+    private var paths: Set<String> = []
+    private var places: Set<FileID> = []
+
+    init(place: @escaping (String) -> FileID? = { FileID($0) }) { self.place = place }
+
+    /// - Returns: whether it is a new one.
+    @discardableResult
+    mutating func insert(_ path: String) -> Bool {
+        let isNewPath = paths.insert(path).inserted
+        guard let place = place(path) else { return isNewPath }
+        return places.insert(place).inserted && isNewPath
+    }
 }

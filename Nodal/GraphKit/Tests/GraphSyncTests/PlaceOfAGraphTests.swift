@@ -485,6 +485,41 @@ private struct RecordingEntry: GraphEntry {
         try await expectWhole([other, backup], way)
     }
 
+    /// A program migrates the database, or was interrupted at that. Nobody else may change it, so the
+    /// request stays, and the graph goes once that is done.
+    @Test(arguments: Way.allCases) func databaseThatMigrates(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        try await ask(source, way)
+        let entry = await source.entry, place = try await source.store.syncState().place
+        try await source.store.run("INSERT INTO meta VALUES ('maintenance', 'migrating')")
+        await #expect(throws: GraphStoreError.inMaintenance(.migrating)) {
+            try await source.cycle()
+        }
+        #expect(await source.entry == entry)
+        #expect(try await source.store.syncState().place == place)
+        try await source.store.run("DELETE FROM meta WHERE key = 'maintenance'")
+        #expect(try await source.cycle()?.state == .syncing)
+        #expect(await source.entry?.origin == nil)
+        try await expectWhole([other, source], way)
+    }
+
+    /// A repair was asked for, and isn't done when the graph goes. The engine repairs the new bucket,
+    /// and asks nothing of the old one.
+    @Test(arguments: [Way.move, .merge]) func repairFromBefore(way: Way) async throws {
+        let (other, source) = try await setup(way)
+        let plan = try await source.plan(into: way == .move ? nil : targetGraph)
+        let report = try await source.look()
+        try await source.store.requestRepair()
+        try await source.recovery.carryOut(plan, after: report)
+        #expect(try await source.store.syncState().isRepairNew)
+        let old = await world.old.bucket.requestCounts
+        #expect(try await source.cycle()?.error == nil)
+        #expect(await world.old.bucket.requestCounts == old)
+        #expect(try await source.store.syncState().repair == nil)
+        #expect(try await source.store.repairReport() != nil)
+        try await expectWhole([other, source], way)
+    }
+
     /// Once the graph has gone, a backup from before that doesn't follow by itself. Its edits wait,
     /// and come along if the user asks for the same again.
     @Test(arguments: Way.allCases) func olderBackupAfterwards(way: Way) async throws {

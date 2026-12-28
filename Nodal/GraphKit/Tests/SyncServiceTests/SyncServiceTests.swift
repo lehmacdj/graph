@@ -233,6 +233,32 @@ func temporaryDirectory() -> URL {
         }
     }
 
+    /// A directory is made while the entries are looked through, and then a link leads to it as well.
+    /// Each path is looked at once, so that no entry comes out twice: the service would end by it.
+    @Test func directoryIsMadeMeanwhile() throws {
+        let root = temporaryDirectory(), files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        let directory = root.appending(path: "g"), link = root.appending(path: "link")
+        try files.createSymbolicLink(at: link, withDestinationURL: directory)
+        var configuration = ServiceConfiguration()
+        for url in [directory, link] {
+            configuration.set(
+                GraphConfiguration(directory: url.path, ConfiguredGraph(testGraph, remote: remote)))
+        }
+        var looks: [String] = []
+        let found = configuration.entries { path in
+            defer { try? files.createDirectory(at: directory, withIntermediateDirectories: false) }
+            looks.append(path)
+            return FileID(path)
+        }
+        #expect(looks == [directory.path, link.path])
+        #expect(found == configuration.graphs)
+        // Now they are the same, and the first one counts.
+        #expect(configuration.entries == [configuration.graphs[0]])
+        #expect(configuration.withoutAGraph == [configuration.graphs[0]])
+        #expect(configuration.directories == [directory.path])
+    }
+
     /// A newer version can have other kinds of recoveries, and more to say of them.
     @Test func marks() async throws {
         let text = """

@@ -51,8 +51,9 @@ extension GraphEntry {
     }
 
     /// Removes the request that `finishRequest` couldn't remove. For whoever runs the engine, after
-    /// each discovery (`SyncEngine.Cycle.hasDiscovered`) until this doesn't throw. Until then, a
-    /// backup that takes the graph's place would follow to the new one by itself.
+    /// each cycle until this doesn't throw, also if the bucket can't be reached: until then, no repair
+    /// can take the graph to another one, and a backup that takes the graph's place would follow to
+    /// the new one by itself.
     /// - Parameter entry: as `finishRequest` returned it.
     /// - Parameter willChange: as for `finishRequest`.
     /// - Returns: what the entry is now.

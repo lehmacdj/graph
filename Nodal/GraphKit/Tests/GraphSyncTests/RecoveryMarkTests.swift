@@ -328,6 +328,52 @@ private struct EntryThatCantChange: GraphEntry {
         #expect(changes.value == 1)
     }
 
+    /// `resume` can't tell an interrupted recovery from one that waits for the lock. That one loses only
+    /// its mark: it goes on once it has the lock, or gives up with nothing changed.
+    @Test(arguments: [RecoveryMark.Kind.merge, .move, .rebuild], [false, true])
+    func resumedMeanwhile(kind: RecoveryMark.Kind, comesFree: Bool) async throws {
+        let prepared = try await prepare(kind == .merge ? .merge : .move)
+        let source = prepared.source, store = source.store
+        let nodes = try await store.nodes()
+        if kind == .rebuild { try await store.run("DELETE FROM node") }
+        let resume: @Sendable () async throws -> Void = {
+            #expect(await source.entry?.recoveries.map(\.kind) == [kind])
+            try await source.recovery.resume()
+            #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
+        }
+        let run: (GraphRecovery) async throws -> Void = {
+            if kind == .rebuild { try await $0.rebuild() } else { try await prepared.carryOut($0) }
+        }
+        if comesFree {
+            try await whileWaiting(source, resume) { try await run($0) }
+            let entry = try #require(await source.entry)
+            #expect(entry.recoveries.isEmpty)
+            #expect((entry.origin != nil) == (kind != .rebuild))
+            #expect(try await source.cycle()?.state == .syncing)
+            if kind != .rebuild {
+                #expect(try await source.hasLeft(for: kind == .merge ? targetGraph : testGraph))
+            }
+        } else {
+            await source.stopEngine()
+            let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
+            let (ends, end) = AsyncStream.makeStream(of: Void.self)
+            var recovery = source.recovery
+            recovery.patience = .seconds(1)
+            recovery.onWait = { _ in
+                Task {
+                    do { try await resume() } catch { Issue.record(error) }
+                    end.yield()
+                }
+            }
+            await expect("sync-service-busy") { [recovery] in try await run(recovery) }
+            for await _ in ends { break }
+            #expect(await source.entry == ConfiguredGraph(testGraph, remote: oldOptions))
+            #expect(try await store.syncState().place == testPlace)
+            withExtendedLifetime(lock) {}
+        }
+        #expect(try await store.nodes().isSuperset(of: nodes) == (kind != .rebuild || comesFree))
+    }
+
     /// The program was killed once the request was written, so its mark is still there. The
     /// graph needs no engine lock to go on, and then goes to its new place.
     @Test(arguments: [RecoveryMark.Kind.merge, .move])

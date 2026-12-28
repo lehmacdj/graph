@@ -2879,4 +2879,47 @@ func eventually(
         #expect(log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == starts + 1, "\(log)")
         #expect(log.components(separatedBy: "Removed the request").count == 2, "\(log)")
     }
+
+    /// The same, but nothing can be read from the new bucket, as if its name were mistyped. Then the
+    /// user has to take the graph elsewhere, which the request must not refuse.
+    @Test func serviceRemovesTheRequestWithoutTheBucket() async throws {
+        let bucket = InMemoryObjectStore(), mistyped = InMemoryObjectStore()
+        let error = ObjectStoreError.http(
+            status: 404, code: "NoSuchBucket", message: nil, request: "test")
+        for request in [InMemoryObjectStore.Request.list, .get, .put, .head] {
+            for _ in 0..<1_000 { await mistyped.inject(.init(request, error: error)) }
+        }
+        let (mac, store) = try await configured {
+            $0.bucket = { remote, _ in remote.prefix == "q" ? mistyped : bucket }
+            // For the look at the bucket that can't be read.
+            $0.patience = .seconds(2)
+        }
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        let state = try await store.syncState()
+        try mac.configuration.change {
+            let from = $0.graphs[0].graph.place
+            $0.graphs[0].prefix = "q"
+            $0.graphs[0].origin = GraphOrigin(
+                .move, from: from, to: $0.graphs[0].graph.place, device: state.device)
+        }
+        let support = mac.configuration.url.deletingLastPathComponent().path
+        #expect(chmod(support, 0o500) == 0)
+        defer { chmod(support, 0o700) }
+        try await mac.whileServing {
+            try await eventually { try await store.syncState().lastError != nil }
+            #expect(mac.log.contains("couldn't be removed from the configuration"), "\(mac.log)")
+            #expect(try mac.configuration.load().graphs[0].origin != nil)
+            #expect(chmod(support, 0o700) == 0)
+            try await eventually {
+                DarwinNotification.post(ConfigurationFile.changedNotification)
+                return try mac.configuration.load().graphs[0].origin == nil
+            }
+            let back = try await mac.run(["repair", "g", "--yes"] + mac.remote)
+            #expect(back.status == 0, "\(back.text)")
+        }
+        #expect(try await store.syncState().place == state.place)
+        #expect(try await store.syncState().lastError == nil)
+    }
 }
