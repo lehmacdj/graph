@@ -394,20 +394,22 @@ spec_backup = do
         doesDirectoryExist (dir </> name) `shouldReturn` True
   it "copies one graph if a link to it is changed meanwhile" $ inScratch \dir -> do
     let link' = dir </> "link"
-        copy = dir </> "copy"
-        built = dir </> ".copy.backing-up*" </> "graph" </> "graph.sqlite3"
-        untilBuilt = whenM (null <$> glob built) (threadDelay 500 >> untilBuilt)
+        leadTo graph = do
+          createDirectoryLink graph (dir </> "next")
+          renameFile (dir </> "next") link'
     graphWith 40 (dir </> "one")
-    opened (dir </> "one") \g -> executeScript g.database "CREATE TABLE large AS SELECT zeroblob(100000000)"
-    graphWith 1 (dir </> "two")
-    createDirectoryLink "one" link'
-    createDirectoryLink "two" (dir </> "next")
-    (code, _, err) <- withAsync (backup link' copy) \running -> do
-      timeout 30000000 untilBuilt `shouldReturn` Just ()
-      renameFile (dir </> "next") link'
-      wait running
-    (code, err) `shouldBe` (0, "")
-    for_ [1 .. 40] \i -> doesFileExist (pathOf copy i) `shouldReturn` True
+    runProcess_ (proc "cp" ["-R", dir </> "one", dir </> "two"])
+    -- which would be missing among the files of the first
+    opened (dir </> "two") (`addData` 41)
+    leadTo "one"
+    -- Changed all the time, so that no moment of the backup has to be caught. A
+    -- ge that followed the link again could still find the same graph by chance
+    withAsync (forever (leadTo "two" >> leadTo "one")) \_ ->
+      for_ ["copy1", "copy2", "copy3"] \name -> do
+        let copy = dir </> name
+        (code, _, err) <- backup link' copy
+        (code, err) `shouldBe` (0, "")
+        for_ [1 .. 40] \i -> doesFileExist (pathOf copy i) `shouldReturn` True
   it "says what it needs if SQLite can't make its files" $ inScratch \dir -> do
     let graph = dir </> "g"
     graphWith 1 graph
