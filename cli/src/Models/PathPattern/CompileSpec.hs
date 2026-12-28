@@ -4594,7 +4594,7 @@ spec_compileEverySide = describe "every written side of a union is its own side"
     -- (they gave different results as the sides were ordered, grouped,
     -- or followed by more unions, while sides that compile to the same
     -- thing in place were merged within bounds)
-    let everyWay name edges expected p = do
+    let everyWay (name :: String) edges expected p = do
           let ways = orderings p
           (name, length ways > 1) `shouldBe` (name, True)
           forM_ ways \way -> do

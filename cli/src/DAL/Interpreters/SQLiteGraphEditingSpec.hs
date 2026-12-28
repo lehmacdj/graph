@@ -397,7 +397,7 @@ spec_transactions = do
           again <- allocatedBy (runOnSQLite g (importing size))
           pure [first', again]
     small <- work (100 :: Int)
-    large <- work 200
+    large <- work (200 :: Int)
     zipWith (\s l -> fromIntegral l / fromIntegral s) small large
       `shouldSatisfy` all (< (3 :: Double))
   it "makes no change in a transaction that only reads" $ withGraph \g -> do
