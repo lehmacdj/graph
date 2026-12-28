@@ -139,7 +139,8 @@ private struct SplitMix: RandomNumberGenerator {
         var log: [ChangeID: LogOperation] = [:]
         for store in stores {
             for bytes in try await store.ownChanges() {
-                log[id(bytes)] = try #require(LogOperation.decode(bytes).valid)
+                let operation = try #require(LogOperation.decode(bytes).valid)
+                log[id(bytes)] = operation
             }
             for other in stores where other !== store { try await store.receiveAll(from: other) }
         }

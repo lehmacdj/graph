@@ -244,7 +244,7 @@ func eventually(
 
     @Test func aFolderWithoutPermissionIsNoGraphOfNodeFiles() async throws {
         let mac = Mac()
-        try await mac.create("g")
+        _ = try await mac.create("g")
         chmod(mac.path("g"), 0)
         defer { chmod(mac.path("g"), 0o700) }
         let (status, text) = try await mac.run(["add", "g"] + mac.remote)
