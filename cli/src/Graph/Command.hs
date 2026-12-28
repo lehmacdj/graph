@@ -442,7 +442,7 @@ importUrlOnce uri = do
           importing content
       uri
       known.nodes
-  modify @ImportedUrls \i -> i {nodes = nodes'}
+  modify @ImportedUrls \i -> ImportedUrls {nodes = nodes', fetched = i.fetched}
   pure nid
 
 -- | Fetch a URL that a command will import, unless this command line has

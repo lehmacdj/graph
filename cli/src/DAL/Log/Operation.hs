@@ -393,7 +393,7 @@ scanActions = \case
 data Found = Found
   { -- | the values of the known keys, without the actions
     values :: Map Word64 CBOR,
-    actionCount :: Maybe Int,
+    countedActions :: Maybe Int,
     -- | of what the id hashes, up to where it has been read
     hashed :: Context SHA256,
     unknown :: Maybe UnknownPart,
@@ -460,7 +460,7 @@ scan cap limit bytes =
         actions :: Word64 -> Int -> ActionsHash -> Found -> Input -> Scan
         actions 0 position actionsHash f after =
           continue
-            (hashing (encodedActionsHash actionsHash) f {actionCount = Just position})
+            (hashing (encodedActionsHash actionsHash) f {countedActions = Just position})
             after
         actions count position !actionsHash !f after =
           orMalformed (takeItemWithEncoding 2 after) \((element, encoding), after') ->
@@ -479,7 +479,7 @@ verdictOf found = either NoId id do
   -- what an operation of every version has
   version <- field 0 "format version" int63
   actionCount <-
-    found.actionCount `onNothing` Left "its actions are missing or not an array"
+    found.countedActions `onNothing` Left "its actions are missing or not an array"
   random <- field 7 "random bytes" (bytesOf 8)
   let name = idOfHash found.hashed
       newer
