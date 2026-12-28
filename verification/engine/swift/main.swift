@@ -218,8 +218,10 @@ final class Device {
     /// Removals since then
     var unsentRemovals: Set<Int> = []
     var backup: URL?
-    /// Whether that was made during a join
+    /// Whether that was made during a join or a rebuild
     var isBackupPartial = false
+    /// What it showed before the rebuild during which that was made
+    var backupOwed: Set<Int>?
     var isBusy = false
     /// Nil if all devices share one
     var keys: InMemoryGraphKeyStore?
@@ -229,7 +231,8 @@ final class Device {
     /// Which add it comes from, or nil if it joined
     var add: Int?
     var hasJoined = false
-    /// What its place had when it began to join. It may not count as complete without that.
+    /// What its place had when it began to join, or what it showed before a rebuild. It may
+    /// not count as complete without that.
     var owed: Set<Int> = []
 
     /// Its configuration entry, which outlives a crash
@@ -565,9 +568,9 @@ final class World: @unchecked Sendable {
     }
 
     func canWrite(_ d: Device) async throws -> Bool {
-        guard startsLocal || joins else { return true }
+        guard startsLocal || joins || faults.contains("rebuild") else { return true }
         guard isPresent(d) else { return false }
-        return try await open(d).historyProgress() == nil
+        return try await open(d).syncState().maintenance == nil
     }
 
     /// Joins the graph that the device's entry names. False if it can't now.
@@ -616,13 +619,27 @@ final class World: @unchecked Sendable {
         d.owed = []
     }
 
-    /// An unfinished join whose entry names another place can't go on, move or merge.
-    /// Nothing was written there, so the user joins anew at the entry's place.
-    func joinAnew(_ d: Device) async throws {
+    /// An unfinished join whose entry names another place can't go on, move or merge. The
+    /// user corrects the entry, or joins anew at the entry's place, since nothing was
+    /// written here.
+    func correct(_ d: Device) async throws {
+        if random.chance(0.7) {
+            let place = try await open(d).syncState().place
+            try await Entry(self, d).change { entry in
+                entry?.graph = place.graph
+                entry?.origin = nil
+                if place == GraphPlace(self.oldGraph, World.oldOptions.remote) {
+                    entry?.remote = World.oldOptions
+                }
+            }
+            note("the entry of \(d.name) names \(d.entry.place) again")
+            return count("entries that are corrected for an unfinished join")
+        }
         let before = (d.directory, d.owed)
         close(d)
         d.directory = root.appending(path: "joined-\(UUID())")
         if try await join(d) {
+            d.entry.origin = nil
             count("unfinished joins that begin anew elsewhere")
         } else {
             (d.directory, d.owed) = before
@@ -964,6 +981,8 @@ final class World: @unchecked Sendable {
         var held: Set<Int> = sentTo[place(graph, World.remote)] ?? []
         for d in devices {
             held.formUnion(try await facts(d))
+            // A rebuild brings back what the device has shown.
+            if d.backupOwed != nil, try await !canWrite(d) { held.formUnion(d.owed) }
             if try await isAtOld(d), try await isSetToOld(d) {
                 held.formUnion(sentTo[oldPlace] ?? [])
             }
@@ -989,18 +1008,22 @@ final class World: @unchecked Sendable {
 
     /// Merges or moves the device's graph. The next engine takes the step.
     func leave(_ d: Device) async throws {
-        if joins, try await isAtOld(d), d.entry.origin == nil, try await !canWrite(d) {
-            if try await !isSetToOld(d) { return try await joinAnew(d) }
-            // It is refused until everything is read.
+        // The engine has stopped if it couldn't remove a request that isn't for this database.
+        if try await isAtOld(d), d.entry.origin == nil || d.engine != nil,
+            try await !canWrite(d) {
+            if try await !isSetToOld(d), try await open(d).historyProgress() != nil {
+                return try await correct(d)
+            }
+            // It is refused until everything is read, or until the rebuild has ended.
             try await pass(d, .now)
         }
         try await askToLeave(d)
-        if joins, d.entry.origin != nil, d.backup != nil, !isCalm,
+        if joins || faults.contains("rebuild"), d.entry.origin != nil, d.backup != nil, !isCalm,
             random.chance(d.isBackupPartial ? 0.8 : 0.3) {
             try goBack(d)
             try await countLost()
             let isPartial = try await !canWrite(d)
-            count((isPartial ? "unfinished joins" : "databases")
+            count((isPartial ? "unfinished joins or rebuilds" : "databases")
                 + " that went back while a move waits")
         }
         if d.entry.origin != nil, isCalm || random.chance(0.6) { try await pass(d) }
@@ -1077,13 +1100,25 @@ final class World: @unchecked Sendable {
 
     /// The step to a new place, which is part of starting an engine
     func goToItsPlace(_ d: Device, _ store: LogStore) async throws {
-        guard d.entry.origin != nil else { return }
+        guard let origin = d.entry.origin else { return }
         let before = try await store.syncState()
         let (_, failure) = try await Entry(self, d).finishRequest(of: store, as: d.entry)
         let after = try await store.syncState()
         if let failure {
             note("\(d.name) keeps its request: \(failure)")
             count("requests that couldn't be removed")
+        }
+        if before.maintenance == .joining {
+            // It would count as complete at the new place.
+            if after.place != before.place { early.append("the incomplete \(d.name) has left") }
+            return count("unfinished joins that don't take the step")
+        }
+        if before.place == origin.from, before.device != origin.device {
+            // A backup from before the device rejoined. The user moves it again.
+            if after.place != before.place {
+                early.append("another device than \(d.name) has left")
+            }
+            return count("older devices that don't take the step")
         }
         if after.place != d.entry.place { early.append("\(d.name) is at \(after.place)") }
         if after.place == before.place {
@@ -1323,7 +1358,13 @@ final class World: @unchecked Sendable {
 
     func makeEdit(_ d: Device) async throws {
         clock += .random(in: 0...50, using: &random)
-        guard try await canWrite(d) else { return }
+        guard try await canWrite(d) else {
+            guard isPresent(d), random.chance(0.3) else { return }
+            if (try? await open(d).write { try $0.createNode() }) != nil {
+                early.append("the incomplete \(d.name) took an edit")
+            }
+            return count("edits that an incomplete device refuses")
+        }
         let store = try open(d)
         let shown = try await store.nodes().filter { nodes[$0] != nil }
             .sorted { nodes[$0]! < nodes[$1]! }
@@ -1427,7 +1468,8 @@ final class World: @unchecked Sendable {
         guard try await setUp(d), try await resumed(d) else { return }
         try await checkJoined(d)
         let store = try open(d)
-        if faults.contains("kills"), try await !store.keepsAllFiles() {
+        if faults.contains("kills"), try await store.syncState().maintenance == nil,
+            try await !store.keepsAllFiles() {
             try await store.keepAllFiles(true)
         }
         guard let engine = try await start(d, store) else { return }
@@ -1442,6 +1484,7 @@ final class World: @unchecked Sendable {
                 "(SELECT count(*) FROM segment) >= \(Int.random(in: 0..<30, using: &random))",
             ].randomElement(using: &random)!)
         }
+        let wasJoining = try await store.syncState().maintenance == .joining
         let ended = try await cycle(d, engine, occasion)
         if refuses { try refuseSegments(d, nil) }
         if let now = try? await open(d).deviceID(), now != id,
@@ -1456,6 +1499,7 @@ final class World: @unchecked Sendable {
             return
         }
         try await checkJoined(d)
+        if wasJoining, cycle.sent > 0 { early.append("the incomplete \(d.name) sent changes") }
         if isCalm, cycle.hasDiscovered, d.engine === engine, d.entry.origin != nil {
             early.append("\(d.name) keeps its request after a discovery")
         }
@@ -1644,10 +1688,38 @@ final class World: @unchecked Sendable {
         count("copies")
     }
 
-    func disk(_ d: Device) throws {
+    func disk(_ d: Device) async throws {
         guard isPresent(d) else { return }
         close(d)
-        if d.backup != nil, random.chance(0.5) { try goBack(d) } else { try backUp(d) }
+        if d.backup != nil, random.chance(0.5) { return try goBack(d) }
+        if faults.contains("rebuild"), random.chance(0.5), try await canWrite(d) {
+            let shown = try await facts(d)
+            try backUp(d)
+            try beginRebuild(d.backup!)
+            (d.isBackupPartial, d.backupOwed) = (true, shown)
+            count("backups made during a rebuild")
+        } else {
+            try backUp(d)
+        }
+    }
+
+    /// Leaves a database as a rebuild does that is interrupted after its first transaction.
+    func beginRebuild(_ directory: URL) throws {
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        let path = directory.appending(path: "graph.sqlite3").path
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else {
+            throw Impossible(what: "a backup can't be opened")
+        }
+        try run(
+            """
+            BEGIN IMMEDIATE;
+            INSERT INTO meta (key, value) VALUES ('maintenance', 'rebuilding');
+            DELETE FROM edge; DELETE FROM node; DELETE FROM node_time;
+            DELETE FROM tombstone; DELETE FROM data;
+            UPDATE change SET state = 1 WHERE state = 3;
+            COMMIT
+            """, on: db)
     }
 
     func goBack(_ d: Device) throws {
@@ -1658,6 +1730,7 @@ final class World: @unchecked Sendable {
         try copyGraph(backup, to: d.directory)
         mayBeLost.formUnion(d.unsent)
         d.unsent = []
+        if let owed = d.backupOwed { d.owed = owed }
         note("\(d.name) goes back")
         count("databases that went back")
     }
@@ -1666,7 +1739,7 @@ final class World: @unchecked Sendable {
         close(d)
         let to = root.appending(path: "backup-\(UUID())")
         try copyGraph(d.directory, to: to)
-        (d.backup, d.isBackupPartial) = (to, false)
+        (d.backup, d.isBackupPartial, d.backupOwed) = (to, false, nil)
         note("backup of \(d.name)")
     }
 
@@ -1947,7 +2020,7 @@ final class World: @unchecked Sendable {
                 if faults.contains("copy"), devices.count < (leaves ? 7 : 5) { try copy(d) }
             default:
                 if faults.contains("restore") {
-                    try disk(d)
+                    try await disk(d)
                     if leaves { try await countLost() }
                 }
             }

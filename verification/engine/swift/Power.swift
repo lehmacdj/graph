@@ -73,7 +73,7 @@ extension World {
         }
         do {
             let store = try open(d)
-            if random.chance(0.5) {
+            if random.chance(0.5), try await store.syncState().maintenance == nil {
                 try await store.keepAllFiles(false)
                 try await store.keepAllFiles(true)
             }
