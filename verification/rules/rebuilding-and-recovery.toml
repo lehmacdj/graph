@@ -453,6 +453,12 @@ gap = "Tried with a graph in the directory, not with an entry that is left alone
 
 [[rule]]
 section = "new-devices"
+text = "If the directory holds this graph already and its entry names another one, the join is refused too."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#asksAboutAnotherGraph"]
+
+[[rule]]
+section = "new-devices"
 text = "`ge sync status` and the app then say to run the join again, and name the entry's graph and bucket."
 ge = "-"
 
