@@ -636,7 +636,7 @@ spec_logStore = do
     inGraph test = withSystemTempDirectory "log-store" \dir -> do
       createLogGraph dir
       doesDirectoryExist (blobsDirectory dir) `shouldReturn` True
-      withLogGraph "ge test" (pure ()) dir test
+      () <- withLogGraph "ge test" (pure ()) dir test
       logGivesTables dir
     withChange g isImport = withTransaction g (if isImport then Importing else Writing) id
     reading g action = withTransaction g Reading id (action . connection)

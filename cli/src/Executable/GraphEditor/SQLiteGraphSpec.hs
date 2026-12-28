@@ -1737,7 +1737,7 @@ spec_labelsInCommands = do
           Store.insertEdge tx (Edge nilNID semantic (smallNID 2))
           link tx nilNID "author" (smallNID 1)
           fst <$> plainLabelFor tx (getStdRandom uniform) "author"
-        action dir plain
+        () <- action dir plain
         logGivesTables dir
       semantic = smallNID 50
       index dir = ge dir ("mk %system-nodes/labels/author/" <> show semantic)
@@ -2464,7 +2464,7 @@ spec_mergingInCommands = do
         changing dir \tx -> do
           ensureSystemNodes tx
           for_ [(0, "a", 1), (0, "b", 2), (2, "x", 3)] \(s, l, o) -> link tx (n s) l (n o)
-        action dir
+        () <- action dir
         logGivesTables dir
       merged = tshow (n 2) <> " was merged into " <> tshow (n 1)
       printed (code, out, err) = (code, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
@@ -2597,7 +2597,7 @@ spec_versionsInCommands = do
           link tx nilNID "a" n1
           link tx n1 "x" (smallNID 2)
         for_ versions \content -> changing dir \tx -> Store.setDataReplacing tx n1 [] content
-        action dir
+        () <- action dir
         logGivesTables dir
       one = inlineContent "one"
       two = inlineContent "two"
@@ -2853,7 +2853,7 @@ spec_factsOfOtherDevices = do
         withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
           ensureSystemNodes tx
           link tx nilNID "a" (smallNID 1)
-        action dir
+        () <- action dir
         logGivesTables dir
       -- a change of another device, applied as the sync engine does
       receive dir actions = withLogGraph "ge test" (pure ()) dir \g -> do

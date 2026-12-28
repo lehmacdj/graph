@@ -444,7 +444,7 @@ spec_fsck = do
     let holdingStill before meanwhile = withEmptyTempGraph \dir -> do
           write dir nilNID $ node' nilNID [] [Connect "a" n1]
           write dir n1 $ node' n1 [] []
-          before dir
+          () <- before dir
           readings <- newIORef []
           (printed, _) <- runFsckReadings dir \reading -> do
             modifyIORef readings (reading :)

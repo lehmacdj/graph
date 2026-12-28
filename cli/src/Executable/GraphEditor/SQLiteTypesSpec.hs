@@ -351,7 +351,7 @@ spec_typesOfData = do
     let old = png <> replicate 2000 97
         fileOf content = blobPath dir (contentHash content)
         setLarge content k = do
-          withLogGraph "ge test" (pure ()) dir \g -> storeBlob g.directory (fromStrict content)
+          _ <- withLogGraph "ge test" (pure ()) dir \g -> storeBlob g.directory (fromStrict content)
           changing dir \tx -> Store.setData tx (smallNID k) (Content (contentHash content) (fromIntegral (length content)) Nothing)
           void (ge dir ("tag " <> show mimeTypesNID <> "/image/png " <> show (smallNID k)))
         says code text = decodeUtf8 text `shouldSatisfy` ((code :: Text) `isInfixOf`)

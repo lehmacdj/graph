@@ -1047,7 +1047,7 @@ spec_repl = do
       outcome <-
         inACollectingChild
           ( \isReady -> do
-              Signals.installHandler signal Signals.Default Nothing
+              _ <- Signals.installHandler signal Signals.Default Nothing
               isReady
               run signal
               replicateM_ 1000 performMajorGC
@@ -1086,7 +1086,7 @@ spec_repl = do
     -- own: the next ends a program that no exception reaches
     inACollectingChild
       ( \isReady -> do
-          Signals.installHandler Signals.sigINT (Signals.Catch (pure ())) Nothing
+          _ <- Signals.installHandler Signals.sigINT (Signals.Catch (pure ())) Nothing
           isReady
           cleaningUpAtSignal (pure ())
           Signals.raiseSignal Signals.sigINT

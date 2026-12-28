@@ -1154,7 +1154,7 @@ spec_unreadableData = againIfGeIsKilled do
                           when (n == 0) $ expectationFailure "the line changed nothing"
                           threadDelay 10000 >> waitUntil (n - 1)
                   waitUntil 3000 `E.onException` putMVar release ()
-                  act running
+                  () <- act running
                   putMVar release ()
                   wait holder
                   waitForGe running
