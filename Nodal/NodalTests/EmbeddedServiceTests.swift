@@ -156,7 +156,7 @@ import Testing
         var versionData: Data?
         /// The next problem of the version, or nil when its updates end.
         func nextProblem() async throws -> DataProblem? {
-            while let update = await versionUpdates.next() {
+            while let update = await versionUpdates.next(isolation: #isolation) {
                 versionData = update.loaded?.bytes
                 if case .failed(let error) = update { return try #require(error as? DataProblem) }
             }

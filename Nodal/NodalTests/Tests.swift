@@ -66,10 +66,9 @@ private func firstValue<T: Sendable>(
     _ repository: FilesystemGraphRepository,
     _ computeValue: @escaping ComputeValueClosure<T>
 ) async throws -> T? {
-    let updates = await repository.updates(computeValue: computeValue)
-    return try await withThrowingTaskGroup(of: T?.self) { group in
+    try await withThrowingTaskGroup(of: T?.self) { group in
         group.addTask {
-            for try await value in updates { return value }
+            for try await value in await repository.updates(computeValue: computeValue) { return value }
             return nil
         }
         group.addTask {

@@ -84,8 +84,9 @@ func makeWindow(size: CGSize? = nil) async throws -> UIWindow {
 }
 
 /// Waits until `condition` holds, checking every 20 ms.
-func eventually(
-    _ description: String, timeout: Duration = .seconds(10), _ condition: () async throws -> Bool
+nonisolated(nonsending) func eventually(
+    _ description: String, timeout: Duration = .seconds(10),
+    _ condition: nonisolated(nonsending) () async throws -> Bool
 ) async throws {
     let deadline = ContinuousClock.now + timeout
     while try await !condition() {
