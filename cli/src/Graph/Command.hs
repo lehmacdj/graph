@@ -7,6 +7,7 @@ import DAL.FileSystemOperations.Metadata
     onlyDescribesWrites,
   )
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlobs)
+import DAL.Log.Check (checkSQLiteGraph)
 import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
 import DAL.Log.Operation (contentHash)
 import DAL.Log.Wants (wantIfFree)
@@ -2151,22 +2152,14 @@ listingLine = do
   width <- maybe 80 Terminal.width <$> liftIO Terminal.size
   pure \line -> renderNodeListing width (line tz now)
 
--- | Run @fsck@ or @fix@ (named first) on a graph of node files. A SQLite
--- graph has no node files, and none of the damage between them that they
--- look for: there it says so (after the second argument, what it means for
--- the command), and that is all.
-onNodeFiles ::
-  (Members [RawGraph, Echo] effs) => Text -> Text -> Eff effs () -> Eff effs ()
-onNodeFiles command meaning action =
+-- | Run the first action on a graph of node files, and the second on a SQLite
+-- graph
+byStore ::
+  (RawGraph :> effs) => Eff effs a -> (LogGraph -> Eff effs a) -> Eff effs a
+byStore onNodeFiles onSQLite =
   getGraphStore >>= \case
-    NodeFiles -> action
-    SQLiteStore _ ->
-      echo . unpack $
-        meaning
-          <> ": the graph is stored in SQLite, where the damage between node"
-          <> " files that "
-          <> command
-          <> " looks for can't occur"
+    NodeFiles -> onNodeFiles
+    SQLiteStore g -> onSQLite g
 
 -- | @vi@ on a SQLite graph: the editor edits a copy of the node's data (a
 -- blob, which never changes), in a file of its own, and what it saved
@@ -2529,8 +2522,15 @@ spec_withoutAddedNewline = do
 isDamageReport :: UserError -> Bool
 isDamageReport = \case
   DamageFound _ -> True
+  SQLiteCheckFailed _ _ -> True
   DamageNotRepaired _ -> True
   _ -> False
+
+-- | What @fix@ says of a SQLite graph
+nothingToFix :: String
+nothingToFix =
+  "fix repairs nothing here: the graph is stored in SQLite, and fix is for damage between node"
+    <> " files. fsck checks the graph, and says what helps if it is damaged"
 
 -- | @rn@, or @cl@ if the first argument is false
 relabel ::
@@ -2858,8 +2858,9 @@ runCommand' open = \case
     count Misfit "file has a type that its data contradicts" "files have types that their data contradicts"
     count DataAbsent "file couldn't be checked: its data isn't on this device" "files couldn't be checked: their data isn't on this device"
     count InConflict "file couldn't be checked: its data is in conflict" "files couldn't be checked: their data is in conflict"
-  Check -> onNodeFiles "fsck" "no damage to check for" fsck
-  Fix mode scope -> onNodeFiles "fix" "nothing to repair" do
+  Check -> byStore fsck \g -> withRunInIO \run ->
+    checkSQLiteGraph (run . echo . unpack) g.databaseFile g.directory
+  Fix mode scope -> flip byStore (const (echo nothingToFix)) do
     result <- tryError @UserError (fix mode scope)
     -- Neither the node files that a command which fix is part of read
     -- before it nor the damage that it read past are as it read them: what

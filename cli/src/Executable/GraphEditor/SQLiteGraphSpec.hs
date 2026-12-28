@@ -605,17 +605,15 @@ spec_sqliteGraph = againIfGeIsKilled do
     code `shouldBe` 1
     decodeUtf8 err `shouldSatisfy` (("(incompatible-options)" :: Text) `isInfixOf`)
     doesPathExist dir `shouldReturn` False
-  it "says that fsck and fix have nothing to do" $ inScratch \scratch -> do
+  it "checks a graph with fsck, and says that fix is for node files" $ inScratch \scratch -> do
     let dir = scratch </> "g"
     _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
     ge dir ["-e", "fsck; fix"]
       `shouldReturn` ( 0,
-                       "no damage to check for: the graph is stored in SQLite,"
-                         <> " where the damage between node files that fsck"
-                         <> " looks for can't occur\n"
-                         <> "nothing to repair: the graph is stored in SQLite,"
-                         <> " where the damage between node files that fix"
-                         <> " looks for can't occur\n",
+                       "no damage found in 1 change and 0 files\n"
+                         <> "fix repairs nothing here: the graph is stored in SQLite,"
+                         <> " and fix is for damage between node files. fsck checks"
+                         <> " the graph, and says what helps if it is damaged\n",
                        ""
                      )
   it "says what a dry run would change, and changes nothing" $

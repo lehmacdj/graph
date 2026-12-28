@@ -15,7 +15,7 @@ import DAL.Log.Database
 import DAL.Log.Items
 import DAL.Log.Labels (ensureSystemNodes, toNFC)
 import DAL.Log.Operation
-import DAL.Log.ReplaySpec (applyStored)
+import DAL.Log.ReplaySpec (applyStored, logGivesTables)
 import DAL.Log.Segment
 import DAL.Log.Store
 import DAL.Log.Versions (dataContents)
@@ -400,6 +400,7 @@ conflictOrder o = do
         for_ (mapToList conflicts) \(n, expected) -> do
           contents <- withTransaction g Reading id \tx -> dataContents tx (unsafeNID n)
           [c.hash | c <- contents] @?= expected
+      logGivesTables dir
   where
     contentsByNode = object >=> traverse (list >=> traverse optionalHex) . KeyMap.toMapText
 
@@ -484,14 +485,15 @@ receive conn (name, outcome, bytes) = do
           "UPDATE change SET state = ?, length = ?, bytes = ? WHERE n = ?"
           [SQLInteger state, SQLInteger (L.length bytes), SQLBlob (toStrict bytes), SQLInteger number]
   case (outcome, checkOperation bytes) of
-    ("valid", Valid found Header {device, hlc = Hlc wall counter}) | found == name -> do
+    ("valid", Valid found Header {device, previous, hlc = Hlc wall counter}) | found == name -> do
       for_ (operationActions bytes) . traverse $ \case
         TagOf other _ -> void (numberOf conn other)
         OwnTag _ -> pure ()
+      previousNumber <- traverse (numberOf conn) previous
       execute
         conn
-        "UPDATE change SET device = ?, hlc_wall = ?, hlc_counter = ? WHERE n = ?"
-        [SQLBlob device, SQLInteger wall, SQLInteger counter, SQLInteger number]
+        "UPDATE change SET previous = ?, device = ?, hlc_wall = ?, hlc_counter = ? WHERE n = ?"
+        [maybe SQLNull SQLInteger previousNumber, SQLBlob device, SQLInteger wall, SQLInteger counter, SQLInteger number]
       settle 1
       applyStored conn number
     ("waits", Waits found _) | found == name -> settle 2

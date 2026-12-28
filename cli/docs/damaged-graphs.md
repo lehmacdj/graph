@@ -1,5 +1,7 @@
 # Damaged graphs
 
+This page is about graphs of node files. For a SQLite graph, `fsck` checks the database and its log instead, and `fix` repairs nothing ([sqlite-graphs.md](sqlite-graphs.md#checking-a-graph)).
+
 A graph is a directory of node files. `<id>.json` holds one node: its id
 and its edges, the outgoing ones and the incoming ones. Every edge is
 therefore recorded twice, among the outgoing edges of its source and among

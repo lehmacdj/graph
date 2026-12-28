@@ -44,6 +44,7 @@ library
       DAL.Interpreters.SQLiteGraphEditingSpec
       DAL.Log.Backup
       DAL.Log.Blobs
+      DAL.Log.Check
       DAL.Log.ContentHash
       DAL.Log.Database
       DAL.Log.EncryptionSpec
@@ -94,6 +95,7 @@ library
       Executable.GraphEditor.BackupSpec
       Executable.GraphEditor.Completion
       Executable.GraphEditor.CompletionSpec
+      Executable.GraphEditor.FsckSQLiteSpec
       Executable.GraphEditor.GoldenSpec
       Executable.GraphEditor.Options
       Executable.GraphEditor.SQLiteGraphSpec

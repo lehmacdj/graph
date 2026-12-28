@@ -53,6 +53,9 @@ data UserError
     TargetsWithoutFile (NonEmpty (NID, [Damage]))
   | -- | fsck found that many pieces of damage (and listed them)
     DamageFound Int
+  | -- | fsck found that many pieces of damage in a SQLite graph, and couldn't
+    -- check that many parts of it (and listed both)
+    SQLiteCheckFailed Int Int
   | -- | fix left that many pieces of damage (and listed them)
     DamageNotRepaired Int
   | -- | The graph's origin and system nodes could not be made ready, which
@@ -214,6 +217,18 @@ instance Show UserError where
       ++ show count
       ++ (if count == 1 then " problem" else " problems")
       ++ ", listed above; fix repairs what it can and says what it can't"
+  show (SQLiteCheckFailed 0 _) =
+    "fsck found no damage in what it checked, but couldn't check all that it should"
+      ++ " (check-incomplete); what is listed above as not checked may be damaged"
+  show (SQLiteCheckFailed count unchecked) =
+    "the graph is damaged (damage-found): fsck found "
+      ++ show count
+      ++ (if count == 1 then " problem" else " problems")
+      ++ ", listed above with what helps"
+      ++ ( if unchecked == 0
+             then ""
+             else "; there may be more, since it couldn't check everything (check-incomplete)"
+         )
   show (DamageNotRepaired count) =
     "the graph is still damaged (damage-not-repaired): fix did not repair "
       ++ show count

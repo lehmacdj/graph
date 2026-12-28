@@ -2187,6 +2187,7 @@ failures, nor is an `ls` that finds no targets.
   leave damage, which is for the exit code, and do not stop the line:
   `ge -e 'fsck; fix'` lists the damage, repairs it, and exits with 1
   because `fsck` found some ([damaged-graphs.md](damaged-graphs.md#fix)).
+  On a SQLite graph `fsck` also fails if it couldn't check all.
 - **`ge --dry-run`** (with `-e` or as a REPL) prints the changes
   instead of writing them, as `would write: …` and
   `would delete at path: …` lines that name the node files (and a
@@ -2332,7 +2333,9 @@ what each command does about it. In short:
   is done, also when the line fails or is interrupted: `warning: the
   graph is damaged where this command read it (damaged-graph)`.
 - `fsck` reads every node file and lists all damage; `fix` repairs what
-  it can and says what it cannot.
+  it can and says what it cannot. On a SQLite graph `fsck` checks the
+  database, and says what helps; `fix` repairs nothing there
+  ([sqlite-graphs.md](sqlite-graphs.md#checking-a-graph)).
 
 So a path can find fewer nodes next to damage than the graph was meant
 to have, and says so; and edits there wait for `fix`.

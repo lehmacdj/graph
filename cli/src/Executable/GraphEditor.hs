@@ -14,6 +14,7 @@ import DAL.FileSystemOperations.MetadataWriteDiff
     writeGraphDiff,
   )
 import DAL.Log.Backup (backUpGraph)
+import DAL.Log.Check (checkSQLiteGraph)
 import DAL.Log.Database hiding (writing)
 import DAL.Log.Labels (describeAction, ensureSystemNodes, lacksSystemNodes)
 import DAL.Log.Places (warnOfProtectedFolder)
@@ -65,6 +66,7 @@ import Graph.GraphEditing
 import Graph.Import.NodeFiles (importNodeFiles)
 import Graph.NodeLocated
 import Graph.SystemNodes.Init (SystemParts (..), createSystemNodes)
+import Models.Command (Command (Check))
 import Models.Command.Parse
 import Models.Connect
 import Models.Damage (Damage (MissingOriginFile), describeDamage, describeEdge)
@@ -724,7 +726,17 @@ geWith program options = do
           ( "waiting for a large change to the graph to finish being written; "
               <> "this can take minutes"
           )
-  exitWith =<< bracket openStore closeStore (geWithStore options)
+  exitWith
+    =<< if isSQLite && options.executeExpression == Just Check
+      then sayingThatOutputFailed (checkUnopened graphDir)
+      else bracket openStore closeStore (geWithStore options)
+
+-- | @fsck@ as the only command, on a SQLite graph, which isn't opened for it. So it
+-- runs on one that is too damaged for that, and has no connection that could write.
+checkUnopened :: FilePath -> IO ExitCode
+checkUnopened graphDir =
+  cleaningUpAtSignal (checkSQLiteGraph putStrLn Nothing graphDir $> ExitSuccess)
+    `catch` \(e :: UserError) -> eputStr (show e) $> ExitFailure 1
 
 -- | @ge@ with its options, on the graph that the store has open: the exit
 -- code.

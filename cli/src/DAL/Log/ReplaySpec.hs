@@ -9,21 +9,21 @@ module DAL.Log.ReplaySpec
   )
 where
 
+import DAL.Log.Check qualified as Check
 import DAL.Log.Database
 import DAL.Log.Operation
-import DAL.Log.Store
 import DAL.SQLite.Database
   ( Connection,
     Hlc (..),
     SQLData (..),
-    Tag (..),
     closeDatabase,
     execute,
     openConnection,
     openDatabaseReadOnly,
     query,
   )
-import MyPrelude hiding (index)
+import Error.UserError
+import MyPrelude
 import System.Environment (lookupEnv)
 import Utils.Testing
 
@@ -47,7 +47,16 @@ test_graphToCheck =
 -- they are emptied and its log is applied to them again, and that the row of
 -- each of its changes says what its bytes do, the id included
 logGivesTables :: FilePath -> Expectation
-logGivesTables = void . changesGivingTables
+logGivesTables dir = do
+  void (changesGivingTables dir)
+  -- and fsck raises no false alarm (some tests take files away)
+  said <- newIORef []
+  Check.checkSQLiteGraph (\line -> modifyIORef said (line :)) Nothing dir
+    `catch` \(_ :: UserError) -> pure ()
+  let isExpected line =
+        any (`isInfixOf` line) ["not checked: ", "(blob-", "copied from a backup", "no damage"]
+          || any (`isPrefixOf` line) (["1 change ", "… and "] <> map tshow [2 .. 9 :: Int])
+  readIORef said >>= (`shouldSatisfy` all isExpected)
 
 -- | 'logGivesTables', which gives the number of the changes in each state
 changesGivingTables :: FilePath -> IO [(Int64, Int64)]
@@ -110,19 +119,4 @@ rowFitsBytes conn n = do
 
 -- | Apply a valid change of the log to the tables, as the sync engine does
 applyStored :: Connection -> Int64 -> IO ()
-applyStored conn n = do
-  bytes <- storedOperation conn n
-  (header, actions) <- case bytes of
-    Just b | Valid _ header <- checkOperation b -> pure (header, operationActions b)
-    _ -> fail ("change " <> show n <> " of the log is invalid")
-  for_ (zip [0 ..] actions) \(index, action) ->
-    traverse local action >>= applyAction conn header.isImport (Tag n index) header.hlc
-  execute conn "DELETE FROM tombstone WHERE change = ?" [SQLInteger n]
-  execute conn "UPDATE change SET state = 3 WHERE n = ?" [SQLInteger n]
-  where
-    local = \case
-      OwnTag index -> pure (Tag n index)
-      TagOf name index ->
-        query conn "SELECT n FROM change WHERE id = ?" [SQLBlob name] >>= \case
-          [[SQLInteger number]] -> pure (Tag number index)
-          other -> fail ("a tag names a change that has no row: " <> show other)
+applyStored conn = Check.applyStored conn conn (const (pure ()))

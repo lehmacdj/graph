@@ -2,9 +2,12 @@
 -- (docs/storage-sync-next/rebuilding-and-recovery.md, "Backups")
 module DAL.Log.Backup
   ( backUpGraph,
+    counted,
 
-    -- * Tests
+    -- * Reading a graph that other programs may be using
     copyDatabase,
+    damageOf,
+    needingFiles,
   )
 where
 
@@ -147,7 +150,7 @@ copyGraph source conn staysThere new = noticingFullDisk new do
     cleared <-
       tryAny $
         execute copy "DELETE FROM meta WHERE key = 'maintenance' AND value = 'removing'" []
-    damage <- damageOf copy
+    damage <- damageOf 5 copy
     when (null damage) $ either throwIO pure cleared
     -- a damaged copy is better than none
     facts <-
@@ -195,11 +198,12 @@ copyGraph source conn staysThere new = noticingFullDisk new do
         ..
       }
 
--- | What is wrong with the database, by SQLite's own check. A full disk isn't.
-damageOf :: Connection -> IO [Text]
-damageOf copy =
+-- | What is wrong with the database, by SQLite's own check, which stops after so
+-- many problems. A full disk isn't.
+damageOf :: Int -> Connection -> IO [Text]
+damageOf most copy =
   handleJust (\e -> databaseFailure e <$ guard (e.sqlError /= Direct.ErrorFull)) (pure . pure . tshow) $
-    query copy "PRAGMA integrity_check(5)" [] <&> \case
+    query copy ("PRAGMA integrity_check(" <> tshow most <> ")") [] <&> \case
       [[SQLText "ok"]] -> []
       rows -> [problem | [SQLText problem] <- rows]
 
