@@ -106,9 +106,9 @@ runGraphEditingSQLite g access action = do
               GetLabelInfos ns ->
                 db $ mapFromList <$> for (toList ns) \n -> (n,) <$> labelInfo tx n
               FindLabels typed -> db (labelsTyped tx typed)
-              TextsNotRead waits labels
+              TextsNotRead setting labels
                 -- (what is too long is skipped all the same)
-                | waits,
+                | setting == Just WaitForTexts,
                   wanted@(_ : _) <- filter canBeWaitedFor (toList labels) -> liftIO do
                     -- no download helps these
                     for_ (headMay [why | l <- wanted, (_, AtFault why) <- unreadTexts l]) (throwIO . OtherError)

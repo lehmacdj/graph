@@ -6,7 +6,7 @@ module Models.Path
     RepairsLimit (..),
     OverrideSettings (..),
     MissingTexts (..),
-    markingWaits,
+    markingMissingTexts,
     waitsThroughout,
     PathPhase (..),
     SourceRange (..),
@@ -151,18 +151,13 @@ data UnionKind
 data RepairsLimit = AtMostRepairs Int | UnlimitedRepairs
   deriving (Eq, Ord, Show, Generic, Lift)
 
--- | What a regex does with a label whose text isn't on this device, so that
--- it can't be tested
-data MissingTexts = SkipLabels | WaitForTexts
-  deriving (Eq, Ord, Show, Generic, Lift)
-
 -- | Settings an @%override@ changes; 'Nothing' keeps the outer one. Each
 -- decides something about the part of the path it is written around, and
 -- is used up when directives are expanded.
 data OverrideSettings = OverrideSettings
   { -- | the union @+@ is lowered to
     plus :: Maybe UnionKind,
-    -- | the regexes take this with them ('markingWaits')
+    -- | the regexes take this with them ('markingMissingTexts')
     labelTexts :: Maybe MissingTexts
   }
   deriving (Eq, Ord, Show, Generic, Lift)
@@ -274,11 +269,7 @@ showsDirective = \case
           Relational -> "relational"
       | Just k <- [settings.plus]
       ]
-        <> [ "label-texts = " <> case t of
-               SkipLabels -> "skip"
-               WaitForTexts -> "wait"
-           | Just t <- [settings.labelTexts]
-           ]
+        <> [missingTextsSetting t | Just t <- [settings.labelTexts]]
 
 instance
   (Path'Constraints Show p) =>
@@ -319,24 +310,23 @@ handleDirectivesWith plus interpretDirective = \case
   where
     go = handleDirectivesWith plus interpretDirective
 
--- | Mark the regexes that wait for the texts of labels, as the innermost
--- @%override@ around each says: also those in the arguments of other
+-- | Mark the regexes with what they do with labels that they can't test, as the
+-- innermost @%override@ around each says: also those in the arguments of other
 -- directives, which are parts of the path too.
-markingWaits :: Path' 'WithDirectives -> Path' 'WithDirectives
-markingWaits = go False
+markingMissingTexts :: Path' 'WithDirectives -> Path' 'WithDirectives
+markingMissingTexts = go Nothing
   where
-    go waits = \case
-      RegexMatch r | waits -> RegexMatch (waitingForTexts r)
-      Backwards' p -> Backwards' (go waits p)
-      l ::/ r -> go waits l ::/ go waits r
-      Union k l r -> Union k (go waits l) (go waits r)
-      DefaultUnion () l r -> DefaultUnion () (go waits l) (go waits r)
-      l ::& r -> go waits l ::& go waits r
+    go outer = \case
+      RegexMatch r | Just setting <- outer -> RegexMatch (withMissingTexts setting r)
+      Backwards' p -> Backwards' (go outer p)
+      l ::/ r -> go outer l ::/ go outer r
+      Union k l r -> Union k (go outer l) (go outer r)
+      DefaultUnion () l r -> DefaultUnion () (go outer l) (go outer r)
+      l ::& r -> go outer l ::& go outer r
       Directive ann d -> Directive ann case d of
-        Override settings p ->
-          Override settings (go (maybe waits (== WaitForTexts) settings.labelTexts) p)
-        Targets p -> Targets (go waits p)
-        AllOf p -> AllOf (go waits p)
+        Override settings p -> Override settings (go (settings.labelTexts <|> outer) p)
+        Targets p -> Targets (go outer p)
+        AllOf p -> AllOf (go outer p)
         _ -> d
       p -> p
 

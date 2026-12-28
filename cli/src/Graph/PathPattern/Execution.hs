@@ -236,7 +236,7 @@ readingOnce =
             pure node,
       readEdges = Nothing,
       readNamed = lift . graphReader.readNamed,
-      untested = \waits -> lift . graphReader.untested waits
+      untested = \setting -> lift . graphReader.untested setting
     }
 
 -- | What a construction says when it fails: the arguments are the
@@ -890,7 +890,7 @@ construct ::
   Eff r Constructed
 construct construction maxRepairs prompt cur asTyped p = do
   (planned, notes) <-
-    planConstruction construction maxRepairs prompt cur asTyped p
+    needingOne (planConstruction construction maxRepairs prompt cur asTyped p)
   traverse_ warnText notes
   case planned of
     Nothing -> pure (Constructed mempty 0)
@@ -923,7 +923,7 @@ relabelPath ::
   P.Path ->
   Eff r ()
 relabelPath removeOriginal parents cur source destination = do
-  rs <- resolveCommandQuery cur source
+  rs <- needingOne (resolveCommandQuery cur source)
   let command = if removeOriginal then "rn" else "cl"
   -- routes that differ only in which twins label their edges are one
   (selected, twins) <- case NE.groupAllWith readsAs (selectedConcreteRoutes rs) of
@@ -947,7 +947,8 @@ relabelPath removeOriginal parents cur source destination = do
         ( OtherError
             (noEdgeSelected command (if removeOriginal then "renames" else "copies"))
         )
-  edges <- prospectiveEdges command cur destination hop.target
+  let checking = if parents == OneParent then needingOne else id
+  edges <- checking (prospectiveEdges command cur destination hop.target)
   when (null edges) $
     throwError . OtherError $
       command

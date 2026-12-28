@@ -118,6 +118,25 @@ singleErr cmd xs =
       ++ "but it resolved to: "
       ++ tshow (setToList xs)
 
+-- | A path that has to lead to one node, for a command that changes the graph.
+-- Only 'expandForOne' makes one, and only 'targetsForOne' resolves it, so that
+-- both refuse what 'needingOne' does.
+newtype ForOne = ForOne {path :: Path}
+
+targetsForOne ::
+  (Paths.PathReading effs, Error UserError :> effs) => NID -> ForOne -> Eff effs (Set NID)
+targetsForOne nid p = needingOne (Paths.queryTargets nid p.path)
+
+-- | The node that the path leads to
+targetOf ::
+  (Paths.PathReading effs, Error UserError :> effs) =>
+  -- | what needs it, for the error
+  Text ->
+  NID ->
+  ForOne ->
+  Eff effs NID
+targetOf what nid = targetsForOne nid >=> the' (singleErr what)
+
 -- | Print the lines that say what is about to happen, then ask whether to
 -- proceed until answered: no, or the end of the input, cancels the command
 -- with 'OperationCancelled'.
@@ -276,11 +295,12 @@ interpretDirective sourceRange = \case
         <> pack (showSpan sourceRange.startPos sourceRange.endPos)
         <> " was not expanded (all-not-expanded)"
 
--- | What a path is expanded for: a query, the argument of a @%targets(…)@
--- or a @%all(…)@, whichever is given (a query in which a @+@ cannot be
--- made a @++@), or a command of the given name that creates what the path
--- describes.
-data PathUse = Queried | InArgument Text | Built Text
+-- | What a path is expanded for: a query, a query that has to lead to one
+-- place in a command that changes the graph ('needingOne'), the argument of a
+-- @%targets(…)@ or a @%all(…)@, whichever is given (a query in which a @+@
+-- cannot be made a @++@), or a command of the given name that creates what the
+-- path describes.
+data PathUse = Queried | QueriedForOne | InArgument Text | Built Text
 
 -- | A path with its directives expanded, and the path as typed that the
 -- places of the expanded path are places of: the path itself, or, for a
@@ -316,12 +336,19 @@ expandWith ::
   ParsedPath ->
   Eff effs (ParsedPath, Path)
 expandWith use p0 = do
-  let (marked, marks) = markAllOf (markingWaits p0)
+  let (marked, marks) = markAllOf (markingMissingTexts p0)
       (plus, written) = case use of
         Queried -> (Relational, plusWritten)
+        QueriedForOne -> (Relational, plusWritten)
         InArgument directive -> (Relational, plusWrittenIn directive)
         Built _ -> (Shared, plusWritten)
-  p <- handleDirectivesWith (pure plus) interpretDirective marked
+      -- mk chooses one node of a %targets(…), but takes each match of a
+      -- %all(…)
+      (expandingTargets, expandingAllOf) = case use of
+        QueriedForOne -> (needingOne, needingOne)
+        Built _ -> (needingOne, id)
+        _ -> (id, id)
+  p <- expandingTargets (handleDirectivesWith (pure plus) interpretDirective marked)
   if null marks
     then pure (p0, p)
     else do
@@ -365,7 +392,7 @@ expandWith use p0 = do
                      in modify \(EmptyTargets xs) ->
                           EmptyTargets (if shown `elem` xs then xs else shown : xs)
               }
-      expanded <- expandAllOf ctx marks p
+      expanded <- expandingAllOf (expandAllOf ctx marks p)
       pure (typedAs expanded, expanded)
 
 -- | A path without directives as a path that was typed.
@@ -694,6 +721,29 @@ test_reuseOrImport =
           uri
           cache
 
+-- | What expanding a path needs
+type Expanding effs =
+  Members
+    [ ProviderList_ GraphEditing Access,
+      RawGraph,
+      Echo,
+      IOE,
+      State History,
+      State ImportedUrls,
+      State EmptyTargets,
+      State ShownWarnings,
+      Warn UserError,
+      GetLocation,
+      Error UserError,
+      GetTime,
+      Web,
+      FileTypeOracle,
+      FreshNID,
+      Dualizeable,
+      Readline
+    ]
+    effs
+
 -- | Expand a command path's directives when the command runs: relative to
 -- the current location (so inside @at p cmd@ they are relative to each of
 -- @p@'s targets) and the history at that moment. A URL is imported here,
@@ -702,53 +752,16 @@ test_reuseOrImport =
 -- most once per command line. Parsing finishes before any command runs, so
 -- a parse error never imports anything.
 expandDirectives ::
-  ( Members
-      [ ProviderList_ GraphEditing Access,
-        RawGraph,
-        Echo,
-        IOE,
-        State History,
-        State ImportedUrls,
-        State EmptyTargets,
-        State ShownWarnings,
-        Warn UserError,
-        GetLocation,
-        Error UserError,
-        GetTime,
-        Web,
-        FileTypeOracle,
-        FreshNID,
-        Dualizeable,
-        Readline
-      ]
-      effs
-  ) =>
+  (Expanding effs) =>
   ParsedPath ->
   Eff effs Path
 expandDirectives = expandDirectivesAs Queried
 
+expandForOne :: (Expanding effs) => ParsedPath -> Eff effs ForOne
+expandForOne = fmap ForOne . expandDirectivesAs QueriedForOne
+
 expandDirectivesAs ::
-  ( Members
-      [ ProviderList_ GraphEditing Access,
-        RawGraph,
-        Echo,
-        IOE,
-        State History,
-        State ImportedUrls,
-        State EmptyTargets,
-        State ShownWarnings,
-        Warn UserError,
-        GetLocation,
-        Error UserError,
-        GetTime,
-        Web,
-        FileTypeOracle,
-        FreshNID,
-        Dualizeable,
-        Readline
-      ]
-      effs
-  ) =>
+  (Expanding effs) =>
   PathUse ->
   ParsedPath ->
   Eff effs Path
@@ -757,27 +770,7 @@ expandDirectivesAs use p0 = snd <$> expandTyped use p0
 -- | 'expandDirectivesAs', also giving the path as typed that the places
 -- of the expanded path are places of ('expandWith').
 expandTyped ::
-  ( Members
-      [ ProviderList_ GraphEditing Access,
-        RawGraph,
-        Echo,
-        IOE,
-        State History,
-        State ImportedUrls,
-        State EmptyTargets,
-        State ShownWarnings,
-        Warn UserError,
-        GetLocation,
-        Error UserError,
-        GetTime,
-        Web,
-        FileTypeOracle,
-        FreshNID,
-        Dualizeable,
-        Readline
-      ]
-      effs
-  ) =>
+  (Expanding effs) =>
   PathUse ->
   ParsedPath ->
   Eff effs (ParsedPath, Path)
@@ -1865,7 +1858,9 @@ mergeArguments nid args = do
     named <- nodesNamed nid p0
     (arg,isJust named,) <$> case named of
       Just ns -> pure ns
-      Nothing -> expandDirectives p0 >>= Paths.queryTargets nid
+      Nothing
+        | isKept arg -> expandForOne p0 >>= targetsForOne nid
+        | otherwise -> expandDirectives p0 >>= Paths.queryTargets nid
   let everything = foldMap (\(_, _, ns) -> ns) reached
       meant n = do
         leads <- everySurvivor getRedirects n
@@ -2116,7 +2111,7 @@ listingOf waits nid p = do
       typed = typedIn labels
       listed route = (route.root, [(typed h.label, h.target) | h <- route.hops])
       withoutText = setFromList (filter lacksText labels)
-  when (waits && not (null withoutText)) $ textsNotRead True withoutText
+  when (waits && not (null withoutText)) $ textsNotRead (Just WaitForTexts) withoutText
   let listedNodes =
         [ (map fst hops, maybe root snd (lastMay hops))
         | (root, hops) <- ordNub (map listed routes)
@@ -2388,9 +2383,9 @@ contentsAtPath p0 =
           | otherwise -> do
               nid <- currentLocation
               readingGraph do
-                p <- expandDirectives p0
+                p <- expandForOne p0
                 -- (the command refuses any other number)
-                toList <$> Paths.queryTargets nid p >>= \case
+                toList <$> targetsForOne nid p >>= \case
                   [n] -> readableContents n
                   _ -> pure mempty
 
@@ -2537,6 +2532,22 @@ isDamageReport = \case
   DamageNotRepaired _ -> True
   _ -> False
 
+-- | @rn@, or @cl@ if the first argument is false
+relabel ::
+  ( CommandEffects effs,
+    Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs
+  ) =>
+  Bool ->
+  DestinationParents ->
+  ParsedPath ->
+  ParsedPath ->
+  Eff effs ()
+relabel removeOriginal parents p0 q0 = do
+  p <- expandDirectivesAs QueriedForOne p0
+  q <- expandDirectivesAs (if parents == OneParent then QueriedForOne else Queried) q0
+  nid <- currentLocation
+  editing (Paths.relabelPath removeOriginal parents nid p q)
+
 runCommand' ::
   ( CommandEffects effs,
     Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs
@@ -2638,14 +2649,13 @@ runCommand' open = \case
             foldMap nodeEdges nodes <> setFromList uses
   Tag maxRepairs p0 q0 -> do
     (typed, p) <- expandTyped (Built "tag") p0
-    q <- expandDirectives q0
+    q <- expandForOne q0
     nid <- currentLocation
-    let err = singleErr "the last argument of tag"
     prompt <- gets @History (view #now)
-    target <- readingGraph (the' err =<< Paths.queryTargets nid q)
+    target <- readingGraph (targetOf "the last argument of tag" nid q)
     -- an edge to a node that has no file is not written: the damage that
     -- leads to it is what refuses the change
-    missing <- withoutNodeFile nid q [target]
+    missing <- withoutNodeFile nid q.path [target]
     for_ (NonEmpty.nonEmpty (foldMap (concatMap snd) missing)) $
       throwError . DamagedGraph
     labels <- editing do
@@ -2856,32 +2866,22 @@ runCommand' open = \case
     either (throwError . snd) pure result
   Move p0 q0 -> do
     p <- expandDirectives p0
-    q <- expandDirectives q0
+    q <- expandForOne q0
     nid <- currentLocation
-    let err = singleErr "the last argument of mv"
     editing do
-      target <- the' err =<< Paths.queryTargets nid q
+      target <- targetOf "the last argument of mv" nid q
       selected <- Paths.moveSelectedEdges nid target p
       when (null selected) $ noticeNoMatch "the first argument of mv" p0 nid
-  Rename parents p0 q0 -> do
-    p <- expandDirectives p0
-    q <- expandDirectives q0
-    nid <- currentLocation
-    editing (Paths.relabelPath True parents nid p q)
+  Rename parents p q -> relabel True parents p q
   Copy p0 q0 -> do
     p <- expandDirectives p0
-    q <- expandDirectives q0
+    q <- expandForOne q0
     nid <- currentLocation
     editing do
-      target <-
-        the' (singleErr "the last argument of cp") =<< Paths.queryTargets nid q
+      target <- targetOf "the last argument of cp" nid q
       selected <- Paths.copySelectedEdges nid target p
       when (null selected) $ noticeNoMatch "the first argument of cp" p0 nid
-  Alias parents p0 q0 -> do
-    p <- expandDirectives p0
-    q <- expandDirectives q0
-    nid <- currentLocation
-    editing (Paths.relabelPath False parents nid p q)
+  Alias parents p q -> relabel False parents p q
   Edit version -> do
     n <- subsumeUserError @Missing currentLocation
     -- The editor writes the data file itself, but this is a change of the
@@ -2922,11 +2922,10 @@ runCommand' open = \case
       DataOfNode p0 -> do
         known <- knowing =<< contentsAtPath p0
         inOneOperation (urlsIn p0) do
-          p <- expandDirectives p0
+          p <- expandForOne p0
           editing do
             _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
-            other <-
-              the' (singleErr "set-data") =<< Paths.queryTargets nid p
+            other <- targetOf "set-data" nid p
             -- the size, not the data, which may not be on this device
             size <- getRawDataSize other
             when (isNothing size) . throwError . OtherError $
@@ -2945,10 +2944,10 @@ runCommand' open = \case
     others <- contentsAtPath p0
     known <- examined (mapMaybe bytesHere (toList (own <> others)))
     inOneOperation (urlsIn p0) do
-      p <- expandDirectives p0
+      p <- expandForOne p0
       editing do
         _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
-        other <- the' (singleErr "swap-data") =<< Paths.queryTargets nid p
+        other <- targetOf "swap-data" nid p
         when (other /= nid) $
           correctingTypes known [(nid, Just other), (other, Just nid)] (swapRawData nid other)
   Split version -> do

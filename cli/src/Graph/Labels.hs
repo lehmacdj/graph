@@ -7,6 +7,7 @@
 -- editing the graph.
 module Graph.Labels where
 
+import Error.UserError
 import Graph.GraphMetadataEditing
 import Graph.Versions (ContentHere, DataContent, SeenVersions)
 import Models.Augmentation.Fetcher
@@ -27,12 +28,12 @@ data Labels :: Effect where
   -- have it, and those that the index has under it. An id finds that label if
   -- it exists; it is refused if the label doesn't have the text typed with it.
   FindLabels :: TypedLabel -> Labels m (Set NID)
-  -- | These labels have texts that weren't read and that were needed. If the
-  -- command waits for them, the transaction ends here, and runs again once they
+  -- | These labels have texts that weren't read and that were needed, by a part
+  -- of the path that says this of such labels ('missingTexts'). If it waits, the transaction ends here, and runs again once they
   -- are on this device, or fails if nothing can bring one. Otherwise, and if all
   -- are too long to be read, the user is told how many labels were skipped, and
   -- why.
-  TextsNotRead :: Bool -> Set KnownLabel -> Labels m ()
+  TextsNotRead :: Maybe MissingTexts -> Set KnownLabel -> Labels m ()
   -- | The plain label for a new edge, which is created if there is none: to
   -- be asked for only when the edge is certain to be written
   PlainLabelFor :: Text -> Labels m LabelRef
@@ -154,6 +155,39 @@ childrenNamed parent text = do
   let labels = setFromList [labelRef l.nid | l <- toList found, isPlain l]
   there <- getNodeEdges parent Out (Just labels)
   pure . sort . ordNub $ maybe [] (map (.node) . toList . (.outgoing)) there
+
+-- | Resolve a path that has to lead to one node or edge, for a command that
+-- changes the graph: refused if a regex skips a label whose text can't be had,
+-- since that one could match too, unless the path says to skip it
+-- (docs/storage-sync-next/labels-and-system-nodes.md, "Label texts on a
+-- device")
+needingOne :: (Labels :> r, Error UserError :> r) => Eff r a -> Eff r a
+needingOne = interpose \env -> \case
+  TextsNotRead setting labels
+    | isNothing setting || (setting == Just WaitForTexts && not (any canBeWaitedFor labels)) ->
+        throwError (OtherError (refusal labels))
+  operation -> passthrough env operation
+  where
+    refusal labels =
+      intercalate "\n" $
+        ( "this command needs a path that leads to one place, but a regex in it"
+            <> " can't test "
+            <> counted (length labels)
+            <> " whose text can't be had, and which could match too: "
+            <> intercalate ", " (map renderKnownLabel (take 5 (toList labels)))
+            <> (if length labels > 5 then ", …" else "")
+            <> "; nothing was changed. Write the id (@N) of the label or of the"
+            <> " node instead of the regex"
+            <> ( if all ((== NotOnDevice) . snd) (concatMap unreadTexts labels)
+                   then
+                     ", or put %override({label-texts = wait}, …) around the"
+                       <> " path to wait for the texts"
+                   else ""
+               )
+            <> " (label-skipped)"
+        )
+          : toList (faultNote (\n -> "the text of " <> counted n <> " can't be read") labels)
+    counted n = tshow n <> if n == 1 then " label" else " labels"
 
 -- | What a path is matched against needs both
 type LabelledReading r = (GraphMetadataReading :> r, Labels :> r)

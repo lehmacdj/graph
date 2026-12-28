@@ -2117,18 +2117,31 @@ this device, and on any SQLite graph the file of such a text can be
 unreadable. A regex can't test such a label. With `label-texts = skip`,
 the default, it skips the label, and the command says how many labels
 were skipped (`label-text-missing`, or `label-text-not-readable` with
-what is wrong with each file). A command that needs one match, such as
-`rn`, doesn't count a skipped label. With `label-texts = wait` the
-command has the sync service download the texts that the regexes in `p`
-need, and waits for them, also for a regex inside a `%targets(…)` in
-`p`. Around the whole path of an `ls`, it also waits for the texts of
-the labels that are listed. If a text doesn't come within 30 seconds, if
-the sync service isn't running, or if nothing can bring the text (its
-file can't be read, or the graph isn't synced), the command fails and
-changes nothing. The innermost override wins.
+what is wrong with each file).
+
+A command that changes the graph and needs one node or edge is refused
+if a regex skips a label in the path of it, since the skipped label could
+match too (`label-skipped`). Such paths are both paths of `rn` and `cl`
+(with `--all-parents` only the first), the last argument of `mv`, `cp`
+and `tag`, the path of `sd` and `swd`, an argument of `mg` with
+`--keep`, and the path of `mk` and the first of `tag`, outside a
+`%all(…)`. Write the label by its id there, wait for the texts if they
+are only missing on this device, or write `label-texts = skip` around the
+regex to go on without the label. What takes every match goes on with
+those it finds: `rm`, `rmnf`, `at`, the first argument of `mv` and `cp`,
+and the other arguments of `mg`. So does `cd`, which changes nothing.
+
+With `label-texts = wait` the command has the sync service download the
+texts that the regexes in `p` need, and waits for them, also for a regex
+inside a `%targets(…)` in `p`. Around the whole path of an `ls`, it also
+waits for the texts of the labels that are listed. If a text doesn't come
+within 30 seconds, if the sync service isn't running, or if nothing can
+bring the text (its file can't be read, or the graph isn't synced), the
+command fails and changes nothing. The innermost override wins.
 
 A text over 64 KiB is never read for a regex, so that label is skipped
 and counted too, also with `label-texts = wait` (`label-text-too-long`).
+The refusal above holds for it as well.
 
 ## 6. When a command fails
 

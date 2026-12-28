@@ -1644,6 +1644,18 @@ withLongLabel action = withSystemTempDirectory "ge-long-label" \scratch -> do
       link tx (smallNID 10) "xy" (smallNID 2)
   action dir
 
+-- | Do as the sync service does once a blob is wanted: store this one
+bringing :: FilePath -> ByteString -> IO ()
+bringing dir content = withLogGraph "ge test" (pure ()) dir go
+  where
+    go g =
+      query g.database "SELECT hash FROM blob_want" [] >>= \case
+        [] -> threadDelay 20000 >> go g
+        _ -> do
+          _ <- storeBlob dir (fromStrict content)
+          execute g.database "DELETE FROM blob_want" []
+          postChange
+
 -- | How commands treat labels, which are nodes in a SQLite graph
 -- (docs/storage-sync-next/labels-and-system-nodes.md)
 spec_labelsInCommands :: Spec
@@ -1671,6 +1683,16 @@ spec_labelsInCommands = do
         logGivesTables dir
       semantic = smallNID 50
       index dir = ge dir ("mk %system-nodes/labels/author/" <> show semantic)
+      -- the edges that aren't of labels, with new nodes and labels as such
+      edgesIn :: FilePath -> IO (Set (NID, Text, Maybe NID))
+      edgesIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+        edges <- filter ((/= plainLabelsNID) . (.source)) . toList <$> Store.allEdges (connection tx)
+        setFromList <$> for edges \e -> do
+          text <-
+            if e.transition == longLabel
+              then pure "long"
+              else labelAsTyped . Label e.transition <$> labelInfo tx e.transition
+          pure (e.source, text, justIfTrue (e.sink `elem` map smallNID [0 .. 99]) e.sink)
   it "says how many plain labels a command created" $ withAuthors \dir _ -> do
     ge dir "mk x/y & x/author"
       `shouldReturn` (0, "created 3 new nodes and 3 new edges\ncreated 2 plain labels\n", "")
@@ -1953,10 +1975,22 @@ spec_labelsInCommands = do
       (code, out, err) <- ge dir line
       (line, code, decodeUtf8 err) `shouldBe` (line, 0, "" :: Text)
       decodeUtf8 out `shouldSatisfy` (("*" <> tshow tooLong) `isInfixOf`)
+    -- waiting for it can't help, so that doesn't get past the refusal
+    before <- edgesIn dir
+    for_ ["rn hub/regex:'^y' new", "rn hub/%override({label-texts = wait}, regex:'^y') new"] \line -> do
+      (code, _, err) <- ge dir line
+      (line, code) `shouldBe` (line, 1)
+      for_ ["(label-skipped)", "(label-text-too-long)", "*" <> tshow tooLong] \part ->
+        decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
+      decodeUtf8 err `shouldNotSatisfy` (("%override" :: Text) `isInfixOf`)
+      edgesIn dir `shouldReturn` before
     for_ ["ls hub/regex:'^x'", "ls hub/%override({label-texts = wait}, regex:'^x')", "rm hub/regex:'^x'"] \line -> do
       (code, _, err) <- ge dir line
       (line, code, decodeUtf8 err) `shouldBe` (line, 0, note)
     listed dir "ls hub/*" `shouldReturn` ["hub/*" <> tshow tooLong]
+    (renamed, _, _) <- ge dir ("rn hub/*" <> show tooLong <> " new")
+    renamed `shouldBe` 0
+    listed dir "ls new" `shouldReturn` ["new"]
   it "finds a label by its text and id also without the file of the text" $
     for_ faults \fault -> withLongLabel \dir -> do
       breaking fault dir
@@ -1978,16 +2012,6 @@ spec_labelsInCommands = do
       listed dir ("ls " <> long <> show longLabel) `shouldReturn` ["*" <> tshow longLabel]
   it "changes and deletes edges only by what it knows of a label without its text" do
     let (hub, other, a, b) = (smallNID 10, smallNID 11, smallNID 1, smallNID 2)
-        -- the edges that aren't of labels, with new nodes and labels as such
-        edgesIn :: FilePath -> IO (Set (NID, Text, Maybe NID))
-        edgesIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
-          edges <- filter ((/= plainLabelsNID) . (.source)) . toList <$> Store.allEdges (connection tx)
-          setFromList <$> for edges \e -> do
-            text <-
-              if e.transition == longLabel
-                then pure "long"
-                else labelAsTyped . Label e.transition <$> labelInfo tx e.transition
-            pure (e.source, text, justIfTrue (e.sink `elem` map smallNID [0 .. 99]) e.sink)
         long = (hub, "long", Just a)
         short = (hub, "xy", Just b)
         -- what each command removes and adds; one that changes nothing fails,
@@ -2013,6 +2037,96 @@ spec_labelsInCommands = do
       after <- edgesIn dir
       (line, code, before `difference` after, after `difference` before)
         `shouldBe` (line, exits, setFromList removed, setFromList added)
+  it "refuses to change the one place that a path leads to if a regex skipped a label" $
+    for_ (filter ((`elem` ["missing", "no permission"]) . (.name)) faults) \fault -> do
+      let one = "hub/regex:'^x'"
+          -- in a synced graph, whose missing texts could be wanted
+          breakingSynced dir = do
+            breaking fault dir
+            withLogGraph "ge test" (pure ()) dir \g ->
+              execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      withLongLabel \dir -> do
+        breakingSynced dir
+        before <- edgesIn dir
+        for_
+          [ "rn " <> one <> " new",
+            "cl " <> one <> " new",
+            "rn --all-parents " <> one <> " new",
+            "rn other " <> one <> "/new",
+            "rn %targets(hub/regex:'^x')/child new",
+            "mk " <> one <> "/child",
+            "mk %targets(" <> one <> ")/child",
+            "tag " <> one <> " other",
+            "tag new " <> one,
+            "tag new %targets(" <> one <> ")",
+            "tag new %all(" <> one <> ")",
+            "mv other " <> one,
+            "mv other %targets(" <> one <> ")",
+            "mv other %all(" <> one <> ")",
+            "cp other " <> one,
+            "sd " <> one,
+            "swd " <> one,
+            "mg --keep " <> one <> " other"
+          ]
+          \line -> do
+            (code, out, err) <- ge dir line
+            (fault.name, line, code, out) `shouldBe` (fault.name, line, 1, "")
+            let says part = (line, decodeUtf8 err) `shouldSatisfy` ((part :: Text) `isInfixOf`) . snd
+            traverse_ says ["(label-skipped)", "*" <> tshow longLabel]
+            -- waiting is advised only where it can help
+            let advised = "%override({label-texts = wait}, …)" `isInfixOf` decodeUtf8 @Text err
+            (fault.name, line, advised) `shouldBe` (fault.name, line, fault.name == "missing")
+            unless advised $ says (fault.reason dir)
+            (line,) <$> edgesIn dir `shouldReturn` (line, before)
+        withLogGraph "ge test" (pure ()) dir \g ->
+          query g.database "SELECT hash FROM blob_want" [] `shouldReturn` ([] :: [[SQLData]])
+      -- what takes every match goes on with those it finds, and the id is a
+      -- way out, as is saying that the label is to be skipped
+      for_
+        [ "rm " <> one,
+          "rmnf " <> one,
+          "mv " <> one <> " other",
+          "cp " <> one <> " other",
+          "rn --all-parents other " <> one <> "/new",
+          "mk hub/%all(regex:'^x')/child",
+          "mg other " <> one,
+          "at " <> one <> " mk child",
+          "cd " <> one <> " ; mk child",
+          "rn --all-parents other %targets(" <> one <> ")/new",
+          "rn hub/*" <> show longLabel <> " new",
+          "rn hub/%override({label-texts = skip}, regex:'^x') new",
+          "mv other %override({label-texts = skip}, %targets(" <> one <> "))"
+        ]
+        \line -> withLongLabel \dir -> do
+          breakingSynced dir
+          before <- edgesIn dir
+          (code, _, _) <- ge dir line
+          (fault.name, line, code) `shouldBe` (fault.name, line, 0)
+          (line,) <$> edgesIn dir >>= (`shouldNotBe` (line, before))
+  it "waits for the texts of the one place that a path leads to if it says so" $
+    withLongLabel \dir -> do
+      let waiting = "%override({label-texts = wait}, regex:'^x*$')"
+          lines' = ["rn hub/" <> waiting <> " new", "mv other %targets(hub/" <> waiting <> ")"]
+          failsWith part line = do
+            before <- edgesIn dir
+            (code, _, err) <- ge dir line
+            (line, code) `shouldBe` (line, 1)
+            decodeUtf8 err `shouldSatisfy` ((part :: Text) `isInfixOf`)
+            decodeUtf8 err `shouldNotSatisfy` (("label-skipped" :: Text) `isInfixOf`)
+            edgesIn dir `shouldReturn` before
+      removeFile (blobPath dir (contentHash longBytes))
+      traverse_ (failsWith "(blob-missing)") lines'
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      traverse_ (failsWith "sync-service-not-running") lines'
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "DELETE FROM blob_want" []
+      before <- edgesIn dir
+      asEngine dir . withAsync (bringing dir longBytes) $ \running -> do
+        (code, _, err) <- ge dir (headEx lines')
+        (code, err) `shouldBe` (0, "")
+        wait running
+      edgesIn dir >>= (`shouldNotBe` before)
   it "finds a label whose text hasn't arrived by its id, and by no text" $
     withAuthors \dir _ -> do
       let unknown = smallNID 60
@@ -2061,16 +2175,7 @@ spec_labelsInCommands = do
       -- the engine brings it
       withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "DELETE FROM blob_want" []
-      let engine = withLogGraph "ge test" (pure ()) dir \g -> do
-            let go =
-                  query g.database "SELECT hash FROM blob_want" [] >>= \case
-                    [] -> threadDelay 20000 >> go
-                    _ -> do
-                      _ <- storeBlob dir (fromStrict content)
-                      execute g.database "DELETE FROM blob_want" []
-                      postChange
-            go
-      asEngine dir . withAsync engine $ \running -> do
+      asEngine dir . withAsync (bringing dir content) $ \running -> do
         (found, listed, quiet) <- ge dir waiting
         (found, quiet) `shouldBe` (0, "")
         has (pack long) listed

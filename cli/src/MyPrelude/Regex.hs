@@ -6,12 +6,14 @@
 -- compiled into a Text.Regex.PCRE.Light.Regex via getRegex.
 module MyPrelude.Regex
   ( CheckedRegex,
+    MissingTexts (..),
+    missingTextsSetting,
     compileRegex,
     getRegex,
     textRegexing,
     byteStringRegexing,
-    waitingForTexts,
-    waitsForTexts,
+    withMissingTexts,
+    missingTexts,
     re,
     spec_compileRegex,
   )
@@ -31,13 +33,24 @@ import Unsafe.Coerce (unsafeCoerce)
 import Utils.Testing.External
 import Prelude (fail)
 
+-- | What a regex does with a label whose text it can't test
+data MissingTexts = SkipLabels | WaitForTexts
+  deriving (Eq, Ord, Show, Generic, Lift)
+
+-- | How an @%override@ writes it
+missingTextsSetting :: MissingTexts -> String
+missingTextsSetting =
+  ("label-texts = " <>) . \case
+    SkipLabels -> "skip"
+    WaitForTexts -> "wait"
+
 -- | A regex pattern with options that has been validated at construction time
 data CheckedRegex = UnsafeCheckedRegex
   { pat :: ByteString,
     options :: [PCREOption],
     compiled :: Regex,
-    -- | 'waitsForTexts'
-    waits :: Bool
+    -- | 'missingTexts'
+    missing :: Maybe MissingTexts
   }
   deriving (Generic)
 
@@ -59,9 +72,9 @@ instance NFData CheckedRegex where
       rnf (unsafeCoerce options :: [CInt])
 
 instance Show CheckedRegex where
-  show (UnsafeCheckedRegex p _ _ waits)
-    | waits = "%override({label-texts = wait}, " ++ written ++ ")"
-    | otherwise = written
+  show (UnsafeCheckedRegex p _ _ missing) = case missing of
+    Just setting -> "%override({" ++ missingTextsSetting setting ++ "}, " ++ written ++ ")"
+    Nothing -> written
     where
       -- we need to avoid escaping the backslashes pattern since we don't require
       -- them when parsing
@@ -108,16 +121,17 @@ spec_compileRegex = do
 compileRegex' :: ByteString -> [PCREOption] -> Either String CheckedRegex
 compileRegex' pat options =
   PCRE.compileM pat options
-    & bimap pack \compiled -> UnsafeCheckedRegex pat options compiled False
+    & bimap pack \compiled -> UnsafeCheckedRegex pat options compiled Nothing
 
--- | The regex, in a path that waits for the texts of labels that aren't on
--- this device instead of skipping the labels
-waitingForTexts :: CheckedRegex -> CheckedRegex
-waitingForTexts (UnsafeCheckedRegex pat options compiled _) =
-  UnsafeCheckedRegex pat options compiled True
+-- | The regex, in a part of a path that says this
+withMissingTexts :: MissingTexts -> CheckedRegex -> CheckedRegex
+withMissingTexts setting (UnsafeCheckedRegex pat options compiled _) =
+  UnsafeCheckedRegex pat options compiled (Just setting)
 
-waitsForTexts :: CheckedRegex -> Bool
-waitsForTexts (UnsafeCheckedRegex _ _ _ waits) = waits
+-- | What the path says that the regex does with labels that it can't test, if it
+-- says so. Otherwise it skips them.
+missingTexts :: CheckedRegex -> Maybe MissingTexts
+missingTexts (UnsafeCheckedRegex _ _ _ missing) = missing
 
 re :: QuasiQuoter
 re =
@@ -144,6 +158,6 @@ byteStringRegexing (UnsafeCheckedRegex _ _ r _) = ByteString.regexing r
 
 instance Lift CheckedRegex where
   lift UnsafeCheckedRegex {..} =
-    [|UnsafeCheckedRegex pat options (PCRE.compile pat options) waits|]
-  liftTyped (UnsafeCheckedRegex pat options _ waits) =
-    [||UnsafeCheckedRegex pat options (PCRE.compile pat options) waits||]
+    [|UnsafeCheckedRegex pat options (PCRE.compile pat options) missing|]
+  liftTyped (UnsafeCheckedRegex pat options _ missing) =
+    [||UnsafeCheckedRegex pat options (PCRE.compile pat options) missing||]

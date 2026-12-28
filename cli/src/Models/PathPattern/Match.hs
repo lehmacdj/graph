@@ -276,9 +276,10 @@ data GraphReader m = GraphReader
     -- | the labels that a literal label finds
     readNamed :: TypedLabel -> m (Set KnownLabel),
     -- | told of labels that a regex can't test, since a text of theirs isn't
-    -- on this device, and whether it waits for the texts. If it does, this
-    -- ends the reading, to begin again once they are here.
-    untested :: Bool -> Set KnownLabel -> m ()
+    -- on this device, and what the path says to do then ('missingTexts'). If
+    -- the regex waits for them, this ends the reading, to begin again once
+    -- they are here.
+    untested :: Maybe MissingTexts -> Set KnownLabel -> m ()
   }
 
 -- | Read what a lookup has
@@ -307,7 +308,7 @@ reportUntested reader spec n = case spec.matcher of
               not (null (unreadTexts l)),
               not (any (matcherAccepts spec.matcher) (labelTexts l))
             ]
-     in unless (null lacking) (reader.untested (waitsForTexts r) lacking)
+     in unless (null lacking) (reader.untested (missingTexts r) lacking)
   _ -> pure ()
 
 -- | What 'loadPattern' has read of a node: all of it, or the edges in some
