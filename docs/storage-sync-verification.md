@@ -462,7 +462,7 @@ Not tried: a full disk, changes that wait for an update, and the switch in the a
 
 ## The Swift engine with random faults
 
-[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `91a8de45`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. The system's random sources are replaced, so a seed repeats its run exactly. The rows start at the seeds 110000, 130000, 140000, 150000, 160000 and 180000.
+[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `91a8de45`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. A seed repeats its run exactly, since what the program draws comes from it and one thread runs everything. The seeds named here are of the runs before `2e41debf`, and give other runs since. The rows start at the seeds 110000, 130000, 140000, 150000, 160000 and 180000.
 
 At the end the faults stop. After four ordinary cycles of each device, the devices are compared for the first time. Then the clock moves on by days, so that complete listings run, a new device joins and fetches the data, and all are compared again.
 
@@ -571,9 +571,9 @@ No device reports a loss or asks for an update because of them. If a merged segm
 
 **Again at `00703aaf` and `9fc36a59`,** with new seeds from 901000 and 1001000: 5,600 and 1,852 runs in 29 rows, with the faults of the tables above, [marks of recoveries](#pausing-and-recoveries), clocks that are off and files that are away for a while. The engine fails none. Six runs at `00703aaf` were reported because of two mistakes in the checks. A refusal of one copy ended the wait of another with the same device id, and a graph that went back to before it was added counted as one that had sent nothing. With both corrected, the six pass, and all runs at `9fc36a59` do.
 
-**Many requests at once.** The engine reads up to eight segments at a time. These runs, with seeds from 1300000 and on a draft of the commit "Store small segments together while many are read", let their answers come in any order, cancel cycles, and make the database refuse some segments, as a full disk does. 560 runs in five rows, with many segments in a row and with failed requests, crashes, copies, older databases, losses, joins, merged segments and merges of graphs: the engine fails none. A seed doesn't repeat such a run exactly.
+**Many requests at once.** The engine reads up to eight segments at a time. These runs, with seeds from 1300000 and on a draft of the commit "Store small segments together while many are read", let their answers come in any order, cancel cycles, and make the database refuse some segments, as a full disk does. 560 runs in five rows, with many segments in a row and with failed requests, crashes, copies, older databases, losses, joins, merged segments and merges of graphs: the engine fails none.
 
-**Limits.** Cycles of two devices interleave at requests, one inside the other. One file is uploaded at a time, and one segment fetched but for the runs with many requests at once. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
+**Limits.** Cycles of two devices interleave at requests, one inside the other. Since `2e41debf`, one thread runs everything, so nothing shows what needs two at the same moment. One file is uploaded at a time, and one segment fetched but for the runs with many requests at once. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
 
 ## Commands on two devices at once
 
