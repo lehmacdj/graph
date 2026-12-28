@@ -155,25 +155,29 @@ formal = [
   "lean/Join.lean#joined_holds",
   "lean/Join.lean#waiting_must_be_longer",
 ]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong"]
 ge = "-"
-gap = "The proof needs some limit. The hour itself and the engine are unchecked."
 
 [[rule]]
 section = "discovery"
 text = "It begins again at once, and if that happens a second time in a row, it counts as a listing that failed"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingsThatTakeTooLong",
+]
 ge = "-"
-gap = "Not built."
 
 [[rule]]
 section = "discovery"
 text = "the error is recorded, that log or the complete listing waits for the next time, and the discovery goes on with the other logs"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingsThatTakeTooLong"]
 ge = "-"
-gap = "Not built for a listing that is too old."
 
 [[rule]]
 section = "discovery"
 text = "The clock for this goes on while the device sleeps."
 ge = "-"
+gap = "The engine uses ContinuousClock, which does. The tests have a clock of their own."
 
 [[rule]]
 section = "the-complete-listing"
