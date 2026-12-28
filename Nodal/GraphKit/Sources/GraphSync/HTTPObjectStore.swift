@@ -206,11 +206,12 @@ package struct HTTPTransport: Sendable {
     let offset = OffsetBox()
 
     /// The shared session of the system opens only six connections to a service
-    /// that has no HTTP/2, and requests beyond them would wait.
+    /// that has no HTTP/2, and requests beyond them would wait. Segments, files and uploads
+    /// are under way at the same time.
     package static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.urlCache = nil
-        configuration.httpMaximumConnectionsPerHost = RemoteGraph.fetchesInFlight + 4
+        configuration.httpMaximumConnectionsPerHost = 2 * RemoteGraph.fetchesInFlight + 4
         return URLSession(configuration: configuration)
     }()
 
