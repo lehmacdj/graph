@@ -207,8 +207,7 @@ import Testing
         let settings = await settings(store)
         settings.configure(remote)
         _ = try await end(settings)
-        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
+        let window = try await makeWindow()
         func show(_ action: SyncAction) async throws {
             window.rootViewController = UIHostingController(
                 rootView: SyncActionScreen(settings: settings, action: action))
@@ -513,10 +512,15 @@ import Testing
         return (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(textFields)
     }
 
+    /// The size of an iPhone SE, the smallest screen that the app runs on.
+    private static let smallest = CGSize(width: 375, height: 667)
+
     /// Shows a view in a window until `body` ends.
-    private func showing(_ view: some View, _ body: (UIWindow) async throws -> Void) async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
+    /// - Parameter size: that of the screen if nil.
+    private func showing(
+        _ view: some View, size: CGSize? = nil, _ body: (UIWindow) async throws -> Void
+    ) async throws {
+        let window = try await makeWindow(size: size)
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
@@ -551,21 +555,31 @@ import Testing
         }
     }
 
-    /// The field with this placeholder, wherever the form has to be scrolled to for it.
+    /// The field with this placeholder, wherever the form has to be scrolled to for it. A form has only the
+    /// rows near those that show, so this goes through it by half a screen at a time, and from its end to its
+    /// start.
     private func field(_ title: String, in window: UIWindow) async throws -> UITextField {
         func scroll(_ view: UIView) {
             if let view = view as? UIScrollView {
-                view.contentOffset.y = max(0, view.contentSize.height - view.bounds.height)
+                let insets = view.adjustedContentInset
+                let end = max(-insets.top, view.contentSize.height + insets.bottom - view.bounds.height)
+                let offset = view.contentOffset.y
+                view.contentOffset.y = offset < end ? min(offset + view.bounds.height / 2, end) : -insets.top
             }
             view.subviews.forEach(scroll)
         }
-        var found: UITextField?
-        try await eventually("the field “\(title)”") {
-            found = textFields(in: window).first { $0.placeholder == title }
-            if found == nil { scroll(window) }
-            return found != nil
-        }
-        return try #require(found)
+        var others: Set<String> = []
+        let end = ContinuousClock.now + .seconds(20)
+        repeat {
+            let fields = textFields(in: window)
+            if let found = fields.first(where: { $0.placeholder == title }) { return found }
+            others.formUnion(fields.compactMap(\.placeholder))
+            scroll(window)
+            try await Task.sleep(for: .milliseconds(20))
+        } while ContinuousClock.now < end
+        throw TimedOut(description: """
+            timed out waiting for the field “\(title)” in \(window.bounds.size), which has \(others.sorted())
+            """)
     }
 
     /// Whether the app is in the foreground, for a view in a test.
@@ -616,7 +630,7 @@ import Testing
         for (index, (screen, title)) in screens.enumerated() {
             let phase = Phase()
             let small = AnyView(screen.environment(\.dynamicTypeSize, .xSmall))
-            try await showing(InPhase(phase: phase, content: small)) { window in
+            try await showing(InPhase(phase: phase, content: small), size: Self.smallest) { window in
                 let field = try await field(title, in: window)
                 #expect(field.isSecureTextEntry)
                 #expect(field.becomeFirstResponder())

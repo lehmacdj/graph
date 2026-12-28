@@ -7,6 +7,7 @@
 
 import Foundation
 @testable import Nodal
+import UIKit
 
 struct TimedOut: Error, CustomStringConvertible {
     let description: String
@@ -66,6 +67,20 @@ final class Recorder<T: Sendable>: Sendable {
             return value
         }
     }
+}
+
+/// A window in the scene of the test host, which connects a moment after the first tests begin.
+/// - Parameter size: that of the screen if nil.
+@MainActor
+func makeWindow(size: CGSize? = nil) async throws -> UIWindow {
+    func scene() -> UIWindowScene? {
+        UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first
+    }
+    try await eventually("the window scene of the test host", timeout: .seconds(20)) { scene() != nil }
+    guard let scene = scene() else { throw TimedOut(description: "the window scene is gone") }
+    let window = UIWindow(windowScene: scene)
+    if let size { window.frame = CGRect(origin: .zero, size: size) }
+    return window
 }
 
 /// Waits until `condition` holds, checking every 20 ms.

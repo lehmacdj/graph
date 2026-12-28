@@ -76,7 +76,11 @@ class NodalUITests: XCTestCase {
     @MainActor private func checkHidden(_ name: String, in app: XCUIApplication) throws {
         let secret = "gk1-made-up"
         let field = app.secureTextFields[name]
-        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        // a form has only the rows near those that show, so on a small screen this one can be missing until
+        // someone scrolls to it
+        let end = Date.now + 20
+        while !field.waitForExistence(timeout: 2), Date.now < end { app.swipeUp() }
+        XCTAssertTrue(field.exists, "no secure field “\(name)” in \(app.debugDescription)")
         XCTAssertFalse(app.textFields[name].exists)
         func check(_ count: Int, _ how: String) {
             let value = field.value as? String ?? ""
