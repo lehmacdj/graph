@@ -75,7 +75,7 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
 
     func getDataAvailabilityUpdates() async -> sending any AsyncSequence<DataAvailability, FileError> {
         await withCheckedContinuation { continuation in
-            addOperation {
+            addOperation { [self] in
                 let (stream, streamContinuation) = AsyncThrowingStream<DataAvailability, any Error>.makeStream()
                 let uuid = UUID()
                 queue_dataAvailabilityStreamContinuations[uuid] = streamContinuation
@@ -160,7 +160,7 @@ final class DataFilePresenter: NSObject, NSFilePresenter, @unchecked Sendable {
 
     func getDataUpdates() async -> sending any AsyncSequence<LocalData, FileError> {
         await withCheckedContinuation { continuation in
-            addOperation {
+            addOperation { [self] in
                 let (stream, streamContinuation) = AsyncThrowingStream<LocalData, any Error>.makeStream()
                 let uuid = UUID()
                 queue_dataStreamContinuations[uuid] = streamContinuation

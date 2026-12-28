@@ -49,7 +49,7 @@ final class NodeMetadataPresenter: NSObject, NSFilePresenter, @unchecked Sendabl
 
     func getUpdates() async -> sending any AsyncSequence<Node<NoAugmentation>, FileError> {
         await withCheckedContinuation { continuation in
-            addOperation {
+            addOperation { [self] in
                 let (stream, streamContinuation) = AsyncThrowingStream<Node<NoAugmentation>, any Error>.makeStream()
                 let uuid = UUID()
                 queue_streamContinuations[uuid] = streamContinuation
