@@ -1468,6 +1468,25 @@ import Testing
         #expect(try await store.count("change WHERE state = 3") == segments * changes)
     }
 
+    /// Also one without entries after one that takes several transactions.
+    @Test func everySegmentIsRecorded() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let changes = try (1...3).map { number in
+            let content = Data(count: LogStore.batchSize * 2 / 3)
+            return try operation([.setData(node(number), .inline(content), replaces: [])])
+        }
+        _ = try await store.receive([changes, []].enumerated().map { index, changes in
+            let first = UInt64(index * 3 + 1)
+            let positions = first...(first + UInt64(max(changes.count, 1)) - 1)
+            let segment = LogSegment.encode(
+                graph: testGraph, device: otherDevice, positions: positions, operations: changes)
+            return LogStore.OpenedSegment(
+                ByteSource(segment), of: otherDevice, positions: positions, tag: testTag(segment))
+        })
+        #expect(try await store.count("segment") == 2)
+        #expect(try await store.count("change WHERE state = 3") == 3)
+    }
+
     /// What an invalid change names as its previous one doesn't count.
     @Test func lastIDsWithAnInvalidChange() async throws {
         let store = try scratch.store("g", mode: .synced)

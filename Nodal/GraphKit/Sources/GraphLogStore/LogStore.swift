@@ -492,7 +492,9 @@ public actor LogStore {
                 }
                 return left
             }
-            left.removeAll { $0.rest.isAtEnd }
+            // One without entries that hasn't had its turn is at its end too.
+            let isLastAtEnd = left[batches.count - 1].rest.isAtEnd
+            left.removeFirst(isLastAtEnd ? batches.count : batches.count - 1)
             announceChange()
         }
         return verdicts
