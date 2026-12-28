@@ -21,8 +21,6 @@ struct NodeScreen: View {
     @State var addingTag = false
     /// Of data that isn't shown, if the graph says anything of it.
     @State var dataDescription: DataDescription?
-    /// A write that the graph refused or that failed, shown until dismissed.
-    @State var writeProblem: WriteProblem?
 
     /// Where getting the node's data stands, while it can't be shown.
     @ViewBuilder
@@ -74,12 +72,12 @@ struct NodeScreen: View {
     func links(_ state: NodeState) -> some View {
         List {
             if let conflict = state.conflict {
-                ConflictSection("Conflicting versions", vm: vm, conflict: conflict, problem: $writeProblem)
+                ConflictSection("Conflicting versions", vm: vm, conflict: conflict)
             } else {
                 dataStatus(state.data)
             }
             ForEach(state.nameConflicts, id: \.node) { conflict in
-                ConflictSection("Conflicting names", vm: vm, conflict: conflict, problem: $writeProblem)
+                ConflictSection("Conflicting names", vm: vm, conflict: conflict)
             }
 
             if let favorites = state.favoriteLinks,
@@ -179,7 +177,7 @@ struct NodeScreen: View {
                 nodeMenuItems(
                     nid: vm.nid,
                     copyDataFilePath: state.data == .noData
-                        ? nil : { copyPath(of: vm.dataFile, reportingTo: $writeProblem) },
+                        ? nil : { copyPath(of: vm.dataFile) },
                     transition: nil
                 )
             } label: {
@@ -247,15 +245,14 @@ struct NodeScreen: View {
                 actions: {
                     Button("Delete", role: .destructive) {
                         // TODO: make state a state machine that transitions to a deleted state
-                        perform(vm.forceRemove, reportingTo: $writeProblem, as: "Can't delete the node")
+                        perform(vm.forceRemove, as: "Can't delete the node")
                     }
                 },
                 message: {
                     Text("Force deleting a node is not reversible.")
                 }
             )
-            .addTagAlert(isPresented: $addingTag, problem: $writeProblem, addTag: vm.addTag)
-            .writeProblemAlert($writeProblem)
+            .addTagAlert(isPresented: $addingTag, addTag: vm.addTag)
     }
 
     var body: some View {

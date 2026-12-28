@@ -81,7 +81,7 @@ extension LogStore {
                 try tables.remote(SyncStateKey.repairRemote) == remote,
                 try tables.remote(SyncStateKey.remote) != remote
             else { return }
-            try announceLongWrite()
+            announceLongWrite()
             try tables.forgetBucket(for: remote)
             // It is about the old bucket.
             try tables.dropLastError()
@@ -105,7 +105,7 @@ extension LogStore {
                 return false
             }
             // All in one transaction, which takes a while for a long log.
-            try announceLongWrite()
+            announceLongWrite()
             try db.run(
                 """
                 UPDATE change SET not_sent = 0

@@ -51,6 +51,8 @@ private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 /// owner (the store actor) serializes all use.
 package final class SQLiteConnection {
     private static let logger = Logger(subsystem: "io.github.lehmacdj.graph", category: "sqlite")
+    /// In milliseconds.
+    private static let busyTimeout: Int32 = 5_000
     private let handle: OpaquePointer
     private var statements: [String: OpaquePointer] = [:]
     let path: String
@@ -68,7 +70,7 @@ package final class SQLiteConnection {
         }
         handle = db
         sqlite3_extended_result_codes(db, 1)
-        sqlite3_busy_timeout(db, 5000)
+        sqlite3_busy_timeout(db, Self.busyTimeout)
     }
 
     deinit {
@@ -198,7 +200,26 @@ package final class SQLiteConnection {
     /// the write lock is taken (waiting up to the busy timeout) before
     /// anything is read.
     package func immediateTransaction<T>(_ body: () throws -> T) throws -> T {
-        try execute("BEGIN IMMEDIATE")
+        try execute(Self.beginImmediate)
+        return try finishTransaction(body)
+    }
+
+    private static let beginImmediate = "BEGIN IMMEDIATE"
+
+    /// Begins such a transaction, of which ``finishTransaction(_:)`` runs the rest, unless
+    /// another program has one, for which this doesn't wait.
+    /// - Returns: whether it has begun.
+    package func beginIfFree() throws(GraphStoreError) -> Bool {
+        sqlite3_busy_timeout(handle, 0)
+        defer { sqlite3_busy_timeout(handle, Self.busyTimeout) }
+        let rc = sqlite3_exec(handle, Self.beginImmediate, nil, nil, nil)
+        if rc & 0xff == SQLITE_BUSY { return false }
+        guard rc == SQLITE_OK else { throw error(rc, Self.beginImmediate) }
+        return true
+    }
+
+    /// Commits the transaction that has begun after `body`, or rolls it back if that throws.
+    package func finishTransaction<T>(_ body: () throws -> T) throws -> T {
         do {
             let result = try body()
             try execute("COMMIT")

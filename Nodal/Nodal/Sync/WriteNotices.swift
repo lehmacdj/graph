@@ -7,6 +7,7 @@
 
 import GraphLogStore
 import SwiftUI
+import UIKit
 
 /// What the user is told of writes that go on, over any screen
 /// (docs/storage-sync-next/writing-and-applying-changes.md, Long transactions).
@@ -15,22 +16,21 @@ import SwiftUI
 final class WriteNotices {
     static let shared = WriteNotices()
 
-    /// How many writes wait for another program's large change.
-    private var waiting = 0
+    /// How many writes wait for what.
+    private var waits: [LogStore.Wait: Int] = [:]
     private(set) var hasLargeChange = false
-    /// The writes of ``perform(_:reportingTo:as:)`` that run.
-    private var writes: [UUID: Task<Void, Never>] = [:]
+    /// Failures of the user's edits, whose screens may be gone.
+    private(set) var failures: [WriteProblem] = []
 
-    var isWaiting: Bool { waiting > 0 }
-    /// Opening a graph can wait too, and can't be interrupted.
-    var canStopWaiting: Bool { !writes.isEmpty }
+    /// What the user is told that the writes wait for.
+    var wait: LogStore.Wait? { [.largeChange, .otherChanges].first { waits[$0, default: 0] > 0 } }
 
     /// For `LogStore.Options.onNotice`.
     nonisolated func receive(_ notice: LogStore.Notice) {
         Task { @MainActor in
             switch notice {
-            case .waitsForLargeChange: waiting += 1
-            case .waitEnded: waiting -= 1
+            case .waits(let what): waits[what, default: 0] += 1
+            case .waitEnded(let what): waits[what, default: 0] -= 1
             case .changeIsLarge: hasLargeChange = true
             }
         }
@@ -38,19 +38,34 @@ final class WriteNotices {
 
     func dismissLargeChange() { hasLargeChange = false }
 
-    /// Runs a write that ``stopWaiting()`` can interrupt.
-    func run(_ write: @escaping @MainActor () async -> Void) {
-        let id = UUID()
-        writes[id] = Task {
-            await write()
-            writes[id] = nil
+    func dismissFailures() { failures = [] }
+
+    /// Runs a write. In the background, iOS lets the app go on until it is written: an app that is
+    /// suspended before that can be ended, and the edit would be lost.
+    /// - Parameter title: that of its failure.
+    func run(as title: String, _ write: @escaping @MainActor () async throws -> Void) {
+        let application = UIApplication.shared
+        var time = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            if time != .invalid { application.endBackgroundTask(time) }
+            time = .invalid
+        }
+        time = application.beginBackgroundTask(withName: "Write an edit") { end() }
+        Task {
+            do {
+                try await write()
+            } catch {
+                failures.append(WriteProblem(title: title, message: describe(error)))
+            }
+            end()
         }
     }
+}
 
-    /// Gives up the writes that wait. Others take no notice of it.
-    func stopWaiting() {
-        for write in writes.values { write.cancel() }
-    }
+/// A write that the graph refused or that failed, shown until dismissed.
+struct WriteProblem {
+    let title: String
+    let message: String
 }
 
 struct WriteNoticesView: View {
@@ -58,11 +73,20 @@ struct WriteNoticesView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if notices.isWaiting {
+            if let wait = notices.wait {
+                // An edit or the opening of a graph waits, for another program or for the app's own
+                // sync. Only edits are lost with the app, also if iOS ends it in the background.
                 notice(
-                    "Waiting for a large change to the graph to finish being written. This can take minutes.",
-                    button: notices.canStopWaiting ? "Cancel the edit" : nil,
-                    action: notices.stopWaiting
+                    (wait == .largeChange
+                        ? "A lot is being written to the graph, which can take minutes. "
+                        : "Other changes to the graph are being written. ")
+                        + "Keep the app open until this message is gone, or your latest edits may be lost."
+                )
+            }
+            if !notices.failures.isEmpty {
+                notice(
+                    notices.failures.map { "\($0.title): \($0.message)" }.joined(separator: "\n"),
+                    button: "OK", action: notices.dismissFailures
                 )
             }
             if notices.hasLargeChange {
@@ -75,7 +99,9 @@ struct WriteNoticesView: View {
         .padding(.horizontal)
     }
 
-    private func notice(_ text: String, button: String?, action: @escaping () -> Void) -> some View {
+    private func notice(
+        _ text: String, button: String? = nil, action: @escaping () -> Void = {}
+    ) -> some View {
         HStack {
             Text(text).font(.callout)
             Spacer()

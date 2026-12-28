@@ -48,6 +48,7 @@ module DAL.Log.Database
     -- * Tests
     largeChangeSize,
     longWriteLockFile,
+    waitingEditLockFile,
   )
 where
 
@@ -83,7 +84,7 @@ import System.IO.Unsafe (unsafeInterleaveIO)
 import System.Posix.Files (deviceID, fileID, getFileStatus)
 import System.Posix.IO
   ( OpenFileFlags (..),
-    OpenMode (ReadWrite),
+    OpenMode (ReadOnly),
     closeFd,
     defaultFileFlags,
     openFd,
@@ -106,6 +107,11 @@ data LogGraph = LogGraph
     -- | what to do when a write has to wait for another program's large
     -- change, which can take minutes: tell the user
     onLongWait :: IO (),
+    -- | what to do when a write has waited for 5 seconds for others that aren't
+    -- known to be large: tell the user
+    onWait :: IO (),
+    -- | what a write that waits does between two tries to begin
+    betweenTries :: IO (),
     -- | what to do after a transaction whose change is larger than
     -- 'largeChangeSize': tell the user
     onLargeChange :: IO (),
@@ -307,7 +313,15 @@ openLogGraph program onLongWait directory = do
     lock <- newMVar ()
     current <- newIORef Nothing
     storedBlobs <- newIORef mempty
-    pure LogGraph {rowSize = itemCap, dryRun = Nothing, onLargeChange = pure (), ..}
+    pure
+      LogGraph
+        { rowSize = itemCap,
+          dryRun = Nothing,
+          onLargeChange = pure (),
+          onWait = pure (),
+          betweenTries = threadDelay 10000,
+          ..
+        }
 
 -- | Refuse the database of this directory if it has no graph that this program
 -- can read
@@ -560,17 +574,24 @@ writing g action = mask \restore -> do
 -- doesn't wait for
 writingIfFree :: LogGraph -> IO a -> IO (Maybe a)
 writingIfFree g action = mask \restore ->
+  tryToBegin g.database >>= \case
+    Nothing -> Just <$> finishWriting restore g action
+    Just _ -> pure Nothing
+
+-- | Begin a transaction that may write, with exceptions masked, unless another
+-- program is writing, which this doesn't wait for: then it is SQLite's error
+tryToBegin :: Connection -> IO (Maybe SQLError)
+tryToBegin conn =
   bracket
     (query conn "PRAGMA busy_timeout" [])
     (traverse_ (traverse_ setTimeout) . headMay)
     (\_ -> setTimeout (SQLInteger 0) >> try (executeScript conn "BEGIN IMMEDIATE"))
     >>= \case
-      Right () -> Just <$> finishWriting restore g action
+      Right () -> pure Nothing
       Left (e :: SQLError)
-        | e.sqlError == Direct.ErrorBusy -> pure Nothing
+        | e.sqlError == Direct.ErrorBusy -> pure (Just e)
         | otherwise -> throwIO e
   where
-    conn = g.database
     setTimeout = \case
       SQLInteger ms -> executeScript conn ("PRAGMA busy_timeout = " <> tshow ms)
       _ -> pure ()
@@ -589,38 +610,64 @@ finishWriting restore g action = do
     conn = g.database
 
 -- | Begin a transaction that may write, with exceptions masked, so that none
--- leaves it open. If the database stays locked, this fails after 5 seconds,
--- unless another program announced a long write, which it waits for.
+-- leaves it open. While this waits, it holds the lock that lets it write before
+-- the engine stores more changes. If the database stays locked, this fails after
+-- about 30 seconds, but it goes on for as long as another program announces a
+-- long write. SQLite's own wait would take no interrupt, so this tries again and
+-- again instead.
 beginWriting :: (forall a. IO a -> IO a) -> LogGraph -> IO ()
 beginWriting restore g =
-  try (executeScript g.database "BEGIN IMMEDIATE") >>= \case
-    Right () -> pure ()
-    Left (e :: SQLError)
-      | e.sqlError == Direct.ErrorBusy -> do
-          restore . withLongWriteLockFile g.directory $ \fd ->
-            tryLock Shared fd >>= \case
-              True -> unlock fd >> throwIO e
-              False -> do
-                g.onLongWait
-                waitForLock Shared fd
-                unlock fd
-          beginWriting restore g
-      | otherwise -> throwIO e
+  whenM (isJust <$> tryToBegin g.database) $
+    withLockFile True (waitingEditLockFile g.directory) \waiting -> begin waiting Nothing 1
+  where
+    -- @told@ is whether the user was last told of a long write
+    begin waiting told tries = do
+      -- (each time, since who looks for it has the lock for an instant)
+      traverse_ (ifPossible False . tryLock Shared) waiting
+      tryToBegin g.database >>= traverse_ \busy -> do
+        (told', tries') <-
+          if tries `mod` triesOfRound /= 0
+            then pure (told, tries)
+            else do
+              isLong <- isLongWriteAnnounced
+              when (not isLong && tries >= 6 * triesOfRound) $ throwIO busy
+              when (told /= Just isLong) . restore $
+                if isLong then g.onLongWait else g.onWait
+              pure (Just isLong, if isLong then 0 else tries)
+        restore g.betweenTries
+        begin waiting told' (tries' + 1)
+    -- (they take 5 seconds)
+    triesOfRound = 500 :: Int
+    isLongWriteAnnounced =
+      withLockFile False (longWriteLockFile g.directory) $
+        maybe (pure False) (ifPossible False . fmap not . tryLock Shared)
 
 -- | The file that a program locks while it writes a large change, so that
--- waiting writers know to wait on
+-- waiting writers don't give up
 longWriteLockFile :: FilePath -> FilePath
 longWriteLockFile dir = dir </> "long-write.lock"
 
-openLongWriteLockFile :: FilePath -> IO Fd
-openLongWriteLockFile dir =
-  openFd
-    (longWriteLockFile dir)
-    ReadWrite
-    defaultFileFlags {creat = Just 0o644, cloexec = True}
+-- | The file that a program locks while it waits to write, so that the engine
+-- lets it go first. SQLite's waiting writers have no queue: they sleep between
+-- their tries, so one can miss each moment between two transactions.
+waitingEditLockFile :: FilePath -> FilePath
+waitingEditLockFile dir = dir </> "waiting-edit.lock"
 
-withLongWriteLockFile :: FilePath -> (Fd -> IO a) -> IO a
-withLongWriteLockFile dir = bracket (openLongWriteLockFile dir) closeFd
+-- | Open one of the files by which programs tell each other what they do, if
+-- that is possible. The locks are only advice, so everything goes on without
+-- them. Nobody waits for one, since a program that was stopped can hold it for
+-- good.
+openLockFile :: Bool -> FilePath -> IO (Maybe Fd)
+openLockFile isMade file =
+  -- (reading is enough for a lock)
+  ifPossible Nothing . fmap Just $
+    openFd file ReadOnly defaultFileFlags {creat = 0o644 <$ guard isMade, cloexec = True}
+
+withLockFile :: Bool -> FilePath -> (Maybe Fd -> IO a) -> IO a
+withLockFile isMade file = bracket (openLockFile isMade file) (traverse_ closeFd)
+
+ifPossible :: a -> IO a -> IO a
+ifPossible otherwise' action = action `catch` \(_ :: IOException) -> pure otherwise'
 
 -- | Add an action to the transaction's change. It becomes several if its list
 -- of tags is too long for one. Each is given with its tag and its time, with
@@ -745,11 +792,11 @@ writeRow tx number = do
   p <- readIORef tx.pending
   unless (null p.buffer) do
     -- the change is large
-    whenM (isNothing <$> readIORef tx.longWrite) $ mask_ do
-      fd <- openLongWriteLockFile tx.graph.directory
-      -- (only waiting writers may hold it, for an instant)
-      waitForLock Exclusive fd `onException` closeFd fd
-      writeIORef tx.longWrite (Just fd)
+    whenM (isNothing <$> readIORef tx.longWrite) . mask_ $
+      openLockFile True (longWriteLockFile tx.graph.directory)
+        >>= writeIORef tx.longWrite
+    -- (each time, since who looks for it has the lock for an instant)
+    readIORef tx.longWrite >>= traverse_ (ifPossible False . tryLock Exclusive)
     storeRow (connection tx) number (p.rows + 1) (concat (reverse p.buffer))
     writeIORef tx.pending p {buffer = [], buffered = 0, rows = p.rows + 1}
 

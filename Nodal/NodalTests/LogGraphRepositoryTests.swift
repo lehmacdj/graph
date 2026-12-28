@@ -312,23 +312,33 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         func settle(until condition: () -> Bool) async {
             for _ in 0..<1_000 where !condition() { await Task.yield() }
         }
-        notices.receive(.waitsForLargeChange)
-        await settle { notices.isWaiting }
-        #expect(notices.isWaiting)
-        var wasInterrupted = false
-        notices.run {
-            try? await Task.sleep(for: .seconds(60))
-            wasInterrupted = Task.isCancelled
-        }
-        notices.stopWaiting()
-        await settle { wasInterrupted }
-        #expect(wasInterrupted)
-        notices.receive(.waitEnded)
+        notices.receive(.waits(for: .otherChanges))
+        await settle { notices.wait != nil }
+        #expect(notices.wait == .otherChanges)
+        notices.receive(.waits(for: .largeChange))
+        await settle { notices.wait == .largeChange }
+        #expect(notices.wait == .largeChange)
+        notices.receive(.waitEnded(for: .largeChange))
+        await settle { notices.wait == .otherChanges }
+        #expect(notices.wait == .otherChanges)
+        notices.receive(.waitEnded(for: .otherChanges))
         notices.receive(.changeIsLarge)
-        await settle { notices.hasLargeChange && !notices.isWaiting }
-        #expect(notices.hasLargeChange && !notices.isWaiting)
+        await settle { notices.hasLargeChange && notices.wait == nil }
+        #expect(notices.hasLargeChange && notices.wait == nil)
         notices.dismissLargeChange()
         #expect(!notices.hasLargeChange)
+    }
+
+    /// Whoever made an edit may be on another screen when it fails.
+    @MainActor @Test func failuresOfEdits() async throws {
+        let notices = WriteNotices()
+        for title in ["one", "another"] {
+            notices.run(as: title) { throw CocoaError(.fileNoSuchFile) }
+        }
+        for _ in 0..<1_000 where notices.failures.count < 2 { await Task.yield() }
+        #expect(notices.failures.map(\.title) == ["one", "another"])
+        notices.dismissFailures()
+        #expect(notices.failures.isEmpty)
     }
 
     @Test func timesOfVersions() {

@@ -442,7 +442,7 @@ actor Discovery {
                         failuresInARow = 0
                     }
                 } catch {
-                    // A stop loses nothing that is here.
+                    // A stop keeps as many of those that are here as fit into a transaction.
                     if Task.isCancelled { try? await store(opened) }
                     if try await !isInvalid(segment, after: error) {
                         report.fail(segment.name.path, error)

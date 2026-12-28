@@ -301,8 +301,7 @@ databaseFailure e = OtherError $ meaning <> " (" <> databaseCode e <> ": " <> e.
   where
     meaning = case e.sqlError of
       Direct.ErrorBusy ->
-        "the graph's database was in use by another program for more than"
-          <> " 5 seconds; try again"
+        "the graph's database was in use by another program for too long; try again"
       Direct.ErrorLocked -> "the graph's database was in use; try again"
       Direct.ErrorReadOnly ->
         "the graph's database can't be written: its disk, its directory or its file can only be read"

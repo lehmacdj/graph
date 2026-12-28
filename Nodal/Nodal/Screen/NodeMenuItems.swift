@@ -39,9 +39,6 @@ func nodeMenuItems(nid: NID, copyDataFilePath: (() -> Void)?, transition: String
 
 /// Puts the path of a file with the node's data on the pasteboard.
 @MainActor
-func copyPath(of dataFile: @escaping () async throws -> URL, reportingTo problem: Binding<WriteProblem?>) {
-    perform(
-        { UIPasteboard.general.string = try await dataFile().absoluteString },
-        reportingTo: problem, as: "Can't copy the data"
-    )
+func copyPath(of dataFile: @escaping () async throws -> URL) {
+    perform({ UIPasteboard.general.string = try await dataFile().absoluteString }, as: "Can't copy the data")
 }

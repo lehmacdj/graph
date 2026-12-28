@@ -1106,8 +1106,9 @@ spec_sqliteGraph = againIfGeIsKilled do
           (code', _, err) <- ge dir ["-e", "mk b"]
           code' `shouldBe` 1
           decodeUtf8 err
-            `shouldSatisfy` ( ( "the graph's database was in use by another program for"
-                                  <> " more than 5 seconds; try again" ::
+            `shouldSatisfy` ( ( "waiting for other changes to the graph to finish being written\n"
+                                  <> "the graph's database was in use by another program for"
+                                  <> " too long; try again" ::
                                   Text
                               )
                                 `isInfixOf`
@@ -1293,8 +1294,8 @@ spec_sqliteGraph = againIfGeIsKilled do
       interrupt p
       timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
     map snd <$> dataIn (scratch </> "g") `shouldReturn` ["edited\n"]
-  it "lets the user interrupt vi's wait for a large change, and keeps the edit" $
-    inScratch \scratch -> do
+  for_ [("a large change", True), ("other changes", False)] \(what, isLarge) ->
+    it ("lets the user interrupt vi's wait for " <> unpack what <> ", and keeps the edit") . inScratch $ \scratch -> do
       let dir = scratch </> "g"
       editor <-
         editorThat
@@ -1308,9 +1309,9 @@ spec_sqliteGraph = againIfGeIsKilled do
         -- another program writes a large change
         executeScript g.database "BEGIN IMMEDIATE"
         ended <- bracket (openFd (longWriteLockFile dir) ReadWrite defaultFileFlags {creat = Just 0o644}) closeFd \fd -> do
-          waitForLock Exclusive fd
+          when isLarge $ waitForLock Exclusive fd
           writeFile (scratch </> "go") ("" :: ByteString)
-          eventuallyWithin 20 (("waiting for a large change" `isInfixOf`) <$> saidBy scratch)
+          eventuallyWithin 20 ((("waiting for " <> what) `isInfixOf`) <$> saidBy scratch)
             `shouldReturn` True
           interrupt p
           timeout 10000000 (waitExitCode p)

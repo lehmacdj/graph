@@ -22,7 +22,8 @@ import Testing
         var options = LogStore.Options.test()
         options.didCommit = { try hook.value() }
         store = try LogStore.create(
-            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, options: options)
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, isJoining: true,
+            options: options)
     }
 
     /// Four at a time, of a log of so many segments with a change each.

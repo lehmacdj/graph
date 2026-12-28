@@ -23,7 +23,7 @@ import Testing
         options.now = { [scratch, directory = writer.directory] in
             #expect(throws: Never.self) {
                 let reader = try LogStore.openDatabase(in: directory, create: false)
-                #expect(try LongWriteLock.isHeld(in: directory))
+                #expect(Announcement.isMade(.longWrite, in: directory))
                 let nodes = try reader.rows(
                     "SELECT n FROM node UNION ALL SELECT n FROM data ORDER BY 1")
                 seen.withLock { $0.append(nodes.map { $0.text(0) }) }

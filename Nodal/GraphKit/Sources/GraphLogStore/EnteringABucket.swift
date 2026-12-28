@@ -12,7 +12,7 @@ extension LogStore {
     public func switchToSynced(with remote: SyncRemote, key: KeyID) async throws -> Bool {
         let isSwitched = try await transaction(isFlushed: true) {
             guard try tables.mode() == .local else { return false }
-            try announceLongWrite()
+            announceLongWrite()
             try tables.enterBucket(
                 remote, graph: try tables.graphID(), key: key, isFirstSync: true)
             return true
@@ -32,7 +32,7 @@ extension LogStore {
     ) async throws {
         try await transaction(isFlushed: true) {
             guard try syncState().isPlace(of: source) else { throw LogStoreError.lookAgain }
-            try announceLongWrite()
+            announceLongWrite()
             try tables.enterBucket(remote.remote, graph: graph, key: key, isFirstSync: false)
             try tables.setJSON(SyncStateKey.mergeRemote, remote)
         }

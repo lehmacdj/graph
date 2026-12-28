@@ -97,7 +97,7 @@ extension LogStore {
                 waitingForUpdate: try count("change WHERE state = 2 AND state IN (1, 2)"),
                 invalid: try count(.invalid), missing: try recordedMissingChanges(),
                 segmentsRead: try count("main.segment"),
-                isLongWriteRunning: try LongWriteLock.isHeld(in: directory),
+                isLongWriteRunning: Announcement.isMade(.longWrite, in: directory),
                 changes: Int(log.int(0)), logSize: log.int(1),
                 clockOffset: try tables.syncState(SyncStateKey.clockOffset)?.int64,
                 devices: rows.sorted {

@@ -1286,65 +1286,105 @@ import Testing
 
     /// A writer that finds the database locked waits if the holder announced
     /// a long write, and fails otherwise.
-    @Test func waitingForALongWrite() async throws {
+    @Test(.timeLimit(.minutes(1))) func waitingForALongWrite() async throws {
         let store = try scratch.store("g")
         let holder = try SQLiteConnection(
             path: store.directory.appending(path: LogStore.databaseFileName).path, create: false)
         try holder.execute("BEGIN IMMEDIATE")
-        await #expect {
-            try await store.write { try $0.addNode(node(1)) }
-        } throws: { "\($0)".contains("database is locked") }
-
         let (waits, continuation) = AsyncStream.makeStream(of: LogStore.Notice.self)
+        let tries = Mutex(0)
         var options = scratch.options
         options.onNotice = { continuation.yield($0) }
+        options.betweenTries = {
+            tries.withLock { $0 += 1 }
+            try Task.checkCancellation()
+            await Task.yield()
+        }
         let writer = try LogStore(at: store.directory, options: options)
-        var lock: LongWriteLock? = try LongWriteLock(directory: store.directory)
-        async let written: Void = writer.write { try $0.addNode(node(1)) }
+        await #expect {
+            try await writer.write { try $0.addNode(node(1)) }
+        } throws: { "\($0)".contains("database is locked") }
+        // Each of these is a wait of 10 ms.
+        #expect(tries.withLock { $0 } == 6 * LogStore.triesOfRound - 1)
+        let longWrite = try #require(Announcement(.longWrite, in: store.directory))
         var notices = waits.makeAsyncIterator()
-        #expect(await notices.next() == .waitsForLargeChange)
-        // The user can interrupt the wait.
+        #expect(await notices.next() == .waits(for: .otherChanges))
+        #expect(await notices.next() == .waitEnded(for: .otherChanges))
         let interrupted = Task { try await writer.write { try $0.addNode(node(2)) } }
-        #expect(await notices.next() == .waitsForLargeChange)
+        #expect(await notices.next() == .waits(for: .largeChange))
         interrupted.cancel()
         await #expect(throws: CancellationError.self) { try await interrupted.value }
-        #expect(await notices.next() == .waitEnded)
+        #expect(await notices.next() == .waitEnded(for: .largeChange))
+        async let written: Void = writer.write { try $0.addNode(node(1)) }
+        #expect(await notices.next() == .waits(for: .largeChange))
+        try await wait { tries.withLock { $0 >= 30 * LogStore.triesOfRound } }
         try holder.execute("ROLLBACK")
-        #expect(lock != nil)
-        lock = nil
+        // It waits for the database only, not for a program that doesn't let the lock go.
         try await written
-        #expect(await notices.next() == .waitEnded)
+        withExtendedLifetime(longWrite) {}
+        #expect(await notices.next() == .waitEnded(for: .largeChange))
         #expect(try await store.nodeExists(node(1)))
         #expect(try await !store.nodeExists(node(2)))
     }
 
-    /// Who waits for them is to know that they can take long. While the test holds the file as a
-    /// waiting writer does, they can't announce themselves, and so don't end.
+    /// Who waits for them is to know that they can take long, until others can write.
     @Test(arguments: ["rebuild", "listing"]) func longWorkIsAnnounced(kind: String) async throws {
-        let store = try scratch.store("g")
-        try await store.write { try $0.addNode(node(1)) }
-        if kind == "listing" {
+        let made = try scratch.store("g")
+        try await made.write { try $0.addNode(node(1)) }
+        let announced = Mutex<[Bool]>([])
+        var options = scratch.options
+        options.didCommit = { [directory = made.directory] in
+            announced.withLock { $0.append(Announcement.isMade(.longWrite, in: directory)) }
+        }
+        let store = try LogStore(at: made.directory, options: options)
+        if kind == "rebuild" {
+            try await store.rebuildFromLog()
+            // Only what empties the tables is long. The changes are applied in parts.
+            #expect(announced.withLock { $0 } == [true, false, false])
+        } else {
             try await store.run(
                 "INSERT INTO segment (device, first, last, tag) VALUES (x'01', 1, 1, x'02')")
+            try await store.prepareListings()
+            announced.withLock { $0 = [] }
+            _ = try await store.finishListing(1)
+            #expect(announced.withLock { $0 } == [true])
         }
-        let file = open(
-            store.directory.appending(path: LongWriteLock.fileName).path, O_RDWR | O_CREAT, 0o644)
-        #expect(flock(file, LOCK_SH) == 0)
-        let hasEnded = Mutex(false)
-        let work = Task {
-            if kind == "rebuild" {
-                try await store.rebuildFromLog()
-            } else {
-                try await store.prepareListings()
-                _ = try await store.finishListing(1)
-            }
-            hasEnded.withLock { $0 = true }
-        }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(hasEnded.withLock { !$0 })
-        close(file)
-        try await work.value
+        #expect(!Announcement.isMade(.longWrite, in: store.directory))
         #expect(try await store.nodeExists(node(1)))
+    }
+
+    /// Whoever looks at the file has the lock for an instant, in which an announcement fails.
+    @Test func announcementsAreTriedAgain() async throws {
+        let made = try scratch.store("g")
+        let (directory, path) = (made.directory, made.directory.appending(path: "long-write.lock").path)
+        @Sendable func looking() -> Int32 {
+            let file = open(path, O_RDONLY | O_CREAT, 0o644)
+            #expect(flock(file, LOCK_SH | LOCK_NB) == 0)
+            return file
+        }
+        let first = looking()
+        await made.announceLongWrite { _ = close(first) }
+        #expect(Announcement.isMade(.longWrite, in: directory))
+
+        // Somebody who takes longer holds up nobody, and the next row announces it.
+        let isAnnounced = Mutex<[Bool]>([])
+        var options = scratch.options
+        options.itemCap = 200
+        options.didCommit = {
+            isAnnounced.withLock { $0.append(Announcement.isMade(.longWrite, in: directory)) }
+        }
+        // A write ends it.
+        try await made.write { try $0.addNode(node(50)) }
+        #expect(!Announcement.isMade(.longWrite, in: directory))
+        let store = try LogStore(at: directory, options: options)
+        try await store.write { change in
+            let file = looking()
+            for n in 1...20 { try change.addNode(node(n)) }
+            close(file)
+            #expect(!Announcement.isMade(.longWrite, in: directory))
+            for n in 21...40 { try change.addNode(node(n)) }
+        }
+        #expect(isAnnounced.withLock { $0 } == [true])
     }
 
     @Test func warnsOnceOfALargeChange() async throws {
@@ -1443,14 +1483,15 @@ import Testing
         #expect(sent == [[1], [3], [4, 5]])
     }
 
-    /// They come in several transactions, and there is one notice for all.
+    /// They come in several transactions, and there is one notice for all. While a new device
+    /// joins, nobody else can write, so these are larger.
     @Test func manyTinyEntries() async throws {
         let commits = Mutex(0)
         var options = scratch.options
         options.didCommit = { commits.withLock { $0 += 1 } }
         let store = try LogStore.create(
             at: scratch.root.appending(path: "g"), mode: .synced, graph: testGraph,
-            options: options)
+            isJoining: true, options: options)
         let change = try operation([.addNode(node(1), created: nil)])
         let entries = Array(repeating: Data(), count: 2 * LogStore.batchCount)
         try await store.receive(entries + [change])
@@ -1469,10 +1510,10 @@ import Testing
         let store = try LogStore.create(
             at: scratch.root.appending(path: "g"), graph: testGraph, options: options)
         try await store.receive(try (0...LogStore.batchCount).map { _ in try operation([]) })
-        #expect(commits.withLock { $0 } == 2)
+        commits.withLock { $0 = 0 }
         try await store.rebuildFromLog()
         // The first and the last one begin and end it.
-        #expect(commits.withLock { $0 } == 6)
+        #expect(commits.withLock { $0 } == 4)
     }
 
     /// Segments that arrive together share transactions only up to the limits, by their size
@@ -1487,7 +1528,7 @@ import Testing
         options.didCommit = { commits.withLock { $0 += 1 } }
         let store = try LogStore.create(
             at: scratch.root.appending(path: "g"), mode: .synced, graph: testGraph,
-            options: options)
+            isJoining: true, options: options)
         let actions: [LogAction] =
             bytes == 0 ? [] : [.setData(node(1), .inline(Data(count: bytes)), replaces: [])]
         let opened = try (0..<segments).map { index in
@@ -1504,6 +1545,453 @@ import Testing
         #expect(commits.withLock { $0 } == 2)
         #expect(try await store.count("segment") == segments)
         #expect(try await store.count("change WHERE state = 3") == segments * changes)
+    }
+
+    /// Ends with the time limit of the test, too.
+    private func wait(until isTrue: () async throws -> Bool) async throws {
+        while try await !isTrue() {
+            try Task.checkCancellation()
+            await Task.yield()
+        }
+    }
+
+    /// The changes that add so many nodes, from number 1 on.
+    private func additions(_ count: Int) throws -> [Data] {
+        try (1...count).map { try operation([.addNode(node($0), created: nil)]) }
+    }
+
+    private func connection(to store: LogStore) throws -> SQLiteConnection {
+        try SQLiteConnection(
+            path: store.directory.appending(path: LogStore.databaseFileName).path, create: false)
+    }
+
+    /// An edit that waits for the database writes before the next transaction of received
+    /// changes, each of which is small.
+    @Test func editsBetweenReceivedChanges() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let most = LogStore.sharedBatchCount
+        #expect(most <= 100 && LogStore.sharedBatchSize <= 128 * 1_024)
+        let waiting = Mutex<Announcement?>(nil)
+        let before = Mutex<[Int64]>([]), commits = Mutex(0)
+        var options = scratch.options
+        options.didCommit = { [directory = store.directory] in
+            guard commits.withLock({ $0 += 1; return $0 }) < 4 else { return }
+            waiting.withLock { $0 = Announcement(.waitingEdit, in: directory) }
+        }
+        options.betweenTries = { [path = store.directory.appending(path: LogStore.databaseFileName).path] in
+            let edit = try SQLiteConnection(path: path, create: false)
+            let count = try edit.immediateTransaction {
+                try edit.row("SELECT count(*) FROM change")!.int(0)
+            }
+            before.withLock { $0.append(count) }
+            waiting.withLock { $0 = nil }
+        }
+        let engine = try LogStore(at: store.directory, options: options)
+        try await engine.receive(try additions(4 * most))
+        #expect(before.withLock { $0 } == [most, 2 * most, 3 * most].map(Int64.init))
+        #expect(commits.withLock { $0 } == 4)
+    }
+
+    /// Also one that begins to wait while the engine waits too, for the same program.
+    @Test(.timeLimit(.minutes(1))) func anEditThatWaitsAfterTheEngineWritesBeforeIt() async throws {
+        let made = try scratch.store("g", mode: .synced)
+        let holder = try connection(to: made)
+        try holder.execute("BEGIN IMMEDIATE")
+        let engineTries = Mutex(0), editTries = Mutex(0)
+        // After how many tries the engine may try again.
+        let mostEngineTries = Mutex(0)
+        let mayGoOn = Mutex(false)
+        var options = scratch.options
+        options.betweenTries = {
+            let tries = engineTries.withLock { $0 += 1; return $0 }
+            while mostEngineTries.withLock({ $0 < tries }) {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+        }
+        let engine = try LogStore(at: made.directory, options: options)
+        options.betweenTries = {
+            editTries.withLock { $0 += 1 }
+            while !mayGoOn.withLock({ $0 }) {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+        }
+        let app = try LogStore(at: made.directory, options: options)
+
+        let changes = try additions(1)
+        let received = Task { try await engine.receive(changes) }
+        try await wait { engineTries.withLock { $0 == 1 } }
+        let edit = Task { try await app.write { try $0.addNode(node(2)) } }
+        try await wait { editTries.withLock { $0 == 1 } }
+        try holder.execute("ROLLBACK")
+        mostEngineTries.withLock { $0 = 1 }
+        try await wait {
+            if engineTries.withLock({ $0 == 2 }) { return true }
+            return try await made.count("change") > 0
+        }
+        #expect(try await made.count("change") == 0)
+        mayGoOn.withLock { $0 = true }
+        try await edit.value
+        mostEngineTries.withLock { $0 = .max }
+        _ = try await received.value
+        #expect(try await made.count("node") == 2)
+    }
+
+    /// Nor does one that never ends, as in a program that was stopped, or many that follow
+    /// each other. A long write that has stopped too changes nothing, once others can write.
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func editsDoNotHoldUpReceivedChangesForGood(isLongWriteStopped: Bool) async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let longWrite = isLongWriteStopped ? Announcement(.longWrite, in: store.directory) : nil
+        #expect(Announcement.isMade(.longWrite, in: store.directory) == isLongWriteStopped)
+        let tries = Mutex(0)
+        var options = scratch.options
+        options.betweenTries = {
+            guard tries.withLock({ $0 += 1; return $0 }) <= 10 * LogStore.triesOfRound else {
+                throw CancellationError()
+            }
+        }
+        let engine = try LogStore(at: store.directory, options: options)
+        let waiting = try #require(Announcement(.waitingEdit, in: store.directory))
+        let count = 3 * LogStore.sharedBatchCount
+        try await engine.receive(try additions(count))
+        #expect(try await store.count("node") == count)
+        // Each of these is a wait of 10 ms.
+        #expect(tries.withLock { $0 } == 3 * LogStore.triesOfRound)
+        withExtendedLifetime((waiting, longWrite)) {}
+    }
+
+    /// Without telling the user of it. While that runs, the engine begins its two rounds anew:
+    /// edits go first again if it ends in the first one, or else after the next transaction.
+    @Test(.timeLimit(.minutes(1))) func theEngineWaitsForALongWriteToo() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let holder = try connection(to: store)
+        try holder.execute("BEGIN IMMEDIATE")
+        let longWrite = Mutex(Announcement(.longWrite, in: store.directory))
+        #expect(longWrite.withLock { $0 != nil })
+        let tries = Mutex(0)
+        var options = scratch.options
+        options.betweenTries = {
+            // It has looked for the long write after 2 rounds and after 4.
+            if tries.withLock({ $0 += 1; return $0 }) == 4 * LogStore.triesOfRound + 1 {
+                longWrite.withLock { $0 = nil }
+            }
+        }
+        options.onNotice = { Issue.record("told \($0)") }
+        let engine = try LogStore(at: store.directory, options: options)
+        let change = try additions(1)
+        await #expect(throws: GraphStoreError.self) { try await engine.receive(change) }
+        #expect(tries.withLock { $0 } == 6 * LogStore.triesOfRound - 1)
+    }
+
+    /// While nobody else can write, no edit is waited for: it would only be refused, and may
+    /// need this store to end its wait.
+    @Test(arguments: [true, false]) func editsDoNotHoldUpARebuildOrAJoin(isJoining: Bool) async throws {
+        let tries = Mutex(0)
+        var options = scratch.options
+        options.betweenTries = { tries.withLock { $0 += 1 } }
+        let store = try LogStore.create(
+            at: scratch.root.appending(path: "g"), mode: .synced, graph: testGraph,
+            isJoining: isJoining, options: options)
+        let changes = try additions(3)
+        if !isJoining { try await store.receive(changes) }
+        let waiting = try #require(Announcement(.waitingEdit, in: store.directory))
+        if isJoining {
+            try await store.receive(changes)
+        } else {
+            try await store.rebuildFromLog()
+        }
+        #expect(tries.withLock { $0 } == 0)
+        #expect(try await store.count("change WHERE state = 3") == 3)
+        withExtendedLifetime(waiting) {}
+    }
+
+    /// The engine stops between two transactions, also while it waits for an edit. What it has
+    /// stored stays, and the rest comes the next time.
+    @Test(arguments: ["receiving", "waiting", "applying"])
+    func receivingCanBeCancelled(kind: String) async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let most = LogStore.sharedBatchCount
+        let changes = try additions(3 * most)
+        if kind == "applying" {
+            try await store.receive(changes)
+            try await store.run("DELETE FROM node")
+            try await store.run("UPDATE change SET state = 1")
+        }
+        let waiting = Mutex<Announcement?>(nil)
+        let commits = Mutex(0)
+        var options = scratch.options
+        options.didCommit = { [directory = store.directory] in
+            commits.withLock { $0 += 1 }
+            if kind == "waiting" {
+                waiting.withLock { $0 = Announcement(.waitingEdit, in: directory) }
+            } else {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        options.betweenTries = {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try Task.checkCancellation()
+        }
+        let engine = try LogStore(at: store.directory, options: options)
+        let work = Task {
+            if kind == "applying" {
+                let settled = await engine.applyPendingChanges()
+                #expect(!settled.isComplete)
+                if let error = settled.errors.first { throw error }
+            } else {
+                try await engine.receive(changes)
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(commits.withLock { $0 } == 1)
+        #expect(try await store.count("change WHERE state = 3") == most)
+        #expect(try await store.count("segment") == (kind == "applying" ? 1 : 0))
+        waiting.withLock { $0 = nil }
+        if kind == "applying" {
+            await store.applyPendingChanges()
+        } else {
+            try await store.receive(changes)
+        }
+        #expect(try await store.count("change WHERE state = 3") == 3 * most)
+        #expect(try await store.count("segment") == 1)
+    }
+
+    /// A cancellation counts also if it comes just after the pause between two tries, while the
+    /// store does something else. Who doesn't have to wait writes all the same.
+    @Test(arguments: ["edit", "engine"]) func whoIsCancelledWhileWaitingWritesNothing(
+        writer: String
+    ) async throws {
+        let made = try scratch.store("g", mode: .synced)
+        let holder = try Mutex(connection(to: made))
+        try holder.withLock { try $0.execute("BEGIN IMMEDIATE") }
+        var options = scratch.options
+        options.betweenTries = {
+            try holder.withLock { try $0.execute("ROLLBACK") }
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+        let store = try LogStore(at: made.directory, options: options)
+        let change = try additions(1)
+        @Sendable func write() async throws {
+            if writer == "edit" {
+                try await store.write { try $0.addNode(node(1)) }
+            } else {
+                try await store.receive(change)
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await Task { try await write() }.value }
+        #expect(try await made.count("change") == 0)
+        try await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await write()
+        }.value
+        #expect(try await made.count("change") == 1)
+    }
+
+    /// The time that an edit waits for an earlier one doesn't count.
+    @Test(.timeLimit(.minutes(1))) func eachEditHasItsOwnTime() async throws {
+        let made = try scratch.store("g")
+        let holder = try connection(to: made)
+        try holder.execute("BEGIN IMMEDIATE")
+        // The second one waits for so long behind the first.
+        let behind = LogStore.triesOfRound + 7
+        let pauses = Mutex(0), hasFirstEnded = Mutex(false)
+        var options = scratch.options
+        options.betweenTries = {
+            if !EditInTest.isSecond {
+                try await wait { pauses.withLock { $0 >= behind } }
+            } else if pauses.withLock({ $0 += 1; return $0 }) == behind {
+                try await wait { hasFirstEnded.withLock { $0 } }
+            }
+        }
+        let store = try LogStore(at: made.directory, options: options)
+        let isFirstWaiting = Mutex(false)
+        let first = Task {
+            defer { hasFirstEnded.withLock { $0 = true } }
+            isFirstWaiting.withLock { $0 = true }
+            try await store.write { try $0.addNode(node(1)) }
+        }
+        try await wait {
+            isFirstWaiting.withLock { $0 } && Announcement.isMade(.waitingEdit, in: made.directory)
+        }
+        let second = EditInTest.$isSecond.withValue(true) {
+            Task { try await store.write { try $0.addNode(node(2)) } }
+        }
+        await #expect(throws: GraphStoreError.self) { try await first.value }
+        await #expect(throws: GraphStoreError.self) { try await second.value }
+        #expect(pauses.withLock { $0 } == behind + 6 * LogStore.triesOfRound - 1)
+    }
+
+    /// Also while another program writes for a moment. Before it has begun, it can be stopped.
+    @Test(arguments: [true, false]) func aCancelledRebuildWaits(hasBegun: Bool) async throws {
+        let made = try scratch.store("g")
+        try await made.receive(try additions(1))
+        let holder = try Mutex(connection(to: made))
+        @Sendable func block() throws {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try holder.withLock { try $0.execute("BEGIN IMMEDIATE") }
+        }
+        let commits = Mutex(0), tries = Mutex(0)
+        var options = scratch.options
+        options.didCommit = { if commits.withLock({ $0 += 1; return $0 }) == 1 { try block() } }
+        options.betweenTries = {
+            try Task.checkCancellation()
+            if tries.withLock({ $0 += 1; return $0 }) == 3 {
+                try holder.withLock { try $0.execute("ROLLBACK") }
+            }
+        }
+        let store = try LogStore(at: made.directory, options: options)
+        let rebuild = Task {
+            if !hasBegun { try block() }
+            try await store.rebuildFromLog()
+        }
+        if hasBegun {
+            try await rebuild.value
+            #expect(tries.withLock { $0 } == 3)
+        } else {
+            await #expect(throws: CancellationError.self) { try await rebuild.value }
+            #expect(commits.withLock { $0 } == 0)
+        }
+        #expect(try await made.maintenance() == nil)
+        #expect(try await made.count("change WHERE state = 3") == 1)
+    }
+
+    /// Nobody could write while it is half done.
+    @Test func aRebuildGoesOnThoughCancelled() async throws {
+        let made = try scratch.store("g")
+        try await made.receive(try additions(LogStore.batchCount + 1))
+        var options = scratch.options
+        options.didCommit = { withUnsafeCurrentTask { $0?.cancel() } }
+        let store = try LogStore(at: made.directory, options: options)
+        try await Task { try await store.rebuildFromLog() }.value
+        #expect(try await made.maintenance() == nil)
+        #expect(try await made.count("change WHERE state = 3") == LogStore.batchCount + 1)
+    }
+
+    /// An edit goes on without its announcement: if an engine was stopped while it looked, or
+    /// if the file can't be made.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func editsThatCannotAnnounceThemselves(isLocked: Bool) async throws {
+        let made = try scratch.store("g", mode: .synced)
+        try await made.write { try $0.addNode(node(1)) }
+        let (directory, holder) = (made.directory, try connection(to: made))
+        try holder.execute("BEGIN IMMEDIATE")
+        var file: Int32 = -1
+        if isLocked {
+            file = open(directory.appending(path: "waiting-edit.lock").path, O_RDWR | O_CREAT, 0o600)
+            #expect(flock(file, LOCK_EX | LOCK_NB) == 0)
+        } else {
+            #expect(chmod(directory.path, 0o500) == 0)
+        }
+        defer {
+            if isLocked { close(file) } else { chmod(directory.path, 0o700) }
+        }
+        let (tries, tried) = AsyncStream.makeStream(of: Void.self)
+        var options = scratch.options
+        options.betweenTries = {
+            tried.yield()
+            await Task.yield()
+        }
+        let store = try LogStore(at: directory, options: options)
+        let edit = Task { try await store.write { try $0.addNode(node(2)) } }
+        var trying = tries.makeAsyncIterator()
+        await trying.next()
+        // The app can read meanwhile.
+        #expect(try await store.count("node") == 1)
+        try holder.execute("ROLLBACK")
+        try await edit.value
+        #expect(try await store.nodeExists(node(2)))
+    }
+
+    /// Only an edit says that it waits, and only until it has begun or failed.
+    @Test(.timeLimit(.minutes(1))) func editsThatWaitSaySo() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        let directory = store.directory
+        let file = directory.appending(path: "waiting-edit.lock").path
+        let holder = try connection(to: store)
+        try await store.write { try $0.addNode(node(1)) }
+        try holder.execute("BEGIN IMMEDIATE")
+        var options = scratch.options
+        options.betweenTries = {}
+        let hasty = try LogStore(at: directory, options: options)
+        await #expect(throws: GraphStoreError.self) { try await hasty.receive(try additions(1)) }
+        #expect(!FileManager.default.fileExists(atPath: file))
+        await #expect(throws: GraphStoreError.self) {
+            try await hasty.write { try $0.addNode(node(3)) }
+        }
+        #expect(FileManager.default.fileExists(atPath: file))
+        #expect(!Announcement.isMade(.waitingEdit, in: directory))
+
+        let edit = Task {
+            try await store.write {
+                #expect(!Announcement.isMade(.waitingEdit, in: directory))
+                try $0.addNode(node(3))
+            }
+        }
+        try await wait { Announcement.isMade(.waitingEdit, in: directory) }
+        try holder.execute("ROLLBACK")
+        try await edit.value
+        #expect(!Announcement.isMade(.waitingEdit, in: directory))
+        #expect(try await store.nodeExists(node(3)))
+    }
+
+    /// The limit on the size counts what is there already, however small.
+    @Test func aLargerEntryAfterAnEmptyOne() async throws {
+        let commits = Mutex(0)
+        let made = try scratch.store("g", mode: .synced)
+        var options = scratch.options
+        options.didCommit = { commits.withLock { $0 += 1 } }
+        let store = try LogStore(at: made.directory, options: options)
+        let content = Data(count: LogStore.sharedBatchSize)
+        let large = try operation([.setData(node(1), .inline(content), replaces: [])])
+        try await store.receive([Data(), large])
+        #expect(commits.withLock { $0 } == 2)
+        #expect(try await store.count("change WHERE state = 3") == 1)
+    }
+
+    /// While an edit waits, the app can read, and later edits wait their turn, since they may
+    /// rely on it. One that the user cancels makes way.
+    @Test(.timeLimit(.minutes(1))) func editsKeepTheirOrder() async throws {
+        let made = try scratch.store("g", mode: .synced)
+        try await made.write { try $0.addNode(node(1)) }
+        let holder = try SQLiteConnection(
+            path: made.directory.appending(path: LogStore.databaseFileName).path, create: false)
+        try holder.execute("BEGIN IMMEDIATE")
+        let hasEnded = Mutex(false)
+        let (waits, continuation) = AsyncStream.makeStream(of: Void.self)
+        var options = scratch.options
+        // The first one sleeps through the moment in which the others could begin.
+        options.betweenTries = {
+            continuation.yield()
+            while !hasEnded.withLock({ $0 }) {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+        }
+        let store = try LogStore(at: made.directory, options: options)
+        var waiting = waits.makeAsyncIterator()
+        let order = Mutex<[UInt64]>([])
+        let first = Task {
+            try await store.write { try $0.addNode(node(2)) }
+            order.withLock { $0.append(2) }
+        }
+        await waiting.next()
+        #expect(try await store.count("node") == 1)
+        try holder.execute("ROLLBACK")
+        let others = Task {
+            try await store.write { try $0.addNode(node(3)) }
+            order.withLock { $0.append(3) }
+        }
+        await waiting.next()
+        #expect(try await store.count("node") == 1)
+        first.cancel()
+        await #expect(throws: CancellationError.self) { try await first.value }
+        hasEnded.withLock { $0 = true }
+        try await others.value
+        #expect(order.withLock { $0 } == [3])
+        #expect(try await store.nodeExists(node(2)) == false)
+        #expect(try await store.nodeExists(node(3)))
     }
 
     /// Also one without entries after one that takes several transactions.
@@ -1755,4 +2243,9 @@ import Testing
         #expect(try await store.state() == before)
         try await store.write { try $0.addNode(node(9)) }
     }
+}
+
+/// Tells apart the edits of a test that wait in the same store.
+private enum EditInTest {
+    @TaskLocal static var isSecond = false
 }

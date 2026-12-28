@@ -17,7 +17,7 @@ extension LogStore {
         try await transaction(by: .rebuild) {
             let checked = try checkLog(after: checked)
             if try tables.maintenance() == .rebuilding { return }
-            try announceLongWrite()
+            announceLongWrite()
             try tables.setMaintenance(.rebuilding)
             for table in ["edge", "node", "node_time", "tombstone", "data"] {
                 try db.run("DELETE FROM \(table)")

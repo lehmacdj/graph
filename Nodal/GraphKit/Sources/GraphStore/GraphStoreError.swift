@@ -27,7 +27,7 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     private static func meaning(ofSQLiteCode code: Int32) -> String {
         switch code & 0xff {
         case SQLITE_BUSY:
-            "the graph's database was in use by another program for more than 5 seconds; try again"
+            "the graph's database was in use by another program for too long; try again"
         case SQLITE_LOCKED: "the graph's database was in use; try again"
         case SQLITE_READONLY:
             "the graph's database can't be written: its disk, its directory or its file can only "

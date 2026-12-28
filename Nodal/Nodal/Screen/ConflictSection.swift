@@ -13,13 +13,11 @@ struct ConflictSection: View {
     let title: String
     let vm: AnyNodeVM
     let conflict: DataConflict
-    @Binding var problem: WriteProblem?
 
-    init(_ title: String, vm: AnyNodeVM, conflict: DataConflict, problem: Binding<WriteProblem?>) {
+    init(_ title: String, vm: AnyNodeVM, conflict: DataConflict) {
         self.title = title
         self.vm = vm
         self.conflict = conflict
-        _problem = problem
     }
 
     private var withData: Int { conflict.versions.count { !$0.isDeletion } }
@@ -32,13 +30,13 @@ struct ConflictSection: View {
                     version: version,
                     time: conflict.time(of: version, now: Date()),
                     keep: {
-                        perform({ try await vm.keep(version, in: conflict) }, reportingTo: $problem, as: "Can't keep the version")
+                        perform({ try await vm.keep(version, in: conflict) }, as: "Can't keep the version")
                     }
                 )
             }
             if conflict.canKeepAll {
                 Button(withData == 2 ? "Keep both" : "Keep all") {
-                    perform({ try await vm.keepAll(in: conflict) }, reportingTo: $problem, as: "Can't keep the versions")
+                    perform({ try await vm.keepAll(in: conflict) }, as: "Can't keep the versions")
                 }
             }
         }

@@ -18,8 +18,8 @@ public final class LogTransaction {
     private let isImport: Bool
     private let program: String
     private let zone: Int
-    /// Announces a long write to waiting writers.
-    private let becameLarge: () throws -> Void
+    /// Announces a long write to waiting writers. Called for each row, in case it failed.
+    private let becameLarge: () -> Void
 
     /// Nil until something changes.
     private var applier: ChangeApplier?
@@ -36,7 +36,7 @@ public final class LogTransaction {
 
     init(
         tables: LogTables, options: LogStore.Options, isImport: Bool,
-        becameLarge: @escaping () throws -> Void
+        becameLarge: @escaping () -> Void
     ) throws {
         self.tables = tables
         device = try tables.deviceID()
@@ -119,7 +119,7 @@ public final class LogTransaction {
     /// the actions, which has their number.
     private func writeRow(of change: Int64) throws {
         if buffer.isEmpty { return }
-        if rows == 0 { try becameLarge() }
+        becameLarge()
         rows += 1
         try tables.storePart(buffer, rows, of: change)
         buffer = Data()

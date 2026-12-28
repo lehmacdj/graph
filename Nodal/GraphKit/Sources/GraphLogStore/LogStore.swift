@@ -16,12 +16,20 @@ public actor LogStore {
         case local, synced
     }
 
-    public enum Notice: Sendable {
-        /// Another program is writing a large change, which can take minutes.
-        /// Cancelling the task of the write interrupts the wait.
-        case waitsForLargeChange
-        /// Follows each `waitsForLargeChange`, also after an interruption.
-        case waitEnded
+    /// What an edit waits for that another program writes, or the engine.
+    public enum Wait: Sendable {
+        /// It can take minutes.
+        case largeChange
+        /// They have taken 5 seconds.
+        case otherChanges
+    }
+
+    public enum Notice: Sendable, Equatable {
+        /// Only of an edit. Cancelling its task interrupts the wait, which otherwise lasts at
+        /// most 30 seconds for other changes, but as long as it takes for a large one.
+        case waits(for: Wait)
+        /// Follows each `waits`, also after an interruption.
+        case waitEnded(for: Wait)
         /// The change has grown beyond 64 MiB, which it takes to sync too.
         case changeIsLarge
     }
@@ -43,6 +51,10 @@ public actor LogStore {
         var warningSize = LogOperation.warningSize
         /// Tests stop a program between two transactions with this.
         var didCommit: @Sendable () throws -> Void = {}
+        /// What a write does between two tries to begin.
+        var betweenTries: @Sendable () async throws -> Void = {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         /// The free space of the volume of a directory, in bytes, if it says.
         var availableSpace: @Sendable (URL) -> Int64? = Options.volumeSpace
 
@@ -93,8 +105,13 @@ public actor LogStore {
         queue.asUnownedSerialExecutor()
     }
 
-    /// Held during a long write transaction.
-    private var longWriteLock: LongWriteLock?
+    /// During a long write transaction.
+    private var longWrite: Announcement?
+    /// The edits that wait or run, in the order of the calls, and the number of the last one.
+    private var edits: [Int] = []
+    private var lastEdit = 0
+    /// How many tries to begin take about 5 seconds.
+    static let triesOfRound = 500
     /// Whether `temp.listed_blob` holds a finished listing.
     var hasBlobListing = false
     /// How many write transactions of this store have ended, whichever way. Together with
@@ -276,6 +293,9 @@ public actor LogStore {
         /// It may go on where another program was interrupted.
         case rebuild
 
+        /// Whether a person waits for it, so that the engine lets it go first.
+        var isEdit: Bool { self == .client || self == .request }
+
         func mayWrite(during maintenance: Maintenance) -> Bool {
             switch self {
             case .client: false
@@ -286,44 +306,94 @@ public actor LogStore {
         }
     }
 
-    /// Runs `body` in a write transaction. A writer that finds the database
-    /// locked fails after 5 seconds, unless a long write is running, which it
-    /// waits for.
+    /// Runs `body` in a write transaction, and tries again and again to begin it while another
+    /// program has one. Others can use this store meanwhile, but edits keep their order. An
+    /// edit fails after about 30 seconds in which it was the next one, and another writer
+    /// after 5, or 10 if it lets edits go first, but all wait for as long as a long write runs.
+    /// The program can be suspended during the wait, so this counts its tries, not the time.
+    /// Whoever is cancelled during the wait writes nothing, except a rebuild that has begun,
+    /// which goes on. Without a wait, this doesn't look for a cancellation.
     /// - Parameter isFlushed: whether it must be on stable storage when this
     ///   returns, as a change of this device, or what something outside the
     ///   database relies on. Everything else can be received or made again.
+    /// - Parameter letsEditsGo: whether edits that wait for the database write before this. That
+    ///   ends after about 5 seconds, since whoever takes longer has stopped, or others follow
+    ///   without end. Then this has its own 5 seconds, in which it competes with them.
     func transaction<T>(
-        by writer: Writer = .client, isFlushed: Bool = false, _ body: () throws -> T
+        by writer: Writer = .client, isFlushed: Bool = false, letsEditsGo: Bool = false,
+        _ body: () throws -> T
     ) async throws -> T {
         guard !isReadOnly else { throw LogStoreError.readOnly }
+        lastEdit += writer.isEdit ? 1 : 0
+        let turn = writer.isEdit ? lastEdit : nil
+        if let turn { edits.append(turn) }
+        defer { edits.removeAll { $0 == turn } }
+        let mostTries = (writer.isEdit ? 6 : 1) * Self.triesOfRound
+        // Below 0 while this lets edits go first.
+        let start = letsEditsGo ? -Self.triesOfRound : 0
+        var tries = start
+        var waitingEdit: Announcement?
+        var told: Wait?
+        func tell(_ wait: Wait?) {
+            if wait == told { return }
+            if let told { options.onNotice(.waitEnded(for: told)) }
+            if let wait { options.onNotice(.waits(for: wait)) }
+            told = wait
+        }
+        defer { tell(nil) }
         while true {
-            do {
+            if turn == edits.first || turn == nil {
+                // Each time, since another writer of this store may have changed them.
                 try db.execute(
                     isFlushed
                         ? Self.flushing
                         : "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0")
-                let result = try checkedTransaction(by: writer, body)
-                try options.didCommit()
-                return result
-            } catch GraphStoreError.sqlite(let code, let message, let context)
-                where code & 0xff == 5 /* SQLITE_BUSY */ && context == "BEGIN IMMEDIATE"
-            {
-                guard try LongWriteLock.isHeld(in: directory) else {
-                    throw GraphStoreError.sqlite(code: code, message: message, context: context)
+                if try !db.beginIfFree() {
+                    tries += 1
+                    if tries > 0, tries % Self.triesOfRound == 0 {
+                        let isLong = Announcement.isMade(.longWrite, in: directory)
+                        // Only since the database wasn't free once in this round: a program that
+                        // was stopped can keep that lock without writing.
+                        if isLong { tries = start }
+                        if tries == mostTries {
+                            throw GraphStoreError.sqlite(
+                                code: 5 /* SQLITE_BUSY */, message: "database is locked",
+                                context: "BEGIN IMMEDIATE")
+                        }
+                        if writer.isEdit { tell(isLong ? .largeChange : .otherChanges) }
+                    }
+                } else if tries < 0, Announcement.isMade(.waitingEdit, in: directory) {
+                    // Looking before it began would miss an edit that comes in between.
+                    try db.execute("ROLLBACK")
+                    tries += 1
+                } else {
+                    // The engine may wait for the database again.
+                    waitingEdit = nil
+                    // Until others can write.
+                    defer { longWrite = nil }
+                    let result = try finishTransaction(by: writer, body)
+                    try options.didCommit()
+                    return result
                 }
-                options.onNotice(.waitsForLargeChange)
-                defer { options.onNotice(.waitEnded) }
-                try await LongWriteLock.waitUntilFree(in: directory)
+            }
+            if writer.isEdit, waitingEdit == nil {
+                waitingEdit = Announcement(.waitingEdit, in: directory)
+            }
+            if writer == .rebuild, try maintenance() == .rebuilding {
+                // Nobody can write until it is done, so it goes on though it was cancelled.
+                try await Task { [options] in try await options.betweenTries() }.value
+            } else {
+                try await options.betweenTries()
+                // It can come after the pause too, while this store does something else.
+                try Task.checkCancellation()
             }
         }
     }
 
-    private func checkedTransaction<T>(by writer: Writer, _ body: () throws -> T) throws -> T {
-        defer {
-            longWriteLock = nil
-            transactions += 1
-        }
-        return try db.immediateTransaction {
+    /// The rest of a write transaction, once it has begun.
+    private func finishTransaction<T>(by writer: Writer, _ body: () throws -> T) throws -> T {
+        defer { transactions += 1 }
+        return try db.finishTransaction {
             // Another process may have changed these since the last write.
             try Self.checkVersion(db)
             if let maintenance = try tables.maintenance(), !writer.mayWrite(during: maintenance) {
@@ -346,8 +416,14 @@ public actor LogStore {
         }
     }
 
-    func announceLongWrite() throws {
-        if longWriteLock == nil { longWriteLock = try LongWriteLock(directory: directory) }
+    /// Calling it again is of use if the first call failed.
+    /// - Parameter pause: what it does between a few tries, since whoever looks at the file has
+    ///   it for an instant.
+    func announceLongWrite(pause: () -> Void = { usleep(1_000) }) {
+        for _ in 0..<5 where longWrite == nil {
+            longWrite = Announcement(.longWrite, in: directory)
+            if longWrite == nil { pause() }
+        }
     }
 
     /// Writes one change: one command, or one action in the app. If `body`
@@ -361,7 +437,7 @@ public actor LogStore {
         let (result, changed) = try await transaction(isFlushed: true) {
             let change = try LogTransaction(
                 tables: tables, options: options, isImport: isImport,
-                becameLarge: announceLongWrite)
+                becameLarge: { self.announceLongWrite() })
             let result = try body(change)
             return (result, try change.finish())
         }
@@ -437,6 +513,17 @@ public actor LogStore {
     /// them, so that it takes about a second at most.
     static let batchSize = 1_024 * 1_024
     static let batchCount = 5_000
+    /// Fewer while others may write, since an edit waits for one transaction. Each page that
+    /// makes the WAL longer waits for the flushes of all programs, and a change in a large
+    /// graph writes up to ten pages that no other one does. So on a busy disk this takes
+    /// seconds, but not the 30 that an edit waits.
+    static let sharedBatchSize = 128 * 1_024
+    static let sharedBatchCount = 100
+
+    /// - Parameter isShared: whether others may write meanwhile.
+    private static func batchLimit(isShared: Bool) -> (count: Int, size: Int) {
+        isShared ? (sharedBatchCount, sharedBatchSize) : (batchCount, batchSize)
+    }
 
     /// A segment from the bucket, opened.
     public struct OpenedSegment {
@@ -467,7 +554,8 @@ public actor LogStore {
     /// Stores the changes of opened segments that this device doesn't have,
     /// applies those that can apply now, and records what each segment holds. A
     /// segment that isn't valid changes nothing. Small segments share a
-    /// transaction as small changes do.
+    /// transaction as small changes do. It can be cancelled between two transactions, and what
+    /// is stored by then stays.
     /// - Returns: the verdict on each.
     public func receive(
         _ segments: sending [OpenedSegment]
@@ -484,14 +572,17 @@ public actor LogStore {
             left.append(Reading(segment, rest: try LogSegment.Changes(of: segment.content)))
         }
         while !left.isEmpty {
+            let isShared = try maintenance() == nil
+            let limit = Self.batchLimit(isShared: isShared)
             // Read before the lock is taken, since a large one takes a while.
             var batches: [Batch] = []
             var (count, size) = (0, 0)
             repeat {
                 batches.append(
-                    try nextBatch(of: &left[batches.count].rest, count: &count, size: &size))
+                    try nextBatch(
+                        of: &left[batches.count].rest, upTo: limit, count: &count, size: &size))
             } while left[batches.count - 1].rest.isAtEnd && batches.count < left.count
-            left = try await transaction(by: .engine) { [left] in
+            left = try await transaction(by: .engine, letsEditsGo: isShared) { [left] in
                 var left = left
                 for (index, batch) in batches.enumerated() {
                     try store(batch, of: &left[index])
@@ -502,6 +593,7 @@ public actor LogStore {
             let isLastAtEnd = left[batches.count - 1].rest.isAtEnd
             left.removeFirst(isLastAtEnd ? batches.count : batches.count - 1)
             announceChange()
+            if !left.isEmpty { try Task.checkCancellation() }
         }
         return verdicts
     }
@@ -549,12 +641,13 @@ public actor LogStore {
     /// The next changes of a segment that fit into a transaction which has so many
     /// already, of so many bytes.
     private func nextBatch(
-        of changes: inout LogSegment.Changes, count: inout Int, size: inout Int
+        of changes: inout LogSegment.Changes, upTo limit: (count: Int, size: Int), count: inout Int,
+        size: inout Int
     ) throws -> Batch {
         var batch: Batch = []
-        while count < Self.batchCount {
+        while count < limit.count {
             var rest = changes
-            guard var bytes = try rest.next(), size == 0 || size + bytes.count <= Self.batchSize
+            guard var bytes = try rest.next(), count == 0 || size + bytes.count <= limit.size
             else { break }
             // Read once, so that what is checked is what is stored and applied.
             if bytes.count <= options.itemCap {
@@ -585,7 +678,7 @@ public actor LogStore {
     ) throws -> Int64 {
         let (change, state) = try tables.change(id)
         guard state == .named else { return change }
-        if bytes.count > options.itemCap { try announceLongWrite() }
+        if bytes.count > options.itemCap { announceLongWrite() }
         try tables.store(bytes, of: change)
         // A large change isn't held in memory, so what was stored is read again.
         let stored = bytes.count > options.itemCap ? try tables.bytes(of: change)! : bytes
@@ -607,7 +700,7 @@ public actor LogStore {
         switch verdict {
         case .valid(_, let header):
             if bytes.count > options.itemCap {
-                try announceLongWrite()
+                announceLongWrite()
                 try checkSpace(forChangeOf: Int64(bytes.count))
             }
             var applier = try ChangeApplier(
@@ -653,19 +746,24 @@ public actor LogStore {
         """
 
     /// Settles every change in this state again. One that fails doesn't hold up
-    /// the others.
+    /// the others. The engine can be stopped between two transactions.
     func settleChanges(in state: ChangeState, by writer: Writer) async -> SettledChanges {
         var all = SettledChanges()
         var last: Int64? = 0
         while let first = last {
             do {
-                let (settled, next) = try await transaction(by: writer) {
-                    try settleBatch(of: state, after: first)
+                let isShared = try maintenance() == nil
+                let (settled, next) = try await transaction(by: writer, letsEditsGo: isShared) {
+                    try settleBatch(
+                        of: state, after: first, upTo: Self.batchLimit(isShared: isShared))
                 }
                 all.devices.formUnion(settled.devices)
                 all.errors += settled.errors
                 last = next
                 if !settled.devices.isEmpty { announceChange() }
+                // A rebuild goes on, since nobody can write until it is done.
+                if last != nil, writer == .engine { try Task.checkCancellation() }
+                
             } catch {
                 all.errors.append(error)
                 all.isComplete = false
@@ -678,13 +776,13 @@ public actor LogStore {
     /// Settles as many changes as a transaction may hold.
     /// - Returns: also the last of them, or nil if there are no more.
     private func settleBatch(
-        of state: ChangeState, after first: Int64
+        of state: ChangeState, after first: Int64, upTo limit: (count: Int, size: Int)
     ) throws -> (SettledChanges, last: Int64?) {
         var settled = SettledChanges()
         var (last, size, count) = (first, 0, 0)
         while let row = try db.row(Self.changeToSettle, [state.rawValue, last]) {
             // A large change gets a transaction of its own.
-            if count == Self.batchCount || size > 0 && size + Int(row.int(1)) > Self.batchSize {
+            if count == limit.count || size > 0 && size + Int(row.int(1)) > limit.size {
                 return (settled, last)
             }
             last = row.int(0)

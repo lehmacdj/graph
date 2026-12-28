@@ -715,7 +715,9 @@ geWith program options = do
         SQLiteStore
           g
             { dryRun = guard options.dryRun $> describeAction,
-              onLargeChange = eputStr (unpack largeChangeWarning)
+              onLargeChange = eputStr (unpack largeChangeWarning),
+              onWait =
+                eputStr "waiting for other changes to the graph to finish being written"
             }
       sayWaiting =
         eputStr

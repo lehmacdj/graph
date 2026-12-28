@@ -1,6 +1,6 @@
 module DAL.Log.StoreSpec where
 
-import Control.Concurrent (forkIO, myThreadId, threadDelay)
+import Control.Concurrent (forkIO, myThreadId, threadDelay, yield)
 import Control.Exception qualified as E
 import DAL.Log.Blobs
 import DAL.Log.Database
@@ -41,7 +41,13 @@ import System.Directory
   )
 import System.Flock
 import System.Posix.Files (setFileMode)
-import System.Posix.IO (OpenMode (ReadWrite), closeFd, defaultFileFlags, openFd)
+import System.Posix.IO
+  ( OpenFileFlags (creat),
+    OpenMode (ReadWrite),
+    closeFd,
+    defaultFileFlags,
+    openFd,
+  )
 import Utils.Testing hiding (edge)
 
 spec_logStore :: Spec
@@ -246,19 +252,82 @@ spec_logStore = do
     let file = g.directory </> databaseFileName
     waits <- newEmptyMVar
     bracket (openConnection file) closeDatabase \holder -> do
-      executeScript g.database "PRAGMA busy_timeout = 100"
       executeScript holder "BEGIN IMMEDIATE"
-      let write = withChange g {onLongWait = putMVar waits ()} False \c -> addNode c n1 Nothing
+      told <- newIORef (0 :: Int)
+      tries <- newIORef (0 :: Int)
+      let quick =
+            g
+              { onLongWait = putMVar waits (),
+                onWait = modifyIORef' told (+ 1),
+                betweenTries = modifyIORef' tries (+ 1) >> yield
+              }
+          write = withChange quick False \c -> addNode c n1 Nothing
       write `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorBusy
-      fd <- openFd (longWriteLockFile g.directory) ReadWrite defaultFileFlags
-      waitForLock Exclusive fd
-      withAsync write \writer -> do
-        takeMVar waits
-        executeScript holder "ROLLBACK"
-        poll writer >>= (`shouldSatisfy` isNothing)
-        closeFd fd
-        wait writer
+      -- each of these is a wait of 10 ms
+      readIORef tries `shouldReturn` 2999
+      readIORef told `shouldReturn` 1
+      let lockFile = openFd (longWriteLockFile g.directory) ReadWrite defaultFileFlags {creat = Just 0o644}
+      bracket lockFile closeFd \fd -> do
+        tryLock Exclusive fd `shouldReturn` True
+        withAsync write \writer -> do
+          takeMVar waits
+          let untilTried n = unlessM ((>= n) <$> readIORef tries) (yield >> untilTried n)
+          timeout 60000000 (untilTried 10000) `shouldReturn` Just ()
+          poll writer >>= (`shouldSatisfy` isNothing)
+          executeScript holder "ROLLBACK"
+          -- (it waits for the database, not for the lock)
+          wait writer
+      readIORef told `shouldReturn` 1
     reading g (`nodeExists` n1) `shouldReturn` True
+
+  it "says that it waits, so that the engine lets it write first" $ inGraph \g -> do
+    let file = waitingEditLockFile g.directory
+        write h = withChange h False \c -> addNode c n1 Nothing
+        someoneWaits = bracket (openFd file ReadWrite defaultFileFlags) closeFd \fd ->
+          not <$> tryLock Exclusive fd
+    file `shouldBe` g.directory </> "waiting-edit.lock"
+    withChange g False \c -> addNode c n2 Nothing
+    doesFileExist file `shouldReturn` False
+    bracket (openConnection (g.directory </> databaseFileName)) closeDatabase \holder -> do
+      executeScript holder "BEGIN IMMEDIATE"
+      write g {betweenTries = pure ()}
+        `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorBusy
+      someoneWaits `shouldReturn` False
+      -- an interrupt ends the wait at once
+      waiting <- newEmptyMVar
+      withAsync (write g {betweenTries = putMVar waiting () >> forever (threadDelay 1000000)}) \writer -> do
+        takeMVar waiting
+        someoneWaits `shouldReturn` True
+        timeout 10000000 (cancel writer) `shouldReturn` Just ()
+      someoneWaits `shouldReturn` False
+      withAsync (write g) \writer -> do
+        let untilWaiting = unlessM someoneWaits (yield >> untilWaiting)
+        timeout 10000000 untilWaiting `shouldReturn` Just ()
+        executeScript holder "ROLLBACK"
+        wait writer
+      someoneWaits `shouldReturn` False
+    reading g (`nodeExists` n1) `shouldReturn` True
+
+  for_ [True, False] \isLocked ->
+    it ("writes though it can't say that it waits: " <> if isLocked then "locked" else "read-only") $
+      inGraph \g -> do
+        let open = openFd (waitingEditLockFile g.directory) ReadWrite defaultFileFlags {creat = Just 0o644}
+            unannounced action
+              | isLocked = bracket open closeFd \fd -> do
+                  tryLock Exclusive fd `shouldReturn` True
+                  action
+              | otherwise =
+                  bracket_ (setFileMode g.directory 0o500) (setFileMode g.directory 0o700) action
+        bracket (openConnection (g.directory </> databaseFileName)) closeDatabase \holder -> do
+          executeScript holder "BEGIN IMMEDIATE"
+          isFree <- newIORef False
+          let free = unlessM (readIORef isFree) do
+                executeScript holder "ROLLBACK"
+                writeIORef isFree True
+          let write = withChange g {betweenTries = free} False \c -> addNode c n1 Nothing
+          unannounced (timeout 10000000 write) `shouldReturn` Just ()
+          readIORef isFree `shouldReturn` True
+        reading g (`nodeExists` n1) `shouldReturn` True
 
   it "makes a transaction inside another one a part of it" $ inGraph \g -> do
     withChange g False \c -> do

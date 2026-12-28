@@ -13,8 +13,8 @@ import Testing
         #expect(full.description == "the disk with the graph's database is full, so this wasn't saved; "
             + "free some space and try again (disk-full, sqlite-error 13: database or disk is full)")
         let busy = GraphStoreError.sqlite(code: 5, message: "database is locked", context: "COMMIT")
-        #expect(busy.description == "the graph's database was in use by another program for more than "
-            + "5 seconds; try again (sqlite-error 5: database is locked)")
+        #expect(busy.description == "the graph's database was in use by another program for too long; "
+            + "try again (sqlite-error 5: database is locked)")
         // one without words of its own
         let unknown = GraphStoreError.sqlite(
             code: 1, message: "no such table: edge", context: "SELECT s FROM edge")

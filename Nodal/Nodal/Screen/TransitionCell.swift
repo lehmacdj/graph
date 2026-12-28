@@ -31,53 +31,20 @@ struct LabelEditor: View {
     }
 }
 
-/// A write that the graph refused or that failed, shown until dismissed.
-struct WriteProblem {
-    let title: String
-    let message: String
-}
-
 extension View {
-    /// Shows `problem` until it is dismissed.
-    func writeProblemAlert(_ problem: Binding<WriteProblem?>) -> some View {
-        alert(
-            problem.wrappedValue?.title ?? "",
-            isPresented: Binding(
-                get: { problem.wrappedValue != nil },
-                set: { if !$0 { problem.wrappedValue = nil } }
-            ),
-            actions: { Button("OK") { problem.wrappedValue = nil } },
-            message: { Text(problem.wrappedValue?.message ?? "") }
-        )
-    }
-
-    /// While `isPresented`, asks for the name of a tag and adds it with `addTag`; a failure is
-    /// reported in `problem`.
+    /// While `isPresented`, asks for the name of a tag and adds it with `addTag`.
     func addTagAlert(
         isPresented: Binding<Bool>,
-        problem: Binding<WriteProblem?>,
         addTag: @escaping (String) async throws -> Void
     ) -> some View {
-        modifier(AddTagAlert(isPresented: isPresented, problem: problem, addTag: addTag))
+        modifier(AddTagAlert(isPresented: isPresented, addTag: addTag))
     }
 }
 
-/// Runs a write, reporting a failure in `problem` under `title`.
+/// Runs a write. A failure is shown over any screen, under `title`.
 @MainActor
-func perform(
-    _ write: @escaping () async throws -> Void,
-    reportingTo problem: Binding<WriteProblem?>,
-    as title: String
-) {
-    WriteNotices.shared.run {
-        do {
-            try await write()
-        } catch is CancellationError {
-            // the user stopped waiting
-        } catch {
-            problem.wrappedValue = WriteProblem(title: title, message: describe(error))
-        }
-    }
+func perform(_ write: @escaping () async throws -> Void, as title: String) {
+    WriteNotices.shared.run(as: title) { try await write() }
 }
 
 /// A link or a tag that the user takes away.
@@ -89,9 +56,9 @@ struct Removal {
     let remove: @MainActor (_ evenIfLost: Bool) async throws -> Void
 
     /// Takes it away. If the node would be lost, puts the removal in `question` instead, for
-    /// ``SwiftUICore/View/removalAlert(_:problem:)`` to ask first.
+    /// ``SwiftUICore/View/removalAlert(_:)`` to ask first.
     @MainActor
-    func begin(asking question: Binding<Removal?>, reportingTo problem: Binding<WriteProblem?>) {
+    func begin(asking question: Binding<Removal?>) {
         perform(
             {
                 do {
@@ -99,7 +66,7 @@ struct Removal {
                 } catch GraphEditError.wouldBeLost {
                     question.wrappedValue = self
                 }
-            }, reportingTo: problem, as: "Can't remove the \(what)")
+            }, as: "Can't remove the \(what)")
     }
 }
 
@@ -108,13 +75,12 @@ struct RemoveTagButtons: View {
     let tags: [EdgeLabel]
     let remove: @MainActor (_ tag: EdgeLabel, _ evenIfLost: Bool) async throws -> Void
     @Binding var removal: Removal?
-    @Binding var problem: WriteProblem?
 
     var body: some View {
         ForEach(tags, id: \.self) { tag in
             Button((tag.isTextKnown ? "#" : "") + tag.shownName, role: .destructive) {
                 Removal(what: "tag") { try await remove(tag, $0) }
-                    .begin(asking: $removal, reportingTo: $problem)
+                    .begin(asking: $removal)
             }
         }
     }
@@ -122,7 +88,7 @@ struct RemoveTagButtons: View {
 
 extension View {
     /// Asks whether to take away the last way to a node.
-    func removalAlert(_ removal: Binding<Removal?>, problem: Binding<WriteProblem?>) -> some View {
+    func removalAlert(_ removal: Binding<Removal?>) -> some View {
         alert(
             "Remove the last way to \(removal.wrappedValue?.node ?? "")?",
             isPresented: Binding(
@@ -130,7 +96,7 @@ extension View {
             presenting: removal.wrappedValue
         ) { removal in
             Button("Remove", role: .destructive) {
-                perform({ try await removal.remove(true) }, reportingTo: problem, as: "Can't remove the \(removal.what)")
+                perform({ try await removal.remove(true) }, as: "Can't remove the \(removal.what)")
             }
             Button("Cancel", role: .cancel) {}
         } message: { removal in
@@ -144,7 +110,6 @@ extension View {
 
 private struct AddTagAlert: ViewModifier {
     @Binding var isPresented: Bool
-    @Binding var problem: WriteProblem?
     let addTag: (String) async throws -> Void
     @State private var name = ""
 
@@ -158,7 +123,7 @@ private struct AddTagAlert: ViewModifier {
                 let tag = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 name = ""
                 guard !tag.isEmpty else { return }
-                perform({ try await addTag(tag) }, reportingTo: $problem, as: "Can't add the tag")
+                perform({ try await addTag(tag) }, as: "Can't add the tag \"\(tag)\"")
             }
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -169,7 +134,6 @@ private struct AddTagAlert: ViewModifier {
 struct TransitionCell: View {
     @State var vm: AnyTransitionVM
     @State var addingTag = false
-    @State var writeProblem: WriteProblem?
     @State private var removal: Removal?
 
     init(_ transitionVM: AnyTransitionVM) {
@@ -177,11 +141,11 @@ struct TransitionCell: View {
     }
 
     private func toggleFavorite() {
-        perform(vm.toggleFavorite, reportingTo: $writeProblem, as: "Can't change the favorites")
+        perform(vm.toggleFavorite, as: "Can't change the favorites")
     }
 
     private func toggleWorse() {
-        perform(vm.toggleWorse, reportingTo: $writeProblem, as: "Can't change the worse links")
+        perform(vm.toggleWorse, as: "Can't change the worse links")
     }
 
     /// Whether tapping asks for the data. Data in conflict isn't here either, but the node says so.
@@ -325,7 +289,7 @@ struct TransitionCell: View {
             Removal(
                 what: what, node: vm.direction == .forward ? "this node" : "the open node",
                 remove: vm.removeLink
-            ).begin(asking: $removal, reportingTo: $writeProblem)
+            ).begin(asking: $removal)
         } label: {
             Label("Remove", systemImage: vm.isTag ? "tag.slash" : "minus.circle")
         }
@@ -337,7 +301,7 @@ struct TransitionCell: View {
         // the row of a tag offers only to remove that one
         if !vm.isTag, let tags = vm.tags.loaded, !tags.isEmpty {
             Menu {
-                RemoveTagButtons(tags: tags, remove: vm.removeTag, removal: $removal, problem: $writeProblem)
+                RemoveTagButtons(tags: tags, remove: vm.removeTag, removal: $removal)
             } label: {
                 Label("Remove tag", systemImage: "tag.slash")
             }
@@ -353,7 +317,7 @@ struct TransitionCell: View {
                 nodeMenuItems(
                     nid: vm.destination.nid,
                     copyDataFilePath: vm.hasData
-                        ? { copyPath(of: vm.dataFile, reportingTo: $writeProblem) } : nil,
+                        ? { copyPath(of: vm.dataFile) } : nil,
                     transition: vm.transition.text
                 )
                 if vm.direction == .forward {
@@ -405,9 +369,8 @@ struct TransitionCell: View {
                     removeButton(role: nil).tint(.red)
                 }
             }
-            .addTagAlert(isPresented: $addingTag, problem: $writeProblem, addTag: vm.addTag)
-            .removalAlert($removal, problem: $writeProblem)
-            .writeProblemAlert($writeProblem)
+            .addTagAlert(isPresented: $addingTag, addTag: vm.addTag)
+            .removalAlert($removal)
             .task { await vm.subscribe() }
     }
 }

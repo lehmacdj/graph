@@ -84,7 +84,7 @@ spec_exceptionAsUserError = do
       `shouldBe` "the disk with the graph's database is full, so this wasn't saved; free some\
                  \ space and try again (disk-full, sqlite-error 13: database or disk is full)"
     words' (sqlite Direct.ErrorBusy "database is locked")
-      `shouldBe` "the graph's database was in use by another program for more than 5 seconds;\
+      `shouldBe` "the graph's database was in use by another program for too long;\
                  \ try again (sqlite-error 5: database is locked)"
     -- one without words of its own
     words' (sqlite Direct.ErrorError "no such table: edge")
