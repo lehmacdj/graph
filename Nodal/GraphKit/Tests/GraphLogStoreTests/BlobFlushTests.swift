@@ -50,4 +50,58 @@ import Testing
             try store.blobs.store(content)
         }
     }
+
+    /// Several files are stored together, and only those fail that can't be.
+    @Test func storesSeveral() throws {
+        let scratch = try Scratch(), store = try scratch.store("g").blobs
+        let contents = (0..<20).map { Data("content \($0)".utf8) }
+        let hashes = contents.map(ContentHash.init(of:))
+        let there = try #require(try store.store(Data("there".utf8)).hash)
+        // A file is where the folder of the first one should be.
+        try Data().write(to: store.url(for: hashes[0]).deletingLastPathComponent())
+        var files: [(hash: ContentHash, writer: ContentStore.Writer?)] = [(there, nil)]
+        for (hash, content) in zip(hashes, contents) {
+            let writer = try store.writer()
+            try writer.write(content)
+            files.append((hash, writer))
+        }
+        #expect(Set(store.store(files).keys) == [hashes[0]])
+        #expect(try hashes.dropFirst().allSatisfy(store.isIntact))
+        files = []
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.root.path)
+            .allSatisfy { !$0.hasPrefix(".") })
+    }
+
+    /// A transaction may refer to a file only once its name is durable, also if another program
+    /// has made it.
+    @Test func flushesTheNamesLast() throws {
+        let scratch = try Scratch(), store = try scratch.store("g").blobs
+        let hash = try #require(try store.store(Data("there".utf8)).hash)
+        #expect(chmod(store.root.path, 0o300) == 0)
+        defer { chmod(store.root.path, 0o755) }
+        #expect(store.store([(hash, nil)]).keys.first == hash)
+    }
+
+    /// Another program can delete a file while those before it are stored.
+    @Test func goneMeanwhile() throws {
+        let scratch = try Scratch(), store = try scratch.store("g").blobs
+        let hash = try #require(try store.store(Data("there".utf8)).hash)
+        try FileManager.default.removeItem(at: store.url(for: hash))
+        #expect(store.store([(hash, nil)]).keys.first == hash)
+    }
+
+    /// If the contents can't be flushed, none gets its name.
+    @Test func noNamesBeforeTheContentsAreFlushed() throws {
+        let scratch = try Scratch(), store = try scratch.store("g").blobs
+        var files: [(hash: ContentHash, writer: ContentStore.Writer?)] = []
+        for i in 0..<3 {
+            let content = Data("content \(i)".utf8), writer = try store.writer()
+            try writer.write(content)
+            files.append((ContentHash(of: content), writer))
+        }
+        #expect(chmod(store.root.path, 0o300) == 0)
+        defer { chmod(store.root.path, 0o755) }
+        #expect(store.store(files).count == 3)
+        #expect(files.allSatisfy { !store.contains($0.hash) })
+    }
 }

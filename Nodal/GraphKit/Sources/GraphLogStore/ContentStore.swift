@@ -83,19 +83,50 @@ public struct ContentStore: Sendable {
         return Data(hasher.finalize()) == hash.bytes
     }
 
-    /// Whether an intact file is there, which a transaction may then refer to. Its name is made
-    /// durable: whoever stored it may have been killed before doing that.
-    public func isStored(_ hash: ContentHash) throws -> Bool {
-        guard try isIntact(hash) else { return false }
-        try flushFolders(of: hash)
-        return true
-    }
-
-    /// Both, also if the inner one was there before: another program can have made it a moment ago.
-    private func flushFolders(of hash: ContentHash) throws {
-        for folder in [url(for: hash).deletingLastPathComponent(), root] {
-            try LocalFile(folder.path, O_RDONLY).flush()
+    /// Gives files the names of their contents. Each step is done for all of them before the
+    /// next one, so that two full flushes serve them all, however many they are: one before the
+    /// first name, and one before the first transaction that may refer to a file.
+    /// - Parameter files: without a writer if an intact file was there already. Its name is made
+    ///   durable: whoever stored it may have been killed before doing that.
+    /// - Returns: why some couldn't be stored. The others are on stable storage.
+    public func store(
+        _ files: [(hash: ContentHash, writer: Writer?)]
+    ) -> [ContentHash: any Error] {
+        var failures: [ContentHash: any Error] = [:]
+        func forEach(_ step: (ContentHash, Writer?) throws -> Void) {
+            for (hash, writer) in files where failures[hash] == nil {
+                do { try step(hash, writer) } catch { failures[hash] = error }
+            }
         }
+        func flushAll() {
+            do {
+                try LocalFile(root.path, O_RDONLY).flush()
+            } catch {
+                forEach { _, _ in throw error }
+            }
+        }
+        forEach { try $1?.sync() }
+        if files.contains(where: { $0.writer != nil }) { flushAll() }
+        forEach { try $1?.rename(to: url(for: $0)) }
+        // Also those that were there before: another program can have made one a moment ago.
+        let folders = Dictionary(grouping: files.map(\.hash)) {
+            url(for: $0).deletingLastPathComponent()
+        }
+        for (folder, hashes) in folders {
+            do {
+                try LocalFile(folder.path, O_RDONLY).sync()
+            } catch {
+                for hash in hashes where failures[hash] == nil { failures[hash] = error }
+            }
+        }
+        flushAll()
+        // Another program can have deleted one that was there.
+        forEach { hash, _ in
+            guard contains(hash) else {
+                throw GraphStoreError.fileSystem(path: url(for: hash).path, errno: ENOENT)
+            }
+        }
+        return failures
     }
 
     /// Refuses content that is too large before it copies any of it, which would take long and
@@ -145,10 +176,12 @@ public struct ContentStore: Sendable {
     public func writer() throws -> Writer { try Writer(self) }
 
     /// Writes content to a temporary file, which gets its name at the end and
-    /// is deleted if that doesn't come.
-    public final class Writer {
+    /// is deleted if that doesn't come. One task at a time may use it.
+    public final class Writer: @unchecked Sendable {
         private let store: ContentStore
-        private let temporary: LocalFile
+        private let path: String
+        /// Nil once all is written, so that files that wait for others take no descriptors.
+        private var file: LocalFile?
         private var isStored = false
         private var hasher = SHA256()
         public private(set) var size: UInt64 = 0
@@ -156,35 +189,39 @@ public struct ContentStore: Sendable {
         fileprivate init(_ store: ContentStore) throws {
             self.store = store
             try ContentStore.makeDirectory(store.root)
-            temporary = try LocalFile(
-                store.root.appending(path: ".tmp-\(UUID().uuidString)").path,
-                O_WRONLY | O_CREAT | O_EXCL)
+            path = store.root.appending(path: ".tmp-\(UUID().uuidString)").path
+            file = try LocalFile(path, O_WRONLY | O_CREAT | O_EXCL)
         }
 
-        deinit { if !isStored { unlink(temporary.path) } }
+        deinit { if !isStored { unlink(path) } }
 
         public func write(_ piece: Data) throws {
             size += UInt64(piece.count)
             hasher.update(data: piece)
-            try temporary.write(piece)
+            try file!.write(piece)
+        }
+
+        /// Call it after the last piece.
+        public func sync() throws {
+            try file?.sync()
+            file = nil
+        }
+
+        fileprivate func rename(to destination: URL) throws {
+            try ContentStore.makeDirectory(destination.deletingLastPathComponent())
+            guard Darwin.rename(path, destination.path) == 0 else {
+                throw GraphStoreError.fileSystem(path: destination.path, errno: errno)
+            }
+            isStored = true
         }
 
         /// Gives the file the name of its content, unless there is an intact one
         /// already. When this returns, it is on stable storage. Call it once.
         public func finish() throws -> DataContent {
-            try temporary.flush()
             let hash = ContentHash(uncheckedBytes: Data(hasher.finalize()))
-            let content = DataContent.content(hash: hash, size: size, inline: nil)
-            if try store.isStored(hash) { return content }
-            let destination = store.url(for: hash)
-            let directory = destination.deletingLastPathComponent()
-            try ContentStore.makeDirectory(directory)
-            guard rename(temporary.path, destination.path) == 0 else {
-                throw GraphStoreError.fileSystem(path: destination.path, errno: errno)
-            }
-            isStored = true
-            try store.flushFolders(of: hash)
-            return content
+            let isThere = try store.isIntact(hash)
+            if let error = store.store([(hash, isThere ? nil : self)])[hash] { throw error }
+            return .content(hash: hash, size: size, inline: nil)
         }
     }
 

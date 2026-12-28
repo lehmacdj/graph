@@ -65,6 +65,11 @@ package final class LocalFile: Sendable {
         guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else { throw failure() }
     }
 
+    /// Hands the file to the drive. The next `flush` of any file there makes this one durable too.
+    package func sync() throws(GraphStoreError) {
+        guard fsync(fd) == 0 else { throw failure() }
+    }
+
     private func failure() -> GraphStoreError { .fileSystem(path: path, errno: errno) }
 }
 

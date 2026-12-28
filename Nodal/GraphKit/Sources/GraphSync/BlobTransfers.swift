@@ -139,7 +139,10 @@ public actor BlobTransfers {
     }
 
     private func download(_ hash: ContentHash) async throws {
-        if try store.blobs.isStored(hash) { return }
+        if try store.blobs.isIntact(hash) {
+            if let error = store.blobs.store([(hash, nil)])[hash] { throw error }
+            return
+        }
         do {
             try await downloadOnce(hash)
         } catch is JunkObject {
