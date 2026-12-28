@@ -123,6 +123,8 @@ public actor LogStore {
     var unsent: (changes: UnsentChanges, version: [Int64])?
     /// How often it did (counted work, for tests).
     var unsentCounts = 0
+    /// How often `pinArrivals` flushed existing files (counted work, for tests).
+    var pinFlushes = 0
 
     // MARK: Creating and opening
 

@@ -938,6 +938,51 @@ import Testing
         #expect(try await store.want(for: hash)?.error != nil)
     }
 
+    /// Pinning all files sets `present_at` for a file that is here only once its name is
+    /// durable, and once the folder can be opened again it ends up present without a download.
+    @Test(arguments: [false, true])
+    func pinArrivalsFlushesAFileThatIsThere(atRoot: Bool) async throws {
+        let store = try makeStore()
+        let content = Data(repeating: 1, count: 2_000)
+        let stored = try store.content(content)
+        let hash = try #require(stored.hash)
+        try await store.write { try $0.setData(stored, of: try $0.createNode()) }
+        try await store.keepAllFiles(true)
+        let path = atRoot
+            ? store.blobs.root.path
+            : store.blobs.url(for: hash).deletingLastPathComponent().path
+        #expect(chmod(path, 0o300) == 0)
+        defer { chmod(path, 0o755) }
+        _ = try await store.pinArrivals(since: PinnedFiles())
+        #expect(try await store.wants().map(\.hash) == [hash])
+        #expect(chmod(path, 0o755) == 0)
+        let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(try await store.wants() == [])
+        #expect(try await store.want(for: hash)?.reasons == .pinnedByAll)
+        #expect(await bucket.requestCounts[.get] == nil)
+    }
+
+    /// A second pass with nothing new flushes nothing, also on a new engine starting over.
+    @Test func pinArrivalsFlushesNothingWhenNothingIsNew() async throws {
+        let store = try makeStore()
+        let first = try store.content(Data(repeating: 1, count: 2_000))
+        try await store.write { try $0.setData(first, of: try $0.createNode()) }
+        try await store.keepAllFiles(true)
+        let pinned = try await store.pinArrivals(since: PinnedFiles())
+        #expect(await store.pinFlushes == 1)
+        #expect(try await store.wants() == [])
+        _ = try await store.pinArrivals(since: pinned)
+        _ = try await store.pinArrivals(since: PinnedFiles())
+        #expect(await store.pinFlushes == 1)
+        let second = try store.content(Data(repeating: 2, count: 2_000))
+        try await store.write { try $0.setData(second, of: try $0.createNode()) }
+        _ = try await store.pinArrivals(since: PinnedFiles())
+        #expect(await store.pinFlushes == 2)
+        _ = try await store.pinArrivals(since: PinnedFiles())
+        #expect(await store.pinFlushes == 2)
+    }
+
     /// A file that changes each time between the look at it and its sealing
     /// counts as absent, so that it doesn't hold back the changes that name it.
     @Test func changesWhileItIsSealed() async throws {

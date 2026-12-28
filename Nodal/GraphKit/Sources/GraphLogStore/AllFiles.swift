@@ -86,6 +86,21 @@ extension LogStore {
         var wasOff = false
         try await forEachPage(of: spans) { page in
             if page.sizes.isEmpty { return }
+            // Only rows that aren't in `blob_want` yet can get `present_at` here; make their
+            // names durable first, as another program may have been killed before flushing them.
+            let toFlush = try read { () -> [ContentHash] in
+                guard try tables.keepsAllFiles() else { return [] }
+                return try page.sizes.keys.filter { hash in
+                    try db.row("SELECT 1 FROM blob_want WHERE hash = ?", [hash]) == nil
+                        && blobs.contains(hash)
+                }
+            }
+            var present: Set<ContentHash> = []
+            if !toFlush.isEmpty {
+                pinFlushes += 1
+                let failures = blobs.store(toFlush.map { ($0, nil) })
+                present = Set(toFlush.filter { failures[$0] == nil })
+            }
             try await transaction(by: .engine) {
                 guard try tables.keepsAllFiles() else {
                     wasOff = true
@@ -102,7 +117,7 @@ extension LogStore {
                         WHERE pinned & ?3 = 0
                         """, [
                             hash, time, BlobWant.Reasons.pinnedByAll.rawValue,
-                            blobs.contains(hash) ? SQLValue.integer(time) : .null,
+                            present.contains(hash) ? SQLValue.integer(time) : .null,
                         ])
                 }
                 result.count! += try tables.pinnedByAll() - before
