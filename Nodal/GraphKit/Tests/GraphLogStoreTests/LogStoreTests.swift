@@ -615,6 +615,22 @@ import Testing
         #expect(left == [String(hash.hex.prefix(2))])
     }
 
+    /// Not even the folder is made, which comes before the first byte of a copy.
+    @Test func refusesTooLargeContentBeforeCopyingIt() throws {
+        let file = scratch.root.appending(path: "file")
+        try Data().write(to: file)
+        let size = ContentStore.maximumSize + 1
+        // It is sparse, so it takes no space.
+        #expect(truncate(file.path, off_t(size)) == 0)
+        let blobs = ContentStore(root: scratch.root.appending(path: "blobs"))
+        #expect(throws: LogStoreError.blobTooLarge(bytes: size)) {
+            try blobs.store(contentsOf: file)
+        }
+        let mapped = try Data(contentsOf: file, options: .alwaysMapped)
+        #expect(throws: LogStoreError.blobTooLarge(bytes: size)) { try blobs.store(mapped) }
+        #expect(!FileManager.default.fileExists(atPath: blobs.root.path))
+    }
+
     /// Whoever stored a file may have been killed before it flushed the folder. A folder that
     /// can't be opened for that, but whose files can, shows that it is done.
     @Test func filesThatAreThereAreFlushed() throws {

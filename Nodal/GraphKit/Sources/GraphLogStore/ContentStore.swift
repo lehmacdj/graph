@@ -32,7 +32,7 @@ public struct ContentStore: Sendable {
     /// storage, so a transaction that refers to it may commit.
     public func store(_ content: Data) throws -> DataContent {
         var rest = content[...]
-        return try store {
+        return try store(size: content.count) {
             defer { rest = rest.dropFirst(Self.pieceSize) }
             return Data(rest.prefix(Self.pieceSize))
         }
@@ -41,7 +41,7 @@ public struct ContentStore: Sendable {
     /// Stores a copy of the file's content, read in pieces.
     public func store(contentsOf file: URL) throws -> DataContent {
         let file = try LocalFile(file.path, O_RDONLY)
-        return try store { try file.read(upTo: Self.pieceSize) }
+        return try store(size: file.size()) { try file.read(upTo: Self.pieceSize) }
     }
 
     /// The blob's content, checked against its name.
@@ -98,15 +98,20 @@ public struct ContentStore: Sendable {
         }
     }
 
-    private func store(_ nextPiece: () throws -> Data) throws -> DataContent {
+    /// Refuses content that is too large before it copies any of it, which would take long and
+    /// could fill the disk. A file can grow after its size was read, so the copy is checked too.
+    private func store(size: Int, _ nextPiece: () throws -> Data) throws -> DataContent {
+        try Self.checkSize(UInt64(size))
         let writer = try writer()
         while case let piece = try nextPiece(), !piece.isEmpty {
-            guard writer.size + UInt64(piece.count) <= Self.maximumSize else {
-                throw LogStoreError.blobTooLarge(bytes: writer.size + UInt64(piece.count))
-            }
+            try Self.checkSize(writer.size + UInt64(piece.count))
             try writer.write(piece)
         }
         return try writer.finish()
+    }
+
+    private static func checkSize(_ bytes: UInt64) throws {
+        guard bytes <= maximumSize else { throw LogStoreError.blobTooLarge(bytes: bytes) }
     }
 
     /// Deletes the temporary files that nobody has written to since `date`:

@@ -39,9 +39,9 @@ import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
+import Data.Foldable qualified as Foldable
 import Error.SystemFailure (systemReason)
 import Error.UserError
-import Data.Foldable qualified as Foldable
 import Foreign.C.Error (eINTR, getErrno, throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
 import Models.NID
@@ -50,6 +50,7 @@ import System.Directory
   ( createDirectoryIfMissing,
     doesFileExist,
     listDirectory,
+    removeDirectory,
     removeFile,
     renameFile,
   )
@@ -57,7 +58,7 @@ import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile, openBinaryTempFile)
 import System.IO.Error (isFullError)
 import System.IO.Unsafe (unsafeInterleaveIO)
-import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode, setFileMode)
+import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode, setFileMode, setFileSize)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly),
@@ -94,16 +95,26 @@ maximumBlobSize = 4 * 1024 * 1024 * 1024
 contentOf :: FilePath -> LByteString -> IO Content
 contentOf graphDir = inlineOr (storeBlob graphDir)
 
--- | 'contentOf' for a graph that nobody uses yet, whose blobs are on stable
--- storage only after a 'flushNewBlobs' that follows: this only hands them to
--- the drive, since having the drive empty its cache for each of many files
+-- | 'contentOf' for a file and a graph that nobody uses yet, whose blobs are on
+-- stable storage only after a 'flushNewBlobs' that follows: this only hands them
+-- to the drive, since having the drive empty its cache for each of many files
 -- takes minutes
-contentOfNewGraph :: FilePath -> LByteString -> IO Content
-contentOfNewGraph graphDir = inlineOr \bytes ->
-  writeBlob graphDir syncToDrive bytes \temporary digest -> do
-    let path = blobPath graphDir digest
-    createDirectoryIfMissing True (takeDirectory path)
-    renameFile temporary path
+contentOfNewGraph :: FilePath -> FilePath -> IO Content
+contentOfNewGraph graphDir file = withBinaryFile file ReadMode \h -> do
+  -- before any of it is copied, which takes long and may fill the disk
+  hFileSize h >>= refuseTooLarge
+  L.hGetContents h >>= inlineOr \bytes ->
+    writeBlob graphDir syncToDrive bytes \temporary digest -> do
+      let path = blobPath graphDir digest
+      createDirectoryIfMissing True (takeDirectory path)
+      renameFile temporary path
+
+-- | Fail if a writer takes no content of this size
+refuseTooLarge :: (Integral a) => a -> IO ()
+refuseTooLarge size =
+  when (toInteger size > toInteger maximumBlobSize) . throwIO . OtherError $
+    "the data is larger than 4 GiB, the most that a graph can hold in one"
+      <> " node (blob-too-large)"
 
 inlineOr :: (LByteString -> IO Content) -> LByteString -> IO Content
 inlineOr store bytes
@@ -178,9 +189,8 @@ writeBlob graphDir flush bytes place =
       [] -> pure size
       chunk : chunks -> do
         let size' = size + fromIntegral (length chunk)
-        when (size' > maximumBlobSize) . throwIO . OtherError $
-          "the data is larger than 4 GiB, the most that a graph can hold in one"
-            <> " node (blob-too-large)"
+        -- (a file can have grown since its size was read)
+        refuseTooLarge size'
         hPut h chunk
         hashPiece hashing chunk
         size' `seq` writeChunks h hashing size' chunks
@@ -453,6 +463,16 @@ spec_logBlobs = do
     storeBlobs dir [L.fromStrict large, L.fromStrict large <> L.fromStrict rest]
       `shouldThrow` isPermissionError
     listDirectory (blobsDirectory dir) `shouldReturn` []
+  it "refuses a file above the largest size before it copies any of it" $ inGraph \dir -> do
+    let file = dir </> "file"
+    writeFile file ("" :: ByteString)
+    -- (sparse, so it takes no space)
+    setFileSize file (fromIntegral maximumBlobSize + 1)
+    -- to begin a copy would fail otherwise, without this directory
+    removeDirectory (blobsDirectory dir)
+    contentOfNewGraph dir file `shouldThrow` \(e :: UserError) ->
+      "(blob-too-large)" `isInfixOf` tshow e
+    listDirectory dir `shouldReturn` ["file"]
   it "takes a damaged file for none, and replaces it" $ inGraph \dir -> do
     _ <- storeBlob dir (L.fromStrict large)
     writeFile (blobPath dir digest) ("wrong" :: ByteString)

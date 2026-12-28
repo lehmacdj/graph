@@ -21,7 +21,6 @@ import DAL.Log.Store qualified as Store
 import DAL.Log.SyncWarnings (shellWord)
 import DAL.RawGraph (runRawGraphWithPath)
 import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query)
-import Data.ByteString.Lazy qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime)
@@ -448,7 +447,7 @@ build reached program cutFutureTimes source new plan withData = do
         row -> fail ("a change has the time " <> show row)
     importData n answer =
       ( do
-          content <- withBinaryFile file ReadMode (L.hGetContents >=> contentOfNewGraph new)
+          content <- contentOfNewGraph new file
           (content,) <$> traverse (evidenceOf n) answer
       )
         `catchAny` \e ->
