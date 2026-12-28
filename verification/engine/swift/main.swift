@@ -1130,11 +1130,9 @@ final class World: @unchecked Sendable {
         try await askFor(d, store)
     }
 
-    /// After each discovery, the engine tries again to remove a request that stayed.
-    func removeRequest(
-        _ d: Device, _ engine: SyncEngine, after cycle: SyncEngine.Cycle
-    ) async throws {
-        guard cycle.hasDiscovered, d.entry.origin != nil, d.engine === engine else { return }
+    /// After each cycle, the engine tries again to remove a request that stayed.
+    func removeRequest(_ d: Device, _ engine: SyncEngine) async throws {
+        guard d.entry.origin != nil, d.engine === engine else { return }
         do {
             _ = try await Entry(self, d, isOwn: true).removeRequest(of: open(d), as: d.entry)
             count("requests removed while the engine runs")
@@ -1566,12 +1564,12 @@ final class World: @unchecked Sendable {
     ) async throws -> SyncEngine.Cycle? {
         guard depth == 1 else {
             let cycle = try await engine.completeCycle(occasion)
-            try await removeRequest(d, engine, after: cycle)
+            try await removeRequest(d, engine)
             return cycle
         }
         return try await crashable(isStoppable: true) {
             let cycle = try await self.steps(d, engine, occasion)
-            try await self.removeRequest(d, engine, after: cycle)
+            try await self.removeRequest(d, engine)
             return cycle
         }
     }
@@ -1612,7 +1610,7 @@ final class World: @unchecked Sendable {
         let cycle = await engine.cycle(occasion)
         beside = nil
         if random.chance(0.3) { return cycle }
-        try await removeRequest(d, engine, after: cycle)
+        try await removeRequest(d, engine)
         _ = try await engine.serveFiles()
         beside = engine
         return await engine.cycle(occasion)
