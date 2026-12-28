@@ -585,6 +585,12 @@ spec_typesOfData = do
       (name,) . length <$> typed dir (encodeUtf8 (pack name)) `shouldReturn` (name, 1)
     _ <- vi dir "printf \"\\377\\000\\n\" > $0" "at s/name vi"
     length <$> typed dir "\255\0\n" `shouldReturn` 1
+  it "drops no half of a character of UTF-16, which file(1) calls text" $ inGraph \_ dir -> do
+    done "text a hello\nmk s/name/n" dir
+    done ("tag " <> show mimeTypesNID <> "/text/noeol a") dir
+    for_ [("a", 1), ("s/name", 2)] \(at', count) -> do
+      _ <- vi dir "printf \"\\376\\377\\000a\\000\\n\" > $0" ("at " <> at' <> " vi")
+      (at',) . length <$> typed dir "\xfe\xff\0a\0\n" `shouldReturn` (at', count)
   it "refuses to show what is no image" $ inGraph \_ dir -> do
     done "text a hello" dir
     (code, _, err) <- ge dir "at a si"

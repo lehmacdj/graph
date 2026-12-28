@@ -13,6 +13,7 @@ import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
+import Data.ByteString qualified as B
 import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
@@ -2499,10 +2500,11 @@ splitNode n version = do
 -- would be another one: it ends in a newline only if it did before (given first)
 -- or if the user left an empty last line. Other data is stored as the editor
 -- saved it: in a file that isn't text, the last byte can be a newline that
--- belongs to it.
+-- belongs to it, and in text that isn't UTF-8, half of a character.
 withoutAddedNewline :: Maybe ByteString -> ByteString -> ByteString
 withoutAddedNewline original saved
   | maybe False ("\n" `isSuffixOf`) original = saved
+  | not (B.isValidUtf8 saved) || 0 `elem` saved = saved
   | otherwise = fromMaybe saved (stripSuffix "\n" saved)
 
 spec_withoutAddedNewline :: Spec
@@ -2514,6 +2516,10 @@ spec_withoutAddedNewline = do
     withoutAddedNewline (Just "a\n") "ab\n" `shouldBe` "ab\n"
     withoutAddedNewline Nothing "a\n\n" `shouldBe` "a\n"
     withoutAddedNewline (Just "a\n") "a" `shouldBe` "a"
+  it "keeps the last byte of what isn't UTF-8, or has U+0000" do
+    for_ ["\255\n", "\0a\0\n"] \saved ->
+      withoutAddedNewline Nothing saved `shouldBe` saved
+    withoutAddedNewline Nothing "\195\169\n" `shouldBe` "\195\169"
 
 -- | Whether an error is how @fsck@ or @fix@ says that it found or left
 -- damage. They fail for the exit code, having done all they do.
