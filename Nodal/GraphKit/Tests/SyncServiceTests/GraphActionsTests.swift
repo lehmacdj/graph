@@ -100,6 +100,24 @@ extension LogStore {
         #expect(try mac.configuration.load().graphs.map(\.graph) == [asking])
     }
 
+    /// A backup from before a merge is here. No engine can look at its bucket, so it doesn't move
+    /// from there, but the user can say that it is to sync as a graph of its own.
+    @Test func configuresAnotherGraphThanTheEntry() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let dialog = Dialog()
+        let actions = dialog.actions(store, on: mac)
+        try await actions.configure(remote(mac))
+        try await store.endFirstSync()
+        try mac.configuration.change { ($0.graphs[0].graphID, $0.graphs[0].prefix) = (testGraph, "q") }
+        try await actions.configure(remote(mac, prefix: "r"))
+        #expect(dialog.asked.withLock { $0.count } == 1)
+        let graph = try await store.graphID()
+        #expect(try mac.configuration.load().graphs.map(\.graph)
+            == [ConfiguredGraph(graph, remote: remote(mac, prefix: "r"))])
+        #expect(try await store.syncState().remote == mac.place)
+    }
+
     /// The app has no commands and options, but the same ways out.
     @Test func namesWhatTheAppHasForAnotherBucket() async throws {
         let mac = Mac()

@@ -365,8 +365,8 @@ public struct GraphActions: Sendable {
     public func configure(_ remote: RemoteOptions) async throws {
         let entry = try context.configuration.load().graph(directory: path)
         let state = try await store.syncState()
-        if state.mode == .synced, let entry, entry.remote.remote != remote.remote,
-            state.remote != remote.remote {
+        if state.mode == .synced, let entry, entry.graphID == state.graph,
+            entry.remote.remote != remote.remote, state.remote != remote.remote {
             return try await repair(remote)
         }
         try await add(remote)
@@ -427,7 +427,7 @@ public struct GraphActions: Sendable {
         // Soon, but also if it fails after it has replaced the entry.
         var hasWarned = false
         defer { if !hasWarned { warnOfLosses(since: configuration) } }
-        try await leave(
+        let origin = try await leave(
             isAgreed: isAgreed,
             question: { state in
                 let now = state.mode == .local ? "isn't synced"
@@ -451,7 +451,7 @@ public struct GraphActions: Sendable {
         warnOfLosses(since: configuration)
         hasWarned = true
         warnOfPlace()
-        guard try await waitForStep("merge", to: GraphPlace(graph, remote.remote)) else { return }
+        guard try await waitForStep(origin) else { return }
         say("Merged \(path) into graph \(graph.hex), which syncs with \(remote.remote)")
         try await waitForRepair()
     }
@@ -466,11 +466,14 @@ public struct GraphActions: Sendable {
         throw change
     }
 
-    /// Waits until an engine starts, which first takes the graph to its new place.
+    /// Waits until an engine starts, which first takes the graph to its new place. After
+    /// `graph-already-exists`, a merge leads to where the graph is, and only the device changes.
     /// - Returns: false if no engine runs. Then this has said so.
-    private func waitForStep(_ name: String, to place: GraphPlace) async throws -> Bool {
-        try await waitForEngine("The \(name)", showsProblems: false) {
-            $0.place == place ? nil : "Waiting for the sync service to begin the \(name)"
+    private func waitForStep(_ origin: GraphOrigin) async throws -> Bool {
+        let name = origin.kind.name
+        return try await waitForEngine("The \(name)", showsProblems: false) {
+            $0.place == origin.to && !origin.fits($0)
+                ? nil : "Waiting for the sync service to begin the \(name)"
         }
     }
 
@@ -481,7 +484,7 @@ public struct GraphActions: Sendable {
         try new.checkEndpoint()
         try requireCredentials(new)
         let graph = try await store.syncState().graph
-        try await leave(
+        let origin = try await leave(
             isAgreed: isAgreed, prompt: warning.map { _ in "Go on without that? [y/N] " },
             question: { state in
                 warning ?? """
@@ -500,7 +503,7 @@ public struct GraphActions: Sendable {
             })
         say("Move the graph on its other devices too, and keep the old bucket until each of them has "
             + "synced with the new one")
-        guard try await waitForStep("move", to: GraphPlace(graph, new.remote)) else { return }
+        guard try await waitForStep(origin) else { return }
         say("Moved \(path) to \(new.remote)")
         try await waitForRepair()
     }
@@ -508,11 +511,12 @@ public struct GraphActions: Sendable {
     /// Checks, looks at the bucket that the graph leaves, asks, and writes the request. If
     /// something has come up since the look, it begins again.
     /// - Parameter question: what the step does, with both buckets.
+    /// - Returns: the request.
     private func leave(
         isAgreed: Bool, prompt: String? = nil,
         question: (SyncState) -> String,
         plan: @escaping @Sendable (GraphRecovery) async throws -> GraphRecovery.Plan
-    ) async throws {
+    ) async throws -> GraphOrigin {
         let entry = context.configuration.entry(directory: path)
         let recovery = recovery
         while true {
@@ -528,7 +532,8 @@ public struct GraphActions: Sendable {
                 try await confirm(
                     [report?.description, text].compactMap(\.self).joined(separator: "\n"),
                     prompt ?? "Go on? [y/N] ", isAgreed: isAgreed)
-                return try await carryOut(plan, after: report)
+                try await carryOut(plan, after: report)
+                return plan.origin
             } catch LogStoreError.lookAgain {
                 say("The graph, or what other devices have sent, has changed meanwhile, so this looks "
                     + "again (look-again)")
@@ -793,8 +798,9 @@ public struct GraphActions: Sendable {
             return try await move(to: given, isAgreed: isAgreed)
         }
         if let given, given.region != entry.region {
+            let add = shellCommand("ge sync add", shellQuoted(path), given.arguments)
             warn("The graph is configured with the region \(entry.region), and the repair doesn't "
-                + "change that. ge sync add with the remote options does (region-ignored)")
+                + "change that. \(add) does (region-ignored)")
         }
         if place != state.place {
             // Somebody has changed the entry, which was no request.

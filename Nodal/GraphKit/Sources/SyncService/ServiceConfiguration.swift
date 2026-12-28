@@ -133,6 +133,13 @@ public struct GraphConfiguration: Codable, Sendable, Equatable {
 
     public var isPaused: Bool { graph.isPaused }
 
+    /// What the entry is after the step to a new place, with the fields that this version doesn't know.
+    var withoutRequest: GraphConfiguration {
+        var entry = self
+        entry.origin = nil
+        return entry
+    }
+
     var url: URL { URL(filePath: directory, directoryHint: .isDirectory) }
 
     /// What joins the graph again.
@@ -413,10 +420,14 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         return losses
     }
 
+    /// The entries that count: one for each directory.
+    var entries: [GraphConfiguration] { directories.compactMap(graph(directory:)) }
+
     /// The entries whose directories hold no graph, as a join leaves one that is stopped before it
-    /// creates the graph.
+    /// creates the graph. Not one with a move or a merge that waits: its graph was taken away, and
+    /// a join would lose the request.
     public var withoutAGraph: [GraphConfiguration] {
-        graphs.filter { (try? LogStore.isFree($0.url)) == true }
+        entries.filter { $0.origin == nil && (try? LogStore.isFree($0.url)) == true }
     }
 
     /// The same once another step has replaced the entry in the file. Nothing if none has.

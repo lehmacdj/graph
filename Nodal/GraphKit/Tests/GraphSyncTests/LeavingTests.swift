@@ -202,6 +202,18 @@ import Testing
         let report = try await b.look()
         #expect(report.unfinished?.contains(code) == true)
         #expect(!report.isComplete)
+        // The ways out as the user can run them, and as the app has them.
+        let ways = [
+            "no entry": ("with `ge sync add \(b.store.directory.path)`, and", "“Enable sync”"),
+            "other entry": (
+                "with `ge sync add \(b.store.directory.path) --endpoint \(testRemote.endpoint) ",
+                "“Change the storage”"),
+        ]
+        if let (command, name) = ways[reason] {
+            let app = SyncAdvice.app.adapted("\(report)", of: b.store.directory)
+            #expect("\(report)".contains(command), "\(report)")
+            #expect(app.contains("first, cancel, sync the graph there with \(name) in the"), "\(app)")
+        }
         #expect(Set(report.files.keys) == (try await a.files()))
         #expect("\(report)".contains("old-bucket-unread"))
         #expect("\(report)".contains("blob-missing"))

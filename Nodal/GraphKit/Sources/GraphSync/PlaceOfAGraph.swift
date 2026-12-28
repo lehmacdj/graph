@@ -109,7 +109,7 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
     func text(waiting: String = "") -> String {
         let isSame = recorded.graph == configured.graph
         let word = shellQuoted(directory.path)
-        let add = command("ge sync add", word, at: recorded.remote)
+        let add = shellCommand("ge sync add", word, at: recorded.remote)
         var text = isSame ? "this graph" : "this graph, \(recorded.graph.hex),"
         text += !isSynced ? " isn't synced, but its configuration names "
             : recorded.remote.map { " syncs with \($0), but its configuration names " }
@@ -128,7 +128,7 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
                 + (recorded.remote == nil ? "" : ". If it is to stay where it is, \(add) corrects the "
                     + "configuration")
         }
-        let merge = command(
+        let merge = shellCommand(
             "ge sync join --merge", word, configured.graph.hex, at: configured.remote)
         return text + "If it was merged into the graph there, \(merge) merges this copy too"
             + (isSame ? "" : ". If it is to sync as a graph of its own, \(add) does that")
@@ -148,17 +148,6 @@ extension SyncState {
     }
 }
 
-/// A command for a user who may have to add a region, which no database records.
-/// - Parameter arguments: as a shell takes them.
-private func command(_ program: String, _ arguments: String..., at remote: SyncRemote?) -> String {
-    let words = arguments.joined(separator: " ")
-    guard let remote else { return shellCommand(program, words) }
-    return shellCommand(
-        program, words, "--endpoint", shellQuoted(remote.endpoint), "--bucket",
-        shellQuoted(remote.bucket), "--prefix", shellQuoted(remote.prefix))
-        + " (and --region if the bucket needs another one than auto)"
-}
-
 extension GraphOrigin {
     /// Whether it is about a database in this state, which hasn't gone yet (`LogStore.go`).
     package func fits(_ state: SyncState) -> Bool {
@@ -169,8 +158,8 @@ extension GraphOrigin {
     func command(_ directory: URL) -> String {
         let word = shellQuoted(directory.path)
         return switch kind {
-        case .move: GraphSync.command("ge sync repair", word, at: to.remote)
-        case .merge: GraphSync.command("ge sync join --merge", word, to.graph.hex, at: to.remote)
+        case .move: shellCommand("ge sync repair", word, at: to.remote)
+        case .merge: shellCommand("ge sync join --merge", word, to.graph.hex, at: to.remote)
         }
     }
 

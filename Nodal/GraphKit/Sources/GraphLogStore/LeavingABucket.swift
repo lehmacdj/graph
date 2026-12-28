@@ -156,12 +156,21 @@ public actor LastLook {
         } else if source.mode == .synced, source.remote == nil {
             refusal = "This graph's database doesn't say which bucket it syncs with (no-remote)"
         } else if source.mode == .synced, configured != source.place {
-            let reason = configured == nil
-                ? "syncing isn't set up for this graph on this device (not-configured)"
-                : "the sync configuration names another place for this directory (remote-changed)"
-            refusal = "Nothing can look there now, since \(reason). To look there first, answer no, "
-                + (oldPath.map { "and move the directory back to \($0), where it is configured" }
-                    ?? "sync the graph there with ge sync add, and then try again")
+            if let oldPath {
+                refusal = "Nothing can look there now, since a move or a merge of this graph waits at "
+                    + "\(oldPath), where it was. If the directory is moved back there, that goes on, "
+                    + "as it was asked for (move-pending)"
+            } else {
+                let reason = configured == nil
+                    ? "syncing isn't set up for this graph on this device (not-configured)"
+                    : "the sync configuration names another place for this directory (remote-changed)"
+                // Without a bucket, it would leave an entry that names another one as it is.
+                let add = shellCommand(
+                    "ge sync add", shellQuoted(store.directory.path),
+                    at: configured == nil ? nil : source.remote)
+                refusal = "Nothing can look there now, since \(reason). To look there first, answer "
+                    + "no, sync the graph there with \(add), and then try again"
+            }
         } else {
             try await store.requestRepair()
         }

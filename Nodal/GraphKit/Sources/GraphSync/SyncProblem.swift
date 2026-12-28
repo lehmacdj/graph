@@ -52,6 +52,7 @@ extension SyncAdvice {
         }
         replace(": give --merge to do that\\b", ". Choose another name for the new one")
         replace("--force\\b", "“Retire without sending”")
+        replace("\\banswer no\\b", "cancel")
         // On iOS nobody can read it.
         replace(", and its log has the reason if that takes long", "")
         replace("\\bon this Mac\\b", "on this device")

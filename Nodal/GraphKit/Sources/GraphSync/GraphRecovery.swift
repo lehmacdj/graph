@@ -41,11 +41,17 @@ public struct GraphRecovery: Sendable {
         fileprivate let graph: GraphID
         fileprivate let remote: RemoteOptions
 
+        /// The request that `carryOut` writes.
+        package var origin: GraphOrigin {
+            GraphOrigin(
+                kind, from: source.place, to: GraphPlace(graph, remote.remote), device: source.device)
+        }
+
         /// Whether the graph has another bucket, which may hold what this device lacks. For a
         /// move to where the entry leads already, nothing can look there, and the caller says so.
         public var needsLook: Bool {
             source.needsLook
-                && !(kind == .move && configured == GraphPlace(graph, remote.remote))
+                && !(kind == .move && configured == origin.to)
         }
     }
 
@@ -145,8 +151,7 @@ public struct GraphRecovery: Sendable {
                 try Task.checkCancellation()
                 var new = entry ?? ConfiguredGraph(plan.graph, remote: plan.remote)
                 (new.graph, new.remote) = (plan.graph, plan.remote)
-                new.origin = GraphOrigin(
-                    plan.kind, from: state.place, to: new.place, device: state.device)
+                new.origin = plan.origin
                 entry = new
             }
         }

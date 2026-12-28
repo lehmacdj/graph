@@ -55,3 +55,14 @@ extension LogTables {
 
     func setRemote(_ key: String, _ remote: SyncRemote) throws { try setJSON(key, remote) }
 }
+
+/// A command for a user who may have to add a region, which no database records.
+/// - Parameter arguments: as a shell takes them.
+package func shellCommand(_ program: String, _ arguments: String..., at remote: SyncRemote?) -> String {
+    let words = arguments.joined(separator: " ")
+    guard let remote else { return shellCommand(program, words) }
+    return shellCommand(
+        program, words, "--endpoint", shellQuoted(remote.endpoint), "--bucket",
+        shellQuoted(remote.bucket), "--prefix", shellQuoted(remote.prefix))
+        + " (and --region if the bucket needs another one than auto)"
+}

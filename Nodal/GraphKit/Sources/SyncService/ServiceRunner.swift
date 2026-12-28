@@ -153,14 +153,9 @@ private actor Service {
                     + "\(entry.reason), so no engine runs for it (unreadable-entry)")
             }
         }
-        // Of a directory with several entries, the first one counts, or none if one can't be read.
-        var places = Set(configuration.unreadable.compactMap(\.directory).compactMap { FileID($0) })
-        let entries = configuration.graphs.filter {
-            FileID($0.directory).map { places.insert($0).inserted } ?? true
-        }
         let wanted = Dictionary(
-            entries.filter { !$0.graph.isStopped }.map { ($0.directory, $0) },
-            uniquingKeysWith: { first, _ in first })
+            uniqueKeysWithValues: configuration.entries.filter { !$0.graph.isStopped }
+                .map { ($0.directory, $0) })
         let before = credentials
         credentials = [:]
         for bucket in ServiceConfiguration(graphs: Array(wanted.values)).bucketsWithCredentials {
@@ -382,18 +377,16 @@ private actor EntryRunner {
     private func goToItsPlace(_ store: LogStore, _ now: GraphConfiguration) async throws {
         unremoved = nil
         guard let origin = now.origin else { return }
-        let directory = now.directory
+        let directory = now.directory, after = now.withoutRequest
         do {
-            let (after, failure) = try await context.configuration.entry(directory: directory)
-                .finishRequest(of: store, as: now.graph) { [weak self] in
-                    await self?.expect(GraphConfiguration(directory: directory, $0))
-                }
+            let (_, failure) = try await context.configuration.entry(directory: directory)
+                .finishRequest(of: store, as: now.graph) { [weak self] _ in await self?.expect(after) }
             if let failure {
                 unremoved = (now, describe(failure))
                 return log("The request for \(origin.what) couldn't be removed from the configuration "
                     + "of \(directory). The sync service tries that again: \(describe(failure))")
             }
-            own = [GraphConfiguration(directory: directory, after)]
+            own = [after]
         } catch is EntryHasChanged {
             throw IsOutOfDate()
         }
@@ -407,12 +400,11 @@ private actor EntryRunner {
     /// Tries again to remove the request of a step that is done, if one is left.
     private func removeRequest(of store: LogStore) async {
         guard let (now, last) = unremoved, directory == FileID(now.directory) else { return }
+        let after = now.withoutRequest
         do {
-            let after = try await context.configuration.entry(directory: now.directory)
-                .removeRequest(of: store, as: now.graph) { [weak self] in
-                    await self?.expect(GraphConfiguration(directory: now.directory, $0))
-                }
-            own = [GraphConfiguration(directory: now.directory, after)]
+            _ = try await context.configuration.entry(directory: now.directory)
+                .removeRequest(of: store, as: now.graph) { [weak self] _ in await self?.expect(after) }
+            own = [after]
             unremoved = nil
             log("Removed the request that was left in the configuration of \(now.directory)")
         } catch is EntryHasChanged {
