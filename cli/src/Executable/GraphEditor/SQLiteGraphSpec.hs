@@ -499,8 +499,12 @@ spec_sqliteGraph = againIfGeIsKilled do
               & setStdout nullStream
               & setStderr (useHandleClose standardError)
               & setEnv environment
-      -- read while ge runs, which waits where the socket is full
-      written <- withProcessTerm config \_ -> timeout 60000000 (Socket.recv ours 65536)
+      -- read while ge runs, which waits where the socket is full, and until it has
+      -- ended by itself: to stop it at that moment can fail
+      written <- withProcessTerm config \p -> do
+        first' <- timeout 60000000 (Socket.recv ours 65536)
+        _ <- withAsync (forever (Socket.recv ours 65536)) \_ -> waitExitCode p
+        pure first'
       written `shouldSatisfy` maybe False \line ->
         "there is no graph at " `isPrefixOf` line && "\n" `isSuffixOf` line
   it "goes on with an interrupted creation, which is no graph" $ inScratch \scratch -> do
