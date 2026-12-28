@@ -270,6 +270,30 @@ private final class HangingBucket: ObjectStore {
         for store in [moving, merging, local] { #expect(try await store.pendingMerge() == nil) }
     }
 
+    /// Nobody waits for the end of an interrupted merge, so a notice says what was lost with an entry
+    /// that couldn't be read.
+    @Test func tellsOfALostPause() async throws {
+        let app = App(), store = try await app.create("g")
+        try changeEntry(in: app.file) {
+            $0["bucket"] = nil
+            $0["region"] = "eu-west-1"
+            $0["pausedSince"] = "2027-01-15T08:00:00Z"
+        }
+        var target = app.remote
+        target.prefix = "q"
+        let state = try await store.syncState()
+        try await store.merge(into: .random(), at: target, key: state.key!, from: state)
+        // Only the first start finds something to end.
+        for _ in 0..<2 { await app.service.finishInterrupted(in: [app.graph("g")]).value }
+        #expect(try app.entry("g") == ConfiguredGraph(remote: target))
+        let notices = try await store.notices()
+        #expect(notices.count == 2 && notices.allSatisfy { $0.hasPrefix("entry replaced: ") })
+        #expect(notices.first?.contains("It had a pause, which is lost") == true)
+        #expect(notices.last?.contains("the region eu-west-1") == true)
+        let shown = SyncAdvice.app.adapted(try #require(notices.first), of: app.graph("g"))
+        #expect(shown.contains("“Pause” in the sync settings pauses it (stop-lost)"))
+    }
+
     /// A graph that can't be opened doesn't keep the others from it, and stays stopped.
     @Test func damagedGraphStaysStopped() async throws {
         let app = App()

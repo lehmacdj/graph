@@ -162,4 +162,7 @@ public enum NoticeKind: String, Sendable {
     /// Changes that waited for an update of this program have applied.
     case appliedAfterUpdate = "applied after update"
     case keyNeeded = "key needed"
+    /// A recovery that ended by itself has replaced an entry of the sync configuration that
+    /// couldn't be read, and something was lost with it.
+    case entryReplaced = "entry replaced"
 }

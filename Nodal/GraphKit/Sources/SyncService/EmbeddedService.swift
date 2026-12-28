@@ -55,9 +55,8 @@ public final class EmbeddedService {
             paths += configured.map(\.directory).filter { !paths.contains($0) }
             for path in paths {
                 do {
-                    guard let losses = try await Self.finishInterrupted(path, context) else { continue }
+                    guard try await Self.finishInterrupted(path, context) else { continue }
                     logger.notice("Finished an interrupted recovery of \(path, privacy: .public)")
-                    for loss in losses { logger.warning("\(loss, privacy: .public)") }
                 } catch {
                     logger.error("""
                         Can't look for an interrupted recovery of \(path, privacy: .public): \
@@ -68,19 +67,23 @@ public final class EmbeddedService {
         }
     }
 
-    /// - Returns: what was lost with an entry that couldn't be read. Nil if there was no recovery.
+    /// - Returns: false if there was none.
     @concurrent private nonisolated static func finishInterrupted(
         _ path: String, _ context: ServiceContext
-    ) async throws -> [String]? {
+    ) async throws -> Bool {
         try checkGraph(at: path)
         let store = try LogStore(
             at: URL(filePath: path, directoryHint: .isDirectory), options: context.storeOptions)
         let entry = context.configuration.entry(directory: path)
         let hasMarks = try await entry.read()?.recoveries.isEmpty == false
-        guard try await store.pendingMerge() != nil || hasMarks else { return nil }
+        guard try await store.pendingMerge() != nil || hasMarks else { return false }
         let before = try context.configuration.load()
         try await GraphRecovery(store, entry: entry).resume(keepsPause: true)
-        return before.losses(path, since: context.configuration)
+        // Nobody waits for this, so it stays until the user has seen it.
+        for loss in before.losses(path, since: context.configuration) {
+            try await store.addNotice(.entryReplaced, loss)
+        }
+        return true
     }
 
     /// Syncs the configured graphs until `stop`. Nothing if it does already.
