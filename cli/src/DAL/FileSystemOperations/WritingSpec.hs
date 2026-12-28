@@ -1,13 +1,11 @@
 module DAL.FileSystemOperations.WritingSpec where
 
-import Control.DeepSeq (NFData)
 import DAL.DirectoryFormat (metadataFile)
 import DAL.FileSystemOperations.Data
 import DAL.FileSystemOperations.Metadata
 import DAL.Interpreters.GraphEditingSpec (directoryContents)
 import DAL.RawGraph
 import DAL.Serialization (serializeNodeEx)
-import Data.Aeson (ToJSON (..))
 import Error.UserError
 import Models.Connect
 import Models.NID

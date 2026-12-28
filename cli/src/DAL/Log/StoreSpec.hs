@@ -14,7 +14,6 @@ import DAL.SQLite.Database
   ( Connection (..),
     Hlc (..),
     SQLData (..),
-    Tag (..),
     closeDatabase,
     databaseFileName,
     execute,

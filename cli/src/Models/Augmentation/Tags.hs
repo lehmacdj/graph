@@ -14,7 +14,6 @@ import Models.Edge
 import Models.Label
 import Models.NID
 import Models.Node
-import Models.Path (memberLabel)
 import Models.Path.Simple
 import Models.Path.TH
 import Models.PathPattern.Match (routeLastEdges)

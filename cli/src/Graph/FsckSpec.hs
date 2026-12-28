@@ -7,7 +7,7 @@ import DAL.RawGraph
 import Data.Aeson qualified as Aeson
 import Data.ByteString qualified as B
 import Data.Map.Strict qualified as Map
-import Data.Time (addUTCTime, getCurrentTime)
+import Data.Time (getCurrentTime)
 import Effect.IOWrapper.Echo
 import Error.UserError
 import Graph.Fsck

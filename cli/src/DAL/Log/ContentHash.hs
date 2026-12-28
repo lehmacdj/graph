@@ -30,7 +30,7 @@ import Crypto.Hash qualified as Crypton
 #if defined(darwin_HOST_OS)
 import Data.ByteString.Internal qualified as B (create)
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
-import Foreign (ForeignPtr, Ptr, Word32, Word8, castPtr, mallocForeignPtrBytes, withForeignPtr)
+import Foreign (ForeignPtr, Ptr, castPtr, mallocForeignPtrBytes, withForeignPtr)
 import Foreign.C.Types (CInt (..))
 #endif
 

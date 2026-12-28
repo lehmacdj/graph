@@ -44,7 +44,6 @@ import Models.Path.Parse (quoteLabel)
 import MyPrelude
 import System.Directory (doesDirectoryExist, findExecutable, getHomeDirectory, listDirectory, makeAbsolute)
 import System.FilePath (dropTrailingPathSeparator, splitExtension, takeFileName)
-import System.IO.Error (modifyIOError)
 import System.Info (os)
 import System.Posix.Files (fileAccess)
 import System.Random (getStdRandom, uniform)

@@ -31,7 +31,6 @@ import DAL.DTO
 import DAL.DirectoryFormat
 import Data.Aeson qualified as Aeson
 import Data.ByteString qualified as B
-import Data.ByteString.Lazy qualified as BL
 import Error.Catching
 import Error.UserError
 import Foreign.C.Error (Errno (..), eNOENT)
