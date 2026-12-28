@@ -474,7 +474,9 @@ cleaningUpAtSignal action = do
 -- SIGTERM and SIGHUP keep the handler, for which the action is then 'Done'. If
 -- they got back their default action, the runtime would drop one that arrives
 -- as the action ends and that it has not yet passed on. SIGINT gets back the
--- handler before, the runtime's own, which such a one then goes to.
+-- handler before, the runtime's own, which such a one then goes to. That is
+-- for one signal, so that a second Ctrl-C ends a program that is stuck, but
+-- 'Signals.installHandler' returns it as one for all.
 endedBySignals ::
   [Signals.Signal] -> (Signals.Signal -> UntilSignal -> IO ()) -> IO () -> IO a -> IO a
 endedBySignals signals arrives doneLast action = do
@@ -491,12 +493,16 @@ endedBySignals signals arrives doneLast action = do
       for handled \s -> (s,) <$> Signals.installHandler s (Signals.Catch (handler s)) Nothing
     result <- E.try @SomeException (restore action)
     E.uninterruptibleMask_ do
-      for_ old \(s, h) -> when (s == Signals.sigINT) . void $ Signals.installHandler s h Nothing
+      for_ old \(s, h) -> when (s == Signals.sigINT) . void $ Signals.installHandler s (once h) Nothing
       ended <- atomicModifyIORef' state \case
         StoppedBy s -> (StoppedBy s, Just s)
         _ -> (Done, Nothing)
       for_ ended \s -> doneLast >> endNowBy s
     either E.throwIO pure result
+  where
+    once = \case
+      Signals.Catch h -> Signals.CatchOnce h
+      h -> h
 
 -- | How far an action is that signals stop ('endedBySignals')
 data UntilSignal = Running | StoppedBy Signals.Signal | Done
@@ -1043,6 +1049,20 @@ spec_repl = do
         -- were the signal lost, nothing would end the child
         (\pid _ -> join <$> timeout 60000000 (getProcessStatus True False pid))
         `shouldReturn` Just (Terminated Signals.sigINT False)
+  it "ends at the second Ctrl-C after what cleans up, also when it is stuck" $
+    -- the handler before is given back for one signal, as the runtime has its
+    -- own: the next ends a program that no exception reaches
+    inACollectingChild
+      ( \isReady -> do
+          Signals.installHandler Signals.sigINT (Signals.Catch (pure ())) Nothing
+          isReady
+          cleaningUpAtSignal (pure ())
+          Signals.raiseSignal Signals.sigINT
+          Signals.raiseSignal Signals.sigINT
+          exitImmediately (ExitFailure 3)
+      )
+      (\pid _ -> getProcessStatus True False pid)
+      `shouldReturn` Just (Terminated Signals.sigINT False)
   it "runs the handler of an interrupt as unmasked as what was interrupted" do
     -- with the interpreter of the REPL: under a handler that ran masked, a
     -- command would not see the next Ctrl-C
