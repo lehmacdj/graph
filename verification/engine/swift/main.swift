@@ -52,7 +52,7 @@
 //             others, deletes some or all of those, now or later, and puts
 //             objects under merged/. Without loss, nobody may report one.
 //   parallel  an engine reads up to eight segments at once, and their answers
-//             come in any order. A seed doesn't repeat such a run exactly.
+//             come in any order.
 //   many      a device sends many segments in a row
 //   stopped   a cycle is cancelled at a request
 //   unstored  during some cycles, a database refuses some or all segments, as
@@ -71,7 +71,10 @@
 //
 //   swift run -c release EngineRuns 0 100 requests crash between copy restore
 //
-// The system's random sources are replaced, so a seed repeats its run exactly.
+// A seed repeats its run exactly, but for the names of its folders: the program's
+// random numbers come from it, sets have the same order each time, and one thread
+// runs all tasks. So a run doesn't show what only happens if two threads work at
+// the same moment.
 import Foundation
 import GraphEncryption
 import GraphLog
@@ -108,10 +111,16 @@ final class Turn: @unchecked Sendable {
         }
     }
 
-    func give() {
+    /// Returns whether one goes before another that has waited longer.
+    func give() -> Bool {
         lock.withLock {
-            guard !waiting.isEmpty else { return isTaken = false }
-            waiting.remove(at: .random(in: 0..<waiting.count)).resume()
+            guard !waiting.isEmpty else {
+                isTaken = false
+                return false
+            }
+            let next = Int.random(in: 0..<waiting.count)
+            waiting.remove(at: next).resume()
+            return next > 0
         }
     }
 }
@@ -135,7 +144,9 @@ final class Requests: ObjectStore, @unchecked Sendable {
             await Task.yield()
             await turn.take()
         }
-        defer { if isOneOfMany { turn.give() } }
+        defer {
+            if isOneOfMany, turn.give() { world.count("segments answered out of turn") }
+        }
         try Task.checkCancellation()
         try await world.beforeRequest(key, of: self)
         let lost = world.failsNow() || world.failsFiles && key.contains("/blobs/")
@@ -246,7 +257,7 @@ final class World: @unchecked Sendable {
     let bucket = InMemoryObjectStore(pageSize: 3)
     let faults: Set<String>
     let root: URL
-    let graph = GraphID.random()
+    let graph: GraphID
     let keys: InMemoryGraphKeyStore
     let start = ContinuousClock.now
     var devices: [Device] = []
@@ -312,7 +323,9 @@ final class World: @unchecked Sendable {
 
     init(seed: UInt64, faults: Set<String>) throws {
         (random, self.faults) = (Random(state: seed), faults)
+        // Before the first id is drawn, so that a seed does the same after any other
         seedRandom(seed)
+        graph = .random()
         oldGraph = faults.contains("merge") ? GraphID.random() : graph
         keys = faults.contains("merge")
             ? InMemoryGraphKeyStore(World.keys(graph), World.keys(oldGraph))
@@ -1382,7 +1395,7 @@ final class World: @unchecked Sendable {
         options.sleep = { [unowned self] in
             if isParallel {
                 // Others can be answered meanwhile. Nothing happens in a program that was killed.
-                try await Task.sleep(for: .microseconds(.random(in: 0...3_000)))
+                for _ in 0..<Int.random(in: 0...30) { await Task.yield() }
                 if requests.isDead { try await Task.sleep(for: .seconds(1_000_000)) }
                 // The clock stands still, since something else may use it now.
                 return
@@ -1960,12 +1973,29 @@ func seedRandomSources() -> @convention(c) (UInt64) -> Void {
         fatalError("\(library) can't be loaded; build the package with swift build")
     }
     setenv("DYLD_INSERT_LIBRARIES", library, 1)
+    // Otherwise the order of a set depends on its address.
+    setenv("SWIFT_DETERMINISTIC_HASHING", "1", 1)
     var arguments = CommandLine.arguments.map { strdup($0) } + [nil]
     execv(program.path, &arguments)
     fatalError("the program can't start itself again: errno \(errno)")
 }
 
+/// Has the main thread run every task, one after another in the order in which they
+/// become ready, which would depend on the load with several threads. The stores have
+/// queues of their own, which seeded.c puts there too.
+func runTasksInTurn() {
+    typealias Original = @convention(thin) (UnownedJob) -> Void
+    typealias Hook = @convention(thin) (UnownedJob, Original) -> Void
+    guard let hook = dlsym(
+        UnsafeMutableRawPointer(bitPattern: -2), "swift_task_enqueueGlobal_hook")
+    else { fatalError("the Swift runtime has no hook for its tasks") }
+    hook.assumingMemoryBound(to: Hook?.self).pointee = { job, _ in
+        MainActor.shared.enqueue(job)
+    }
+}
+
 let seedRandom = seedRandomSources()
+runTasksInTurn()
 let arguments = Array(CommandLine.arguments.dropFirst())
 let first = UInt64(arguments.first ?? "0")!, runs = UInt64(arguments.dropFirst().first ?? "20")!
 let faults = Set(arguments.dropFirst(2))
