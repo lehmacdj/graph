@@ -1638,6 +1638,9 @@ formal = [
   "test_rebuild.py#test_each_rule_is_needed",
 ]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#spaceForAnInvalidChange",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1647,6 +1650,9 @@ formal = [
   "test_rebuild.py#test_each_rule_is_needed",
 ]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#spaceForAnInvalidChange",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1656,13 +1662,20 @@ formal = [
   "test_rebuild.py#test_each_rule_is_needed",
 ]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#invalidOnesNeedNoSpace",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#damagedOneStaysInvalid",
+]
 
 [[rule]]
 section = "rebuilding"
-text = "The graph then stays usable as it is."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog"]
+text = "After a refusal the graph stays usable as it is."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#spaceForAnInvalidChange",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#otherErrorsStopIt",
+]
 ge = "-"
-gap = "The space failure is unchecked."
 
 [[rule]]
 section = "rebuilding"
@@ -1708,6 +1721,10 @@ formal = [
   "test_rebuild.py#test_each_rule_is_needed",
 ]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#removedStaysRemoved",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#rebuildAppliesAnEditHeldBackByMistake",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1717,7 +1734,11 @@ formal = [
   "test_rebuild.py#test_each_rule_is_needed",
 ]
 ge = "-"
-gap = "The model has no clock."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#removedStaysRemoved",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#clockFollows",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#rebuildAppliesAnEditHeldBackByMistake",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1727,24 +1748,39 @@ formal = [
   "test_rebuild.py#test_each_rule_is_needed",
 ]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#notices",
+]
 
 [[rule]]
 section = "rebuilding"
 text = "One that is still invalid, or whose bytes don't give its id, keeps state 4. None of them stops the rebuild."
 formal = ["test_rebuild.py#test_as_if_it_had_never_been_wrong"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#damagedOneStaysInvalid",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#corruptPage",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#notices",
+]
 
 [[rule]]
 section = "rebuilding"
 text = "The `invalid change` notice about one goes when it gets state 1 or 2."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#notices",
+]
 
 [[rule]]
 section = "rebuilding"
 text = "All are judged before step 3 applies the first change, and not again when an interrupted rebuild goes on."
 formal = ["test_rebuild.py#test_each_rule_is_needed"]
 ge = "-"
-gap = "The model doesn't judge again when the rebuild goes on."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#removedStaysRemoved",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#interruptedAfterJudging",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#goingOnJudgesNothing",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1787,7 +1823,10 @@ formal = [
   "test_rebuild.py#test_as_if_it_had_never_been_wrong",
   "test_rebuild.py#test_each_rule_is_needed",
 ]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#goingOnNeedsSpaceOnlyForTheRest",
+]
 ge = "-"
 
 [[rule]]
