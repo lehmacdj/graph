@@ -662,7 +662,7 @@ extension LogStore {
     @Test func manyFiles() async throws {
         let test = RepairTests(pageSize: 1_000)
         let device = try await test.device()
-        let count = BucketRepair.mostFiles + 200
+        let count = 1_200
         for number in 0..<count {
             let content = try device.store.content(Data("\(number) ".utf8) + Data(count: 1_500))
             try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
@@ -681,7 +681,7 @@ extension LogStore {
     /// Then it goes on when some of them are done.
     @Test func knowsFewFilesAtATime() async throws {
         let device = try await device()
-        let count = BucketRepair.mostFiles + 100
+        let count = 1_100
         for number in 0..<count {
             let content = try device.store.content(Data("\(number) ".utf8) + Data(count: 1_500))
             try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
@@ -689,13 +689,14 @@ extension LogStore {
         let remote = RemoteGraph(store: front, prefix: "", keys: testKeys())
         let files = FileUploads(
             remote: remote, store: device.store, options: testOptions(clock, cache: device.cache))
-        let repair = BucketRepair(remote: remote, store: device.store, files: files)
+        let repair = BucketRepair(
+            remote: remote, store: device.store, files: files, mostFiles: 1_000)
         for _ in 0..<2 { try await repair.findFiles() }
-        #expect(await files.countOfRepair == BucketRepair.mostFiles)
+        #expect(await files.countOfRepair == 1_000)
         #expect(await files.startDue())
         await files.finishStarted()
         try await repair.findFiles()
-        #expect(await files.countOfRepair == BucketRepair.mostFiles)
+        #expect(await files.countOfRepair == 1_000)
         #expect(await bucket.requestCounts[.head] == nil)
     }
 

@@ -16,6 +16,8 @@ public struct EngineOptions: Sendable {
     public var fetchesInFlight = RemoteGraph.fetchesInFlight
     /// How many files are uploaded at once.
     public var filesInFlight = 4
+    /// How many files that the bucket lacks a repair takes at once.
+    public var filesOfRepair = 1_000
     /// The bucket that the configuration names at this moment. The engine asks when
     /// a repair of another bucket than its own is requested. Nil if there is none,
     /// or it isn't known: then the engine leaves the request to another one.

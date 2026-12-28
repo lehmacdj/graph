@@ -134,6 +134,10 @@ import Testing
         state.notices = ["retired: x", "file missing: y"]
         #expect(problems().map(\.short) == ["No connection", "A device was retired", "File missing"])
         #expect(GraphSyncState.first(of: problems())?.short == "File missing")
+        state.notices = []
+        state.lastErrors = ["\(NotAllSent())"]
+        #expect(problems().map(\.short) == ["Not everything is sent yet"])
+        #expect(problems().map(\.kind) == [.waits])
         state.lastErrors = ["something (x)"]
         state.clockOffset = -31_000
         #expect(problems().prefix(2).map(\.short) == ["This device's clock is 31 s behind", "Syncing failed"])

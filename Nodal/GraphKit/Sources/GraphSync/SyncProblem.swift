@@ -142,7 +142,9 @@ extension GraphSyncState {
             let isOffline = lastErrors.contains { $0.contains(/\(NSURLErrorDomain -\d+\)$/) }
             add("sync-error", isPassing ? .waits : .repair,
                 !isPassing ? "Syncing failed"
-                    : isOffline ? "No connection" : "Object storage isn't available now",
+                    : isOffline ? "No connection"
+                    : lastErrors.contains(where: NotAllSent.isOne) ? "Not everything is sent yet"
+                    : "Object storage isn't available now",
                 "syncing the graph failed: \(advice.adapted(lastError, of: directory))")
         }
         for notice in notices {
@@ -160,10 +162,11 @@ extension GraphSyncState {
     }
 
     /// Whether what the engine or a download failed with can end by itself, as the code at its end
-    /// says: there is no connection, or the object storage is overloaded or down. A host that nobody
-    /// knows is one of them, since a bad network gives it too. Others, such as a certificate that isn't
-    /// trusted, need someone.
+    /// says: there is no connection, the object storage is overloaded or down, or the next sync goes
+    /// on with what is left. A host that nobody knows is one of them, since a bad network gives it
+    /// too. Others, such as a certificate that isn't trusted, need someone.
     public static func isPassing(_ error: String) -> Bool {
+        if NotAllSent.isOne(error) { return true }
         guard let code = error.firstMatch(of: /\((NSURLErrorDomain|HTTP) (-?\d+)(?:, [^()]*)?\)$/),
             let number = Int(code.2)
         else { return false }

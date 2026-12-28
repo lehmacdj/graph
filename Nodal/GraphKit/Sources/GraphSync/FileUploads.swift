@@ -29,6 +29,8 @@ actor FileUploads {
     private(set) var progress = 0
     /// Files of the repair that neither the bucket nor this device has.
     private(set) var missingOfRepair: Set<ContentHash> = []
+    /// How many files a repair has waited for and no longer does. Never goes back.
+    private(set) var doneOfRepair = 0
     /// Files that the bucket has got since `takeArrived` was called.
     private var arrived: Set<ContentHash> = []
     private var isStopped = false
@@ -143,6 +145,7 @@ actor FileUploads {
         guard let file = files[hash], file.isOfRepair, let outcome = file.outcome else { return }
         if outcome == .missing { missingOfRepair.insert(hash) }
         files[hash]?.isOfRepair = false
+        doneOfRepair += 1
         // The listing knows it now.
         if file.changes.isEmpty { files[hash] = nil }
     }
@@ -167,6 +170,7 @@ actor FileUploads {
         for (hash, change) in blocked where files[hash]?.isOfRepair == true {
             files[hash]?.isOfRepair = false
             files[hash]?.changes.insert(change)
+            doneOfRepair += 1
             progress += 1
         }
     }

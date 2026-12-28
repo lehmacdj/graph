@@ -92,6 +92,53 @@ import Testing
         #expect(try await files.unsent(device) == 1)
     }
 
+    /// So does a program that writes a file in each cycle. Each 1,000 changes give one round more.
+    @Test(arguments: [0, 2_000]) func endsAfterTheBound(changes: Int) async throws {
+        let bucket = CycleCounter(front)
+        let device = try await TestDevice(bucket, files.clock)
+        for _ in 0..<changes { try await device.addNode() }
+        _ = try await device.engine.completeCycle()
+        try await files.addFile(device, 0)
+        bucket.onCycle.change { [files] in
+            $0 = { number in
+                _ = try? await files.addFile(device, UInt8(truncatingIfNeeded: number))
+            }
+        }
+        bucket.cycles.change { $0 = 0 }
+        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(bucket.cycles.value == 21 + changes / 1_000)
+    }
+
+    enum Files: CaseIterable { case here, gone, refused }
+
+    /// The bucket lost all files of one change, for which the bound alone has too few rounds. This
+    /// device may have none of them, or fail to upload them.
+    @Test(arguments: Files.allCases) func repairsMoreFilesThanTheBound(_ state: Files) async throws {
+        let bucket = files.bucket
+        let device = try await TestDevice(front, files.clock) { $0.filesOfRepair = 3 }
+        let contents = try (0..<100).map {
+            try device.store.content(Data(repeating: UInt8($0), count: 3_000))
+        }
+        try await device.store.write {
+            for content in contents { try $0.setData(content, of: try $0.createNode()) }
+        }
+        #expect(try await device.engine.completeCycle().error == nil)
+        for content in contents {
+            try await bucket.delete(files.blobKey(content.hash!))
+            if state == .gone {
+                try FileManager.default.removeItem(at: device.store.blobs.url(for: content.hash!))
+            }
+        }
+        front.before { [files] request, key in
+            if state == .refused, request == .put, files.isBlob(key) { throw UploaderTests.tooLarge }
+        }
+        try await device.store.requestRepair(of: testRemote)
+        let cycle = try await device.engine.completeCycle()
+        #expect(try await device.store.syncState().repair == nil)
+        #expect(cycle.error == nil)
+        #expect(await bucket.keys.filter(files.isBlob).count == (state == .here ? 100 : 0))
+    }
+
     /// A new file gets on in every round, while no segment does.
     @Test func endsIfAProgramWritesInEveryRound() async throws {
         let device = try await TestDevice(front, files.clock)
@@ -224,6 +271,56 @@ import Testing
         try await expectSaid(cycle, device)
     }
 
+    enum Reason: CaseIterable { case cutOff, endsInTheLastRound, paused, rejoin, repair }
+
+    /// A flush leaves a repair to a cycle of another kind. The call says so if a program that
+    /// writes files makes it reach its bound, unless something else waits for the next call or the
+    /// user. A call that ends by itself says nothing, also in the last round that it may have.
+    @Test(arguments: Reason.allCases) func saysThatItWasCutOff(_ reason: Reason) async throws {
+        let bucket = CycleCounter(front), isStopped = Shared(false)
+        let device = try await TestDevice(bucket, files.clock) {
+            $0.isStopped = { isStopped.value }
+        }
+        _ = try await device.engine.completeCycle()
+        let store = device.store
+        try await store.requestRepair(of: testRemote)
+        // It finds that this file lacks, and leaves it to the call.
+        try await files.addFile(device, 0)
+        _ = await device.engine.cycle(.now)
+        #expect(try await store.syncState().repair == .sending)
+        bucket.onCycle.change { [files] in
+            $0 = { number in
+                if number < 19 || reason != .endsInTheLastRound {
+                    _ = try? await files.addFile(device, UInt8(number))
+                }
+                if number < 21 { return }
+                switch reason {
+                case .cutOff, .endsInTheLastRound: break
+                case .paused: isStopped.change { $0 = true }
+                case .rejoin: try? await store.requestRejoin(of: try await store.deviceID())
+                case .repair: try? await store.requestRepair(of: testRemote)
+                }
+            }
+        }
+        bucket.cycles.change { $0 = 0 }
+        let cycle = try await device.engine.completeCycle(.flush)
+        #expect(bucket.cycles.value == (reason == .endsInTheLastRound ? 20 : 21))
+        #expect(cycle.errors == (reason == .cutOff ? ["\(NotAllSent())"] : []))
+        #expect(try await store.syncState().lastErrors == cycle.errors)
+    }
+
+    /// Whatever the reason, as here another program that marks a change right after the last cycle.
+    @Test func saysThatAChangeIsLeft() async throws {
+        let bucket = CycleCounter(front)
+        let device = try await TestDevice(bucket, files.clock), store = device.store
+        try await device.addNode()
+        bucket.onCycle.change { $0 = { _ in try? await store.markAsNotSent([1]) } }
+        #expect(try await device.engine.completeCycle().errors == ["\(NotAllSent())"])
+        bucket.onCycle.change { $0 = { _ in } }
+        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(try await files.unsent(device) == 0)
+    }
+
     /// A new engine that hasn't uploaded anything doesn't know what is refused.
     @Test func keepsTheNoticesOfTheEngineBefore() async throws {
         let old = try await TestDevice(front, files.clock)
@@ -252,7 +349,8 @@ import Testing
         }
         let cycle = try await complete(device, .now, tries)
         #expect(try await files.unsent(device) == 1)
-        #expect(cycle.error != nil)
+        #expect(cycle.error?.contains("NSURLErrorDomain") == true)
+        #expect(!cycle.errors.contains("\(NotAllSent())"))
         try await expectSaid(cycle, device)
     }
 
@@ -414,11 +512,13 @@ import Testing
 /// Counts the cycles of an engine, each of which asks for the clock at its end.
 private final class CycleCounter: ObjectStore {
     let cycles = Shared(0)
+    /// Called with the number of the cycle that ends.
+    let onCycle = Shared<@Sendable (Int) async -> Void>({ _ in })
     private let store: HookedStore
     init(_ store: HookedStore) { self.store = store }
 
-    func clockOffset() -> Int64? {
-        cycles.change { $0 += 1 }
+    func clockOffset() async -> Int64? {
+        await onCycle.value(cycles.change { $0 += 1; return $0 })
         return nil
     }
     func put(

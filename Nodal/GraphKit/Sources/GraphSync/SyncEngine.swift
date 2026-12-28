@@ -395,7 +395,8 @@ public actor SyncEngine {
                 files: files,
                 transfers: BlobTransfers(
                     remote: remote, store: store, cache: options.cache, now: options.now),
-                repair: BucketRepair(remote: remote, store: store, files: files))
+                repair: BucketRepair(
+                    remote: remote, store: store, files: files, mostFiles: options.filesOfRepair))
             interval = Self.shortestInterval
             problems[.discovery] = nil
         } catch {
@@ -772,23 +773,27 @@ public actor SyncEngine {
     /// the same order.
     ///
     /// If that never ends, because something fails again in every round, it stops
-    /// after far more rounds than all changes can need. If it leaves something to
-    /// send without a reason that the user is told, with `.now` or by stopping so,
-    /// the result has an error, which is recorded too.
+    /// after far more rounds than all changes can need. If it leaves something that
+    /// was there at its beginning, without a reason that the user is told, the
+    /// result has an error, which is recorded too. It looks for that with `.now`,
+    /// and whenever it stops so.
     ///
     /// Throws `CancellationError` if it is cancelled.
     public func completeCycle(_ occasion: Occasion = .now) async throws -> Cycle {
         // If it can't be read, the cycle says why.
         let newest = try? await store.syncState().newestChange
-        // A round does all that is known, and a repair learns of 1,000 files at a time.
-        var rounds = 20 + (newest ?? 0) / Int64(BucketRepair.mostFiles)
+        // Without a failure, a few do all, since each does what is known.
+        var rounds = 20 + (newest ?? 0) / 1_000
+        var isCutOff = false
         var last = parts?.files
         var progress = await last?.progress ?? 0
         var cycle = await cycle(occasion)
-        while rounds > 0, let files = parts?.files {
+        while let files = parts?.files {
+            if rounds == 0 { isCutOff = true; break }
             rounds -= 1
             // The device has rejoined, or reached the bucket for the first time.
             if files !== last { (last, progress) = (files, 0) }
+            let doneOfRepair = await files.doneOfRepair
             _ = try await serveFiles()
             let now = await files.progress
             if now == progress { break }
@@ -798,9 +803,11 @@ public actor SyncEngine {
             next.hasDiscovered = next.hasDiscovered || cycle.hasDiscovered
             next.updatedDevices.formUnion(cycle.updatedDevices)
             cycle = next
+            // A repair takes some of its files at a time, and each only once.
+            if await files.doneOfRepair != doneOfRepair { rounds += 1 }
         }
         try Task.checkCancellation()
-        if cycle.state == .syncing, cycle.error == nil, occasion == .now || rounds == 0,
+        if cycle.state == .syncing, cycle.error == nil, occasion == .now || isCutOff,
             let newest, try await leavesSomething(through: newest)
         {
             cycle.errors = ["\(NotAllSent())"]
@@ -951,6 +958,8 @@ struct NotAllSent: Error, CustomStringConvertible {
         "Not everything could be sent to the bucket this time. The next sync goes on with it "
             + "(not-all-sent)"
     }
+
+    static func isOne(_ error: String) -> Bool { error.hasSuffix("(not-all-sent)") }
 }
 
 /// The configuration names another bucket than the database.

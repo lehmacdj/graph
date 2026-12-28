@@ -28,12 +28,13 @@ actor BucketRepair {
     private var search: Search?
 
     /// So many missing files are in memory at once.
-    static let mostFiles = 1_000
+    private let mostFiles: Int
 
-    init(remote: RemoteGraph, store: LogStore, files: FileUploads) {
+    init(remote: RemoteGraph, store: LogStore, files: FileUploads, mostFiles: Int) {
         self.remote = remote
         self.store = store
         self.files = files
+        self.mostFiles = mostFiles
     }
 
     /// What is known of the bucket's files counts no more.
@@ -59,7 +60,7 @@ actor BucketRepair {
         var search: Search
         if let known = self.search { search = known } else { search = try await compareFiles() }
         while !search.isAtEnd {
-            let room = Self.mostFiles - (await files.countOfRepair)
+            let room = mostFiles - (await files.countOfRepair)
             if room <= 0 { break }
             let some = try await store.lackingFiles(after: search.last, limit: room)
             // A change that waits for one may have had it uploaded already.
