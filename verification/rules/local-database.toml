@@ -57,7 +57,7 @@ app = [
 [[rule]]
 section = "connections-and-transactions"
 text = "It is built with the options that the release has by default, never with options of our own."
-gap = "Nothing compares the options of a built program."
+gap = "Nothing compares the options of a built program, since the list differs by platform."
 
 [[rule]]
 section = "connections-and-transactions"
@@ -111,7 +111,12 @@ app = [
 [[rule]]
 section = "connections-and-transactions"
 text = "Both flush settings come before the first statement that reads the database, since that one can already recover what an interrupted program left."
-gap = "The tests read the settings of an open database, not the order in which they were made."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#sets both flushes before the first statement that reads the database",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#flushesFullyBeforeTheFirstRead",
+]
 
 [[rule]]
 section = "connections-and-transactions"
