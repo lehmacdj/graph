@@ -132,8 +132,10 @@ to, also after an `at` or a `cd` in the line, in the argument of a
 directive and after a `~`. Beside an `&` they are all that are there,
 whatever the other sides find: the path may go on after the label, and
 TAB doesn't look how it could end at the same node as they do. After the
-group the sides count: `ls (a & b)/` offers the labels that both an `a`
-and a `b` have, and `ls (a & b)/@/` those of the nodes where they meet.
+group they are those that an `a` or a `b` has, since in
+`ls (a & b)/(c | d)` one may take the `c` and the other the `d`. Where the
+sides meet they count together: `ls (a & b)/@/` offers the labels of the
+nodes that both lead to.
 The rest of the line after the cursor stays as it is, and only what fits
 before it is offered. A line that is wrong before the cursor is read on after what is
 wrong, so that its end can still be completed:

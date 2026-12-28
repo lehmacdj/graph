@@ -1181,9 +1181,11 @@ data Searched = Searched
     graph :: Lookup
   }
 
--- | The labels that a path can have here so that it matches something: all of
--- them unless it reaches more nodes than are read, given how many that are, or
--- very many edges. The path may go on, so its walks needn't meet after the label.
+-- | The labels that a walk of a path can have here: all of them unless it reaches
+-- more nodes than are read, given how many that are, or very many edges. The path
+-- may go on, so walks needn't meet after the label, and others needn't have the
+-- same one: in @(a & b)/(c | d)@ the @a@ walk may take the @c@ and the @b@ walk the
+-- @d@.
 completionTransitions ::
   (PathReading r) => Int -> NID -> Here P.Path -> Eff r [P.TypedLabel]
 completionTransitions reads cur here = flip S.evalStateT mempty . flip S.evalStateT (Search reads (stepsForRead * reads)) $ do
@@ -1195,7 +1197,7 @@ completionTransitions reads cur here = flip S.evalStateT mempty . flip S.evalSta
       endOfAll s = candidateNodes s.candidates s.start (routeEnd (NE.head s.path.routes))
       lastEdges q = setFromList [h.edge | r <- toList q.routes, Just h <- [lastMay r.hops]]
   starts <- foldM move (singletonSet cur) here.moves
-  found <- searching starts (map withAnyLabel (toList whole.alternatives))
+  found <- searching starts (concatMap withAnyLabel (toList whole.alternatives))
   let labels =
         sortOn listingOrder . ordNub $
           [ l
@@ -1213,9 +1215,23 @@ completionTransitions reads cur here = flip S.evalStateT mempty . flip S.evalSta
     whole = compilePath (filled here (P.Literal placeholder))
     placeholder = P.ById (Just "the label to complete") nilNID
     withAnyLabel q =
-      ( Map.keysSet (Map.filter ((== MLiteral placeholder) . (.matcher)) (patternEdges q)),
-        q & #routes . traverse . #hops . traverse . #matcher . filtered (== MLiteral placeholder) .~ MWild
-      )
+      [ (singletonSet e, walksFor e q & #routes . traverse . #hops . traverse . #matcher . filtered (== MLiteral placeholder) .~ MWild)
+      | (e, spec) <- mapToList (patternEdges q),
+        spec.matcher == MLiteral placeholder
+      ]
+    -- the walks with this edge for the label, and what those that meet them have
+    -- before their own
+    walksFor e q =
+      let hasIt r = any ((== e) . (.edge)) r.hops
+          (having, others) = NE.partition hasIt q.routes
+          before r = r & #hops %~ takeWhile ((/= MLiteral placeholder) . (.matcher))
+          vars r = setFromList [v | Var v <- r.root : map (.target) r.hops] :: Set VarId
+          meeting seen rs = case partition (any (`member` seen) . vars) rs of
+            ([], _) -> []
+            (near, far) -> near <> meeting (seen <> foldMap vars near) far
+          routes = having <> meeting (foldMap vars having) (map before others)
+          kept = setFromList (concat [r.root : map (.target) r.hops | r <- routes]) :: Set PVertex
+       in q {tests = Map.restrictKeys q.tests kept, routes = fromMaybe q.routes (NE.nonEmpty routes)}
     searching starts qs =
       catMaybes
         <$> sequenceA

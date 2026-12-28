@@ -14,6 +14,7 @@ import Models.NID
 import Models.Path.Here
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
+import Models.PathPattern (Hop (..), Matcher (..), PathQuery (..), PatternPath (..), Route (..))
 import Models.PathPattern.Admit (checkExpansion)
 import Models.PathPattern.Compile (compilePath)
 import Models.PathPattern.CompileSpec (runs)
@@ -125,6 +126,30 @@ spec_completionTransitions = do
       labels = map tshow [100 .. 199 :: Int]
       star = [edge' 0 "a" 1, edge' 0 "b" 2] <> [edge' n l 9 | n <- [1, 2], l <- labels]
       readsOf p = maximumMay (toList (snd (offers (graphWithEdges star) p)))
+      -- What has to be offered at a place: a label with which the path matches
+      -- something, also if some walks take another one. If the path has one walk,
+      -- that is all.
+      marked = P.Literal (P.ById (Just "marked") nilNID)
+      setTo :: Text -> PatternPath -> PatternPath
+      setTo l q = q & #routes . traverse . #hops . traverse . #matcher . filtered (== MLiteral (P.ById (Just "marked") nilNID)) .~ MLiteral (P.ByText l)
+      isMarked :: PatternPath -> Bool
+      isMarked q = any (any ((== MLiteral (P.ById (Just "marked") nilNID)) . (.matcher)) . (.hops)) q.routes
+      checked :: World -> [Int] -> Here P.Path -> Expectation
+      checked w ns h = do
+        let offered = fst (offersAt w.graph h)
+            matches q = any (\n -> not (null (finds w n q))) ns
+            alternatives' q = toList (compilePath (filled h q)).alternatives
+            found =
+              [ P.ByText l
+              | l <- worldLabels,
+                any
+                  (\m -> matches (PathQuery (setFromList (map (setTo l) (filter isMarked (alternatives' (marked P.:|| P.Literal (P.ByText m))))))))
+                  worldLabels
+              ] ::
+                [P.TypedLabel]
+        if all ((== 1) . length . (.routes)) (alternatives' marked)
+          then (show h, shownWorld w, offered) `shouldBe` (show h, shownWorld w, show found)
+          else (show h, shownWorld w, [l | l <- found, not (show l `isInfixOf` offered)]) `shouldBe` (show h, shownWorld w, [])
   it "reads the nodes as often for many labels as for one" do
     fst (offers (graphWithEdges star) [path| * |]) `shouldBe` show (map P.ByText labels :: [P.TypedLabel])
     readsOf [path| * |] `shouldBe` Just 1
@@ -133,9 +158,10 @@ spec_completionTransitions = do
     let wide =
           graphWithEdges $
             concat [[edge' 0 (tshow n) n, edge' n "c" (n + 5000), edge' (n + 5000) "d" 1] | n <- [1 .. 5000]]
-    for_ [([path| * |], "c"), ([path| */* |], "d"), ([path| (*/c | *)/* & */* |], "d")] \(p, l) -> do
+    -- (one side of the last leads to node 1, which has a c)
+    for_ [([path| * |], ["c"]), ([path| */* |], ["d"]), ([path| (*/c | *)/* & */* |], ["c", "d"])] \(p, ls) -> do
       let (offered, counts) = offers wide p
-      (shown p, offered) `shouldBe` (shown p, show [P.ByText l :: P.TypedLabel])
+      (shown p, offered) `shouldBe` (shown p, show (map P.ByText ls :: [P.TypedLabel]))
       (shown p, sum (toList counts)) `shouldSatisfy` ((<= completionReads) . snd)
   it "reads some of the nodes also when each label leads to many others" do
     -- 100 labels lead to the origin, each from 300 nodes
@@ -156,21 +182,18 @@ spec_completionTransitions = do
     let paths =
           filter runs . filter (fewAlternatives 100 . (P.:/ P.Wild)) $
             drawn 20261227 600 (choose (1, 5) >>= genPath anything)
-        found :: World -> P.Path -> [P.TypedLabel]
-        found w p =
-          [ P.ByText l
-          | l <- worldLabels,
-            not (null (finds w 0 (compilePath (p P.:/ P.Literal (P.ByText l)))))
-          ]
     length paths `shouldSatisfy` (> 300)
     for_ (zip [0 ..] paths) \(i, p) -> for_ (worldsFor i) \w ->
-      (shown p, shownWorld w, fst (offers w.graph p)) `shouldBe` (shown p, shownWorld w, show (found w p))
-  it "offers after a group the labels that all of its sides have, and after a join those of the node where they meet" do
-    let g = graphWithEdges [edge' 0 ("a" :: Text) 1, edge' 0 "b" 2, edge' 0 "b" 3, edge' 0 "c" 3, edge' 1 "x" 4, edge' 2 "x" 5, edge' 2 "y" 4, edge' 3 "z" 4]
+      checked w [0] (Here [] [After p])
+  it "offers after a group the labels that one of its sides has, and after a join those of the node where they meet" do
+    let g = graphWithEdges [edge' 0 ("a" :: Text) 1, edge' 0 "b" 2, edge' 0 "b" 3, edge' 0 "c" 3, edge' 1 "x" 4, edge' 2 "x" 5, edge' 2 "y" 4, edge' 3 "z" 4, edge' 4 "w" 5]
         after' p = fst (offers g p)
         shows' ls = show (map P.ByText ls :: [P.TypedLabel])
-    -- the two x lead to different nodes, below which the walks may meet
-    after' [path| a & b |] `shouldBe` shows' ["x"]
+    -- (a & b)/(x | z) finds 4, where only b has a z
+    after' [path| a & b |] `shouldBe` shows' ["x", "y", "z"]
+    -- no node that b leads to has both
+    after' [path| b/(y & z) |] `shouldBe` shows' ["w"]
+    after' [path| b/@/(y & z) |] `shouldBe` shows' []
     after' [path| (a & b)/@ |] `shouldBe` shows' []
     after' [path| (b & c)/@ |] `shouldBe` shows' ["z"]
   it "doesn't go through all matches of a path" do
@@ -203,17 +226,10 @@ spec_completionTransitions = do
             Here [p] [InReverse, After q]
           ]
         nodes w p n = [m | m <- [0 .. 3], smallNID m `member` finds w n (asQuery p)]
-        found w here =
-          [ P.ByText l
-          | let starts = foldl' (\ns p -> concatMap (nodes w p) ns) [0] here.moves,
-            l <- worldLabels,
-            let whole = filled here (P.Literal (P.ByText l)),
-            any (\n -> not (null (finds w n (compilePath whole)))) starts
-          ] ::
-            [P.TypedLabel]
+        starts w here = foldl' (\ns p -> concatMap (nodes w p) ns) [0] here.moves
     for_ (zip3 [0 ..] paths (drop 1 paths)) \(i, p, q) -> for_ (worldsFor i) \w ->
       for_ (filter (\h -> runs (filled h P.Wild)) (places p q)) \h ->
-        (show h, shownWorld w, fst (offersAt w.graph h)) `shouldBe` (show h, shownWorld w, show (found w h))
+        checked w (starts w h) h
 
 -- | What a construction command says when it fails at node 0 of a graph.
 failure ::
