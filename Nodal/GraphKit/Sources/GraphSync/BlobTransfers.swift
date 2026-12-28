@@ -160,8 +160,8 @@ public actor BlobTransfers {
         case stored([ContentHash], failures: [ContentHash: any Error], isAlone: Bool)
         /// The database has changed, so clients may want something else.
         case changed
-        /// A client's file that failed may be due.
-        case due
+        /// A client's file that failed may be due at this time.
+        case due(ContinuousClock.Instant)
     }
 
     /// Downloads what is wanted, several files at once, and stores together what has arrived.
@@ -176,7 +176,7 @@ public actor BlobTransfers {
             var (asked, waiting): ([BlobWant], [BlobWant]) = ([], [])
             // When the first of the clients' files that failed is due, if nothing is answered before.
             var nextAsked: ContinuousClock.Instant?
-            // For which of these times there is an alarm.
+            // For which of these times there is an alarm. Those for others still ring.
             var alarm: ContinuousClock.Instant?
             // Until a file is stored or has failed.
             var underWay: Set<ContentHash> = []
@@ -286,12 +286,12 @@ public actor BlobTransfers {
                     alarm = nextAsked
                     group.addTask { [sleep, now] in
                         try await sleep(max(.zero, nextAsked - now()))
-                        return .due
+                        return .due(nextAsked)
                     }
                 }
                 switch try await group.next()! {
                 case .changed: (isListening, hasChanged) = (false, true)
-                case .due: alarm = nil
+                case .due(let time): if alarm == time { alarm = nil }
                 case .answered(let download, let error?):
                     requested.remove(download.hash)
                     end(download.hash)

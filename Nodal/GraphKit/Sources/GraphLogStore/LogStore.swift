@@ -763,7 +763,6 @@ public actor LogStore {
                 if !settled.devices.isEmpty { announceChange() }
                 // A rebuild goes on, since nobody can write until it is done.
                 if last != nil, writer == .engine { try Task.checkCancellation() }
-                
             } catch {
                 all.errors.append(error)
                 all.isComplete = false
