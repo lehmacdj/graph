@@ -453,7 +453,8 @@ import Testing
     // MARK: Others meanwhile
 
     /// A device of the target lists everything before and after every request of
-    /// the source, and the user edits both graphs. Nobody reports a loss, except a
+    /// the source, except while that lists segments, which mustn't take an hour. The
+    /// user edits both graphs. Nobody reports a loss, except a
     /// change that waits for its file, and every edit arrives.
     @Test(arguments: [Source.local, .joined, .copyOfTarget, .copyElsewhere], [false, true])
     func othersLook(kind: Source, isMove: Bool) async throws {
@@ -475,7 +476,7 @@ import Testing
             $0 = {
                 if isBusy.change({ let was = $0; $0 = true; return was }) { return }
                 defer { isBusy.change { $0 = false } }
-                world.clock.advance(by: .seconds(86_400))
+                if !world.isListing.value { world.clock.advance(by: .seconds(86_400)) }
                 let error = try await target.cycle()?.error
                 #expect(error == nil)
                 let missing = try await target.store.missingIDs()

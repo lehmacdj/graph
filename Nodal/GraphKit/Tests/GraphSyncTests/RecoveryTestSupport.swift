@@ -34,13 +34,19 @@ struct World: Sendable {
     /// Runs before and after every request and write of an entry, and after every
     /// transaction.
     let event = Shared<@Sendable () async throws -> Void>({})
-    /// The same, for transactions.
+    /// Whether the last request to begin or end was a listing of segments.
+    let isListing = Shared(false)
+    /// Like `event`, for transactions.
     let commit = Shared<@Sendable () throws -> Void>({})
 
     init() {
         for bucket in [old, new] {
-            bucket.before { [event] _, _ in try await event.value() }
-            bucket.after { [event] _, _ in try await event.value() }
+            let hook: HookedStore.Hook = { [event, isListing] request, key in
+                isListing.change { $0 = request == .list && key.contains("/ops/v1/") }
+                try await event.value()
+            }
+            bucket.before(hook)
+            bucket.after(hook)
         }
     }
 
