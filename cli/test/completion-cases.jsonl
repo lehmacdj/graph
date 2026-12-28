@@ -1,7 +1,7 @@
 {"before":"ls b","after":"","becomes":"ls bb","offers":["bb"]}
 {"before":"ls x/","after":"","becomes":"ls x/","offers":["ab","cat","up"]}
 {"before":"ls x/c","after":"","becomes":"ls x/cat","offers":["cat"]}
-{"before":"ls x& b","after":"","becomes":"ls x& bb","offers":["bb"]}
+{"before":"ls bb& b","after":"","becomes":"ls bb& bb","offers":["bb"]}
 {"before":"ls (x/ab | b","after":"","becomes":"ls (x/ab | bb","offers":["bb"]}
 {"before":"ls (x & bb)","after":"","becomes":"ls (x & bb)/","offers":["/"]}
 {"before":"mv x b","after":"","becomes":"mv x bb","offers":["bb"]}
@@ -18,7 +18,17 @@
 {"before":"ls (x)","after":"","becomes":"ls (x)/","offers":["/"]}
 {"before":"ls (\"x\")","after":"","becomes":"ls (\"x\")/","offers":["/"]}
 {"before":"ls bb/(x)","after":"","becomes":"ls bb/(x)/","offers":["/"]}
-{"before":"ls x&b","after":"","becomes":"ls x&bb","offers":["bb"]}
+{"before":"ls bb&b","after":"","becomes":"ls bb&bb","offers":["bb"]}
+{"before":"ls x & b","after":"","becomes":"ls x & bb","offers":["bb"]}
+{"before":"ls x & ","after":"","becomes":"ls x & x","offers":["x"]}
+{"before":"ls x & ","after":"/ab","becomes":"ls x & /ab","offers":["\"--dry-run\"","bb","x"]}
+{"before":"ls x/cat & b","after":" /\"\\n\"","becomes":"ls x/cat & bb /\"\\n\"","offers":["bb"]}
+{"before":"ls bb/\"\\t\" & x/","after":"","becomes":"ls bb/\"\\t\" & x/ab","offers":["ab"]}
+{"before":"ls x/@/(up/ab & ","after":"","becomes":"ls x/@/(up/ab & ","offers":["ab","cat","up"]}
+{"before":"mk x & b","after":"","becomes":"mk x & bb","offers":["bb"]}
+{"before":"mv bb/\"\\t\" x & b","after":"","becomes":"mv bb/\"\\t\" x & bb","offers":["bb"]}
+{"before":"resolve --mode raw x & b","after":"","becomes":"resolve --mode raw x & bb","offers":["bb"]}
+{"before":"ls @7 & x/c","after":"","becomes":"ls @7 & x/cat","offers":["cat"]}
 {"before":"ls x|b","after":"","becomes":"ls x|bb","offers":["bb"]}
 {"before":"ls x+x/c","after":"","becomes":"ls x+x/cat","offers":["cat"]}
 {"before":"ls x&%n","after":"","becomes":"ls x&%never","offers":["%never"]}
@@ -97,3 +107,6 @@
 {"before":"mk --m","after":"/x","becomes":"mk --m/x","offers":[]}
 {"before":"ls bb/\"","after":"\"","becomes":"ls bb/\"\"","offers":["\"\\t\"","\"\\n\""]}
 {"before":"ls (bb & c","after":")/x","becomes":"ls (bb & c)/x","offers":[]}
+{"before":"ls bb & @7/","after":"","becomes":"ls bb & @7/","offers":[]}
+{"before":"ls bb & (@7 | x","after":"","becomes":"ls bb & (@7 | x","offers":["x"]}
+{"before":"ls bb & %all(x","after":"","becomes":"ls bb & %all(x","offers":["x"]}

@@ -34,6 +34,8 @@ data ParserOptions = ParserOptions
   { useFakeSourceRanges :: Bool,
     -- | Where a label read next stands. Nothing where that can't be told.
     here :: ~(Maybe (Here (Path' 'WithDirectives))),
+    -- | Whether the command makes what is missing of the path
+    isMade :: Bool,
     -- | Whether this is run by an @at@, whose node no @cd@ or @back@ changes
     inAt :: Bool,
     -- | Whether a splice is refused, as in a command, where nothing can run it
@@ -51,6 +53,7 @@ defaultParserOptions =
   ParserOptions
     { useFakeSourceRanges = False,
       here = Just atStart,
+      isMade = False,
       inAt = False,
       refusesSplices = False,
       readsOn = False,
@@ -111,6 +114,10 @@ expecting wanted p = do
 refuse :: Int -> CustomParseError -> Parser ()
 refuse offset =
   registerParseError . FancyError offset . singletonSet . ErrorCustom
+
+-- | Whether what is read so far is known to be wrong
+isWrong :: Parser Bool
+isWrong = (||) <$> asks (.readsOn) <*> (not . null . Megaparsec.stateParseErrors <$> Megaparsec.getParserState)
 
 -- | Do this only when reading on after errors.
 whenReadingOn :: Parser () -> Parser ()

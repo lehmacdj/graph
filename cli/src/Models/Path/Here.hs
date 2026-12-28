@@ -2,7 +2,6 @@
 -- which the command runs, and the path that the label is in.
 module Models.Path.Here where
 
-import Data.Traversable (mapAccumL)
 import Models.Path
 import MyPrelude
 
@@ -18,6 +17,11 @@ data Here path = Here
 data Around path
   = -- | A path that a @/@ joins with what follows
     After path
+  | -- | A path that an @&@ joins with what follows
+    Beside path
+  | -- | A group that isn't closed, or another place where the ends of the paths
+    -- needn't meet
+    InGroup
   | -- | @~@
     InReverse
   deriving stock (Eq, Ord, Show, Functor, Foldable, Traversable)
@@ -32,27 +36,29 @@ filled h p = foldr wrap p h.around
   where
     wrap = \case
       After q -> (q ::/)
+      Beside q -> (q ::&)
+      InGroup -> id
       InReverse -> Backwards'
 
--- | The path that a walk has made when it comes to the label
+-- | The path that a @/@ joins with the label, for tests without a graph
 walked :: Here (Path' p) -> Path' p
-walked h = case [p | (False, After p) <- reversals h] of
+walked h = case [p | After p <- h.around] of
   [] -> One
   p : ps -> foldl' (::/) p ps
 
--- | Whether the walk takes the edge of the label against its direction
-isReversed :: Here path -> Bool
-isReversed h = odd (length [() | InReverse <- h.around])
+-- | Whether an @&@ joins the label with other paths
+isBeside :: Here path -> Bool
+isBeside h = or [True | Beside _ <- h.around]
 
--- | Whether the path ends with the label's edge: in @~(a/b)@ the walk comes to
--- b first
-isLast :: Here path -> Bool
-isLast h = null [() | (True, After _) <- reversals h]
+-- | The same without them
+alone :: Here path -> Here path
+alone h = h {around = [a | a <- h.around, not (isBeside h {around = [a]})]}
 
--- | What is around the label, each with whether it is in reverse
-reversals :: Here path -> [(Bool, Around path)]
-reversals h = snd (mapAccumL next False h.around)
-  where
-    next r = \case
-      InReverse -> (not r, (r, InReverse))
-      a -> (r, (r, a))
+-- | Whether what the path ends in has to be one node
+meets :: Here path -> Bool
+meets h = null [() | InGroup <- h.around]
+
+-- | The same if the path may go on after the label, so that the label needn't end
+-- where the others do
+goingOn :: Here path -> Here path
+goingOn h = h {around = InGroup : h.around}

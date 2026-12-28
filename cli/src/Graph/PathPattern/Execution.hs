@@ -29,6 +29,7 @@ where
 import Control.Monad.State.Strict qualified as S
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Error.UserError
 import Error.Warn (Warn, warnText)
 import Graph.FreshNID
@@ -37,7 +38,6 @@ import Graph.Labels
 import Graph.PathPattern.ForOne (ForOne, resolvingOne)
 import Graph.PathPattern.Resolve (graphReader, resolveQueryWith)
 import Models.Command (MaxRepairs)
-import Models.Connect (Connect' (..))
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -241,7 +241,7 @@ readingOnce =
       readEdges = Nothing,
       readNamed = lift . graphReader.readNamed,
       untested = \setting -> lift . graphReader.untested setting,
-      atMost = Nothing
+      lookedAt = \_ -> pure
     }
 
 -- | What a construction says when it fails: the arguments are the
@@ -1153,66 +1153,105 @@ removeSelectedEdges cur p = do
   pure edges
 
 -- | How many nodes completing a path reads: what takes about half a second at
--- most, also from node files. The steps of the path share them, so that each
--- can go on from some of the nodes that it gets to: at least one for each, so
--- a path of more steps reads more. Of the labels that need a query each it tries
--- a tenth as many, and no more once twice as many nodes are read.
+-- most, also from node files. Each step of the path can go on from a quarter of
+-- those that are left, and from all that are read already: from at least one,
+-- so a path of very many steps reads more.
 completionReads :: Int
 completionReads = 1000
 
+-- | How many edges, nodes that they lead to and pairs of edges completing a
+-- path goes through, for each node that it may read
+stepsForRead :: Int
+stepsForRead = 200
+
+-- | How far the search for labels may go
+data Search = Search
+  { readsLeft :: Int,
+    stepsLeft :: Int,
+    -- | whether something was left out at a limit
+    isCut :: Bool
+  }
+  deriving stock (Generic)
+
 -- | The labels that a path can have here so that it matches something: all of
--- them unless it reaches more nodes than are read, given how many that are.
+-- them unless it reaches more nodes than are read, given how many that are, or
+-- very many edges.
+-- What an @&@ joins with the label counts only if nothing is left out.
 completionTransitions ::
   (PathReading r) => Int -> NID -> Here P.Path -> Eff r [P.TypedLabel]
-completionTransitions reads cur here = flip S.evalStateT mempty do
-  let resolve count q n =
-        resolveQueryWith readingOnce {atMost = Just (max 1 (count `div` steps))} n q
-        where
-          steps = 1 + sum (map (length . patternEdges) (toList q.alternatives))
-      -- those of the moves and those from where they lead
-      part = reads `div` (1 + length here.moves)
-      move ns p =
-        foldMap (foldMap targets) <$> traverse (resolve (part `div` length ns) (queryPath p)) (toList ns)
-      edgesHere = if isReversed here then (.incoming) else (.outgoing)
-  starts <- toList <$> foldM move (singletonSet cur) here.moves
-  let count = part `div` max 1 (length starts)
-      start = compilePath (walked here)
-  found <- for starts \n -> do
-    ends <- foldMap targets <$> resolve count start n
-    nodes <- catMaybes <$> traverse readingOnce.readNode (toList ends)
-    pure (n, concatMap (map (.transition) . toList . edgesHere) nodes)
-  let labels = sortOn listingOrder (ordNub (concatMap snd found))
+completionTransitions reads cur here = do
+  (labels, search) <- transitionsAt reads cur here
+  if isBeside here && search.isCut
+    then fst <$> transitionsAt reads cur (alone here)
+    else pure labels
+
+-- | A pattern that is searched for
+data Searched = Searched
+  { start :: NID,
+    -- | the edges whose labels or nodes are asked for
+    asked :: Set EdgeId,
+    path :: PatternPath,
+    candidates :: Map VarId (Set NID),
+    graph :: Lookup
+  }
+
+transitionsAt ::
+  (PathReading r) =>
+  Int -> NID -> Here P.Path -> Eff r ([P.TypedLabel], Search)
+transitionsAt reads cur here = flip S.evalStateT mempty . flip S.runStateT (Search reads (stepsForRead * reads) False) $ do
+  let move ns p = do
+        found <- searching ns [(lastEdges q, q) | q <- toList (queryPath p).alternatives]
+        ends <- for found \s -> foldMap (maybe (endOfAll s) singletonSet) <$> answersIn snd s
+        toRead (fold ends)
+      -- all routes of a query end at one vertex
+      endOfAll s = candidateNodes s.candidates s.start (routeEnd (NE.head s.path.routes))
+      lastEdges q = setFromList [h.edge | r <- toList q.routes, Just h <- [lastMay r.hops]]
+  starts <- foldM move (singletonSet cur) here.moves
+  found <- searching starts (map withAnyLabel (toList whole.alternatives))
+  let labels =
+        sortOn listingOrder . ordNub $
+          [ l
+          | s <- found,
+            (e, spec) <- mapToList (patternEdges s.path),
+            e `member` s.asked,
+            (_, (l, _)) <- candidateSteps s.candidates s.graph s.start spec
+          ]
       -- twins are written alike
-      written = ordNub . map (typedIn labels)
-      -- after a single route each label matches
-      isSure = isLast here && all ((== 1) . length . (.routes)) start.alternatives
-      matching n ls
-        | isSure = pure ls
-        | otherwise = do
-            (sure, possible) <-
-              if isLast here
-                then foldMap lastLabels <$> resolve count (queryPath (filled here P.Wild)) n
-                else pure (mempty, setFromList ls)
-            let matchesOne l =
-                  S.gets ((<= 2 * reads) . length)
-                    >>= bool
-                      (pure False)
-                      (any (not . null . targets) <$> resolve count (queryPath (filled here (P.Literal l))) n)
-            (toList sure <>)
-              <$> filterM matchesOne (take (max 1 (count `div` 10)) (toList (possible \\ sure)))
-      -- A query for each label takes long after a path that matches much, and
-      -- one for all of them finds what ends in one edge. Where several edges
-      -- are last, each could have another label: those that all of them have
-      -- are possible.
-      lastLabels :: Resolution -> (Set P.TypedLabel, Set P.TypedLabel)
-      lastLabels r = case map (setFromList . map (typedIn labels . (.transition)) . toList) (toList (routeLastEdges r)) of
-        s : ss
-          | hasOneLastEdge r.patternPath -> (s, mempty)
-          | otherwise -> (mempty, foldl' intersection s ss)
-        [] -> mempty
-  offered <- asSet . setFromList . concat <$> for found \(n, ls) -> matching n (written ls)
-  pure (filter (`member` offered) (written labels))
+      written = typedIn labels
+  offered <- fold <$> traverse (answersIn (written . fst)) found
+  pure (filter ((`member` offered) . Just) (ordNub (map written labels)))
   where
-    hasOneLastEdge p = case ordNub (map (fmap (.edge) . lastMay . (.hops)) (toList p.routes)) of
-      [Just _] -> True
-      _ -> False
+    -- with a label that stands for any
+    whole = (if meets here then queryPath else compilePath) (filled here (P.Literal placeholder))
+    placeholder = P.ById (Just "the label to complete") nilNID
+    withAnyLabel q =
+      ( Map.keysSet (Map.filter ((== MLiteral placeholder) . (.matcher)) (patternEdges q)),
+        q & #routes . traverse . #hops . traverse . #matcher . filtered (== MLiteral placeholder) .~ MWild
+      )
+    searching starts qs =
+      catMaybes
+        <$> sequenceA
+          [ fmap (uncurry (Searched n asked q)) <$> loadPattern reading n q
+          | n <- toList starts,
+            (asked, q) <- qs
+          ]
+    answersIn answer s = answers takeOf s.asked answer s.candidates s.graph s.start s.path
+    reading =
+      GraphReader
+        { readNode = lift . readingOnce.readNode,
+          readEdges = Nothing,
+          readNamed = lift . readingOnce.readNamed,
+          untested = \setting -> lift . readingOnce.untested setting,
+          lookedAt = \goesOn ns ->
+            (if goesOn then toRead else pure) . setFromList =<< takeOf (toList ns)
+        }
+    takeOf :: (Monad m) => [x] -> S.StateT Search m [x]
+    takeOf xs = do
+      (taken, others) <- S.gets ((`splitAt` xs) . (.stepsLeft))
+      S.modify' \s -> s {stepsLeft = s.stepsLeft - length taken, isCut = s.isCut || not (null others)}
+      pure taken
+    toRead ns = do
+      known <- lift (S.gets Map.keysSet)
+      (taken, others) <- S.gets \s -> Set.splitAt (max 1 (s.readsLeft `div` 4)) (ns `difference` known)
+      S.modify' \s -> s {readsLeft = s.readsLeft - length taken, isCut = s.isCut || not (null others)}
+      pure (ns `difference` others)

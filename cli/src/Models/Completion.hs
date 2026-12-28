@@ -137,9 +137,18 @@ complete lookups before afterwards =
 
     candidates e@Expected {typed, wanted} = case wanted of
       ALabel form here
-        | Just h <- plain =<< here ->
-            labelCandidates lookups.labelTextAsStored typed (null (restOfWord e afterwards)) . filter (takes form)
-              <$> lookups.labelsAt h
+        | Just h <- plain =<< here -> do
+            let rest = restOfWord e afterwards
+                goesOnAfter = "/" `isPrefixOf` T.stripStart (drop (length rest) afterwards)
+                labels =
+                  fmap (labelCandidates lookups.labelTextAsStored typed (null rest) . filter (takes form))
+                    . lookups.labelsAt
+            ending <- if goesOnAfter then pure [] else labels h
+            -- beside an & a label with which the path can't end may be one
+            -- after which it goes on, which isn't looked up
+            if goesOnAfter || null ending && isBeside h && meets h
+              then labels (goingOn h)
+              else pure ending
         | otherwise -> pure []
       ANodeId ->
         map (\n -> candidate (tshow n) False) <$> lookups.nodesWithPrefix (drop 1 typed)
@@ -173,13 +182,16 @@ complete lookups before afterwards =
           (length before + length afterwards -) <$> wrongAt (before <> afterwards)
 
 -- | What a command would look up as it is written: paths without a directive
--- that 'checkCopies' allows
+-- that 'checkCopies' allows. What an @&@ joins with the label is left out where
+-- it isn't so.
 plain :: Here ParsedPath -> Maybe (Here Path)
-plain here = do
-  -- only looked up, so + is a query's union
-  h <- traverse (handleDirectivesWith (pure Relational) (\_ _ -> Nothing)) here
-  guard (all (isRight . checkCopies) (filled h Wild : h.moves))
-  pure h
+plain here = asWritten here <|> asWritten (alone here)
+  where
+    asWritten there = do
+      -- only looked up, so + is a query's union
+      h <- traverse (handleDirectivesWith (pure Relational) (\_ _ -> Nothing)) there
+      guard (all (isRight . checkCopies) (filled h Wild : h.moves))
+      pure h
 
 -- | Where a line is wrong, if it is
 wrongAt :: Text -> Maybe Int

@@ -28,6 +28,9 @@ module Models.PathPattern.Match
     vertexValue,
     concreteRoutes,
     targets,
+    candidateNodes,
+    candidateSteps,
+    answers,
     selectedRoutes,
     firstSelectedRoute,
     routeLastEdges,
@@ -184,11 +187,7 @@ matchPatternWithin ::
   PatternPath ->
   Maybe Resolution
 matchPatternWithin candidates graph cur p = do
-  let bound = [v | v <- patternVertices p, not (isVar v)]
-  boundValues <- traverse (\v -> (v,) <$> boundValue v) bound
-  let values = mapFromList boundValues :: Map PVertex NID
-  guard $ all (\(v, n) -> testAccepts (vertexTest p v) n) boundValues
-  guard $ all (isJust . graph.node . snd) boundValues
+  values <- boundNodes graph cur p
   let solve c = (c, walks values c.edges (Partial mempty mempty))
       comps = map solve (patternComponents p)
   guard $ all (not . null . snd) comps
@@ -200,13 +199,6 @@ matchPatternWithin candidates graph cur p = do
         firstWalks = mapMaybe (walkFirst values . fst) comps
       }
   where
-    isVar = \case
-      Var _ -> True
-      _ -> False
-    boundValue = \case
-      Current -> cur
-      Fixed n -> Just n
-      Var _ -> Nothing
     specs = patternEdges p
     firstEdges = setFromList (map (.edge) (NE.head p.routes).hops) :: Set EdgeId
     walkFirst values c = do
@@ -256,6 +248,21 @@ matchPatternWithin candidates graph cur p = do
               bound -> [partial | lookup bound values == Just reached]
             go es (Partial partial'.nodes (insertMap e label partial'.labels))
 
+-- | The nodes of the vertices that aren't variables. 'Nothing' if one isn't
+-- there or fails its test.
+boundNodes :: Lookup -> Maybe NID -> PatternPath -> Maybe (Map PVertex NID)
+boundNodes graph cur p = mapFromList <$> sequence [(v,) <$> node v | v <- patternVertices p, not (isVar v)]
+  where
+    isVar = \case
+      Var _ -> True
+      _ -> False
+    node v = do
+      n <- case v of
+        Current -> cur
+        Fixed n -> Just n
+        Var _ -> Nothing
+      n <$ guard (testAccepts (vertexTest p v) n && isJust (graph.node n))
+
 -- | How the graph is read. A node that isn't there is 'Nothing'.
 data GraphReader m = GraphReader
   { -- | a node with all of its edges
@@ -280,9 +287,10 @@ data GraphReader m = GraphReader
     -- the regex waits for them, this ends the reading, to begin again once
     -- they are here.
     untested :: Maybe MissingTexts -> Set KnownLabel -> m (),
-    -- | how many of the nodes that a step of the pattern leads to are looked
-    -- at, if not all. What is found among them matches in the whole graph.
-    atMost :: Maybe Int
+    -- | which of the nodes that a step of the pattern leads to are looked at,
+    -- given whether a step goes on from them, so that they are read. What is
+    -- found among them matches in the whole graph.
+    lookedAt :: Bool -> Set NID -> m (Set NID)
   }
 
 -- | Read what a lookup has
@@ -293,7 +301,7 @@ readingLookup graph =
       readEdges = Nothing,
       readNamed = pure . graph.named,
       untested = \_ _ -> pure (),
-      atMost = Nothing
+      lookedAt = \_ -> pure
     }
 
 -- | Tell the reader of the labels of a node's edges that the step can't test.
@@ -426,7 +434,7 @@ loadPattern reader cur p = do
                 narrowed = case lookup spec.target cands of
                   Nothing -> reached
                   Just existing -> intersection existing reached
-                looked = maybe id Set.take reader.atMost narrowed
+            looked <- reader.lookedAt (spec.target `elem` map (.source) ordered) narrowed
             pure (insertMap spec.target looked cands, loaded')
         )
         (cands0, loaded0)
@@ -468,6 +476,102 @@ stepEdges graph source spec = case graph.node source of
       Set.toAscList
         . Set.takeWhileAntitone (\c -> c.transition == l)
         $ Set.dropWhileAntitone (\c -> c.transition < l) connected
+
+-- * One part of the matches
+
+-- | The nodes that a vertex can be, given those for the variables and the
+-- current node
+candidateNodes :: Map VarId (Set NID) -> NID -> PVertex -> Set NID
+candidateNodes candidates cur = \case
+  Current -> singletonSet cur
+  Fixed n -> singletonSet n
+  Var v -> findWithDefault mempty v candidates
+
+-- | The edges that a pattern edge can take from these nodes, each with the
+-- node that it is taken from
+candidateSteps ::
+  Map VarId (Set NID) -> Lookup -> NID -> EdgeSpec -> [(NID, (KnownLabel, NID))]
+candidateSteps candidates graph cur spec =
+  [ (s, step)
+  | s <- toList (candidateNodes candidates cur spec.source),
+    step <- stepEdges graph s spec
+  ]
+
+-- | The nodes of some variables, and with 'Nothing' the answer, of matches. The
+-- columns are those that each row has.
+data Table a = Table
+  { columns :: Set (Maybe VarId),
+    rows :: Set (Map (Maybe VarId) (Either NID a))
+  }
+
+-- | What matches have at some edges, which all have to agree on it: the answer
+-- that each of these edges gives from the label and the node that it goes to.
+-- 'Nothing' is the answer of matches in which none of them does.
+--
+-- There can be very many matches, so this doesn't go through them: the edges
+-- are tables, and one variable after the other is forgotten once the tables
+-- that have it are joined. The first argument takes what is gone through of a
+-- table. If that isn't all of it, answers can be missing.
+answers ::
+  forall a m.
+  (Ord a, Monad m) =>
+  (forall x. [x] -> m [x]) ->
+  Set EdgeId ->
+  ((KnownLabel, NID) -> a) ->
+  Map VarId (Set NID) ->
+  Lookup ->
+  NID ->
+  PatternPath ->
+  m (Set (Maybe a))
+answers takeOf answering answer candidates graph cur p =
+  case boundNodes graph (Just cur) p of
+    Nothing -> pure mempty
+    Just _ ->
+      Set.map ((either (const Nothing) Just =<<) . lookup Nothing) . (.rows)
+        <$> (forget =<< traverse table (mapToList (patternEdges p)))
+  where
+    variables spec = setFromList [v | Var v <- [spec.source, spec.target]] :: Set VarId
+    -- the others need no column
+    shared =
+      Map.keysSet . Map.filter (> 1) $
+        Map.fromListWith (+) [(v, 1 :: Int) | s <- toList (patternEdges p), v <- toList (variables s)]
+    table :: (EdgeId, EdgeSpec) -> m (Table a)
+    table (e, spec) = do
+      steps <- takeOf (candidateSteps candidates graph cur spec)
+      pure
+        Table
+          { columns =
+              Set.map Just (variables spec `intersection` shared)
+                <> setFromList [Nothing | e `member` answering],
+            rows =
+              setFromList
+                [ mapFromList $
+                    [(Just v, Left n) | (Var v, n) <- [(spec.source, s), (spec.target, t)], v `member` shared]
+                      <> [(Nothing, Right (answer step)) | e `member` answering]
+                | (s, step@(_, t)) <- steps,
+                  t `member` candidateNodes candidates cur spec.target,
+                  spec.source /= spec.target || s == t
+                ]
+          }
+    -- the variable of which the joined table has the fewest columns is next
+    forget tables = case sortOn (length . snd) (mapToList beside) of
+      [] -> joined tables
+      (v, _) : _ -> do
+        let (with, without) = partition (member v . (.columns)) tables
+        t <- joined with
+        forget (Table {columns = deleteSet v t.columns, rows = Set.map (deleteMap v) t.rows} : without)
+      where
+        beside = Map.fromListWith (<>) [(v, t.columns) | t <- tables, v@(Just _) <- toList t.columns]
+    joined tables = case sortOn (length . (.rows)) tables of
+      [] -> pure (Table mempty (singletonSet mempty))
+      t : ts -> foldM join' t ts
+    join' :: Table a -> Table a -> m (Table a)
+    join' xs ys =
+      Table (xs.columns <> ys.columns) . setFromList
+        <$> takeOf [x <> y | y <- toList ys.rows, x <- findWithDefault [] (common y) byCommon]
+      where
+        common row = Map.restrictKeys row (xs.columns `intersection` ys.columns)
+        byCommon = Map.fromListWith (<>) [(common x, [x]) | x <- toList xs.rows]
 
 -- * Witnesses and projections
 
