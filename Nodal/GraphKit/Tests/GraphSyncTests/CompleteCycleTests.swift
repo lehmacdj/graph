@@ -321,6 +321,20 @@ import Testing
         #expect(try await files.unsent(device) == 0)
     }
 
+    /// While something else has to come first, nothing went wrong.
+    @Test func isSilentWhileAMergeWaits() async throws {
+        let device = try await TestDevice(front, files.clock), store = device.store
+        try await device.addNode()
+        try await store.run("INSERT INTO sync_state VALUES ('merge_remote', '{}')")
+        let cycle = try await device.engine.completeCycle()
+        #expect(cycle.state == .waiting)
+        #expect(cycle.errors == [])
+        #expect(try await store.syncState().lastErrors == [])
+        #expect(try await files.unsent(device) == 1)
+        try await store.run("DELETE FROM sync_state WHERE key = 'merge_remote'")
+        #expect(try await device.engine.completeCycle().sent == 1)
+    }
+
     /// A new engine that hasn't uploaded anything doesn't know what is refused.
     @Test func keepsTheNoticesOfTheEngineBefore() async throws {
         let old = try await TestDevice(front, files.clock)
