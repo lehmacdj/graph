@@ -17,6 +17,10 @@ gap = "Rollback is exercised on local failure and upgrade, without concurrent ob
 [[rule]]
 section = "operations"
 text = "No device sees part of a change or bases an edit on part of one."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails",
+]
+gap = "The test covers only a change that fails."
 
 [[rule]]
 section = "operations"
@@ -62,11 +66,17 @@ ge = "-"
 [[rule]]
 section = "mapping-commands-to-changes"
 text = "Each command of a `;` sequence is its own change."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a change of each command of a line and each target of at, up to one that fails",
+]
 app = "-"
 
 [[rule]]
 section = "mapping-commands-to-changes"
 text = "as a change of its own for each target"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a change of each command of a line and each target of at, up to one that fails",
+]
 app = "-"
 
 [[rule]]
@@ -85,7 +95,11 @@ gap = "Only one target at a time is checked."
 [[rule]]
 section = "mapping-commands-to-changes"
 text = "A URL in the path of `at` itself is imported in a change of its own, before the targets are run."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what at imports from a URL before the transaction that imports it",
+]
 app = "-"
+gap = "That it is a change of its own is unchecked."
 
 [[rule]]
 section = "mapping-commands-to-changes"
@@ -562,6 +576,10 @@ text = "No field holds a device's name"
 [[rule]]
 section = "the-operation-map"
 text = "a renamed device shows its new name on every version it ever wrote"
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same",
+]
+gap = "No test renames a device."
 
 [[rule]]
 section = "the-id-of-a-change"
@@ -648,6 +666,9 @@ gap = "Node times expose missing import treatment, but other commands could set 
 [[rule]]
 section = "the-import-flag"
 text = "`mg` does not."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#flags no change of a command as an import of node files, such as one of mg or :import",
+]
 app = "-"
 
 [[rule]]
@@ -877,8 +898,8 @@ gap = "Only folder import is checked, on systems with a creation date."
 [[rule]]
 section = "add-node"
 text = "The writers of this field are the two imports (see Imports, types and migration) and `mg`"
+ge = ["cli/src/DAL/Log/MergeSpec.hs#is as old as the oldest node"]
 app = "-"
-gap = "No test checks the creation date written by mg."
 
 [[rule]]
 section = "add-node"
@@ -999,7 +1020,11 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
 [[rule]]
 section = "set-data"
 text = "copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column"
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs",
+]
 app = "-"
+gap = "`split` is unchecked."
 
 [[rule]]
 section = "set-data"

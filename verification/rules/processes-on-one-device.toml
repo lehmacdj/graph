@@ -65,6 +65,10 @@ gap = "The test checks detection, not the Darwin notification name."
 [[rule]]
 section = "the-database-is-the-channel"
 text = "On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches."
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#followsChangesOfThisStoreAndOthers",
+]
+gap = "The effect in the app, not the number itself."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -169,6 +173,9 @@ app = ["Nodal/GraphKit/Tests/GraphStoreTests/EngineLockTests.swift#lockProbesDoN
 [[rule]]
 section = "one-engine-per-database"
 text = "If it gets the lock, no engine is running, and it releases the lock at once."
+app = [
+  "Nodal/GraphKit/Tests/GraphStoreTests/EngineLockTests.swift#aLockProbeDoesNotKeepAnEngineFromStarting",
+]
 
 [[rule]]
 section = "one-engine-per-database"
@@ -179,6 +186,9 @@ app = "-"
 [[rule]]
 section = "one-engine-per-database"
 text = "As soon as it has the lock, it releases it."
+app = [
+  "Nodal/GraphKit/Tests/GraphStoreTests/EngineLockTests.swift#aLockProbeDoesNotKeepAnEngineFromStarting",
+]
 
 [[rule]]
 section = "one-engine-per-database"
@@ -205,6 +215,9 @@ ge = "-"
 section = "one-engine-per-database"
 text = "embedded engine while the app runs"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopsAndStartsAgain",
+]
 
 [[rule]]
 section = "one-engine-per-database"
@@ -228,6 +241,9 @@ ge = "-"
 section = "one-engine-per-database"
 text = "may show a key after the device owner authenticates"
 ge = "-"
+app = [
+  "Nodal/NodalTests/SyncSettingsTests.swift#showsTheKeyCodeOnlyToTheOwner",
+]
 
 [[rule]]
 section = "one-engine-per-database"
@@ -292,12 +308,12 @@ gap = "Resumption of maintenance is unchecked here."
 [[rule]]
 section = "what-the-engine-reconciles"
 text = "Changes wait while the device is paused, retired or lacks the graph's key."
+ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#pauses",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#retiredDevice",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
 ]
-ge = "-"
 
 [[rule]]
 section = "the-macos-service"
@@ -323,13 +339,19 @@ ge = "-"
 section = "the-macos-service"
 text = "The Mac Catalyst app embeds the bundle at `Contents/Helpers/graph-syncd.app`."
 ge = "-"
+app = [
+  "Nodal/NodalTests/LaunchAgentPlistTests.swift#embeddedLaunchAgentPlistMatchesTheService",
+]
+gap = "The path in the embedded plist, not the bundle itself."
 
 [[rule]]
 section = "the-macos-service"
 text = "It also embeds `Contents/Library/LaunchAgents/io.github.lehmacdj.graph-syncd.plist`, whose label is `io.github.lehmacdj.graph-syncd` and whose `BundleProgram` is `Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd`."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#plist"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#plist",
+  "Nodal/NodalTests/LaunchAgentPlistTests.swift#embeddedLaunchAgentPlistMatchesTheService",
+]
 ge = "-"
-gap = "The generated label and program are checked, not the bundle's embedded file."
 
 [[rule]]
 section = "the-macos-service"
@@ -463,6 +485,7 @@ ge = "-"
 [[rule]]
 section = "the-macos-service"
 text = "Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one."
+formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
 ge = "-"
 
 [[rule]]
@@ -535,6 +558,10 @@ gap = "Task scheduling by iOS is unchecked."
 section = "the-ios-app"
 text = "Each such upload must end with the status write."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#refreshes",
+]
+gap = "For a refresh, not for an upload in the background."
 
 [[rule]]
 section = "the-ios-app"
@@ -546,6 +573,7 @@ ge = "-"
 section = "the-ios-app"
 text = "If the first-sync check hasn't ended yet, nothing is sent in the background, and the check goes on at the next start or refresh."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#flush"]
 
 [[rule]]
 section = "the-ios-app"

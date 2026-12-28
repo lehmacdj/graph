@@ -164,9 +164,9 @@ Not in the proof: changes that a device lacks but something names, damaged objec
 
 | With a bucket that keeps everything | Runs that fail |
 |---|---|
-| Copies that nothing notices, disks that go back, power failures, late writes, retiring, joining, edits on a device that hasn't read everything yet, merging a synced graph, changes that wait, segments with something unreadable in them | 0 |
-| Without the daily listing of all names | 1,096 |
-| A reader skips a whole segment if one change in it has no id | 4,730 |
+| Copies that nothing notices, disks that go back, power failures, late writes, retiring, joining, merging a synced graph, clocks that are far off, changes that wait, segments with something unreadable in them | 0 |
+| Without the daily listing of all names | 1,072 |
+| A reader skips a whole segment if one change in it has no id | 4,544 |
 
 - **The daily listing** is needed because a refused upload leaves its segment behind. A reader that goes by positions can take it for the announced one, or never see it.
 - **Random bytes** in each change are needed. Without them, the same edit made again after a restored disk can get the id of the first one, if the device's clock state is ahead of the time. A removal of the first then hides the second. The test repeats this by hand.
@@ -175,13 +175,13 @@ Not in the proof: changes that a device lacks but something names, damaged objec
 
 | Loss | Joins that lacked something | The joining device didn't notice |
 |---|---|---|
-| Segments | 19,985 | 0 |
-| Segments, with copies | 17,424 | 19 |
-| The same, if a status names only what its device sent | 17,424 | 71 |
-| The same, if it goes by missing positions alone | 17,424 | 286 |
+| Segments | 19,979 | 0 |
+| Segments, with copies | 17,422 | 9 |
+| The same, if a status names only what its device sent | 17,422 | 69 |
+| The same, if it goes by missing positions alone | 17,422 | 306 |
 | Statuses | 0 | – |
-| An older copy of the bucket came back | 17,660 | 2,652 |
-| The bucket was emptied | 18,918 | 3,050 |
+| An older copy of the bucket came back | 17,724 | 2,588 |
+| The bucket was emptied | 18,999 | 3,108 |
 
 It notices when a change or a status names a change that it can't find. Sometimes nothing in the bucket names it, as when the devices that hold it haven't written a status since. Then only those devices can tell.
 
@@ -191,26 +191,30 @@ A device writes its status again at once if it is missing or junk. The new count
 
 | The bucket loses | New count from 0 | From the end of the log | From the higher of both |
 |---|---|---|---|
-| Statuses | 19,093 | 815 | 815 |
-| Statuses, with copies | 17,896 | 465 | 465 |
-| Statuses, each with the end of its log | 16,011 | 6,568 | 717 |
-| The same, with copies | 16,393 | 7,642 | 4,226 |
-| Everything, with copies | 9,603 | 7,427 | 3,179 |
-| What is newer than an older copy of it, with copies | 7,424 | 6,503 | 5,015 |
+| Statuses | 18,924 | 755 | 755 |
+| Statuses, with copies | 17,896 | 430 | 430 |
+| Statuses, each with the end of its log | 15,825 | 6,391 | 722 |
+| The same, with copies | 16,274 | 7,843 | 4,286 |
+| Everything, with copies | 9,628 | 7,472 | 3,209 |
+| What is newer than an older copy of it, with copies | 7,355 | 6,395 | 5,044 |
 
-- **Names don't count.** Somebody with a credential for the bucket, but without the key, can delete a status and put junk under the highest position that a name can have. If the count went on from any name, a device could never upload again in 17,702 of 20,000 runs. As it is, none fails, also when segments can't be fetched for a while.
+- **Names don't count.** Somebody with a credential for the bucket, but without the key, can delete a status and put junk under the highest position that a name can have. If the count went on from any name, a device could never upload again in 17,602 of 20,000 runs. As it is, none fails, also when segments can't be fetched for a while.
 - One cause of the rest is a late write: a device's first status arrives after the loss, and its count is too low.
-- Nobody writes a new status for a log whose device has retired or taken another id. In the first row, 4,859 more runs miss only changes of such logs.
+- Nobody writes a new status for a log whose device has retired or taken another id. In the first row, 4,647 more runs miss only changes of such logs.
 
 If the lost status had retired the device, and the device never read that, nothing tells it apart from the loss of a live one. So it [goes on as a live one](#retiring-and-rejoining).
 
 ### Joining, merging and later features
 
-**Editing while joining.** New devices edit before they have read the whole log, 14,536 times in the runs of the first row. Nothing is lost and all devices agree, so joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/rebuilding-and-recovery.md#new-devices).
+**What a join holds, proved in Lean.** A listing isn't one moment: it comes in pages while others upload. [Join.lean](../verification/lean/Join.lean) proves that a device which has read every segment of a listing holds every change that the bucket had when that listing began, whatever is uploaded meanwhile and however often the device stopped before (`joined_holds_v1`). That assumes that the bucket loses nothing and that each segment can be read.
 
-**Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 4,241 of 20,000 runs. If it waits, none do. No edit is lost either way.
+A later program may [replace small segments by a larger one](storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open), and version-1 readers list again when a listed segment is gone. **That isn't enough:** the new segment can appear under a name that the listing has already passed, and an old one can be deleted before the listing comes to it. No listed segment is gone then, and the device says that it has joined without those changes, until its next complete listing. It is enough if a listing that [took too long](storage-sync-next/choices-made-by-agents.md#listing-age-limit) isn't used, and the program deletes an old segment only when the new one has been there for longer than a listing may take (`joined_holds`). Waiting for exactly as long isn't enough (`waiting_must_be_longer`), so without a limit no waiting time would be. The proof measures both times with one clock.
 
-**Segments of a newer format.** Devices with a newer program write segments that the others can't read, and the others are updated later. While such a segment is listed, a device reports no change as missing. All 20,000 runs pass, and so do 20,000 with losses and repairs. If devices report anyway, 2,124 of 20,000 runs report a loss that isn't one.
+**Editing while joining.** A device that joins refuses edits. If it didn't, nothing would be lost either: in another 20,000 runs with 14,228 such edits, all devices agree. So joining read-only only protects the user from [editing without seeing what is there](storage-sync-next/rebuilding-and-recovery.md#new-devices).
+
+**Merging graphs.** A device that synced another graph merges it into this one. Its changes were sent elsewhere, so they aren't marked as not sent. If it writes a status or sends anything before its repair has found what the bucket lacks, other devices report a loss that isn't one, in 4,424 of 20,000 runs. If it waits, none do. No edit is lost either way.
+
+**Segments of a newer format.** Devices with a newer program write segments that the others can't read, and the others are updated later. While such a segment is listed, a device reports no change as missing. All 20,000 runs pass, and so do 20,000 with losses and repairs. If devices report anyway, 3,059 of 20,000 runs report a loss that isn't one.
 
 **Later features.** Version 1 merges no segments, deletes nothing and has no snapshots. The same runs with them:
 
@@ -219,8 +223,8 @@ If the lost status had retired the device, and the device never read that, nothi
 | Merging, with or without deleting | 0 |
 | The same, with losses and one round of repairs | 0 |
 | Snapshots | 0 |
-| Snapshots that may cover changes that their builder hasn't sent | 207 |
-| Snapshots, with losses and one round of repairs | 68 |
+| Snapshots that may cover changes that their builder hasn't sent | 196 |
+| Snapshots, with losses and one round of repairs | 47 |
 
 - With snapshots, a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
 - With merging that deletes, a second model needed a second round of repairs in 13 of 60,000 runs. A merge deletes a segment after the one that replaces it was lost. (That model isn't in the repository.) These runs stop the merges that began before the repair, so they don't reach it.
@@ -247,8 +251,8 @@ In the runs above, an edit is flushed only before it is uploaded. A failure undo
 
 | Faults, without any flush | Edits undone after they were sent | Runs that fail |
 |---|---|---|
-| All faults of the first table | 5,176 | 0 of 20,000 |
-| Power failures alone | 42,373 | 0 of 20,000 |
+| All faults of the first table | 5,267 | 0 of 20,000 |
+| Power failures alone | 42,514 | 0 of 20,000 |
 
 So devices agree whatever is undone: the device finds its own changes in the bucket and reads them again. In the design with positions, 32 of 24,000 runs failed unless every edit was flushed. What the [flush of every edit](storage-sync-next/local-database.md#durability) still gives is that an edit survives which the user saw succeed. An undone edit that nobody else holds is lost, and these runs don't count it. Flushing files, the configuration and a new device id isn't modelled.
 
@@ -268,6 +272,16 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 - **Leaving without a look** is right for a graph that the check has stopped: the directory there is never its own. While the check hasn't ended, it can be, and others may have joined and sent edits. So a move or a merge has to wait for the check. If the check can't end, the graph can move to the other place, and all of the above still holds.
 
 **Limits.** A merge is one step, and the directory's key can always still arrive. If the bucket loses the directory between its creation and the first status, both copies can go on.
+
+## A rebuild after wrong verdicts
+
+[test_rebuild.py](../verification/test_rebuild.py) asks whether a [rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding) corrects what an older program judged wrongly. That program has taken changes for valid, invalid or unknown that aren't, and they remove tags of each other in any order. The new program rebuilds, is stopped at any change, goes on, and applies what waited. In 20,000 random histories, it ends with the facts, tombstones, states and columns of a device that has always had the new program, or refuses since it can't read a change that was applied.
+
+- **All invalid changes must be judged before the first change is applied.** Otherwise a removal that is applied before the change it names leaves no tombstone, and the removed fact comes back.
+- A change that is valid after all needs its columns set, as when it arrives. Its device was the only one that was known.
+- One that the new program doesn't fully know must wait, and not stop the rebuild.
+
+**Limits.** At most 7 changes in one history. The clock, damaged changes, notices and lack of space are left out.
 
 ## The first step of a repair
 
@@ -306,6 +320,13 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 ## Changes and their files
 
 [test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 166,763.
+
+**Proved in Lean.** [Files.lean](../verification/lean/Files.lean) has any number of devices and buckets. While no bucket loses anything:
+
+- **No change is in a bucket without its file, unless the device that sent it said so** (`missing_is_said`), also if files disappear from devices and copies come back without them.
+- **If no device loses a file, every bucket that has a change has its file** (`no_file_left_behind`), also after moves, merges and evictions. The look before leaving a bucket is needed for that (`look_is_needed`).
+
+The model of two devices also has buckets that lose something, repairs, and files that can't be read:
 
 - **If the notice covers only a device's own changes, yes.** After `ge sync add`, a merge or a copy, the device has a new id, so the changes that it wrote before don't count as its own. It then sends them without their files and says nothing. If it says so for any change that it sends, no case is left.
 - **A file that can't be read** must hold its change back. Otherwise the change arrives without it, although the file still exists.
@@ -680,7 +701,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), a [rebuild after wrong verdicts](../verification/test_rebuild.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 

@@ -522,6 +522,24 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change `ge`. Nothing is stored.
 - **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
 
+## skipped-label-and-single-target
+
+- **Chosen:** A command that changes the graph and needs a single target refuses if a regex step skipped a label whose text can't be had. `rm`, `mv` and others that take many targets go on with those that match.
+- **Instead of:** Taking the one that is left. `rn hub/regex:"^a" new` is refused as ambiguous if two labels match. With the text of one missing, it would rename the other, only because a file hadn't arrived.
+- **Why:** Whether a target is the only one can't be known without the texts. Giving the id, or `label-texts = wait`, is easy, and the case is rare.
+- **Checked:** An agent saw the rename happen in `ge` with an unreadable text. It wasn't repeated.
+- **To change it later:** Change `ge`. Nothing is stored.
+- **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
+
+## unreadable-label-texts
+
+- **Chosen:** A label text whose file is there but can't be read is treated as a missing one: the label is shown by its id, with a note that names the file and the reason. Only what asks for the text itself fails.
+- **Instead of:** Failing the command (`blob-not-readable`). Then one unreadable file stops every listing that shows the label, although a listing is what the user needs to find and rename it. Which commands fail would also depend on what the program happens to load.
+- **Why:** Missing and damaged files are treated this way, and an unreadable one is the mildest of the three. No write or delete rests on a text that wasn't read.
+- **Checked:** One agent compared two versions of `ge` in about 170 pairs of runs, without knowing anyone's opinion. Not checked with a running sync service. No label of the owner's graph is long enough to be a file.
+- **To change it later:** Change the programs. Nothing is stored.
+- **Details:** [Label texts on a device](labels-and-system-nodes.md#label-texts-on-a-device)
+
 ## label-listing-details
 
 - **Chosen:** Labels are listed by their text, then by label id and target id, and those without a text last. If a label's name is in conflict, `ge` writes it with its id and adds one note with the versions.
@@ -625,7 +643,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## left-out-nodes-in-use
 
-- **Chosen:** The import of a node-file graph refuses, before it writes anything, if a node that it leaves out is used for something else: a day of the date tree with a link of the user's, for example. It lists every case at once, and the user tidies up in the old graph. The same goes for a label under `import-urls` that isn't a URL.
+- **Chosen:** The import of a node-file graph refuses, before it writes anything, if a node that it leaves out is used for something else: a day of the date tree with a link of the user's, for example. It lists every case at once, and the user tidies up in the old graph. The same goes for a label under `import-urls` that isn't a URL, and for an edge from `system-nodes` that has the name of a system node directly under it and leads to another node. `ge` doesn't refuse to make such an edge in a node-file graph: the check of the import finds it wherever it came from, and that format goes with the migration.
 - **Instead of:** (a) Keeping such a day as an ordinary node. It then no longer says which day it was, and links to `import-dates` and `file-hashes` need another rule. (b) Keeping it under `import-dates`, which the owner removes completely. (c) Dropping the links with a printed list, which is easy to miss.
 - **Why:** Refusing loses nothing and needs one check. The work is small: in the owner's graph, 30 links at 6 nodes. 25 of them are at 4 day or month nodes, and 5 only lead to `import-dates` or `file-hashes`. Every one of the owner's 22,266 URL links is a URL that can be split.
 - **Gives up:** The user has to tidy up before the import. Links from `sequence-ids` to these nodes (564) are dropped without asking, since they only hold the old number of a node that is gone.
@@ -711,6 +729,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Checked:** One agent, by reading.
 - **To change it later:** Change the programs. Nothing in the format changes.
 - **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks), [decision log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy)
+
+## listing-age-limit
+
+- **Chosen:** A listing of segments that took more than an hour isn't used and begins again.
+- **Instead of:** No limit. Version 1 is complete without one, since nothing is deleted. But a later program that replaces small segments could then not know how long to wait before it deletes the old ones, since a device can sleep in the middle of a listing and go on days later.
+- **Why:** With the limit, that program only has to leave the new segment in the bucket for clearly longer than an hour, such as a day. It costs one check. A year of changes takes about 75 requests, so work alone never reaches an hour.
+- **Checked:** That a device is complete after a complete listing, as long as no segment goes meanwhile, is proved in Lean (`verification/lean/Join.lean`).
+- **To change it later:** The hour can be shortened at any time. Once a later program relies on it, it can't be made longer, or left out.
+- **Details:** [Discovery](discovery-and-upload.md), [Compaction and snapshots](compaction-and-snapshots.md)
 
 ## parallel-fetches
 

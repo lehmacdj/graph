@@ -116,6 +116,34 @@ import Testing
         }
     }
 
+    /// An edit refuses these, but another device has written them already. Without its changes
+    /// this device would show another graph for good.
+    @Test func takesWhatAnEditRefuses() async throws {
+        let facts = [
+            // a label without a text leads to the tag, and nothing of the index is a plain label
+            LogEdge(source: SystemNodes.tags, label: node(2), sink: node(3)),
+            LogEdge(source: SystemNodes.plainLabels, label: node(4), sink: node(5)),
+            LogEdge(source: SystemNodes.labels, label: node(6), sink: node(7)),
+            LogEdge(source: node(8), label: SystemNodes.name, sink: node(8)),
+        ]
+        let text = DataContent.inline(Data("x".utf8))
+        let changes = facts.map { [LogAction.addEdge($0)] }
+            + [SystemNodes.tags, .origin].map { [.setData($0, text, replaces: [])] }
+        try await store.receive(
+            try changes.enumerated().map { try operation(counter: UInt32($0), $1) })
+        #expect(try await store.states() == Array(repeating: 3, count: changes.count + 1))
+        #expect(try await store.edges().isSuperset(of: facts))
+        for node in [SystemNodes.tags, .origin] {
+            #expect(try await store.view(of: node).versions.map(\.content).contains(text))
+        }
+        // they can be looked at, and the graph goes on
+        for fact in facts {
+            let view = try await store.view(of: fact.source)
+            #expect(view.outgoing.contains { $0.node == fact.sink })
+        }
+        try await store.edit { try $0.addTag("t", to: node(1)) }
+    }
+
     // MARK: Types
 
     @Test func firstDataGetsItsType() async throws {
@@ -266,6 +294,29 @@ import Testing
         #expect(try await plainLabels(text) == [label])
     }
 
+    /// It counts as missing, whether the file holds something else or can't be opened.
+    @Test(arguments: [true, false]) func unreadableLabelTexts(isDamaged: Bool) async throws {
+        let text = String(repeating: "x", count: 2_000)
+        try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
+        let label = try await plainLabels(text)[0]
+        let hash = ContentHash(of: Data(text.utf8))
+        let file = store.blobs.url(for: hash)
+        if isDamaged {
+            try Data("other".utf8).write(to: file)
+            // so that it is fetched again
+            #expect(try await store.label(label).missingText == hash)
+        } else {
+            try #require(chmod(file.path, 0) == 0)
+        }
+        #expect(try await outgoing(node(1)) == ["*@\(label) \(node(2))"])
+        #expect(try await plainLabels(text) == [label])
+        try await store.edit {
+            try $0.insertEdge(from: node(1), .text(text), to: node(3))
+            try $0.removeEdge(from: node(1), .plain(text: text), to: node(2))
+        }
+        #expect(try await outgoing(node(1)) == ["*@\(label) \(node(3))"])
+    }
+
     /// The label is shown by its id, and all else goes by the hash of its text.
     @Test func textsThatAreNotRead() async throws {
         let texts = [65_536, 65_537].map { String(repeating: "x", count: $0) }
@@ -392,6 +443,101 @@ import Testing
         }
     }
 
+    /// The new nodes would stay without the edge that they were made for.
+    @Test func ambiguousTextsCreateNothing() async throws {
+        try await store.edit { graph in
+            for label in [5, 7] {
+                try graph.insertEdge(from: SystemNodes.labels, .text("by"), to: node(label))
+            }
+        }
+        let state = try await store.state()
+        let ambiguous = GraphEditError.ambiguousLabel("by", [node(5), node(7)])
+        try await store.edit { graph in
+            #expect(throws: ambiguous) {
+                try graph.insertEdge(from: node(1), .text("by"), to: node(2))
+            }
+            // it makes the node of the tag first
+            #expect(throws: ambiguous) { try graph.addTag("by", to: node(1)) }
+        }
+        #expect(try await store.state() == state)
+    }
+
+    /// The text would lead to a label whose key nobody can see any more. If the key's text was
+    /// changed too, its data outlives the deletion.
+    @Test(arguments: [false, true]) func keyDeletedConcurrently(isEdited: Bool) async throws {
+        let other = try scratch.store("other")
+        try await store.edit { try $0.insertEdge(from: node(1), .text("by"), to: node(2)) }
+        try await other.receiveAll(from: store)
+        let key = try await plainLabels("by")[0]
+        try await other.edit { graph in
+            try graph.insertEdge(from: SystemNodes.labels, .text("by"), to: node(5))
+            if isEdited { try graph.setData(.inline(Data("author".utf8)), of: key) }
+        }
+        _ = try await store.edit { try $0.deleteNode(key) }
+        try await store.receiveAll(from: other)
+        try await other.receiveAll(from: store)
+        for device in [store, other] {
+            #expect(
+                try await device.edges(.source, SystemNodes.labels).contains {
+                    $0.label == key && $0.sink == node(5)
+                })
+            try await device.edit {
+                try $0.insertEdge(from: node(3), .text(isEdited ? "author" : "by"), to: node(4))
+            }
+            let label = try #require(try await device.edges(.source, node(3)).first?.label)
+            #expect(![key, node(5)].contains(label))
+        }
+    }
+
+    /// The app shows a label in conflict in a row of its own. Removing that edge, or one with
+    /// a text of it, must not take the other rows along.
+    @Test func removalWithALabelInConflict() async throws {
+        try await store.write { change in
+            for (label, texts) in [(91, "ab"), (92, "a"), (93, "b"), (94, "ba")] {
+                try change.insertEdge(LabelReader.membership(node(label)))
+                for text in texts {
+                    try change.setData(
+                        .inline(Data("\(text)".utf8)), of: node(label),
+                        replacing: SeenVersions(tags: []))
+                }
+                try change.insertEdge(edge(1, label, 2))
+            }
+        }
+        let inConflict = try await store.label(node(91)).identity
+        #expect(Set(try await store.view(of: node(1)).outgoing.map(\.label.identity)).count == 3)
+        for (identity, left) in [(.plain(text: "a"), [91, 93, 94]), (inConflict, [93])]
+            as [(GraphLabel.Identity, [Int])]
+        {
+            try await store.edit { try $0.removeEdge(from: node(1), identity, to: node(2)) }
+            let labels = try await store.edges(.source, node(1)).map(\.label)
+            #expect(Set(labels) == Set(left.map(node)))
+        }
+    }
+
+    /// Two devices add an edge at once. A tag that the removal didn't list would bring the edge
+    /// back on every device.
+    @Test func removesEveryTagOfAnEdge() async throws {
+        let other = try scratch.store("other")
+        try await store.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
+        try await other.receiveAll(from: store)
+        for device in [store, other] {
+            try await device.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
+        }
+        try await store.receiveAll(from: other)
+        try await other.receiveAll(from: store)
+        let added = LogEdge(source: node(1), label: try await plainLabels("a")[0], sink: node(2))
+        for device in [store, other] {
+            #expect(try await device.count("edge WHERE s = '\(node(1))'") == 3)
+            #expect(try await device.edges(.source, node(1)) == [added])
+            #expect(try await device.edges(.sink, node(2)) == [added])
+        }
+        try await store.edit { try $0.removeEdge(from: node(1), .plain(text: "a"), to: node(2)) }
+        try await other.receiveAll(from: store)
+        for device in [store, other] {
+            #expect(try await device.edges(.source, node(1)).isEmpty)
+        }
+    }
+
     @Test func stubsAsLabels() async throws {
         try await store.edit { graph in
             try graph.insertEdge(from: SystemNodes.labels, .text("by"), to: node(5))
@@ -457,6 +603,23 @@ import Testing
         #expect(view.versions.map(\.content) == [texts[1]])
         #expect(try await outgoing(copy) == ["loop \(copy)"])
         #expect(Set(view.incoming.map(\.node)) == [node(1), copy])
+    }
+
+    /// The node must not lose its data because a deletion is the oldest version.
+    @Test func splitKeepsNoDeletion() async throws {
+        let texts = ["one", "two"].map { DataContent.inline(Data($0.utf8)) }
+        try await store.receive([
+            try operation(
+                [.addEdge(edge(3, 2, 1))]
+                    + ([.deleted] + texts).map { .setData(node(1), $0, replaces: []) })
+        ])
+        let conflict = try #require(try await store.view(of: node(1)).conflict)
+        #expect(conflict.contents.map(\.content) == [.deleted] + texts)
+        try await store.edit { try $0.split(node(1), replacing: conflict.versions) }
+        #expect(try await store.view(of: node(1)).versions.map(\.content) == [texts[0]])
+        let copies = try await store.edges(.source, node(3)).map(\.sink).filter { $0 != node(1) }
+        #expect(copies.count == 1)
+        #expect(try await store.view(of: copies[0]).versions.map(\.content) == [texts[1]])
     }
 
     /// A new change gives the length of the file, whatever the old one said.
@@ -616,6 +779,21 @@ import Testing
         var unreached: Set<NodeID> = []
         for node in try await store.nodes() where try await isUnreached(node) { unreached.insert(node) }
         #expect(unreached == [node(2), node(3), node(8), node(9)])
+    }
+
+    /// Two devices can make a list at once. If each went on with another one, the user would
+    /// have two lists for good.
+    @Test func usesTheFirstOfSeveralLists() async throws {
+        // in code point order, capitals come first
+        let lists = ["annnnnnnnnnn", "Znnnnnnnnnnn", "bnnnnnnnnnnn"].map { NodeID($0)! }
+        try await store.edit { graph in
+            for list in lists {
+                try graph.insertEdge(from: node(1), .node(SystemNodes.favorites), to: list)
+            }
+            try graph.set(node(2), of: node(1), inList: SystemNodes.favorites, included: true)
+        }
+        #expect(try await store.edges(.sink, node(2)).map(\.source) == [lists[1]])
+        #expect(try await store.view(of: node(1)).outgoing.count == 3)
     }
 
     @Test func removingTheLastLinkIsRefused() async throws {

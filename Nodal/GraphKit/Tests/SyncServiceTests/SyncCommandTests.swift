@@ -113,6 +113,25 @@ final class Mac: Sendable {
     }
 }
 
+/// Like a Keychain that can't be read while the device is locked.
+private final class LockableCredentialStore: CredentialStore {
+    let stored = InMemoryCredentialStore()
+    let isLocked = Mutex(false)
+
+    func load(for bucket: BucketID) throws -> S3Credentials? {
+        if isLocked.withLock({ $0 }) {
+            throw ServiceError.keychain(
+                operation: "read the credentials", status: errSecInteractionNotAllowed)
+        }
+        return stored.load(for: bucket)
+    }
+    func accessKeyID(for bucket: BucketID) -> String? { stored.accessKeyID(for: bucket) }
+    func save(_ credentials: S3Credentials, for bucket: BucketID) {
+        stored.save(credentials, for: bucket)
+    }
+    func delete(for bucket: BucketID) { stored.delete(for: bucket) }
+}
+
 /// Waits until this holds. The engines look for changes of others when the configuration
 /// changes, so this says that it did.
 func eventually(
@@ -987,7 +1006,8 @@ func eventually(
     @Test func serviceFollowsMarks() async throws {
         let (mac, store) = try await configured()
         try await mac.whileServing {
-            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            // It has the lock a moment before, and then reads the configuration again.
+            try await eventually { mac.log.contains("Syncing \(mac.path("g"))\n") }
             try mac.configuration.change { $0.graphs[0].recoveries = [RecoveryMark(.rebuild)] }
             try await eventually { try !EngineLock.isHeld(graph: store.directory) }
             // The engine of this one says when the service has read the mark.
@@ -1526,6 +1546,55 @@ func eventually(
         }
     }
 
+    /// The user is to see that nothing came from it for long, and nothing more happens to it.
+    @Test func silentDevices() {
+        func line(days: Double) -> String {
+            let seen = Date(timeIntervalSinceNow: -days * 86_400).timeIntervalSince1970
+            let record = DeviceRecord(
+                device: .random(), name: "Phone", program: "", count: 0, lastIDs: [],
+                seen: Int64(seen * 1_000))
+            return GraphStatus.line(
+                of: .init(record: record, label: "Phone", isOwn: false, isBehind: false),
+                SyncStatus())
+        }
+        #expect(!line(days: 29.9).contains("inactive"))
+        for days in [30.1, 4_000] {
+            #expect(line(days: days).hasSuffix(", inactive"))
+            #expect(!line(days: days).contains("retired"))
+        }
+    }
+
+    /// Nobody can tell whether the graph is paused then. The engine goes on syncing, and carries
+    /// out what was asked once it can read the file again.
+    @Test(arguments: [false, true]) func requestsWithoutTheConfiguration(
+        isRejoin: Bool
+    ) async throws {
+        try await pair { mac, one, _, two in
+            let own = try await one.deviceID(), other = try await two.deviceID()
+            let file = mac.configuration.url, good = try Data(contentsOf: file)
+            try Data("{".utf8).write(to: file)
+            if isRejoin {
+                try await one.requestRejoin(of: own)
+            } else {
+                try await one.requestRetirement(of: other)
+            }
+            // Its upload shows that the engine has had a look at the request.
+            let node = try await one.write { try $0.createNode() }
+            try await eventually { try await two.nodes().contains(node) }
+            #expect(try await one.deviceID() == own)
+            #expect(try await !two.syncState().isRetired)
+            #expect(isRejoin
+                ? try await one.syncState().isRejoinRequested
+                : try await one.retirement(of: other)?.isRequested == true)
+            try good.write(to: file)
+            try await one.renewRequest(of: isRejoin ? nil : other)
+            try await eventually {
+                isRejoin
+                    ? try await one.deviceID() != own : try await two.syncState().isRetired
+            }
+        }
+    }
+
     @Test func retiresThisDevice() async throws {
         try await pair { mac, one, other, two in
             let old = try await two.deviceID()
@@ -1722,7 +1791,8 @@ func eventually(
         }
         try await mac.whileServing {
             _ = try await mac.run(["add", "g"] + mac.remote)
-            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            // It has the lock a moment before, and then reads the configuration again.
+            try await eventually { mac.log.contains("Syncing \(mac.path("g"))\n") }
             #expect(!mac.log.contains("gone"))
             let good = try Data(contentsOf: mac.configuration.url)
             try Data("{".utf8).write(to: mac.configuration.url)
@@ -1740,6 +1810,70 @@ func eventually(
         }
         #expect(mac.log.components(separatedBy: "Can't sync").count == 2)
         #expect(mac.log.hasSuffix("Stopped\n"))
+    }
+
+    /// A recovery can take long, and edits of the other graphs would wait for it.
+    @Test func recoveryStopsOnlyItsGraph() async throws {
+        let mac = Mac()
+        let one = try await mac.create("one"), two = try await mac.create("two")
+        for name in ["one", "two"] { _ = try await mac.run(["add", name] + mac.remote) }
+        func starts(_ name: String) -> Int {
+            mac.log.components(separatedBy: "Syncing \(mac.path(name))\n").count - 1
+        }
+        try await mac.whileServing {
+            try await eventually { starts("one") == 1 && starts("two") == 1 }
+            // As a recovery does before it begins.
+            try mac.configuration.change { $0.graphs[0].recoveries = [RecoveryMark(.rebuild)] }
+            try await eventually { try !EngineLock.isHeld(graph: one.directory) }
+            #expect(try EngineLock.isHeld(graph: two.directory))
+            try await two.write { _ = try $0.createNode() }
+            try await eventually { try await two.unsentChanges().count == 0 }
+            #expect(try !EngineLock.isHeld(graph: one.directory))
+            try mac.configuration.change { $0.graphs[0].recoveries = [] }
+            try await eventually { starts("one") == 2 }
+
+            #expect(try await mac.run(["rebuild", "one"]).status == 0)
+            try await eventually { starts("one") == 3 }
+            #expect(!mac.log.contains("Stopped syncing \(mac.path("two"))"))
+        }
+        #expect(starts("two") == 1)
+    }
+
+    /// An engine that was stopped for this couldn't start again before somebody unlocks the
+    /// device, although it has the credentials that it needs.
+    @Test func credentialsThatCannotBeRead() async throws {
+        let bucket = InMemoryObjectStore(), credentials = LockableCredentialStore()
+        let mac = Mac {
+            $0.credentials = credentials
+            $0.bucket = { _, stored in
+                _ = try stored()
+                return bucket
+            }
+        }
+        let id = BucketID(endpoint: "https://e.example", bucket: "b")
+        credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "one"), for: id)
+        let store = try await mac.create("g")
+        _ = try await mac.run(
+            ["add", "g", "--endpoint", id.endpoint, "--bucket", id.bucket, "--prefix", "p"])
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+            credentials.isLocked.withLock { $0 = true }
+            try await eventually {
+                mac.log.contains("Can't read the credentials for bucket b: ")
+            }
+            #expect(mac.log.contains("(keychain-not-available, OSStatus -25308)"))
+            try await store.write { _ = try $0.createNode() }
+            try await eventually { try await store.unsentChanges().count == 0 }
+            #expect(!mac.log.contains("Stopped syncing"))
+
+            // New ones count as soon as they can be read.
+            credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "two"), for: id)
+            credentials.isLocked.withLock { $0 = false }
+            try await eventually {
+                mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == 3
+            }
+        }
+        #expect(!mac.log.contains("Can't sync"))
     }
 
     /// Nobody posts a notification: a program was killed before that, or an editor wrote the
@@ -1898,7 +2032,10 @@ func eventually(
             #expect(try mac.configuration.load().graphs.first?.remote == target)
             try await eventually { try EngineLock.isHeld(graph: store.directory) }
         }
-        #expect(sleeps.withLock { $0 } == 0)
+        // If it looks between the change of the entry and the news of that, it waits for the news.
+        let isOutOfDate = "Another program has changed \(mac.path("g"))"
+        #expect(
+            sleeps.withLock { $0 } < mac.log.components(separatedBy: isOutOfDate).count)
     }
 
     /// Without an entry too, `status` names the way out, and `resume` makes the entry.

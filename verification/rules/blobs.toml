@@ -18,6 +18,7 @@ formal = [
 [[rule]]
 section = "blobs"
 text = "The same content on two nodes is thus one blob."
+ge = ["cli/src/DAL/Log/Blobs.hs#stores several, also the same one twice, or none if one can't be written"]
 
 [[rule]]
 section = "blobs"
@@ -54,6 +55,12 @@ gap = "Only opening the shard directory to flush an existing file is checked."
 [[rule]]
 section = "the-local-store"
 text = "`blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes no change that names a blob before the directory of blobs is flushed",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#flushesBlobsIfTheFolderIsThere",
+]
 
 [[rule]]
 section = "the-local-store"
@@ -107,14 +114,23 @@ gap = "Receiving a file is unchecked."
 [[rule]]
 section = "the-local-store"
 text = "Blob files are immutable."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the file of the data that vi edits as it was",
+]
 
 [[rule]]
 section = "the-local-store"
 text = "To edit data, for example with `vi`, a program edits a copy and stores the result as a new blob."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the file of the data that vi edits as it was",
+]
 
 [[rule]]
 section = "the-local-store"
 text = "If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#wrongSizes",
+]
 
 [[rule]]
 section = "the-local-store"
@@ -190,8 +206,12 @@ gap = "The old collection model assumes a writer policy and cannot verify today'
 [[rule]]
 section = "uploading"
 text = "A blob that a change names must be uploaded before the segment that holds the change, so that a device that gets the change can fetch its blob."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
+formal = [
+  "lean/Files.lean#missing_is_said",
+  "lean/Files.lean#no_file_left_behind",
+]
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
 
 [[rule]]
 section = "uploading"
@@ -226,8 +246,11 @@ gap = "The HEAD requests are unchecked."
 [[rule]]
 section = "uploading"
 text = "A change is taken into a segment only once its blobs are there, and other changes go on without it"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn"]
+formal = ["lean/Files.lean#missing_is_said"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn",
+]
 
 [[rule]]
 section = "uploading"
@@ -264,9 +287,14 @@ ge = "-"
 [[rule]]
 section = "uploading"
 text = "Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device doesn't have the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it."
-formal = ["test_files_of_changes.py#test_controls"]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles"]
+formal = [
+  "test_files_of_changes.py#test_controls",
+  "lean/Files.lean#missing_is_said",
+]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles",
+]
 gap = "The notice's repair advice is unchecked."
 
 [[rule]]

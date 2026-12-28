@@ -12,6 +12,13 @@ public enum DarwinNotification {
         notify_post(name)
     }
 
+    /// The system starts a thread for a serial queue even if as many are busy as
+    /// the machine has cores. On a global queue, a notification would wait until
+    /// one of them has nothing to do. Handlers only yield, so none holds up
+    /// another.
+    private static let queue = DispatchSerialQueue(
+        label: "DarwinNotification", qos: .utility)
+
     /// Delivers each posting of `name` from the moment this returns until
     /// the stream is dropped or cancelled. Postings that arrive while the
     /// consumer is busy are coalesced into one element: a notification means
@@ -20,9 +27,7 @@ public enum DarwinNotification {
         let (stream, continuation) = AsyncStream.makeStream(
             of: Void.self, bufferingPolicy: .bufferingNewest(1))
         var token: Int32 = 0
-        let status = notify_register_dispatch(
-            name, &token, DispatchQueue.global(qos: .utility)
-        ) { _ in
+        let status = notify_register_dispatch(name, &token, queue) { _ in
             continuation.yield()
         }
         guard status == NOTIFY_STATUS_OK else {

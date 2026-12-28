@@ -142,6 +142,63 @@ import Testing
             == !lostFiles.isEmpty)
     }
 
+    /// The source is restored from a backup, in its old place, whose entry names the target. An
+    /// edit that is only in the backup would never reach the graph that its device has joined.
+    @Test func backupFromBefore() async throws {
+        let (target, source) = try await setup(.joined)
+        let backup = try source.copied()
+        try await source.leave(into: targetGraph)
+        try await source.cycle()
+
+        let restored = try backup.copied(await source.entry)
+        try await restored.addFile(20)
+        let (changes, files) = try await everything([target, source, restored])
+        let objects = await world.new.bucket.objects()
+        let cycle = try #require(try await restored.cycle())
+        #expect(cycle.state == .remoteChanged)
+        #expect(cycle.error?.contains("ge sync join --merge") == true)
+        #expect(await world.new.bucket.objects() == objects)
+
+        try await restored.leave(into: targetGraph)
+        #expect(await restored.entry == ConfiguredGraph(remote: newOptions))
+        #expect(try await restored.id() != source.id())
+        try await world.expectWhole([target, source, restored], holding: changes, files: files)
+    }
+
+    /// In the target's directory, a device that never syncs there would show for ever, and
+    /// someone could wait for its edits.
+    @Test func otherDevicesOfTheSource() async throws {
+        let target = try await world.synced(targetGraph, newOptions, 50)
+        let source = try await world.synced(testGraph, oldOptions)
+        let other = try await world.joined(testGraph, oldOptions)
+        try await other.addNode()
+        for machine in [other, source] { try await machine.cycle() }
+        let id = try await other.id()
+        #expect(try await source.store.devices().contains { $0.device == id })
+
+        try await source.leave(into: targetGraph)
+        try await world.settle([source, target])
+        let remote = RemoteGraph(store: world.new.bucket, prefix: "", keys: testKeys(targetGraph))
+        guard case .found(let version) = try await remote.directory(),
+            case .valid(let directory) = version.content
+        else { throw Stopped() }
+        let devices: Set = [try await target.id(), try await source.id()]
+        #expect(directory.devices == devices)
+        #expect(try await remote.status(of: id) == .absent)
+        for machine in [target, source] {
+            #expect(Set(try await machine.store.devices().map(\.device)) == devices)
+            // Its changes name it.
+            #expect(try await machine.store.label(of: id) == String(id.hex.prefix(6)))
+        }
+
+        // It goes on in the old graph, until it is merged too.
+        try await other.addNode()
+        #expect(try await other.cycle()?.sent == 1)
+        let (changes, files) = try await everything([target, source, other])
+        try await other.leave(into: targetGraph)
+        try await world.expectWhole([target, source, other], holding: changes, files: files)
+    }
+
     // MARK: Refusals
 
     /// Nothing changes, neither here nor in the target.

@@ -200,7 +200,7 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `missing_dismissed` | TEXT: the missing changes whose notice the user dismissed, in the same form. The client that dismisses the notice copies `missing_changes` here. After each complete listing, the engine takes out those that are no longer missing, and deletes the key when none is left [AGENT CHOICE: dismissing-loss-notices] |
 | `last_error` | TEXT: one error per line, each readable and with its raw code |
 | `failing_since_ms` | INTEGER: when `last_error` was first set. It stays while any error lasts, and is deleted when `last_error` is. After a pause or a mark, it is moved on by the time that this lasted |
-| `last_error_kinds` | TEXT: one word for each line of `last_error` that says which kind of work failed, such as `discovery`, `upload` or `files`. It is written and deleted together with `last_error`. A line goes when work of its own kind succeeds. If the value is missing or doesn't fit the lines, they count as `discovery` |
+| `last_error_kinds` | TEXT: one word for each line of `last_error` that says which kind of work failed, such as `discovery`, `upload` or `files`. It is written and deleted together with `last_error`. A line goes when work of its own kind succeeds, and a new failure of that kind replaces it. The line of a file stays until that file has been tried again. If the value is missing or doesn't fit the lines, they count as `discovery` |
 | `upload_progress_ms` | INTEGER: when the engine last got a part of an upload through, written at most every 30 seconds while an upload runs. A command that waits counts it as progress [AGENT CHOICE: files-beside-changes] |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `notices` | TEXT: see below |
@@ -213,7 +213,7 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 
-- The kinds are `changes missing`, `file missing`, `upgrade needed`, `invalid change`, `invalid segment`, `invalid device status`, `upload blocked`, `retired`, `retirement lost`, `repair again`, `applied after update` and `key needed`. Other chapters describe further notices without naming their kinds.
+- The kinds are `changes missing`, `file missing`, `upgrade needed`, `invalid change`, `invalid segment`, `invalid device status`, `upload blocked`, `retired`, `retirement lost`, `repair again`, `applied after update`, `key needed` and `entry replaced`. Other chapters describe further notices without naming their kinds.
 - The engine adds each notice once and keeps the latest 50.
 - It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.
 

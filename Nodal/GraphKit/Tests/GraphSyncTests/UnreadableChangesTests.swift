@@ -119,4 +119,29 @@ import Testing
             #expect(try await target.store.change(try id(change)) == change)
         }
     }
+
+    /// A faulty program held back edits that are right, and may have taken them for invalid here
+    /// too. If the updated one went by what that left behind, nobody else would ever get them.
+    @Test(arguments: [ChangeState.applied, .invalid]) func changesHeldBackByMistake(
+        state: ChangeState
+    ) async throws {
+        let device = try await world.synced(testGraph, oldOptions)
+        let other = try await world.joined(testGraph, oldOptions)
+        try await device.addNode()
+        let edit = try #require(try await device.store.unsentIDs().first)
+        let number = try await device.store.syncState().newestChange
+        try await device.store.run(
+            "UPDATE change SET state = \(state.rawValue) WHERE n = \(number)")
+        let notice = "the change isn't syncing: a wrong check"
+        try await device.store.setNotices(.uploadBlocked, [notice])
+
+        let nodes = try await device.store.nodes()
+
+        let updated = try await device.restarted()
+        try await world.settle([updated, other])
+        #expect(try await updated.store.unsentIDs() == [])
+        #expect(try await other.store.changeIDs().contains(edit))
+        #expect(try await other.store.nodes() == nodes)
+        #expect(try await !updated.store.notices().contains { $0.contains(notice) })
+    }
 }

@@ -26,13 +26,13 @@ import Testing
         // Too far off for the service: it refuses, and the offset says why.
         let refusing = try await LocalS3Server(clockAhead: -3600)
         let refused = refusing.client()
+        let start = Date()
         do {
             try await refused.put("k", .data(Data()))
             Issue.record("the request wasn't refused")
         } catch ObjectStoreError.http(let status, let code, _, _) {
             #expect((status, code) == (403, "RequestTimeTooSkewed"))
         }
-        let refusedOffset = try #require(await refused.clockOffset())
-        #expect(abs(refusedOffset - 3_600_000) < 5_000)
+        try await expectClockOffset(of: refused, serverAhead: -3600, since: start)
     }
 }

@@ -124,6 +124,9 @@ ge = "-"
 section = "discovery"
 text = "If the system kills the program instead, the next discovery fetches again what wasn't stored yet."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAnywhere",
+]
 
 [[rule]]
 section = "discovery"
@@ -146,6 +149,26 @@ ge = "-"
 gap = "This comparison covers Azure and the in-memory store."
 
 [[rule]]
+section = "discovery"
+text = "isn't used if its last page arrives more than an hour after its first request began"
+formal = [
+  "lean/Join.lean#joined_holds",
+  "lean/Join.lean#waiting_must_be_longer",
+]
+ge = "-"
+gap = "The proof needs some limit. The hour itself and the engine are unchecked."
+
+[[rule]]
+section = "discovery"
+text = "It begins again at once, and if that happens a second time in a row, the discovery ends with an error."
+ge = "-"
+
+[[rule]]
+section = "discovery"
+text = "The clock for this goes on while the device sleeps."
+ge = "-"
+
+[[rule]]
 section = "the-complete-listing"
 text = "Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced"]
@@ -156,19 +179,27 @@ gap = "Restart timing is unchecked."
 [[rule]]
 section = "the-complete-listing"
 text = "It fetches and applies every segment that it hasn't read, in any order."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced"]
+formal = ["lean/Join.lean#joined_holds_v1"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced",
+]
 
 [[rule]]
 section = "the-complete-listing"
 text = "The listing is complete once it has read them all, and the engine then records `sync_state.listed_ms`."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#unfinishedListing"]
+formal = ["lean/Join.lean#joined_holds_v1"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#unfinishedListing",
+]
 
 [[rule]]
 section = "the-complete-listing"
 text = "A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#lostSegment"]
 ge = "-"
+gap = "Only for a damaged segment, not for an unknown version."
 
 [[rule]]
 section = "the-complete-listing"
@@ -295,6 +326,7 @@ app = "-"
 section = "what-the-bucket-lacks"
 text = "The notice then stays on the other devices, also after repairs, until that change is sent."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#changeThatIsHeldBack"]
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -336,10 +368,9 @@ ge = "-"
 
 [[rule]]
 section = "when-discovery-runs"
-text = "after the device uploads;"
+text = "after the device uploads, except for the last upload before an engine stops or pauses, which has only 15 seconds"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#uploadTimes"]
 ge = "-"
-gap = "The flush case explicitly expects no discovery after sending."
 
 [[rule]]
 section = "when-discovery-runs"
@@ -350,8 +381,11 @@ ge = "-"
 [[rule]]
 section = "when-discovery-runs"
 text = "On macOS the interval after a discovery is 30 seconds if the graph changed here or remotely since the previous discovery."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#discoveryIntervals"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#discoveryIntervals",
+]
+gap = "A change from the bucket isn't tried."
 
 [[rule]]
 section = "when-discovery-runs"
@@ -394,8 +428,11 @@ gap = "The full set of prefixes and delimiters is unchecked."
 [[rule]]
 section = "the-occasional-format-check"
 text = "If it finds an unknown top-level directory (such as a future `keys/`) or a format directory newer than the engine knows, other devices run a newer version, and the engine reports that an upgrade is needed."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats",
+]
+gap = "A newer `blobs/` isn't tried."
 
 [[rule]]
 section = "the-occasional-format-check"
@@ -467,12 +504,11 @@ ge = "-"
 [[rule]]
 section = "upload"
 text = "They also wait while the engine lacks the graph's key, while the first-sync check is pending"
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
   "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
-  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#waitsForOthers",
 ]
-ge = "-"
 
 [[rule]]
 section = "upload"
@@ -663,6 +699,7 @@ text = "The changes keep their bytes and ids."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#unknownChangesArePassedOn",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#stopsAfterEachRequest",
 ]
 
 [[rule]]
@@ -691,6 +728,9 @@ gap = "The old position-based missing-status model uses a different recovery rul
 section = "upload"
 text = "With neither, it starts from 0."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#uploadsChangesAndTheirBlobs",
+]
 
 [[rule]]
 section = "upload"

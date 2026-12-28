@@ -21,7 +21,7 @@ import DAL.SQLite.ChangeNotification
 import DAL.SQLite.Database
 import Data.ByteString.Lazy qualified as L
 import Data.Time.Clock.POSIX (getPOSIXTime)
-import Database.SQLite3 (SQLData (..))
+import Database.SQLite3 (createFunction, funcResultNull)
 import Error.UserError
 import Models.NID
 import MyPrelude
@@ -59,24 +59,34 @@ fetchBlobWithin seconds g missing@(BlobNotDownloaded nid digest) =
       postChange
       unlessM ((isRunning ||) <$> isStored) $
         refuse "the sync service isn't running (sync-service-not-running)"
-      timeout (seconds * 1000000) (untilStored nextChange)
-        >>= maybe (throwIO stillDownloading) pure
+      timeout (seconds * 1000000) (untilStored nextChange) >>= maybe giveUp pure
   where
     isStored = blobIsIntact g.directory digest
-    untilStored nextChange = unlessM isStored do
-      failure <- withMVar g.lock \_ ->
-        query g.database "SELECT error FROM blob_want WHERE hash = ?" [SQLBlob digest]
-      case failure of
-        [[SQLText e]] -> refuse (e <> " (blob-download-failed)")
-        _ -> pure ()
+    -- fails with what the engine recorded
+    isStoredOrFailed = do
+      stored <- isStored
+      unless stored do
+        failure <- withMVar g.lock \_ ->
+          query g.database "SELECT error FROM blob_want WHERE hash = ?" [SQLBlob digest]
+        case failure of
+          [[SQLText e]] -> refuse (e <> " (blob-download-failed)")
+          _ -> pure ()
+      pure stored
+    untilStored nextChange = unlessM isStoredOrFailed do
       race_ nextChange (untilEngineStops g.directory)
-      unlessM (engineRuns g.directory) do
-        -- the time that another engine has to take over
-        threadDelay 1000000
-        unlessM ((||) <$> isStored <*> engineRuns g.directory) $
-          refuse
-            "the sync service stopped before it downloaded it (sync-service-stopped)"
+      checkEngine
       untilStored nextChange
+    checkEngine = unlessM (engineRuns g.directory) do
+      -- the time that another engine has to take over
+      threadDelay 1000000
+      unlessM ((||) <$> isStoredOrFailed <*> engineRuns g.directory) $
+        refuse
+          "the sync service stopped before it downloaded it (sync-service-stopped)"
+    -- The time may have ended while the blob was being checked, or another engine
+    -- waited for, or before a late notification came.
+    giveUp = do
+      checkEngine
+      unlessM isStoredOrFailed (throwIO stillDownloading)
     refuse :: Text -> IO a
     refuse why =
       throwIO . OtherError $ "can't download the data of " <> tshow nid <> ": " <> why
@@ -182,6 +192,15 @@ spec_wants = do
                   [SQLBlob _, _, SQLNull, _] : _ -> act engine >> postChange
                   _ -> nextChange >> go
           go
+      -- what fetchBlob does when its time is over, if this has happened since
+      -- the blob was wanted
+      givingUpAfter g act = do
+        createFunction g.database.database "wanted" (Just 0) False \context _ ->
+          act >> funcResultNull context
+        executeScript
+          g.database
+          "CREATE TEMP TRIGGER wanted AFTER INSERT ON blob_want BEGIN SELECT wanted(); END"
+        fetchBlobWithin 0 g missing
       failsWith :: Text -> IO () -> Expectation
       failsWith code action =
         try action >>= \case
@@ -232,6 +251,23 @@ spec_wants = do
   it "gives up after a while, but leaves the want" $ inGraph "synced" \g -> asEngine g.directory do
     failsWith "blob-download-timeout" (fetchBlobWithin 1 g missing)
     length <$> wants g `shouldReturn` 1
+  it "takes a blob that arrived just before it gives up" $
+    inGraph "synced" \g -> asEngine g.directory do
+      givingUpAfter g . void $ storeBlob g.directory (L.fromStrict content)
+  it "says what the engine recorded just before it gives up" $
+    inGraph "synced" \g -> asEngine g.directory do
+      executeScript
+        g.database
+        "CREATE TEMP TRIGGER failing AFTER INSERT ON blob_want\
+        \ BEGIN UPDATE blob_want SET error = 'no such file'; END"
+      failsWith "no such file (blob-download-failed)" (fetchBlobWithin 0 g missing)
+  it "says that the engine stopped just before it gives up" $ inGraph "synced" \g -> do
+    running <- newEmptyMVar
+    stop <- newEmptyMVar
+    withAsync (asEngine g.directory (putMVar running () >> takeMVar stop)) \engine -> do
+      takeMVar running
+      failsWith "sync-service-stopped" . givingUpAfter g $
+        putMVar stop () >> wait engine
   it "keeps the pins of a blob" $ inGraph "synced" \g -> do
     execute
       g.database

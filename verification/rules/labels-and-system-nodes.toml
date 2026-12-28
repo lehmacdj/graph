@@ -90,6 +90,10 @@ app = [
 [[rule]]
 section = "plain-labels"
 text = "They are never merged automatically."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#takes the edges of every twin of a label away, and of one that has an id",
+]
+gap = "The test shows only that `rm` leaves twins apart."
 
 [[rule]]
 section = "plain-labels"
@@ -111,6 +115,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
 ]
+gap = "That both are in one change is unchecked."
 
 [[rule]]
 section = "plain-labels"
@@ -121,21 +126,29 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
 ]
+gap = "That nothing is written for a node that is there is unchecked."
 
 [[rule]]
 section = "plain-labels"
 text = "a refused or ambiguous construction creates nothing"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#refusedEditsLeaveNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#ambiguousTextsCreateNothing",
 ]
 
 [[rule]]
 section = "plain-labels"
 text = "never change a plain label's text"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the text of a label when its edges get another one",
+]
 
 [[rule]]
 section = "plain-labels"
 text = "It does not change its twins, which from then on are labels with another text"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the twins of a label whose text vi changes",
+]
 
 [[rule]]
 section = "plain-labels"
@@ -144,21 +157,19 @@ ge = [
   "cli/src/DAL/Log/LabelsSpec.hs#goes by the text that the user gives a system label",
 ]
 app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#repairsSystemNodesButNotTheirTexts",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
 ]
 
 [[rule]]
 section = "plain-labels"
 text = "until it is resolved the label is found by either text"
-app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#namesInConflict",
-]
-gap = "No test looks for a plain label in conflict by a typed text."
+gap = "No test looks for a label in conflict by a typed text."
 
 [[rule]]
 section = "plain-labels"
 text = "removing an edge there removes only edges whose labels have the same set of texts"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removalWithALabelInConflict"]
 
 [[rule]]
 section = "semantic-labels"
@@ -196,6 +207,9 @@ gap = "No test has an entry whose sink is a plain label."
 [[rule]]
 section = "the-label-index"
 text = "Keys that are twins count as one key."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#counts the twins of a key as one, and takes an entry from all of them",
+]
 
 [[rule]]
 section = "the-label-index"
@@ -215,12 +229,15 @@ gap = "No test has a stub in a cycle or at a fork there."
 [[rule]]
 section = "the-label-index"
 text = "`rm @labels/author/@S` removes the entry, from every twin of the key"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#counts the twins of a key as one, and takes an entry from all of them",
+]
 
 [[rule]]
 section = "the-label-index"
 text = "A construction step out of `labels` resolves a bare text only to the plain label for that text, never to an indexed label."
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes a label that a text doesn't find with its id, and takes it back",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
 ]
 app = "-"
 gap = "No test indexes a second label under a text that is indexed already."
@@ -244,6 +261,12 @@ gap = "The indexes of two devices are not merged in the test."
 [[rule]]
 section = "the-label-index"
 text = "An entry whose key was deleted concurrently has no effect."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds no label by a key that another device deleted",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#keyDeletedConcurrently",
+]
 
 [[rule]]
 section = "system-nodes"
@@ -266,6 +289,7 @@ ge = ["cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
 ]
+gap = "The tests add the system nodes themselves; creating and opening a graph are unchecked."
 
 [[rule]]
 section = "system-nodes"
@@ -321,7 +345,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#refusesChangesOfSystemNodes",
 ]
-gap = "The member label's description is not tried in ge."
+gap = "The member label's description is not tried in ge. The app's test tries only the origin's data."
 
 [[rule]]
 section = "system-nodes"
@@ -337,7 +361,7 @@ app = [
 section = "system-nodes"
 text = "If the user gives `description` the text `name`, a construction with `name` is refused as ambiguous until one of them is changed."
 app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels",
 ]
 
 [[rule]]
@@ -374,6 +398,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
 ]
+gap = "The order is unchecked, since the tests have only one other key."
 
 [[rule]]
 section = "system-labels"
@@ -399,10 +424,14 @@ text = "An entry that a user adds for them by hand works like any other."
 [[rule]]
 section = "system-labels"
 text = "A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads the system label of a newer program like any other that isn't plain",
+]
 
 [[rule]]
 section = "system-labels"
 text = "`mk` never creates an edge for it"
+ge = ["cli/test/golden/ge/path/spec-mk-wildcard-label.golden"]
 app = "-"
 
 [[rule]]
@@ -457,6 +486,7 @@ section = "naming-system-nodes-in-ge"
 text = "Each means the same as the node's id written with `@`, in every path and in both kinds of graphs."
 ge = ["cli/test/golden/ge/directives/system-nodes.golden"]
 app = "-"
+gap = "The golden runs on node files only."
 
 [[rule]]
 section = "naming-system-nodes-in-ge"
@@ -481,13 +511,15 @@ text = "Tag nodes of one name are read as one tag, and a writer uses the first b
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#tags with the first of several nodes that are one tag",
 ]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#tags"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingTags",
+]
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
 text = "`tag #t x` creates what is missing, then adds the member edge to `T`"
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes membership as .",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#tags with the first of several nodes that are one tag",
 ]
 app = "-"
 
@@ -495,7 +527,10 @@ app = "-"
 section = "membership-tags-descriptions-and-lists"
 text = "The app trims white space from the start and end of tag names, and normalizes them to NFC."
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#tags"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#tags",
+]
+gap = "NFC is untried in the app."
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
@@ -514,6 +549,7 @@ app = [
 section = "membership-tags-descriptions-and-lists"
 text = "The backlinks leave out exactly the member edges that have a row under Tags."
 ge = "-"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#eachTagNodeHasARow"]
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
@@ -533,12 +569,16 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingOneOfTwoLinks",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingATagAlsoRemovesItFromTheLists",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removingTheLastLinkIsRefused",
 ]
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
 text = 'The member label is shown as a symbol and the word "member", not as `.`.'
 ge = "-"
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#systemLabelsHaveTheirOwnLook",
+]
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
@@ -562,6 +602,7 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#lists",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#aListNodeIsUsedAgain",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#usesTheFirstOfSeveralLists",
 ]
 
 [[rule]]
@@ -588,12 +629,11 @@ section = "typing-labels"
 text = "a label is found, used and not duplicated even when its text is long and is not on this device"
 ge = [
   "cli/src/DAL/Log/LabelsSpec.hs#doesn't read a text over 64 KiB, and finds its label",
-  "cli/src/DAL/Log/LabelsSpec.hs#goes by the hash of a file, also if its version gives another size",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds and uses a label whose long text isn't on this device",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
 ]
-gap = "The tests of ge have the text on the device."
 
 [[rule]]
 section = "typing-labels"
@@ -609,9 +649,7 @@ app = [
 [[rule]]
 section = "typing-labels"
 text = "A plain label or a name whose data is in conflict has the text of each of its current versions."
-app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#namesInConflict",
-]
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#namesInConflict"]
 
 [[rule]]
 section = "typing-labels"
@@ -635,7 +673,7 @@ app = "-"
 section = "typing-labels"
 text = "The member label's text is `.`, so `regex:\"m\"` doesn't find it"
 ge = [
-  "cli/src/Graph/TextLabels.hs#has a text for . and the other system labels",
+  "cli/src/DAL/Log/LabelsSpec.hs#finds the system labels that are indexed",
 ]
 app = "-"
 gap = "The regex steps themselves are not tried."
@@ -643,10 +681,8 @@ gap = "The regex steps themselves are not tried."
 [[rule]]
 section = "typing-labels"
 text = "A query step `.` matches only the member label."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes membership as .",
-]
 app = "-"
+gap = "No test queries with a step `.`."
 
 [[rule]]
 section = "typing-labels"
@@ -700,6 +736,7 @@ app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#textSortsByCodePoints",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#labelsWithoutTextComeLast",
 ]
+gap = "The order by id is unchecked."
 
 [[rule]]
 section = "typing-labels"
@@ -747,6 +784,9 @@ app = [
 [[rule]]
 section = "label-texts-on-a-device"
 text = "During maintenance, the program only notes that the text is missing."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many labels have a text that isn't on this device",
+]
 
 [[rule]]
 section = "label-texts-on-a-device"
@@ -755,6 +795,24 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
 ]
 app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "If a command that changes the graph needs a single node or edge there, as `rn` does, and a step skipped a label, it refuses, since the skipped one could match too."
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "The error says why, and names the ways out: the id, or waiting for the texts."
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Commands that take many go on with those that match."
+app = "-"
+gap = "Not tried with a command that changes the graph."
 
 [[rule]]
 section = "label-texts-on-a-device"
@@ -784,7 +842,7 @@ gap = "The color, the font and the cloud symbol are not looked at."
 section = "label-texts-on-a-device"
 text = "Without a known hash, the label matches no typed text."
 ge = [
-  "cli/src/DAL/Log/LabelsSpec.hs#tells a text that is missing from data that is no text",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label whose text hasn't arrived by its id, and by no text",
 ]
 
 [[rule]]
@@ -799,6 +857,39 @@ ge = [
 ]
 app = "-"
 gap = "The test has a node that is no plain label, and none whose creation is still to come."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "counts as one that is missing, so it never stops a command that doesn't ask for the text itself. The label is shown by its id, typed text still finds it by its hash, and a regex step skips it."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts",
+]
+gap = "Not built in ge."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "The note says why, with the path and the system's reason for a file that can't be read."
+app = "-"
+gap = "Not built."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "A damaged file is fetched again like a missing one (see Blobs)."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts",
+]
+gap = "Not built in ge. The test sees only that the app asks for the file."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "One that can't be read isn't, since it is there."
+gap = "Not built. The app asks for the file, and shows the cloud symbol."
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Only `label-texts = wait` fails, and reading the label's data, as with `cat` or `vi`."
+app = "-"
+gap = "Not built."
 
 [[rule]]
 section = "label-texts-on-a-device"

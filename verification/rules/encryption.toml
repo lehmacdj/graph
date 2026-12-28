@@ -16,6 +16,7 @@ gap = "The check covers stored values but not request headers or diagnostics."
 section = "encryption"
 text = "There is no unencrypted mode"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
 
 [[rule]]
 section = "encryption"
@@ -110,6 +111,10 @@ gap = "The tests cover initial use and retaining the key id through a remote cha
 section = "graph-keys"
 text = "never shared with another graph"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "Each graph has an item of its own. Their bytes aren't compared."
 
 [[rule]]
 section = "graph-keys"
@@ -543,10 +548,12 @@ gap = "Only the result of a discovery is checked, not the notice."
 
 [[rule]]
 section = "opening-an-envelope"
-text = "fetched once more in the same run, at the next discovery"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit"]
+text = "fetched once more in the same run, since it may have been damaged in transit: a segment at the next discovery, a status or the directory at once"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#damageFromTransit",
+]
 ge = "-"
-gap = "The record tests expect recovery within the same call, not at a later discovery."
 
 [[rule]]
 section = "opening-an-envelope"
@@ -643,6 +650,9 @@ ge = "-"
 section = "sealing-and-opening-in-pieces"
 text = "Each opened chunk is written to the temporary file in `blobs/` and hashed."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+]
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -655,11 +665,17 @@ gap = "No final file remains on authentication failure but intermediate visibili
 section = "sealing-and-opening-in-pieces"
 text = "writes the plaintext to a temporary file in its cache"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#largeChangeWithoutSpace",
+]
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
 text = "reads that twice, as it reads a blob's file twice"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#doesNotSealUnderAnotherName",
+]
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -679,6 +695,9 @@ gap = "Only the blob sealer's output length is asserted."
 section = "sealing-and-opening-in-pieces"
 text = "Each opened chunk is written to a temporary file in the engine's cache."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching",
+]
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -726,6 +745,10 @@ ge = "-"
 section = "sealing-and-opening-in-pieces"
 text = "doesn't use up the second fetch"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#failuresDoNotBlock",
+]
+gap = "Only requests that fail, not answers of a wrong length."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -814,11 +837,11 @@ ge = "-"
 [[rule]]
 section = "finding-the-key"
 text = "it does not switch to another key from the remote"
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
-  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#directoryOfAnotherKey",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#lacksTheKey",
 ]
-ge = "-"
 
 [[rule]]
 section = "finding-the-key"
@@ -923,6 +946,10 @@ ge = "-"
 section = "keys-in-a-repair"
 text = "A device that doesn't hold `K` can't repair."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+]
+gap = "No repair is asked for."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1039,6 +1066,9 @@ gap = "The model checks conditional creation and the engine test checks key iden
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "It lists only this device's id."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#rejoinsDuringTheFirstSync",
+]
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1149,7 +1179,7 @@ section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "If both then meet the directory, both go on"
 formal = ["test_first_sync.py#test_one_copy_goes_on_and_the_other_can_merge"]
 ge = "-"
-gap = "The model includes copying after add but omits physical key storage."
+gap = "The model includes copying after add but omits physical key storage. The model allows this but doesn't demand it."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1247,6 +1277,8 @@ ge = "-"
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "the step to the target records it"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+gap = "With the older request in the database."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1259,6 +1291,8 @@ gap = "The target reads the merged log without checking every envelope directly.
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "The upload never reads the source graph's key or bucket."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
+gap = "The old bucket is unchanged. That the old key isn't read is unchecked."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1323,11 +1357,19 @@ ge = "-"
 section = "keys-on-devices"
 text = "**Nothing deletes a key item automatically.**"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "Through two merges, a retirement and a pause."
 
 [[rule]]
 section = "keys-on-devices"
 text = "Retiring (with or without `--force`), pausing and rejoining all keep the key item."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "Not with `--force`, and no rejoin."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1376,7 +1418,10 @@ ge = "-"
 section = "keys-on-devices"
 text = "No key is ever written in the clear to `graph.sqlite3`, `config.json`"
 ge = "-"
-gap = "The config file is unchecked."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret",
+]
+gap = "The database and the bucket, not `config.json`."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1613,6 +1658,9 @@ ge = "-"
 section = "a-lost-or-stolen-device"
 text = "Retire its device id"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
@@ -1624,22 +1672,38 @@ gap = "The merge test does not simulate compromise or check the recovery sequenc
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "turn on `ge sync all-files` there"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "Let every other remaining device finish uploading, then pause each of them"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "holds every file, replaced versions included, **before** the merge"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#bringsEverything",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "Create a new empty synced graph `G_new` in a temporary directory"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "resume its old graph (`ge sync resume`), and merge it into `G_new` in the same way right afterwards"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
@@ -1650,18 +1714,33 @@ ge = "-"
 section = "a-lost-or-stolen-device"
 text = "Before it merges, it looks at the old bucket once more"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#bringsEverything",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "Retire the temporary seed device in `G_new` and remove its directory"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "Its directory stays."
 
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "only once every remaining device has merged the old graph"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "The test keeps to the order. Nothing warns who doesn't."
 
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "its repair and its uploads are done"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "The test looks into the database, not at `ge sync status`."
 
 [[rule]]
 section = "a-lost-or-stolen-device"
@@ -1670,6 +1749,10 @@ text = "first join the old graph anew in a temporary directory"
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "merge a backup or a copy of the old graph into `G_new`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#stopsAnywhere",
+]
+gap = "A copy, not a backup."
 
 [[rule]]
 section = "a-lost-or-stolen-device"
@@ -1694,6 +1777,9 @@ text = "pause the old graph on every other device, and leave it paused until its
 [[rule]]
 section = "lost-keys"
 text = "on a Mac, create a new empty synced graph `G_new`"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "lost-keys"
@@ -1705,18 +1791,32 @@ gap = "No merge in this test loses all source keys."
 [[rule]]
 section = "lost-keys"
 text = "merge the old graph of every other device and of every backup that may hold more"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "The test still has the old key."
 
 [[rule]]
 section = "lost-keys"
 text = "resuming it just before"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "lost-keys"
 text = "retire and remove the temporary seed device"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "lost-keys"
 text = "Nothing old is deleted before all of them have merged and finished their repair."
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
+gap = "The test still has the old key."
 
 [[rule]]
 section = "lost-keys"
@@ -1730,12 +1830,16 @@ text = "If a saved key code might still exist, keep `<prefix>/<old graph id hex>
 [[rule]]
 section = "lost-keys"
 text = "otherwise delete `<prefix>/<old graph id hex>/` once every remaining device has merged the old graph and its repair and uploads are done"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+]
 
 [[rule]]
 section = "what-encryption-protects-against"
 text = "nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket"
 ge = "-"
-gap = "Envelope vectors do not establish confidentiality of all stored metadata."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
+gap = "Not for change ids and retirements."
 
 [[rule]]
 section = "what-encryption-protects-against"
@@ -1787,3 +1891,6 @@ gap = "The tests distinguish malformed names, which are never fetched."
 section = "what-encryption-protects-against"
 text = "No device counts positions by names alone"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#plantedPosition",
+]

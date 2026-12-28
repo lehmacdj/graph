@@ -17,13 +17,14 @@ where
 import MyPrelude
 #if defined(darwin_HOST_OS)
 import Control.Concurrent (threadWaitRead)
+import Foreign.C.Error (throwErrnoIfMinus1RetryMayBlock_)
 import Foreign.C.String (CString, withCString)
-import Foreign.C.Types (CInt (..))
+import Foreign.C.Types (CInt (..), CSize (..))
 import Foreign.Marshal.Alloc (alloca, allocaBytes)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (peek)
-import System.Posix.IO (FdOption (NonBlockingRead), fdReadBuf, setFdOption)
-import System.Posix.Types (Fd (..))
+import System.Posix.IO (FdOption (NonBlockingRead), setFdOption)
+import System.Posix.Types (CSsize (..), Fd (..))
 #else
 import Control.Concurrent (threadDelay)
 #endif
@@ -48,10 +49,11 @@ foreign import capi unsafe "notify.h notify_post"
 listeningForChanges action =
   bracket register (void . c_notify_cancel . snd) \(fd, _) -> do
     setFdOption fd NonBlockingRead True
-    action do
-      threadWaitRead fd
-      -- each is 4 bytes; those that came together count as one
-      void $ allocaBytes 1024 \buffer -> fdReadBuf fd buffer 1024
+    -- each is 4 bytes; those that came together count as one. (Reading says
+    -- whether one came: threadWaitRead can return before that, for what a closed
+    -- descriptor with the same number was waited for.)
+    action . allocaBytes 1024 $ \buffer ->
+      throwErrnoIfMinus1RetryMayBlock_ "read" (c_read fd buffer 1024) (threadWaitRead fd)
   where
     register =
       withCString changeNotificationName \name ->
@@ -62,6 +64,9 @@ listeningForChanges action =
               <> show status
               <> ")"
           (,) <$> (Fd <$> peek fd) <*> peek token
+
+foreign import capi unsafe "unistd.h read"
+  c_read :: Fd -> Ptr Word8 -> CSize -> IO CSsize
 
 foreign import capi unsafe "notify.h notify_register_file_descriptor"
   c_notify_register :: CString -> Ptr CInt -> CInt -> Ptr CInt -> IO Word32

@@ -174,10 +174,12 @@ ge = "-"
 section = "the-status-object"
 text = "Other devices then report it as missing or not sent yet."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
 
 [[rule]]
 section = "the-status-object"
 text = "It is the status object's `LastModified`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#state"]
 
 [[rule]]
 section = "the-status-object"
@@ -515,6 +517,10 @@ ge = "-"
 section = "the-directory"
 text = "It adds its own id, if it is missing, before any other status write."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus",
+]
+gap = "Only for the first status."
 
 [[rule]]
 section = "the-directory"
@@ -533,11 +539,18 @@ gap = "The first-sync exception is unchecked here."
 section = "the-directory"
 text = "The directory's own name in the listing is not a device id."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#completesTheDirectory",
+]
 
 [[rule]]
 section = "the-directory"
 text = "Any other name that isn't 32 lowercase hex digits is skipped, never fetched, and reported once."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#completesTheDirectory",
+]
+gap = "That it is never fetched is checked only under `ops/v1/`."
 
 [[rule]]
 section = "the-directory"
@@ -660,10 +673,16 @@ text = "A row stays when the status is gone, so the name stays known there."
 [[rule]]
 section = "device-names"
 text = "`ge` labels its own device with its name followed by `(this device)`."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and keeps a version",
+]
 
 [[rule]]
 section = "device-names"
 text = "A data version is labelled with its device's label and the time it was written"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and keeps a version",
+]
 
 [[rule]]
 section = "device-names"

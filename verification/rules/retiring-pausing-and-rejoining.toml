@@ -10,11 +10,13 @@ ge = "-"
 [[rule]]
 section = "retiring-pausing-and-rejoining"
 text = "Silent devices are shown as inactive"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#silentDevices"]
 
 [[rule]]
 section = "retiring-pausing-and-rejoining"
 text = "never retired automatically"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#silentDevice"]
 
 [[rule]]
 section = "retiring-pausing-and-rejoining"
@@ -69,6 +71,7 @@ gap = "A command's own deadline is unchecked here."
 [[rule]]
 section = "requests-end-with-their-command"
 text = "If the engine has carried it out by then, the program reports that instead."
+formal = ["test_requests.py#test_no_request_outlives_its_command"]
 ge = "-"
 
 [[rule]]
@@ -112,6 +115,9 @@ ge = "-"
 section = "requests-end-with-their-command"
 text = "A rejoin needs no such note, as its check and the new id are one transaction."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#oneIDForARequest",
+]
 
 [[rule]]
 section = "requests-end-with-their-command"
@@ -140,15 +146,18 @@ gap = "The entry is checked again but the transaction boundary is unchecked."
 section = "requests-end-with-their-command"
 text = "An engine of the service that can't read the configuration carries out no request either."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#requestsWithoutTheConfiguration",
+]
 
 [[rule]]
 section = "requests-end-with-their-command"
 text = "Forgetting the old bucket drops every request that was made for it, and a command that still waits says to look again"
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#waitsThroughAMove",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#openWhenTheGraphIsMerged",
 ]
-ge = "-"
 
 [[rule]]
 section = "retiring-another-device"
@@ -465,6 +474,7 @@ gap = "The persisted error, date and retiring device label are unchecked."
 section = "a-retired-device"
 text = "**What is here already still applies.** Received changes that wait for an update apply when they can, since that needs no bucket."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#appliesAfterAnUpdate"]
 
 [[rule]]
 section = "a-retired-device"
@@ -480,6 +490,9 @@ app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#retireAndRejoin"]
 [[rule]]
 section = "a-retired-device"
 text = "Only a device that was retired while it was still joining goes on refusing edits"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#whileJoining",
+]
 
 [[rule]]
 section = "a-retired-device"
@@ -599,8 +612,11 @@ gap = "The merge suggestion is unchecked."
 [[rule]]
 section = "rejoining"
 text = "No status may be written before the check has ended."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+]
+gap = "No test looks for a status that is written during the check."
 
 [[rule]]
 section = "rejoining"
@@ -644,8 +660,8 @@ ge = "-"
 section = "pausing"
 text = "`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again."
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#pauses",
   "Nodal/NodalTests/SyncSettingsTests.swift#pausesAndResumes",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#severalNames",
 ]
 
 [[rule]]
@@ -703,9 +719,12 @@ gap = "The timeout message is unchecked."
 [[rule]]
 section = "pausing"
 text = "Only `ge sync pause` sets the flag, and only `ge sync resume` clears it."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#pausedDuringARebuild"]
 formal = ["test_recovery_marks.py#test_only_the_accepted_cases_occur"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#pausedDuringARebuild",
+]
+gap = "The model doesn't check that nothing else sets the flag."
 
 [[rule]]
 section = "pausing"
@@ -719,8 +738,10 @@ ge = "-"
 [[rule]]
 section = "pausing"
 text = "**A recovery's mark** stops syncing in the same way."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#marksOfOthers"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
+]
 
 [[rule]]
 section = "pausing"
@@ -735,8 +756,10 @@ gap = "The test covers a rebuild mark with move, merge and device requests."
 [[rule]]
 section = "pausing"
 text = "A paused engine neither uploads nor downloads"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#pauses"]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#severalNames",
+]
 gap = "Already running transfers are unchecked after pause returns."
 
 [[rule]]

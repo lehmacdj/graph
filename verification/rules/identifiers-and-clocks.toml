@@ -11,6 +11,7 @@ formal = [
 [[rule]]
 section = "identifiers"
 text = "12 base62 characters (`0`–`9`, `A`–`Z`, `a`–`z`), compared exactly"
+formal = ["operations.json#node-not-base62"]
 
 [[rule]]
 section = "identifiers"
@@ -52,6 +53,9 @@ text = "Every other new node gets a random id, plain label nodes included."
 [[rule]]
 section = "identifiers"
 text = "No command creates a node with an id that the user chose or that was derived from text."
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/@7 without node 7 is refused, and says which node",
+]
 
 [[rule]]
 section = "identifiers"
@@ -229,8 +233,13 @@ formal = [
 [[rule]]
 section = "integers"
 text = "milliseconds since the Unix epoch"
-ge = ["cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+]
+gap = "The unit of the real clock isn't looked at."
 
 [[rule]]
 section = "integers"
@@ -366,7 +375,6 @@ formal = [
   "lean/Clock.lean#receiving",
 ]
 ge = "-"
-gap = "The change-set model takes a maximum without the receive increment."
 
 [[rule]]
 section = "the-hybrid-logical-clock"
@@ -412,7 +420,6 @@ text = "A change is applied when it arrives, whatever its timestamp."
 formal = ["merge.json#far-ahead"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeFromFarAhead"]
 ge = "-"
-gap = "Older set and position models defer future changes."
 
 [[rule]]
 section = "the-hybrid-logical-clock"
@@ -422,7 +429,6 @@ formal = [
   "merge.json#invalid-zone",
 ]
 ge = "-"
-gap = "The change-set model also advances its clock on invalid input."
 
 [[rule]]
 section = "the-hybrid-logical-clock"
@@ -547,8 +553,13 @@ gap = "Measurement and storage are tested separately."
 [[rule]]
 section = "drift"
 text = "warn when the offset exceeds half of `maxDrift`"
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph"]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+]
 
 [[rule]]
 section = "drift"
@@ -559,8 +570,13 @@ gap = "Returning to the threshold updates storage without checking the displayed
 [[rule]]
 section = "drift"
 text = "edits will show a time that is wrong by about that much"
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph"]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newCredentialsReachTheService",
+]
 
 [[rule]]
 section = "drift"

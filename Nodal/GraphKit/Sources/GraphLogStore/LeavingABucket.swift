@@ -256,7 +256,7 @@ public actor LastLook {
                 onProblem(now)
                 problem = now
             }
-            return progress
+            return (progress, wanted)
         }
         switch wait {
         case .ended(let report): return report

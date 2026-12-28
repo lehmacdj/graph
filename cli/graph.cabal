@@ -294,6 +294,8 @@ library
       ViewPatterns
   ghc-options: -Wall -flate-specialise -fspecialise-aggressively
   cpp-options: -DDEBUG
+  c-sources:
+      src/System/Flock.c
   build-depends:
       Glob
     , QuickCheck

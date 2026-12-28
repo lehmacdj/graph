@@ -318,11 +318,11 @@ public actor DeviceRequest {
         do {
             wait = try await LogStore.waitForEngine(of: store, patience: patience) {
                 switch try await look() {
-                case .ended(let outcome): return .ended(outcome)
+                case .ended(let outcome): return (.ended(outcome), last)
                 case .waiting(let now):
                     if now != last { onWait(now) }
                     last = now
-                    return .waiting(problem: now.problem)
+                    return (.waiting(problem: now.problem), last)
                 }
             }
         } catch {
@@ -336,8 +336,6 @@ public actor DeviceRequest {
         case .ended(let outcome): return outcome
         case .tooLong(let problem): return try await giveUp(problem)
         case .noEngine:
-            // A pause stops the engine too.
-            if case .ended(let outcome) = try await look() { return outcome }
             return try await giveUp("The sync service isn't running (sync-service-not-running)")
         }
     }

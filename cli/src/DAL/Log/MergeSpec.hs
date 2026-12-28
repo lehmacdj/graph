@@ -11,6 +11,7 @@ import DAL.SQLite.Database (Hlc (..))
 import Graph.Labels (MergePlan (..), Merging (..))
 import Graph.SystemNodes.Shared
 import Models.Edge
+import Models.Label
 import Models.NID
 import MyPrelude
 import Utils.Testing
@@ -94,6 +95,35 @@ spec_merge = do
     merge g [a, b]
     reading g (`isReappeared` b) `shouldReturn` False
     toList <$> edgesNow g >>= (`shouldContain` [Edge d a d])
+
+  it "gives the survivor what both semantic labels have" $ inGraph \g -> do
+    let [nameOfA, nameOfB, description] = map smallNID [11, 12, 13]
+    writing g \tx -> do
+      for_ [(nameOfA, "Author"), (nameOfB, "Writer"), (description, "who wrote it")] \(n, text) ->
+        setData tx n (inlineContent text)
+      for_ [(a, "author"), (b, "writer")] \(n, text) -> do
+        key <- labelFor tx text
+        insertEdge tx (Edge labelsNID key n)
+      traverse_
+        (insertEdge tx)
+        [ Edge a nameLabelNID nameOfA,
+          Edge b nameLabelNID nameOfB,
+          Edge b descriptionLabelNID description,
+          Edge c a d,
+          Edge d b c
+        ]
+    merge g [b, a]
+    withTransaction g Reading id (`labelInfo` a)
+      `shouldReturn` OtherLabel
+        { names = setFromList [LabelText "Author", LabelText "Writer"],
+          keys = setFromList [LabelText "author", LabelText "writer"],
+          disputed = mempty
+        }
+    for_ ["author", "writer"] \text ->
+      (.indexed) <$> reading g (`labelsWithText` text) `shouldReturn` [a]
+    edges <- toList <$> edgesNow g
+    [e.sink | e <- edges, e.source == a, e.transition == descriptionLabelNID] `shouldBe` [description]
+    sort [(e.source, e.sink) | e <- edges, e.transition == a] `shouldBe` [(c, d), (d, c)]
 
   it "refuses a stub without what it was merged into, and settles a fork" $
     inGraph \g -> do

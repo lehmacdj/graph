@@ -284,6 +284,27 @@ struct Statuses: Sendable {
         await expectFailure("(not-configured)") { try await local.recovery.pause() }
     }
 
+    /// It may only have been switched off, or be paused. If it were retired for that, it would
+    /// stop syncing, and its edits would stay behind until the user noticed.
+    @Test func silentDevice() async throws {
+        let (a, b) = try await pair()
+        let id = try await b.id()
+        await b.stopEngine()
+        let status = await world.old.bucket.object(statuses.key(id))
+        for _ in 0..<24 {
+            world.clock.advance(by: .seconds(30 * 86_400))
+            try await a.addNode()
+            #expect(try await a.cycle()?.error == nil)
+        }
+        #expect(await world.old.bucket.object(statuses.key(id)) == status)
+        #expect(try await a.store.retirement(of: id)
+            == .init(isRequested: false, error: nil, isRetired: false))
+        try await b.addNode()
+        let cycle = try await b.cycle()
+        #expect(cycle?.state == .syncing && cycle?.sent == 1)
+        try await expectWhole([a, b])
+    }
+
     /// One of the two writes of the status comes first, whichever that is.
     @Test(arguments: [false, true]) func whileTheTargetUploads(targetIsFirst: Bool) async throws {
         let (a, b) = try await pair()
@@ -326,6 +347,37 @@ struct Statuses: Sendable {
         #expect(try await statuses.read(id)?.retired != nil)
         #expect(try await b.store.unsentIDs().count == 1)
         try await expectWhole([a, b])
+    }
+
+    /// One repair is enough only as long as every loss comes from outside.
+    @Test func deletesNothingInTheBucket() async throws {
+        let (a, b) = try await pair()
+        let bucket = world.old.bucket
+        func expectNoDeletion(
+            _ what: Comment, _ location: SourceLocation = #_sourceLocation
+        ) async {
+            #expect(await bucket.requestCounts[.delete] == nil, what, sourceLocation: location)
+            #expect(
+                await Set(bucket.keys) == Set(bucket.writeLog), what, sourceLocation: location)
+        }
+        let node = try await a.addFile(9)
+        try await world.settle([a, b])
+        try await a.store.write { _ = try $0.deleteNode(node) }
+        try await world.settle([a, b])
+        await expectNoDeletion("ordinary cycles")
+
+        try await a.store.requestRepair(of: testRemote)
+        try await world.settle([a, b])
+        #expect(try await a.store.repairReport()?.finished != nil)
+        await expectNoDeletion("a repair")
+
+        let id = try await b.id()
+        try await a.perform(.retire(id))
+        try await b.cycle()
+        #expect(try await b.store.syncState().isRetired)
+        try await b.perform(.rejoin)
+        #expect(try await b.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        await expectNoDeletion("retirements")
     }
 
     // MARK: Retired
@@ -655,6 +707,35 @@ struct Statuses: Sendable {
     }
 
     // MARK: Rejoining
+
+    /// A change came while the program was too old for it. It is here already, so the graph would
+    /// lack it for no reason if a retired device didn't apply it after the update.
+    @Test func appliesAfterAnUpdate() async throws {
+        let (a, b) = try await pair()
+        try await a.addNode()
+        for machine in [a, b] { try await machine.cycle() }
+        let contents = try await b.store.contents()
+        let change = try await b.store.syncState().newestChange
+        try await b.store.run(
+            """
+            DELETE FROM node_time WHERE n IN (SELECT n FROM node WHERE change = \(change));
+            DELETE FROM node WHERE change = \(change);
+            UPDATE change SET state = 2, device = NULL, hlc_wall = NULL, hlc_counter = NULL
+            WHERE n = \(change)
+            """)
+        try await b.perform(.retireThis(isForced: false))
+        #expect(try await b.store.count("change WHERE state = 2") == 1)
+
+        let updated = try await b.restarted()
+        world.old.before { request, _ in throw InMemoryObjectStore.Fault(request).error }
+        let cycle = try #require(try await updated.cycle())
+        #expect(cycle.state == .retired)
+        #expect(cycle.updatedDevices == [try await a.id()])
+        #expect(try await updated.store.contents() == contents)
+        world.old.before(nil)
+        _ = try await updated.store.dismissNotices()
+        try await expectWhole([a, updated])
+    }
 
     /// A device that isn't retired, such as a copy that is to be told from its original.
     @Test func rejoinsAlive() async throws {

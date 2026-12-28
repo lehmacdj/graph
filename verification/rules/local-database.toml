@@ -65,7 +65,7 @@ ge = [
   "cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other",
 ]
 app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#waitingForALongWrite",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timeIsReadUnderTheWriteLock",
 ]
 
 [[rule]]
@@ -277,10 +277,7 @@ gap = "Only the row after the commit is looked at."
 [[rule]]
 section = "schema"
 text = "When the change arrives, it fills in the row."
-formal = []
-ge = [
-  "cli/src/DAL/Log/StoreSpec.hs#uses a graph that has changes in every state",
-]
+ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
 
 [[rule]]
@@ -301,6 +298,7 @@ app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing",
 ]
+gap = "`previous`, `hlc_counter` and the columns in state 0 are unchecked."
 
 [[rule]]
 section = "schema"
@@ -321,7 +319,7 @@ ge = [
 [[rule]]
 section = "schema"
 text = "It keeps a row for every node that an applied action touched, whether or not the node still exists."
-formal = ["merge.json#times-of-a-missing-node"]
+formal = ["merge.json#deletion"]
 
 [[rule]]
 section = "schema"
@@ -337,7 +335,9 @@ app = [
 section = "schema"
 text = "every reader joins rows of any size"
 formal = ["stores/compare.py#large_run"]
-ge = []
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#keeps a large change in rows, which hold the operation's bytes",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rowsOfAnySize",
 ]
@@ -418,6 +418,7 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportAfterStops",
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestDuringTheRepair",
 ]
+gap = "No test looks for an upload or a status in the first stage of a repair."
 
 [[rule]]
 section = "sync-state"
@@ -519,7 +520,9 @@ app = [
 section = "sync-state"
 text = "from right before the write until its outcome is known"
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#stopsAnywhere"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#stopsDuringTheWrite",
+]
 
 [[rule]]
 section = "sync-state"
@@ -589,8 +592,8 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/ChangeNumberTests.swift#numbersStay",
 ]
-gap = "No test looks whether a change ever goes."
 
 [[rule]]
 section = "the-log"

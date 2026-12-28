@@ -18,6 +18,7 @@ ge = "-"
 section = "compaction-and-snapshots"
 text = "Version 1 deletes nothing in the bucket."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#deletesNothingInTheBucket"]
 
 [[rule]]
 section = "compaction-and-snapshots"
@@ -59,8 +60,15 @@ ge = "-"
 [[rule]]
 section = "what-the-format-keeps-open"
 text = "list again when a listed segment is gone"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatAreGone"]
+formal = [
+  "lean/Join.lean#joined_holds",
+  "lean/Join.lean#waiting_must_be_longer",
+]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatAreGone",
+]
+gap = "It isn't enough by itself: the later program must also leave the old segments there until every listing has ended that began before the new one was there."
 
 [[rule]]
 section = "what-the-format-keeps-open"
@@ -86,4 +94,6 @@ gap = "The model combines the listing and deletion in one step."
 [[rule]]
 section = "what-the-format-keeps-open"
 text = "a fixed order that decides which of two equal segments stays"
+formal = ["test_set_merging.py#test_nothing_is_lost"]
 ge = "-"
+gap = "No control turns the order off."

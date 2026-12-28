@@ -29,7 +29,10 @@
 //   repair    a device is asked for a repair at any time
 //   first     the graph begins as two local copies that are both added to the
 //             empty bucket, and other devices join. Only one copy may go on.
-//   keys      each device has a Keychain of its own, and keys arrive later
+//             Not with merge or move, whose devices begin with another graph
+//             or bucket.
+//   keys      with first: each device has a Keychain of its own, and keys
+//             arrive later
 //   merge     some devices begin with a graph of their own in another bucket.
 //             Each merges into the first graph at some time, and all at the end.
 //   retire    devices retire each other or themselves, and rejoin. One that
@@ -812,7 +815,8 @@ final class World: @unchecked Sendable {
 
     /// As the database says
     func isAtOld(_ d: Device) async throws -> Bool {
-        guard leaves else { return false }
+        // Opening one that hasn't joined yet would create it without a join.
+        guard leaves, isPresent(d) else { return false }
         let state = try await open(d).syncState()
         if merges { return state.graph == oldGraph }
         if d.entry.remote == World.newOptions, state.repairRemote == World.remote { return false }
@@ -1965,6 +1969,24 @@ let seedRandom = seedRandomSources()
 let arguments = Array(CommandLine.arguments.dropFirst())
 let first = UInt64(arguments.first ?? "0")!, runs = UInt64(arguments.dropFirst().first ?? "20")!
 let faults = Set(arguments.dropFirst(2))
+// A run without a fault that was asked for would show nothing.
+let known: Set = [
+    "requests", "outages", "crash", "between", "copy", "restore", "gone", "status", "plant",
+    "back", "older", "empty", "loss", "ends", "files", "repair", "first", "keys", "merge",
+    "retire", "pause", "edges", "same", "move", "clocks", "rebuild", "drift", "hidden", "merged",
+    "many", "parallel", "stopped", "unstored", "trace",
+]
+let wrong = [
+    faults.isSubset(of: known) ? nil : "unknown: \(faults.subtracting(known).sorted())",
+    faults.contains("first") && !faults.isDisjoint(with: ["merge", "move"])
+        ? "first can't be combined with merge or move" : nil,
+    faults.contains("keys") && !faults.contains("first") ? "keys needs first" : nil,
+    faults.contains("same") && !faults.contains("merge") ? "same needs merge" : nil,
+].compactMap { $0 }
+if !wrong.isEmpty {
+    print(wrong.joined(separator: "\n"))
+    exit(2)
+}
 var seen: [String: Int] = [:]
 var failed = 0, stopped = 0, silent = 0, late: [UInt64] = []
 for seed in first..<first + runs {

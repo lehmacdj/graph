@@ -18,17 +18,24 @@ public enum EngineWait<Result: Sendable>: Sendable {
     case tooLong(problem: String)
 }
 
-private enum WaitEvent { case changed, noEngine, tooLong }
+private enum WaitEvent: Equatable {
+    case changed, noEngine
+    /// - look: after which look the alarm was set.
+    case tooLong(look: Int)
+}
 
 extension LogStore {
     /// Calls `advance` whenever the graph has changed, until it has ended or there is
-    /// no more reason to wait.
+    /// no more reason to wait. The news of a change can be late, so it looks once more
+    /// before it gives up, and goes on if that look finds something else than the last.
     /// - Parameter patience: an engine tries again 30 seconds after a failure, and
     ///   then after a minute.
-    public static func waitForEngine<Result: Sendable>(
+    /// - Parameter advance: also returns what is left to do, to be compared. How far a
+    ///   repair is counts anyway.
+    public static func waitForEngine<Result: Sendable, Left: Equatable>(
         of store: LogStore, patience: Duration,
         isolation: isolated (any Actor)? = #isolation,
-        _ advance: () async throws -> EngineProgress<Result>
+        _ advance: () async throws -> (EngineProgress<Result>, left: Left)
     ) async throws -> EngineWait<Result> {
         let (events, event) = AsyncStream.makeStream(of: WaitEvent.self)
         let changes = await store.changes()
@@ -51,26 +58,32 @@ extension LogStore {
             for watch in watches { watch.cancel() }
             alarm?.cancel()
         }
-        var problem: String?
+        var last: (problem: String?, left: Left, repair: RepairProgress?)?
+        var looks = 0
         event.yield(.changed)
         for await next in events {
-            switch next {
-            case .noEngine: return .noEngine
-            case .tooLong:
-                if try await !store.isGettingOn(within: patience) {
-                    return .tooLong(
-                        problem: problem ?? "The sync service doesn't say what is in its way")
-                }
-            case .changed:
-                switch try await advance() {
-                case .ended(let result): return .ended(result)
-                case .waiting(let now): problem = now
-                }
+            // This alarm went off during a later look, after which nothing has had time yet.
+            if case .tooLong(let look) = next, look != looks { continue }
+            let (progress, left) = try await advance()
+            let problem: String?
+            switch progress {
+            case .ended(let result): return .ended(result)
+            case .waiting(let now): problem = now
             }
+            if next == .noEngine { return .noEngine }
+            let repair = try await store.repairProgress()
+            if next == .tooLong(look: looks), let last, last == (problem, left, repair),
+                try await !store.isGettingOn(within: patience)
+            {
+                return .tooLong(
+                    problem: problem ?? "The sync service doesn't say what is in its way")
+            }
+            last = (problem, left, repair)
+            looks += 1
             alarm?.cancel()
-            alarm = Task {
+            alarm = Task { [looks] in
                 try await Task.sleep(for: patience)
-                event.yield(.tooLong)
+                event.yield(.tooLong(look: looks))
             }
         }
         throw CancellationError()

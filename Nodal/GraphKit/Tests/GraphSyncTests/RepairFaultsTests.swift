@@ -56,6 +56,107 @@ import Testing
         try await base.expectWhole([device])
     }
 
+    /// It may hold any of the changes. Marks that were set without it would send again what is
+    /// there, and hide a loss: what only it names wouldn't count as missing.
+    @Test func segmentThatCannotBeFetched() async throws {
+        let device = try await base.device(), other = try await base.device()
+        for one in [device, other] {
+            try await one.addNode()
+            _ = try await one.engine.completeCycle()
+        }
+        func segment(of one: TestDevice) async throws -> String {
+            let log = "/ops/v1/\(try await one.store.deviceID().hex)/"
+            return try #require(await bucket.keys.first { $0.contains(log) })
+        }
+        let unread = try await segment(of: other)
+        try await bucket.delete(try await segment(of: device))
+        try await device.addNode()
+        let unsent = try await device.store.unsentIDs()
+        let writes = Shared(0)
+        front.before { request, key in
+            if request == .put { writes.change { $0 += 1 } }
+            if request == .get, key == unread { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        try await device.store.requestRepair(of: testRemote)
+        for _ in 0..<3 {
+            let cycle = try await device.engine.completeCycle()
+            #expect(cycle.error?.contains("Couldn't read ops/v1/") == true)
+            #expect(try await device.store.syncState().repair == .reading)
+            #expect(try await device.store.unsentIDs() == unsent)
+            clock.advance(by: .seconds(86_400))
+        }
+        #expect(writes.value == 0)
+        front.before(nil)
+        #expect(try await base.finish(device).changes == 2)
+        try await base.settle([device, other])
+        try await base.expectWhole([device, other])
+    }
+
+    /// The user has moved the directory away and has joined again. What only the damaged graph
+    /// has would be lost if one change that can't be read held up the others.
+    @Test func damagedGraphBringsItsEdits() async throws {
+        let device = try await base.device(), other = try await base.device()
+        for _ in 0..<2 {
+            try await device.addNode()
+            _ = try await device.engine.completeCycle()
+        }
+        try await device.addNode()
+        let file = try await base.addFile(device, 1)
+        let unsent = try await device.store.unsentIDs()
+        #expect(unsent.count == 2)
+        try await device.store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = 1")
+        await #expect { try await device.store.rebuildFromLog() } throws: {
+            "\($0)".contains("(damaged-change)")
+        }
+
+        let old = try await base.device(at: try device.copy()), new = try await base.device()
+        _ = try await new.engine.completeCycle()
+        #expect(try await new.store.changeIDs().isDisjoint(with: unsent))
+        try await base.repair(old)
+        try await base.settle([other, new])
+        #expect(try await new.store.contents() == other.store.contents())
+        #expect(try await new.store.changeIDs() == old.store.changeIDs())
+        #expect(await bucket.object(base.blobKey(file)) != nil)
+        try await base.expectNoNotices([other, new])
+    }
+
+    /// Without the notice, nobody would look for the device that can't send the change. A
+    /// repair can't bring it, so it must not end the notice either.
+    @Test func changeThatIsHeldBack() async throws {
+        let device = try await base.device(), other = try await base.device()
+        let path = base.file(try await base.addFile(device, 1), of: device).path
+        #expect(chmod(path, 0) == 0)
+        try await device.addNode()
+        _ = try await device.engine.completeCycle()
+        let heldBack = try await device.store.unsentIDs()
+        #expect(heldBack.count == 1)
+        func expectNotice(_ location: SourceLocation = #_sourceLocation) async throws {
+            clock.advance(by: .seconds(86_400))
+            _ = try await other.engine.completeCycle()
+            #expect(try await other.store.missingIDs() == heldBack, sourceLocation: location)
+            let notices = try await other.store.notices()
+            #expect(notices.count == 1, sourceLocation: location)
+            #expect(
+                notices.first?.contains("not sent yet") == true
+                    && notices.first?.contains("(changes-missing)") == true,
+                sourceLocation: location)
+        }
+        try await expectNotice()
+        try await base.repair(other)
+        // Right after it too.
+        #expect(try await other.store.notices().contains { $0.contains("(changes-missing)") })
+        try await expectNotice()
+        try await base.repair(device)
+        #expect(try await device.store.unsentIDs() == heldBack)
+        try await expectNotice()
+
+        #expect(chmod(path, 0o644) == 0)
+        clock.advance(by: .seconds(3_600))
+        for one in [device, other] { _ = try await one.engine.completeCycle() }
+        try await base.expectNoNotices([device, other])
+        try await base.expectWhole([device, other])
+    }
+
     /// The device whose engine asks what the configuration names now.
     func device(
         at directory: URL? = nil, configured: Shared<SyncRemote?>

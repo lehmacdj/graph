@@ -102,11 +102,12 @@ private final class Device {
         return (process, log)
     }
 
+    /// - Parameter posting: as for `eventually`.
     func run(
-        _ arguments: [String], input: String? = nil
+        _ arguments: [String], input: String? = nil, posting: Bool = true
     ) async throws -> (status: Int32, text: String) {
         let (process, log) = try start(arguments, input: input)
-        try await end(of: process)
+        try await end(of: process, posting: posting)
         return (process.terminationStatus, try String(contentsOf: log, encoding: .utf8))
     }
 
@@ -194,8 +195,10 @@ private struct Question {
     }
 }
 
-private func end(of process: Process) async throws {
-    try await eventually("the program ends", within: .seconds(90)) { !process.isRunning }
+private func end(of process: Process, posting: Bool = true) async throws {
+    try await eventually("the program ends", within: .seconds(90), posting: posting) {
+        !process.isRunning
+    }
 }
 
 @discardableResult
@@ -1121,15 +1124,17 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         let node = try await addNode(one), two = try second.open()
         let own = try await addNode(two)
         try await eventually("it says so", posting: false) {
-            try await second.run(["status", "g"]).text.contains("(key-needed)")
+            try await second.run(["status", "g"], posting: false).text.contains("(key-needed)")
         }
         #expect(try await !two.nodes().contains(node))
         #expect(try await two.unsentChanges().count == 1)
         try FileManager.default.moveItem(at: away, to: second.keys)
-        try await eventually("they sync", within: .seconds(150), posting: false) {
-            let (here, there) = (try await one.nodes(), try await two.nodes())
-            return here.contains(own) && there.contains(node)
+        // It looks again after 30 seconds, and later if another test run has woken it, but at
+        // least every 5 minutes.
+        try await eventually("it finds the key", within: .seconds(330), posting: false) {
+            try await two.nodes().contains(node)
         }
+        try await eventually("the other gets its edit") { try await one.nodes().contains(own) }
         #expect(try await !second.run(["status", "g"]).text.contains("(key-needed)"))
     }
 

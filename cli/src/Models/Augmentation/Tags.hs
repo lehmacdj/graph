@@ -27,9 +27,10 @@ instance ShowableAugmentation Tags where
   augmentationProperties (Tags ts) =
     [(Just "tags", ("[" ++) . (++ "]") $ intercalate ", " (toList ts))]
 
--- | The tags of nodes. In a graph whose labels are nodes, all tags are read once,
--- and of each node only the edges from what it is a member of: a listing can
--- have thousands of nodes, and a graph hundreds of tags.
+-- | The tags of nodes. In a graph whose labels are nodes, the edges to all tags
+-- are read once, and of each node only the edges from what it is a member of: a
+-- listing can have thousands of nodes, and a graph hundreds of tags. Only the
+-- names of tags that one of the nodes has are read, which takes longest.
 fetchTags :: (LabelledReading r) => Fetcher (Eff r) Tags
 fetchTags = fetcher (Tags mempty) \nids ->
   labelsAreNodes >>= \case
@@ -37,8 +38,15 @@ fetchTags = fetcher (Tags mempty) \nids ->
     -- edges with other labels out of a tag say something about the tag; in
     -- node files, whose labels are texts, every edge counts
     True -> do
-      named <- foldMap (.outgoing) <$> (getNodeEdges tagsNID Out Nothing >>= knowingLabels)
       member' <- Set.map withoutInfo <$> labelsNamed memberLabel
+      memberOf <-
+        sequenceA . flip Map.fromSet nids $ \n ->
+          foldMap (Set.map (.node) . (.incoming)) <$> getNodeEdges n In (Just member')
+      let used = fold memberOf :: Set NID
+          onlyUsed n = n {outgoing = filterSet ((`member` used) . (.node)) n.outgoing}
+      named <-
+        foldMap (.outgoing)
+          <$> (getNodeEdges tagsNID Out Nothing >>= knowingLabels . fmap onlyUsed)
       let names =
             Map.fromListWith
               (<>)
@@ -46,10 +54,7 @@ fetchTags = fetcher (Tags mempty) \nids ->
               | c <- toList named,
                 c.node `notMember` excludedLargeSystemNodeNIDs
               ]
-          tagsOf n = foldMap (\c -> findWithDefault mempty c.node names) (toList n.incoming)
-      sequenceA $ Map.fromSet (fmap (Tags . foldMap tagsOf) . membership member') nids
-  where
-    membership member' n = getNodeEdges n In (Just member')
+      pure $ map (Tags . foldMap (\n -> findWithDefault mempty n names)) memberOf
 
 -- | The tags of a node of a graph of node files
 tagsByPath :: (LabelledReading r) => NID -> Eff r Tags

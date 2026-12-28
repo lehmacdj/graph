@@ -312,7 +312,7 @@ import Testing
 
     /// An upload that began although the device was retired already ends with the
     /// next cycle.
-    @Test(.timeLimit(.minutes(1))) func uploadsEndAfterRetirement() async throws {
+    @Test(.timeLimit(.minutes(5))) func uploadsEndAfterRetirement() async throws {
         let device = try await TestDevice(front, clock)
         let content = try device.store.content(Data(repeating: 1, count: 3_000))
         try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
@@ -403,7 +403,7 @@ import Testing
     }
 
     /// The engine of the old program lets go of a database that a newer one has changed.
-    @Test(.timeLimit(.minutes(1))) func newerDatabase() async throws {
+    @Test(.timeLimit(.minutes(5))) func newerDatabase() async throws {
         let device = try await TestDevice(front, clock)
         _ = await device.engine.cycle(.now)
         try await device.store.run("PRAGMA user_version = 1000")

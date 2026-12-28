@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Synchronization
+import Testing
 @testable import GraphSync
 
 /// Real HTTP on this machine, for the tests of stores. It logs the requests, and faults can
@@ -160,6 +161,20 @@ final class LocalHTTPServer: Sendable {
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
         return formatter.string(from: date)
     }
+}
+
+/// Checks what a store found from the one answer of a server whose clock is ahead so far.
+/// - Parameter start: before the request. The time in the answer has whole seconds, and the
+///   store reads it at most as late as the request took, which can be long beside other tests.
+func expectClockOffset(
+    of store: some ObjectStore, serverAhead: TimeInterval, since start: Date,
+    sourceLocation: SourceLocation = #_sourceLocation
+) async throws {
+    let offset = try #require(await store.clockOffset(), sourceLocation: sourceLocation)
+    let latest = Date().timeIntervalSince(start) + 1
+    let late = Double(offset) / 1_000 + serverAhead
+    // The offset is rounded to a millisecond.
+    #expect(-0.001...latest + 0.001 ~= late, sourceLocation: sourceLocation)
 }
 
 /// A service that stores objects, in front of an `InMemoryObjectStore`.
