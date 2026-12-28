@@ -44,6 +44,47 @@ app = "-"
 
 [[rule]]
 section = "connections-and-transactions"
+text = "`ge`, the sync service and the app hold the same SQLite, compiled from the source that sqlite.org releases, which is never patched."
+ge = [
+  "cli/src/DAL/SQLite/LibrarySpec.hs#is as sqlite.org released it, and a change is noticed",
+  "cli/src/DAL/SQLite/LibrarySpec.hs#is the only SQLite of ge and of these tests",
+]
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#haveOnlyOurSQLite",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#processHasOnlyOurSQLite",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "It is built with the options that the release has by default, never with options of our own."
+gap = "Nothing compares the options of a built program."
+
+[[rule]]
+section = "connections-and-transactions"
+text = "No program opens a graph through the system's library"
+ge = [
+  "cli/src/DAL/SQLite/LibrarySpec.hs#is the only SQLite of ge and of these tests",
+  "cli/src/DAL/SQLite/LibrarySpec.hs#is told from the system's, from a second copy and from another version",
+]
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#haveOnlyOurSQLite",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#processHasOnlyOurSQLite",
+]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "A program has only one copy, since closing a file through a second one would drop the first one's locks."
+ge = [
+  "cli/src/DAL/SQLite/LibrarySpec.hs#is the only SQLite of ge and of these tests",
+  "cli/src/DAL/SQLite/LibrarySpec.hs#is told from the system's, from a second copy and from another version",
+]
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#haveOnlyOurSQLite",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#processHasOnlyOurSQLite",
+]
+
+[[rule]]
+section = "connections-and-transactions"
 text = "While a program has a graph open, it opens `graph.sqlite3` and its `-wal` and `-shm` files in no other way, not even to read, copy or hash them."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import of the open graph's own database, by whatever path, before it opens a file",
@@ -64,7 +105,13 @@ text = "Every connection that can write sets `PRAGMA checkpoint_fullfsync = 1`"
 ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#connectionSettings",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#everyConnectionFlushesFully",
 ]
+
+[[rule]]
+section = "connections-and-transactions"
+text = "Both flush settings come before the first statement that reads the database, since that one can already recover what an interrupted program left."
+gap = "The tests read the settings of an open database, not the order in which they were made."
 
 [[rule]]
 section = "connections-and-transactions"
