@@ -94,11 +94,11 @@ import System.Posix.IO
     closeFd,
     createPipe,
     dupTo,
-    fdRead,
     fdToHandle,
     fdWrite,
     setFdOption,
   )
+import System.Posix.IO.ByteString (fdRead)
 import System.Posix.Process
   ( ProcessStatus (Exited, Terminated),
     createSession,
@@ -915,7 +915,7 @@ spec_repl = do
               inChild (void (fdWrite writeEnd "r"))
             let ready =
                   timeout 60000000 (threadWaitRead readEnd >> fdRead readEnd 1) <&> \case
-                    Just ("r", _) -> True
+                    Just "r" -> True
                     _ -> False
                 gone = do
                   -- one that has ended and been waited for is not signalled:
