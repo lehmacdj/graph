@@ -151,13 +151,7 @@ extension LogStore {
     public func dropNotices(_ kind: NoticeKind, about text: String) async throws {
         let notices = try read { try tables.notices(kind) }
         if !notices.contains(where: { $0.contains(text) }) { return }
-        try await transaction(by: .engine) {
-            let start = kind.line("")
-            try tables.setNotices(
-                kind,
-                try tables.notices(kind).filter { !$0.contains(text) }
-                    .map { String($0.dropFirst(start.count)) })
-        }
+        try await transaction(by: .engine) { try tables.dropNotices(kind, about: text) }
         announceChange()
     }
 
@@ -185,6 +179,13 @@ extension LogTables {
         if try notices(kind) == texts.map(kind.line) { return }
         try dropNotices(kind)
         for text in texts { try addNotice(kind, text) }
+    }
+
+    /// Drops the notices of a kind that contain the text.
+    func dropNotices(_ kind: NoticeKind, about text: String) throws {
+        let start = kind.line("")
+        let kept = try notices(kind).filter { !$0.contains(text) }
+        try setNotices(kind, kept.map { String($0.dropFirst(start.count)) })
     }
 
     /// The device's name, which the sync engine learned, with the first digits

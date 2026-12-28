@@ -144,4 +144,31 @@ import Testing
         #expect(try await other.store.nodes() == nodes)
         #expect(try await !updated.store.notices().contains { $0.contains(notice) })
     }
+
+    /// The device has lost the facts of its own edit too, until a rebuild brings them back. The
+    /// others still have to get it.
+    @Test func rebuildAppliesAnEditHeldBackByMistake() async throws {
+        let device = try await world.synced(testGraph, oldOptions)
+        let other = try await world.joined(testGraph, oldOptions)
+        try await device.addNode()
+        let nodes = try await device.store.nodes()
+        let edit = try #require(try await device.store.unsentIDs().first)
+        let number = try await device.store.syncState().newestChange
+        try await device.store.run(
+            """
+            DELETE FROM edge WHERE change = \(number); DELETE FROM node WHERE change = \(number);
+            DELETE FROM data WHERE change = \(number);
+            UPDATE change SET state = 4, previous = NULL, hlc_wall = NULL, hlc_counter = NULL
+            WHERE n = \(number)
+            """)
+        #expect(try await device.store.nodes() != nodes)
+
+        let updated = try await device.restarted()
+        try await updated.recovery.rebuild()
+        #expect(try await updated.store.nodes() == nodes)
+        try await world.settle([updated, other])
+        #expect(try await updated.store.unsentIDs() == [])
+        #expect(try await other.store.changeIDs().contains(edit))
+        #expect(try await other.store.contents() == updated.store.contents())
+    }
 }
