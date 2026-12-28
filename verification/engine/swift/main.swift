@@ -688,11 +688,11 @@ final class World: @unchecked Sendable {
     }
 
     /// Whether somebody can still bring what only the bucket has that this device
-    /// syncs with. Nobody does once everyone else has left it.
+    /// syncs with. Nobody does once everyone else has left it, or has only the step to take.
     func isCarriedOver(_ d: Device) async throws -> Bool {
         guard try await isAtOld(d) else { return true }
         for other in devices where other !== d {
-            if try await isAtOld(other) { return true }
+            if try await isAtOld(other), try await isSetToOld(other) { return true }
         }
         count("retired devices that were the last in the old bucket")
         return false
