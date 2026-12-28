@@ -571,9 +571,27 @@ No device reports a loss or asks for an update because of them. If a merged segm
 
 **Again at `00703aaf` and `9fc36a59`,** with new seeds from 901000 and 1001000: 5,600 and 1,852 runs in 29 rows, with the faults of the tables above, [marks of recoveries](#pausing-and-recoveries), clocks that are off and files that are away for a while. The engine fails none. Six runs at `00703aaf` were reported because of two mistakes in the checks. A refusal of one copy ended the wait of another with the same device id, and a graph that went back to before it was added counted as one that had sent nothing. With both corrected, the six pass, and all runs at `9fc36a59` do.
 
+**Moves and merges that wait in the entry, with joins and backups** (at `d588ba9a`). The device asks in its configuration entry, and the graph goes when the next engine starts. Devices that come later join as with `ge sync join`. A backup can be put back at any time, also one from during a join or a rebuild, and also while a move or a merge waits. The entry can fail to be written, and then the request stays and the engine removes it later. Every row has joins, databases that go back, failed requests, crashes, and other devices acting between two requests. The rows start at the seeds 3000, 3100, 3200 and 3300.
+
+| Faults beside that | Runs | Runs that fail |
+|---|---|---|
+| Moves, with cycles in which half of the requests fail | 40 | 0 |
+| Merges from another bucket, the same | 40 | 0 |
+| Moves, with kills and power failures as below | 20 | 0 |
+| Merges from another bucket, the same | 20 | 0 |
+
+Four mistakes in this part are found. Three were put in: a request that is left over and carried out again, one that is removed although its step wasn't taken, and no second try to remove one. The fourth was in the engine: a database that was still joining went to the new place and counted as complete there, without what it hadn't read (seed 53 of moves, seeds 254 and 310 of merges).
+
+**Kills and power failures between two steps on a file** (at `bcfd4347`). With `kills`, [power.c](../verification/engine/seeded/power.c) copies a graph's directory at random moments between two writes, flushes or renames, and writes down what a power failure could take then: what wasn't flushed, or only handed to the drive. Each copy loses that. Then every file that the database counts as fetched, or that an unsent edit of this device names, has to be there and intact, and no damaged file may have a name. In some copies a program first goes on, and only then the power fails. Devices keep all files in these runs.
+
+- **The order of flushing, naming and marking holds** in 40 runs from the seed 2500, with failed requests, crashes, copies and databases that go back. In 128 cases a program had gone on after a kill.
+- **Four mistakes that were put in are found:** no flush before a file gets its name, none after it, a folder that isn't handed to the drive, and a plain `fsync` in place of `F_FULLFSYNC`.
+- **One mistake was in the engine:** it counted a file as fetched because it was there, although a killed program had left its name unflushed. After a power failure the file was gone, and the device never asked for it again. This failed 9 of 20 runs.
+- **What counts as lost is a strict reading** of what the calls promise. A real disk may keep more. The database itself counts as written with all that it was given, so a power failure takes nothing from it here.
+
 **Many requests at once.** The engine reads up to eight segments at a time. These runs, with seeds from 1300000 and on a draft of the commit "Store small segments together while many are read", let their answers come in any order, cancel cycles, and make the database refuse some segments, as a full disk does. 560 runs in five rows, with many segments in a row and with failed requests, crashes, copies, older databases, losses, joins, merged segments and merges of graphs: the engine fails none.
 
-**Limits.** Cycles of two devices interleave at requests, one inside the other. What needs two threads at the same moment shows only with `threads`, or in the runs before `2e41debf`. One file is uploaded at a time, and one segment fetched but for the runs with many requests at once. Nothing here makes a power failure undo a transaction. There are no labels or changes from a newer program.
+**Limits.** Cycles of two devices interleave at requests, one inside the other. What needs two threads at the same moment shows only with `threads`, or in the runs before `2e41debf`. One file is uploaded at a time, and one segment fetched but for the runs with many requests at once. Nothing here makes a power failure undo a transaction, also not with `kills`. There are no labels or changes from a newer program.
 
 ## Commands on two devices at once
 
