@@ -1632,7 +1632,29 @@ ge = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "with `not-enough-space` if the disk has too little space for the largest one, invalid changes included, since step 2 may find one valid"
+text = "with `not-enough-space` if the disk has too little space for the largest one."
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "An invalid change (state 4) counts for the space only if it is found valid here, since step 2 will then apply it."
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Nothing in one that isn't, a damaged length included, stops the rebuild."
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
 ge = "-"
 
 [[rule]]
@@ -1711,7 +1733,6 @@ section = "rebuilding"
 text = "One that is still invalid, or whose bytes don't give its id, keeps state 4. None of them stops the rebuild."
 formal = ["test_rebuild.py#test_as_if_it_had_never_been_wrong"]
 ge = "-"
-gap = "The model has no damaged changes."
 
 [[rule]]
 section = "rebuilding"
@@ -1761,7 +1782,11 @@ gap = "The test checks the final state but does not count replayed changes."
 
 [[rule]]
 section = "rebuilding"
-text = "Whichever program goes on makes the check of step 1 first."
+text = "Whichever program goes on makes the check of step 1 first, for the changes in state 1 alone."
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade"]
 ge = "-"
 

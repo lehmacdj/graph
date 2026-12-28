@@ -10,7 +10,10 @@ that aren't. The new program rebuilds, can be stopped after any change, and
 then retries the changes that wait. It has to come out as a device that has
 always had the new program: with the same facts, tombstones, states and
 columns. Changes add tags and kill tags, also of changes that come later or
-never. An invalid or unknown one names nothing.
+never. An invalid or unknown one names nothing. Some rows are damaged after
+they arrived, and the disk may have too little space for a large change. Only
+a change that was applied, is to be applied or is found valid may stop the
+rebuild.
 
 Rules, each of which is left out once
   first    all changes are judged before the first one is applied. Without
@@ -20,12 +23,14 @@ Rules, each of which is left out once
   unknown  one that the program doesn't fully know gets state 2, and stays
            out of the refusal
   anew     changes in state 4 are judged at all
+  space    one in state 4 counts for the space only if it is found valid
+  resume   when a rebuild goes on, only the changes in state 1 are checked
 """
 import random
 import unittest
 
 NAMED, READY, WAITS, APPLIED, INVALID = range(5)
-RULES = "first", "fill", "unknown", "anew"
+RULES = "first", "fill", "unknown", "anew", "space", "resume"
 NEW = {"valid": APPLIED, "unknown": WAITS, "invalid": INVALID}
 
 
@@ -34,8 +39,9 @@ class Refused(Exception):
 
 
 class Database:
-    def __init__(self, changes, broken=()):
+    def __init__(self, changes, broken=(), damaged=(), too_large=()):
         self.changes, self.broken = changes, broken
+        self.damaged, self.too_large = damaged, too_large
         self.state, self.columns = {}, {}
         self.facts, self.dead = set(), set()
 
@@ -68,10 +74,17 @@ class Database:
         elif self.state[i] == INVALID:
             self.dead = {t for t in self.dead if t[0] != i}
 
+    def check(self, new, held, also):
+        if any(new[i] == "unknown" or i in self.damaged for i in held):
+            raise Refused
+        if any(i in self.too_large for i in [*held, *also]):
+            raise Refused
+
     def rebuild(self, new, order, rng):
         held = [i for i in order if self.state[i] in (READY, APPLIED)]
-        if any(new[i] == "unknown" for i in held):
-            raise Refused
+        self.check(new, held, [
+            i for i in order if self.state[i] == INVALID and
+            (new[i] == "valid" or "space" in self.broken)])
         self.facts, self.dead = set(), set()
         for i in held:
             self.state[i] = READY
@@ -86,6 +99,9 @@ class Database:
                      self.state[i] == INVALID and new[i] != "invalid"]
             if not ready:
                 return
+            self.check(new, [i for i in ready if self.state[i] == READY], [
+                i for i in order if self.state[i] == INVALID and
+                "resume" in self.broken])
             for i in ready[:rng.randint(1, len(ready))]:
                 if new[i] == "valid" or self.state[i] != READY:
                     if self.state[i] == INVALID:
@@ -120,7 +136,12 @@ def run(seed, broken=()):
     order = rng.sample(range(count), count)
     verdicts = "valid", "valid", "invalid", "unknown"
     old, new = ({i: rng.choice(verdicts) for i in order} for _ in range(2))
-    a, b = Database(changes, broken), Database(changes)
+    damaged = {i for i in order if old[i] != "unknown" and rng.random() < .05}
+    # What nobody can read any more stays invalid.
+    new |= {i: "invalid" for i in damaged if old[i] == "invalid"}
+    too_large = {i for i in order if rng.random() < .05}
+    a = Database(changes, broken, damaged, too_large)
+    b = Database(changes)
     for i in order:
         a.receive(i, old[i])
         b.receive(i, new[i])
@@ -128,8 +149,11 @@ def run(seed, broken=()):
     try:
         a.rebuild(new, order, rng)
     except Refused:
-        # Only what was applied and can't be read any more may stop it.
-        fair = any(old[i] == "valid" and new[i] == "unknown" for i in order)
+        fair = any(old[i] == "valid" and (new[i] == "unknown" or i in damaged)
+                   or i in too_large and
+                   (old[i] == "valid" or
+                    old[i] == "invalid" and new[i] == "valid")
+                   for i in order)
         return None if fair else "refused", wrong
     a.retry(new, order)
     if a.facts != b.facts:
@@ -153,7 +177,8 @@ class Rebuild(unittest.TestCase):
         self.assertIn("facts", found["first"])
         self.assertIn("facts", found["anew"])
         self.assertIn("columns", found["fill"])
-        self.assertIn("refused", found["unknown"])
+        for rule in "unknown", "space", "resume":
+            self.assertIn("refused", found[rule])
 
 
 if __name__ == "__main__":
