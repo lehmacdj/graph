@@ -838,6 +838,16 @@ gap = "The size refusal checks the error but not the change id."
 
 [[rule]]
 section = "upload"
+text = "goes on as long as something gets further"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#sendsAllAfterAFailureThatPasses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#sendsAChangeWhoseFileIsFoundLater",
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsIfSegmentsFail",
+]
+ge = "-"
+
+[[rule]]
+section = "upload"
 text = "but only for a limited number of rounds"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsAfterTheBound",
@@ -848,7 +858,7 @@ ge = "-"
 
 [[rule]]
 section = "upload"
-text = "If something is left unsent and nothing else says why, it records the error `not-all-sent`"
+text = "If a change isn't sent or a repair isn't done, and nothing else says why, it records the error `not-all-sent`"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#saysThatAChangeIsLeft",
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#saysThatItWasCutOff",
@@ -858,7 +868,7 @@ ge = "-"
 
 [[rule]]
 section = "upload"
-text = "A pause, a requested rejoin or repair, a merge that has to come first, and edits made during the sync are no such error."
+text = "A pause, a rejoin or repair that is only requested, a merge that has to come first, and edits made during the sync are no such error."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#saysThatItWasCutOff",
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#isSilentWhileAMergeWaits",
