@@ -56,7 +56,6 @@ import System.Directory
   )
 import System.FilePath (takeDirectory)
 import System.IO (openBinaryFile, openBinaryTempFile)
-import System.IO.Error (isFullError)
 import System.IO.Unsafe (unsafeInterleaveIO)
 import System.Posix.Files (fileSize, getFileStatus, isDirectory, isRegularFile, setFdMode, setFileMode, setFileSize)
 import System.Posix.IO

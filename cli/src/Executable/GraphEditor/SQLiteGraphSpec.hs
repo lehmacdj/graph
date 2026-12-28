@@ -1982,7 +1982,7 @@ spec_labelsInCommands = do
       (line, code) `shouldBe` (line, 1)
       for_ ["(label-skipped)", "(label-text-too-long)", "*" <> tshow tooLong] \part ->
         decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
-      decodeUtf8 err `shouldNotSatisfy` (("%override" :: Text) `isInfixOf`)
+      decodeUtf8 err `shouldNotSatisfy` (("label-texts = wait" :: Text) `isInfixOf`)
       edgesIn dir `shouldReturn` before
     for_ ["ls hub/regex:'^x'", "ls hub/%override({label-texts = wait}, regex:'^x')", "rm hub/regex:'^x'"] \line -> do
       (code, _, err) <- ge dir line
@@ -2053,6 +2053,7 @@ spec_labelsInCommands = do
             "cl " <> one <> " new",
             "rn --all-parents " <> one <> " new",
             "rn other " <> one <> "/new",
+            "rn other %targets(" <> one <> ")/new",
             "rn %targets(hub/regex:'^x')/child new",
             "mk " <> one <> "/child",
             "mk %targets(" <> one <> ")/child",
@@ -2072,7 +2073,7 @@ spec_labelsInCommands = do
             (code, out, err) <- ge dir line
             (fault.name, line, code, out) `shouldBe` (fault.name, line, 1, "")
             let says part = (line, decodeUtf8 err) `shouldSatisfy` ((part :: Text) `isInfixOf`) . snd
-            traverse_ says ["(label-skipped)", "*" <> tshow longLabel]
+            traverse_ says ["(label-skipped)", "*" <> tshow longLabel, "%override({label-texts = skip}, …)"]
             -- waiting is advised only where it can help
             let advised = "%override({label-texts = wait}, …)" `isInfixOf` decodeUtf8 @Text err
             (fault.name, line, advised) `shouldBe` (fault.name, line, fault.name == "missing")

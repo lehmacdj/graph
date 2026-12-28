@@ -122,6 +122,7 @@ library
       Graph.PathPattern.AllOf
       Graph.PathPattern.Execution
       Graph.PathPattern.ExecutionSpec
+      Graph.PathPattern.ForOne
       Graph.PathPattern.Resolve
       Graph.Paths
       Graph.Stubs

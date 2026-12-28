@@ -177,14 +177,15 @@ needingOne = interpose \env -> \case
             <> intercalate ", " (map renderKnownLabel (take 5 (toList labels)))
             <> (if length labels > 5 then ", …" else "")
             <> "; nothing was changed. Write the id (@N) of the label or of the"
-            <> " node instead of the regex"
+            <> " node instead of the regex, "
             <> ( if all ((== NotOnDevice) . snd) (concatMap unreadTexts labels)
                    then
-                     ", or put %override({label-texts = wait}, …) around the"
-                       <> " path to wait for the texts"
+                     "put %override({label-texts = wait}, …) around the regex to"
+                       <> " wait for the texts, "
                    else ""
                )
-            <> " (label-skipped)"
+            <> "or put %override({label-texts = skip}, …) around it to take"
+            <> " what matches among the other labels (label-skipped)"
         )
           : toList (faultNote (\n -> "the text of " <> counted n <> " can't be read") labels)
     counted n = tshow n <> if n == 1 then " label" else " labels"

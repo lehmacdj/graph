@@ -13,6 +13,7 @@ module Graph.PathPattern.Execution
     renderRefusal,
     constructPath,
     constructTag,
+    UnderParents (..),
     relabelPath,
     moveSelectedEdges,
     copySelectedEdges,
@@ -32,8 +33,9 @@ import Error.Warn (Warn, warnText)
 import Graph.FreshNID
 import Graph.GraphMetadataEditing
 import Graph.Labels
+import Graph.PathPattern.ForOne (ForOne, resolvingOne)
 import Graph.PathPattern.Resolve (graphReader, resolveQueryWith)
-import Models.Command (DestinationParents (..), MaxRepairs)
+import Models.Command (MaxRepairs)
 import Models.Connect (Connect' (..))
 import Models.Edge
 import Models.Label
@@ -910,20 +912,22 @@ lastEdgeOf r = case reverse r.hops of
   [h] -> Just (concreteEdge r.root h, h)
   [] -> Nothing
 
+-- | The destination of a rename: how many nodes its path before the final
+-- label may resolve to
+data UnderParents = UnderOne ForOne | UnderAll P.Path
+
 -- | Rename (or clone) the last edge of the single selected route to the
 -- destination: its prefix must exist, and its final literal label may be
--- new. Unless 'AllParents' is given, the prefix must resolve to one parent
--- node. Everything is planned before the original edge is deleted.
+-- new. Everything is planned before the original edge is deleted.
 relabelPath ::
   (PathReading r, GraphMetadataEditing :> r, Error UserError :> r) =>
   Bool ->
-  DestinationParents ->
   NID ->
-  P.Path ->
-  P.Path ->
+  ForOne ->
+  UnderParents ->
   Eff r ()
-relabelPath removeOriginal parents cur source destination = do
-  rs <- needingOne (resolveCommandQuery cur source)
+relabelPath removeOriginal cur source destination = do
+  rs <- resolvingOne source (resolveCommandQuery cur)
   let command = if removeOriginal then "rn" else "cl"
   -- routes that differ only in which twins label their edges are one
   (selected, twins) <- case NE.groupAllWith readsAs (selectedConcreteRoutes rs) of
@@ -947,8 +951,10 @@ relabelPath removeOriginal parents cur source destination = do
         ( OtherError
             (noEdgeSelected command (if removeOriginal then "renames" else "copies"))
         )
-  let checking = if parents == OneParent then needingOne else id
-  edges <- checking (prospectiveEdges command cur destination hop.target)
+  let edgesTo q = prospectiveEdges command cur q hop.target
+  (edges, needsOne) <- case destination of
+    UnderOne q -> (,True) <$> resolvingOne q edgesTo
+    UnderAll q -> (,False) <$> edgesTo q
   when (null edges) $
     throwError . OtherError $
       command
@@ -956,7 +962,7 @@ relabelPath removeOriginal parents cur source destination = do
         <> "destination before the last label reaches no node, or a node "
         <> "test after that label fails; nothing was changed. "
         <> "(NoDestinationParent)"
-  when (parents == OneParent && length edges > 1) $
+  when (needsOne && length edges > 1) $
     throwError . OtherError $
       renderSeveralParents command (keys edges)
   -- a destination that is the original stays as it is: adding it again would

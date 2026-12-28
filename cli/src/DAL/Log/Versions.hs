@@ -22,7 +22,6 @@ import Data.Char (isPrint)
 import Data.Text qualified as T
 import Data.Time (getTimeZone, getZonedTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Error.UserError
 import Graph.Versions
 import Models.NID
 import MyPrelude

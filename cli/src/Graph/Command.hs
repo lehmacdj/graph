@@ -46,6 +46,7 @@ import Graph.Labels
 import Graph.NodeLocated
 import Graph.PathPattern.AllOf
 import Graph.PathPattern.Execution qualified as Paths
+import Graph.PathPattern.ForOne
 import Graph.PathPattern.Resolve
   ( ResolvedPath (..),
     describeResolvedPath,
@@ -118,14 +119,9 @@ singleErr cmd xs =
       ++ "but it resolved to: "
       ++ tshow (setToList xs)
 
--- | A path that has to lead to one node, for a command that changes the graph.
--- Only 'expandForOne' makes one, and only 'targetsForOne' resolves it, so that
--- both refuse what 'needingOne' does.
-newtype ForOne = ForOne {path :: Path}
-
 targetsForOne ::
   (Paths.PathReading effs, Error UserError :> effs) => NID -> ForOne -> Eff effs (Set NID)
-targetsForOne nid p = needingOne (Paths.queryTargets nid p.path)
+targetsForOne nid p = resolvingOne p (Paths.queryTargets nid)
 
 -- | The node that the path leads to
 targetOf ::
@@ -294,13 +290,6 @@ interpretDirective sourceRange = \case
       "the %all(…) at "
         <> pack (showSpan sourceRange.startPos sourceRange.endPos)
         <> " was not expanded (all-not-expanded)"
-
--- | What a path is expanded for: a query, a query that has to lead to one
--- place in a command that changes the graph ('needingOne'), the argument of a
--- @%targets(…)@ or a @%all(…)@, whichever is given (a query in which a @+@
--- cannot be made a @++@), or a command of the given name that creates what the
--- path describes.
-data PathUse = Queried | QueriedForOne | InArgument Text | Built Text
 
 -- | A path with its directives expanded, and the path as typed that the
 -- places of the expanded path are places of: the path itself, or, for a
@@ -758,7 +747,7 @@ expandDirectives ::
 expandDirectives = expandDirectivesAs Queried
 
 expandForOne :: (Expanding effs) => ParsedPath -> Eff effs ForOne
-expandForOne = fmap ForOne . expandDirectivesAs QueriedForOne
+expandForOne p0 = expandedForOne (`expandDirectivesAs` p0)
 
 expandDirectivesAs ::
   (Expanding effs) =>
@@ -2545,10 +2534,12 @@ relabel ::
   ParsedPath ->
   Eff effs ()
 relabel removeOriginal parents p0 q0 = do
-  p <- expandDirectivesAs QueriedForOne p0
-  q <- expandDirectivesAs (if parents == OneParent then QueriedForOne else Queried) q0
+  p <- expandForOne p0
+  q <- case parents of
+    OneParent -> Paths.UnderOne <$> expandForOne q0
+    AllParents -> Paths.UnderAll <$> expandDirectives q0
   nid <- currentLocation
-  editing (Paths.relabelPath removeOriginal parents nid p q)
+  editing (Paths.relabelPath removeOriginal nid p q)
 
 runCommand' ::
   ( CommandEffects effs,
@@ -2657,7 +2648,7 @@ runCommand' open = \case
     target <- readingGraph (targetOf "the last argument of tag" nid q)
     -- an edge to a node that has no file is not written: the damage that
     -- leads to it is what refuses the change
-    missing <- withoutNodeFile nid q.path [target]
+    missing <- withoutNodeFile nid (expandedPath q) [target]
     for_ (NonEmpty.nonEmpty (foldMap (concatMap snd) missing)) $
       throwError . DamagedGraph
     labels <- editing do
