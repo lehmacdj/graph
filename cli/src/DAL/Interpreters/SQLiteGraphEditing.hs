@@ -104,7 +104,7 @@ runGraphEditingSQLite g access action = do
         & interpret
           ( \_ -> \case
               GetLabelInfos ns ->
-                db $ mapFromList <$> for (toList ns) \n -> (n,) <$> labelInfo tx n
+                db (labelInfos tx ns)
               FindLabels typed -> db (labelsTyped tx typed)
               TextsNotRead setting labels
                 -- (what is too long is skipped all the same)

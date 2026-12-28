@@ -30,7 +30,7 @@ module DAL.Log.Database
     isDryRun,
     isImporting,
     record,
-    rememberingLabel,
+    rememberingLabels,
     rememberedMode,
     nodesWithNewData,
     storedOperation,
@@ -63,6 +63,7 @@ import DAL.SQLite.Database
 import DAL.SQLite.Operation (nextHlc)
 import Data.ByteString.Lazy qualified as L
 import Data.List qualified as List
+import Data.Map.Strict qualified as Map
 import Data.Time (getTimeZone)
 import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Database.SQLite3 (SQLError (..))
@@ -430,7 +431,7 @@ data Pending = Pending
     -- | the content that it refers to and that isn't stored ('BlobsNotStored')
     blobs :: Map ByteString ByteString,
     -- | what is known of the labels that were read since the last action
-    -- ('rememberingLabel')
+    -- ('rememberingLabels')
     labels :: Map NID LabelInfo,
     -- | 'rememberedMode'
     mode :: Maybe Mode
@@ -455,17 +456,23 @@ largeChangeSize = 64 * 1024 * 1024
 largeChangeWarning :: Text
 largeChangeWarning = "this change takes more than 64 MB to sync (large-change)"
 
--- | What is known of the label, which is read only if it wasn't since the last
--- action of the transaction: most edges that a command meets have few different
--- labels
-rememberingLabel :: Transaction -> NID -> IO LabelInfo -> IO LabelInfo
-rememberingLabel tx n readIt =
-  lookup n . (.labels) <$> readIORef tx.pending >>= \case
-    Just info -> pure info
-    Nothing -> do
-      info <- readIt
-      modifyIORef' tx.pending \p -> p {labels = insertMap n info p.labels}
-      pure info
+-- | What is known of the labels, of which only those are read that weren't
+-- since the last action of the transaction: most edges that a command meets
+-- have few different labels
+rememberingLabels ::
+  Transaction ->
+  Set NID ->
+  (Set NID -> IO (Map NID LabelInfo)) ->
+  IO (Map NID LabelInfo)
+rememberingLabels tx ns readThem = do
+  known <- (`Map.restrictKeys` ns) . (.labels) <$> readIORef tx.pending
+  let new = ns `difference` Map.keysSet known
+  if null new
+    then pure known
+    else do
+      found <- readThem new
+      modifyIORef' tx.pending \p -> p {labels = found <> p.labels}
+      pure (known <> found)
 
 -- | 'graphMode', read once in the transaction
 rememberedMode :: Transaction -> IO Mode

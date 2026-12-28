@@ -69,6 +69,32 @@ spec_logLabels = do
         `shouldThrow` \(_ :: IOException) -> True
       known "after"
 
+  it "knows many labels as it knows each" $ inSystemGraph \g -> do
+    plain <- writing g \tx -> for [1 .. 300 :: Int] (labelFor tx . tshow)
+    storeBlobsFor g [encodeUtf8 (replicate 2000 'b' :: Text)]
+    others <- writing g \tx -> do
+      label : twice : lacking : long : _ <- pure plain
+      insertEdge tx (Edge labelsNID label n1)
+      insertEdge tx (Edge n1 nameLabelNID n2)
+      setData tx n2 (inlineContent "a name")
+      -- in conflict
+      setDataReplacing tx twice [] (inlineContent "another text")
+      setData tx lacking (Content (contentHash "missing") 2000 Nothing)
+      setData tx long (Content (contentHash (replicate 2000 98)) 2000 Nothing)
+      -- one without a text, a node that isn't a label, and none
+      insertEdge tx (Edge plainLabelsNID n3 n3)
+      addNode tx (smallNID 4) Nothing
+      pure [n1, n3, smallNID 4, smallNID 5]
+    let infos ns = withTransaction g Reading id (`labelInfos` setFromList ns)
+    known <- infos (plain <> others)
+    each <- for (plain <> others) \n -> (n,) <$> info g n
+    known `shouldBe` mapFromList each
+    let texts ns = [lookup n known | n <- ns]
+        plainly = Just . PlainLabel . setFromList . map text
+    texts (take 2 plain <> drop 298 plain)
+      `shouldBe` map plainly [["1"], ["2", "another text"], ["299"], ["300"]]
+    texts [n3, smallNID 5] `shouldBe` [plainly [], Just (OtherLabel mempty mempty mempty)]
+
   it "goes by the text that the user gives a system label" $ inSystemGraph \g -> do
     own <- maybe (fail "no label") pure (lookup "description" hierarchyLabels)
     let shown = shownText . Label descriptionLabelNID <$> info g descriptionLabelNID

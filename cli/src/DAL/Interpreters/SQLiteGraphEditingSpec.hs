@@ -6,9 +6,10 @@ import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
 import DAL.Log.Operation (contentHash)
 import DAL.RawGraph
-import DAL.SQLite.Database (SQLData (..), query)
+import DAL.SQLite.Database (Connection (..), SQLData (..), query)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Map.Strict qualified as Map
+import Database.SQLite3.Direct (setTrace)
 import Effect.IOWrapper.GetTime
 import Effectful.State.Dynamic
 import Error.Missing
@@ -418,6 +419,23 @@ spec_labelsOnSQLite = do
     (one == two, created) `shouldBe` (True, 1)
     runOnSQLite g (findLabels (ByText "new")) `shouldReturn` singletonSet one.nid
     runOnSQLite g createdPlainLabels `shouldReturn` 0
+  it "asks the database for many labels at once" $ withGraph \g -> do
+    labels <- runOnSQLite g $ for [1 .. 1000 :: Int] (fmap (.nid) . plainLabelFor . tshow)
+    let tracing = setTrace g.database.database
+        statementsFor reads = do
+          count <- newIORef (0 :: Int)
+          tracing (Just \_ -> modifyIORef' count (+ 1))
+          runOnSQLite g (traverse_ (getLabelInfos . setFromList) reads) `finally` tracing Nothing
+          readIORef count
+    none <- statementsFor [[]]
+    -- two for each 100, and none for what the transaction knows
+    for_
+      [ ([take 1 labels], 2),
+        ([take 100 labels], 2),
+        ([labels], 20),
+        ([take 9 labels, take 10 labels, take 10 labels], 4)
+      ]
+      \(reads, more) -> statementsFor reads `shouldReturn` none + more
   it "finds a label by its id, and refuses another text with it" $ withGraph \g -> do
     label <- runOnSQLite g (plainLabelFor "caf\233")
     let found text n = runOnSQLite g (findLabels (ById text n))

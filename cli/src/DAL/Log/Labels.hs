@@ -16,6 +16,7 @@ module DAL.Log.Labels
     isPlainLabel,
     membership,
     labelInfo,
+    labelInfos,
     redirectsOf,
 
     -- * Writing
@@ -33,6 +34,7 @@ import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.Log.Store
 import DAL.SQLite.Database (Connection, Mode (..), SQLData (..), query)
+import Data.Map.Strict qualified as Map
 import Data.Text.Normalize qualified as Normalize
 import Error.UserError
 import Graph.Stubs
@@ -102,7 +104,16 @@ survivingAs conn n =
 
 -- | Whether the node is a plain label: whether its membership edge is there
 isPlainLabel :: Connection -> NID -> IO Bool
-isPlainLabel conn n = edgeExists conn (membership n)
+isPlainLabel conn n = member n <$> plainLabelsAmong conn (singletonSet n)
+
+plainLabelsAmong :: Connection -> Set NID -> IO (Set NID)
+plainLabelsAmong conn ns =
+  query
+    conn
+    "SELECT e.l FROM json_each(?2) w\
+    \ CROSS JOIN edge e ON e.s = ?1 AND e.l = w.value AND e.o = w.value"
+    [nidValue plainLabelsNID, nidsValue ns]
+    >>= fmap setFromList . traverse toNID . concat
 
 membership :: NID -> Edge NID
 membership n = Edge plainLabelsNID n n
@@ -113,41 +124,55 @@ longestShownText :: Int64
 longestShownText = 64 * 1024
 
 labelInfo :: Transaction -> NID -> IO LabelInfo
-labelInfo tx n =
-  rememberingLabel tx n $
-    isPlainLabel conn n >>= \case
-      True -> PlainLabel <$> texts n
-      False -> do
-        nameNodes <-
-          query
-            conn
-            "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ?"
-            [nidValue n, nidValue nameLabelNID]
-            >>= traverse toNID . concat
-        -- also the keys of what was merged into it
-        stubs <- filterM leadsHere . toList =<< everySurvivor (redirectsTo conn) n
-        keyNodes <- foldMapM keysOf (n : stubs) >>= filterM (isPlainLabel conn)
-        OtherLabel
-          <$> foldMapM texts nameNodes
-          <*> foldMapM texts keyNodes
-          <*> (setFromList <$> filterM isDisputed nameNodes)
+labelInfo tx n = (Map.! n) <$> labelInfos tx (singletonSet n)
+
+-- | What is known of each of the labels. A node can have thousands, nearly all
+-- of them plain, so what those need of the database is read for many at once.
+-- Not for all: every version of their data is in memory then, and SQLite would
+-- sort them in a file.
+labelInfos :: Transaction -> Set NID -> IO (Map NID LabelInfo)
+labelInfos tx ns =
+  rememberingLabels tx ns \new ->
+    fold <$> for (chunksOf 100 (toList new)) \chunk -> do
+      plain <- plainLabelsAmong conn (setFromList chunk)
+      versions <- dataVersionsOf conn plain
+      fmap mapFromList . for chunk $ \n ->
+        (n,)
+          <$> if n `member` plain
+            then PlainLabel <$> textsOf n (findWithDefault [] n versions)
+            else otherLabel n
   where
     conn = connection tx
+    otherLabel n = do
+      nameNodes <-
+        query
+          conn
+          "SELECT DISTINCT o FROM edge WHERE s = ? AND l = ?"
+          [nidValue n, nidValue nameLabelNID]
+          >>= traverse toNID . concat
+      -- also the keys of what was merged into it
+      stubs <- filterM (leadsTo n) . toList =<< everySurvivor (redirectsTo conn) n
+      keyNodes <- foldMapM keysOf (n : stubs) >>= filterM (isPlainLabel conn)
+      OtherLabel
+        <$> foldMapM texts nameNodes
+        <*> foldMapM texts keyNodes
+        <*> (setFromList <$> filterM isDisputed nameNodes)
     foldMapM f = fmap concat . traverse f
     isDisputed node =
       nodeData conn node <&> \case
         Conflict _ -> True
         _ -> False
-    leadsHere stub = (== MergedInto n) <$> survivorOf (redirectsOf conn) stub
+    leadsTo n stub = (== MergedInto n) <$> survivorOf (redirectsOf conn) stub
     keysOf node =
       query
         conn
         "SELECT DISTINCT l FROM edge WHERE o = ? AND s = ?"
         [nidValue node, nidValue labelsNID]
         >>= traverse toNID . concat
-    texts node = do
-      versions <- dataVersions conn node
-      setFromList . catMaybes <$> for versions \version -> do
+    texts node = dataVersions conn node >>= textsOf node
+    textsOf node versions =
+      -- (evaluated, so that no version is kept for it)
+      (setFromList . catMaybes <$!!>) . for versions $ \version -> do
         content <- withLengthOfFile tx version.content
         case content of
           Deleted -> pure Nothing

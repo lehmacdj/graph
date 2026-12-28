@@ -21,6 +21,7 @@ module DAL.Log.Store
     edgesOf,
     edgeExists,
     dataVersions,
+    dataVersionsOf,
     nodeData,
     contentDigest,
     nodeTimes,
@@ -31,6 +32,7 @@ module DAL.Log.Store
     -- * Rows
     toNID,
     nidValue,
+    nidsValue,
 
     -- * Changing
     applyAction,
@@ -71,6 +73,7 @@ import DAL.SQLite.Database
     tagValues,
   )
 import DAL.SQLite.Operation (nid)
+import Data.List.NonEmpty qualified as NE
 import Error.UserError
 import Graph.Versions (ContentHere (..))
 import Models.Connect
@@ -112,6 +115,12 @@ data NodeTimes = NodeTimes {created :: Maybe Hlc, modified :: Maybe Hlc}
 
 nidValue :: NID -> SQLData
 nidValue = SQLText . nidRepresentation
+
+-- | Several nodes as one parameter, whose values @json_each@ gives. Ids have no
+-- character that JSON escapes.
+nidsValue :: Set NID -> SQLData
+nidsValue ns =
+  SQLText $ "[" <> intercalate "," ["\"" <> nidRepresentation n <> "\"" | n <- toList ns] <> "]"
 
 toNID :: SQLData -> IO NID
 toNID = \case
@@ -242,15 +251,25 @@ edgeTags conn e =
 -- | The current versions of the node's data, in the order of their changes, which
 -- is the same on every device
 dataVersions :: Connection -> NID -> IO [DataVersion]
-dataVersions conn n =
+dataVersions conn n = findWithDefault [] n <$> dataVersionsOf conn (singletonSet n)
+
+-- | 'dataVersions' of each of the nodes that has some, by one statement
+dataVersionsOf :: Connection -> Set NID -> IO (Map NID [DataVersion])
+dataVersionsOf conn ns =
+  -- (a cross join keeps this order in every version of SQLite)
   query
     conn
-    "SELECT d.hash, d.size, d.inline, c.hlc_wall, c.hlc_counter, c.device, d.change, d.idx\
-    \ FROM data d JOIN change c ON c.n = d.change\
-    \ WHERE d.n = ? ORDER BY c.hlc_wall, c.hlc_counter, c.id, d.idx"
-    [nidValue n]
-    >>= traverse \case
-      digest : size : inline : SQLInteger wall : SQLInteger counter : SQLBlob device : tagRow -> do
+    "SELECT d.n, d.hash, d.size, d.inline, c.hlc_wall, c.hlc_counter, c.device, d.change, d.idx\
+    \ FROM json_each(?) w CROSS JOIN data d ON d.n = w.value CROSS JOIN change c ON c.n = d.change\
+    \ ORDER BY d.n, c.hlc_wall, c.hlc_counter, c.id, d.idx"
+    [nidsValue ns]
+    >>= fmap mapFromList . traverse ofNode . NE.groupWith (take 1)
+  where
+    ofNode = \case
+      rows@((node : _) :| _) -> (,) <$> toNID node <*> traverse version (toList rows)
+      row :| _ -> unexpected row
+    version = \case
+      _ : digest : size : inline : SQLInteger wall : SQLInteger counter : SQLBlob device : tagRow -> do
         tag <- tagFromValues tagRow
         content <- case (digest, size, inline) of
           (SQLNull, _, _) -> pure Deleted
