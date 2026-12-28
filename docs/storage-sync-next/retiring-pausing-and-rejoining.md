@@ -59,6 +59,8 @@ A device that isn't retired can do the same, for example to tell a copy from its
 
 **While the device is still joining,** it can retire itself and can rejoin. It first writes its id into the directory, as before any status. Another device can't retire it, since it has no status until the join ends (`device-has-no-status`). A retired one keeps the incomplete graph that it has, and after a rejoin it goes on reading the history. [AGENT CHOICE: retiring-while-joining-or-paused]
 
+**While the entry names another place than the database,** retiring this device, retiring another one and rejoining all refuse with `remote-changed` (see Rebuilding and recovery: The place of a graph). [AGENT CHOICE: remote-changed]
+
 **On a paused graph,** retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`, as the repair does. If the graph is paused before the engine has carried out such a request, a command that still waits for it takes it back and fails in the same way. [AGENT CHOICE: retiring-while-joining-or-paused]
 
 ## Pausing

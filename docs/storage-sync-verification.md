@@ -370,7 +370,7 @@ The model of two devices also has buckets that lose something, repairs, and file
 
 The entry and the database differ in the end only if `add` named another bucket, or a backup was put back and nobody has followed the message. A `resume` that began just before a pause can end it, which is accepted.
 
-**Limits.** Power loss, edits of the configuration by hand, iOS, `join` and `retire` aren't modelled. The [real programs](#the-sync-service-as-separate-processes) and the [engine's random runs](#the-swift-engine-with-random-faults) don't follow the rules for the origin yet, since they aren't built.
+**Limits.** Power loss, edits of the configuration by hand, iOS, `join` and `retire` aren't modelled. The [engine's random runs](#the-swift-engine-with-random-faults) cover the rules for the origin, with kills, joins and restored backups. The [separate processes](#the-sync-service-as-separate-processes) don't.
 
 ## The sync service as separate processes
 
