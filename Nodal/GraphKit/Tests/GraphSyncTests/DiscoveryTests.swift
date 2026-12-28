@@ -156,7 +156,7 @@ import Testing
 
     /// A log is listed only when its status shows something new. Then everything in it
     /// is read, also what isn't announced yet.
-    @Test func readsWhatIsAnnounced() async throws {
+    @Test func readsAllOfALogWithNews() async throws {
         _ = try await discovery.run()
         let all = try changes(1, 1...4)
         try await remote.putSegment(1, from: 1, Array(all[..<2]))
@@ -167,6 +167,8 @@ import Testing
         #expect(try await readTo(1) == 3)
         #expect(try await holds(all[2]))
         #expect(try await holds(all[3]))
+        // What is read isn't kept in the list, which could be long.
+        #expect(try await store.count("temp.listed") == 0)
 
         // A status with a new ETag and an old count costs its own request.
         try await announce(testStatus(1, count: 3))
@@ -198,6 +200,50 @@ import Testing
         #expect(try await discovery.run() == .init())
         #expect(try await readTo(1) == 1)
         for change in all { #expect(try await holds(change)) }
+    }
+
+    /// A complete listing has found a segment where the log was read already, and it can't be
+    /// fetched. The log isn't read further before that one is.
+    @Test func unreadSegmentBelowReadTo() async throws {
+        let all = try changes(1, 1...3)
+        try await remote.putSegment(1, from: 1, [all[0]])
+        try await announce(testStatus(1, count: 1))
+        _ = try await discovery.run()
+        #expect(try await readTo(1) == 1)
+
+        let late = remote.key(try await remote.putSegment(1, from: 1, [all[1]]))
+        clock.advance(by: .seconds(86_400))
+        front.before { request, key in
+            if request == .get, key == late { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        #expect(try await discovery.run().isListingUnfinished)
+        try await remote.putSegment(1, from: 2, [all[2]])
+        try await announce(testStatus(1, count: 2))
+        #expect(try await discovery.run().failureCount == 1)
+        #expect(try await holds(all[2]))
+        #expect(try await readTo(1) == 1)
+
+        front.before(nil)
+        #expect(try await discovery.run() == .init())
+        #expect(try await holds(all[1]))
+        #expect(try await readTo(1) == 2)
+    }
+
+    /// A copy of this device's database has written where this one had read its log already.
+    /// After the status is lost, the whole log is read, before a new status covers it.
+    @Test func ownLogIsReadFromTheStart() async throws {
+        let own = try await store.deviceID()
+        let all = try (1...2).map { try testOperation(of: own, $0) }
+        try await remote.putSegment(of: own, from: 1, [all[0]])
+        var status = testStatus(1, count: 1)
+        status.device = own
+        try await announce(status)
+        _ = try await discovery.run()
+        #expect(try await store.readTo(own) == 1)
+
+        try await remote.putSegment(of: own, from: 1, [all[1]])
+        #expect(try await discovery.readOwnLog() == 1)
+        #expect(try await holds(all[1]))
     }
 
     /// A new device has listed everything. Before it lists one log, a later program replaces

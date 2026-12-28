@@ -7,8 +7,12 @@ import Testing
 
 /// The operation of a device that adds a node.
 func testOperation(_ device: UInt8, _ counter: UInt32) throws -> Data {
+    try testOperation(of: testDevice(device), counter)
+}
+
+func testOperation(of device: DeviceID, _ counter: UInt32) throws -> Data {
     try LogOperation(
-        device: testDevice(device), timestamp: HLC(wall: 1_760_000_000_000, counter: counter),
+        device: device, timestamp: HLC(wall: 1_760_000_000_000, counter: counter),
         program: "test", zone: 0, actions: [.addNode(NodeID("nnnnnnnnnnn1")!, created: nil)]
     ).encoded()
 }
@@ -19,13 +23,20 @@ extension RemoteGraph {
     func putSegment(
         _ device: UInt8, from start: UInt64, _ operations: [Data]
     ) async throws -> ObjectName {
+        try await putSegment(of: testDevice(device), from: start, operations)
+    }
+
+    @discardableResult
+    func putSegment(
+        of device: DeviceID, from start: UInt64, _ operations: [Data]
+    ) async throws -> ObjectName {
         let positions = start...(start + UInt64(operations.count) - 1)
         let content = LogSegment.encode(
-            graph: graph, device: testDevice(device), positions: positions, operations: operations)
+            graph: graph, device: device, positions: positions, operations: operations)
         var tagger = keys.segmentTagger
         tagger.update(content)
         let name = ObjectName.segment(
-            device: testDevice(device), positions: positions, tag: tagger.tagPrefix)
+            device: device, positions: positions, tag: tagger.tagPrefix)
         try await store.put(key(name), .data(keys.seal(content, as: name)))
         return name
     }
