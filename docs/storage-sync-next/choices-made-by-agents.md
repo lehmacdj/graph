@@ -741,12 +741,20 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## parallel-fetches
 
-- **Chosen:** The engine fetches several segments at once when it reads much, 16 to start with.
-- **Instead of:** One at a time, which would take more than an hour and a half for the simulated year. Or 64, which would take 2 minutes instead of 7, but may be too many for a phone or the provider.
-- **Why:** Changes apply in any order, so nothing has to wait for an earlier segment.
-- **Checked:** Only computed, at an assumed 85 ms for each request.
-- **To change it later:** Change the number after measuring.
-- **Details:** [New devices](rebuilding-and-recovery.md#new-devices), [the requests](../storage-sync-verification.md#changes-named-by-their-hashes)
+- **Chosen:** The engine fetches several segments at once when it reads much, 16 to start with, and several files at once, stored in groups. It opens at most 36 connections to a host.
+- **Instead of:** (a) One at a time, which would take more than an hour and a half for the simulated year, and got about 5 files a second. (b) 64 segments, which would take 2 minutes instead of 7, but may be too many for a phone or the provider. (c) 20 connections, with which files, segments and uploads together went at a bit more than half the speed.
+- **Why:** Changes apply in any order, and files don't depend on each other, so nothing has to wait for an earlier one. A group of files shares its full flushes.
+- **Checked:** Segments only computed, at an assumed 85 ms for each request. Files measured on a Mac against a local server at 75 ms: about 180 small files a second. Not with a real bucket or on an iPhone.
+- **To change it later:** Change the numbers after measuring.
+- **Details:** [New devices](rebuilding-and-recovery.md#new-devices), [Fetching](blobs.md#fetching), [the requests](../storage-sync-verification.md#changes-named-by-their-hashes)
+
+## errors-of-downloads
+
+- **Chosen:** If pinned files don't come, the graph's status says so, also if discovery works. This problem alone stays grey in the app, however long it lasts.
+- **Instead of:** (a) Showing it only at the file, which nobody sees who doesn't open it. (b) Red after a day, as for other errors. The app syncs in the background without fetching files, so nothing there would end the problem, and the app would open with a red line that isn't true any more.
+- **Why:** The edits are safe and arrive. An error that needs somebody, such as a refused key, is red at once as before.
+- **To change it later:** Change the status.
+- **Details:** [Wants and pins](blobs.md#wants-and-pins)
 
 ## validity-details
 
