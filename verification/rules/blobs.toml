@@ -767,8 +767,11 @@ ge = "-"
 section = "wants-and-pins"
 text = "The engine only looks whether a file is there, and makes its name durable before it sets `present_at`"
 formal = ["engine/swift/Power.swift#checkKills"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#pinArrivalsFlushesAFileThatIsThere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#pinArrivalsFlushesNothingWhenNothingIsNew",
+]
 ge = "-"
-gap = "The engine doesn't make the name durable yet, and the runs with kills fail for that."
 
 [[rule]]
 section = "wants-and-pins"
