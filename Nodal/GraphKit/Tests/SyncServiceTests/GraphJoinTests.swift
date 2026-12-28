@@ -252,6 +252,36 @@ import Testing
         #expect(try other.configuration.load().withoutAGraph == [])
     }
 
+    /// Two graphs are joined into one directory at the same moment. The second join begins once the
+    /// first one has written its entry, and would go as far as it can before the first one goes on.
+    @Test func twoGraphsIntoOneDirectory() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let stores = try await sync(["g", "h"], mac)
+        let graphs = [try await stores[0].graphID(), try await stores[1].graphID()]
+        let new = directory("new", other), old = remote(mac)
+        let secondIsAsFar = DispatchSemaphore(value: 0), firstIsDone = DispatchSemaphore(value: 0)
+        let second = Mutex<Task<Bool, any Error>?>(nil)
+        var (one, two) = (other.context, other.context)
+        two.configuration.onWait = { secondIsAsFar.signal() }
+        two.configuration.flushFiles = { _ in
+            secondIsAsFar.signal()
+            firstIsDone.wait()
+        }
+        one.configuration.flushFiles = { [two] _ in
+            second.withLock {
+                $0 = Task { try await GraphJoin(from: old, two).join(graphs[1], at: new).isNew }
+            }
+            secondIsAsFar.wait()
+        }
+        let (store, isNew, _) = try await GraphJoin(from: old, one).join(graphs[0], at: new)
+        firstIsDone.signal()
+        #expect(isNew)
+        let task = try #require(second.withLock { $0 })
+        await #expect(throws: SyncSetupError.mergeNeeded(new, graphs[1])) { try await task.value }
+        #expect(try await store.graphID() == graphs[0])
+        #expect(try other.configuration.load().graphs.map(\.graphID) == [graphs[0]])
+    }
+
     /// The database would outlast an entry that a power failure takes.
     @Test func entryIsFlushedFirst() async throws {
         let mac = Mac(), other = Mac(bucketOf: mac)

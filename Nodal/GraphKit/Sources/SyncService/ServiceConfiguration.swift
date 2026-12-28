@@ -519,14 +519,22 @@ public struct ConfigurationFile: Sendable {
 
     /// The same for what takes a while (`LockedFile.change`).
     func change<T>(_ body: (inout ServiceConfiguration) async throws -> T) async throws -> T {
-        let result = try await file.change { stored in
+        try await change(body) { $0 }
+    }
+
+    func change<T, U>(
+        _ body: (inout ServiceConfiguration) async throws -> T, then next: (T) async throws -> U
+    ) async throws -> U {
+        try await file.change({ stored in
             var configuration = whole(stored)
             let result = try await body(&configuration)
             stored = mapped(configuration, self.stored)
             return result
-        }
-        DarwinNotification.post(Self.changedNotification)
-        return result
+        }, then: { result in
+            // Also if what comes after the change fails.
+            defer { DarwinNotification.post(Self.changedNotification) }
+            return try await next(result)
+        })
     }
 
     /// Makes sure that what `load` gives is on stable storage, whoever wrote it.

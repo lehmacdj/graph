@@ -64,14 +64,17 @@ struct LockedFile<Content: Codable & Equatable & Sendable>: Sendable {
     /// The same for what takes a while. Other programs wait to change the file. So `body`
     /// may not wait for a graph's engine lock, whose holder can be one of them. Its own wait ends
     /// if the task is cancelled.
-    func change<T>(_ body: (inout Content) async throws -> T) async throws -> T {
+    /// - Parameter next: what comes after the change, but before any other program's.
+    func change<T, U>(
+        _ body: (inout Content) async throws -> T, then next: (T) async throws -> U
+    ) async throws -> U {
         let lock = try await waitForLock()
         defer { withExtendedLifetime(lock) {} }
         let old = try read()
         var new = old
         let result = try await body(&new)
         if new != old { try write(new) }
-        return result
+        return try await next(result)
     }
 
     private func lock() throws -> LocalFileLock {

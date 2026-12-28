@@ -38,7 +38,7 @@ public struct GraphJoin: Sendable {
     ) async throws -> (store: LogStore, isNew: Bool, losses: [String]) {
         try context.places.check(directory)
         let path = realPath(directory.path)
-        let (joining, losses) = try await context.configuration.change { configuration in
+        return try await context.configuration.change({ configuration in
             let joining = try await setup.checkJoin(
                 graph, at: directory, in: bucket, code: code, options: .service)
             try Task.checkCancellation()
@@ -62,16 +62,18 @@ public struct GraphJoin: Sendable {
             let losses = configuration.losses(path, replacedBy: remote)
             configuration.set(GraphConfiguration(directory: path, entry))
             return (joining, losses)
-        }
-        switch joining {
-        case .device(let store): return (store, false, losses)
-        case .free(let key):
-            // The entry comes first. Otherwise an old one could stay beside the new graph after a
-            // stop here, and lead it to the graph that was here before.
-            try context.configuration.flush()
-            let store = try await setup.create(graph, key: key, at: directory, options: .service)
-            DarwinNotification.post(ConfigurationFile.changedNotification)
-            return (store, true, losses)
-        }
+        }, then: { joining, losses in
+            switch joining {
+            case .device(let store): return (store, false, losses)
+            case .free(let key):
+                // The entry comes first. Otherwise an old one could stay beside the new graph after
+                // a stop here, and lead it to the graph that was here before. And nobody changes the
+                // entry until the graph is there, such as a join of another one into the directory.
+                try context.configuration.flush()
+                let store = try await setup.create(
+                    graph, key: key, at: directory, options: .service)
+                return (store, true, losses)
+            }
+        })
     }
 }
