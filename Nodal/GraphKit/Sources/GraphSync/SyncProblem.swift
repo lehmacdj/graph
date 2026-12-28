@@ -99,16 +99,15 @@ extension GraphSyncState {
         let waiting = !isSynced ? ""
             : unsent.map { "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" } ?? ""
         // Both need no engine to be known, and so a local graph has them too.
-        let places = {
-            if let origin {
-                let isStopped = pausedSince != nil || !recoveries.isEmpty
-                add("move-pending", isStopped ? .notSyncing : .repair, "A \(origin.kind.name) isn't finished",
-                    advice.adapted(origin.text(directory, isStopped: isStopped), of: directory) + waiting)
-            }
-            if let remoteHasChanged {
-                add("remote-changed", .repair, "The sync settings name another place",
-                    advice.adapted(remoteHasChanged.text(waiting: waiting), of: directory))
-            }
+        if let origin {
+            let isStopped = pausedSince != nil || !recoveries.isEmpty
+            add("move-pending", isStopped ? .notSyncing : .repair, "A \(origin.kind.name) isn't finished",
+                advice.adapted(origin.text(directory, isStopped: isStopped), of: directory) + waiting)
+        }
+        // An engine records it itself.
+        if let remoteHasChanged, !isRunning {
+            add("remote-changed", .repair, "The sync settings name another place",
+                advice.adapted(remoteHasChanged.text(waiting: waiting), of: directory))
         }
         let unreadable = {
             guard let unreadableEntry else { return }
@@ -119,19 +118,16 @@ extension GraphSyncState {
                         + " replaces it", of: directory))
         }
         guard isSynced else {
-            places()
             unreadable()
             return problems
         }
-        // The engine of a retired device runs only to wait for a rejoin, which is refused while a move
-        // or a merge waits. After a merge, the device is a new one.
-        if isRetired, isRunning || origin == nil {
+        // A rejoin is refused until the graph is where its configuration names it.
+        if isRetired, problems.isEmpty, !(isRunning && lastErrors.contains(where: RemoteHasChanged.isOne)) {
             add("device-retired", .repair, "This device is retired",
                 "this device is retired from the graph, so changes made here reach no other device; "
                 + todo("rejoin", "makes it a new device"))
         } else if !isRunning {
             // Each of them alone keeps the graph from syncing.
-            places()
             if let pausedSince {
                 add("graph-paused", .notSyncing,
                     "Paused since \(Self.day(pausedSince, now: now, in: timeZone))",
@@ -169,7 +165,7 @@ extension GraphSyncState {
         // since.
         let lastErrors = lastErrors.filter {
             !(isRetired && $0.hasSuffix("(device-retired)"))
-                && !((isRetired || !isRunning) && $0.hasSuffix(RemoteHasChanged.code))
+                && !(!isRunning && RemoteHasChanged.isOne($0))
         }
         if let lastError = lastErrors.asOneText {
             // An address with a mistake looks like a lost connection too, but doesn't get better.

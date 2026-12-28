@@ -71,15 +71,15 @@ warningsOf dir now s
   | otherwise = concat [notRunning, clock, failed, map notice s.notices]
   where
     notRunning
-      -- its engine runs only to wait for a rejoin, which is refused while a move
-      -- or a merge waits; after a merge, the device is a new one
+      -- a rejoin is refused until the graph is where its configuration names it
       | s.isRetired,
-        s.runs || isNothing s.origin =
+        null (places waiting'),
+        not (s.runs && any isRemoteChanged s.lastErrors) =
           [ "this device is retired from the graph, so changes made here reach no other device; "
               <> command "rejoin"
               <> " makes it a new device (device-retired)"
           ]
-      | s.runs = []
+      | s.runs = places waiting'
       | not (null reasons) = reasons
       | not s.isConfigured =
           [ "this graph is synced, but syncing isn't set up for it on this device"
@@ -136,6 +136,8 @@ warningsOf dir now s
       ]
         <> [ remoteChanged dir s recorded wanted unsentToo <> " (remote-changed)"
            | isNothing s.origin,
+             -- an engine records it itself
+             not s.runs,
              Just recorded <- [s.place],
              Just wanted <- [s.configuredPlace],
              recorded /= wanted
@@ -174,7 +176,8 @@ warningsOf dir now s
     errors = filter (not . isSaidAlready) s.lastErrors
     isSaidAlready e =
       s.isRetired && "(device-retired)" `isSuffixOf` e
-        || (s.isRetired || not s.runs) && "(remote-changed)" `isSuffixOf` e
+        || not s.runs && isRemoteChanged e
+    isRemoteChanged = isSuffixOf "(remote-changed)"
     notice text =
       text
         <> ( if isInvalid text
@@ -244,7 +247,7 @@ remoteChanged dir s recorded wanted waiting =
             <> add
             <> " corrects it. Otherwise move the directory away, and join the other one again. \
                \Nothing is lost then, since nothing was written here"
-      | isSame && s.isSynced && not isRefused =
+      | isSame && s.isSynced && not s.isRetired && not isRefused =
           "If the graph was moved there, "
             <> commandOf "repair" dir ""
             <> " moves this copy too"

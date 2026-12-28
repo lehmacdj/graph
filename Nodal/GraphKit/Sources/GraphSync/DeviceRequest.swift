@@ -122,8 +122,13 @@ public actor DeviceRequest {
     ) async throws -> DeviceRequest {
         let request = DeviceRequest(kind, store, entry, try await store.syncState())
         try await request.checkNotPaused()
-        // The step to the new place forgets the other devices, and any request.
-        try await entry.read()?.checkNothingWaits(store.directory)
+        if let entry = try await entry.read() {
+            // The step to the new place forgets the other devices, and any request.
+            try entry.checkNothingWaits(store.directory)
+            // No engine would do it.
+            if let change = RemoteHasChanged(
+                store.directory, request.source, configured: entry.place) { throw change }
+        }
         if case .retireThis(isForced: false) = kind {
             // A forced one that was interrupted wouldn't wait for the changes.
             try await store.endRetirement(of: request.source.device, error: nil)

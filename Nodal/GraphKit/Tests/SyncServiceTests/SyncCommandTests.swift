@@ -2762,6 +2762,8 @@ func eventually(
             }
             #expect(try mac.configuration.load().graphs == [entry])
             #expect(mac.log.contains("couldn't be removed from the configuration"), "\(mac.log)")
+            #expect(try EngineLock.isHeld(graph: store.directory))
+            #expect(try await mac.run(["status", "g"]).text.contains("(move-pending)"))
             #expect(chmod(support, 0o700) == 0)
             // Everything is looked at again, as after any change that is posted.
             try await eventually {

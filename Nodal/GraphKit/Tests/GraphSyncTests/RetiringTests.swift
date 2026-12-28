@@ -754,6 +754,21 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// The entry names another bucket. As a new device, the graph would sync no more than before, so
+    /// it is refused at once, and no engine carries out a request that is there.
+    @Test(arguments: [false, true]) func rejoinsOnlyInItsPlace(isRetired: Bool) async throws {
+        let (a, _) = try await pair()
+        if isRetired { try await a.perform(.retireThis(isForced: false)) }
+        let id = try await a.id()
+        await a.set(ConfiguredGraph(testGraph, remote: newOptions))
+        await expectFailure("(remote-changed)") { try await a.perform(.rejoin) }
+        #expect(try await !a.store.isAsked())
+        try await a.store.requestRejoin(of: id)
+        #expect(try await a.cycle()?.state == .remoteChanged)
+        #expect(try await a.id() == id)
+        #expect(await world.new.bucket.requestCounts == [:])
+    }
+
     /// Nothing that the engine knew of the old id is used for the new one, also while it
     /// can't look into the bucket at first.
     @Test func beginsAnew() async throws {

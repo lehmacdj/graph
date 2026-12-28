@@ -164,6 +164,38 @@
       ]
     },
     {
+      "name": "a move whose request is still there while an engine runs",
+      "state": {
+        "runs": true,
+        "isConfigured": true,
+        "origin": {
+          "kind": "move",
+          "from": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "p"
+          },
+          "to": {
+            "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+            "endpoint": "https://e",
+            "bucket": "b",
+            "prefix": "q"
+          },
+          "device": "ffeeddccbbaa99887766554433221100"
+        },
+        "unsent": 0
+      },
+      "warnings": [
+        {
+          "code": "move-pending",
+          "kind": "repair",
+          "ge": "a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. The sync service finishes it, and its log has the reason if that takes long; 0 changes wait to be sent (move-pending)",
+          "app": "a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. The sync service finishes it; 0 changes wait to be sent (move-pending)"
+        }
+      ]
+    },
+    {
       "name": "a merge of a local graph that waits",
       "state": {
         "isSynced": false,
@@ -931,10 +963,62 @@
       },
       "warnings": [
         {
-          "code": "device-retired",
+          "code": "remote-changed",
           "kind": "repair",
-          "ge": "this device is retired from the graph, so changes made here reach no other device; `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
-          "app": "this device is retired from the graph, so changes made here reach no other device; “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
+          "ge": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too. If it is to sync as a graph of its own, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) does that (remote-changed)",
+          "app": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 91d27f3c5b8a4e60a1c4d7e2f9b03586) merges this copy too. If it is to sync as a graph of its own, “Change the storage” in the sync settings does that (remote-changed)"
+        }
+      ]
+    },
+    {
+      "name": "retired, with another bucket than the database's",
+      "state": {
+        "runs": false,
+        "isRetired": true,
+        "isConfigured": true,
+        "place": {
+          "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+          "endpoint": "https://e",
+          "bucket": "b",
+          "prefix": "p"
+        },
+        "configured": {
+          "graph": "0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071",
+          "endpoint": "https://e",
+          "bucket": "b",
+          "prefix": "q"
+        },
+        "lastErrors": [
+          "This device was retired from the graph, so it no longer syncs. It can rejoin as a new device with ge sync rejoin (device-retired)"
+        ],
+        "unsent": 1
+      },
+      "warnings": [
+        {
+          "code": "remote-changed",
+          "kind": "repair",
+          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)",
+          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed)"
+        }
+      ]
+    },
+    {
+      "name": "retired, with another bucket than the database's, while its engine runs",
+      "state": {
+        "runs": true,
+        "isRetired": true,
+        "isConfigured": true,
+        "lastErrors": [
+          "This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)"
+        ],
+        "unsent": 1
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed) (sync-error)",
+          "app": "syncing the graph failed: This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed) (sync-error)"
         }
       ]
     },

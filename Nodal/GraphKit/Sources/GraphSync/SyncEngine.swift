@@ -199,7 +199,7 @@ public actor SyncEngine {
         let isFitting = state.lastErrorKinds.count == state.lastErrors.count
         var problems: [Work: [any Error]] = [:]
         // Whether the places differ, this engine sees at once.
-        for (i, text) in state.lastErrors.enumerated() where !text.hasSuffix(RemoteHasChanged.code) {
+        for (i, text) in state.lastErrors.enumerated() where !RemoteHasChanged.isOne(text) {
             let work = isFitting ? Work(rawValue: state.lastErrorKinds[i]) : nil
             problems[work ?? .discovery, default: []].append(RecordedProblem(description: text))
         }
@@ -232,14 +232,10 @@ public actor SyncEngine {
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
         let nextLook = parts == nil ? nextDiscovery : nil
         if occasion == .now { await endWaits() }
-        // An engine that stops carries out no request.
-        if state.isRejoinRequested, !isStopping, !state.isFirstSyncPending,
-            state.maintenance == nil || state.maintenance == .joining
-        {
-            try await rejoin(state)
-            state = try await store.syncState()
-        }
         if let change = RemoteHasChanged(store.directory, state, configured: place) {
+            // Nor may what runs beside this make a request.
+            wants?.cancel()
+            await parts?.files.cancelAll()
             cycle.state = .remoteChanged
             // That the first sync was refused still says how the graph can go on.
             let refusal = (problems[.discovery] ?? []).filter {
@@ -247,6 +243,13 @@ public actor SyncEngine {
             }
             problems = [.discovery: [change] + refusal]
             return
+        }
+        // An engine that stops carries out no request.
+        if state.isRejoinRequested, !isStopping, !state.isFirstSyncPending,
+            state.maintenance == nil || state.maintenance == .joining
+        {
+            try await rejoin()
+            state = try await store.syncState()
         }
         if state.mayConnect, state.isRepairNew {
             try await store.beginRepair()
@@ -453,9 +456,9 @@ public actor SyncEngine {
     // MARK: Requests
 
     /// Gives the database a new device id. This engine then begins like a new one.
-    private func rejoin(_ state: SyncState) async throws {
+    private func rejoin() async throws {
         problems[.rejoining] = nil
-        if state.place == place, let newer = try await newerDirectory() {
+        if let newer = try await newerDirectory() {
             problems[.rejoining] = [newer]
             return try await store.dropRejoinRequest(because: "\(newer)")
         }
@@ -783,7 +786,7 @@ public actor SyncEngine {
     private func filesToServe() async throws -> FileUploads? {
         guard let parts, wrongKey == nil else { return nil }
         let state = try await store.syncState()
-        guard state.mayUpload else { return nil }
+        guard state.mayUpload, state.place == place else { return nil }
         if state.repair != nil, await !parts.repair.knowsFiles { return nil }
         return parts.files
     }

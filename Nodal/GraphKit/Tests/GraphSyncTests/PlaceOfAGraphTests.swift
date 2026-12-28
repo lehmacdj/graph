@@ -535,7 +535,8 @@ private struct RecordingEntry: GraphEntry {
     }
 
     /// An engine that began before the step still runs, which the lock should prevent. It notices
-    /// at its next cycle, and sends nothing of the graph to the place that it left.
+    /// at its next cycle, and sends nothing of the graph to the place that it left, nor a file that
+    /// it couldn't upload before.
     @Test(arguments: [Way.move, .merge]) func engineFromBefore(way: Way) async throws {
         let (other, source) = try await setup(way)
         try await source.cycle()
@@ -543,14 +544,28 @@ private struct RecordingEntry: GraphEntry {
         try await source.addFile(16)
         do {
             let device = try #require(try await source.device())
+            world.old.before { request, key in
+                if request == .put, key.contains("/blobs/") {
+                    throw InMemoryObjectStore.Fault(.put).error
+                }
+            }
+            #expect(await device.engine.cycle(.now).state == .syncing)
+            _ = try await device.engine.serveFiles()
+            #expect(try await source.store.unsentWithFiles().count == 1)
+            world.old.before(nil)
             try await source.store.go(
                 to: otherRemote, of: way.target,
                 key: way == .move ? nil : testKeys(targetGraph).id,
                 from: state.place, as: state.device)
+            // As once the engine of the new place has repaired its bucket.
+            try await source.store.run("DELETE FROM sync_state WHERE key = 'repair'")
             let counts = await requests()
+            #expect(await device.engine.cycle(.now).state == .remoteChanged)
+            _ = try await device.engine.serveFiles()
             #expect(try await device.engine.completeCycle(.now).state == .remoteChanged)
             #expect(await requests() == counts)
         }
+        try await source.store.requestRepair()
         await source.set(ConfiguredGraph(way.target, remote: newOptions))
         try await expectWhole([other, source], way)
     }

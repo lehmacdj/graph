@@ -101,6 +101,9 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
 
     static let code = "(remote-changed)"
 
+    /// Whether what an engine recorded is one.
+    static func isOne(_ error: String) -> Bool { error.hasSuffix(code) }
+
     /// Without the code. `ge` says the same (DAL/Log/SyncWarnings.hs).
     /// - Parameter waiting: what isn't sent.
     func text(waiting: String = "") -> String {
