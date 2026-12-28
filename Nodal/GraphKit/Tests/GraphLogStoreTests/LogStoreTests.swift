@@ -1596,6 +1596,9 @@ import Testing
             waiting.withLock { $0 = Announcement(.waitingEdit, in: directory) }
         }
         options.betweenTries = { [path = store.directory.appending(path: LogStore.databaseFileName).path] in
+            // A process that another test starts at this moment has the descriptor too until it
+            // runs its program, and so the lock: then the engine lets go once more.
+            guard waiting.withLock({ $0 != nil }) else { return }
             let edit = try SQLiteConnection(path: path, create: false)
             let count = try edit.immediateTransaction {
                 try edit.row("SELECT count(*) FROM change")!.int(0)
