@@ -155,7 +155,10 @@ formal = [
   "lean/Join.lean#joined_holds",
   "lean/Join.lean#waiting_must_be_longer",
 ]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#pageThatComesTooLate",
+]
 ge = "-"
 
 [[rule]]
@@ -163,8 +166,6 @@ section = "discovery"
 text = "It counts as a listing that failed: the error is recorded, that log or the complete listing waits for the next discovery, and this one goes on with the other logs."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingsThatTakeTooLong"]
 ge = "-"
-gap = "The engine and the test still list a second time first."
-
 [[rule]]
 section = "discovery"
 text = "The clock for this goes on while the device sleeps."
