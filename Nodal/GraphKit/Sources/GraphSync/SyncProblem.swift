@@ -97,7 +97,7 @@ extension GraphSyncState {
             advice.adapted(
                 "\(shellCommand("ge sync", command, shellQuoted(directory.path))) \(does)", of: directory)
         }
-        // Nothing without any, as in `ge`, whose count can be wrong then.
+        // Nothing at 0, which can be wrong.
         let waiting = isSynced
             ? unsent.flatMap {
                 $0 > 0 ? "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" : nil

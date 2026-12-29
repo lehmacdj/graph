@@ -621,8 +621,8 @@ public actor SyncEngine {
                 await parts.uploader.forgetFailures()
             }
             let report = try await parts.discovery.run(isRepair: isRepair)
-            problems[.discovery] = report.failures.sorted { $0.key < $1.key }
-                .map(DiscoveryFailure.init)
+            problems[.discovery] = [report.marksError].compactMap(\.self)
+                + report.failures.sorted { $0.key < $1.key }.map(DiscoveryFailure.init)
             if await parts.discovery.hasLostOwnStatus { await parts.uploader.statusIsLost() }
             await parts.files.lookAgain(for: try await store.returnedFiles())
             await parts.transfers.goOn()

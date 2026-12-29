@@ -276,6 +276,14 @@ extension LogStore {
     /// refuses a graph with any other such damage. But it names `ge sync repair` as what saves the
     /// changes, and that must always have a way to run.
     public func mendUnsentMarks() async throws {
+        do {
+            try await checkAndMendUnsentMarks()
+        } catch let error where !(error is CancellationError) {
+            throw LogStoreError.unsentMarksNotMended(reason: describe(error))
+        }
+    }
+
+    private func checkAndMendUnsentMarks() async throws {
         unsentMarkChecks += 1
         let (hasIndex, isRight) = try read {
             guard try hasUnsentIndex() else { return (false, false) }
@@ -283,7 +291,7 @@ extension LogStore {
                 """
                 WITH listed AS MATERIALIZED (
                   SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)
-                SELECT count(*) = total(n IN listed) AND count(*) = (SELECT count(*) FROM listed)
+                SELECT count(*) = total(state <> 0 AND n IN listed) AND count(*) = (SELECT count(*) FROM listed)
                 FROM change NOT INDEXED WHERE not_sent IS NOT 0
                 """)!.int(0) == 1
             return (true, isRight)
@@ -294,7 +302,9 @@ extension LogStore {
                 try db.run("DROP INDEX IF EXISTS change_not_sent")
                 try db.run(LogSchema.unsentIndex)
             }
-            // First, since the index is then made from the table.
+            // The table first, since the index is then made from it. This device doesn't hold the
+            // changes in state 0, and a mark of one would block the upload.
+            try db.run("UPDATE change SET not_sent = 0 WHERE state = 0 AND not_sent IS NOT 0")
             try db.run(
                 "UPDATE change SET not_sent = 1 WHERE not_sent IS NOT 1 AND \(isUnsentAnywhere())")
             try db.run("REINDEX change_not_sent")

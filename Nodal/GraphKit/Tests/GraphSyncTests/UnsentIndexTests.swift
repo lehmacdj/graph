@@ -56,6 +56,15 @@ extension LogStore {
         try db.execute("UPDATE change SET not_sent = \(mark) WHERE \(which)")
     }
 
+    /// The number of a change that this device doesn't hold.
+    func name(_ change: Int64, mark: Int) throws {
+        try db.execute(
+            """
+            INSERT INTO change (n, id, state, not_sent)
+            VALUES (\(change), CAST('named' AS BLOB), 0, \(mark))
+            """)
+    }
+
     func replaceUnsentIndex(_ sql: String) throws {
         try db.execute("DROP INDEX change_not_sent; \(sql)")
     }
@@ -97,9 +106,11 @@ extension LogStore {
         case hasAnotherMark
         /// In the index, a change that is sent.
         case indexHasOneTooMany
+        /// Both have equally many.
+        case indexHasAnother
 
         /// How many changes count as not sent, with three edits.
-        var count: Int { self == .indexHasOneTooMany ? 4 : 3 }
+        var count: Int { self == .indexHasOneTooMany || self == .indexHasAnother ? 4 : 3 }
     }
 
     /// Two devices, of which the first has three edits that aren't sent.
@@ -116,6 +127,9 @@ extension LogStore {
         case .tableLacksOne: try await a.store.turnUnsent(first)
         case .hasAnotherMark: try await a.store.setMark(2, first)
         case .indexHasOneTooMany: try await a.store.addToUnsentIndex("n = 1")
+        case .indexHasAnother:
+            try await a.store.hideUnsent(first)
+            try await a.store.addToUnsentIndex("n = 1")
         }
         if damage != .hasAnotherMark {
             #expect(try await a.store.unsentInIndex() != a.store.unsentInTable())
@@ -218,12 +232,13 @@ extension LogStore {
         #expect(notices.contains { $0.contains(said) }, "\(notices)")
     }
 
-    /// What is shown of a graph that no engine syncs, before anything mends the index.
-    @Test(arguments: Damage.allCases) func isSaid(damage: Damage) async throws {
+    /// The app reads its state after each change of the database, so that doesn't read the table.
+    @Test(arguments: Damage.allCases) func onlyTheStatusCountsExactly(damage: Damage) async throws {
         let (a, _, _) = try await edited(World(), damage)
         await a.stopEngine()
         #expect(try await a.store.syncStatus().unsent == damage.count)
-        #expect(try await GraphSyncState(of: a.store, a.entry).unsent == damage.count)
+        #expect(
+            try await GraphSyncState(of: a.store, a.entry).unsent == a.store.unsentInIndex().count)
         #expect(await a.store.unsentMarkChecks == 0)
     }
 
@@ -233,6 +248,56 @@ extension LogStore {
         let transactions = await a.store.transactions
         try await a.store.mendUnsentMarks()
         #expect(await a.store.transactions == transactions)
+    }
+
+    /// This device doesn't hold such a change, and a mark would block the upload.
+    @Test(arguments: [1, 2]) func markOfAChangeThatIsOnlyNamed(mark: Int) async throws {
+        let (a, _, edits) = try await edited(World())
+        try await a.store.name(1_000_000, mark: mark)
+        #expect(try await a.store.exactUnsentCount() == edits.count)
+        try await a.store.mendUnsentMarks()
+        #expect(try await a.store.unsentIDs() == edits)
+        #expect(try await a.store.unsentInIndex() == a.store.unsentInTable())
+        let transactions = await a.store.transactions
+        try await a.store.mendUnsentMarks()
+        #expect(await a.store.transactions == transactions)
+    }
+
+    /// Then the index can't be made again.
+    @Test(arguments: ["TABLE change_not_sent (n)", "VIEW change_not_sent AS SELECT 1"])
+    func somethingElseHasItsName(other: String) async throws {
+        func isSaid(_ error: String?) -> Bool {
+            error?.hasPrefix("The index change_not_sent in the graph's database") == true
+                && error?.contains("(sqlite-error 1: ") == true
+        }
+        let world = World()
+        let (a, b, edits) = try await edited(world)
+        try await a.store.replaceUnsentIndex("CREATE \(other)")
+
+        world.clock.advance(by: .seconds(86_400))
+        for _ in 0..<2 {
+            let error = try await a.cycle()?.error
+            #expect(isSaid(error), "\(error ?? "")")
+        }
+        #expect(try await !a.store.syncState().isListingDue)
+        try await b.cycle()
+        #expect(try await b.store.changeIDs().isSuperset(of: edits))
+
+        await #expect {
+            try await a.perform(.retireThis(isForced: true))
+        } throws: { isSaid("\($0)") }
+        #expect(try await !a.store.syncState().isRetired)
+
+        try await a.store.requestRepair()
+        #expect(isSaid(try await a.cycle()?.error))
+        #expect(try await a.store.syncState().repair == .reading)
+        try await a.store.run("DROP \(other.prefix { $0 != " " }) change_not_sent")
+        for _ in 0..<5 where try await a.store.syncState().repair != nil {
+            #expect(try await a.cycle()?.error == nil)
+            world.clock.advance(by: .seconds(40))
+        }
+        #expect(try await a.store.syncState().repair == nil)
+        #expect(try await a.store.unsentIndexSQL() == LogSchema.unsentIndex)
     }
 
     /// By them, SQLite takes the index for larger than the table, and doesn't choose it.

@@ -22,6 +22,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// Something in the database besides the changes would stop a rebuild halfway. The code
     /// is the one that `ge`'s fsck gives it.
     case damagedDatabase(String, code: String)
+    /// What the index of the changes that aren't sent lacks may never be sent.
+    case unsentMarksNotMended(reason: String)
     /// Another program made this index or trigger in a table of the graph.
     case foreignDefinition(String)
     /// Why a graph wasn't rebuilt, and what helps.
@@ -77,6 +79,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "(damaged-change)"
         case .damagedDatabase(let what, let code):
             "The database is damaged: \(what) (\(code))"
+        case .unsentMarksNotMended(let reason):
+            "The index change_not_sent in the graph's database, which lists the changes to send, "
+                + "couldn't be checked and corrected, so some changes may stay unsent: \(reason)"
         case .foreignDefinition(let what):
             "The database has something that no graph has, the \(what), and a rebuild refuses "
                 + "because of it. Whoever made it has to remove it (schema-damaged)"

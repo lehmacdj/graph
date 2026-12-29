@@ -26,6 +26,8 @@ actor Discovery {
         var failureCount = 0
         /// Whether a complete listing is due and couldn't be finished.
         var isListingUnfinished = false
+        /// Why some changes of this device may stay unsent.
+        var marksError: LogStoreError?
 
         fileprivate mutating func fail(_ object: String, _ error: any Error) {
             failureCount += 1
@@ -47,6 +49,8 @@ actor Discovery {
     private var listedAll: ContinuousClock.Instant?
     /// Whether segments that a listing had shown were gone in a later one.
     private var hasLostSegments = false
+    /// Why the last `mendUnsentMarks` failed. The next is a day later, and the user is told until then.
+    private var marksError: LogStoreError?
     /// Whether that showed a format that this program doesn't know, and whether
     /// that is one of changes.
     private var newerFormat = (any: false, changes: false)
@@ -92,8 +96,12 @@ actor Discovery {
         if try await store.syncState().isRetired { return report }
         if mustList {
             do {
-                // Without it, a repair would take for sent what the index lacks.
                 try await store.mendUnsentMarks()
+                marksError = nil
+            } catch let error as LogStoreError {
+                marksError = error
+            }
+            do {
                 try await store.retryInvalidSegments()
                 try await listAll()
                 hasLostSegments = false
@@ -101,10 +109,13 @@ actor Discovery {
                 try note(error, of: "the listing of all logs", in: &report)
             }
         }
+        report.marksError = marksError
         try await readLogs(&report)
         if isListingDue {
             report.isListingUnfinished = true
-            if listedAll != nil {
+            // Otherwise a repair could take for sent what the index lacks.
+            let mayFinish = !isRepair || marksError == nil
+            if listedAll != nil, mayFinish {
                 try await finishListing(isFresh: isFresh, isRepair: isRepair, &report)
             }
         }
