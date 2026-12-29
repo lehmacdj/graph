@@ -179,15 +179,23 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
                   typesGiven <- unlessChanged checkUnchanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program new plan settled
                   reached GraphBuilt
                   checkUnchanged
-                  pure (lostEdges plan typesGiven)
-            buildInPlace Import target buildUnchanged \lost -> do
+                  pure typesGiven
+            fmap (lostEdges plan . map fst) . buildInPlace Import target buildUnchanged $ \typesGiven -> do
               writeIORef isDone True
               changes <- describeChanges settled
-              report source target $
-                Imported (length plan.nodes) (length plan.edges - plan.membersAdded + length plan.urls) (length settled.dataFiles)
-                  : [Shown what cases | (what, cases) <- changes]
-                    <> [Shown ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]
-                    <> details plan lost attributes settled.strays copies
+              report
+                source
+                target
+                ( "imported "
+                    <> counted (length plan.nodes) "node"
+                    <> ", "
+                    <> counted (length plan.edges - plan.membersAdded + length plan.urls) "edge"
+                    <> " and "
+                    <> counted (length settled.dataFiles) "data value"
+                )
+                $ [Line Few what cases | (what, cases) <- changes]
+                  <> [Line Few ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]
+                  <> details plan typesGiven attributes settled.strays copies
   attempt `withException` \e ->
     whenM ((isInterrupt e &&) . not <$> readIORef isDone) $
       sayErr "\nnothing was imported, and nothing was changed"
@@ -284,7 +292,7 @@ planWithNew now settled = plan {times = Map.unionWith (<>) plan.times made}
         mapFromList [(n, ()) | n <- toList settled.migrated <> [n | Change {new = Just (Right n)} <- settled.changes], n `member` plan.nodes]
 
 -- | Make the graph in this directory. Returns the types that it gave files.
-build :: (Stage -> IO ()) -> Text -> FilePath -> Plan -> Contents -> IO (Map NID NID)
+build :: (Stage -> IO ()) -> Text -> FilePath -> Plan -> Contents -> IO (Map NID (NID, Maybe Text))
 build reached program new plan settled = do
   createLogGraph new
   types <-
@@ -340,8 +348,8 @@ build reached program new plan settled = do
         examineFile answer (toList (findWithDefault mempty n plan.names)) file
       Nothing -> failWith "its type can't be found, since file(1) gave no answer (no-file-type)"
 
--- | Returns the types that it gave files
-writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO (Map NID NID)
+-- | Returns the types that it gave files, with what to say about them
+writePlan :: Transaction -> Plan -> Map NID (Content, Maybe Evidence) -> IO (Map NID (NID, Maybe Text))
 writePlan tx plan contents = do
   for_ plan.nodes \n -> case toList (findWithDefault mempty n plan.times) of
     [] -> Store.addNode tx n Nothing
@@ -384,7 +392,6 @@ writePlan tx plan contents = do
     for found \evidence -> do
       tree <- readIORef types
       let (type', note) = findType tree evidence
-      for_ note \text -> sayErr ("warning: " <> text)
       t <- case type' of
         Right t -> pure t
         Left mime -> do
@@ -392,7 +399,7 @@ writePlan tx plan contents = do
           writeIORef types tree' $> t
       -- the plan may have it already, for an edge with a label of its own
       Store.ensureEdge tx (Edge t memberLabelNID n)
-      pure t
+      pure (t, note)
   where
     freshNode = do
       n <- getStdRandom uniform
@@ -401,34 +408,52 @@ writePlan tx plan contents = do
 
 -- * What an import says at the end
 
-data Line
-  = -- | how many nodes, edges and data values
-    Imported Int Int Int
-  | -- | what differs in the new graph, with the cases
-    Shown Text [Text]
-  | -- | what only the file with the details has
-    Detail Text
+-- | One thing to say, with its cases
+data Line = Line Extent Text [Text]
+
+-- | How much of it is said. All of it is in the file with the details.
+data Extent
+  = -- | the user should look at it: the cases, unless there are very many
+    ToSee
+  | -- | the cases if there are only a few
+    Few
+  | CountOnly
+  | OnlyInFile
+  deriving stock (Eq)
 
 -- | What looks different in the new graph, beside what the user decided
-details :: Plan -> [Edge Text] -> [(NID, [Text])] -> Map NID FilePath -> [Text] -> [Line]
-details plan lost attributes strays copies =
-  [Shown what cases | (what, cases) <- shown, not (null cases)]
-    <> [Detail (counted count what <> more) | (count, what, more) <- routine, count > 0]
+details :: Plan -> Map NID (NID, Maybe Text) -> [(NID, [Text])] -> Map NID FilePath -> [(Bool, Text)] -> [Line]
+details plan typesGiven attributes strays copies' =
+  [Line extent what cases | (extent, what, cases) <- different, not (null cases)]
+    <> [Line OnlyInFile (counted count what <> more) [] | (count, what, more) <- routine, count > 0]
   where
-    shown =
-      [ ( counted (length lost) "edge" <> (if length lost == 1 then " no longer gives" else " no longer give") <> " a tag or a place in a list, since only member edges do (edges-not-members)",
+    different =
+      [ (ToSee, counted (length strays) "data file" <> " of no node, not imported (data-without-node)", map (pack . takeFileName) (toList strays)),
+        (ToSee, counted (length otherCopies) "file" <> " that iCloud copied in a conflict, not imported", otherCopies),
+        ( ToSee,
+          counted (length lost) "edge" <> (if length lost == 1 then " no longer gives" else " no longer give") <> " a tag or a place in a list (edges-not-members)",
           map shownEdge lost
         ),
-        ( counted (length (filter (not . null . snd) attributes)) "data file"
-            <> " with Finder tags or other attributes, which aren't imported (attributes-not-imported)",
-          [ name <> ": " <> intercalate ", " (map tshow nodes)
-          | (name, nodes) <- mapToList (Map.fromListWith (flip (<>)) [(name, [n]) | (n, names) <- attributes, name <- names])
-          ]
+        (ToSee, counted (length plan.namelessTags) "tag" <> " without a name, shown as \".\" (tags-without-name)", map tshow (toList plan.namelessTags)),
+        ( CountOnly,
+          -- in the old graph, any edge from a tag gives the tag
+          "lists and descriptions no longer have the tag that they belong to, as it should be: " <> counted (length asMeant) "edge" <> " (edges-not-members)",
+          map shownEdge asMeant
         ),
-        (counted (length plan.namelessTags) "tag" <> " without a name: shown as \".\" (tags-without-name)", map tshow (toList plan.namelessTags)),
-        (counted (length strays) "data file" <> " of no node, not imported (data-without-node)", map (pack . takeFileName) (toList strays)),
-        (counted (length copies) "file" <> " that iCloud copied in a conflict, not imported", copies)
+        ( CountOnly,
+          counted (length sameCopies) "file" <> " that iCloud copied in a conflict, with the same content as the original, so you can delete " <> (if length sameCopies == 1 then "it" else "them"),
+          sameCopies
+        ),
+        ( Few,
+          counted (length attributed) "data file" <> " with Finder tags or other attributes, which only the old files keep (attributes-not-imported)",
+          [tshow n <> ": " <> intercalate ", " names | (n, names) <- attributed]
+        ),
+        (Few, counted (length notes) "data file" <> " with an extension that several types have: the first was used (several-types)", notes)
       ]
+    (sameCopies, otherCopies) = bimap (map snd) (map snd) (partition fst copies')
+    (asMeant, lost) = partition ((`member` systemLabels) . (.transition)) (lostEdges plan (map fst typesGiven))
+    attributed = filter (not . null . snd) attributes
+    notes = [tshow n <> ": " <> note | (n, (_, Just note)) <- mapToList typesGiven]
     routine =
       [ (plan.membersAdded, "member edge", " added where a tag or a list led to a node only by edges with labels of their own"),
         (plan.linksInOne, "link", " became one with another between the same nodes"),
@@ -437,36 +462,40 @@ details plan lost attributes strays copies =
         (plan.linksLeftOut, "link", " left out from system-nodes and sequence-ids to the tree of dates and the file hashes")
       ]
 
--- | Say in a few lines what was imported. The rest is in a file beside the new
--- graph, if there is more.
-report :: FilePath -> FilePath -> [Line] -> IO ()
-report source target ls = do
-  sayErr . intercalate "\n" $ concatMap inShort ls
+-- | Say in short what was imported, what the user should look at, and what else
+-- changed. All of it is in a file beside the new graph, if there is more.
+report :: FilePath -> FilePath -> Text -> [Line] -> IO ()
+report source target imported ls = do
+  sayErr . intercalate "\n" $
+    [imported]
+      <> (if null toSee then ["nothing needs you"] else "please look at:" : toSee)
+      <> (if null others then [] else "what changed:" : others)
   when (any hasMore ls) do
     written <- tryIO do
       let names = [target <> ".import" <> number <> ".txt" | number <- "" : ["-" <> show i | i <- [2 :: Int ..]]]
       path <- firstFree names
       writeFile path . encodeUtf8 . unlines $
-        ("The import of " <> pack source <> " to " <> pack target) : concatMap inFull ls
+        ("The import of " <> pack source <> " to " <> pack target) : imported : concat [saying what cases | Line _ what cases <- ls]
       pure path
     sayErr case written of
       Right path -> "details: " <> pack path
       Left e -> "the details couldn't be written: " <> tshow (exceptionAsUserError (toException e))
   where
-    inShort = \case
-      Shown what cases ->
-        ("- " <> what) : if length cases > 3 then [] else map (("  " <>) . short) cases
-      Detail _ -> []
-      l -> inFull l
-    inFull = \case
-      Imported nodes edges datas ->
-        ["imported " <> counted nodes "node" <> ", " <> counted edges "edge" <> " and " <> counted datas "data value"]
-      Shown what cases -> ("- " <> what) : map ("  " <>) cases
-      Detail what -> ["- " <> what]
-    hasMore = \case
-      Shown _ cases -> length cases > 3 || any (\c -> short c /= c) cases
-      Detail _ -> True
-      Imported {} -> False
+    (toSee, others) = bimap (concatMap inShort) (concatMap inShort) (partition (\(Line extent _ _) -> extent == ToSee) ls)
+    saying what cases = ("- " <> what) : map ("  " <>) cases
+    inShort (Line extent what cases) = case extent of
+      OnlyInFile -> []
+      ToSee
+        | length cases > 20 -> saying what (map short (take 10 cases) <> ["and " <> tshow (length cases - 10) <> " more"])
+      _
+        | length cases > 3 && extent == Few || extent == CountOnly -> saying what []
+        | otherwise -> saying what (map short cases)
+    hasMore (Line extent _ cases) = case extent of
+      OnlyInFile -> True
+      CountOnly -> True
+      Few -> length cases > 3 || any isLong cases
+      ToSee -> length cases > 20 || any isLong cases
+    isLong c = short c /= c
     firstFree = \case
       [] -> fail "no name is free"
       path : rest -> isNameTaken path >>= bool (pure path) (firstFree rest)

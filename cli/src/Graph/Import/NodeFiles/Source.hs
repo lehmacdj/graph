@@ -206,19 +206,19 @@ counted :: Int -> Text -> Text
 counted 1 what = "1 " <> what
 counted count what = tshow count <> " " <> what <> "s"
 
--- | What each conflict copy is
-describeConflictCopies :: FilePath -> SourceFiles -> IO [Text]
+-- | What each conflict copy is, with whether the original has all of it
+describeConflictCopies :: FilePath -> SourceFiles -> IO [(Bool, Text)]
 describeConflictCopies dir files =
   for
     [(name, f, original) | (name, f) <- mapToList files, f.kind == File, Just original <- [originalOf name]]
     \(name, f, original) ->
-      (shownName name <>) <$> case lookup original files of
-        Nothing -> pure (" is the only one, since there is no " <> pack original)
+      second (shownName name <>) <$> case lookup original files of
+        Nothing -> pure (False, " is the only one, since there is no " <> pack original)
         Just o ->
           try (if o.size == f.size then sameBytes (dir </> name) (dir </> original) else pure False) <&> \case
-            Right True -> " has the same content as " <> pack original
-            Right False -> " differs from " <> pack original
-            Left (e :: IOException) -> " can't be compared with " <> pack original <> " (" <> tshow e <> ")"
+            Right True -> (True, " has the same content as " <> pack original)
+            Right False -> (False, " differs from " <> pack original)
+            Left (e :: IOException) -> (False, " can't be compared with " <> pack original <> " (" <> tshow e <> ")")
   where
     sameBytes a b = withBinaryFile a ReadMode \h -> withBinaryFile b ReadMode \h' ->
       evaluate =<< (==) <$> L.hGetContents h <*> L.hGetContents h'

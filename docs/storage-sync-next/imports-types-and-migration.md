@@ -254,11 +254,13 @@ The import uses no dates of the graph's files, neither of the node files nor of 
 
 The import converts the date tree before it creates plain labels, so its time texts become neither labels nor nodes. `import-dates` is removed completely, so nothing can stay under it.
 
-**What the import says at the end.** Beside the counts, it says what was settled and what looks different in the new graph, and names `migrated-nodes` with its id. It lists up to three cases of each kind, with the ids. If there is more, all of it is in a file beside the new graph, `<dir>.import.txt` or the first free name with a number, whose path it prints: [AGENT CHOICE: import-report]
+**What the import says at the end.** First it says what it imported. Then comes what the user should look at, or that nothing needs them: data files of no node, conflict copies of iCloud that differ from the original or are the only one, edges that no longer give a tag, and tags without a name. Up to 20 cases of each are listed, and otherwise the first ten and how many more there are. Last comes what changed: what was settled, `migrated-nodes` with its id, and what looks different but needs nothing. Of these, up to three cases of a kind are listed, and otherwise only their number. If there is more, all of it is in a file beside the new graph, `<dir>.import.txt` or the first free name with a number, whose path it prints. [AGENT CHOICE: import-report] Listing everything could be thousands of lines, which would hide what matters. The new graph's own directory is no place for such a file, and nobody would look into `ge`'s data directory. [AGENT CHOICE: import-report] The file also says: [AGENT CHOICE: import-report]
 
 - the data files that have Finder tags or other extended attributes that a user sets, with their number: these aren't imported, and stay with the old files;
 - how many member edges it added for edges with labels of their own (see Tags through a named edge below); the count of imported edges leaves these out;
-- the edges that gave a node a tag or a place in a list, which it doesn't have any more (see there);
+- the edges that gave a node a tag or a place in a list, which it doesn't have any more (see there). Those with a system label, such as from a tag to its own favorites list, are no loss, since the list was never meant to have the tag. Only their number is said on the screen;
+- the conflict copies with the same content as the original, which the user can delete (on the screen, only their number);
+- the data files whose extension belongs to several types, of which the import used the first (`several-types`);
 - how many links became one with another, and how many links from `system-nodes` and `sequence-ids` to nodes of the date tree, to `import-dates` and to `file-hashes` were left out;
 - how many times of nodes that aren't imported themselves were left out, such as the time at which the old `ge` created the node of a day.
 

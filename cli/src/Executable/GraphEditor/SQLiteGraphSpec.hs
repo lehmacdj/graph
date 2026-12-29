@@ -366,9 +366,10 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, null out) `shouldBe` (ExitSuccess, False)
     doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
-      all (`isInfixOf` said) [", 11 edges and", "(edges-not-members)", "-\"description\"-> ", ".g.importing1 is left", "(unfinished-import)", "details: " :: Text]
+      all (`isInfixOf` said) [", 11 edges and", "nothing needs you", "(edges-not-members)", ".g.importing1 is left", "(unfinished-import)", "details: " :: Text]
     written <- readFile (dir <> ".import.txt")
-    decodeUtf8 written `shouldSatisfy` (("- 1 member edge added where a tag" :: Text) `isInfixOf`)
+    decodeUtf8 written `shouldSatisfy` \text ->
+      all (`isInfixOf` text) ["- 1 member edge added where a tag", "-\"description\"-> " :: Text]
     listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", "g.import.txt", ".g.importing1"])
   -- (ge warns only where these folders are protected)
   onMacOS . it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
@@ -486,10 +487,10 @@ spec_sqliteGraph = againIfGeIsKilled do
     traverse (extendedAttributes . dataFile) ids `shouldReturn` before
     let said = lines (decodeUtf8 err)
     take 3 (dropWhile (not . ("(attributes-not-imported)" `isInfixOf`)) said)
-      `shouldBe` [ "- 2 data files with Finder tags or other attributes, which aren't imported (attributes-not-imported)",
-                   "  Finder tags: " <> intercalate ", " (sort [a, b]),
-                   "  mine: " <> b
-                 ]
+      `shouldMatchList` [ "- 2 data files with Finder tags or other attributes, which only the old files keep (attributes-not-imported)",
+                          "  " <> a <> ": Finder tags",
+                          "  " <> b <> ": Finder tags, mine"
+                        ]
   it "leaves out files that it doesn't know, and says what conflict copies are" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
         at name = source </> name
@@ -524,19 +525,28 @@ spec_sqliteGraph = againIfGeIsKilled do
             <> ["folder/" <> a <> ".data", a <> ".png", a <> ".data.tmp", "notes 2.data"]
     for_ skipped \name -> writeFile (at name) "skipped"
     before <- filesBelow source
-    (code, _, _) <- importing "with"
+    (code, _, err) <- importing "with"
     code `shouldBe` 0
     filesBelow source `shouldReturn` before
     contents <- sqliteContents (scratch </> "without")
     sqliteContents (scratch </> "with") `shouldReturn` contents
     written <- readFile (scratch </> "with.import.txt")
     let about name what = tshow name <> " " <> what
-    take 6 (drop 1 (dropWhile (/= "- 6 files that iCloud copied in a conflict, not imported") (lines (decodeUtf8 written))))
+    let said = lines (decodeUtf8 err)
+        below title count = take count . drop 1 . dropWhile (/= title)
+        sameCopies = "- 2 files that iCloud copied in a conflict, with the same content as the original, so you can delete them"
+    -- of these, the number is enough
+    (sameCopies `elem` said, filter ("has the same content" `isInfixOf`) said) `shouldBe` (True, [])
+    below sameCopies 2 (lines (decodeUtf8 written))
       `shouldMatchList` map
         ("  " <>)
         [ about (a <> " 2.data") ("has the same content as " <> pack a <> ".data"),
-          about (a <> " 2.json") ("has the same content as " <> pack a <> ".json"),
-          about (b <> " 2.data") ("differs from " <> pack b <> ".data"),
+          about (a <> " 2.json") ("has the same content as " <> pack a <> ".json")
+        ]
+    below "- 4 files that iCloud copied in a conflict, not imported" 4 (drop 1 (dropWhile (/= "please look at:") said))
+      `shouldMatchList` map
+        ("  " <>)
+        [ about (b <> " 2.data") ("differs from " <> pack b <> ".data"),
           about (b <> " 12.data") ("differs from " <> pack b <> ".data"),
           about (c <> " 2.data") ("is the only one, since there is no " <> pack c <> ".data"),
           about ("zzzzzzzzzzzz 2.json" :: String) "is the only one, since there is no zzzzzzzzzzzz.json"
@@ -597,16 +607,19 @@ spec_sqliteGraph = againIfGeIsKilled do
     let datas = [source </> unpack (drop 1 w) <> ".data" | w <- words (decodeUtf8 ids), "@" `isPrefixOf` w]
     length datas `shouldBe` 20
     for_ datas (`writeFile` "text")
-    for_ [100 .. 299 :: Int] \i ->
-      runProcess_ (proc "/usr/bin/xattr" (["-w", "n" <> show i <> replicate 100 'x', "x"] <> datas))
+    runProcess_ (proc "/usr/bin/xattr" (["-w", "mine", "x"] <> datas))
+    let strays = ["zzzzzzzzzz" <> show i <> ".data" | i <- [10 .. 40 :: Int]]
+    for_ strays \name -> writeFile (source </> name) "text"
     (code, _, err) <- geNew ["--import-node-files", source, dir, "-e", "nid"]
     code `shouldBe` 0
     let said = lines (decodeUtf8 err)
-        attributes = filter ("  n" `isPrefixOf`)
-    (length said < 20, attributes said) `shouldBe` (True, [])
-    written <- decodeUtf8 <$> readFile (dir <> ".import.txt")
-    -- each attribute with its nodes
-    [length (words l) | l <- attributes (lines written)] `shouldBe` replicate 200 21
+        attributes = filter (": mine" `isSuffixOf`)
+        titles = ["imported ", "please look at:", "- 31 data files of no node", "what changed:", "- 20 data files with Finder tags"]
+    -- what the user should look at comes first, with some of the cases
+    [title | l <- said, title <- titles, title `isPrefixOf` l] `shouldBe` titles
+    [l | l <- said, "  " `isPrefixOf` l] `shouldBe` map (("  " <>) . pack) (take 10 strays) <> ["  and 21 more"]
+    written <- lines . decodeUtf8 <$> readFile (dir <> ".import.txt")
+    (length (attributes written), filter (`notElem` written) (map (("  " <>) . pack) strays)) `shouldBe` (20, [])
   it "writes each line of what it says at once" $ inScratch \scratch ->
     -- each write to such a socket is read by itself
     bracket (Socket.socketPair Socket.AF_UNIX Socket.Datagram Socket.defaultProtocol) (Socket.close . fst) \(ours, its) -> do

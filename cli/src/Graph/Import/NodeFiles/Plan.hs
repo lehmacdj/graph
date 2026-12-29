@@ -9,6 +9,7 @@ module Graph.Import.NodeFiles.Plan
     Obstacles (..),
     InUse (..),
     lostEdges,
+    systemLabels,
     laterThan,
     shownEdge,
     unknownFields,
@@ -354,13 +355,6 @@ planImport graph withData
       | e.transition == "", any (e.source `member`) [tags, lists, allTypes types] = SystemLabel memberLabelNID
       | otherwise = named e
     named e = maybe (PlainText (toNFC e.transition)) SystemLabel (lookup e.transition systemLabels)
-    systemLabels :: Map Text NID
-    systemLabels =
-      mapFromList
-        [ ("favorites", systemNodeNamed "favorites"),
-          ("worse", systemNodeNamed "worse"),
-          ("description", descriptionLabelNID)
-        ]
     tags = setFromList [e.sink | e <- kept, e.source == tagsNID] :: Set NID
     -- of favorites and of worse nodes
     lists = setFromList [e.sink | e <- kept, e.transition `elem` ["favorites", "worse"]] :: Set NID
@@ -379,6 +373,15 @@ planImport graph withData
     -- not tags itself, whose edges have the names of the tags
     membersByAnyLabel = Set.delete tagsNID (Map.keysSet groupsOf)
     types = treeOf [Edge e.source (Named t) e.sink | e <- others, PlainText t <- [named e]]
+
+-- | The labels of node files that are system labels in the new graph
+systemLabels :: Map Text NID
+systemLabels =
+  mapFromList
+    [ ("favorites", systemNodeNamed "favorites"),
+      ("worse", systemNodeNamed "worse"),
+      ("description", descriptionLabelNID)
+    ]
 
 -- | The nodes with times later than this one, with those
 laterThan :: Int64 -> Map NID (Set Int64) -> Map NID (Set Int64)
