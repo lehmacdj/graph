@@ -57,11 +57,15 @@ package final class SQLiteConnection {
     private var statements: [String: OpaquePointer] = [:]
     let path: String
 
-    package init(path: String, create: Bool) throws(GraphStoreError) {
+    /// - Parameter isReadOnly: whether nothing writes the database through this connection, which
+    ///   otherwise moves the WAL into it if it is the last one to close.
+    package init(
+        path: String, create: Bool, isReadOnly: Bool = false
+    ) throws(GraphStoreError) {
         self.path = path
         var db: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX
-            | (create ? SQLITE_OPEN_CREATE : 0)
+        let flags = (isReadOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE)
+            | SQLITE_OPEN_NOMUTEX | (create ? SQLITE_OPEN_CREATE : 0)
         let rc = sqlite3_open_v2(path, &db, flags, nil)
         guard rc == SQLITE_OK, let db else {
             let message = db.map { String(cString: sqlite3_errmsg($0)) } ?? ""
@@ -97,11 +101,16 @@ package final class SQLiteConnection {
 
     private func prepared(_ sql: String) throws(GraphStoreError) -> OpaquePointer {
         if let statement = statements[sql] { return statement }
+        let statement = try prepare(sql)
+        statements[sql] = statement
+        return statement
+    }
+
+    private func prepare(_ sql: String) throws(GraphStoreError) -> OpaquePointer {
         var statement: OpaquePointer?
         let rc = sqlite3_prepare_v3(
             handle, sql, -1, UInt32(SQLITE_PREPARE_PERSISTENT), &statement, nil)
         guard rc == SQLITE_OK, let statement else { throw error(rc, sql) }
-        statements[sql] = statement
         return statement
     }
 
@@ -116,6 +125,13 @@ package final class SQLiteConnection {
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
         }
+        try bind(arguments, to: statement, sql)
+        while let values = try step(statement, sql) { try row(values) }
+    }
+
+    private func bind(
+        _ arguments: [any SQLBindable], to statement: OpaquePointer, _ sql: String
+    ) throws(GraphStoreError) {
         for (i, argument) in arguments.enumerated() {
             let index = Int32(i + 1)
             let rc: Int32
@@ -145,38 +161,65 @@ package final class SQLiteConnection {
             }
             guard rc == SQLITE_OK else { throw error(rc, sql) }
         }
+    }
+
+    /// The next row, or nil after the last one.
+    private func step(_ statement: OpaquePointer, _ sql: String) throws(GraphStoreError) -> SQLRow? {
+        let rc = sqlite3_step(statement)
+        if rc == SQLITE_DONE { return nil }
+        guard rc == SQLITE_ROW else { throw error(rc, sql) }
         let columns = sqlite3_column_count(statement)
-        while true {
-            let rc = sqlite3_step(statement)
-            if rc == SQLITE_DONE { return }
-            guard rc == SQLITE_ROW else { throw error(rc, sql) }
-            var values: [SQLValue] = []
-            values.reserveCapacity(Int(columns))
-            for c in 0..<columns {
-                switch sqlite3_column_type(statement, c) {
-                case SQLITE_INTEGER:
-                    values.append(.integer(sqlite3_column_int64(statement, c)))
-                case SQLITE_TEXT:
-                    let count = Int(sqlite3_column_bytes(statement, c))
-                    let text = sqlite3_column_text(statement, c)
-                    values.append(.text(count == 0 || text == nil ? "" : String(
-                        decoding: UnsafeBufferPointer(start: text, count: count), as: UTF8.self)))
-                case SQLITE_BLOB:
-                    let count = Int(sqlite3_column_bytes(statement, c))
-                    if count == 0 {
-                        values.append(.blob(Data()))
-                    } else {
-                        values.append(.blob(Data(bytes: sqlite3_column_blob(statement, c), count: count)))
-                    }
-                case SQLITE_NULL:
-                    values.append(.null)
-                default:
-                    values.append(.integer(Int64(sqlite3_column_double(statement, c))))
+        var values: [SQLValue] = []
+        values.reserveCapacity(Int(columns))
+        for c in 0..<columns {
+            switch sqlite3_column_type(statement, c) {
+            case SQLITE_INTEGER:
+                values.append(.integer(sqlite3_column_int64(statement, c)))
+            case SQLITE_TEXT:
+                let count = Int(sqlite3_column_bytes(statement, c))
+                let text = sqlite3_column_text(statement, c)
+                values.append(.text(count == 0 || text == nil ? "" : String(
+                    decoding: UnsafeBufferPointer(start: text, count: count), as: UTF8.self)))
+            case SQLITE_BLOB:
+                let count = Int(sqlite3_column_bytes(statement, c))
+                if count == 0 {
+                    values.append(.blob(Data()))
+                } else if let bytes = sqlite3_column_blob(statement, c) {
+                    values.append(.blob(Data(bytes: bytes, count: count)))
+                } else {
+                    throw error(sqlite3_errcode(handle), sql)
                 }
+            case SQLITE_NULL:
+                values.append(.null)
+            default:
+                // No table has a real number, but damage can make any.
+                let number = sqlite3_column_double(statement, c).rounded(.towardZero)
+                values.append(Int64(exactly: number).map(SQLValue.integer) ?? .null)
             }
-            try row(SQLRow(values: values))
+        }
+        return SQLRow(values: values)
+    }
+
+    /// Reads the rows of a statement one by one, while other statements run.
+    package final class Cursor {
+        private let connection: SQLiteConnection
+        private let sql: String
+        private let statement: OpaquePointer
+
+        fileprivate init(_ connection: SQLiteConnection, _ sql: String) throws(GraphStoreError) {
+            (self.connection, self.sql) = (connection, sql)
+            statement = try connection.prepare(sql)
+        }
+
+        deinit { sqlite3_finalize(statement) }
+
+        /// Nil after the last one. Not to be called again after that, or after an error.
+        package func next() throws(GraphStoreError) -> SQLRow? {
+            try connection.step(statement, sql)
         }
     }
+
+    package func cursor(_ sql: String) throws(GraphStoreError) -> Cursor { try Cursor(self, sql) }
 
     package func rows(_ sql: String, _ arguments: [any SQLBindable] = []) throws -> [SQLRow] {
         var result: [SQLRow] = []

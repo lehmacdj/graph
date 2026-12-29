@@ -163,12 +163,15 @@ struct LogTables {
         guard let row = try db.row("SELECT length, bytes, id FROM change WHERE n = ?", [change]),
             let length = row[0].int64.map(Int.init)
         else { return nil }
-        let damaged = LogStoreError.damagedChange(
-            row[2].blob.flatMap(ChangeID.init(bytes:))?.hex ?? "\(change)")
-        if let bytes = row[1].blob {
-            guard bytes.count == length else { throw damaged }
-            return ByteSource(bytes)
-        }
+        let name = row[2].blob.flatMap(ChangeID.init(bytes:))?.hex ?? "\(change)"
+        let bytes = try row[1].blob.map { ByteSource($0) } ?? parts(of: change, named: name)
+        guard bytes.count == length else { throw LogStoreError.damagedChange(name) }
+        return bytes
+    }
+
+    /// The bytes of a change that is too large for its row.
+    /// - Parameter name: what an error calls it.
+    func parts(of change: Int64, named name: String) throws -> ByteSource {
         var parts: [(part: Int64, range: Range<Int>)] = []
         var end = 0
         for row in try db.rows(
@@ -177,8 +180,7 @@ struct LogTables {
             parts.append((row.int(0), end..<(end + Int(row.int(1)))))
             end = parts.last!.range.upperBound
         }
-        guard end == length else { throw damaged }
-        return ByteSource(count: length) { [parts, db] range in
+        return ByteSource(count: end) { [parts, db] range in
             var bytes = Data(capacity: range.count)
             for (part, place) in parts {
                 let wanted = place.clamped(to: range)
@@ -188,7 +190,7 @@ struct LogTables {
                     [wanted.lowerBound - place.lowerBound + 1, wanted.count, change, part])
                 bytes.append(row?.blob(0) ?? Data())
             }
-            guard bytes.count == range.count else { throw damaged }
+            guard bytes.count == range.count else { throw LogStoreError.damagedChange(name) }
             return bytes
         }
     }

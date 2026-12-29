@@ -171,7 +171,7 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         }
     }
 
-    private static func size(_ bytes: Int64) -> String {
+    static func size(_ bytes: Int64) -> String {
         bytes.formatted(.byteCount(style: .file))
     }
 

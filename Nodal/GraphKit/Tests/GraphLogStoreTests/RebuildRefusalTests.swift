@@ -666,7 +666,7 @@ extension Scratch {
 }
 
 /// The file of a database, whose pages count from 1.
-private struct DatabasePages {
+struct DatabasePages {
     var bytes: Data
 
     var size: Int { Int(bytes[16]) << 8 | Int(bytes[17]) }
@@ -693,13 +693,17 @@ private struct DatabasePages {
         return [page] + (cells + [number(at: start + 8)]).flatMap(tree)
     }
 
+    mutating func zero(_ page: Int) {
+        set([UInt8](repeating: 0, count: size), at: (page - 1) * size)
+    }
+
     mutating func setLastWay(of page: Int, to other: Int) {
         set(withUnsafeBytes(of: UInt32(other).bigEndian) { Array($0) }, at: (page - 1) * size + 8)
     }
 }
 
 /// SplitMix64: the same numbers in each run
-private struct SeededRandom: RandomNumberGenerator {
+struct SeededRandom: RandomNumberGenerator {
     var state: UInt64
 
     mutating func next() -> UInt64 {

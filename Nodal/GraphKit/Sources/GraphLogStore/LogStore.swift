@@ -228,7 +228,7 @@ public actor LogStore {
             && db.row("PRAGMA user_version")?.int(0) == 0
     }
 
-    private static func databaseFile(in directory: URL) -> FileID? {
+    static func databaseFile(in directory: URL) -> FileID? {
         FileID(directory.appending(path: databaseFileName).path)
     }
 
@@ -270,7 +270,7 @@ public actor LogStore {
         }
     }
 
-    private static func checkVersion(_ db: SQLiteConnection) throws {
+    static func checkVersion(_ db: SQLiteConnection) throws {
         let version = try db.row("PRAGMA user_version")?.int(0) ?? 0
         // Those of versions 1 to 3 held only test data.
         guard !(1...3).contains(version) else { throw LogStoreError.prototypeDatabase }
@@ -679,7 +679,7 @@ public actor LogStore {
 
     /// Stores and settles a change, unless it is here already. Returns its
     /// number.
-    private func receive(
+    func receive(
         _ bytes: ByteSource, _ verdict: OperationVerdict, _ id: ChangeID
     ) throws -> Int64 {
         let (change, state) = try tables.change(id)

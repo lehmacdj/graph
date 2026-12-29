@@ -234,7 +234,7 @@ public struct ContentStore: Sendable {
 
     // MARK: Files
 
-    private static func makeDirectory(_ url: URL) throws {
+    static func makeDirectory(_ url: URL) throws {
         guard mkdir(url.path, 0o755) == 0 || errno == EEXIST else {
             throw GraphStoreError.fileSystem(path: url.path, errno: errno)
         }
