@@ -341,8 +341,11 @@ app = [
 [[rule]]
 section = "the-app"
 text = "when at least two contents are not deletions"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#aContentAndADeletionAreNotSplit",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split",
+]
 ge = "-"
-gap = "The test of keeping all has two contents and a deletion, and no test has fewer."
 
 [[rule]]
 section = "the-app"
@@ -376,6 +379,7 @@ app = [
 [[rule]]
 section = "the-app"
 text = "Deleting a node whose data is in conflict goes ahead, as `rmnf` does."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANodeInConflict"]
 ge = "-"
 
 [[rule]]

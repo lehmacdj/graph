@@ -593,6 +593,21 @@ import Testing
         #expect(try await store.dataVersions(of: node(1)).map(\.tag) == deletion.map(\.tag))
     }
 
+    /// Otherwise a version would stay, and with it the node.
+    @Test func deletingANodeInConflict() async throws {
+        let store = try scratch.store("g")
+        for text in ["one", "two"] {
+            try await store.write {
+                try $0.setData(
+                    .inline(Data(text.utf8)), of: node(1), replacing: SeenVersions(tags: []))
+            }
+        }
+        #expect(try await store.dataVersions(of: node(1)).count == 2)
+        try await store.write { _ = try $0.deleteNode(node(1)) }
+        #expect(try await store.dataVersions(of: node(1)).map(\.content) == [.deleted])
+        #expect(try await !store.nodeExists(node(1)))
+    }
+
     // MARK: Data
 
     @Test func concurrentDataIsAConflict() async throws {

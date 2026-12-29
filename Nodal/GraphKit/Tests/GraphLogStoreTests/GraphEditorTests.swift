@@ -689,6 +689,17 @@ import Testing
         #expect(try await store.view(of: copies[0]).versions.map(\.content) == [texts[1]])
     }
 
+    @Test func aContentAndADeletionAreNotSplit() async throws {
+        for content in [.inline(Data("one".utf8)), DataContent.deleted] {
+            _ = try await store.write {
+                try $0.setData(content, of: node(1), replacing: SeenVersions(tags: []))
+            }
+        }
+        let conflict = try #require(try await store.view(of: node(1)).conflict)
+        #expect(conflict.contents.count == 2)
+        #expect(!conflict.canSplit)
+    }
+
     /// A new change gives the length of the file, whatever the old one said.
     @Test func restatesTheLengthOfTheFile() async throws {
         let file = try store.blobs.store(Data(repeating: 0x61, count: 1_025))
