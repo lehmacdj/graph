@@ -42,9 +42,60 @@ app = "-"
 
 [[rule]]
 section = "opening-and-creating-graphs"
-text = "That cannot happen in a SQLite graph, and on one they say so."
+text = "`fsck` on a SQLite graph checks the database, its log, the tables against the log, and the files of data."
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says that fsck and fix have nothing to do",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#after edits, and leaves the directory as it is",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#an index that lacks a row",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a change with another byte",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#an edge that is missing",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a file that is missing or damaged, which a copy of it cures",
+]
+app = "-"
+
+[[rule]]
+section = "opening-and-creating-graphs"
+text = "It changes nothing, names what helps against the damage it finds, and says what it could not check."
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#after edits, and leaves the directory as it is",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#finds damage that no rebuild cures:",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#names only what isn't refused:",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#says what it can't check:",
+]
+app = "-"
+gap = "That the named rebuild cures the damage is tried only if GRAPH_SYNCD_FOR_TESTS names the sync service."
+
+[[rule]]
+section = "opening-and-creating-graphs"
+text = "Damage makes it fail, and so does a main part that it could not check (`check-incomplete`)."
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a change that is gone",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a newer schema",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a full disk",
+]
+app = "-"
+
+[[rule]]
+section = "opening-and-creating-graphs"
+text = "Files that a synced graph hasn't downloaded are only listed."
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#where a synced graph lacks files",
+]
+app = "-"
+
+[[rule]]
+section = "opening-and-creating-graphs"
+text = "It can't notice a mistake in `ge`'s own merge rules, a last change that vanished without a trace, or a wrong sync state."
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#loses sight of the last changes,",
+]
+app = "-"
+gap = "Only the change that vanished is tried."
+
+[[rule]]
+section = "opening-and-creating-graphs"
+text = "`fix` is for damage between node files: on a SQLite graph it repairs nothing and says so."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#checks a graph with fsck, and says that fix is for node files",
 ]
 app = "-"
 
