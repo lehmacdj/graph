@@ -49,15 +49,17 @@ Not in the proof: the device's clock, the order in which versions are listed, tw
 
 ## Clock order and drift
 
-These check the [clock's rule](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) at `0ec38480`: no change waits, and a device leaves out times that are more than `maxDrift` ahead of its own clock.
+These check the [clock's rule](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) at `3250f95a`: no change waits, and a device leaves out times that are more than `maxDrift` ahead of its own clock.
 
 **Proved in Lean.** [Clock.lean](../verification/lean/Clock.lean) takes the steps of all devices in the order in which they really happen. Each starts from the results of earlier steps: the device's own state, a change that arrives, or the state in a database that was copied or went back. Suppose that no clock ever shows a time more than `maxDrift` before one that any clock, its own included, showed earlier. Then every change is later than each change that it could have seen, and a cut that holds an effect holds each cause (`cut_closed`). It is enough that every clock is always within half of `maxDrift` of the real time (`half_is_enough`).
 
 - **The bound is exact.** With one millisecond more, an effect can come before its cause (`one_more_fails`).
 - **Differences and setbacks add up.** It isn't enough that any two clocks differ by less than `maxDrift` and that each is set back by less than it (`apart_and_set_back_fails`). A shows 50 s and B shows 0. A writes a change. Then both are set back by 50 s. A's change is 100 s ahead of B's clock, so B leaves its time out, and B's answer is dated before it.
-- **A full counter** needs no exception as long as all devices together make fewer than 2^32 steps. A time is then never later than a clock that was read (`wall_was_read`).
+- **No counter may be full.** A time is then never later than a clock that was read (`wall_was_read`). It takes 2^32 steps of all devices together to fill one (`few_steps`).
+- **A wrong clock stays with its device.** Whatever arrives, no device dates a change more than a minute and a millisecond after its own clock (`stamp_near`). The millisecond comes from a full counter (`past_the_limit`).
+- **At the end of the wall times,** an edit is refused only if the state is the very last one and the device's clock is less than a minute before it (`edit_refused`). What an edit or a received change leaves always fits the range (`edit_in_range`, `receive_in_range`).
 
-The proof leaves out walls that no longer fit 63 bits, and times that no clock showed, such as those of a faulty program.
+The theorem on the order has no limits of wall times. They change a step only in the last millisecond (`receive_is_stamp`). The proof leaves out times that no clock showed, such as those of a faulty program.
 
 **Whole engines with wrong clocks.** The [Swift engine](#the-swift-engine-with-random-faults) ran with clocks that are set again and again: right, up to 5 minutes off, or up to 10 years off, in both directions. Local states were rebuilt at any time and at the end. All rows but the last have crashes and copies. The first column of runs is `496cd81f`, the second `7d4f0435`, whose engine has later fixes.
 
