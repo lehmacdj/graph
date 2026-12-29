@@ -1196,6 +1196,16 @@ witnesses      :: Resolution -> [Witness]                -- lazy product
   solution, once. `targets`, `selectedRoutes` and the last edges of route 0
   come from these. The lists of `components` are lazy, and only what needs the
   other routes goes through them.
+- **Without the walks.** The ways of walking route 0 multiply too: `a/*/b/~b`
+  goes up and down through the nodes that `b` leads to, once for each pair of
+  things that share one. `rm`, `mv` and `cp` need only its last edges
+  (`lastHops`), and `cd`, `at` and `rmnf` only its targets (`reached`). In a
+  component without cycles all candidates and all steps between them are part
+  of a solution, so the targets are the candidates. The last edges come from
+  taking each step of route 0 once, if the other routes only branch off and
+  route 0 doesn't come to a variable twice. That a component has no cycle isn't enough for them, since their order matters: in
+  `a/@/(~a/@1/a & b)/@` the `b` ties what follows the fixed node `@1` to what
+  comes before it.
 - **Which walks can be completed.** If the other routes only branch off from
   route 0 and from each other, and never meet again, all of them can:
   `loadPattern` leaves a node as a candidate only if each step to or from it
@@ -1216,8 +1226,9 @@ witnesses      :: Resolution -> [Witness]                -- lazy product
   sides of a union are written or on the order of the compiled
   patterns. What the commands take from it: `ls` lists the selected
   routes resolution by resolution in that order
-  (`Graph.Command`, `Preview`); `rm`, `mv`, `cp`, `rn` and `cl` take
-  the selected routes of all resolutions as a set
+  (`Graph.Command`, `Preview`); `rm`, `mv` and `cp` take the last edges
+  of the selected routes of all resolutions, each once
+  (`selectedLastEdges`), `rn` and `cl` those routes as a set
   (`selectedConcreteRoutes`), and targets are sets.
 - A route through a `Fixed` vertex spans components. Its concrete hops
   combine only those components' partials.

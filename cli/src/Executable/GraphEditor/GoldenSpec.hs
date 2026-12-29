@@ -902,6 +902,12 @@ spec_removeDryRun = againIfGeIsKilled do
                        ],
                        ""
                      )
+  it "lists an edge once that several walks end in" $
+    -- over a or b, and d forwards and backwards
+    for_ [("(a | b/c)/~*", ["0 -\"a\"-> 1", "2 -\"c\"-> 1"]), ("b/(d | d/~d)", ["2 -\"d\"-> 2"])] \(p, edges) -> do
+      (code, out, _) <- printed <$> dryRun ("rm --dry-run " <> p)
+      let short = T.replace "@00000000000" "" . T.replace "would delete edge " ""
+      (code, map short out) `shouldBe` (0, edges)
   it "lists the nodes that rmnf would delete with their edges, each once" $
     -- the loop at 2 is one edge, recorded on both of its sides
     (printed <$> dryRun "rmnf --dry-run b")

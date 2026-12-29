@@ -892,6 +892,15 @@ lastEdgeOf r = case reverse r.hops of
   [h] -> Just (concreteEdge r.root h, h)
   [] -> Nothing
 
+-- | The last edge of every selected route, each once
+selectedLastEdges ::
+  (Error UserError :> r) =>
+  Text -> Text -> [Resolution] -> Eff r [(Edge KnownLabel, ConcreteHop)]
+selectedLastEdges command does rs =
+  ordNub . concat <$> for rs \r -> case selectedLastHops r of
+    Nothing -> throwError (OtherError (noEdgeSelected command does))
+    Just hops -> pure [(concreteEdge origin h, h) | (origin, h) <- hops]
+
 -- | The destination of a rename: how many nodes its path before the final
 -- label may resolve to
 data UnderParents = UnderOne ForOne | UnderAll P.Path
@@ -1071,23 +1080,21 @@ relocateSelectedEdges ::
   Eff r [Edge KnownLabel]
 relocateSelectedEdges removeOriginal cur destination source = do
   rs <- resolveCommandQuery cur source
-  let routes = selectedConcreteRoutes rs
-  moves <- for routes \rt -> case lastEdgeOf rt of
-    Nothing ->
-      throwError . OtherError $
-        if removeOriginal
-          then noEdgeSelected "mv" "moves"
-          else noEdgeSelected "cp" "copies"
-    Just (original, hop) ->
-      pure
-        ( original,
-          case hop.direction of
-            Out -> Edge destination original.transition original.sink
-            In -> Edge original.source original.transition destination
-        )
-  -- as for a rename: an edge that ends where it was stays, and the others are
-  -- added also when they are there already, even if they were selected too
-  let written = setFromList . map (fmap withoutInfo) :: [Edge KnownLabel] -> Set (Edge LabelRef)
+  edges <-
+    if removeOriginal
+      then selectedLastEdges "mv" "moves" rs
+      else selectedLastEdges "cp" "copies" rs
+  let moves =
+        [ ( original,
+            case hop.direction of
+              Out -> Edge destination original.transition original.sink
+              In -> Edge original.source original.transition destination
+          )
+        | (original, hop) <- edges
+        ]
+      -- as for a rename: an edge that ends where it was stays, and the others are
+      -- added also when they are there already, even if they were selected too
+      written = setFromList . map (fmap withoutInfo) :: [Edge KnownLabel] -> Set (Edge LabelRef)
       originals = written (map fst moves)
       moved = written (map snd moves)
   when removeOriginal $ traverse_ deleteEdge (originals `difference` moved)
@@ -1113,9 +1120,8 @@ edgesToRemove ::
   Eff r [Edge KnownLabel]
 edgesToRemove cur p = do
   rs <- resolveCommandQuery cur p
-  for (selectedConcreteRoutes rs) \rt -> case lastEdgeOf rt of
-    Nothing -> throwError (OtherError (noEdgeSelected "rm" "deletes"))
-    Just (original, _) -> pure original
+  -- (a walk may take an edge forwards and another one backwards)
+  ordNub . map fst <$> selectedLastEdges "rm" "deletes" rs
 
 -- | Delete the last edge of every selected route. Returns the selected
 -- edges: none means the path matched nothing, so nothing was done.

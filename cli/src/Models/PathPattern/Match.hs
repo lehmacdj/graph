@@ -36,6 +36,7 @@ module Models.PathPattern.Match
     candidateSteps,
     answers,
     selectedRoutes,
+    selectedLastHops,
     firstSelectedRoute,
     routeLastEdges,
     firstWitnessKey,
@@ -85,7 +86,14 @@ data Resolution = Resolution
     -- of walking those that is part of a solution. The solutions multiply with
     -- the ways of walking the other routes, and commands mostly need only the
     -- first.
-    firstWalks :: [(Component, [Partial])]
+    firstWalks :: [(Component, [Partial])],
+    -- | The nodes of the variables of components without cycles, in which
+    -- each candidate and each step between two of them is part of a solution.
+    reached :: ~(Map VarId (Set NID)),
+    -- | The last steps of the walks of the first route, each once, with the
+    -- node that it is taken from, if they can be told without going through
+    -- the walks. Going up and down through a node, these multiply.
+    lastHops :: ~(Maybe [(NID, ConcreteHop)])
   }
   deriving stock (Eq, Show)
 
@@ -183,8 +191,9 @@ patternComponents p =
 matchPattern :: Lookup -> Maybe NID -> PatternPath -> Maybe Resolution
 matchPattern = matchPatternWithin mempty
 
--- | Like 'matchPattern', restricting some variables to candidate sets
--- (typically computed while loading).
+-- | Like 'matchPattern', restricting the variables to the candidates that
+-- 'loadPattern' left. No other sets may be given: what they are known to fit is
+-- not looked at again.
 matchPatternWithin ::
   Map VarId (Set NID) ->
   Lookup ->
@@ -201,32 +210,69 @@ matchPatternWithin candidates graph cur p = do
       { patternPath = p,
         current = cur,
         components = comps,
-        firstWalks = mapMaybe (walkFirst values . fst) comps
+        firstWalks = mapMaybe (walkFirst values . fst) comps,
+        reached = Map.restrictKeys candidates (foldMap (.vars) (filter acyclic (map fst comps))),
+        lastHops = lastHopsOf values (map fst comps)
       }
   where
+    -- 'loadPattern' leaves a node as a candidate only if each step to or from it
+    -- can be taken from or to another candidate. Without a cycle nothing else
+    -- has to fit, so that each candidate and each such step is part of a
+    -- solution. The edges of a component are connected.
+    acyclic c =
+      all (`member` candidates) c.vars
+        && length (filter ((== 2) . length . variables) c.edges)
+          == max 0 (length c.vars - 1)
+    -- The steps of the first route, each once however many walks lead to it. If
+    -- every walk is part of a solution and doesn't come to a variable twice, a
+    -- step can be taken however its walk came to it.
+    lastHopsOf values comps = do
+      let first' = NE.head p.routes
+          onRoute = [v | h <- first'.hops, v@(Var _) <- [h.target]]
+      guard $ all (\c -> null (ofFirst c) || othersBranchOff c) comps
+      guard $ length (ordNub onRoute) == length onRoute
+      root <- lookup first'.root values
+      let accepts v n = case v of
+            Var x -> maybe False (member n) (lookup x candidates)
+            bound -> lookup bound values == Just n
+          -- in the order in which the walks first come to them
+          go _ [] = []
+          go sources (h : hs)
+            | null hs = steps
+            | otherwise = go (ordNub (map ((.target) . snd) steps)) hs
+            where
+              steps =
+                [ (s, ConcreteHop h.direction l t)
+                | Just spec <- [lookup h.edge specs],
+                  s <- sources,
+                  (l, t) <- stepEdges graph s spec,
+                  accepts h.target t
+                ]
+      Just (go [root] first'.hops)
     specs = patternEdges p
     firstEdges = setFromList (map (.edge) (NE.head p.routes).hops) :: Set EdgeId
+    -- the first route is first in the order of the edges
+    ofFirst c = takeWhile (`member` firstEdges) c.edges
+    others c = dropWhile (`member` firstEdges) c.edges
+    firstVars c = setFromList (concatMap variables (ofFirst c))
+    -- Whether every walk of the first route is part of a solution because the
+    -- other routes only branch off from it and each other, and never meet again.
+    -- 'loadPattern' leaves a node as a candidate only if each step to or from it
+    -- can be taken from or to another candidate, so along a branch there is
+    -- always a next node. The edges of a component are connected, so there is no
+    -- cycle if each of the others that links two variables adds one.
+    othersBranchOff c =
+      all (`member` candidates) c.vars
+        && length (filter ((== 2) . length . variables) (others c))
+          == length (c.vars `difference` firstVars c)
     walkFirst values c = do
-      -- the first route is first in the order of the edges
-      let (ofFirst, others) = span (`member` firstEdges) c.edges
-          firstVars = setFromList (concatMap variables ofFirst)
-          -- Whether every walk of the first route is part of a solution because
-          -- the other routes only branch off from it and each other, and never
-          -- meet again. 'loadPattern' leaves a node as a candidate only if each
-          -- step to or from it can be taken from or to another candidate, so
-          -- along a branch there is always a next node. The edges of a component
-          -- are connected, so there is no cycle if each of the others that links
-          -- two variables adds one.
-          othersBranchOff =
-            all (`member` candidates) c.vars
-              && length (filter ((== 2) . length . variables) others)
-                == length (c.vars `difference` firstVars)
-          canBeCompleted walked = not (null (walks values others walked))
-      guard $ not (null ofFirst)
+      let rest = others c
+          canBeCompleted walked = not (null (walks values rest walked))
+      guard $ not (null (ofFirst c))
       Just
-        ( Component {vars = firstVars, edges = ofFirst},
-          (if othersBranchOff then id else filter canBeCompleted) $
-            walks values ofFirst (Partial mempty mempty)
+        ( Component {vars = firstVars c, edges = ofFirst c},
+          (if othersBranchOff c then id else filter canBeCompleted) $
+            walks values (ofFirst c) (Partial mempty mempty)
         )
     variables e = [v | Just spec <- [lookup e specs], Var v <- [spec.source, spec.target]]
     -- every way of walking the edges in order that agrees with what is bound
@@ -637,6 +683,7 @@ targets r = foldMap endValues ends
     ends = setFromList (map routeEnd (toList r.patternPath.routes))
     byVar = solutionsBy (toList . (.vars)) r
     endValues = \case
+      Var v | Just ns <- lookup v r.reached -> ns
       Var v ->
         setFromList
           [ n
@@ -653,6 +700,19 @@ selectedRoutes r =
   [concreteRoute r w selected | w <- combine (map snd r.firstWalks)]
   where
     selected :| _ = r.patternPath.routes
+
+-- | The last step of every concrete version of route 0, with the node that it
+-- is taken from, in the order of 'selectedRoutes'. 'Nothing' if the route has
+-- no step.
+selectedLastHops :: Resolution -> Maybe [(NID, ConcreteHop)]
+selectedLastHops r
+  | null (NE.head r.patternPath.routes).hops = Nothing
+  | otherwise = Just (fromMaybe (ordNub (mapMaybe lastHop (selectedRoutes r))) r.lastHops)
+  where
+    lastHop rt = case reverse rt.hops of
+      h : before : _ -> Just (before.target, h)
+      [h] -> Just (rt.root, h)
+      [] -> Nothing
 
 firstSelectedRoute :: Resolution -> ConcreteRoute
 firstSelectedRoute r = case selectedRoutes r of

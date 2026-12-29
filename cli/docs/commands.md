@@ -751,13 +751,19 @@ query had no target and nothing was deleted. The notice shows the path
 with its labels quoted.
 
 `rm --dry-run p` deletes nothing and lists the edges that `rm p` would
-delete; when the path matches nothing it gives the same notice.
+delete, each once, also if several matches end in it; when the path matches nothing it gives the same notice.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
 $ rm --dry-run c
 would delete edge @0 -"c"-> @3
 would delete edge @0 -"c"-> @4
+```
+
+```ge
+graph: 0 -a-> 1, 0 -b-> 1, 1 -c-> 2
+$ rm --dry-run */c
+would delete edge @1 -"c"-> @2
 ```
 
 (`ge --dry-run` is different: it runs any command without writing,

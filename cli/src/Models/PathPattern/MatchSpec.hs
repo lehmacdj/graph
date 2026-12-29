@@ -252,7 +252,9 @@ witnessesForReference es r =
         current = r.current,
         components =
           [(c, ps) | (c, ps) <- r.components, any (`elem` c.edges) es],
-        firstWalks = []
+        firstWalks = [],
+        reached = mempty,
+        lastHops = Nothing
       }
 
 targetsReference :: Resolution -> Set NID
@@ -370,8 +372,38 @@ spec_matchingCandidates =
             size = length . take 201
             fewEnough = all ((<= 200) . product . map (size . snd) . (.components)) matched
          in fewEnough
-              ==> (resolveIn g (PathQuery (singletonSet p))).resolutions
-              === toList matched
+              ==> map walked (resolveIn g (PathQuery (singletonSet p))).resolutions
+              === map walked (toList matched)
+  where
+    -- without what only the candidates tell
+    walked r = r {reached = mempty, lastHops = Nothing}
+
+spec_lastHopsAndTargets :: Spec
+spec_lastHopsAndTargets =
+  it "last hops and targets are those of the walks" $
+    withMaxSuccess 5000 $
+      forAll ((,) <$> genRoutesOf 3 4 <*> genGraph) \(p, g) ->
+        let rs = (resolveIn g (PathQuery (singletonSet p))).resolutions
+            size = length . take 201
+            fewEnough = all ((<= 200) . product . map (size . snd) . (.components)) rs
+            lastHop rt = case reverse rt.hops of
+              h : before : _ -> Just (before.target, h)
+              [h] -> Just (rt.root, h)
+              [] -> Nothing
+            hopsOfWalks r = ordNub <$> traverse lastHop (selectedRoutes r)
+            endsOfWalks r =
+              setFromList
+                [ maybe rt.root (.target) (lastMay rt.hops)
+                | w <- witnesses r,
+                  rt <- concreteRoutes r w
+                ]
+         in (fewEnough && not (null rs))
+              ==> cover 2 (any (isNothing . (.lastHops)) rs) "listed by walks"
+              $ cover 20 (any (isJust . (.lastHops)) rs) "found by steps"
+              $ conjoin
+                [ (selectedLastHops r === hopsOfWalks r) .&&. (targets r === endsOfWalks r)
+                | r <- rs
+                ]
 
 -- | 'stepEdges' by trying every edge of the node.
 stepEdgesReference :: Lookup -> NID -> EdgeSpec -> [(KnownLabel, NID)]
@@ -500,6 +532,15 @@ spec_matchingIsNotQuadratic = describe "allocation grows about linearly" do
     grows \n -> do
       let found = resolvedIn (findWithDefault [] n (between :: Map Int [Edge Text])) p
       fmap (length . selectedRoutes) found `shouldBe` Just n
+  it "the last hops and targets of walks up and down through a node" do
+    -- n nodes with an edge to one node: n * n walks lead there and back
+    let p = pat [route current [out 1 "a" (var 1), out 2 "b" (var 2), inc 3 "b" (var 3), out 4 "c" (var 0)]]
+        through i = [edge' 1 "a" (i + 3), edge' (i + 3) "b" 2, edge' (i + 3) "c" 3]
+        hub = mapFromList [(n, concatMap through [1 .. n]) | n <- [small, 16 * small]]
+    grows \n -> do
+      let found = resolvedIn (findWithDefault [] n (hub :: Map Int [Edge Text])) p
+      (length <$> (selectedLastHops =<< found)) `shouldBe` Just n
+      fmap targets found `shouldBe` Just (singletonSet (smallNID 3))
   it "a literal step does not visit the other edges of its node" do
     -- 16 times the edges: visiting them all allocates 16 times as much,
     -- finding the label in the ordered set hardly more
@@ -579,6 +620,11 @@ spec_matchExamples = describe "matching examples" do
   let g = graphWithEdges
       matched edges surface =
         (resolveIn (g edges) (compilePath surface)).resolutions
+  it "the last hops come in the order of the walks, also if a join spans a fixed node" do
+    let edges = [edge' 1 "a" 2, edge' 1 "a" 3, edge' 2 "b" 3, edge' 3 "b" 2]
+        found = matched edges [path| a/@/(~a/@000000000001/a & b)/@ |]
+        ends = map ((.target) . snd)
+    map (fmap ends . selectedLastHops) found `shouldBe` [Just [smallNID 3, smallNID 2]]
   it "a & a has k * k witnesses stored as 2k partials" do
     let edges = [edge' 1 "a" n | n <- [2 .. 11]]
     case matched edges [path| a & a |] of
