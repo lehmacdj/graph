@@ -358,9 +358,21 @@ spec_fsckSQLite = do
       isDamaged NoRebuild ["(blob-not-a-file)", "has to be moved away first"] dir
       removeDirectoryRecursive (dir </> "blobs")
       writeFile (dir </> "blobs") ("x" :: ByteString)
-      isDamaged NoRebuild ["(blobs-not-a-directory)", "has to be moved away first"] dir
+      isDamaged NoRebuild ["(blobs-not-a-directory)"] dir
+      -- all steps at once, in their order
       (_, out, _) <- fsck dir
-      out `shouldNotSatisfy` ("mkdir" `isInfixOf`)
+      path <- canonicalizePath dir
+      let command = "mkdir " <> pack path <> "/blobs"
+          steps = [pack path <> "/blobs, has to be moved away first. Only then ", "`" <> command <> "` makes the directory again", "have to come from a backup"]
+      saysAll steps out
+      [length (fst (T.breakOn step out)) | step <- steps] `shouldSatisfy` \places -> places == sort places
+      renamePath (dir </> "blobs") (dir <> ".blobs")
+      runProcess_ (shell (unpack command))
+      isDamaged NoRebuild ["(blob-missing)", "can be copied from a backup"] dir
+      createDirectoryIfMissing True shard
+      writeFile (file dir) text
+      (code, _, _) <- fsck dir
+      code `shouldBe` 0
     it "a pending change whose row says nothing of it" $ inGraph \dir -> do
       void . opened dir $ \g -> arrived g 1 [AddNode n1 Nothing Nothing]
       sql dir "UPDATE change SET device = NULL, hlc_wall = NULL, hlc_counter = NULL WHERE n = 6; INSERT INTO meta VALUES ('maintenance', 'rebuilding')"

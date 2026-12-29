@@ -62,6 +62,8 @@ data Cure
     MoveAway
   | -- | making the directory of files again
     MakeDirectory
+  | -- | that too, once what is in its place has been moved away
+    ReplaceDirectory
   | -- | dropping an index or a trigger that another program made
     DropForeign
   | -- | It is no damage, but something that couldn't be checked.
@@ -227,6 +229,13 @@ advice dir outcome problems =
            <> " nothing onto it: that could overwrite what it leads to. Then what is missing can be"
            <> " copied there from a backup of the graph"
        | helps MoveAway
+       ]
+    <> [ "What is in the place of the directory of files, "
+           <> dir
+           <> "/blobs, has to be moved away first. Only then "
+           <> shellCommand ("mkdir " <> shellWord (dir <> "/blobs"))
+           <> " makes the directory again. After that, the files that were in it have to come from a backup"
+       | helps ReplaceDirectory
        ]
     <> [ "What no graph has was made by another program than those of the graph, and can stop edits and"
            <> " a rebuild. The commands above that drop it change nothing else in the graph. Then run fsck again"
@@ -966,7 +975,7 @@ checkFiles report source mode replay = do
       | isSymbolicLink status ->
           noneRead $ notChecked report "blob-not-readable" ("the files in " <> directory <> ": " <> behindLink)
       | otherwise ->
-          noneRead . foundOne report MoveAway "blobs-not-a-directory" $
+          noneRead . foundOne report ReplaceDirectory "blobs-not-a-directory" $
             "in the place of the directory of files is something else: " <> directory
     Left e
       | not (isDoesNotExistError e) ->
