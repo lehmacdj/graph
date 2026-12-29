@@ -27,9 +27,9 @@ The words are those of the chapter, so a rule that changes makes this fail
 until somebody has looked at its evidence again. So does evidence that is gone.
 Every section needs a rule or a reason to skip it.
 
-Some rules are stated in the comments of a proof instead, and the chapter names
-the definition. Then section is the file, such as "lean/Clock.lean", and the
-chapter has to link to it.
+Some rules are definitions in a Lean file instead, which the chapter names. Then
+section is the file, such as "lean/Clock.lean", and the words are lines of the
+definition. The chapter has to link to the file.
 """
 
 import json
@@ -77,12 +77,6 @@ def sections(chapter):
         elif name:
             found[name] += line + "\n"
     return {n: plain(t) for n, t in found.items() if t.strip()}
-
-
-def comments(path):
-    """The words of a proof's comments"""
-    found = re.findall(r"/-[-!]?([\s\S]*?)-/|--(.*)", path.read_text())
-    return plain(" ".join(a or b for a, b in found))
 
 
 def names(path):
@@ -151,8 +145,8 @@ def main():
                 if "/verification/%s)" % section not in links:
                     errors.append("%s: the chapter has no link" % where)
                 if not (HERE / section).is_file() or \
-                        text not in comments(HERE / section):
-                    errors.append("%s: not in its comments" % where)
+                        text not in plain((HERE / section).read_text()):
+                    errors.append("%s: not in the file" % where)
             elif text not in chapter.get(section, ""):
                 errors.append("%s: not in the chapter" % where)
             formal = rule.get("formal", [])

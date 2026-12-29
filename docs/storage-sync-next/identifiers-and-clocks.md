@@ -50,16 +50,13 @@ The clock's counter is below 2^32 **(permanent)**.
 
 ## The hybrid logical clock
 
-Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed, and `counter` is a 32-bit unsigned integer (see Integers). Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. Two data versions of one change are ordered by their index. No order uses a change's local number, which differs between devices.
+Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed, and `counter` is a 32-bit unsigned integer (see Integers). Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. `Version.Before` in [Clock.lean](../../verification/lean/Clock.lean) has the exact order, also of data versions. No order uses a change's local number, which differs between devices.
 
 **The clock's state** `(wall, counter)` is stored in the database. It begins at `(0, 0)` and advances in the same transaction that writes the change, so two programs that share a database never use the same state. The device's time is read once the transaction holds the write lock, since a writer may have waited long for it. This holds in local graphs too. After a wrong clock is corrected, a timestamp can occur twice. That does no harm, since the change ids break ties.
 
-**Two steps advance the clock:** one for each edit's change, and one for each received change that is applied. The rules above `edit` and `receive` in [Clock.lean](../../verification/lean/Clock.lean) say exactly how, also at the limits of the integers.
+**Two steps advance the clock:** one for each edit's change, and one for each received change that is applied. They are defined by `edit` and `receive` in Clock.lean. An edit's change carries the new state as its timestamp, and a received change keeps its own. An edit is refused only at the very end of the range (`clock-at-its-end`).
 
-- **An edit** takes the device's time, or a time just after the state if that is later. Its change carries the new state as its timestamp. At the very end of the range, the edit is refused (`clock-at-its-end`).
-- **Receiving a change** moves the state past the change's timestamp too. The change keeps its own.
-
-Both steps leave out a time that is **far ahead**, which means more than `maxDrift` ahead of the device's physical clock. So a clock that is far wrong doesn't move the others. An invalid change doesn't advance the clock, since its timestamp cannot be trusted. Nor does a change that waits for an update, until it is applied, or one that the database already holds.
+Both steps leave out a time that is **far ahead** (`FarAhead`), so that a clock that is far wrong doesn't move the others. An invalid change doesn't advance the clock, since its timestamp cannot be trusted. Nor does a change that waits for an update, until it is applied, or one that the database already holds.
 
 ## What the clock is for
 

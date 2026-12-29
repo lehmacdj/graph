@@ -1,38 +1,22 @@
 import Lean.Data.Json
 -- The hybrid logical clock of docs/storage-sync-next/identifiers-and-clocks.md:
--- first its rules, then what they guarantee.
---
--- The comments at the rules are part of the specification, and the exact cases
--- stand only here. Shorten or change one only as you would change the
--- specification. What the chapter marks as (permanent) is permanent here too.
+-- first its rules, then what they guarantee. The definitions of the first part
+-- belong to the specification: the chapter doesn't repeat them.
 --
 -- The program at the end runs the rules on test vectors.
 namespace Clock
 
 -- MARK: The rules
 
--- A timestamp, and the state of a clock. `wall` is in milliseconds since the
--- Unix epoch, signed.
+-- `wall` is in milliseconds since the Unix epoch.
 structure Ts where
   wall : Int
   counter : Nat
   deriving DecidableEq, Repr
 
--- The limits of the chapter's section Integers. `B` is 2^32.
-abbrev B : Nat := 4294967296
-abbrev least : Int := -9223372036854775808
-abbrev greatest : Int := 9223372036854775807
-
--- A minute. See the chapter's section Drift.
+abbrev maxWall : Int := 9223372036854775807
+abbrev maxCounter : Nat := 4294967295
 abbrev maxDrift : Int := 60000
-
-def Valid (t : Ts) : Prop := t.counter < B
-
-def InRange (t : Ts) : Prop := least ≤ t.wall ∧ t.wall ≤ greatest
-
-instance (t : Ts) : Decidable (InRange t) := by
-  unfold InRange
-  infer_instance
 
 def Before (a b : Ts) : Prop :=
   a.wall < b.wall ∨ (a.wall = b.wall ∧ a.counter < b.counter)
@@ -41,63 +25,78 @@ instance (a b : Ts) : Decidable (Before a b) := by
   unfold Before
   infer_instance
 
--- What orders two data versions: the timestamp of the change that set each, the
--- change's id, and the index of the action. An id has 16 bytes. Here it is one
--- number, the first byte highest, since such numbers compare as the bytes do.
+def later (a b : Ts) : Ts := if Before a b then b else a
+
+def next (t : Ts) : Option Ts :=
+  if t.counter < maxCounter then some ⟨t.wall, t.counter + 1⟩
+  else if t.wall < maxWall then some ⟨t.wall + 1, 0⟩
+  else none
+
+-- `now` is always what the device's physical clock shows.
+abbrev FarAhead (now : Int) (t : Ts) : Prop := t.wall > now + maxDrift
+
+-- The database's new state. none: refused with `clock-at-its-end`.
+def edit (now : Int) (state : Ts) : Option Ts :=
+  if now > state.wall ∨ FarAhead now state then some ⟨now, 0⟩
+  else next state
+
+-- The database's new state. `remote` is the timestamp of the change.
+def receive (now : Int) (state remote : Ts) : Ts :=
+  let near := [state, remote].filter fun t => ¬ FarAhead now t
+  (near.filterMap next).foldr later ⟨now, 0⟩
+
+-- What orders data versions: the timestamp and id of the change, and the index
+-- of the action in it. The id's 16 bytes are one number here, the first byte
+-- highest, since such numbers compare as the bytes do.
 structure Version where
   time : Ts
   id : Nat
   index : Nat
   deriving DecidableEq
 
--- Changes are ordered by `(wall, counter, change id)`, with the ids compared
--- bytewise. Two data versions of one change are ordered by their index. Two
--- changes compare as versions with the index 0.
 def Version.Before (a b : Version) : Prop :=
   Clock.Before a.time b.time ∨ a.time = b.time ∧
     (a.id < b.id ∨ a.id = b.id ∧ a.index < b.index)
 
--- A time is far ahead if it is more than `maxDrift` ahead of `now`, the time
--- that the device's physical clock shows.
-abbrev FarAhead (now : Int) (t : Ts) : Prop := t.wall > now + maxDrift
+-- MARK: What they guarantee
 
--- One more than a time. If the counter would overflow, it is `(wall + 1, 0)`.
+-- The number of counters, 2^32
+abbrev B : Nat := 4294967296
+abbrev least : Int := -9223372036854775808
+
+def Valid (t : Ts) : Prop := t.counter < B
+
+def InRange (t : Ts) : Prop := least ≤ t.wall ∧ t.wall ≤ maxWall
+
+-- `next` as if wall times had no end. The proofs use it, and `stamp` for both
+-- steps. `edit_is_stamp` and `receive_is_stamp` connect them with the rules.
 def bump (t : Ts) : Ts :=
   if t.counter + 1 < B then ⟨t.wall, t.counter + 1⟩ else ⟨t.wall + 1, 0⟩
 
-def later (a b : Ts) : Ts := if Before a b then b else a
-
--- The largest of `(now, 0)` and one more than each of some times, without those
--- that are far ahead.
 def stamp (now : Int) : List Ts → Ts
   | [] => ⟨now, 0⟩
   | t :: rest =>
     if FarAhead now t then stamp now rest else later (bump t) (stamp now rest)
 
--- An edit. The database's state is `(wall, counter)`, and the result is its new
--- state and the timestamp of the edit's change:
--- 1. If the state is far ahead, or `now > wall`, the result is `(now, 0)`.
--- 2. Otherwise it is `(wall, counter + 1)`.
--- 3. If the counter would overflow in 2, it is `(wall + 1, 0)` instead.
--- 4. If the wall time can't grow in 3 either, the edit is refused
---    (`clock-at-its-end`), which is `none` here.
-def edit (now : Int) (state : Ts) : Option Ts :=
-  if FarAhead now state ∨ now > state.wall then some ⟨now, 0⟩
-  else if InRange (bump state) then some (bump state) else none
+theorem next_is_bump {t u : Ts} (h : next t = some u) : u = bump t := by
+  unfold next maxCounter at h
+  unfold bump B
+  split at h
+  · rw [if_pos (by omega)]; exact (Option.some.inj h).symm
+  · rw [if_neg (by omega)]
+    split at h
+    · exact (Option.some.inj h).symm
+    · cases h
 
--- A change arrives with the timestamp `(rw, rc)`, which it keeps. The
--- database's state is `(wall, counter)`, and its new state is the largest of
--- - `(now, 0)`,
--- - `(wall, counter + 1)`, but not if the state is far ahead, and
--- - `(rw, rc + 1)`, but not if the change's timestamp is far ahead.
--- If a counter would overflow, `(wall + 1, 0)` or `(rw + 1, 0)` takes the place
--- of that time, or none if the wall time can't grow either. The limit applies
--- to the times that go in, not to the result. So a timestamp exactly `maxDrift`
--- ahead with a full counter counts, and leaves the state 1 ms further ahead.
-def receive (now : Int) (state remote : Ts) : Ts :=
-  stamp now ([state, remote].filter fun t => InRange (bump t))
-
--- MARK: What they guarantee
+theorem next_in_range {t u : Ts} (inRange : InRange t)
+    (h : next t = some u) : InRange u := by
+  unfold InRange at *
+  unfold next at h
+  split at h
+  · cases h; exact inRange
+  · split at h
+    · cases h; simp only; omega
+    · cases h
 
 theorem before_bump (t : Ts) : Before t (bump t) := by
   unfold bump
@@ -114,7 +113,7 @@ theorem stamp_floor (now : Int) (l : List Ts) :
     · unfold later
       split <;> simp only [Before] at * <;> omega
 
--- The first two rules of `edit`
+-- `stamp` with one time says what `edit` does.
 theorem local_event (now : Int) (t : Ts) :
     stamp now [t] =
       if FarAhead now t ∨ now > t.wall then ⟨now, 0⟩ else bump t := by
@@ -126,7 +125,6 @@ theorem local_event (now : Int) (t : Ts) :
         first | omega | (intro; congr 1 <;> omega) | skip
     · by_cases full : t.counter + 1 < B <;> simp [far, old, full] <;> omega
 
--- The rules of `receive`, without the range of wall times
 theorem receiving (now : Int) (state remote : Ts) :
     stamp now [state, remote] =
       if FarAhead now state then
@@ -369,7 +367,8 @@ theorem stamp_near (now : Int) (l : List Ts) :
         unfold bump
         split <;> simp only <;> omega
 
--- The millisecond is needed: the last rule of `receive`.
+-- The millisecond is needed: the limit applies to the times that go in, not to
+-- the result.
 theorem past_the_limit :
     stamp 0 [⟨maxDrift, B - 1⟩] = ⟨maxDrift + 1, 0⟩ := by
   decide
@@ -406,84 +405,80 @@ theorem edit_is_stamp {now : Int} {state t : Ts}
   rw [local_event]
   unfold edit at done
   split at done
-  · rename_i h; rw [if_pos h]; exact (Option.some.inj done).symm
-  · rename_i h
-    rw [if_neg h]
-    split at done
-    · exact (Option.some.inj done).symm
-    · cases done
+  · rename_i h; rw [if_pos h.symm]; exact (Option.some.inj done).symm
+  · rename_i h; rw [if_neg fun g => h g.symm]; exact next_is_bump done
 
 -- An edit is refused only in the very last state, and only if the clock isn't
 -- more than `maxDrift` before it.
 theorem edit_refused {now : Int} {state : Ts} (valid : Valid state)
     (inRange : InRange state) :
-    edit now state = none ↔ state = ⟨greatest, B - 1⟩ ∧
-      now ≤ greatest ∧ greatest ≤ now + maxDrift := by
+    edit now state = none ↔ state = ⟨maxWall, maxCounter⟩ ∧
+      now ≤ maxWall ∧ maxWall ≤ now + maxDrift := by
   obtain ⟨wall, counter⟩ := state
   simp only [Valid, B] at valid
-  simp only [InRange, least, greatest] at inRange
-  unfold edit
-  split
-  · rename_i early
-    simp only [FarAhead, maxDrift] at early
-    simp only [reduceCtorEq, false_iff, Ts.mk.injEq, greatest, maxDrift, B]
-    omega
-  · rename_i early
-    simp only [FarAhead, maxDrift] at early
-    split
-    · rename_i fits
-      simp only [InRange, bump, least, greatest, B] at fits
-      simp only [reduceCtorEq, false_iff, Ts.mk.injEq, greatest, maxDrift, B]
-      split at fits <;> simp only at fits <;> omega
-    · rename_i fits
-      simp only [InRange, bump, least, greatest, B] at fits
-      simp only [true_iff, Ts.mk.injEq, greatest, maxDrift, B]
-      split at fits <;> simp only at fits <;> omega
+  simp only [InRange, least, maxWall] at inRange
+  simp only [edit, next, FarAhead, maxWall, maxCounter, maxDrift]
+  repeat' split
+  all_goals simp only [reduceCtorEq, false_iff, true_iff, Ts.mk.injEq]
+  all_goals omega
 
-theorem stamp_in_range {now : Int} {l : List Ts}
-    (clock : InRange ⟨now, 0⟩) (h : ∀ t ∈ l, InRange (bump t)) :
-    InRange (stamp now l) := by
-  induction l with
-  | nil => exact clock
-  | cons t rest ih =>
-    have tail := ih fun u m => h u (List.mem_cons_of_mem t m)
-    unfold stamp
-    split
-    · exact tail
-    · unfold later
-      split
-      · exact tail
-      · exact h t List.mem_cons_self
+theorem later_in_range {a b : Ts} (x : InRange a) (y : InRange b) :
+    InRange (later a b) := by
+  unfold later
+  split <;> assumption
 
 -- What the two steps leave always fits the range.
 theorem edit_in_range {now : Int} {state t : Ts} (clock : InRange ⟨now, 0⟩)
-    (done : edit now state = some t) : InRange t := by
+    (inRange : InRange state) (done : edit now state = some t) :
+    InRange t := by
   unfold edit at done
   split at done
   · cases done; exact clock
-  · split at done
-    · rename_i h; cases done; exact h
-    · cases done
+  · exact next_in_range inRange done
 
-theorem receive_in_range {now : Int} (state remote : Ts)
-    (clock : InRange ⟨now, 0⟩) : InRange (receive now state remote) :=
-  stamp_in_range clock fun _ m => by simpa using (List.mem_filter.mp m).2
+theorem receive_in_range {now : Int} {state remote : Ts}
+    (clock : InRange ⟨now, 0⟩) (a : InRange state) (b : InRange remote) :
+    InRange (receive now state remote) := by
+  have all : ∀ l : List Ts, (∀ t ∈ l, InRange t) →
+      InRange ((l.filterMap next).foldr later ⟨now, 0⟩) := by
+    intro l h
+    induction l with
+    | nil => exact clock
+    | cons t rest ih =>
+      have tail := ih fun u m => h u (List.mem_cons_of_mem t m)
+      cases e : next t with
+      | none => simpa [e] using tail
+      | some u =>
+        simpa [e] using
+          later_in_range (next_in_range (h t List.mem_cons_self) e) tail
+  apply all
+  intro t m
+  have := (List.mem_filter.mp m).1
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at this
+  rcases this with rfl | rfl <;> assumption
 
--- Before the last millisecond, the limits change nothing.
+-- Before the last millisecond, the end of the range changes nothing.
 theorem receive_is_stamp {now : Int} {state remote : Ts}
-    (a : InRange state) (b : InRange remote)
-    (early : state.wall < greatest ∧ remote.wall < greatest) :
+    (early : state.wall < maxWall ∧ remote.wall < maxWall) :
     receive now state remote = stamp now [state, remote] := by
-  have fits : ∀ t : Ts, InRange t → t.wall < greatest → InRange (bump t) := by
-    intro t h less
-    unfold InRange bump at *
-    split <;> simp only <;> omega
-  unfold receive
-  simp [List.filter, fits state a early.1, fits remote b early.2]
+  have fits : ∀ t : Ts, t.wall < maxWall → next t = some (bump t) := by
+    intro t less
+    cases e : next t with
+    | some u => rw [next_is_bump e]
+    | none =>
+      unfold next at e
+      rw [if_pos less] at e
+      split at e <;> cases e
+  have x := fits state early.1
+  have y := fits remote early.2
+  by_cases a : FarAhead now state <;> by_cases b : FarAhead now remote <;>
+    simp only [receive, stamp, List.filter, a, b, not_true, not_false_eq_true,
+      decide_true, decide_false, List.filterMap, x, y, List.foldr, if_true,
+      if_false]
 
--- `now + maxDrift` may stop at the greatest wall time instead of overflowing.
+-- `now + maxDrift` may stop at the maxWall wall time instead of overflowing.
 theorem far_ahead_saturates {now : Int} {t : Ts} (inRange : InRange t) :
-    t.wall > min (now + maxDrift) greatest ↔ FarAhead now t := by
+    t.wall > min (now + maxDrift) maxWall ↔ FarAhead now t := by
   unfold InRange at inRange
   simp only [FarAhead]
   omega

@@ -286,8 +286,8 @@ formal = [
 ]
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "Two data versions of one change are ordered by their index."
+section = "lean/Clock.lean"
+text = "(a.id < b.id ∨ a.id = b.id ∧ a.index < b.index)"
 ge = ["cli/src/DAL/Log/StoreSpec.hs#orders versions by time, then by id, then by index"]
 formal = ["merge.json#order-by-index"]
 
@@ -324,17 +324,17 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timeIsReadUn
 
 [[rule]]
 section = "lean/Clock.lean"
-text = "If the state is far ahead, or `now > wall`, the result is `(now, 0)`."
-ge = ["cli/src/DAL/Log/StoreSpec.hs#leaves a time that is far ahead, even the last one"]
+text = "if now > state.wall ∨ FarAhead now state then some ⟨now, 0⟩"
 formal = [
   "cbor-and-clocks.json#local-1-ms-too-far",
   "cbor-and-clocks.json#local-clock-ahead",
   "lean/Clock.lean#local_event",
 ]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#leaves a time that is far ahead, even the last one"]
 
 [[rule]]
 section = "lean/Clock.lean"
-text = "Otherwise it is `(wall, counter + 1)`."
+text = "if t.counter < maxCounter then some ⟨t.wall, t.counter + 1⟩"
 formal = [
   "cbor-and-clocks.json#local-clock-behind",
   "cbor-and-clocks.json#local-equal",
@@ -343,7 +343,7 @@ formal = [
 
 [[rule]]
 section = "lean/Clock.lean"
-text = "If the counter would overflow in 2, it is `(wall + 1, 0)` instead."
+text = "else if t.wall < maxWall then some ⟨t.wall + 1, 0⟩"
 formal = [
   "cbor-and-clocks.json#local-counter-full",
   "cbor-and-clocks.json#local-at-the-limit-counter-full",
@@ -351,7 +351,7 @@ formal = [
 
 [[rule]]
 section = "lean/Clock.lean"
-text = "the edit is refused (`clock-at-its-end`)"
+text = "-- The database's new state. none: refused with `clock-at-its-end`."
 formal = [
   "cbor-and-clocks.json#local-end-clock-at-the-end",
   "lean/Clock.lean#edit_refused",
@@ -360,57 +360,40 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockAtItsEn
 gap = "The printed error code is not compared."
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "Its change carries the new state as its timestamp."
-app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
-  "verification/stores/compare.py#edit",
+section = "lean/Clock.lean"
+text = "let near := [state, remote].filter fun t => ¬ FarAhead now t"
+formal = [
+  "cbor-and-clocks.json#receive-only-the-state-too-far",
+  "cbor-and-clocks.json#receive-only-the-remote-too-far",
+  "cbor-and-clocks.json#receive-remote-at-the-limit-full",
+  "lean/Clock.lean#past_the_limit",
 ]
-ge = ["verification/stores/compare.py#edit"]
+ge = "-"
 
 [[rule]]
 section = "lean/Clock.lean"
-text = "its new state is the largest of"
+text = "(near.filterMap next).foldr later ⟨now, 0⟩"
 formal = [
   "cbor-and-clocks.json#receive-now-largest",
   "cbor-and-clocks.json#receive-state-largest",
   "cbor-and-clocks.json#receive-remote-largest",
   "cbor-and-clocks.json#receive-remote-full",
-  "lean/Clock.lean#receiving",
-]
-ge = "-"
-
-[[rule]]
-section = "lean/Clock.lean"
-text = "but not if the state is far ahead"
-formal = ["cbor-and-clocks.json#receive-only-the-state-too-far"]
-ge = "-"
-
-[[rule]]
-section = "lean/Clock.lean"
-text = "but not if the change's timestamp is far ahead"
-formal = ["cbor-and-clocks.json#receive-only-the-remote-too-far"]
-ge = "-"
-
-[[rule]]
-section = "lean/Clock.lean"
-text = "takes the place of that time, or none if the wall time can't grow either"
-formal = [
   "cbor-and-clocks.json#receive-end-remote",
   "cbor-and-clocks.json#receive-end-state",
   "cbor-and-clocks.json#receive-end-both",
+  "lean/Clock.lean#receiving",
   "lean/Clock.lean#receive_in_range",
 ]
 ge = "-"
 
 [[rule]]
-section = "lean/Clock.lean"
-text = "The limit applies to the times that go in, not to the result."
-formal = [
-  "cbor-and-clocks.json#receive-remote-at-the-limit-full",
-  "lean/Clock.lean#past_the_limit",
+section = "the-hybrid-logical-clock"
+text = "An edit's change carries the new state as its timestamp"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+  "verification/stores/compare.py#edit",
 ]
-ge = "-"
+ge = ["verification/stores/compare.py#edit"]
 
 [[rule]]
 section = "the-hybrid-logical-clock"

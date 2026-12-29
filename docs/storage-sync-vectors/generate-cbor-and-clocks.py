@@ -134,8 +134,7 @@ WELL_FORMED_CBOR = [
 #
 # "The hybrid logical clock" in docs/storage-sync-next/identifiers-and-clocks.md,
 # whose exact steps are `edit` and `receive` in verification/lean/Clock.lean.
-# Each result is worked out by hand from their comments, and the rules below must give
-# the same.
+# Each result is worked out by hand, and the rules below must give the same.
 
 MIN, MAX = -2**63, 2**63 - 1
 # The edit is refused with the code clock-at-its-end.
