@@ -110,6 +110,7 @@ public actor SyncEngine {
     private var nextDiscovery: ContinuousClock.Instant?
     private var interval = SyncEngine.shortestInterval
     private var changeAtDiscovery: Int64?
+    private var hasListed = false
     private var discoveryFailed = false
 
     /// What there was to send at one moment. A file that is done can make a change
@@ -230,6 +231,9 @@ public actor SyncEngine {
             state = try await store.syncState()
         }
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
+        // Whoever retires this device waits for a complete listing. Only once, so that one that
+        // fails isn't tried again with each change of the database.
+        if hasListed, state.lastListing == nil { (hasListed, nextDiscovery) = (false, nil) }
         let nextLook = parts == nil ? nextDiscovery : nil
         if occasion == .now { await endWaits() }
         if let change = RemoteHasChanged(store.directory, state, configured: place) {
@@ -621,6 +625,7 @@ public actor SyncEngine {
                 await parts.uploader.forgetFailures()
             }
             let report = try await parts.discovery.run(isRepair: isRepair)
+            if !report.isListingUnfinished { hasListed = true }
             problems[.discovery] = [report.marksError].compactMap(\.self)
                 + report.failures.sorted { $0.key < $1.key }.map(DiscoveryFailure.init)
             if await parts.discovery.hasLostOwnStatus { await parts.uploader.statusIsLost() }

@@ -2012,7 +2012,8 @@ func eventually(
             #expect(status == 0, "\(text)")
             #expect(text.contains(
                 "1 change is not sent, and lost if this device is erased before it rejoins. "
-                    + "Everything else was sent to \(mac.place)."), "\(text)")
+                    + "As far as this device knows, everything else was sent to \(mac.place); --force "
+                    + "didn't check that."), "\(text)")
             #expect(try await store.unsentChanges().count == 1)
             #expect(try await mac.run(["rejoin", "g"]).status == 0)
             try await eventually { try await store.unsentChanges().count == 0 }
@@ -2042,7 +2043,7 @@ func eventually(
         return state.isRejoinRequested || retirement?.isRequested == true
     }
 
-    @Test(arguments: [["retire", "g"], ["retire", "g", "--force"], ["rejoin", "g"]])
+    @Test(arguments: [["retire", "g", "--force"], ["rejoin", "g"]])
     func interruptedRequest(words: [String]) async throws {
         try await withBusyEngine { mac, store, lock in
             defer { withExtendedLifetime(lock) {} }
@@ -2060,11 +2061,24 @@ func eventually(
         }
     }
 
+    @Test func interruptedBeforeTheListing() async throws {
+        try await withBusyEngine { mac, store, lock in
+            defer { withExtendedLifetime(lock) {} }
+            let command = Task { try await mac.run(["retire", "g"]) }
+            try await eventually { try await store.syncState().lastListing == nil }
+            command.cancel()
+            let (status, text) = try await command.value
+            #expect(status == 130)
+            #expect(text.contains("The request was taken back, and nothing was done (interrupted)"))
+            #expect(try await !isAsked(store))
+        }
+    }
+
     /// The engine may be writing the status at the interruption.
     @Test func interruptedDuringTheWrite() async throws {
         try await withBusyEngine { mac, store, lock in
             defer { withExtendedLifetime(lock) {} }
-            let command = Task { try await mac.run(["retire", "g"]) }
+            let command = Task { try await mac.run(["retire", "g", "--force"]) }
             try await eventually { try await isAsked(store) }
             try await store.beginRetirement(
                 of: try await store.deviceID(), isStopped: { false })

@@ -861,7 +861,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
             try await store.retirement(of: id)?.isRequested == true
         }
         try await suspend(service, syncing: store)
-        let interrupted = try device.start(["retire", "g"])
+        let interrupted = try device.start(["retire", "g", "--force"])
         try await eventually("it asks") { try await isAsked() }
         interrupted.process.interrupt()
         try await end(of: interrupted.process)
@@ -871,7 +871,7 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         #expect(try await !isAsked())
 
         // One that was killed can't take it back. The engine finds it too old.
-        let killed = try device.start(["retire", "g"])
+        let killed = try device.start(["retire", "g", "--force"])
         try await eventually("it asks again") { try await isAsked() }
         kill(killed.process.processIdentifier, SIGKILL)
         try await end(of: killed.process)

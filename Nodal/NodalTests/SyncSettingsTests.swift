@@ -215,7 +215,7 @@ import Testing
             try await store.recordListing(missing: missing, needsUpgrade: false)
             settings.retireThisDevice()
             let action = try #require(settings.action)
-            #expect(action.explanation?.contains("repair the bucket first") == true)
+            #expect(action.explanation?.contains("If the bucket lacks any of them, repair it first") == true)
             action.start(action.choices[0])
             guard case .failed(let text) = try await end(settings) else {
                 Issue.record("\(action.phase)")

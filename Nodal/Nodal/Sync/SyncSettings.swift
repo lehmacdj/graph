@@ -220,9 +220,11 @@ final class SyncSettings: Identifiable {
                 longer wait for it. The graph stays here, and what you change in it afterwards reaches \
                 no other device. It can rejoin as a new device.
 
-                If the bucket is known to lack changes that this device holds, repair the bucket first.
+                Before that, this device compares its changes with the whole bucket. If the bucket lacks any \
+                of them, repair it first.
 
-                Without sending, what isn't sent and what the bucket lacks may stay only here.
+                Without sending, nothing is compared, and what isn't sent and what the bucket lacks may \
+                stay only here.
                 """,
             .init(label: "Retire this device", isDestructive: true) { try await $0.retireThis(isForced: false) },
             .init(label: "Retire without sending", isDestructive: true) {

@@ -219,7 +219,7 @@ extension LogStore {
     @Test(arguments: Damage.allCases) func retiresByForce(damage: Damage) async throws {
         let (a, _, _) = try await edited(World(), damage)
         let outcome = try await a.perform(.retireThis(isForced: true))
-        #expect(outcome == .retiredThis(unsent: damage.count))
+        #expect(outcome == .retiredThis(unsent: damage.count, isForced: true))
     }
 
     @Test(arguments: Damage.allCases) func retiredByAnother(damage: Damage) async throws {

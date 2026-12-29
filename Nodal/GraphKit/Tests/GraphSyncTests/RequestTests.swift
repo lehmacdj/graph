@@ -287,7 +287,7 @@ private actor SlowEntry: GraphEntry {
     private func ask(_ kind: Kind, _ a: Machine, _ b: Machine) async throws {
         switch kind {
         case .another: try await a.store.requestRetirement(of: try await b.id())
-        case .this: #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: false))
+        case .this: #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true) == .isAsked)
         case .rejoin: try await a.store.requestRejoin(of: try await a.id())
         }
     }
@@ -295,7 +295,8 @@ private actor SlowEntry: GraphEntry {
     private func request(_ kind: Kind, _ b: Machine) async throws -> DeviceRequest.Kind {
         switch kind {
         case .another: .retire(try await b.id())
-        case .this: .retireThis(isForced: false)
+        // Without --force, nothing is asked before a listing.
+        case .this: .retireThis(isForced: true)
         case .rejoin: .rejoin
         }
     }
@@ -632,7 +633,7 @@ private actor SlowEntry: GraphEntry {
         let (file, node) = try await loseFile(of: a)
         try await a.addFile(101, of: node)
         let outcome = try await a.perform(.retireThis(isForced: true))
-        #expect(outcome == .retiredThis(unsent: 0, files: 1))
+        #expect(outcome == .retiredThis(unsent: 0, files: 1, isForced: true))
         #expect("\(outcome)".contains("1 file is not sent, and lost if this device is erased"))
         #expect(await !statuses.hasFile(file))
         try await base.expectWhole([a, b])
@@ -687,7 +688,8 @@ private actor SlowEntry: GraphEntry {
             WITH RECURSIVE number (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM number WHERE i < \(more))
             SELECT 1000000 + i, CAST('test' || i AS BLOB), 3, 1 FROM number
             """)
-        #expect(try await a.perform(.retireThis(isForced: true)) == .retiredThis(unsent: more))
+        #expect(
+            try await a.perform(.retireThis(isForced: true)) == .retiredThis(unsent: more, isForced: true))
     }
 
     // MARK: Retired

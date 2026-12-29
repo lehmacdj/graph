@@ -40,11 +40,12 @@ extension Machine {
 extension DeviceRequest.Outcome {
     /// In the bucket of these tests.
     static func retiredThis(
-        unsent: Int, missing: Int = 0, files: Int = 0, isRepairing: Bool = false
+        unsent: Int, missing: Int = 0, files: Int = 0, isRepairing: Bool = false,
+        isForced: Bool = false
     ) -> Self {
-        .retiredThis(
+        .retiredThis(.init(
             unsent: unsent, missing: missing, files: files, isRepairing: isRepairing,
-            remote: testRemote)
+            isForced: isForced, remote: testRemote))
     }
 }
 
@@ -409,7 +410,7 @@ struct Statuses: Sendable {
     @Test func stopAfterTheStatus() async throws {
         let (a, b) = try await pair()
         let key = statuses.key(try await a.id())
-        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: false))
+        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true) == .isAsked)
         let copy = Shared<Machine?>(nil)
         world.old.after { request, asked in
             if copy.value != nil { throw Stopped() }
@@ -453,9 +454,11 @@ struct Statuses: Sendable {
         try await a.addFile(9)
         let unsent = try await a.store.unsentIDs()
         let outcome = try await a.perform(.retireThis(isForced: true))
-        #expect(outcome == .retiredThis(unsent: 1))
+        #expect(outcome == .retiredThis(unsent: 1, isForced: true))
         #expect("\(outcome)".contains("1 change is not sent, and lost if this device is erased"))
-        #expect("\(outcome)".contains("Everything else was sent to \(testRemote)."))
+        #expect("\(outcome)".contains(
+            "As far as this device knows, everything else was sent to \(testRemote); --force didn't "
+                + "check that."))
         #expect(try await a.store.unsentIDs() == unsent)
         #expect(unsent.count == 1)
         try await b.cycle()
@@ -523,10 +526,10 @@ struct Statuses: Sendable {
         try await loseAChange(of: a)
         try await a.cycle()
         let outcome = try await a.perform(.retireThis(isForced: true))
-        #expect(outcome == .retiredThis(unsent: 0, missing: 1))
+        #expect(outcome == .retiredThis(unsent: 0, missing: 1, isForced: true))
         #expect("\(outcome)".contains("The bucket lacks 1 change that this device holds"))
         #expect("\(outcome)".contains("A rejoin alone doesn't send that: run ge sync repair"))
-        #expect("\(outcome)".contains("Everything else was sent to \(testRemote)."))
+        #expect("\(outcome)".contains("everything else was sent to \(testRemote); --force didn't"))
         try await a.perform(.rejoin)
         try await a.cycle()
         try await b.cycle()
@@ -556,6 +559,106 @@ struct Statuses: Sendable {
         #expect(hasWaited.value)
         #expect(try await !a.store.isAsked())
         try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
+    /// Neither the table nor its index says any more that the edit isn't sent.
+    @Test func markDamagedSinceTheLastListing() async throws {
+        let (a, b) = try await pair()
+        try await a.cycle()
+        try await a.addNode()
+        try await a.store.setMark(0, "not_sent = 1")
+        #expect(try await !a.store.syncState().isListingDue)
+        await expectFailure("(changes-missing)") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        #expect(try await !a.store.isAsked())
+        try await a.store.requestRepair()
+        #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        try await expectWhole([a, b])
+    }
+
+    /// The daily listing is due, and would show it.
+    @Test func bucketLacksAChangeThatNoListingHasShown() async throws {
+        let (a, b) = try await pair()
+        try await loseAChange(of: a)
+        #expect(try await a.store.syncState().isListingDue)
+        #expect(try await a.store.missingChangesHeld() == 0)
+        await expectFailure("(changes-missing)") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
+    /// The listing finds an edit that the index lacks. That is sent, and listed again.
+    @Test func listingFindsAnUnsentEdit() async throws {
+        let (a, b) = try await pair()
+        try await a.cycle()
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        try await a.addNode()
+        let edits = try await a.store.unsentIDs()
+        try await a.store.hideUnsent()
+        #expect(try await a.finish(request) == .retiredThis(unsent: 0))
+        try await b.cycle()
+        #expect(try await b.store.changeIDs().isSuperset(of: edits))
+        try await expectWhole([a, b])
+    }
+
+    /// An engine that has just looked lists at once, and one that is offline goes on waiting.
+    @Test func waitsForTheListing() async throws {
+        let (a, b) = try await pair()
+        try await a.cycle()
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        world.old.before { _, _ in throw URLError(.notConnectedToInternet) }
+        for _ in 0..<2 {
+            _ = try await a.device()?.engine.cycle(.due)
+            guard case .waiting(let waiting) = try await request.advance() else { throw Stopped() }
+            #expect(waiting.isListing && !waiting.hasAsked && waiting.problem != nil)
+            #expect("\(waiting)".hasPrefix("Waiting for a listing of the whole bucket"))
+        }
+        await #expect { try await request.giveUp("no network (test)") } throws: {
+            "\($0)".contains("it isn't known whether the bucket lacks anything")
+                && "\($0)".hasSuffix("(changes-not-sent)")
+        }
+        #expect(try await !a.store.isAsked())
+        #expect(try await !a.store.syncState().isRetired)
+        world.old.before(nil)
+
+        try await a.cycle()
+        let again = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        _ = try await a.device()?.engine.cycle(.due)
+        #expect(try await a.store.syncState().lastListing != nil)
+        #expect(try await a.finish(again) == .retiredThis(unsent: 0))
+        try await expectWhole([a, b])
+    }
+
+    /// The command is killed after the listing. The next one doesn't go by that.
+    @Test func stopAfterTheListing() async throws {
+        var (a, b) = try await pair()
+        _ = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        try await a.cycle()
+        #expect(try await a.store.syncState().lastListing != nil)
+        a = try await a.restarted()
+        #expect(try await !a.store.isAsked())
+        try await a.addNode()
+        try await a.store.setMark(0, "not_sent = 1")
+        await expectFailure("(changes-missing)") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
+    /// The engine stops before the listing that is due, and the next one makes it.
+    @Test func stopBeforeTheListing() async throws {
+        let (a, b) = try await pair()
+        try await a.cycle()
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        await a.stopEngine()
+        guard case .waiting(let waiting) = try await request.advance() else { throw Stopped() }
+        #expect(waiting.isListing)
+        #expect(try await a.finish(request) == .retiredThis(unsent: 0))
         try await expectWhole([a, b])
     }
 
@@ -607,7 +710,8 @@ struct Statuses: Sendable {
             let isThere = await statuses.hasFile(file)
             hasFile.change { $0 = isThere }
         }
-        #expect(try await a.finish(request) == .retiredThis(unsent: 0, isRepairing: isForced))
+        #expect(try await a.finish(request) == .retiredThis(
+            unsent: 0, isRepairing: isForced, isForced: isForced))
         world.old.before(nil)
         #expect(hasFile.value == !isForced)
         #expect(await statuses.hasFile(file) == !isForced)
@@ -620,7 +724,7 @@ struct Statuses: Sendable {
     /// A repair that is asked for after the request comes first again.
     @Test func repairAfterTheRequest() async throws {
         let (a, b) = try await pair()
-        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        let request = try await DeviceRequest.begin(.retireThis(isForced: true), a.store, entry: a)
         #expect(try await a.store.syncState().isRetiring)
         try await a.store.requestRepair()
         await expectFailure("(repair-requested)") { _ = try await a.finish(request) }
@@ -698,8 +802,8 @@ struct Statuses: Sendable {
         let isAsked = Shared(false)
         world.old.before { [store = a.store] request, key in
             guard request == .put, key.contains("/ops/v1/") else { return }
-            let hasAsked = try await store.requestOwnRetirement(of: store.deviceID(), isForced: true)
-            isAsked.change { $0 = hasAsked }
+            let now = try await store.requestOwnRetirement(of: store.deviceID(), isForced: true)
+            isAsked.change { $0 = now == .isAsked }
         }
         try await a.cycle()
         world.old.before(nil)
@@ -749,7 +853,7 @@ struct Statuses: Sendable {
         var (a, b) = try await pair()
         a = try await a.restarted()
         let key = statuses.key(try await a.id())
-        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: false))
+        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true) == .isAsked)
         world.old.after { [store = a.store] request, asked in
             guard request == .get, asked == key else { return }
             if isRepair {
@@ -773,7 +877,7 @@ struct Statuses: Sendable {
             INSERT INTO device (device, count, read_to, retire_requested_ms)
             VALUES (X'\(String(repeating: "ff", count: 16))', 0, 0, \(world.clock.wall))
             """)
-        try await a.perform(.retireThis(isForced: false))
+        try await a.perform(.retireThis(isForced: true))
         #expect(try await !a.store.isAsked())
         let last = DeviceID(uncheckedBytes: Data(repeating: 0xff, count: 16))
         #expect(try await a.store.retirement(of: last)?.error?.contains("(device-retired)") == true)
@@ -794,7 +898,7 @@ struct Statuses: Sendable {
             _ = try await a.finish(request)
         }
         #expect(try await !a.store.syncState().isRetired)
-        #expect(try await a.perform(.retireThis(isForced: true)) == .retiredThis(unsent: 1))
+        #expect(try await a.perform(.retireThis(isForced: true)) == .retiredThis(unsent: 1, isForced: true))
         chmod(path, 0o644)
     }
 
@@ -835,7 +939,7 @@ struct Statuses: Sendable {
         let id = try await a.id()
         try await a.addFile(9)
         // This would mean the old id, which a copy may use.
-        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true))
+        #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true) == .isAsked)
         try await a.perform(.rejoin)
         #expect(try await statuses.read(id)?.retired == nil)
         try await expectWhole([a, b])
@@ -1023,7 +1127,7 @@ struct Statuses: Sendable {
         try await a.store.requestRejoin(of: try await a.id())
         if !isRetired {
             try await a.store.requestRetirement(of: try await b.id())
-            #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true))
+            #expect(try await a.store.requestOwnRetirement(of: try await a.id(), isForced: true) == .isAsked)
         }
         // This step alone.
         await a.set(ConfiguredGraph(targetGraph, remote: newOptions))

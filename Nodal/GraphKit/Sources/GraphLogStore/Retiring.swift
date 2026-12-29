@@ -51,54 +51,74 @@ extension LogStore {
         announceChange()
     }
 
+    /// What a call of `requestOwnRetirement` has done.
+    public enum OwnRetirement: Sendable {
+        case isAsked
+        /// Everything is sent, and a complete listing is due that has to confirm it.
+        case awaitsListing
+        case hasToWait
+    }
+
     /// Asks the engine to retire this device, if nothing has to come before. The
     /// engine doesn't know of `isForced`, so whoever asks calls this until it is true:
     /// - always, a repair has to know what the bucket lacks. A graph whose first-sync
     ///   check hasn't ended has such a repair too;
     /// - unless it is forced, no repair is asked for or going on, and every change is
-    ///   sent, and every file that was missing and is here again.
-    ///
-    /// The bucket can lack a change that is marked as sent, so `missing_changes` counts too.
+    ///   sent, and every file that was missing and is here again. Then a complete listing
+    ///   has to confirm it: the bucket can lack a change that is marked as sent, and what
+    ///   `missing_changes` says from an earlier listing can be too old.
     ///
     /// From then on, the engine sends nothing more.
     /// - Parameter device: the id that the user saw. After a rejoin meanwhile, this throws
     ///   `lookAgain`, since it would retire the new device.
-    /// - Returns: whether it has asked.
-    public func requestOwnRetirement(of device: DeviceID, isForced: Bool) async throws -> Bool {
-        func isReady() throws -> Bool {
-            let stage = try tables.repairStage()
-            if isForced { return stage != .reading }
-            guard stage == nil else { return false }
-            let missing = try missingChangesHeld()
-            if missing > 0 { throw LogStoreError.bucketLacksChanges(missing, directory) }
-            return try db.row("SELECT 1 FROM change WHERE not_sent = 1 LIMIT 1") == nil
-                && returnedFiles().isEmpty
-        }
-        func check() throws {
-            try checkRequest()
+    /// - Parameter awaitsListing: whether the last call returned that. A listing from before
+    ///   doesn't count.
+    public func requestOwnRetirement(
+        of device: DeviceID, isForced: Bool, awaitsListing: Bool = false
+    ) async throws -> OwnRetirement {
+        func next() throws -> OwnRetirement {
             guard try tables.deviceID() == device else { throw LogStoreError.lookAgain }
             guard try !tables.isRetired(device) else { throw LogStoreError.retiredDevice }
+            let stage = try tables.repairStage()
+            if isForced { return stage == .reading ? .hasToWait : .isAsked }
+            guard stage == nil else { return .hasToWait }
+            let missing = try missingChangesHeld()
+            if missing > 0 { throw LogStoreError.bucketLacksChanges(missing, directory) }
+            guard try db.row("SELECT 1 FROM change WHERE not_sent = 1 LIMIT 1") == nil,
+                try returnedFiles().isEmpty
+            else { return .hasToWait }
+            // It takes no edits yet, so all that it holds came from the bucket.
+            if try tables.maintenance() == .joining { return .isAsked }
+            return try awaitsListing && tables.syncState(SyncStateKey.lastListing) != nil
+                ? .isAsked : .awaitsListing
         }
-        let mayAsk = try read {
-            try check()
-            return try isReady()
+        let now = try read {
+            try checkRequest()
+            return try next()
         }
-        guard mayAsk else { return false }
-        let hasAsked = try await transaction(by: .request) {
-            try check()
-            guard try isReady() else { return false }
-            // A device that is still joining has no row.
-            try db.run(
-                """
-                INSERT INTO device (device, count, read_to, retire_requested_ms)
-                VALUES (?, 0, 0, ?)
-                ON CONFLICT (device) DO UPDATE SET
-                  retire_requested_ms = excluded.retire_requested_ms, retire_error = NULL
-                """, [device, options.now()])
-            return true
+        if now == .hasToWait || now == .awaitsListing && awaitsListing { return now }
+        let written = try await transaction(by: .request) {
+            try checkRequest()
+            let now = try next()
+            switch now {
+            case .hasToWait: break
+            case .awaitsListing:
+                // That makes one due.
+                if !awaitsListing { try tables.dropSyncState(SyncStateKey.lastListing) }
+            case .isAsked:
+                // A device that is still joining has no row.
+                try db.run(
+                    """
+                    INSERT INTO device (device, count, read_to, retire_requested_ms)
+                    VALUES (?, 0, 0, ?)
+                    ON CONFLICT (device) DO UPDATE SET
+                      retire_requested_ms = excluded.retire_requested_ms, retire_error = NULL
+                    """, [device, options.now()])
+            }
+            return now
         }
-        if hasAsked { announceChange() }
-        return hasAsked
+        if written != .hasToWait { announceChange() }
+        return written
     }
 
     /// Asks the engine to give this database a new device id.

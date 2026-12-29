@@ -19,28 +19,39 @@ public actor DeviceRequest {
         case rejoin
     }
 
+    /// What only this device may have after its retirement.
+    public struct Left: Sendable, Equatable {
+        /// How many changes only this device has.
+        public var unsent = 0
+        /// How many changes that this device holds the bucket is known to lack, although they
+        /// were sent.
+        public var missing = 0
+        /// How many files are here again that the bucket lacked.
+        public var files = 0
+        /// Whether a repair hasn't ended.
+        public var isRepairing = false
+        /// Whether no complete listing has confirmed the rest.
+        public var isForced = false
+        /// Where it has sent everything else.
+        public var remote: SyncRemote?
+    }
+
     public enum Outcome: Sendable, Equatable, CustomStringConvertible {
         case retired(label: String)
-        /// - Parameter unsent: how many changes only this device has.
-        /// - Parameter missing: how many changes that this device holds the bucket is known to
-        ///   lack, although they were sent.
-        /// - Parameter files: how many files are here again that the bucket lacked.
-        /// - Parameter isRepairing: whether a repair hasn't ended.
-        /// - Parameter remote: where it has sent everything else.
-        case retiredThis(
-            unsent: Int, missing: Int, files: Int, isRepairing: Bool, remote: SyncRemote?)
+        case retiredThis(Left)
         case rejoined(as: DeviceID)
 
         public var description: String {
             switch self {
             case .retired(let label):
                 return "The device \(label) is retired. It stops syncing when it next connects"
-            case .retiredThis(let unsent, let missing, let files, let isRepairing, let remote):
-                let left = DeviceRequest.unsent(unsent, files)
-                let isWhole = left == nil && missing == 0 && !isRepairing
+            case .retiredThis(let left):
+                let (missing, isForced) = (left.missing, left.isForced)
+                let unsent = DeviceRequest.unsent(left.unsent, left.files)
+                let isWhole = unsent == nil && missing == 0 && !left.isRepairing
                 return [
                     "This device is retired, and no longer syncs",
-                    left.map {
+                    unsent.map {
                         "\($0) not sent, and lost if this device is erased before it "
                             + "rejoins"
                     },
@@ -49,14 +60,16 @@ public actor DeviceRequest {
                             + "this device holds, maybe as the only one. A rejoin alone doesn't send "
                             + "that: run ge sync repair after it, before this device is erased"
                         : nil,
-                    isRepairing
+                    left.isRepairing
                         ? "The repair of the bucket hasn't ended, and goes on after a rejoin. Until "
                             + "then, the bucket can lack changes and files that only this device "
                             + "has, and they are lost if it is erased" : nil,
                     // It can't know whether the others have moved.
-                    remote.map {
-                        "Everything \(isWhole ? "" : "else ")was sent to "
-                            + "\($0). If the graph has moved to another bucket, let this device "
+                    left.remote.map {
+                        (isForced ? "As far as this device knows, everything" : "Everything")
+                            + " \(isWhole ? "" : "else ")was sent to \($0)"
+                            + (isForced ? "; --force didn't check that" : "")
+                            + ". If the graph has moved to another bucket, let this device "
                             + "rejoin and move there before it is erased"
                     },
                 ].compactMap(\.self).joined(separator: ". ")
@@ -75,6 +88,8 @@ public actor DeviceRequest {
         public var files = 0
         public var isFirstSyncPending = false
         public var isRepairing = false
+        /// Whether everything is sent, and the listing that confirms it hasn't ended.
+        public var isListing = false
         /// Whether the engine has been asked to retire this device, or to do what else
         /// was wanted. Before that, a stop of this program leaves nothing.
         public var hasAsked = false
@@ -92,6 +107,9 @@ public actor DeviceRequest {
                     ? "Waiting until the repair of the bucket knows what is missing there"
                     : "Waiting for the repair of the bucket to end, which can take long. --force "
                         + "doesn't wait for that, and what the repair hasn't sent stays only here"
+            } else if isListing {
+                "Waiting for a listing of the whole bucket, which shows whether it lacks anything "
+                    + "that this device holds. --force doesn't wait for that"
             } else {
                 "\(DeviceRequest.unsent(unsent, files) ?? "0 changes are") still to be sent"
             }
@@ -110,6 +128,7 @@ public actor DeviceRequest {
     /// The graph when this began.
     private let source: SyncState
     private var hasAsked = false
+    private var awaitsListing = false
 
     private init(
         _ kind: Kind, _ store: LogStore, _ entry: any GraphEntry, _ source: SyncState
@@ -156,8 +175,9 @@ public actor DeviceRequest {
             try await store.requestRetirement(of: device)
             hasAsked = true
         case .retireThis(let isForced):
-            hasAsked = try await store.requestOwnRetirement(
-                of: source.device, isForced: isForced)
+            let now = try await store.requestOwnRetirement(
+                of: source.device, isForced: isForced, awaitsListing: awaitsListing)
+            (hasAsked, awaitsListing) = (now == .isAsked, now == .awaitsListing)
         case .rejoin:
             try await store.requestRejoin(of: source.device)
             hasAsked = true
@@ -224,13 +244,13 @@ public actor DeviceRequest {
                 !now.isRequested, now.error == nil
             else { return nil }
             return .retired(label: try await store.label(of: device))
-        case .retireThis:
+        case .retireThis(let isForced):
             guard state.isRetired else { return nil }
-            return .retiredThis(
+            return .retiredThis(Left(
                 unsent: try await store.exactUnsentCount(),
                 missing: try await store.missingChangesHeld(),
                 files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
-                remote: state.remote)
+                isForced: isForced, remote: state.remote))
         case .rejoin:
             return state.device == source.device ? nil : .rejoined(as: state.device)
         }
@@ -269,7 +289,7 @@ public actor DeviceRequest {
         var waiting = Waiting(
             unsent: try await store.unsentCount(through: .max),
             isFirstSyncPending: state.isFirstSyncPending, isRepairing: state.repair != nil,
-            hasAsked: hasAsked, problem: state.lastError)
+            isListing: awaitsListing, hasAsked: hasAsked, problem: state.lastError)
         if case .retireThis(let isForced) = kind { waiting.isForced = isForced }
         // That it is retired is no problem of a rejoin.
         if kind == .rejoin, state.isRetired { waiting.problem = nil }
@@ -297,7 +317,8 @@ public actor DeviceRequest {
             throw DeviceRequestError.notSent(
                 unsent: try await store.unsentCount(through: .max),
                 files: try await store.returnedFiles().count,
-                isRepairing: try await store.syncState().repair != nil, reason: reason)
+                isRepairing: try await store.syncState().repair != nil, isListing: awaitsListing,
+                reason: reason)
         }
         throw DeviceRequestError.gaveUp(reason: reason)
     }
@@ -364,8 +385,9 @@ public enum DeviceRequestError: Error, Equatable, CustomStringConvertible, Local
     case failed(String)
     /// The request is gone, and wasn't carried out.
     case dropped
-    /// This device isn't retired, since something is still to be sent.
-    case notSent(unsent: Int, files: Int, isRepairing: Bool, reason: String)
+    /// This device isn't retired, since something is still to be sent, or nothing has confirmed
+    /// that everything is.
+    case notSent(unsent: Int, files: Int, isRepairing: Bool, isListing: Bool, reason: String)
     /// The request was taken back.
     case gaveUp(reason: String)
 
@@ -375,10 +397,12 @@ public enum DeviceRequestError: Error, Equatable, CustomStringConvertible, Local
         case .dropped:
             return "The sync service didn't carry this out, since another program took the request "
                 + "back or this computer slept meanwhile. Try again (request-dropped)"
-        case .notSent(let unsent, let files, let isRepairing, let reason):
+        case .notSent(let unsent, let files, let isRepairing, let isListing, let reason):
             let what = [
                 DeviceRequest.unsent(unsent, files).map { "\($0) not uploaded yet" },
                 isRepairing ? "the repair of the bucket hasn't ended" : nil,
+                isListing
+                    ? "it isn't known whether the bucket lacks anything that this device holds" : nil,
             ].compactMap(\.self).joined(separator: ", and ")
             return "This device wasn't retired\(what.isEmpty ? "" : ", since \(what)"): \(reason). "
                 + "With --force it is retired without that, and what isn't sent stays only here "
