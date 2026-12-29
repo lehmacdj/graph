@@ -218,7 +218,7 @@ public actor DeviceRequest {
         case .retireThis:
             guard state.isRetired else { return nil }
             return .retiredThis(
-                unsent: try await store.unsentCount(through: .max),
+                unsent: try await store.exactUnsentCount(),
                 files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
                 remote: state.remote)
         case .rejoin:

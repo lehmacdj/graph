@@ -81,7 +81,7 @@ extension LogStore {
             let log = try db.row(
                 """
                 SELECT count(*), CAST(total(length) AS INTEGER),
-                  CAST(total(\(Self.isUnsentAnywhere)) AS INTEGER)
+                  CAST(total(\(isUnsentAnywhere())) AS INTEGER)
                 FROM change NOT INDEXED WHERE state <> 0
                 """)!
             let rows = try devices.map { record in

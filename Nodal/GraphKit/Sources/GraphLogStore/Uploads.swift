@@ -3,6 +3,7 @@ import Foundation
 import GraphEncryption
 import GraphLog
 import GraphStore
+import os
 
 /// A segment that is ready to be sealed and uploaded.
 public struct PreparedSegment: Sendable {
@@ -237,16 +238,31 @@ extension LogStore {
     /// has more. Neither is always the right one, and it does no harm to send a change again. So
     /// one that either names counts as not sent, and also one whose mark is neither 0 nor 1.
     ///
-    /// The subquery reads only the index, and the rest the whole table.
-    static let isUnsentAnywhere =
-        "state <> 0 AND (not_sent IS NOT 0 OR n IN (SELECT n FROM change WHERE not_sent = 1))"
+    /// The subquery reads only the index, and the rest the whole table. The index is named, since
+    /// with some statistics SQLite would read both from the table.
+    func isUnsentAnywhere() throws -> String {
+        guard try hasUnsentIndex() else { return "state <> 0 AND not_sent IS NOT 0" }
+        return """
+            state <> 0 AND (not_sent IS NOT 0
+              OR n IN (SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1))
+            """
+    }
+
+    /// False also if it is defined in another way.
+    private func hasUnsentIndex() throws -> Bool {
+        let actual = try db.row("SELECT sql FROM sqlite_schema WHERE name = 'change_not_sent'")?[0].text
+        return actual?.split(whereSeparator: \.isWhitespace)
+            == LogSchema.unsentIndex.split(whereSeparator: \.isWhitespace)
+    }
+
+    private static let logger = Logger(subsystem: "io.github.lehmacdj.graph", category: "log")
 
     /// How many aren't sent, for whoever could give up the graph's directory by the answer. This
     /// reads the whole table.
     public func exactUnsentCount() throws -> Int {
         try read {
             Int(try db.row(
-                "SELECT count(*) FROM change NOT INDEXED WHERE \(Self.isUnsentAnywhere)")!.int(0))
+                "SELECT count(*) FROM change NOT INDEXED WHERE \(isUnsentAnywhere())")!.int(0))
         }
     }
 
@@ -255,25 +271,36 @@ extension LogStore {
     ///
     /// This reads the whole table, so it is only for each complete listing, which a repair
     /// begins with too, and for a request to retire this device.
+    ///
+    /// It also makes the index again if it is missing or another one has its name. A rebuild
+    /// refuses a graph with any other such damage. But it names `ge sync repair` as what saves the
+    /// changes, and that must always have a way to run.
     public func mendUnsentMarks() async throws {
         unsentMarkChecks += 1
-        // With some statistics, SQLite would read both from the table, and find them equal.
-        let isRight = try read {
-            try db.row(
+        let (hasIndex, isRight) = try read {
+            guard try hasUnsentIndex() else { return (false, false) }
+            let isRight = try db.row(
                 """
                 WITH listed AS MATERIALIZED (
                   SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)
                 SELECT count(*) = total(n IN listed) AND count(*) = (SELECT count(*) FROM listed)
                 FROM change NOT INDEXED WHERE not_sent IS NOT 0
                 """)!.int(0) == 1
+            return (true, isRight)
         }
         if isRight { return }
         try await transaction(by: .request) {
+            if try !hasUnsentIndex() {
+                try db.run("DROP INDEX IF EXISTS change_not_sent")
+                try db.run(LogSchema.unsentIndex)
+            }
             // First, since the index is then made from the table.
             try db.run(
-                "UPDATE change SET not_sent = 1 WHERE not_sent IS NOT 1 AND \(Self.isUnsentAnywhere)")
+                "UPDATE change SET not_sent = 1 WHERE not_sent IS NOT 1 AND \(isUnsentAnywhere())")
             try db.run("REINDEX change_not_sent")
         }
+        Self.logger.notice(
+            "mended the marks of unsent changes; the index was \(hasIndex ? "there" : "missing", privacy: .public)")
         announceChange()
     }
 

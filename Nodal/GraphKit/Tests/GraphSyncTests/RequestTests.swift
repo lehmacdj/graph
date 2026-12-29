@@ -685,7 +685,7 @@ private actor SlowEntry: GraphEntry {
             """
             INSERT INTO change (n, id, state, not_sent)
             WITH RECURSIVE number (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM number WHERE i < \(more))
-            SELECT 1000000 + i, CAST('test' || i AS BLOB), 0, 1 FROM number
+            SELECT 1000000 + i, CAST('test' || i AS BLOB), 3, 1 FROM number
             """)
         #expect(try await a.perform(.retireThis(isForced: true)) == .retiredThis(unsent: more))
     }

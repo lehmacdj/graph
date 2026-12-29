@@ -2512,37 +2512,38 @@ spec_labelsInCommands = do
             execute g.database "INSERT OR REPLACE INTO sync_state VALUES (?, ?)" [SQLText key, value]
           opening = ge dir "nid" <&> \(code, _, err) -> (code, lines (decodeUtf8 err :: Text))
           command name = "`ge sync " <> name <> " " <> pack dir <> "`"
-          notRunning n =
-            "warning: nothing syncs this graph now; "
-              <> n
-              <> " to be sent. "
+          notRunning waiting =
+            "warning: nothing syncs this graph now"
+              <> waiting
+              <> ". "
               <> command "status"
               <> " says more (sync-service-not-running)"
+          oneWaits = "; 1 change waits to be sent"
       set "last_error" (SQLText "no network (offline)")
       opening `shouldReturn` (0, [])
       withLogGraph "ge test" (pure ()) dir \g -> do
         execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
         execute g.database "DELETE FROM sync_state" []
         execute g.database "UPDATE change SET not_sent = n = 1" []
-      opening `shouldReturn` (0, [notRunning "1 change waits"])
+      opening `shouldReturn` (0, [notRunning oneWaits])
       withLogGraph "ge test" (pure ()) dir \g -> execute g.database "UPDATE change SET not_sent = 0" []
-      opening `shouldReturn` (0, [notRunning "0 changes wait"])
-      -- what only the table or only its index names counts too
-      let marks mark = "UPDATE change SET not_sent = " <> mark <> ";"
-          one = "n = 1"
-      for_ [("0", one), (one, "0")] \(inIndex, inTable) -> do
-        withLogGraph "ge test" (pure ()) dir \g ->
-          executeScript g.database $
-            marks inIndex
-              <> "CREATE TEMP TABLE kept AS SELECT * FROM sqlite_schema WHERE name = 'change_not_sent';\
-                 \PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'change_not_sent';\
-                 \PRAGMA writable_schema = RESET;"
-              <> marks inTable
-              <> "PRAGMA writable_schema = ON; INSERT INTO sqlite_schema SELECT * FROM kept;\
-                 \PRAGMA writable_schema = RESET"
-        opening `shouldReturn` (0, [notRunning "1 change waits"])
-        withLogGraph "ge test" (pure ()) dir \g ->
-          executeScript g.database ("REINDEX change_not_sent;" <> marks "0")
+      opening `shouldReturn` (0, [notRunning ""])
+      -- it counts by the index, so if that lacks a change, it says nothing of any
+      withLogGraph "ge test" (pure ()) dir \g ->
+        executeScript
+          g.database
+          "CREATE TEMP TABLE kept AS SELECT * FROM sqlite_schema WHERE name = 'change_not_sent';\
+          \PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'change_not_sent';\
+          \PRAGMA writable_schema = RESET; UPDATE change SET not_sent = n = 1;\
+          \PRAGMA writable_schema = ON; INSERT INTO sqlite_schema SELECT * FROM kept;\
+          \PRAGMA writable_schema = RESET"
+      opening `shouldReturn` (0, [notRunning ""])
+      withLogGraph "ge test" (pure ()) dir \g -> executeScript g.database "DROP INDEX change_not_sent"
+      opening `shouldReturn` (0, [notRunning oneWaits])
+      withLogGraph "ge test" (pure ()) dir \g ->
+        executeScript
+          g.database
+          "UPDATE change SET not_sent = 0; CREATE INDEX change_not_sent ON change (n) WHERE not_sent = 1"
       withLogGraph "ge test" (pure ()) dir \g ->
         execute
           g.database

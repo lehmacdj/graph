@@ -544,7 +544,7 @@ func eventually(
         written["graphs"] = graphs + [["directory": mac.path("g"), "bucket": 1]]
         try JSONSerialization.data(withJSONObject: written).write(to: mac.configuration.url)
         let beside = try await mac.run(["status"]).text
-        #expect(beside.components(separatedBy: "since it has no graph; ").count == 2)
+        #expect(beside.components(separatedBy: "since it has no graph. ").count == 2)
         // The service begins with g first, so an engine of it would hold its lock long since.
         let bad = try mac.store("bad")
         for store in [store, bad] { try await store.write { _ = try $0.createNode() } }
@@ -2045,6 +2045,31 @@ func eventually(
             #expect(status == 130)
             #expect(text.contains("(retirement-unconfirmed)"), "\(text)")
             #expect(!text.contains("nothing was done"))
+        }
+    }
+
+    /// The index by which the engine finds what to send lacks a change, or is missing.
+    @Test func statusCountsWhatTheIndexLacks() async throws {
+        let (mac, store) = try await synced(patience: .seconds(1))
+        try await store.write { _ = try $0.createNode() }
+        let database = try LogStore.openDatabase(in: store.directory, create: false)
+        try database.execute(
+            """
+            CREATE TEMP TABLE kept AS SELECT * FROM sqlite_schema WHERE name = 'change_not_sent';
+            CREATE TEMP TABLE unsent AS SELECT n FROM change WHERE not_sent = 1;
+            UPDATE change SET not_sent = 0;
+            PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'change_not_sent';
+            PRAGMA writable_schema = RESET;
+            UPDATE change SET not_sent = 1 WHERE n IN (SELECT n FROM unsent);
+            PRAGMA writable_schema = ON; INSERT INTO sqlite_schema SELECT * FROM kept;
+            PRAGMA writable_schema = RESET
+            """)
+        #expect(try await store.unsentChanges().count == 0)
+        for _ in 0..<2 {
+            let text = try await mac.run(["status", "g"]).text
+            #expect(text.contains(", 1 change not sent"), "\(text)")
+            #expect(!text.contains("everything is sent"), "\(text)")
+            try database.execute("DROP INDEX IF EXISTS change_not_sent")
         }
     }
 

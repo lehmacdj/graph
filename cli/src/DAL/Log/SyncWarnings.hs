@@ -144,7 +144,10 @@ warningsOf dir now s
            ]
     isStopped = isJust s.pausedSince || not (null s.recoveries)
     waiting = waiting' <> ". "
-    waiting' = "; " <> counted s.unsent "waits" "wait" <> " to be sent"
+    waiting'
+      -- it isn't known then (see 'syncState')
+      | s.unsent == 0 = ""
+      | otherwise = "; " <> counted s.unsent "waits" "wait" <> " to be sent"
     clock =
       [ "this device's clock is "
           <> tshow (abs ms `div` 1000)
@@ -307,23 +310,17 @@ syncState g = handle (throwIO . databaseFailure) do
     rows
       "SELECT 1 FROM device WHERE retired_ms IS NOT NULL \
       \  AND device = (SELECT value FROM meta WHERE key = 'device_id')"
-  -- Whoever reads that nothing waits may give up the directory. The table and
-  -- its index change_not_sent can differ without a word, and neither is always
-  -- right, so what either names counts (LogStore.isUnsentAnywhere in Swift).
-  -- This reads the whole table. While an engine runs, and for a local graph, no
-  -- warning has the number.
+  -- The index change_not_sent, which this counts by, can lack changes without a
+  -- word, or can be missing. So with 0, no warning says that nothing waits:
+  -- somebody could give up the directory by that. An exact count reads the
+  -- whole table, too much for each start. ge sync status counts exactly.
   unsent <-
-    if runs || not isSynced
-      then pure Nothing
-      else
-        number
-          <$> rows
-            ( "SELECT count(*) FROM (SELECT 1 FROM change NOT INDEXED\
-              \ WHERE state <> 0 AND (not_sent IS NOT 0\
-              \ OR n IN (SELECT n FROM change WHERE not_sent = 1)) LIMIT "
-                <> tshow mostUnsentCounted
-                <> ")"
-            )
+    number
+      <$> rows
+        ( "SELECT count(*) FROM (SELECT 1 FROM change WHERE not_sent = 1 LIMIT "
+            <> tshow mostUnsentCounted
+            <> ")"
+        )
   graph <- rows "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id'"
   remote <- state "remote"
   firstSync <- state "first_sync_pending"

@@ -3,6 +3,11 @@
 enum LogSchema {
     static let version: Int64 = 4
 
+    /// The statement that makes the index of the changes that aren't sent.
+    static let unsentIndex = String(
+        sql.split(separator: ";").first { $0.contains("INDEX change_not_sent ") }!
+            .drop { $0.isWhitespace })
+
     static let sql = """
         CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
         CREATE TABLE change (

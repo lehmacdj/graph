@@ -97,8 +97,11 @@ extension GraphSyncState {
             advice.adapted(
                 "\(shellCommand("ge sync", command, shellQuoted(directory.path))) \(does)", of: directory)
         }
-        let waiting = !isSynced ? ""
-            : unsent.map { "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" } ?? ""
+        // Nothing without any, as in `ge`, whose count can be wrong then.
+        let waiting = isSynced
+            ? unsent.flatMap {
+                $0 > 0 ? "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" : nil
+            } ?? "" : ""
         // Both need no engine to be known, and so a local graph has them too.
         if let origin {
             let isStopped = pausedSince != nil || !recoveries.isEmpty

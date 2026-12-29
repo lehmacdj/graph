@@ -56,6 +56,14 @@ extension LogStore {
         try db.execute("UPDATE change SET not_sent = \(mark) WHERE \(which)")
     }
 
+    func replaceUnsentIndex(_ sql: String) throws {
+        try db.execute("DROP INDEX change_not_sent; \(sql)")
+    }
+
+    func unsentIndexSQL() throws -> String? {
+        try db.row("SELECT sql FROM sqlite_schema WHERE name = 'change_not_sent'")?[0].text
+    }
+
     func avoidUnsentIndex() throws {
         try db.execute(
             """
@@ -228,10 +236,31 @@ extension LogStore {
     }
 
     /// By them, SQLite takes the index for larger than the table, and doesn't choose it.
-    @Test func mendsWithAnyStatistics() async throws {
-        let (a, _, _) = try await edited(World(), .indexLacksAll)
+    @Test(arguments: Damage.allCases) func anyStatistics(damage: Damage) async throws {
+        let world = World()
+        let (a, b, edits) = try await edited(world, damage)
         try await a.store.avoidUnsentIndex()
-        try await a.store.mendUnsentMarks()
-        #expect(try await a.store.unsentInIndex() == a.store.unsentInTable())
+        #expect(try await a.store.syncStatus().unsent == damage.count)
+        #expect(try await a.store.exactUnsentCount() == damage.count)
+        #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        try await expectSent(edits, from: a, to: b)
+    }
+
+    /// A rebuild refuses such a graph, and names the repair.
+    @Test(arguments: ["", "CREATE INDEX change_not_sent ON change (n) WHERE not_sent = 2"])
+    func missingIndex(other: String) async throws {
+        let world = World()
+        let (a, b, edits) = try await edited(world)
+        try await a.store.replaceUnsentIndex(other)
+        #expect(try await a.store.syncStatus().unsent == 3)
+        #expect(try await a.store.exactUnsentCount() == 3)
+        try await a.store.requestRepair()
+        for _ in 0..<5 where try await a.store.syncState().repair != nil {
+            #expect(try await a.cycle()?.error == nil)
+            world.clock.advance(by: .seconds(40))
+        }
+        #expect(try await a.store.syncState().repair == nil)
+        try await expectSent(edits, from: a, to: b)
+        #expect(try await a.store.unsentIndexSQL() == LogSchema.unsentIndex)
     }
 }
