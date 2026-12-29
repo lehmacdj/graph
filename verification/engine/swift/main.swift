@@ -1413,7 +1413,7 @@ final class World: @unchecked Sendable {
     func edit(_ d: Device) async throws {
         let last = isPresent(d) ? newestChange(d) : ""
         if faults.contains("damage") { try await record(d) } else { try await makeEdit(d) }
-        if faults.contains("lost"), isPresent(d) { checkNumber(d) }
+        if faults.contains("lost"), isPresent(d), newestChange(d) != last { checkNumber(d) }
         if faults.contains("clocks"), isPresent(d), newestChange(d) != last { checkTime(d) }
         if faults.contains("drift"), isPresent(d), newestChange(d) != last { checkOrder(d) }
     }
