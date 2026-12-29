@@ -2454,11 +2454,15 @@ section 1, is meant, and no bug.)
 - **`at` runs its command at a target that is gone by then.** Where
   `a` leads to 1 and 2, `at a {rmnf @2; nid}` prints `@1` and then
   `@2`. An `mk` there is refused (`MissingNodes`).
-- **An interrupted `:i` can be half done.** The data files are written
-  after the node files, and an interrupt (or SIGTERM or SIGHUP, 5.1) can
-  come between two of them, which leaves nodes without their data.
+- **An interrupted `:i` can be half done.** Files over 1 KiB are copied
+  before the graph changes, and an interrupt (or SIGTERM or SIGHUP, 5.1)
+  meanwhile leaves it as it was. But the nodes get their data after the
+  node files are written, and an interrupt can come between two of
+  them, which leaves nodes without their data.
   Importing again writes it. `fsck` doesn't report it, since a node
-  without data is no damage.
+  without data is no damage. SIGKILL during a copy leaves a part of it,
+  named like `<id>.data1234-0.tmp`, which nothing uses, so it can be
+  deleted.
 - **`mg` and `swd` can lose what another program writes meanwhile.** Data
   that they replace is compared with what they read, but data that they
   delete is not: an edit of that file in the moment before is lost.

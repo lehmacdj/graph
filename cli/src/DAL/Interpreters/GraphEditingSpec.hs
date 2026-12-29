@@ -41,6 +41,9 @@ import System.Directory
     setPermissions,
   )
 import System.FilePath (takeFileName)
+import System.Posix.Files (createNamedPipe)
+import System.Posix.IO (OpenMode (ReadWrite), closeFd, defaultFileFlags, openFd)
+import System.Posix.IO.ByteString (fdWrite)
 import Utils.Testing hiding (node)
 import Utils.Testing.TempGraph
 
@@ -520,7 +523,9 @@ spec_runGraphEditingTransactionally = do
               ReplaceNodeData extension nodes -> replaceNodeData extension nodes
               DeleteNodeData n extension -> deleteNodeData n extension
               NodeDataHasHash n extension digest -> nodeDataHasHash n extension digest
-              CopyToNodeData n extension file -> copyToNodeData n extension file
+              CopyForNodeData n extension file created -> copyForNodeData n extension file created
+              MoveToNodeData n extension copy -> moveToNodeData n extension copy
+              RemoveCopy copy -> removeCopy copy
               WriteNodeData n extension d -> do
                 writeNodeData n extension (take 1 d)
                 throwError . IOFail $
@@ -544,7 +549,9 @@ spec_runGraphEditingTransactionally = do
                 replaceNodeData extension nodes
               DeleteNodeData n extension -> deleteNodeData n extension
               NodeDataHasHash n extension digest -> nodeDataHasHash n extension digest
-              CopyToNodeData n extension file -> copyToNodeData n extension file
+              CopyForNodeData n extension file created -> copyForNodeData n extension file created
+              MoveToNodeData n extension copy -> moveToNodeData n extension copy
+              RemoveCopy copy -> removeCopy copy
               WriteNodeData n extension d -> writeNodeData n extension d
         runCommandLine False dir (interrupted (runGraphEditingTransactionally (swapRawData n1 n2)))
           `shouldThrow` (== E.UserInterrupt)
@@ -604,10 +611,52 @@ spec_runGraphEditingTransactionally = do
       withEmptyTempGraph \dir -> withSystemTempDirectory "source" \scratch -> do
         new <- ofFile scratch "new"
         _ <- ofFile scratch "newer"
+        before <- directoryContents dir
         result <- runOnDiskEither dir (touchNode @Text n1 >> writeDataOfFile n1 new)
-        for_ [new.path <> " changed while it was imported (source-changed)", "(data-not-written)"] \said ->
-          either show (const "") result `shouldContain` said
-        doesFileExist (legacyNodeDataFile dir n1) `shouldReturn` False
+        either show (const "") result
+          `shouldBe` new.path
+          <> " changed while it was imported, so nothing was; import it again (source-changed)"
+        directoryContents dir `shouldReturn` before
+    it "isn't written if a sync changes a node file during the copy" $
+      withEmptyTempGraph \dir -> withSystemTempDirectory "source" \scratch -> do
+        new <- ofFile scratch "new"
+        synced <- newIORef mempty
+        let syncing = interpose @GraphDataFilesystemOperations \env -> \case
+              CopyForNodeData n extension f created -> do
+                copy <- copyForNodeData n extension f created
+                liftIO do
+                  runOnDisk dir $ insertEdge @Text (Edge nilNID "synced" n2)
+                  directoryContents dir >>= writeIORef synced . deleteMap (takeFileName copy.path)
+                pure copy
+              op -> passthrough env op
+        (result, _) <-
+          runCommandLine False dir . syncing $ runGraphEditingTransactionally do
+            _ <- getNodeMetadata @Text nilNID
+            insertEdge @Text (Edge nilNID "imported" n1)
+            writeDataOfFile n1 new
+        either show (const "") result `shouldContain` "(changed-meanwhile)"
+        expected <- readIORef synced
+        directoryContents dir `shouldReturn` expected
+    it "is no longer copied after an interrupt, and then nothing is written" $
+      withEmptyTempGraph \dir -> withSystemTempDirectory "source" \scratch -> do
+        let path = scratch </> "pipe"
+            part = B.replicate 1000 7
+        before <- directoryContents dir
+        createNamedPipe path 0o600
+        -- (open for reading too, so that it waits for no reader)
+        writer <- openFd path ReadWrite defaultFileFlags
+        _ <- fdWrite writer part
+        copying <-
+          async . runOnDisk dir $
+            touchNode @Text n1 >> writeDataOfFile n1 (FileData path (contentHash part) 1000)
+        let began = (/= keysSet before) . setFromList <$> listDirectory dir
+        waitUntil began
+        -- the end of the pipe, for a copy that goes on, which only something to
+        -- read wakes
+        _ <- forkIO (threadDelay 2000000 >> void (fdWrite writer "x") >> closeFd writer)
+        E.throwTo (asyncThreadId copying) E.UserInterrupt
+        wait copying `shouldThrow` (== E.UserInterrupt)
+        directoryContents dir `shouldReturn` before
   it "is refused when a file that it read was changed meanwhile, naming it" do
     withEmptyTempGraph \dir -> do
       runOnDisk dir $ insertEdge @Text (Edge nilNID "a" n1)
@@ -626,6 +675,10 @@ spec_runGraphEditingTransactionally = do
             <> " the change was written; run the command again"
         _ -> expectationFailure ("ended with " <> show result)
       doesFileExist (metadataFile dir (smallNID 3)) `shouldReturn` False
+
+-- | Wait until the condition holds
+waitUntil :: IO Bool -> IO ()
+waitUntil condition = unlessM condition (threadDelay 1000 >> waitUntil condition)
 
 -- | Every file of a directory with its content
 directoryContents :: FilePath -> IO (Map FilePath ByteString)

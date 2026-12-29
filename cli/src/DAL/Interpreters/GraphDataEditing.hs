@@ -25,8 +25,8 @@ legacyDataExtension = ".data"
 data DataChange
   = -- | what it has now, if it has data, and what it gets
     WritingData (Maybe ByteString) ByteString
-  | -- | what it gets, if it has no data now
-    CopyingFile FileData
+  | -- | the copy that becomes its data, if it has none now
+    MovingCopy FileData
   | DeletingData
 
 -- | To replace data takes holding the new data too ('replaceNodeData')
@@ -42,11 +42,24 @@ bytesOfFile file = fromExceptionVia exceptionAsUserError do
 -- data of a node can't be written or removed, 'DataNotWritten' says so
 -- ('writeDataChanges'): by then the rest of the change is written (the node
 -- files, which the action writes when it finishes).
+--
+-- The data of a file is copied to beside the other files while the action runs,
+-- which an interrupt can stop. So if it can't be copied, nothing is written.
 runGraphDataEditingTransactionally ::
   (Members [GraphDataFilesystemOperations, Error UserError, IOE] r) =>
   Eff (GraphDataEditing : r) a ->
   Eff r a
-runGraphDataEditingTransactionally action = do
+runGraphDataEditingTransactionally action =
+  bracket (newIORef []) (readIORef >=> traverse_ removeCopy) \copies ->
+    runningWithCopies copies action
+
+-- | 'runGraphDataEditingTransactionally', noting the copies of files that it makes
+runningWithCopies ::
+  (Members [GraphDataFilesystemOperations, Error UserError, IOE] r) =>
+  IORef [FilePath] ->
+  Eff (GraphDataEditing : r) a ->
+  Eff r a
+runningWithCopies copies action = do
   ((result, pending), _) <-
     action
       & reinterpret
@@ -57,7 +70,7 @@ runGraphDataEditingTransactionally action = do
           let current nid =
                 gets @(Map NID DataChange) (lookup nid) >>= \case
                   Just (WritingData _ new) -> pure (Just new)
-                  Just (CopyingFile file) -> Just <$> bytesOfFile file
+                  Just (MovingCopy copy) -> Just <$> bytesOfFile copy
                   Just DeletingData -> pure Nothing
                   Nothing -> readNodeData nid legacyDataExtension
               give nid = \case
@@ -66,17 +79,19 @@ runGraphDataEditingTransactionally action = do
                   held <-
                     gets @(Map NID DataChange) (lookup nid) >>= \case
                       Just (WritingData held _) -> pure held
-                      Just (CopyingFile _) -> pure Nothing
+                      Just (MovingCopy _) -> pure Nothing
                       _ -> readNodeData nid legacyDataExtension
                   modify @(Map NID DataChange) $ insertMap nid (WritingData held new)
-              giveFile nid file =
+              giveFile noting nid file =
                 gets @(Map NID DataChange) (lookup nid) >>= \case
                   Nothing ->
                     nodeDataHasHash nid legacyDataExtension file.digest >>= \case
-                      Nothing -> modify @(Map NID DataChange) $ insertMap nid (CopyingFile file)
+                      Nothing -> do
+                        copy <- copyForNodeData nid legacyDataExtension file noting
+                        modify @(Map NID DataChange) $ insertMap nid (MovingCopy copy)
                       Just True -> pure ()
                       Just False -> bytesOfFile file >>= give nid . Just
-                  Just (CopyingFile other) | other.digest == file.digest -> pure ()
+                  Just (MovingCopy other) | other.digest == file.digest -> pure ()
                   Just _ -> bytesOfFile file >>= give nid . Just
            in \case
                 GetRawData nid -> current nid
@@ -89,7 +104,8 @@ runGraphDataEditingTransactionally action = do
                   give b da
                 WriteRawData nid d -> give nid (Just d)
                 WriteHashedData nid _ d -> give nid (Just d)
-                WriteDataOfFile nid file -> giveFile nid file
+                WriteDataOfFile nid file ->
+                  giveFile (\copy -> modifyIORef' copies (copy :)) nid file
                 DeleteRawData nid -> give nid Nothing
                 -- (an editor shows a file that it can't read as empty, and
                 -- many save by putting a new file in its place)
@@ -137,7 +153,7 @@ writeDataChanges changes = do
     created = flip mapMaybe nodes \(nid, change) ->
       (nid,) <$> case change of
         WritingData Nothing new -> Just (create nid new)
-        CopyingFile file -> Just (copyToNodeData nid legacyDataExtension file)
+        MovingCopy copy -> Just (moveToNodeData nid legacyDataExtension copy)
         _ -> Nothing
     -- (data that stays the same is not written)
     replaced = [(nid, (old, new)) | (nid, WritingData (Just old) new) <- nodes, old /= new]

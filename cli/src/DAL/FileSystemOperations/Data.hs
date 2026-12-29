@@ -13,9 +13,10 @@ import Error.UserError
 import Models.FileData
 import Models.NID
 import MyPrelude
-import System.Directory (removeFile)
+import System.Directory (removeFile, renameFile)
 import System.FileCoordination
-import System.IO (openBinaryFile)
+import System.FilePath (takeDirectory, takeFileName)
+import System.IO (openBinaryTempFileWithDefaultPermissions)
 
 data GraphDataFilesystemOperations :: Effect where
   ReadNodeData :: NID -> String -> GraphDataFilesystemOperations m (Maybe ByteString)
@@ -23,9 +24,16 @@ data GraphDataFilesystemOperations :: Effect where
   -- none: for data that is too large to hold
   NodeDataHasHash :: NID -> String -> ByteString -> GraphDataFilesystemOperations m (Maybe Bool)
   WriteNodeData :: NID -> String -> ByteString -> GraphDataFilesystemOperations m ()
-  -- | Give a node that has no data what the file holds. If that fails, or the
-  -- file has changed since it was hashed, the node still has none.
-  CopyToNodeData :: NID -> String -> FileData -> GraphDataFilesystemOperations m ()
+  -- | Copy the file to a temporary one beside the data that the node is to get,
+  -- which 'MoveToNodeData' puts in its place: copying can take minutes, and until
+  -- it is done nothing of the graph is changed. The action learns of the temporary
+  -- file as soon as it is there, and whoever gives it removes the file
+  -- ('RemoveCopy') if the node doesn't get it. Fails if the file has changed since
+  -- it was hashed.
+  CopyForNodeData :: NID -> String -> FileData -> (FilePath -> IO ()) -> GraphDataFilesystemOperations m FileData
+  -- | Give a node that has no data what 'CopyForNodeData' gave
+  MoveToNodeData :: NID -> String -> FileData -> GraphDataFilesystemOperations m ()
+  RemoveCopy :: FilePath -> GraphDataFilesystemOperations m ()
   -- | Give nodes that have data (the first of the two) other data (the
   -- second), all of them or none: see 'replaceNodeData_'
   ReplaceNodeData ::
@@ -96,29 +104,45 @@ writeNodeData_ nid extension rawData = do
       \path' ->
         changingGraphFile writes (writeFile path' evaluated)
 
-copyToNodeData_ ::
+copyForNodeData_ ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
   NID ->
   String ->
   FileData ->
-  Eff effs ()
-copyToNodeData_ nid extension file = do
+  (FilePath -> IO ()) ->
+  Eff effs FileData
+copyForNodeData_ nid extension file created = do
   path <- getNodeDataFile nid extension
-  writes <- getGraphWrites
-  fromExceptionVia exceptionAsUserError . coordinateWriting path False defaultWritingOptions $ \path' ->
-    changingGraphFile writes . withBinaryFile file.path ReadMode $ \source ->
-      bracket (openBinaryFile path' WriteMode) hClose \target ->
-        copy source target `onException` removeFile path'
-  where
-    copy source target = do
+  fromExceptionVia exceptionAsUserError . withBinaryFile file.path ReadMode $ \source -> do
+    (copy, target) <- mask_ do
+      opened@(copy, _) <-
+        openBinaryTempFileWithDefaultPermissions (takeDirectory path) (takeFileName path <> ".tmp")
+      created copy $> opened
+    flip finally (hClose target) do
       (digest, _) <- L.hGetContents source >>= hashPieces (\_ -> hPut target)
-      hFlush target
       when (digest /= file.digest) . throwIO $ fileChanged file
+    pure file {path = copy}
 
+-- | To be said only before anything is written
 fileChanged :: FileData -> UserError
 fileChanged file =
   OtherError $
-    pack file.path <> " changed while it was imported (source-changed)"
+    pack file.path
+      <> " changed while it was imported, so nothing was; import it again (source-changed)"
+
+moveToNodeData_ ::
+  (Members [RawGraph, IOE, Error UserError] effs) => NID -> String -> FileData -> Eff effs ()
+moveToNodeData_ nid extension copy = do
+  path <- getNodeDataFile nid extension
+  writes <- getGraphWrites
+  embedCatchingErrors
+    $ coordinateWriting path False defaultWritingOptions
+    $ changingGraphFile writes . renameFile copy.path
+
+removeCopy_ :: (IOE :> effs) => FilePath -> Eff effs ()
+removeCopy_ copy =
+  liftIO $
+    removeFile copy `catch` \e -> unless (isDoesNotExistError e) (throwIO e)
 
 -- | Replace the data of these nodes as one change: what a file held may be
 -- nowhere else than in this change, which has it for another of the nodes
@@ -194,7 +218,9 @@ runGraphDataFilesystemOperationsIO = interpret \_ -> \case
   ReadNodeData nid extension -> readNodeData_ nid extension
   NodeDataHasHash nid extension digest -> nodeDataHasHash_ nid extension digest
   WriteNodeData nid extension rawData -> writeNodeData_ nid extension rawData
-  CopyToNodeData nid extension file -> copyToNodeData_ nid extension file
+  CopyForNodeData nid extension file created -> copyForNodeData_ nid extension file created
+  MoveToNodeData nid extension copy -> moveToNodeData_ nid extension copy
+  RemoveCopy copy -> removeCopy_ copy
   ReplaceNodeData extension nodes -> replaceNodeData_ extension nodes
   DeleteNodeData nid extension -> deleteNodeData_ nid extension
 
@@ -206,7 +232,9 @@ runGraphDataFilesystemOperationsDryRun = interpret \_ -> \case
   ReadNodeData nid extension -> readNodeData_ nid extension
   NodeDataHasHash nid extension digest -> nodeDataHasHash_ nid extension digest
   WriteNodeData nid extension rawData -> sayOverwriting nid extension (length rawData)
-  CopyToNodeData nid extension file -> sayOverwriting nid extension (fromIntegral file.size)
+  CopyForNodeData _ _ file _ -> pure file
+  MoveToNodeData nid extension file -> sayOverwriting nid extension (fromIntegral file.size)
+  RemoveCopy _ -> pure ()
   ReplaceNodeData extension nodes -> do
     for_ nodes \(nid, (_, new)) -> sayOverwriting nid extension (length new)
     pure Nothing
