@@ -16,7 +16,7 @@ import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Error.UserError
-import Executable.GraphEditor.SQLiteGraphSpec (big, geWith, link)
+import Executable.GraphEditor.SQLiteGraphSpec (big, eventuallyWithin, geWith, link)
 import Models.NID
 import MyPrelude hiding (link)
 import System.Directory
@@ -602,6 +602,10 @@ spec_fsckSQLite = do
       let trial =
             untouched
               { onPart = \what -> do
+                  -- the first commit can take longer than the copy, since the
+                  -- log of SQLite is long after the insert
+                  when (what == "the copy") $
+                    eventuallyWithin 60 ((> 0) <$> readIORef commits) `shouldReturn` True
                   when (what `elem` ["the copy", "SQLite's own check"]) $
                     readIORef commits >>= \n -> modifyIORef counted' (n :)
                   when (what == "what the log gives") $ change dir \tx -> Store.setBytes tx n1 "three"
