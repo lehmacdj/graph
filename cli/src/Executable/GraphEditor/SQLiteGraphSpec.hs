@@ -2527,6 +2527,22 @@ spec_labelsInCommands = do
       opening `shouldReturn` (0, [notRunning "1 change waits"])
       withLogGraph "ge test" (pure ()) dir \g -> execute g.database "UPDATE change SET not_sent = 0" []
       opening `shouldReturn` (0, [notRunning "0 changes wait"])
+      -- what only the table or only its index names counts too
+      let marks mark = "UPDATE change SET not_sent = " <> mark <> ";"
+          one = "n = 1"
+      for_ [("0", one), (one, "0")] \(inIndex, inTable) -> do
+        withLogGraph "ge test" (pure ()) dir \g ->
+          executeScript g.database $
+            marks inIndex
+              <> "CREATE TEMP TABLE kept AS SELECT * FROM sqlite_schema WHERE name = 'change_not_sent';\
+                 \PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'change_not_sent';\
+                 \PRAGMA writable_schema = RESET;"
+              <> marks inTable
+              <> "PRAGMA writable_schema = ON; INSERT INTO sqlite_schema SELECT * FROM kept;\
+                 \PRAGMA writable_schema = RESET"
+        opening `shouldReturn` (0, [notRunning "1 change waits"])
+        withLogGraph "ge test" (pure ()) dir \g ->
+          executeScript g.database ("REINDEX change_not_sent;" <> marks "0")
       withLogGraph "ge test" (pure ()) dir \g ->
         execute
           g.database
