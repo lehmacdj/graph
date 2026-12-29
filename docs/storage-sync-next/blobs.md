@@ -23,7 +23,7 @@ A blob file is written in this order, so that a file that a committed change nam
 
 ## Inline content and references
 
-A set-data may carry its content inline, of any size that the item cap allows (see Operations: Limits). A version with inline content needs no blob. Clients read the content from `data.inline` if it is there, and from the blob otherwise.
+A set-data may carry its content inline, of any size that the item cap allows (see Operations: Limits). A version with inline content needs no blob. Clients read the content from `data.inline` if it is there, and from the blob otherwise. They use inline content only if its bytes give the hash. If they don't, clients say that the data is damaged in the database and that a rebuild helps (`inline-data-damaged`), and neither show, copy nor keep it.
 
 - A set-data of a current version that has a hash and no inline content promises that the version's blob is in the bucket. A writer must upload the blob first if it writes such a set-data. This holds whatever the size of the content.
 - Writers include inline content by default when the content is at most 1 KiB. This is a writer's convention, not part of the protocol. It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob.
