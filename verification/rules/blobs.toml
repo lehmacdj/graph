@@ -21,10 +21,6 @@ text = "The same content on two nodes is thus one blob."
 ge = ["cli/src/DAL/Log/Blobs.hs#stores several, also the same one twice, or none if one can't be written"]
 
 [[rule]]
-section = "blobs"
-text = "Another hash algorithm would need a new format version, with a new field or action kind."
-
-[[rule]]
 section = "the-local-store"
 text = "Write to a temporary file in `blobs/`."
 
@@ -905,61 +901,7 @@ text = "Version 1 keeps all data and all blobs."
 
 [[rule]]
 section = "collection-and-eviction"
-text = "no current data version uses the blob"
-gap = "The older collector uses position-based acknowledgements."
-
-[[rule]]
-section = "collection-and-eviction"
-text = "every device that is not retired, paused devices included, has acknowledged the change that stopped using it;"
-gap = "Version-vector acknowledgements in the old model do not establish this rule for hash ids."
-
-[[rule]]
-section = "collection-and-eviction"
-text = "writers refer to a hash only if they hold its blob or if the hash is current."
-
-[[rule]]
-section = "collection-and-eviction"
-text = "The command deletes the object by its blob tag under the graph's name key"
-
-[[rule]]
-section = "collection-and-eviction"
-text = "After that, the history still has the content's hash and size, and any inline content is still in its change."
-
-[[rule]]
-section = "collection-and-eviction"
-text = "Reading a version whose blob was deleted gives \"the content of this version is no longer kept (blob-not-kept)\"."
-
-[[rule]]
-section = "collection-and-eviction"
 text = "Version 1 evicts nothing."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
 gap = "Only turning off all-files is checked."
 
-[[rule]]
-section = "collection-and-eviction"
-text = "Eviction and collection must also spare the files that a running `ge backup` still has to copy."
-
-[[rule]]
-section = "collection-and-eviction"
-text = "drop downloaded blobs that aren't pinned"
-ge = "-"
-
-[[rule]]
-section = "collection-and-eviction"
-text = "Before it drops a blob, it must ask the bucket whether it has it."
-formal = [
-  "test_files_of_changes.py#test_asking_is_enough_before_evicting",
-  "test_files_of_changes.py#test_controls",
-]
-ge = "-"
-
-[[rule]]
-section = "collection-and-eviction"
-text = "If the bucket lacks it, the device keeps it and uploads it."
-formal = ["test_files_of_changes.py#test_asking_is_enough_before_evicting"]
-ge = "-"
-gap = "The model checks retention, not immediate upload."
-
-[[rule]]
-section = "collection-and-eviction"
-text = "A blob that is evicted and needed again is wanted again"

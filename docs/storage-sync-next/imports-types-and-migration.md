@@ -2,7 +2,7 @@
 
 ## URL imports
 
-A URL in a command's path imports what it names, and the path then means the node that holds it. A URL import is part of the change of the command that names it. If the command fails, nothing from the import stays in the log. Inside `at`, each target's import is part of that target's command. The blob that was downloaded may stay in the local blob store without an operation, since it is stored before the transaction. It takes only space until it is collected (see Blobs). On a node-file graph, a URL import is a change of its own and stays if its command fails. That doesn't change. [AGENT CHOICE: node-file-url-imports]
+A URL in a command's path imports what it names, and the path then means the node that holds it. A URL import is part of the change of the command that names it. If the command fails, nothing from the import stays in the log. Inside `at`, each target's import is part of that target's command. The blob that was downloaded may stay in the local blob store without an operation, since it is stored before the transaction. It takes only space. On a node-file graph, a URL import is a change of its own and stays if its command fails. That doesn't change. [AGENT CHOICE: node-file-url-imports]
 
 **Order.** `ge` first checks that it may write the graph. It then asks any question it has (for example, about a dualized graph), fetches the URL, and computes the hash of the content and stores it. Only then does it begin the transaction. So a refused command has fetched nothing, and no transaction waits for the network.
 

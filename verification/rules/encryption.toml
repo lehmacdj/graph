@@ -195,12 +195,6 @@ formal = ["encryption.json#blob-several-chunks"]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
 
 [[rule]]
-section = "names"
-text = "`ge blob gc`, when it is built, deletes the blob at that same name."
-app = "-"
-gap = "The old collection model has no keyed object names."
-
-[[rule]]
 section = "object-kinds"
 text = "1 segment, 2 blob"
 formal = [

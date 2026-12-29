@@ -1,6 +1,6 @@
 # Blobs
 
-A **blob** is the content of a data version, stored outside the change. Its name is the 32-byte SHA-256 hash of its content, with no algorithm prefix. Set-data refers to the content by hash and size. The same content on two nodes is thus one blob. Another hash algorithm would need a new format version, with a new field or action kind.
+A **blob** is the content of a data version, stored outside the change. Its name is the 32-byte SHA-256 hash of its content, with no algorithm prefix. Set-data refers to the content by hash and size. The same content on two nodes is thus one blob.
 
 ## The local store
 
@@ -19,7 +19,7 @@ A blob file is written in this order, so that a file that a committed change nam
 - The hash alone decides whether a file is right. If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it.
 - A file whose content doesn't match its name counts as absent, for uploads, wants and readers alike, and is replaced.
 - Programs stream blobs. They never hold a whole blob of more than 1 MiB in memory.
-- A failed command may leave a blob file that nothing refers to, and so may a URL import. The command must not delete it: the engine or the app may be about to refer to it, and GraphKit doesn't check the file again inside its write transaction. These files cost only space until blob collection. `ge` checks whether it may write before it reads a file or fetches anything, which avoids most of them.
+- A failed command may leave a blob file that nothing refers to, and so may a URL import. The command must not delete it: the engine or the app may be about to refer to it, and GraphKit doesn't check the file again inside its write transaction. These files cost only space. `ge` checks whether it may write before it reads a file or fetches anything, which avoids most of them.
 
 ## Inline content and references
 
@@ -27,7 +27,8 @@ A set-data may carry its content inline, of any size that the item cap allows (s
 
 - A set-data of a current version that has a hash and no inline content promises that the version's blob is in the bucket. A writer must upload the blob first if it writes such a set-data. This holds whatever the size of the content.
 - Writers include inline content by default when the content is at most 1 KiB. This is a writer's convention, not part of the protocol. It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob.
-- Writers refer to a hash only if they hold its blob or if the hash is current. Blob collection needs this rule and more (see Collection and eviction).
+- Writers refer to a hash only if they hold its blob or if the hash is current. Either way the promise above holds: a writer that holds the blob uploads it before the change, a copy of a version with inline content carries that content, and the change that made any other hash current gave the same promise.
+- Version 1 has no stricter rule for writers: if a device had to hold every blob that it refers to, a photo node couldn't be copied offline while the photo isn't on the phone. [AGENT CHOICE: blob-collection-fence]
 
 ## Uploading
 
@@ -89,7 +90,7 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 - **If the bucket can't be reached,** a client's want records that at once, and the file is tried again after 5 seconds, then after twice as long each time, up to a minute, and at once when the bucket has answered something. After about 20 failures in a row, no more pinned files are requested until the next discovery that succeeds. A request that got no answer counts against its file only if the file's try before got none either and the bucket has answered something in between: a file, a part of one or a whole discovery. Until there is such an answer, a pinned file isn't requested again. So a lost connection counts against no file, and one that always fails doesn't use up the connection.
 - **The graph's status says why pinned files don't come,** also if discovery works and only files get no answer. It is one of the graph's errors, of the kind `downloads`. [AGENT CHOICE: errors-of-downloads]
 
-**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive. When it is turned on, the engine does the same for every version in the log, replaced ones included, so that this device then holds all that the graph ever named. That holds each time it is turned on, also shortly after it was turned off. The engine only looks whether a file is there, and makes its name durable before it sets `present_at`: a program that was killed may have left a name that a power failure would take away. It doesn't check the content, since that would mean reading every file at each start. A damaged one is found when a program reads it, and by `ge backup`. Files that only a change waiting for an update names can't be known, so the program says how many such changes there are. [AGENT CHOICE: pinning-commands] Pinning chosen nodes is left for later. [AGENT CHOICE: pinning-commands] It needs a rule for how far to follow edges, and since version 1 evicts nothing, a file that was opened stays anyway. [AGENT CHOICE: pinning-commands] Turning a rule off or unpinning a blob clears only that reason. The row is deleted only when no bit is left, so a blob stays pinned while another reason remains, and a client's want survives an unpin. The command and the switch are in Commands and configuration.
+**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive. When it is turned on, the engine does the same for every version in the log, replaced ones included, so that this device then holds all that the graph ever named. That holds each time it is turned on, also shortly after it was turned off. The engine only looks whether a file is there, and makes its name durable before it sets `present_at`: a program that was killed may have left a name that a power failure would take away. It doesn't check the content, since that would mean reading every file at each start. A damaged one is found when a program reads it, and by `ge backup`. Files that only a change waiting for an update names can't be known, so the program says how many such changes there are. [AGENT CHOICE: pinning-commands] Turning a rule off or unpinning a blob clears only that reason. The row is deleted only when no bit is left, so a blob stays pinned while another reason remains, and a client's want survives an unpin. The command and the switch are in Commands and configuration.
 
 ## Fetching
 
@@ -101,16 +102,4 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 
 ## Collection and eviction
 
-Version 1 keeps all data and all blobs. A later command, `ge blob gc`, can delete a blob from the bucket only if all these conditions hold:
-
-- no current data version uses the blob;
-- every device that is not retired, paused devices included, has acknowledged the change that stopped using it;
-- writers refer to a hash only if they hold its blob or if the hash is current.
-
-These conditions are necessary, but not enough. A device can copy a current hash and announce the copy only after the blob is deleted. [Stricter conditions](../storage-sync-verification.md#collecting-blobs-later) are left to the design of the command, and may need every device to be upgraded first. Version 1 has no stricter rule for writers: if a device had to hold every blob that it refers to, a photo node couldn't be copied offline while the photo isn't on the phone. [AGENT CHOICE: blob-collection-fence]
-
-The command deletes the object by its blob tag under the graph's name key. After that, the history still has the content's hash and size, and any inline content is still in its change. Reading a version whose blob was deleted gives "the content of this version is no longer kept (blob-not-kept)".
-
-Version 1 evicts nothing. Eviction and collection must also spare the files that a running `ge backup` still has to copy. A later version may let a device drop downloaded blobs that aren't pinned, which iOS will need. Before it drops a blob, it must ask the bucket whether it has it. If the bucket lacks it, the device keeps it and uploads it. [AGENT CHOICE: evict-checks-bucket] A blob that is evicted and needed again is wanted again.
-
-Parity data for repairing damaged files is also left for later. It can be an ordinary node whose data is the parity information, marked by a system node, and that needs no format change.
+Version 1 keeps all data and all blobs. Version 1 evicts nothing.

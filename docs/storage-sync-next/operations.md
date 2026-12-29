@@ -143,7 +143,7 @@ A set-data writes one **data version** of its node. A **content** is either the 
 - A set-data with key 4 needs no blob.
 - A set-data of a current version with a hash and without key 4 promises that the version's blob is in the bucket **(permanent)**. A writer that writes such a set-data uploads the blob first, whatever its size. Blobs says how this works when an upload is pending or a blob is lost.
 - Writers include key 4 for content of at most 1 KiB (1,024 bytes). This is a convention of writers, not part of the format. On the owner's graph no label is longer, and a limit of 4 KiB would take in only 5 more of its 25,464 files. It also holds for copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column, so they still read no blob.
-- A writer refers to a hash only when it holds the blob, or when the hash is current. Version-1 writers must follow this already, since blob collection will need it (see Blobs).
+- A writer refers to a hash only when it holds the blob, or when the hash is current. Blobs gives the reason.
 
 Small values travel inline because every label's text is node data. Without inline content, each short text would be an object of its own, and a new device could list nothing before it had downloaded them one by one.
 

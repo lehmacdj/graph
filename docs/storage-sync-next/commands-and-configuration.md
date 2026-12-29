@@ -85,8 +85,6 @@ The service ships only with the app, so `ge` can sync only while the app's servi
 
 `run` and `print-plist` are for launchd and tests, and are not in the help. So are the options `--config <file>`, `--credentials-file <file>` and `--keys-file <file>` (credentials and graph keys from a file instead of the Keychain) and `--no-launchctl`. With them, messages name the file and not the Keychain.
 
-`ge blob gc`, a later command that deletes unused blobs, is a `ge` command and not a `ge sync` command (see Blobs).
-
 A command in a message that the user may run, in a shell or in `ge`, stands between backticks, on one line and quoted so that it runs as it is: a key of the terminal can then paste it at the prompt. A command with a placeholder, such as `<dir>`, gets none, and neither does the bare name of a command.
 
 Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`. The repair and the recovery commands wait for the outcome and show progress. So does `join`, until the whole history is read. Interrupting one stops only the waiting, and it says that the work goes on. A recovery that hasn't done its local step gives up instead, and says that nothing was changed. After 100 seconds without progress, a command gives up waiting. Parts of a file that go up or arrive count as progress (`upload_progress_ms`). It then says why, and that the work goes on (`stopped-waiting`). If no engine runs, the command says that the work finishes when the sync service runs (`sync-service-not-running`). Retiring and rejoining are different: they end with their command.

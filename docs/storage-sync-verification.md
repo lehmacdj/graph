@@ -2,7 +2,7 @@
 
 The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions.
 
-**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assumed a device id and a position in its log instead. The models of that design were removed. They are in the parents of the commits "Remove the checks of the old naming" and "Remove the models of whole engines with positions". Where a result below comes from them, the text says so. [Collecting blobs later](#collecting-blobs-later) still uses version vectors, and has to be checked again before the command is designed.
+**Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assumed a device id and a position in its log instead. The models of that design were removed. They are in the parents of the commits "Remove the checks of the old naming" and "Remove the models of whole engines with positions". Where a result below comes from them, the text says so.
 
 Version 1 uses [one fixed key per graph](storage-sync-next/encryption.md#graph-keys). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
 
@@ -12,7 +12,7 @@ Version 1 uses [one fixed key per graph](storage-sync-next/encryption.md#graph-k
 |---|---|
 | Recovery | [Moving a graph](#moving-a-graph-while-programs-stop), [pausing and recoveries](#pausing-and-recoveries), [the service as separate processes](#the-sync-service-as-separate-processes), [backups](#backups-with-a-command) |
 | Identity | [Changes named by their hashes](#changes-named-by-their-hashes), [the Swift engine with random faults](#the-swift-engine-with-random-faults), [power failures](#power-failures) |
-| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes), [collecting blobs](#collecting-blobs-later) |
+| Storage | [First sync of two copies](#two-copies-that-sync-for-the-first-time), [who created the directory](#who-created-the-directory), [conditional retries](#retrying-a-conditional-write), [missing statuses](#recreating-a-missing-status), [changes and their files](#changes-and-their-files), [blobs](#blobs-with-whole-engines), [leaving a bucket and lost changes](#leaving-a-bucket-exports-and-lost-changes) |
 | Applying changes | [Commands on two devices](#commands-on-two-devices-at-once), [the merged state](#merge-semantics), [clock order and drift](#clock-order-and-drift), [both stores](#checking-both-stores), [importing node files](#importing-node-files) |
 
 ## What to decide before building
@@ -147,7 +147,7 @@ Whole engines of the design with positions also ran with [blobs](storage-sync-ne
 
 - **A change without its blob.** A copy of a database can send a change of the original without having its file. The original then finds the change in the bucket and never sends the file, in 160 to 362 runs. If a device also checks the files of its own changes when it finds them there already, none fail.
 - **Files that the bucket lost.** If only the device that asked for the repair [sends them again](storage-sync-next/blobs.md#blobs-the-remote-lacks), 2,437 runs end without one. If every device does so now and then, none do.
-- **Eviction** is [left for later](storage-sync-next/blobs.md#collection-and-eviction). It needs a [question to the bucket](storage-sync-next/blobs.md#collection-and-eviction) first. Without it, 2,098 runs with losses end with a blob that nobody holds.
+- **Eviction** is [not in version 1](storage-sync-next/blobs.md#collection-and-eviction). In runs with it, and without a question to the bucket first, 2,098 runs with losses end with a blob that nobody holds.
 
 ## Leaving a bucket, exports and lost changes
 
@@ -637,24 +637,6 @@ The owner froze the format as version 1 on 2026-12-26. These checks were for the
 No vector pins the limits of 4 GiB for a segment and 1 MiB for a status or the directory. A test of each reader's length check is enough for them.
 
 Only `GraphKit` implements encryption, statuses, the directory and key codes. `ge` checks those vectors with code that exists only in its tests.
-
-## Collecting blobs later
-
-[BlobFence.tla](../verification/tla/BlobFence.tla) asks whether [the version-1 writer rule](storage-sync-next/blobs.md#collection-and-eviction) leaves room for `ge blob gc`. P replaces the only version that uses a blob and later deletes the blob. Q copies it to another node by its hash.
-
-| What P waits for | Result |
-|---|---|
-| Q's status covers the change that stopped using the blob, as [the text says](storage-sync-next/blobs.md#collection-and-eviction) | P deletes the only bytes. Q had copied the hash before it saw the change, and hasn't announced the copy yet (`blob-stated`). |
-| Also, P has applied everything that Q's status counts as Q's own | Passes if Q never held the blob (`blob-own`). Otherwise Q can check that the blob is there, P deletes it, and Q evicts its copy after announcing (`blob-own-holds`). |
-| Also, P keeps the bytes, writes one more change, and drops them only when Q's status covers that change under the same condition. If a use has turned up, P uploads the blob again | Passes in both cases (`blob-keep`, `blob-keep-holds`). |
-
-The last rule uses nothing that version-1 writers and statuses don't already provide. A device's own entry in its version vector counts operations that it hasn't announced. The rule does not protect the edits of a retired device that later rejoins (`blob-retired`). A blob that no one uses does get deleted (`blob-gone`).
-
-**With whole engines.** The removed [engines with blobs](#blobs-with-whole-engines) ran the same three rules. The first device collects blobs, and every device evicts blobs that the bucket has. Of 24,000 runs, the first rule loses the only bytes in 58 and leaves the bucket without a blob that it needs in 379 more. The second does so in 3 and 30, and the third in none and 2. In the case examined, a device hadn't written its first status yet, so the collector didn't know that it still showed the old version. If the collector refuses while the directory lists an id without a status, none fail, also with copies, devices that join on the way and waiting changes. With retirement, 43 and 11 runs fail even so.
-
-The TLA+ model has one blob, two devices and one copy. In both, a reader can find the blob missing for a while, until P uploads it again. That bends [the promise](storage-sync-next/blobs.md) that a version's blob is in the bucket.
-
-**A device that joins afterwards isn't covered.** Suppose a new phone has applied the old version, but not the replacement: it hasn't downloaded that change yet, or the change [waits for an upgrade](storage-sync-next/unknown-and-invalid-operations.md). The deleted blob's hash is then current on the phone, and the user can copy it to another node. The copy has no bytes anywhere. Those engines confirmed it with a replacement that waits. There it waits for a slow clock, as changes did under an earlier rule. That cause is gone, and the other two follow from the text and weren't run.
 
 ## Checking both stores
 

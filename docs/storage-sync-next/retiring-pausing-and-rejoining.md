@@ -1,6 +1,6 @@
 # Retiring, pausing and rejoining
 
-Retiring shows a device as gone and stops it from syncing under that id. Retirement is always by hand. Silent devices are shown as inactive and are never retired automatically. There is no command to undo a retirement, but a retired device can rejoin under a new id. No rule of version 1 needs devices to be retired. A later blob collection will wait for every device that isn't retired, paused ones included.
+Retiring shows a device as gone and stops it from syncing under that id. Retirement is always by hand. Silent devices are shown as inactive and are never retired automatically. There is no command to undo a retirement, but a retired device can rejoin under a new id. No rule of version 1 needs devices to be retired.
 
 ## Requests end with their command
 

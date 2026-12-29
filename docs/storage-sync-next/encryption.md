@@ -34,7 +34,7 @@ Every graph has one 32-byte **name key** `N`, derived directly from `(K, G)` as 
 - The **blob tag** of the blob whose SHA-256 content hash is `H` is `hmac(N, 2 ‖ H)`. It depends on the content only through `H`, so a device computes a blob's name from the set-data action alone. It is keyed so that the provider cannot test whether it holds a file it can guess. **(permanent)** Its domain byte 2 is the kind of blobs, so a blob tag shares its domain with the content tag that a blob would have. That is harmless only as long as no blob is named by its content tag.
 - The domain byte 9 is reserved **(permanent)**.
 
-**Finding a blob.** A reader looks for a blob under `blobs/v1/<blob tag hex>`. `ge blob gc`, when it is built, deletes the blob at that same name.
+**Finding a blob.** A reader looks for a blob under `blobs/v1/<blob tag hex>`.
 
 ## Object kinds
 
@@ -178,7 +178,7 @@ The order of these steps matters [AGENT CHOICE: key-replacement-steps]:
    2. Let that Mac go on syncing until it has read everything and holds every file, replaced versions included, **before** the merge, because after the merge its database reads only the new graph.
    3. Create a new empty synced graph `G_new` in a temporary directory (which generates a fresh key `K_new`) and run `ge sync join --merge <old dir> <G_new>` on that Mac.
    4. On each other remaining device, resume its old graph (`ge sync resume`), and merge it into `G_new` in the same way right afterwards. It sends only what `G_new` lacks, such as an edit made after step 1 or a file that only this device has. (Until then the old graph stays paused, so that the device writes nothing more under the old key. Before it merges, it looks at the old bucket once more, and sends an edit made after step 1 there too, under the old key. The lost device can't read the bucket any more.)
-   5. Retire the temporary seed device in `G_new` and remove its directory, so it does not hold back a later blob collection.
+   5. Retire the temporary seed device in `G_new` and remove its directory.
    6. Delete `<prefix>/<old graph id hex>/` (or the old bucket only if `G_new` uses a different bucket) only once every remaining device has merged the old graph, and `ge sync status` shows on each of them that the merge, its repair and its uploads are done. The merge command can end before that. If a remaining device breaks or is erased before it has merged, the old bucket can hold the only copy of what it sent last. Then first join the old graph anew in a temporary directory (`ge sync join`), turn on `ge sync all-files` there, wait until it has read everything, and merge it too.
    7. From then on, merge a backup or a copy of the old graph into `G_new`. One that is put back in its old place doesn't sync, since the entry there names `G_new`, and the message names the merge. At another path nothing notices it. So don't run the `ge sync add` that `ge backup` printed for it: that would make the old prefix again, under the old key.
 

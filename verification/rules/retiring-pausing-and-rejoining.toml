@@ -23,12 +23,6 @@ section = "retiring-pausing-and-rejoining"
 text = "There is no command to undo a retirement"
 
 [[rule]]
-section = "retiring-pausing-and-rejoining"
-text = "A later blob collection will wait for every device that isn't retired, paused ones included."
-ge = "-"
-gap = "The older blob fence uses version vectors and does not model pauses."
-
-[[rule]]
 section = "requests-end-with-their-command"
 text = "A request to retire a device or to rejoin is carried out only while the program that asked still waits for it."
 formal = ["test_requests.py#test_no_request_outlives_its_command"]
