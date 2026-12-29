@@ -92,11 +92,6 @@ ge = "-"
 
 [[rule]]
 section = "the-status-object"
-text = "A later version may use one only for what may disappear."
-ge = "-"
-
-[[rule]]
-section = "the-status-object"
 text = "Every segment of the log that ends at or below the count is in the bucket"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
 ge = "-"
@@ -188,11 +183,6 @@ formal = [
   "encryption.json#later-element-depth-16",
   "encryption.json#later-element-depth-17",
 ]
-
-[[rule]]
-section = "the-status-object"
-text = "A program that adds an element to a status or to the directory keeps it small, at most 64 KiB, and puts anything larger elsewhere in the bucket."
-ge = "-"
 
 [[rule]]
 section = "the-status-object"
@@ -386,7 +376,7 @@ ge = "-"
 
 [[rule]]
 section = "the-directory"
-text = "A rebuilt directory loses them, so a later version may put there only what is safe to lose."
+text = "A rebuilt directory loses them."
 ge = "-"
 
 [[rule]]

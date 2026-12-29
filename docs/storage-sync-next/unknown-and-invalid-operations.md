@@ -48,11 +48,4 @@ Anything permanent can change only with a new format version, which older reader
 
 No rule restricts what a new field may mean to its writer. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field. A way to add details without a new version will probably be wanted later, and a later format version can introduce it with its own marking.
 
-These are deliberately left for later:
-
-- **Purging** (dropping history on purpose) is not in version 1, which has no redacted form and freezes nothing about one. Since a hash names a change, a redacted form can't be a change with the same id that version-1 readers accept. It needs its own object or format version, which version-1 readers don't use. The purge command will refuse until every device that isn't retired reports in its status a program that supports purging. A purge needs to reach only object storage and the devices. The owner updates backups by hand.
-- **Force removal**, which would also remove adds that the writer has not seen, can be added as a new action kind. There is also no action kind for killing tags in bulk.
-- **Last-writer-wins** for specific fields can be added without a format change. Replaces lists already order the versions that saw each other, and timestamps would only break ties between concurrent ones.
-- **Chunked data** for large files can be added as a new action kind or key, without migrating existing blobs. Blobs says what this costs devices that are not upgraded.
-- **Ordered data** needs a list CRDT if a future feature needs the order of a list. Adds and removes can't express it, so it is out of scope for format version 1.
-- **Recovery data** (error-correcting parity for a file) can be ordinary data of another node, which a system node marks as parity data. This needs no format change.
+**Purging** (dropping history on purpose) is not in version 1, which has no redacted form and freezes nothing about one. Since a hash names a change, a redacted form can't be a change with the same id that version-1 readers accept. It needs its own object or format version, which version-1 readers don't use. The purge command will refuse until every device that isn't retired reports in its status a program that supports purging. A purge needs to reach only object storage and the devices. The owner updates backups by hand.

@@ -18,7 +18,7 @@ Below, `‖` is concatenation. `hkdf(ikm, salt, info, n)` is HKDF-SHA256 (extrac
 
 A **graph key** is 32 bytes from the system's cryptographic random source. Each synced graph has one fixed graph key for its life, never shared with another graph. There is no passphrase: the provider holds all the ciphertext and could guess one offline, and CryptoKit has no Argon2.
 
-Version 1 has no in-place key rotation and stores no key records or supersession records in object storage. Rotation in place was designed and dropped for its complexity: it needs those records, a rule for which key wins, and rules for concurrent keys, rollbacks and merged segments. To replace a graph's key (after a lost device or total key loss), move to a new synced graph `G_new` and merge the existing log into it with `ge sync join --merge` (see A lost or stolen device, and Lost keys). Keeping the 16-byte key id in every envelope header and `<graph id>.<key id>` in the Keychain avoids re-wrapping existing envelopes if a later version adds rotation, though because version 1 treats a foreign key id as junk—which triggers repairs of the directory, statuses and blobs—any future rotation would need new path components or a flag day before writing under a new key. [AGENT CHOICE: single-key-details]
+Version 1 has no in-place key rotation and stores no key records or supersession records in object storage. Rotation in place was designed and dropped for its complexity: it needs those records, a rule for which key wins, and rules for concurrent keys, rollbacks and merged segments. To replace a graph's key (after a lost device or total key loss), move to a new synced graph `G_new` and merge the existing log into it with `ge sync join --merge` (see A lost or stolen device, and Lost keys).
 
 From the graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**:
 
@@ -38,7 +38,7 @@ Every graph has one 32-byte **name key** `N`, derived directly from `(K, G)` as 
 
 ## Object kinds
 
-Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 reserved for snapshots, 8 reserved (unused in version 1). Kinds 3 and 4 are left reserved in case a later version adds key and supersession records. [AGENT CHOICE: single-key-details] Objects defined later take numbers from 10 on, since 9 is reserved too.
+Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 reserved for snapshots, 8 reserved (unused in version 1). Objects defined later take numbers from 10 on, since 9 is reserved too. Kinds 3 and 4 were meant for key records, which version 1 doesn't have. [AGENT CHOICE: single-key-details]
 
 Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind.
 
@@ -146,11 +146,11 @@ A merge uploads the source graph's changes from this device's plaintext log, sea
 - **Data:** the 32 key bytes.
 - **Attributes:** `kSecAttrSynchronizable` and `kSecAttrAccessibleAfterFirstUnlock` (a synchronizable item cannot be `ThisDeviceOnly`). Engines started at login or in a background refresh can then read it, and iCloud Keychain carries it to the owner's other devices.
 
-Because an item's data is a function of its account, two devices never write different data under one account, so iCloud Keychain never has a conflict to resolve—even if two copies race `ge sync add`, or if a later version adds rotation. The bucket credential is a separate item on each device and stays `ThisDeviceOnly` (see Commands and configuration).
+Because an item's data is a function of its account, two devices never write different data under one account, so iCloud Keychain never has a conflict to resolve—even if two copies race `ge sync add`. The bucket credential is a separate item on each device and stays `ThisDeviceOnly` (see Commands and configuration).
 
 Two points are not yet verified on a provisioned build. One is that `graph-syncd.app` reads synchronizable items of the shared group without a prompt, and in the background after first unlock. The other is that a device removed from the Apple account stops receiving synchronizable items.
 
-**Nothing deletes a key item automatically.** Deleting a synchronizable item deletes it on every device. Retiring (with or without `--force`), pausing and rejoining all keep the key item. Only an explicit action that says it acts on every device may delete a graph's key, and version 1 has no such action. [AGENT CHOICE: forget-keys-action]
+**Nothing deletes a key item automatically.** Deleting a synchronizable item deletes it on every device. Retiring (with or without `--force`), pausing and rejoining all keep the key item. Version 1 has no action that deletes a graph's key. [AGENT CHOICE: forget-keys-action]
 
 **Who reads and writes keys.** Engines read them: the app's engine on iOS, and `graph-syncd` on a Mac. The program that makes a key writes it: `graph-syncd` for `ge sync`, or the app. The Mac app makes a key when it enables sync, but it never runs an engine. The apps may read a key to show it, but only after the device owner authenticates (`LAContext`, `deviceOwnerAuthentication`).
 
@@ -178,7 +178,7 @@ The order of these steps matters [AGENT CHOICE: key-replacement-steps]:
    2. Let that Mac go on syncing until it has read everything and holds every file, replaced versions included, **before** the merge, because after the merge its database reads only the new graph.
    3. Create a new empty synced graph `G_new` in a temporary directory (which generates a fresh key `K_new`) and run `ge sync join --merge <old dir> <G_new>` on that Mac.
    4. On each other remaining device, resume its old graph (`ge sync resume`), and merge it into `G_new` in the same way right afterwards. It sends only what `G_new` lacks, such as an edit made after step 1 or a file that only this device has. (Until then the old graph stays paused, so that the device writes nothing more under the old key. Before it merges, it looks at the old bucket once more, and sends an edit made after step 1 there too, under the old key. The lost device can't read the bucket any more.)
-   5. Retire the temporary seed device in `G_new` and remove its directory.
+   5. Retire the temporary seed device in `G_new` and remove its directory, so that the list of devices doesn't go on showing it.
    6. Delete `<prefix>/<old graph id hex>/` (or the old bucket only if `G_new` uses a different bucket) only once every remaining device has merged the old graph, and `ge sync status` shows on each of them that the merge, its repair and its uploads are done. The merge command can end before that. If a remaining device breaks or is erased before it has merged, the old bucket can hold the only copy of what it sent last. Then first join the old graph anew in a temporary directory (`ge sync join`), turn on `ge sync all-files` there, wait until it has read everything, and merge it too.
    7. From then on, merge a backup or a copy of the old graph into `G_new`. One that is put back in its old place doesn't sync, since the entry there names `G_new`, and the message names the merge. At another path nothing notices it. So don't run the `ge sync add` that `ge backup` printed for it: that would make the old prefix again, under the old key.
 
@@ -214,10 +214,9 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 
 - the local database, its log, the blob files and backups of them;
 - a device in the wrong hands with its passcode. It holds the key and the graph with its full history;
-- authenticity between devices: any holder of the key can write as any device id. Signing changes per device is left for later, and a signature can come with a new object version;
+- authenticity between devices: any holder of the key can write as any device id;
 - availability: anyone with a credential can delete objects;
-- everything uploaded to a graph before replacing its key (by moving to a new graph), against someone who holds both the old key and a copy of the old prefix or bucket;
-- content that a later purge removes, against anyone who holds the key and copied the ciphertext before the purge.
+- everything uploaded to a graph before replacing its key (by moving to a new graph), against someone who holds both the old key and a copy of the old prefix or bucket.
 
 **Someone with a credential but no key** can do the following, none of which reveals or forges content:
 

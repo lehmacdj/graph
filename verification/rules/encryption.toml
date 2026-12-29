@@ -1371,7 +1371,7 @@ gap = "Not with `--force`, and no rejoin."
 
 [[rule]]
 section = "keys-on-devices"
-text = "Only an explicit action that says it acts on every device may delete a graph's key"
+text = "Version 1 has no action that deletes a graph's key."
 ge = "-"
 
 [[rule]]

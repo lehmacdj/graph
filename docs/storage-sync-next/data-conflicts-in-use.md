@@ -12,7 +12,7 @@ A node's data is **in conflict** when its current versions have two or more diff
 | one hash and no deletion | that content |
 | two or more | in conflict between those contents |
 
-A conflict is always shown with every content. No rule, such as taking the latest, resolves it silently. It stays a state of one node, and is never shown as several nodes. Last-writer-wins can be added later for particular fields without a format change.
+A conflict is always shown with every content. No rule, such as taking the latest, resolves it silently. It stays a state of one node, and is never shown as several nodes.
 
 ## Naming and showing a version
 
@@ -76,7 +76,7 @@ A node screen shows a conflict in place of the data, under the heading "Conflict
 
 A child whose data is in conflict has a badge on its row. [AGENT CHOICE: app-conflict-screen] If a label's name is in conflict, it also has a badge, and its screen shows the versions of the name node with the same actions. [AGENT CHOICE: app-conflict-screen] The app has no screen that lists every conflict, as no command lists them. [AGENT CHOICE: app-conflict-screen]
 
-Keeping a version replaces exactly the versions that the screen showed. If another version arrived after the screen was drawn, it stays, and the screen then shows it. Nothing that the user didn't see is dropped. Deleting a node whose data is in conflict goes ahead, as `rmnf` does. Once the app can edit data, it uses the same rule: a write replaces the versions that the app showed. The node's screen refreshes when a version arrives or is replaced.
+Keeping a version replaces exactly the versions that the screen showed. If another version arrived after the screen was drawn, it stays, and the screen then shows it. Nothing that the user didn't see is dropped. Deleting a node whose data is in conflict goes ahead, as `rmnf` does. The node's screen refreshes when a version arrives or is replaced.
 
 ## Nodes that dropped out of view
 

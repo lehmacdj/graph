@@ -102,7 +102,7 @@ A database that is still joining never matches an origin, since a move or a merg
 4. **Repair.** The engine reads the target's log and sends what it lacks, as above. The user can go on editing meanwhile. An edit made then is one more change that isn't sent yet. [AGENT CHOICE: editing-during-recoveries]
 
 - The merged graph has the facts and the history of both graphs. Changes keep their ids, clocks and import flags, so node times are kept too.
-- Plain labels with the same text become twins, which can be folded with `mg`. Deduplicating them during a merge is left for after version 1, and so is a smarter merge of copies that diverged long ago.
+- Plain labels with the same text become twins, which can be folded with `mg`.
 - A graph and a copy of it merge in the same way. What both hold is one set of changes. The original and a copy of a local graph come together like this: whichever is added second is refused by `ge sync add`, and the user runs the merge. It shows as a new device.
 - The source's other devices aren't devices of the target. Where only their changes name them, the target's devices label them by their short ids. [AGENT CHOICE: merge-writes-no-statuses] A retired status for each of them would carry its name, but needs rules for statuses that another device writes and for ids that both graphs know. [AGENT CHOICE: merge-writes-no-statuses] Each of them can merge into the target itself.
 - The source's old status stays live in its old bucket.

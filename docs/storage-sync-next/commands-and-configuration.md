@@ -63,7 +63,7 @@ If the executable is there but can't be run, the code is `sync-service-not-start
 
 A graph directory named `sync` is written `./sync`. Elsewhere on the command line, a bare `sync` is refused (`graph-named-sync`). `ge --help` has the line `ge sync <command> sets up syncing on this Mac; ge sync help lists the commands.`
 
-The service ships only with the app, so `ge` can sync only while the app's service is installed. A single sync from the CLI without the service may come later.
+The service ships only with the app, so `ge` can sync only while the app's service is installed.
 
 **Commands.** `--endpoint`, `--bucket`, `--prefix` and optionally `--region` together are the **remote options**.
 
@@ -263,7 +263,5 @@ The app has one screen with the sync settings of a graph, on iOS and on the Mac.
 - **It refuses** while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them. [AGENT CHOICE: removing-a-graph]
 
 **The small status.** While a synced graph is open, the app also shows a small status outside of this screen: when this device last synced, how many changes aren't sent, and any problem, which comes first. It says a problem in a few words, and leaves codes and technical details to the full view, which opens when it is chosen and shows what `ge sync status` shows for the graph. It is red for what someone has to do something about, and grey for what passes by itself or was chosen, such as a lost connection or a pause. If syncing has gone on failing for a day (24 hours), counted from the first failure (`sync_state.failing_since_ms`) without the time during which the graph was paused or stopped by a mark, it is red for whatever reason, since a mistyped address looks like a lost connection too. Files that alone get no answer, while discovery works, are the exception and stay grey. [AGENT CHOICE: errors-of-downloads] The edits are safe and arrive meanwhile. The app's background sync fetches no files, so a red line would stay there although it may no longer be true. [AGENT CHOICE: errors-of-downloads] If no engine runs for more than a few seconds, or syncing isn't set up here, it is red, since the edits then reach no other device. A repair that runs is shown in grey too. If there are several problems, a red one comes first. [AGENT CHOICE: small-status-colors] The service's code decides what the state is and words it, for the app and for `ge sync status`, so that neither has rules of its own. The warnings that `ge` prints when it opens a graph come from other code. They use the same cases, codes and words, which shared test cases check. This status is there before the owner's real data syncs.
-
-The app's large-merge question has the same text as in `ge`.
 
 **Keeping all files.** `ge sync all-files <dir> on|off`, or the switch "Keep all files on this device", sets `meta.pin_all` (see Blobs: Wants and pins). It is off by default. It covers replaced versions too, so that a backup made on this device is complete. Turning it on first shows how much will be downloaded, and how much of it is for replaced versions. Turning it off deletes nothing. Version 1 has no command for pinning single nodes. [AGENT CHOICE: pinning-commands]

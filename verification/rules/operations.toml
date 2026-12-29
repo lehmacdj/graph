@@ -680,9 +680,8 @@ gap = "The modification time indirectly checks that the folder import uses the c
 
 [[rule]]
 section = "the-import-flag"
-text = "The change's timestamp still orders it and places it in cuts of the history."
+text = "The change's timestamp still orders it."
 formal = ["merge.json#conflict-with-an-import"]
-gap = "Cuts are not exercised."
 
 [[rule]]
 section = "actions"

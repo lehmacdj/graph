@@ -7,7 +7,6 @@
 - Blob contents are partial: a device downloads a blob when it is needed, or on request for offline use (see Blobs).
 - Everything in object storage is encrypted and authenticated (see Encryption). The local database with its log, the local blob files and backups of them are not encrypted by the protocol.
 - There is no embedded graph database and no off-the-shelf sync engine. None has a change feed that fits, and the sync engines assume a canonical server database.
-- Signing operations per device is left for later. A signature can come with a new object version.
 
 ## The graph and its log
 

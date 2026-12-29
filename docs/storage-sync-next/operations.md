@@ -69,7 +69,7 @@ Format version 1 **(permanent)**:
 - A change with no actions is valid. Writers don't write one.
 - No field names a graph (see Identifiers and clocks: Identifiers).
 - No field holds a device's name, so a renamed device shows its new name on every version it ever wrote.
-- No field lists the other changes that the writer had seen. Only cuts of the history would gain: no command shows one, and around a wrong clock they would still be wrong.
+- No field lists the other changes that the writer had seen. No rule needs it: a set-data names the versions that it replaces, and a removal the tags that it removes.
 
 ## The id of a change
 
@@ -90,7 +90,7 @@ The import flag says that the change's clock counts for no node's times. Those t
 
 Only the import of node files sets it. `mg` does not. The import of an ordinary folder doesn't either.
 
-The change's timestamp still orders it and places it in cuts of the history.
+The change's timestamp still orders it.
 
 ## Actions
 

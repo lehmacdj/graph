@@ -60,7 +60,6 @@ Each device has its own credential, so that one device can be cut off. On R2 and
 - The storage account must allow access with its shared key, since no service SAS works otherwise. Microsoft recommends to disallow it, so the setup steps say this.
 - With a SAS, a request runs in the service version that its `api-version` parameter names, and otherwise in that of the SAS. The backend always names the version itself, since an older one has no `startFrom` and smaller limits.
 - An account with a geo-redundant copy can lose the last writes if Microsoft or the user fails over to the copy. A repair on each device then brings back what the devices hold.
-- For more than five devices, a later version can add an Entra ID service principal for each device, with a role on the container. The engine then fetches OAuth tokens. Nothing in the format depends on it.
 
 Storing the credentials is under Commands and configuration.
 

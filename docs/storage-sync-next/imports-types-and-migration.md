@@ -138,7 +138,7 @@ So a bookmark is `text/uri-list`, and a note with a heading and a list is `text/
 
 An extension is what follows the last dot of a file's name or of the last part of a URL's path, in lowercase.
 
-**The app** has no `file`. For text that is written in it, a bookmark, Markdown and plain text are enough. It imports no files yet. Once it does, it uses the MIME type of the item's `UTType` in place of what `file` says. [AGENT CHOICE: type-detection-on-two-platforms] The two programs share no table of names for other kinds. Whether `UTType` and `file` name a kind alike hasn't been checked, which matters only once the app imports files. [AGENT CHOICE: type-detection-on-two-platforms]
+**The app** has no `file`. For text that is written in it, a bookmark, Markdown and plain text are enough. It imports no files yet. The two programs share no table of names for other kinds.
 
 **If two programs or versions name a kind differently,** new files go under the new name, and nothing that is stored changes. The same file from another place then becomes a second node. `mg` on the two type nodes makes them one type with both names, for old and new files. [AGENT CHOICE: type-detection-on-two-platforms]
 
@@ -165,7 +165,7 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 
 **Another type.** The user changes the type by moving the file to another type node, by any of its names. That is the whole change. If the type contradicts the content, such as Word's type on a PNG, `ge` warns, and programs go on showing the PNG. [AGENT CHOICE: types-and-extensions-together]
 
-**The app** follows the same rules once it can. It recognizes only text for now, so it corrects only a bookmark that became a note, and leaves the rest as it is. [AGENT CHOICE: types-and-extensions-together]
+**The app** recognizes only text, so it corrects only a bookmark that became a note, and leaves the rest as it is. [AGENT CHOICE: types-and-extensions-together]
 
 ### Types that no longer fit
 
@@ -215,7 +215,7 @@ In a data conflict, the node has the types it had. `split` copies them to every 
 | the date tree and `import-dates` | times (below), and not imported |
 | other edges | the same edges, with plain labels and no times |
 
-It also writes the system nodes, the hierarchy, and the index entries of the system labels that have one. More `""` edges may be migrated later, as more places get a meaning.
+It also writes the system nodes, the hierarchy, and the index entries of the system labels that have one.
 
 **Times.** In node files, a time of a node `n` is a chain of edges `import-dates -YYYY-> y -MM-> m -DD-> d -HH:MM:SS.ffffffffffff-> n`, in UTC. `import-dates` is `S00KkOYoVpFu`, and the hash index, `file-hashes`, is `AhQufiPzgyRf`. The labels have 4, 2 and 2 digits, then a time of day with 12 digits after the point. A chain counts only if its four labels have these shapes and give a valid date and time. A node's creation time is its earliest time in the date tree. It is carried by the time field of the add-node (see Operations). The import writes one add-node for each time that the tree has for a node, rounded down to whole milliseconds, with counter 0, and only one for times that are then equal. The latest so becomes the modification time, and lists show the same date as before, unless it was in the future. A node that has no time in the tree gets no time. Its add-node has no time field, and the import flag keeps the operation's clock out of its times. Edges have no times, and imported data has an unknown one. A time that is later than its operation is handled as in Merge semantics.
 

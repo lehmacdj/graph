@@ -49,8 +49,6 @@ Killing a tag deletes its row wherever it is (`edge`, `node` or `data`). If the 
 
 The engine posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches whose size is limited (see Waiting writers). A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
 
-A later engine may apply each round's downloaded changes in the order of their timestamps, so that a label's use rarely arrives before the label. This is engine policy, not part of version 1.
-
 ## After an upgrade
 
 After an upgrade, the engine classifies the changes in state 2 again and applies those that the new program knows, by the ordinary rules. It says which devices' waiting changes applied. If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`, which asks for another repair, since the earlier one couldn't tell which files these changes need (see Rebuilding and recovery: The repair). The engine then clears the key.

@@ -28,7 +28,7 @@ A node `P` is a plain label exactly when the edge `(plain-labels, P, P)` is live
 - A query for the text matches edges labelled by any of them, and a listing shows one label, unless it writes their ids (see Typing labels).
 - A command that takes away an edge takes away every edge with the same source and sink whose label is a twin. It lists every live tag of each. A path that names one twin by its id acts only on that one.
 - A writer uses the one with the smallest node id, in code point order.
-- They are never merged automatically. `mg` folds them by hand (see Commands that rearrange facts: `mg` on labels). There is no separate command for it. Folding them automatically can be added later without a format change.
+- They are never merged automatically. `mg` folds them by hand (see Commands that rearrange facts: `mg` on labels). There is no separate command for it.
 
 **The plain label for a text.** A writer that needs a plain label for a text does the following:
 
@@ -50,7 +50,7 @@ A semantic label is primarily its node id, not its name. Several semantic labels
 - **Names are only for display.** A name never makes a text find its node. Only an index entry does (see The label index). Finding nodes by name is what tags are for.
 - Nothing stops a user from creating a second semantic label with an existing name.
 - Semantic labels are made by hand with ordinary commands: create a node, give it a name node, index it if it should be found by typing, and use it. There is no `label new`, `label rename` or `label promote`.
-- An edge adopts a semantic label through `rn`, like any other rename, for example `rn x/author author@S`. Use `at … rn` for several edges. A command that adopts a plain label as a semantic one may come later.
+- An edge adopts a semantic label through `rn`, like any other rename, for example `rn x/author author@S`. Use `at … rn` for several edges.
 - If a user adds a name before the label's first name has arrived, the label has two names.
 
 ## The label index
@@ -119,7 +119,7 @@ An import of a node-file graph refuses before it writes anything if one of these
 | `kind-of` | `SsuIal8QeBGq` | programs that create type nodes, and the user | from a type to a more general one |
 
 - A system label has no name node. The text it is shown by comes from the program's table, which maps its id to a string. `ge` and the app use the canonical name. If the label has keys in the index and the canonical name is no longer one of them, the user has renamed it. It is then shown by its first key in code point order. [AGENT CHOICE: hierarchy-texts]
-- The member label is named `.`, and it has a description in every graph: `Membership: the node this edge leads to is in the node it comes from.` The description is an ordinary one, on a node with a fixed id (`kRexjxFKjOSg`), and programs create it with the system nodes. That node counts as a system node. [AGENT CHOICE: member-label-description] A later program may word the description differently for new graphs, but the id stays, since graphs hold it. [AGENT CHOICE: member-label-description] An edge that a user labels `member` has an ordinary label.
+- The member label is named `.`, and it has a description in every graph: `Membership: the node this edge leads to is in the node it comes from.` The description is an ordinary one, on a node with a fixed id (`kRexjxFKjOSg`), and programs create it with the system nodes. That node counts as a system node. [AGENT CHOICE: member-label-description] An edge that a user labels `member` has an ordinary label.
 - Because `merged-into` is a system label, an edge that a user writes with the text `merged-into` never redirects anything, unless the user has indexed the system label under a text by hand.
 - Every program ensures index entries for `name`, `description`, `favorites`, `worse` and `kind-of`, each keyed by the hierarchy's plain label for its name. A user who removes such an entry therefore finds it again later. The member label and `merged-into` get none, so typing `"."` or `merged-into` on a new edge makes an ordinary label. An entry that a user adds for them by hand works like any other.
 - A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain. It shows it by its index key, and the user can type that key. One without a key is shown as `*@N`. Nothing names an unknown system label by its edge in the hierarchy.
@@ -204,8 +204,6 @@ Regex steps skip labels whose texts are missing or over 64 KiB, and say how many
 - A merge of a plain label with a label whose kind is not known yet is refused until its operations arrive.
 
 **A text whose file is damaged or can't be read** counts as one that is missing, so it never stops a command that doesn't ask for the text itself. The label is shown by its id, typed text still finds it by its hash, and a regex step skips it. The note says why, with the path and the system's reason for a file that can't be read. A damaged file is fetched again like a missing one (see Blobs). One that can't be read isn't, since it is there. The same holds for a text in the database whose bytes don't give its hash: no download helps, so `ge` names the damage, and the app shows the label without the cloud symbol. Only `label-texts = wait` fails, and reading the label's data, as with `cat` or `vi`. A regex step that skips a label selects nothing by it. [AGENT CHOICE: unreadable-label-texts]
-
-Applying the downloaded operations of all devices in timestamp order would make this rare, and may be added later as engine work. It must keep each device's order, skip an operation that can't apply yet rather than wait for it, download before it applies so that one slow download doesn't hold back the rest, and apply each change whole (see Writing and applying changes).
 
 **Data that is not valid label text.** Label texts are ordinary data, so a label or name node may hold something else, for example after `swd`. Data that is not valid UTF-8, or not in NFC, counts as no text. The label is shown as one whose text is missing (`*@N` in `ge`, the node id in the app), but without the note and without the cloud symbol. No typed text matches it, because the hash of a typed text is always that of its NFC bytes. A text over 64 KiB is shown in the same way, and programs don't read it to show a node, since a label's data can be a file of any size. Typed text still finds it, by its hash. [AGENT CHOICE: long-label-texts]
 
