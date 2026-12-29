@@ -65,10 +65,3 @@ tagsByPath nid = do
       es <- toList (routeLastEdges r),
       e <- toList es
     ]
-
-writeTags ::
-  (Members '[GraphMetadataEditing] r) =>
-  NID ->
-  Tags ->
-  Eff r ()
-writeTags _ _ = error "unimplemented"

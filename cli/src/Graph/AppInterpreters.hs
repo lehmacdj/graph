@@ -237,19 +237,6 @@ type PermissiveDependencyEffects =
     State DamageReadPast
   ]
 
-runPermisiveDependencyEffects ::
-  (IOE :> r) =>
-  FilePath ->
-  Eff (Concat PermissiveDependencyEffects r) ~> Eff r
-runPermisiveDependencyEffects path =
-  runEchoIO
-    >>> evalStateLocal (IsDual False)
-    >>> (\m -> initStdGen >>= \stdGen -> evalStateLocal stdGen m)
-    >>> subsume
-    >>> evalStateLocal (History [] nilNID [])
-    >>> runRawGraphWithPath path
-    >>> evalStateLocal noDamageReadPast
-
 runPermissiveDependencyEffectsEnv ::
   (Members FinalEffects r) =>
   Eff (Concat PermissiveDependencyEffects r) ~> Eff r

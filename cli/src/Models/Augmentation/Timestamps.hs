@@ -1,6 +1,5 @@
 module Models.Augmentation.Timestamps where
 
-import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.PathPattern.Resolve
 import Graph.Paths
@@ -66,10 +65,3 @@ timestampsInTree nid = do
     & setFromList
     & (`Timestamps` True)
     & pure
-
-writeTimestamps ::
-  (Members '[GraphMetadataEditing] r) =>
-  NID ->
-  Timestamps ->
-  Eff r ()
-writeTimestamps _ _ = error "unimplemented"

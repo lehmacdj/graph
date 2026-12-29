@@ -1,7 +1,6 @@
 -- | The system nodes of a graph whose labels are texts ("Graph.TextLabels")
 module Graph.SystemNodes.Init
   ( createSystemNodes,
-    lacksSystemParts,
     systemEdges,
     SystemParts (..),
   )
@@ -77,17 +76,6 @@ createSystemNodes = do
             maybe False (member (outConnect labelled) . (.outgoing)) source
               || maybe False (member (inConnect labelled) . (.incoming)) sink
       if recorded then pure Nothing else insertEdge labelled $> Just e
-
--- | Whether 'createSystemNodes' would add something: whether a system node
--- or an edge between them is missing. It only reads.
-lacksSystemParts :: (GraphMetadataEditing :> effs) => Eff effs Bool
-lacksSystemParts = do
-  nodes <- traverse (getNodeMetadata @LabelRef) systemNodes
-  let recorded e =
-        any (maybe False (member (outConnect e) . (.outgoing))) (lookupNode e.source)
-          || any (maybe False (member (inConnect e) . (.incoming))) (lookupNode e.sink)
-      lookupNode n = lookup n (zip systemNodes nodes)
-  pure (any isNothing nodes || not (all (recorded . fmap textLabelRef) systemEdges))
 
 -- | The system nodes, which every graph has
 systemNodes :: [NID]

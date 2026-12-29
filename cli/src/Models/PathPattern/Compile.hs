@@ -24,7 +24,6 @@ module Models.PathPattern.Compile
     compileAlternatives,
     alternativesApart,
     checkCopies,
-    asRead,
     alternativeRoutes,
     Item (..),
     CopiedMeetingPoint (..),
@@ -1340,13 +1339,6 @@ reordersRoutes = any \case
   SUnion name sides ->
     (isRelational name && any canJoin sides) || any reordersRoutes sides
   _ -> False
-
--- | A path as the check reads it, and as 'CopiedMeetingPoint' and
--- 'IdleJoin' show its parts: @~@ pushed down to the steps, nested groups
--- as one group, node tests right after one another as one. Nothing when
--- the path has no chain.
-asRead :: Path -> Maybe Path
-asRead = fmap chainAsPath . scopeChain . pushBackwards
 
 -- | The chain of a path with no union chosen: a shared union is a union
 -- too, with a negative name. Nothing when the path has no chain

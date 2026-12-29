@@ -6,7 +6,6 @@ module Graph.PathPattern.Execution
     queryPath,
     resolveCommandQuery,
     queryTargets,
-    orderedQueryTargets,
     Constructed (..),
     AsTyped (..),
     plainlyTyped,
@@ -74,18 +73,6 @@ resolveCommandQuery cur =
 
 queryTargets :: (PathReading r) => NID -> P.Path -> Eff r (Set NID)
 queryTargets cur p = foldMap targets <$> resolveCommandQuery cur p
-
--- | Targets in witness order, for commands that pick a survivor (merge).
-orderedQueryTargets :: (PathReading r) => NID -> P.Path -> Eff r [NID]
-orderedQueryTargets cur p = do
-  rs <- resolveCommandQuery cur p
-  pure $
-    ordNub
-      [ endOf rt
-      | r <- rs,
-        w <- witnesses r,
-        rt <- concreteRoutes r w
-      ]
 
 endOf :: ConcreteRoute -> NID
 endOf r = maybe r.root (.target) (lastMay r.hops)

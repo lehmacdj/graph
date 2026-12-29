@@ -54,20 +54,6 @@ unliftedFailures action =
     action `E.catch` \(e :: NSErrorException) ->
       E.throwIO (FileCoordinationError e)
 
-withUnliftIORawGraphUserError' ::
-  (Members [RawGraph, Error UserError, IOE] r) =>
-  (forall x. m x -> Eff RawGraphUserErrorIO x) ->
-  (UnliftIO m -> IO a) ->
-  Eff r a
-withUnliftIORawGraphUserError' extraInterpreters f = do
-  graphPath <- getGraphFilePath
-  unliftedFailures $
-    f
-      ( UnliftIO $ \action -> do
-          result <- runRawGraphUserErrorIO graphPath $ extraInterpreters action
-          either E.throw pure result
-      )
-
 spec_withUnliftIORawGraphUserError :: Spec
 spec_withUnliftIORawGraphUserError = do
   let inTempDir :: (FilePath -> IO ()) -> IO ()

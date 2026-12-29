@@ -21,14 +21,6 @@ applyInput2Of ::
   Eff effs a
 applyInput2Of l f b = input @env >>= flip f b . view l
 
--- | Interpret an 'Input' effect by reading an ambient 'State' effect.
-runInputAsState ::
-  forall r effs a.
-  (State r :> effs) =>
-  Eff (Input r : effs) a ->
-  Eff effs a
-runInputAsState = interpret \_ -> \case Input -> get
-
 -- | Interpret a 'Reader' in terms of an ambient 'State' effect, reading the
 -- value through the provided getter. 'Local' is supported by tracking the
 -- stack of modifier functions in a private static reader; it modifies the

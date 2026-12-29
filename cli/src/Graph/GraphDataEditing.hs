@@ -48,10 +48,6 @@ data GraphDataEditing :: Effect where
 
 makeEffect ''GraphDataEditing
 
--- | Write the data, deleting it if Nothing
-setRawData :: (GraphDataEditing :> r) => NID -> Maybe ByteString -> Eff r ()
-setRawData nid = maybe (deleteRawData nid) (writeRawData nid)
-
 runInMemoryGraphDataEditing ::
   forall t r a.
   (ValidTransition t) =>

@@ -23,7 +23,6 @@ module Effectful.Readline
     askSession,
     sessionThread,
     cancelInput,
-    closeInput,
     SessionEnded (..),
     OutputFailed (..),
   )
@@ -207,14 +206,6 @@ askSession session asked = E.mask \restore -> do
 -- back.
 cancelInput :: InputState -> IO ()
 cancelInput session = killThread (sessionThread session) >> awaitEnd session
-
--- | End the session when it has run what it was asked before.
-closeInput :: InputState -> IO ()
-closeInput session = do
-  atomically do
-    over <- readTVar (ended session)
-    unless over (putTMVar (requests session) Nothing)
-  awaitEnd session
 
 awaitEnd :: InputState -> IO ()
 awaitEnd session = atomically (readTVar (ended session) >>= check)

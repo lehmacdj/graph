@@ -5,7 +5,6 @@ module Utils.Prettyprinter
     module X,
     test_goldenRenders,
     vsepNonEmpty,
-    hsepNonEmpty,
     sepNonEmpty,
   )
 where
@@ -267,15 +266,6 @@ renderMultiColumnUnbounded startCol items =
           -- Measure the document's natural width
           width doc $ \w ->
             buildColumns (currentCol + w) rest ((w, doc) : acc)
-
--- | Concatenates documents with spaces in between like 'hsep', but doesn't
--- insert spaces if a doc is empty.
-hsepNonEmpty :: [Doc ann] -> Doc ann
-hsepNonEmpty =
-  concatWith
-    ( \d1 d2 -> width d1 \w1 ->
-        if w1 == 0 then d2 else space <> d2
-    )
 
 -- | Concatenates documents with newlines in between like 'vsep', but doesn't
 -- insert newlines/spaces if a doc is empty.

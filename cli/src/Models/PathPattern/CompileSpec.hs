@@ -32,7 +32,7 @@ import Models.NID
 import Models.Node
 import Models.Path.Simple qualified as P
 import Models.Path.TH (path)
-import Models.PathPattern hiding (fixed)
+import Models.PathPattern
 import Models.PathPattern.Compile
 import Models.PathPattern.Match
 import Models.PathPattern.TestCorpus
@@ -41,9 +41,6 @@ import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
 import Utils.Testing hiding (node)
 import Utils.Testing.TextLabels ()
-
-matchedRoutes :: Graph Text () -> P.Path -> Set [ConcreteRoute]
-matchedRoutes g surface = matchedBy g (compilePath surface)
 
 matchedBy :: Graph Text () -> PathQuery -> Set [ConcreteRoute]
 matchedBy g query' =

@@ -22,60 +22,6 @@ import Models.NID
 import Models.Node
 import MyPrelude
 
--- | Warning: the operations of this effect are not atomic. You should not use
--- this effect if other programs/threads might modify the same files at the
--- same time.
-runGraphMetadataEditing ::
-  forall r a.
-  (Members [GraphMetadataFilesystemOperations, Warn UserError] r) =>
-  Eff (GraphMetadataEditing' Text : r) a ->
-  Eff r a
-runGraphMetadataEditing = interpret \_ -> \case
-  GetNodeMetadata nid -> readNodeMetadata nid
-  GetNodeEdges nid direction labels ->
-    edgesOfNodeRead readNodeMetadata nid direction labels
-  TouchNode nid -> withEarlyReturn do
-    n <- readNodeMetadata nid
-    whenJust n $ returnEarly ()
-    writeNodeMetadata $ emptyNode nid
-  DeleteNode nid -> withEarlyReturn do
-    n <- readNodeMetadata nid
-    whenNothing n $ returnEarly ()
-    deleteNodeMetadata nid
-  InsertEdge edge -> withEarlyReturn do
-    source <- readNodeMetadata edge.source
-    let outConnectExists = source <&> \s -> outConnect edge `member` s.outgoing
-    sink <- readNodeMetadata edge.sink
-    let inConnectExists = sink <&> \s -> inConnect edge `member` s.incoming
-    when (outConnectExists == Just True && inConnectExists == Just True) do
-      returnEarly ()
-    when (outConnectExists == Just True) do
-      warnText $ "inconsistent edge: " ++ tshow edge ++ ", sink: " ++ tshow sink
-    when (inConnectExists == Just True) do
-      warnText $ "inconsistent edge: " ++ tshow edge ++ ", source: " ++ tshow source
-    let source' = fromMaybe (emptyNode edge.source) source
-    let sink' = fromMaybe (emptyNode edge.sink) sink
-    writeNodeMetadata (source' & #outgoing %~ insertSet (outConnect edge))
-    writeNodeMetadata (sink' & #incoming %~ insertSet (inConnect edge))
-  DeleteEdge edge -> withEarlyReturn do
-    source <- readNodeMetadata edge.source
-    let outConnectExists = source <&> \s -> outConnect edge `member` s.outgoing
-    sink <- readNodeMetadata edge.sink
-    let inConnectExists = sink <&> \s -> inConnect edge `member` s.incoming
-    when (outConnectExists /= Just False && inConnectExists == outConnectExists) do
-      -- either both nodes exist or neither node contains the edge
-      returnEarly ()
-    when (outConnectExists == Just False) do
-      warnText $ "inconsistent edge: " ++ tshow edge ++ ", sink: " ++ tshow sink
-    when (inConnectExists == Just False) do
-      warnText $ "inconsistent edge: " ++ tshow edge ++ ", source: " ++ tshow source
-    -- avoid writing nodes to the disk if they don't exist
-    withJust source \source' ->
-      writeNodeMetadata (source' & #outgoing %~ deleteSet (outConnect edge))
-    withJust sink \sink' ->
-      writeNodeMetadata (sink' & #incoming %~ deleteSet (inConnect edge))
-  ListNodes -> listNodeMetadata
-
 type GraphWithEdits = Graph Text (Bundled [NodeEdits Text, IsThin])
 
 type NodeWithEdits = Node Text (Bundled [NodeEdits Text, IsThin])

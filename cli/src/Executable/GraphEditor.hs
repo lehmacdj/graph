@@ -135,9 +135,6 @@ import System.Random (initStdGen, mkStdGen)
 import Utils.Testing hiding (once)
 import Utils.Testing.TempGraph
 
-ioExceptionHandler :: IOError -> IO (Maybe a)
-ioExceptionHandler _ = pure Nothing
-
 defReplSettings :: Env -> IO (Settings IO)
 defReplSettings env = do
   dataDir <- getUserDataDir "ge"

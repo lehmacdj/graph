@@ -124,9 +124,6 @@ nshow ::
   (CompactNodeShow n) => n -> Text
 nshow = nshowWith (\x -> x {showAugmentation = Nothing})
 
-snshow :: (CompactNodeShow n) => n -> String
-snshow = unpack . nshow
-
 -- | Default implementation of show for things that implement CompactNodeShow
 nshowDefault ::
   forall a n.

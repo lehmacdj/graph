@@ -6,7 +6,6 @@ module Models.Connect
 where
 
 import Data.Aeson
-import Data.Set.Lens
 import Models.Common
 import Models.NID
 import MyPrelude
@@ -68,12 +67,3 @@ matchedConnects ::
   t ->
   Fold (Set (Connect' n t)) n
 matchedConnects x = folded . filtered (\c -> c.transition == x) . #node
-
--- | selfLoopify n1 n2 is a function that makes self loops on n1 self loops on n2
-selfLoopify ::
-  (ValidTransition t, ValidNID n) =>
-  n ->
-  n ->
-  Set (Connect' n t) ->
-  Set (Connect' n t)
-selfLoopify nid nid' = (setmapped . #node . filtered (== nid)) .~ nid'

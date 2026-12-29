@@ -13,7 +13,3 @@ makeEffect ''Echo
 runEchoReadline :: (Readline :> effs) => Eff (Echo : effs) ~> Eff effs
 runEchoReadline = interpret \_ -> \case
   Echo s -> outputStrLn s
-
-runEchoIO :: (IOE :> effs) => Eff (Echo : effs) ~> Eff effs
-runEchoIO = interpret \_ -> \case
-  Echo s -> liftIO $ putStrLn $ pack $ unpack s

@@ -1,7 +1,6 @@
 module Models.Augmentation.FileType where
 
 import Error.UserError
-import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.PathPattern.Resolve
 import Graph.Paths
@@ -90,10 +89,3 @@ fetchFileType nid = do
       let mimeType = MimeType {..}
       pure $ FileType (Just FileTypeInfo {..})
     xs -> throwText $ "found multiple file types: " <> tshow xs
-
-writeTags ::
-  (Members '[GraphMetadataEditing] r) =>
-  NID ->
-  FileType ->
-  Eff r ()
-writeTags _ _ = error "unimplemented"

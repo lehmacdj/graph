@@ -13,13 +13,6 @@ import Models.Label
 import Models.NID
 import MyPrelude
 
--- | Tag the current node with a path to it that represents the current time
-tagWithTime ::
-  (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
-  NID ->
-  Eff effs ()
-tagWithTime targetNID = tagNodesWithTime (singletonSet targetNID)
-
 -- | Tag several nodes with one instant.
 tagNodesWithTime ::
   (Members [FreshNID, Error Missing, GetTime, Labels] effs, HasGraph LabelRef effs) =>
@@ -53,7 +46,7 @@ taggingFreshNodesWithTime action = evalStateLocal @(Set NID) mempty $ do
           pure newNID
   result <- interceptor (raise action)
   -- though you could achieve the same effect of all of the nodes having the
-  -- same time by using `collapsingTimeToInstant` that would require mutating
+  -- same time by giving each node the time of the start as it is made that would require mutating
   -- the graph during the interceptor & would lead to weird ordering problems
   -- where for example the node created `importData` might be created before
   -- it compares with the hash of the data.

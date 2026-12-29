@@ -17,32 +17,6 @@ import MyPrelude
 legacyDataExtension :: String
 legacyDataExtension = ".data"
 
--- | Read and write node data directly to the filesystem.
-runGraphDataEditing ::
-  (GraphDataFilesystemOperations :> r) =>
-  Eff (GraphDataEditing : r) a ->
-  Eff r a
-runGraphDataEditing = interpret \_ -> \case
-  GetRawData nid -> readNodeData nid legacyDataExtension
-  WriteRawData nid d -> writeNodeData nid legacyDataExtension d
-  WriteHashedData nid _ d -> writeNodeData nid legacyDataExtension d
-  DeleteRawData nid -> deleteNodeData nid legacyDataExtension
-  GetRawDataSize nid -> fmap length <$> readNodeData nid legacyDataExtension
-  CopyRawData source target ->
-    readNodeData source legacyDataExtension >>= \case
-      Just d -> writeNodeData target legacyDataExtension d
-      Nothing -> deleteNodeData target legacyDataExtension
-  SwapRawData a b -> do
-    da <- readNodeData a legacyDataExtension
-    db <- readNodeData b legacyDataExtension
-    let setData n = \case
-          Just d -> writeNodeData n legacyDataExtension d
-          Nothing -> deleteNodeData n legacyDataExtension
-    setData a db
-    setData b da
-  EditingDataOutside _ -> pure ()
-  PendingDataChanges -> pure mempty
-
 -- | What a transaction does to the data of a node
 data DataChange
   = -- | what it has now, if it has data, and what it gets

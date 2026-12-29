@@ -11,7 +11,7 @@ module Graph.GraphMetadataEditing where
 
 import Effectful.State.Dynamic
 import Models.Edge
-import Models.Graph (Graph, emptyGraph)
+import Models.Graph (Graph)
 import Models.Graph qualified
 import Models.Label (LabelRef)
 import Models.NID
@@ -113,16 +113,3 @@ runInMemoryGraphMetadataEditing = interpret \_ -> \case
   InsertEdge edge -> modify @(Graph t ()) $ Models.Graph.insertEdge edge
   DeleteEdge edge -> modify @(Graph t ()) $ Models.Graph.deleteEdge edge
   ListNodes -> gets @(Graph t ()) $ keysSet . view #nodeMap
-
-graphFromGraphMetadataEditing ::
-  forall t a.
-  ( ValidTransition t,
-    HasCallStack
-  ) =>
-  Eff '[GraphMetadataEditing' t] a ->
-  Graph t ()
-graphFromGraphMetadataEditing =
-  runPureEff
-    . execStateLocal emptyGraph
-    . runInMemoryGraphMetadataEditing @t
-    . inject

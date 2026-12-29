@@ -2,26 +2,15 @@
 
 module Graph.Utils where
 
-import Control.Lens
 import Error.Missing
 import Graph.FreshNID
-import Graph.GraphDataEditing
 import Graph.GraphEditing (HasGraph)
 import Graph.GraphMetadataEditing
-import Graph.NodeLocated
 import Models.Connect
 import Models.Edge
 import Models.NID
 import Models.Node
 import MyPrelude
-import Witherable
-
-getNodes ::
-  forall t effs.
-  (GraphMetadataEditing' t :> effs) =>
-  [NID] ->
-  Eff effs [Node t ()]
-getNodes = wither (getNodeMetadata @t)
 
 getNodeSem ::
   forall t effs.
@@ -32,42 +21,6 @@ getNodeSem nid =
   getNodeMetadata @t nid >>= \case
     Nothing -> throwMissing nid
     Just n -> pure n
-
--- | Like 'getNodeSem' but also fetch the node's data
-getNodeWithDataSem ::
-  forall t effs.
-  (Members [GraphMetadataEditing' t, GraphDataEditing, Error Missing] effs) =>
-  NID ->
-  Eff effs (Node t (Maybe ByteString))
-getNodeWithDataSem nid = do
-  n <- getNodeSem @t nid
-  d <- getRawData nid
-  pure (n $> d)
-
--- | Make it so that the node in the graph with n ^. #nid, has supersets of
--- in and out transitions present in n.
--- Also sets the data to the data in n.
--- We can't delete edges, because in some implementations that requires
--- mapping over every other node, which might be too expensive.
-insertNode ::
-  forall t effs.
-  (Error Missing :> effs, HasGraph t effs) =>
-  Node t (Maybe ByteString) ->
-  Eff effs ()
-insertNode n = do
-  let nid = n ^. #nid
-  touchNode @t nid
-  setRawData nid n.rawData
-  let esOut = toListOf (#outgoing . folded . to (outgoingEdge nid)) n
-      esIn = toListOf (#incoming . folded . to (`incomingEdge` nid)) n
-  forM_ esIn insertEdge
-  forM_ esOut insertEdge
-
-currentNode ::
-  forall t effs.
-  (Members [GraphMetadataEditing' t, GraphDataEditing, GetLocation, Error Missing] effs) =>
-  Eff effs (Node t (Maybe ByteString))
-currentNode = currentLocation >>= getNodeWithDataSem
 
 -- | nid `transitionsVia` t finds a node that can be transitioned to via the
 -- transition t from the node at nid. ThrowMissing if nid not in graph
@@ -101,19 +54,6 @@ transitionsFreshVia nid t = do
   touchNode @t nid'
   insertEdge (Edge nid t nid')
   pure nid'
-
--- | The list of nodes are taken in the graph, unless they don't exist or
--- except for the last edge which is always unique
-transitionsViaManyFresh ::
-  forall t effs.
-  (Members [FreshNID, Error Missing] effs, HasGraph t effs) =>
-  NID ->
-  [t] ->
-  Eff effs NID
-transitionsViaManyFresh nid = \case
-  [] -> pure nid
-  [x] -> transitionsFreshVia nid x
-  x : xs -> transitionsVia nid x >>= (`transitionsViaManyFresh` xs)
 
 transitionsViaMany ::
   forall t effs.
@@ -177,33 +117,3 @@ mergeNodes ::
   mono ->
   Eff effs ()
 mergeNodes survivor = mapM_ (mergeNode @t survivor)
-
--- | Create a node with the same transitions as the original node.
--- Self loops are preserved as self loops on the new node.
-cloneNode ::
-  forall t effs.
-  (Members [FreshNID, Error Missing] effs, HasGraph t effs) =>
-  NID ->
-  Eff effs NID
-cloneNode nid = do
-  nid' <- freshNID
-  n <- getNodeWithDataSem @t nid
-  let i = selfLoopify nid nid' n.incoming
-      o = selfLoopify nid nid' n.outgoing
-  insertNode @t (Node nid' i o n.rawData)
-  pure nid'
-
--- | Caution: using this function is unsafe if the number re-written to is
--- defined in the graph. It will probably overwrite stuff in unpredictable
--- ways in that case.
-unsafeRenumberNode ::
-  (Error Missing :> effs, HasGraph Text effs) =>
-  -- | Node to rewrite on left, number to be rewritten to on right
-  (NID, NID) ->
-  Eff effs ()
-unsafeRenumberNode (nid, nid') = do
-  n <- getNodeWithDataSem @Text nid
-  let i = selfLoopify nid nid' n.incoming
-      o = selfLoopify nid nid' n.outgoing
-  insertNode @Text (Node nid' i o n.rawData)
-  deleteNode @Text nid

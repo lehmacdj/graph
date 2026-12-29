@@ -12,14 +12,9 @@ module DAL.Serialization
 
     -- * accessing nodes
     serializeNodeEx,
-    deserializeNodeF,
-    deserializeNodeWithoutDataF,
     deserializeNode,
-    withSerializedNode,
     doesNodeExist,
     readFileIfThere,
-    removeNode,
-    readGraph,
     initializeGraph,
     nodesWithPrefix,
     spec_nodesWithPrefix,
@@ -31,12 +26,9 @@ import DAL.DTO
 import DAL.DirectoryFormat
 import Data.Aeson qualified as Aeson
 import Data.ByteString qualified as B
-import Error.Catching
-import Error.UserError
 import Foreign.C.Error (Errno (..), eNOENT)
 import GHC.IO.Exception (IOException (ioe_errno))
 import Models.Connect
-import Models.Graph
 import Models.NID
 import Models.Node
 import MyPrelude
@@ -69,37 +61,6 @@ serializeNodeEx n base = do
       removeFile (legacyNodeDataFile base (n ^. #nid)) `catch` \case
         e | isDoesNotExistError e -> pure ()
         e -> throwIO e
-
-deserializeNodeF ::
-  forall t effs.
-  ( FromJSON t,
-    ValidTransition t,
-    Error UserError :> effs,
-    IOE :> effs
-  ) =>
-  FilePath ->
-  NID ->
-  Eff effs (Node t (Maybe ByteString))
-deserializeNodeF base nid = do
-  node <- deserializeNodeWithoutDataF base nid
-  d <- liftIO $ tryGetBinaryData base nid
-  pure $ (#augmentation .~ d) node
-
--- | Like deserializeNodeF but the data associated with the node is always
--- Nothing. No attempt is made to read the data from the disk.
-deserializeNodeWithoutDataF ::
-  forall t effs.
-  ( FromJSON t,
-    ValidTransition t,
-    Error UserError :> effs,
-    IOE :> effs
-  ) =>
-  FilePath ->
-  NID ->
-  Eff effs (Node t (Maybe ByteString))
-deserializeNodeWithoutDataF base nid = do
-  fileContents <- embedCatchingErrors (B.readFile (metadataFile base nid))
-  ($> Nothing) <$> decodeNode nid fileContents
 
 deserializeNode ::
   forall t m.
@@ -139,35 +100,6 @@ initializeGraph base = liftIO $ do
   createDirectoryIfMissing True base
   B.writeFile (metadataFile base nilNID) . toStrict . Aeson.encode $
     nodeToDTO (emptyNode @() @String nilNID)
-
-removeNode :: (MonadIO m) => FilePath -> NID -> m ()
-removeNode base nid = do
-  liftIO . removeFile $ metadataFile base nid
-  -- this file doesn't exist frequently so we want to ignore this error
-  liftIO . ignoreIOError . removeFile $ legacyNodeDataFile base nid
-
--- | Execute a function on a node stored in the filesystem at a specified location
--- ignore nodes that don't exist or if an error occurs
-withSerializedNode ::
-  forall t.
-  ( FromJSON t,
-    ToJSON t,
-    ValidTransition t
-  ) =>
-  (Node t (Maybe ByteString) -> Node t (Maybe ByteString)) ->
-  FilePath ->
-  NID ->
-  IO ()
-withSerializedNode f base nid =
-  runEff . printErrors . withEffects @[Error UserError, IOE] $ do
-    n <- deserializeNodeF @t @[Error UserError, IOE] base nid
-    embedCatchingErrors $ serializeNodeEx (f n) base
-
-readGraph :: (MonadIO m) => FilePath -> m (Either String (Graph String (Maybe ByteString)))
-readGraph base = do
-  nids <- getAllNodeIds base
-  nodes <- traverse (deserializeNode base) nids
-  pure $ insertNodes <$> sequence nodes <*> pure emptyGraph
 
 -- | The nodes whose id begins with these characters
 nodesWithPrefix :: FilePath -> Text -> IO [NID]

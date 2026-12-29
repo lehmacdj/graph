@@ -16,17 +16,6 @@ module Graph.SystemNodes
     systemNodeNIDs,
 
     -- * Full info for special nodes
-    SystemNodeInfo (..),
-    originInfo,
-    systemNodeInfo,
-    tagsInfo,
-    importDatesInfo,
-    fileHashesInfo,
-    importUrlsInfo,
-    historicalSystemNodesInfo,
-    sequenceIDsInfo,
-    fileExtensionsInfo,
-    mimeTypesInfo,
   )
 where
 
@@ -83,38 +72,3 @@ systemNodeNIDs =
       fileExtensionsNID,
       mimeTypesNID
     ]
-
-data SystemNodeInfo = SystemNodeInfo
-  { specialNodeNID :: NID,
-    specialNodeName :: Text
-  }
-
-originInfo :: SystemNodeInfo
-originInfo = SystemNodeInfo originNID "origin"
-
-systemNodeInfo :: SystemNodeInfo
-systemNodeInfo = SystemNodeInfo systemNodeNID "system-nodes"
-
-tagsInfo :: SystemNodeInfo
-tagsInfo = SystemNodeInfo tagsNID "tags"
-
-importDatesInfo :: SystemNodeInfo
-importDatesInfo = SystemNodeInfo importDatesNID "import-dates"
-
-fileHashesInfo :: SystemNodeInfo
-fileHashesInfo = SystemNodeInfo fileHashesNID "file-hashes"
-
-importUrlsInfo :: SystemNodeInfo
-importUrlsInfo = SystemNodeInfo importUrlsNID "import-urls"
-
-historicalSystemNodesInfo :: SystemNodeInfo
-historicalSystemNodesInfo = SystemNodeInfo historicalSystemNodesNID "historical-special-nodes"
-
-sequenceIDsInfo :: SystemNodeInfo
-sequenceIDsInfo = SystemNodeInfo sequenceIDsNID "sequence-ids"
-
-fileExtensionsInfo :: SystemNodeInfo
-fileExtensionsInfo = SystemNodeInfo fileExtensionsNID "file-extensions"
-
-mimeTypesInfo :: SystemNodeInfo
-mimeTypesInfo = SystemNodeInfo mimeTypesNID "mime-types"

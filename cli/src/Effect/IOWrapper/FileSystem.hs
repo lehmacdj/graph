@@ -8,7 +8,7 @@ import Models.FileDates
 import MyPrelude
 import System.Directory qualified as Directory
 import System.Directory.CreationDate qualified as Directory
-import System.Directory.Tree hiding (readDirectory, writeDirectory)
+import System.Directory.Tree hiding (readDirectory)
 import System.Posix.Files (FileStatus, getFileStatus)
 import Utils.Testing
 
@@ -22,7 +22,6 @@ data FileSystem :: Effect where
   -- size and which file it is. None is opened, and links are followed. What
   -- can't be found out is left out.
   StatusOfFiles :: FilePath -> FileSystem m [(FilePath, FileStatus)]
-  WriteDirectory :: FilePath -> DirTree ByteString -> FileSystem m (DirTree ())
   CanonicalizePath ::
     -- | filepath to convert
     FilePath ->
@@ -43,8 +42,6 @@ runFileSystemIO = interpret \_ -> \case
     liftIO $ sortDirShape . dirTree <$> readDirectoryWithL readFile fp
   StatusOfFiles fp ->
     liftIO $ Foldable.toList . zipPaths <$> readDirectoryWith getFileStatus fp
-  WriteDirectory fp dt ->
-    liftIO $ dirTree <$> writeDirectoryWith writeFile (fp :/ dt)
   CanonicalizePath fp ->
     liftIO . try . Directory.canonicalizePath $ fp
   DatesOfFile fp ->

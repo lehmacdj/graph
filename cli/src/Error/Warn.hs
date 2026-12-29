@@ -15,10 +15,6 @@ data Warn e :: Effect where
 
 makeEffect ''Warn
 
-convertError ::
-  forall e effs. (Warn e :> effs) => Eff (Error e : effs) () -> Eff effs ()
-convertError = (`handleError` warn)
-
 warnString :: (Warn UserError :> r) => String -> Eff r ()
 warnString = warn . OtherError . pack
 

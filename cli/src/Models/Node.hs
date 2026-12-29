@@ -19,12 +19,6 @@ import Models.Edge
 import Models.NID
 import MyPrelude
 
-type ValidNode t a = (ValidTransition t, Eq a)
-
--- | variant of ValidNode that doesn't impose HasCallStack
--- to be used in instances/places where we don't want to impose that
-type ValidNodeNCS t a = (ValidTransitionNCS t, Eq a)
-
 -- | Like 'ValidNode' but generalized over the type of node identifiers.
 type ValidNode' n t a = (ValidNID n, ValidTransition t, Eq a)
 
@@ -141,12 +135,6 @@ instance
 instance HasField "rawData" (Node' n ti to (Maybe ByteString)) (Maybe ByteString) where
   getField = (.augmentation)
 
-indegree :: Getter (Node' n ti to a) Int
-indegree = #incoming . to Set.size
-
-outdegree :: Getter (Node' n ti to a) Int
-outdegree = #outgoing . to Set.size
-
 -- | Warning! It is up to the user of the graph to ensure that node ids are
 -- unique within the graph
 emptyNode ::
@@ -224,16 +212,6 @@ nodeEdges ::
 nodeEdges n =
   mapSet (`incomingEdge` n.nid) n.incoming
     ++ mapSet (outgoingEdge n.nid) n.outgoing
-
-withoutEdges ::
-  (ValidTransition t, ValidNID n) =>
-  Set (Edge' n t) ->
-  Node' n t t a ->
-  Node' n t t a
-withoutEdges deletedEdges n =
-  n
-    & #incoming %~ (\\ mapSet inConnect deletedEdges)
-    & #outgoing %~ (\\ mapSet outConnect deletedEdges)
 
 withEdge ::
   (ValidTransition t, ValidNID n) => Edge' n t -> Node' n t t a -> Node' n t t a

@@ -7,7 +7,6 @@ module Graph.Dualizeable
     Dualizeable,
     dualize,
     withoutDualizing,
-    runDualizeable,
     dualizingGraphMetadataEditing,
   )
 where
@@ -39,9 +38,6 @@ type Dualizeable = State IsDual
 
 dualize :: (Dualizeable :> effs) => Eff effs ()
 dualize = modify @IsDual (omap not)
-
-runDualizeable :: Eff (Dualizeable : effs) ~> Eff effs
-runDualizeable = map fst . runStateLocal (IsDual False)
 
 -- | Run what reads or writes edges that mean the same while the graph is
 -- dualized, such as those of types

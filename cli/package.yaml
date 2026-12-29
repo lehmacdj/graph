@@ -21,15 +21,12 @@ description: Please see the README on GitHub at <https://github.com/lehmacdj/gra
 dependencies:
 - base >= 4.7 && < 5
 - aeson
-- ansi-terminal
 - attoparsec
 - base-orphans
-- base64
 - base64-bytestring
 - bytestring
 - classy-prelude
 - comonad
-- conduit
 - constraints
 - containers
 - crypton
@@ -41,7 +38,6 @@ dependencies:
 - file-io
 - filepath
 - foreign-store
-- free
 - generic-data
 - generic-lens
 - ghc-hs-meta
@@ -51,19 +47,16 @@ dependencies:
 - hspec-expectations
 - http-conduit
 - http-types
-- indexed-traversable
 - ixset-typed
 - lens
 - lens-regex-pcre
 - megaparsec
 - memory
-- mono-traversable
 - mtl
 - network
 - optparse-applicative
 - ordered-containers
 - pcre-light
-- effectful
 - effectful-core
 - effectful-readline
 - effectful-th
@@ -73,7 +66,6 @@ dependencies:
 - profunctors
 - QuickCheck
 - random
-- random-shuffle
 - resourcet
 - semigroupoids
 - SHA
@@ -84,11 +76,9 @@ dependencies:
 - tasty-hunit
 - tasty-quickcheck
 - template-haskell
-- temporary
 - terminal-size
 - text
 - time
-- transformers
 - type-map
 - typed-process
 - unicode-transforms
@@ -96,7 +86,6 @@ dependencies:
 - unliftio
 - vary
 - vector
-- witherable
 - wreq
 - xdg-basedir
 

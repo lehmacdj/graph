@@ -32,9 +32,6 @@ instance (Show t, CompactNIDShow n) => CompactNodeShow (Edge' n t) where
 instance (Show t, CompactNIDShow n) => Show (Edge' n t) where
   show = unpack . nshowDefault
 
-data EdgeSide = Source | Sink
-  deriving (Eq, Ord, Generic, NFData, Show)
-
 outConnect :: Edge' n t -> Connect' n t
 outConnect (Edge _ l t) = Connect l t
 

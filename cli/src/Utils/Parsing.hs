@@ -35,9 +35,6 @@ symbol = L.symbol s
 ident :: Parser Text
 ident = L.lexeme s $ pack <$> some identChar
 
-stringLiteral :: Parser Text
-stringLiteral = lexeme unlexedStringLiteral
-
 -- | 'stringLiteral', without the space after it
 unlexedStringLiteral :: Parser Text
 unlexedStringLiteral =
@@ -55,17 +52,11 @@ number = label "<integer>" do
     Just _ -> pure $ negate n
     Nothing -> pure n
 
-anyText :: Parser Text
-anyText = pack <$> some anySingle
-
 parens :: Parser a -> Parser a
 parens = between (symbol "(") (symbol ")")
 
 braces :: Parser a -> Parser a
 braces = between (symbol "{") (symbol "}")
-
-brackets :: Parser a -> Parser a
-brackets = between (symbol "[") (symbol "]")
 
 -- these all lookahead for space to ensure that arguments are space separated
 -- the intended paradigm for commands is that commands all require a following
@@ -79,9 +70,6 @@ command i = L.lexeme s (string i <* lookAhead (space1 <|> eof <|> ((symbol ";" <
 commandFrom :: [Text] -> Parser Text
 commandFrom = choice . map (try . command)
 
-sepBy2 :: Parser a -> Parser sep -> Parser (TwoElemList a)
-sepBy2 p sep = twoElemList <$> p <*> (sep *> p) <*> many (sep *> p)
-
 -- | An option of a command
 optionNamed :: Text -> Parser Text
 optionNamed name = expecting (AWord Option [name]) (try (command name))
@@ -90,12 +78,6 @@ optionNamed name = expecting (AWord Option [name]) (try (command name))
 -- with that is for the caller to say.
 valueAmong :: [Text] -> Parser Text
 valueAmong values = expecting (AWord Keyword values) ident
-
-via1 :: Parser a -> Parser sep -> Parser (a, NonNull [(sep, a)])
-via1 p sep = do
-  initial <- p
-  remainder <- some ((,) <$> sep <*> p)
-  pure (initial, impureNonNull remainder)
 
 getSourcePos :: Parser SourcePos
 getSourcePos =

@@ -105,7 +105,6 @@ library
       Graph.Command
       Graph.Dualizeable
       Graph.DualizeableSpec
-      Graph.Export.FileSystem
       Graph.Fix
       Graph.FixSpec
       Graph.FreshNID
@@ -215,7 +214,6 @@ library
       MyPrelude.Vary
       Spec
       System.ControllingTerminal
-      System.Directory.Clone
       System.Directory.CreationDate
       System.Directory.ExtendedAttributes
       System.Directory.LocalDisk
@@ -308,16 +306,13 @@ library
     , QuickCheck
     , SHA
     , aeson
-    , ansi-terminal
     , attoparsec
     , base >=4.7 && <5
     , base-orphans
-    , base64
     , base64-bytestring
     , bytestring
     , classy-prelude
     , comonad
-    , conduit
     , constraints
     , containers
     , crypton
@@ -325,7 +320,6 @@ library
     , direct-sqlite
     , directory
     , directory-tree
-    , effectful
     , effectful-core
     , effectful-readline
     , effectful-th
@@ -333,7 +327,6 @@ library
     , file-io
     , filepath
     , foreign-store
-    , free
     , generic-data
     , generic-lens
     , ghc-hs-meta
@@ -342,13 +335,11 @@ library
     , hspec-expectations
     , http-conduit
     , http-types
-    , indexed-traversable
     , ixset-typed
     , lens
     , lens-regex-pcre
     , megaparsec
     , memory
-    , mono-traversable
     , mtl
     , network
     , optparse-applicative
@@ -359,7 +350,6 @@ library
     , process
     , profunctors
     , random
-    , random-shuffle
     , resourcet
     , semigroupoids
     , tasty
@@ -369,11 +359,9 @@ library
     , tasty-hunit
     , tasty-quickcheck
     , template-haskell
-    , temporary
     , terminal-size
     , text
     , time
-    , transformers
     , type-map
     , typed-process
     , unicode-transforms
@@ -381,7 +369,6 @@ library
     , unliftio
     , vary
     , vector
-    , witherable
     , wreq
     , xdg-basedir
   default-language: Haskell2010
@@ -469,16 +456,13 @@ executable ge
     , QuickCheck
     , SHA
     , aeson
-    , ansi-terminal
     , attoparsec
     , base >=4.7 && <5
     , base-orphans
-    , base64
     , base64-bytestring
     , bytestring
     , classy-prelude
     , comonad
-    , conduit
     , constraints
     , containers
     , crypton
@@ -486,7 +470,6 @@ executable ge
     , direct-sqlite
     , directory
     , directory-tree
-    , effectful
     , effectful-core
     , effectful-readline
     , effectful-th
@@ -494,7 +477,6 @@ executable ge
     , file-io
     , filepath
     , foreign-store
-    , free
     , generic-data
     , generic-lens
     , ghc-hs-meta
@@ -504,13 +486,11 @@ executable ge
     , hspec-expectations
     , http-conduit
     , http-types
-    , indexed-traversable
     , ixset-typed
     , lens
     , lens-regex-pcre
     , megaparsec
     , memory
-    , mono-traversable
     , mtl
     , network
     , optparse-applicative
@@ -521,7 +501,6 @@ executable ge
     , process
     , profunctors
     , random
-    , random-shuffle
     , resourcet
     , semigroupoids
     , tasty
@@ -531,11 +510,9 @@ executable ge
     , tasty-hunit
     , tasty-quickcheck
     , template-haskell
-    , temporary
     , terminal-size
     , text
     , time
-    , transformers
     , type-map
     , typed-process
     , unicode-transforms
@@ -543,7 +520,6 @@ executable ge
     , unliftio
     , vary
     , vector
-    , witherable
     , wreq
     , xdg-basedir
   default-language: Haskell2010
@@ -626,16 +602,13 @@ test-suite graph-test
     , QuickCheck
     , SHA
     , aeson
-    , ansi-terminal
     , attoparsec
     , base >=4.7 && <5
     , base-orphans
-    , base64
     , base64-bytestring
     , bytestring
     , classy-prelude
     , comonad
-    , conduit
     , constraints
     , containers
     , crypton
@@ -643,7 +616,6 @@ test-suite graph-test
     , direct-sqlite
     , directory
     , directory-tree
-    , effectful
     , effectful-core
     , effectful-readline
     , effectful-th
@@ -651,7 +623,6 @@ test-suite graph-test
     , file-io
     , filepath
     , foreign-store
-    , free
     , generic-data
     , generic-lens
     , ghc-hs-meta
@@ -661,13 +632,11 @@ test-suite graph-test
     , hspec-expectations
     , http-conduit
     , http-types
-    , indexed-traversable
     , ixset-typed
     , lens
     , lens-regex-pcre
     , megaparsec
     , memory
-    , mono-traversable
     , mtl
     , network
     , optparse-applicative
@@ -678,7 +647,6 @@ test-suite graph-test
     , process
     , profunctors
     , random
-    , random-shuffle
     , resourcet
     , semigroupoids
     , tasty
@@ -688,11 +656,9 @@ test-suite graph-test
     , tasty-hunit
     , tasty-quickcheck
     , template-haskell
-    , temporary
     , terminal-size
     , text
     , time
-    , transformers
     , type-map
     , typed-process
     , unicode-transforms
@@ -700,7 +666,6 @@ test-suite graph-test
     , unliftio
     , vary
     , vector
-    , witherable
     , wreq
     , xdg-basedir
   default-language: Haskell2010

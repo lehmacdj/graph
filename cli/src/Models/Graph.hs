@@ -6,7 +6,6 @@ module Models.Graph
 where
 
 import Control.Lens
-import Data.Monoid (First)
 import Data.Semigroup (Last (Last, getLast))
 import GHC.Stack
 import Models.Edge
@@ -51,27 +50,10 @@ checkedGraphInvariant g = g
 #endif
 {-# INLINE checkedGraphInvariant #-}
 
--- | Functions in this module that expect a node as an argument instead of an
--- NID, expect that the node is identical to the node in the graph. They are
--- generally only expected to be used internally, but it is okay to use them
--- externally.
-nodeConsistentWithGraph ::
-  forall n t a.
-  (ValidNode' n t a) =>
-  Graph' n t a ->
-  Node' n t t a ->
-  Node' n t t a
 #ifdef DEBUG
-nodeConsistentWithGraph g n
-  | lookupNodeEx g n.nid == n = n
-  | otherwise = error $
-    "node " ++ snshow n ++ " is inconsistent with the state of the graph:\n"
-    ++ snshow g
 #else
 nodeConsistentWithGraph _ n = n
 #endif
-{-# INLINE nodeConsistentWithGraph #-}
-
 -- * Instances
 
 instance
@@ -153,19 +135,6 @@ instance MonoTraversable (Graph' n t a) where
 
 -- * Traversals/Lenses
 
-nodesMatching ::
-  (Node' n t t a -> Bool) ->
-  Traversal' (Graph' n t a) (Node' n t t a)
-nodesMatching f = #nodeMap . traversed . filtered f
-
-nodesMatchedBy ::
-  (Indexable i p, Applicative f) =>
-  Getting (First i) (Node' n t t a) i ->
-  p (Node' n t t a) (f (Node' n t t a)) ->
-  Graph' n t a ->
-  f (Graph' n t a)
-nodesMatchedBy g = #nodeMap . traversed . filteredBy g
-
 -- * Graph scale operations
 
 -- map/filter functions that offer a little more flexibility than relevant type
@@ -176,9 +145,6 @@ emptyGraph = Graph mempty
 
 singletonGraph :: (Ord n) => Node' n t t a -> Graph' n t a
 singletonGraph n = Graph $ singletonMap n.nid n
-
-isEmptyGraph :: Graph' n t a -> Bool
-isEmptyGraph = null . (.nodeMap)
 
 mapGraph ::
   (ValidNode' n t a) =>
@@ -201,17 +167,6 @@ subtractiveFilterGraph f (checkedGraphInvariant -> g) =
     maybeDelNode wg x
       | not $ f x = delNode' x wg
       | otherwise = wg
-
--- | Like subtractiveFilterGraph but also maps the nodes.
-subtractiveFilterMapGraph ::
-  (ValidNode' n t a, ValidNode' n t b) =>
-  (Node' n t t a -> Maybe b) ->
-  Graph' n t a ->
-  Graph' n t b
-subtractiveFilterMapGraph f =
-  map (unwrapEx "all just by filter")
-    . subtractiveFilterGraph (isJust . (.augmentation))
-    . mapGraph f
 
 -- | Semantically builds a new graph by inserting the nodes that meet the
 -- predicate. This removes fewer edges than subtractiveFilterGraph, however
@@ -236,31 +191,7 @@ dualizeGraph = omap dualizeNode
 maybeNodeLookup :: (Ord n) => n -> Graph' n t a -> Maybe (Node' n t t a)
 maybeNodeLookup i = view $ #nodeMap . at i
 
-maybeLookupNode :: (Ord n) => Graph' n t a -> n -> Maybe (Node' n t t a)
-maybeLookupNode = flip maybeNodeLookup
-
--- | Utility function for converting lookups into actual node values with error
--- reporting.
-assertNodeInGraph :: (HasCallStack, Show n) => n -> Maybe a -> a
-assertNodeInGraph _ (Just n) = n
-assertNodeInGraph i Nothing =
-  error $ "expected " ++ show i ++ " to be in the graph"
-
-nodeLookupEx :: (ValidNode' n t a) => n -> Graph' n t a -> Node' n t t a
-nodeLookupEx i = assertNodeInGraph i . maybeNodeLookup i
-
-lookupNodeEx :: (ValidNode' n t a) => Graph' n t a -> n -> Node' n t t a
-lookupNodeEx = flip nodeLookupEx
-
 -- * Utility functions
-
--- | Utility function for constructing a primed version of a function operating
--- on ids instead of nodes
-unprimed ::
-  (ValidNode' n t a) =>
-  (Node' n t t a -> Graph' n t a -> x) ->
-  (n -> Graph' n t a -> x)
-unprimed f i ig = f (lookupNodeEx ig i) ig
 
 listify ::
   (HasCallStack) =>
@@ -268,31 +199,7 @@ listify ::
   ([x] -> Graph' n t a -> Graph' n t a)
 listify f nodes ig = foldl' (flip f) ig nodes
 
-unprimeds ::
-  (ValidNode' n t a) =>
-  ([Node' n t t a] -> Graph' n t a -> x) ->
-  ([n] -> Graph' n t a -> x)
-unprimeds f i ig = f (nodeLookupEx <$> i <*> pure ig) ig
-
 -- * Operations on edges
-
-containsEdge ::
-  (ValidNode' n t a, HasCallStack) =>
-  Graph' n t a ->
-  Edge' n t ->
-  Bool
-(checkedGraphInvariant -> g) `containsEdge` e = withEarlyReturn_ do
-  source <- unwrapReturningDefault False $ maybeLookupNode g e.source
-  sink <- unwrapReturningDefault False $ maybeLookupNode g e.sink
-  let outConnectExists = outConnect e `member` source.outgoing
-  let inConnectExists = inConnect e `member` sink.incoming
-  when (outConnectExists /= inConnectExists)
-    $ error
-    $ "graph inconsistent, containsEdge"
-      ++ show e.source
-      ++ " "
-      ++ show e.sink
-  pure outConnectExists
 
 insertEdge ::
   (ValidNode' n t a, DefaultAugmentation a) =>
@@ -426,22 +333,11 @@ delNode ::
   n ->
   Graph' n t a ->
   Graph' n t a
--- this needs special treatment because unprimeds requires the node to be in the
+-- this needs special treatment because delNode' requires the node to be in the
 -- graph
 delNode nid g = case g ^. #nodeMap . at nid of
   Just n -> delNode' n g
   Nothing -> g
-
-delNodes' ::
-  (ValidNode' n t a) => [Node' n t t a] -> Graph' n t a -> Graph' n t a
-delNodes' = listify delNode'
-
-delNodes ::
-  (ValidNode' n t a) =>
-  [n] ->
-  Graph' n t a ->
-  Graph' n t a
-delNodes = listify delNode
 
 nidSet :: (Ord n) => Graph' n t a -> Set n
 nidSet = keysSet . (.nodeMap)
@@ -453,37 +349,7 @@ edgeSet ::
   Set (Edge' n t)
 edgeSet = foldMap nodeEdges . (.nodeMap)
 
-compactGraphRepresentation ::
-  (ValidTransition t, ValidNID n, CompactNIDShow n) =>
-  Graph' n t a ->
-  Text
-compactGraphRepresentation g =
-  ("[" ++) . (++ "]") . intercalate "," $
-    map tshow nids ++ map tshow (toList es)
-  where
-    es = edgeSet g
-    edgeNids = mapSet (.sink) es ++ mapSet (.source) es
-    nids = toList $ nidSet g \\ edgeNids
-
 -- * Operations on augmentations (formerly referred to as data)
-
--- | sets the data, setting to nothing is equivalent to deleting the data
--- this is a terrible function that should probably not be used
-setData' ::
-  (ValidNode' n t a, Eq a) =>
-  a ->
-  Node' n t t a ->
-  Graph' n t a ->
-  Graph' n t a
-setData' d n g = g & #nodeMap %~ (at n.nid ?~ n {augmentation = d})
-
-setData ::
-  (ValidNode' n t a) =>
-  a ->
-  n ->
-  Graph' n t a ->
-  Graph' n t a
-setData d = unprimed (setData' d)
 
 -- * Legacy utils
 

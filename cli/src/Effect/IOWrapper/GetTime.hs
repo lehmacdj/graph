@@ -40,14 +40,3 @@ interpretTimeAsMonotonicIncreasingUnixTime =
     CurrentTime ->
       posixSecondsToUTCTime . fromIntegral <$> get @Int <* modify' @Int (+ 1)
     CurrentTimeZone -> pure utc
-
-collapsingTimeToInstant ::
-  (GetTime :> effs) =>
-  Eff effs a ->
-  Eff effs a
-collapsingTimeToInstant action = do
-  instant <- currentTime
-  let interceptor = interpose \_ -> \case
-        CurrentTime -> pure instant
-        CurrentTimeZone -> currentTimeZone
-  interceptor action

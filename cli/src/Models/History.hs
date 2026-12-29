@@ -1,6 +1,5 @@
 module Models.History
   ( History (..),
-    singletonHistory,
     pushHistory,
     backInTime,
   )
@@ -21,9 +20,6 @@ data History = History
   deriving (Show, Eq, Ord, Generic)
 
 instance NFData History
-
-singletonHistory :: NID -> History
-singletonHistory node = History [] node []
 
 pushHistory :: NID -> History -> History
 pushHistory n (History past now []) = History (now : past) n []

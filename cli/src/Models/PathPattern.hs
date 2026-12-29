@@ -41,7 +41,6 @@ module Models.PathPattern
     patWith,
     route,
     current,
-    fixed,
     fixedN,
     var,
     except,
@@ -268,9 +267,6 @@ route = Route
 
 current :: PVertex
 current = Current
-
-fixed :: NID -> PVertex
-fixed = Fixed
 
 fixedN :: Int -> PVertex
 fixedN = Fixed . smallNID
