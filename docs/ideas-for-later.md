@@ -17,6 +17,8 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 - **Dropping downloaded files** on a device to save space, which iOS will need, and **pinning** the files of single nodes. Known: a device must be sure that the bucket has a file before it drops its own copy.
 - **Deleting files from the bucket** that no version uses any more (`ge blob gc`). Known to be hard: a device that is offline may copy an old version of a node and so need the file again after it was deleted.
 - **Splitting large files into chunks,** as a new action. Devices that aren't upgraded would wait with such changes.
+- **Remembering downloads for a session,** in memory only and as long as the response's cache headers allow, so that a later command doesn't download the same URL again.
+- **Trying https first, then http,** when a stored URL is downloaded again, since the graph doesn't say which of the two it was.
 - **Uploading in parts,** so that an interrupted upload goes on instead of starting again. Readers would still see one object.
 - **Repair data** (parity), with which a damaged file can be mended. It could be the data of another node.
 - **Importing files, and editing data, in the app.**
