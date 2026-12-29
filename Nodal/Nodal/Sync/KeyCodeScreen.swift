@@ -65,9 +65,9 @@ final class KeyCode {
 struct KeyCodeScreen: View {
     static let advice = """
         Save the key code somewhere outside of iCloud, such as in a password manager or on paper. If every \
-        copy of the key is lost, nobody can read the bucket any more: the history stays on your devices, but \
-        the content of every file that no device holds is lost. Whoever has the code and access to the bucket \
-        can read the graph.
+        copy of the key is lost, nobody can read the bucket any more: your devices keep what they have, but \
+        the content of every file that no device holds is lost, and every change that only the bucket has. \
+        Whoever has the code and access to the bucket can read the graph.
         """
 
     let settings: SyncSettings

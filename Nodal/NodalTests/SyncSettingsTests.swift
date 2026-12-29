@@ -498,6 +498,13 @@ import Testing
         #expect(key.code == nil)
     }
 
+    /// All that is lost with the key: files, and changes too.
+    @Test func saysWhatIsLostWithTheKey() {
+        for lost in ["every file that no device holds", "every change that only the bucket has"] {
+            #expect(KeyCodeScreen.advice.contains(lost))
+        }
+    }
+
     // MARK: Entering secrets
 
     /// A graph that is synced here and whose key only another device has, and its key code.
