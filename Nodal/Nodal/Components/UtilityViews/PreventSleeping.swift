@@ -11,20 +11,16 @@ struct PreventSleeping: ViewModifier {
     var isActive = true
 
     func body(content: Content) -> some View {
-        content
-            .onAppear {
-                if isActive {
-                    UIApplication.shared.isIdleTimerDisabled = true
-                }
+        // Not `onChange(of: isActive)`: SwiftUI skips its action when the
+        // value changes several times between two frames, which leaves the
+        // timer at an old value.
+        content.background {
+            if isActive {
+                Color.clear
+                    .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+                    .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             }
-            .onChange(of: isActive) { _, isActive in
-                UIApplication.shared.isIdleTimerDisabled = isActive
-            }
-            .onDisappear {
-                if isActive {
-                    UIApplication.shared.isIdleTimerDisabled = false
-                }
-            }
+        }
     }
 }
 

@@ -102,8 +102,6 @@ private final class Toggle {
 @MainActor
 private final class AppearanceCounter {
     var count = 0
-    /// What the content was last drawn with.
-    var isOn: Bool?
 }
 
 private struct PreventSleepingHost: View {
@@ -111,8 +109,7 @@ private struct PreventSleepingHost: View {
     let counter: AppearanceCounter
 
     var body: some View {
-        counter.isOn = toggle.isOn
-        return Color.red
+        Color.red
             .onAppear { counter.count += 1 }
             .preventSleeping(toggle.isOn)
     }
@@ -122,6 +119,10 @@ private struct PreventSleepingHost: View {
 /// of the content. `ImageView` toggles it whenever the navigation chrome is
 /// shown or hidden, and a change of identity recreates the `ZoomableView`,
 /// discarding its zoom and scroll position.
+///
+/// The idle timer must follow the last value however fast the value changes.
+/// Bursts of changes a few milliseconds apart fall between two frames, where
+/// SwiftUI skips actions of `onChange`.
 @MainActor
 @Test func togglingPreventSleepingPreservesContentIdentity() async throws {
     #expect(!UIApplication.shared.isIdleTimerDisabled, "something else prevents sleep")
@@ -133,25 +134,26 @@ private struct PreventSleepingHost: View {
     let window = try await makeWindow(size: CGSize(width: 100, height: 100))
     window.rootViewController = host
     window.makeKeyAndVisible()
-    try await Task.sleep(for: .milliseconds(200))
-    #expect(counter.count == 1)
+    try await eventually("the content to appear", timeout: .seconds(60)) {
+        counter.count == 1
+    }
 
-    for _ in 0..<3 {
-        toggle.isOn.toggle()
-        try await Task.sleep(for: .milliseconds(100))
+    for _ in 0..<20 {
+        for _ in 0..<5 {
+            toggle.isOn.toggle()
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        try await eventually(
+            "the idle timer to be \(toggle.isOn ? "disabled" : "enabled")",
+            timeout: .seconds(60)
+        ) {
+            UIApplication.shared.isIdleTimerDisabled == toggle.isOn
+        }
     }
     #expect(counter.count == 1, "content was recreated when toggling")
-    #expect(UIApplication.shared.isIdleTimerDisabled == true)
 
-    toggle.isOn = false
-    let deadline = ContinuousClock.now + .seconds(30)
-    while UIApplication.shared.isIdleTimerDisabled, ContinuousClock.now < deadline {
-        try await Task.sleep(for: .milliseconds(5))
+    window.isHidden = true
+    try await eventually("the idle timer to be enabled", timeout: .seconds(60)) {
+        !UIApplication.shared.isIdleTimerDisabled
     }
-    #expect(UIApplication.shared.isIdleTimerDisabled == false, """
-        the view was last drawn with \(String(describing: counter.isOn)); \
-        app \(UIApplication.shared.applicationState.rawValue), \
-        scene \(String(describing: window.windowScene?.activationState.rawValue)), \
-        window \(window.isKeyWindow ? "key" : "not key")\(window.isHidden ? ", hidden" : "")
-        """)
 }
