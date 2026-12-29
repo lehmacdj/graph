@@ -590,10 +590,11 @@ app = [
 
 [[rule]]
 section = "sync-state"
-text = "when the engine last got a part of an upload through, written at most every 30 seconds while an upload runs"
+text = "when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#notesProgress",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#slowListing",
 ]
 
 [[rule]]

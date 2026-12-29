@@ -207,7 +207,7 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `last_error` | TEXT: one error per line, each readable and with its raw code |
 | `failing_since_ms` | INTEGER: when `last_error` was first set. It stays while any error lasts, and is deleted when `last_error` is. It isn't set while the only errors are of `downloads`. [AGENT CHOICE: errors-of-downloads] After a pause or a mark, it is moved on by the time that this lasted |
 | `last_error_kinds` | TEXT: one word for each line of `last_error` that says which kind of work failed, such as `discovery`, `upload`, `files` or `downloads`. It is written and deleted together with `last_error`. A line goes when work of its own kind succeeds, and a new failure of that kind replaces it. The line of a file stays until that file has been tried again. If the value is missing or doesn't fit the lines, they count as `discovery` |
-| `upload_progress_ms` | INTEGER: when the engine last got a part of an upload through, written at most every 30 seconds while an upload runs. A command that waits counts it as progress [AGENT CHOICE: files-beside-changes] |
+| `upload_progress_ms` | INTEGER: when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds. A command that waits counts it as progress [AGENT CHOICE: files-beside-changes] |
 | `clock_offset_ms` | INTEGER: this clock minus object storage's |
 | `notices` | TEXT: see below |
 | `rejoin_requested` | INTEGER: the time in ms at which a client that asked this device to rejoin last said that it waits [AGENT CHOICE: requests-expire] |
