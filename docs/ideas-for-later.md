@@ -8,6 +8,7 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 - **Tags below tags.** `#love-live/aqours/ruby-kurosawa` counts as one tag, and what has it counts as tagged with its parents too. A new system node marks the label of such a link, so a shortcut such as `#love-live/ruby` with a plain label isn't a second one. It needs no new index. To solve: how such a label is typed without every new edge with that word becoming a subtag.
 - **Finding nodes by date** with `%created(…)` and `%modified(…)`, ranges, and dates in natural language as in the owner's `wiki-lsp` (with Duckling). Duckling reads `march` as the next one, but computes the past ones too. It adds about 27 MB to `ge`, or 12 MB with English only (estimates).
 - **The path language in the app.**
+- **Sorting by creation time in the app,** which sorts only by modification time now.
 - **Short ids on screen.** Programs show the first 8 characters of an id, or more where that is ambiguous, and accept any unambiguous beginning. Whatever is kept (scripts, logs, links) has the whole id.
 - **Names in several languages** for semantic labels, with an edge from the name to its language.
 - **Other labels as membership.** Readers count only the member label now. If that is too strict in practice, a named edge could count too, as a file name does in a directory.

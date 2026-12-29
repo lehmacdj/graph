@@ -164,7 +164,7 @@ The CLI never reads or writes keys. No key is ever written in the clear to `grap
 
 **Prompting to save the code.** When the app enables sync for a graph, it offers once to show the key code so that the owner can save it outside iCloud. The owner can skip this, and the code stays available in settings. The prompt says what losing every copy of the key costs: the history survives on the devices, but the content of every blob that no device holds is lost. The CLI never sees a key, so `ge sync add` cannot show the code. It says instead that the app can. [AGENT CHOICE: key-code-prompt]
 
-**Status.** `ge sync status` and the sync page show, for each graph, its key id and whether the key is needed (see Commands and configuration).
+**Status.** `ge sync status` and the sync page show, for each graph, its key id and whether the key is needed.
 
 ## A lost or stolen device
 

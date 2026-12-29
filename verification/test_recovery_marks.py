@@ -4,8 +4,8 @@ killed at any step.
 
 The rules are those of docs/storage-sync-next: The place of a graph, Running a
 recovery and Moving a graph (rebuilding-and-recovery.md), Pausing
-(retiring-pausing-and-rejoining.md), One engine per database
-(processes-on-one-device.md), and add, The file's lock and Reloading
+(retiring-pausing-and-rejoining.md), One engine per database and Configuration
+changes (processes-on-one-device.md), and add and The file's lock
 (commands-and-configuration.md).
 
 Two commands run at once. Each is pause, resume, rebuild, merge, move, an add

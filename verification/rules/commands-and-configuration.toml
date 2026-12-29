@@ -1,20 +1,6 @@
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "creates an empty local graph, with its graph id and device id, in a missing or empty directory, or one that holds only what an interrupted creation left"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#creates a SQLite graph with --new --sqlite, and opens it as one",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes on with an interrupted creation, which is no graph",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses --new --sqlite where something is",
-]
-app = "-"
-
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "Where a finished graph is, it opens that graph and changes nothing."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#opens a graph that is there with --new --sqlite, and changes nothing",
-]
-app = "-"
+[[skip]]
+section = "commands-and-configuration"
+why = "It only says where the rest is."
 
 [[rule]]
 section = "opening-and-creating-graphs"
@@ -29,62 +15,7 @@ gap = "That the first graph keeps its id and content isn't compared."
 
 [[rule]]
 section = "opening-and-creating-graphs"
-text = "`--new` doesn't go with `--dry-run`"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a dry run that would create a SQLite graph",
-]
-app = "-"
-
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "`--sqlite` without `--new` is refused."
-app = "-"
-
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "`fsck` on a SQLite graph checks the database, its log, the tables against the log, and the files of data."
-ge = [
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#after edits, and leaves the directory as it is",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#an index that lacks a row",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a change with another byte",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#an edge that is missing",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a file that is missing or damaged, which a copy of it cures",
-]
-app = "-"
-
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "It changes nothing, names what helps against the damage it finds, and says what it could not check."
-ge = [
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#after edits, and leaves the directory as it is",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#finds damage that no rebuild cures:",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#names only what isn't refused:",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#says what it can't check:",
-]
-app = "-"
-gap = "That the named rebuild cures the damage is tried only if GRAPH_SYNCD_FOR_TESTS names the sync service."
-
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "Damage makes it fail, and so does a main part that it could not check (`check-incomplete`)."
-ge = [
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a change that is gone",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a newer schema",
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a full disk",
-]
-app = "-"
-
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "Files that a synced graph hasn't downloaded are only listed."
-ge = [
-  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#where a synced graph lacks files",
-]
-app = "-"
-
-[[rule]]
-section = "opening-and-creating-graphs"
-text = "It can't notice a mistake in `ge`'s own merge rules, a last change that vanished without a trace, or a wrong sync state."
+text = "a mistake in `ge`'s own merge rules, a last change that vanished without a trace, or a wrong sync state"
 ge = [
   "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#loses sight of the last changes,",
 ]
@@ -93,17 +24,24 @@ gap = "Only the change that vanished is tried."
 
 [[rule]]
 section = "opening-and-creating-graphs"
-text = "`fix` is for damage between node files: on a SQLite graph it repairs nothing and says so."
+text = "since a check in place would keep one long read open while other programs write"
+app = "-"
+gap = "No test looks for a long read."
+
+[[rule]]
+section = "opening-and-creating-graphs"
+text = "It hashes every file of data each time"
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#checks a graph with fsck, and says that fix is for node files",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a file that is missing or damaged, which a copy of it cures",
 ]
 app = "-"
 
 [[rule]]
 section = "how-ge-behaves"
-text = "Each command is one transaction and one change, in local and synced graphs alike."
+text = "in local and synced graphs alike. Each command in a `;` sequence is one, and so is each target of `at p cmd`"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#runs tag, mg and a command with a URL in two paths, each as one operation",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a change of each command of a line and each target of at, up to one that fails",
   "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#is one operation, or none when it fails or only reads",
 ]
 app = "-"
@@ -111,35 +49,11 @@ gap = "Only checked on a local graph."
 
 [[rule]]
 section = "how-ge-behaves"
-text = "Each command in a `;` sequence is a change of its own. `at p cmd` makes one change for each target"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a change of each command of a line and each target of at, up to one that fails",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "A command that changes nothing writes no operation."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what rn and mv change",
-  "cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "`ge` prints a command's output after its transaction ends."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#prints what a command prints after its transaction, holding up no writer",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "It fetches URLs, asks questions, and reads, hashes and stores files before the transaction."
+text = "questions, downloads, and reading, hashing and storing files come before it, and the output comes after it"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL before the transaction that imports it",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks about a dualized graph before a URL's transaction, holding up no writer",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#prints what a command prints after its transaction, holding up no writer",
 ]
 app = "-"
 gap = "Reading, hashing and storing files before the transaction isn't checked."
@@ -155,7 +69,7 @@ gap = "The command there runs again for a URL, not for a missing blob."
 
 [[rule]]
 section = "how-ge-behaves"
-text = "`ge` checks before it reads files, asks a question, fetches a URL or starts an editor."
+text = "before it reads files, asks a question, fetches a URL or starts an editor"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import while the graph can't be written, before it reads a file",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses ls and cd of a path with a URL while the graph is maintained, before it fetches",
@@ -165,155 +79,46 @@ gap = "Questions and the editor are not tried."
 
 [[rule]]
 section = "how-ge-behaves"
-text = "when the schema is newer than `ge` knows (`newer-database`). In the second case, opening the graph is refused too, even for reading"
-ge = ["cli/src/DAL/Log/StoreSpec.hs#refuses databases of the prototypes and of newer programs", "cli/src/DAL/Log/StoreSpec.hs#refuses to write once a newer program has raised the version"]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "A command that only reads never waits for a writer."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads while another program writes, and says to try again a write that waited",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "`ge` warns once that what it reads may be incomplete, and adds no missing system nodes."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "nothing opens it any more but `ge backup`"
+text = "nothing opens it any more but `ge backup`, and `fsck` as the only command"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph that a newer program removes from this device, also to read it",
   "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph that the app removes, without the mark that says so",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a graph in maintenance: ",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesAGraphThatIsBeingRemoved",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#opensNoGraphThatIsBeingRemoved",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#runsNoEngineOnAGraphThatIsRemoved",
 ]
+[[rule]]
+section = "how-ge-behaves"
+text = "A dry run keeps its request to download a blob"
+app = "-"
 
 [[rule]]
 section = "how-ge-behaves"
-text = "runs each command in a transaction that is rolled back, and prints what it would have changed"
+text = "Their cases, order and words are in `shared/sync-problems.json`"
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says what a dry run would change, and changes nothing",
-  "cli/src/DAL/Log/StoreSpec.hs#says what a dry run would change, and changes nothing",
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
 ]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "A request to download a blob that the command needs is kept, since it isn't an edit."
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "It stores what the editor saved, byte for byte, except for data of the type `text/noeol`"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what vi's editor saved, but for the newline after a label's text",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what the editor saved when it is interrupted",
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
 ]
-app = "-"
 
 [[rule]]
 section = "how-ge-behaves"
-text = "Removing the file removes the data."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#removes the data when vi's editor removes the file",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "`ge` keeps the saved file in `unsaved/` in its data directory"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps what the editor saved when vi can't set it, and says where",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says where the edit is also when the editor failed",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "The error codes are `sync-service-not-running`, `sync-service-stopped`, `blob-download-failed` and `blob-download-timeout`."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#waits for data that the sync service downloads",
-  "cli/src/DAL/Log/Wants.hs#fails with what the engine recorded, and asks again",
-  "cli/src/DAL/Log/Wants.hs#gives up after a while, but leaves the want",
-  "cli/src/DAL/Log/Wants.hs#notices that the engine stops, and goes on with another",
-]
-app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = 'The warning says how many changes wait to be sent (above 100,000 it says "at least 100000"). With none, it says nothing of them'
+text = "With no unsent changes, the warning that no engine runs says nothing of them."
 ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 
 [[rule]]
 section = "how-ge-behaves"
-text = "If the device is retired, it says so instead, and names `ge sync rejoin <dir>`, except for the cases of `move-pending` and `remote-changed` below, which come first. If the graph is paused, it says since when"
-ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
-]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
-
-[[rule]]
-section = "how-ge-behaves"
-text = "If a move or a merge waits, it says so (`move-pending`)."
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration"]
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
-]
-
-[[rule]]
-section = "how-ge-behaves"
-text = "If the entry names another place than the database, it names both and the ways out, as the engine would"
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
-]
-gap = "Tests only show the error that an engine recorded."
-
-[[rule]]
-section = "how-ge-behaves"
-text = "it says that syncing isn't set up for it on this device, and names `ge sync add <dir>`"
-ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
-]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
-
-[[rule]]
-section = "how-ge-behaves"
-text = "It compares directories with symbolic links resolved. If it can't read the file, it gives the ordinary warning."
+text = "`ge` reads the service's configuration file, only when no engine runs, and never writes it"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
 ]
 app = "-"
-
-[[rule]]
-section = "how-ge-behaves"
-text = "This device's clock differs from the object storage's by more than half of `maxDrift`."
-ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",
-]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
-
-[[rule]]
-section = "how-ge-behaves"
-text = "There are notices, each with `ge sync dismiss <dir>` as the way to dismiss them"
-ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",
-]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
+gap = "That it doesn't read the file while an engine runs isn't checked."
 
 [[rule]]
 section = "what-ge-and-the-app-show"
@@ -331,27 +136,12 @@ formal = ["import/check.py#check_reading"]
 
 [[rule]]
 section = "what-ge-and-the-app-show"
-text = "The app can sort by creation time or by modification time"
-ge = "-"
-gap = "The test sorts by one time, and does not say which."
-
-[[rule]]
-section = "what-ge-and-the-app-show"
-text = "The app shows plain labels with the same text as one group, also while the text isn't on this device"
+text = "are one group in the app, also while the text isn't on this device"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#twinsAreOneLabel",
 ]
 gap = "The text is on the device in the test."
-
-[[rule]]
-section = "what-ge-and-the-app-show"
-text = "is shown in the app as available remotely until it arrives"
-ge = "-"
-app = [
-  "Nodal/NodalTests/LogGraphRepositoryTests.swift#unreadableDataCountsAsRemote",
-  "Nodal/NodalTests/EmbeddedServiceTests.swift#largeDataWaitsForTheUser",
-]
 
 [[rule]]
 section = "ge-sync"
@@ -360,71 +150,10 @@ app = "-"
 
 [[rule]]
 section = "ge-sync"
-text = "`ge` replaces itself with the executable, with `ge sync` as `argv[0]`. The working directory, environment, standard streams and exit status are unchanged."
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#runs the program that GRAPH_SYNCD names, or else the link's",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives the program the name ge sync",
-]
-app = "-"
-gap = "That it replaces itself, and passes on what it reads, isn't checked."
-
-[[rule]]
-section = "ge-sync"
-text = "so they say `ge sync`"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#programNames",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "`$GRAPH_SYNCD`, if it is set"
-ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#runs the program that GRAPH_SYNCD names, or else the link's",
-]
-app = "-"
-
-[[rule]]
-section = "ge-sync"
-text = "If it finds none, it fails with one of these errors"
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says where it looked"]
-app = "-"
-
-[[rule]]
-section = "ge-sync"
-text = "Elsewhere on the command line, a bare `sync` is refused (`graph-named-sync`)."
-app = "-"
-
-[[rule]]
-section = "ge-sync"
-text = "`run` and `print-plist` are for launchd and tests, and are not in the help."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#programNames",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "Errors are readable sentences with their code in parentheses, and Keychain errors also have the raw `OSStatus`."
-ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#errorsKeepTheirCodes"]
-gap = "Only that the code is there is checked."
-
-[[rule]]
-section = "ge-sync"
-text = "Interrupting one stops only the waiting, and it says that the work goes on."
+text = "Interrupting a command that waits for the service stops only the waiting, and it says that the work goes on."
 ge = "-"
 app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#interruptions"]
 gap = "The test interrupts what has not done its local step, and not a wait after it."
-
-[[rule]]
-section = "ge-sync"
-text = "A recovery that hasn't done its local step gives up instead, and says that nothing was changed."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#interruptions",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRecovery",
-]
 
 [[rule]]
 section = "ge-sync"
@@ -433,42 +162,30 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairStopsWaiting",
 ]
-gap = "The test has a shorter time, and no parts of a file."
+gap = "The test has a shorter time."
 
 [[rule]]
 section = "ge-sync"
-text = "the command says that the work finishes when the sync service runs (`sync-service-not-running`)"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#twoMacsSync",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "64 (`EX_USAGE`) for a mistake in the arguments; 130 if the command was interrupted; and 1 for everything else"
+text = "Parts of a file that go up or arrive, and pages of a complete listing, count as progress."
 ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#badArgumentsAndFiles",
-  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#interruptions",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#joinRefuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#slowListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#listingsThatFailAtOnePage",
 ]
+gap = "No test has parts of a file."
 
 [[rule]]
 section = "ge-sync"
-text = "Without a terminal and without `--yes`, these commands refuse with `needs-confirmation` and change nothing."
+text = "a merge or a move is refused before the look at the old bucket"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresAnotherDevice",
 ]
+gap = "The refusal is tested, but not that it comes before the look."
 
 [[rule]]
 section = "ge-sync"
-text = "They refuse before they look at the old bucket, since the look already asks the engine for a repair."
-ge = "-"
-
-[[rule]]
-section = "ge-sync"
-text = "What each look finds is printed."
+text = "`--yes` also agrees to what a second look finds"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#showsEveryLook",
@@ -476,25 +193,7 @@ app = [
 
 [[rule]]
 section = "ge-sync"
-text = "makes the graph synced (see Local database and Encryption), writes its configuration entry, and posts the configuration notification"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsALocalGraph",
-  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#twoDevicesSync",
-]
-gap = "The service also watches the file, so a missing notification would not show."
-
-[[rule]]
-section = "ge-sync"
-text = "If the endpoint needs credentials and none are stored for the bucket, `add` asks for them on a terminal"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#commandsThatNeedCredentials",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "without a terminal they refuse with `no-credentials`, since they have to read that bucket first"
+text = "Without a terminal, a join and a move are refused, since they have to read the bucket first."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#movesBetweenProviders",
@@ -503,31 +202,12 @@ app = [
 
 [[rule]]
 section = "ge-sync"
-text = "`add` refuses before it changes anything, and prints the command that merges this copy into it"
-formal = []
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsNoSecondCopy",
-  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#refusals",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "If it can't look, because the bucket can't be reached, there are still no credentials, or the provider refuses them, it goes on and prints the reason"
+text = "If it can't look, it goes on and prints the reason"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentials",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#addWithoutANetwork",
 ]
-gap = "It is tried without credentials, and not with a bucket that is out of reach."
-
-[[rule]]
-section = "ge-sync"
-text = "takes the one of another entry with the same endpoint and bucket, and otherwise `auto`"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket",
-]
-gap = "The test has another entry's region, not `auto`."
 
 [[rule]]
 section = "ge-sync"
@@ -540,15 +220,16 @@ app = [
 
 [[rule]]
 section = "ge-sync"
-text = "it takes the bucket that the graph's database records, if the directory has no entry yet"
+text = "takes the one of another entry with the same endpoint and bucket, and otherwise `auto`"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket",
 ]
+gap = "The test has another entry's region, not `auto`."
 
 [[rule]]
 section = "ge-sync"
-text = "`add` without remote options leaves the entry as it is, and names both buckets and the way out"
+text = "`add` leaves the entry as it is, unless remote options name a bucket"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket"]
 
@@ -563,13 +244,13 @@ app = [
 
 [[rule]]
 section = "ge-sync"
-text = "`add` says this too, since the two won't exchange edits"
+text = "`add` says so, since the two won't exchange edits"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket"]
 
 [[rule]]
 section = "ge-sync"
-text = "`add` names both graphs and the merge, and asks whether to sync this one as a graph of its own. The default is no, which changes nothing"
+text = "`add` asks whether to sync it as a graph of its own. The default is no"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#asksAboutAnotherGraph",
 ]
@@ -586,15 +267,6 @@ ge = "-"
 
 [[rule]]
 section = "ge-sync"
-text = "If the step to the new place was done while it asked, it changes nothing and fails with `configuration-changed`."
-ge = "-"
-gap = "addAsksAgain has other changes during the question."
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#addComesTooLate",
-]
-
-[[rule]]
-section = "ge-sync"
 text = "A database that is still joining is the exception: it doesn't ask, since the origin can't mean it."
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unfinishedJoinWhileItWaits",
@@ -603,7 +275,7 @@ ge = "-"
 
 [[rule]]
 section = "ge-sync"
-text = "On a local graph it refuses with `move-pending`."
+text = "On a local graph it refuses."
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addKeepsTheMergeOfALocalGraph",
 ]
@@ -611,116 +283,20 @@ ge = "-"
 
 [[rule]]
 section = "ge-sync"
-text = "a node-file graph (`not-a-sqlite-graph`). The error names `ge --import-node-files`."
+text = "whether a long write is running"
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addRefuses",
-]
+gap = "No test looks at what `status` prints during one."
 
 [[rule]]
 section = "ge-sync"
-text = "a directory that doesn't exist (`no-graph-directory`)"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addRefuses",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "It warns about a folder that macOS protects from background programs."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#placesOfGraphs",
-  "Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#warnsOfProtectedFolders",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "checks `devices/v1/directory` and the graph's key before it changes anything"
-ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#joinRefuses", "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
-
-[[rule]]
-section = "ge-sync"
-text = "If the directory object is damaged or fails to open under the key, it refuses with `invalid-directory`"
-ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
-
-[[rule]]
-section = "ge-sync"
-text = "`--merge` is required if `<dir>` already holds a graph (`merge-needed`)"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#joinRefuses",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "read from the item's attributes only, or `none` with the `ge sync set-credentials` command that stores them, and never the secret"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentials",
-]
-gap = "What status says when nothing is stored is unchecked."
-
-[[rule]]
-section = "ge-sync"
-text = "which recoveries have a mark, and `ge sync resume`"
-ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
-
-[[rule]]
-section = "ge-sync"
-text = "a move or a merge that waits, with both places (`move-pending`)"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedMergeWaitsForResume",
-]
-ge = "-"
-gap = "That both places are shown is checked for the graph's own place only."
-
-[[rule]]
-section = "ge-sync"
-text = "for an entry whose directory holds no graph, the `ge sync join` to run again"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#entryComesFirst",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "`paused since <date>` for a paused graph."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusOfSeveral",
-  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "the retirement and `ge sync rejoin` stand in place of the other reasons why it doesn't sync"
-ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
-gap = "No case is both retired and paused."
-
-[[rule]]
-section = "ge-sync"
-text = "how many changes aren't sent, how many are invalid, and whether a long write is running"
-ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusOfSeveral", "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changesThatWait"]
-gap = "The long write is not looked at."
-
-[[rule]]
-section = "ge-sync"
-text = "how many changes the bucket lacks, how many of them this device holds, when this was last checked, and `ge sync repair`"
+text = "how many changes the bucket lacks"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
 gap = "The test reads the notice, and not what `status` prints."
 
 [[rule]]
 section = "ge-sync"
-text = "With a `<dir>`, it shows only that graph, even if it isn't configured."
+text = "With a `<dir>`, it shows only that graph."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusOfSeveral",
@@ -729,7 +305,7 @@ gap = "That it leaves other configured graphs out isn't tried."
 
 [[rule]]
 section = "ge-sync"
-text = "A row also says \"behind\" if this device holds every change that the device's last ids name"
+text = "it holds every change that the other device's last ids name"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#behindOnlyIfAllItsLastIDsAreHeld",
@@ -737,58 +313,21 @@ app = [
 
 [[rule]]
 section = "ge-sync"
-text = "Devices that have been silent for 30 days are shown as inactive."
+text = "are shown as inactive"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#silentDevices"]
 
 [[rule]]
-section = "ge-sync"
-text = "takes another device as a prefix of its hex id with at least 6 digits, which is the length of the short id, or as its exact name"
+section = "credentials"
+text = "They are stored for each bucket"
 ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresAnotherDevice",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "If several devices match, it refuses and lists them. It refuses this device's own id"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresAnotherDevice",
-]
-
-[[rule]]
-section = "ge-sync"
-text = "`--force` is refused with a device, and `--yes` without one."
-ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#errors"]
-
-[[rule]]
-section = "ge-sync"
-text = "It also says that retiring doesn't remove the device's access"
-ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresAnotherDevice"]
-
-[[rule]]
-section = "ge-sync"
-text = "Both commands wait for the engine's outcome, and fail with `sync-service-not-running` if no engine runs."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#requestsThatAreRefused",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfSeveralBuckets",
 ]
 
 [[rule]]
 section = "credentials"
-text = "So no error, log or status ever shows the query of a URL."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#neverShowsASAS",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#problemsWithAzureDontShowTheSAS",
-]
-
-[[rule]]
-section = "credentials"
-text = "the program reads from the SAS (`si`), so only the SAS is asked for"
+text = "which the program reads from the SAS (`si`)"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfAzure",
@@ -797,11 +336,29 @@ app = [
 
 [[rule]]
 section = "credentials"
-text = "A device stores credentials for each bucket, which is an endpoint and a bucket name"
+text = "no error, log or status ever shows the query of a URL"
 ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfSeveralBuckets",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#neverShowsASAS",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#problemsWithAzureDontShowTheSAS",
 ]
+
+[[rule]]
+section = "credentials"
+text = "To show the access key id, a program reads only the item's attributes."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem",
+]
+
+[[rule]]
+section = "credentials"
+text = "The secret isn't shown while the user types it."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentials",
+]
+gap = "Whether the terminal shows the secret is not tried."
 
 [[rule]]
 section = "credentials"
@@ -812,51 +369,8 @@ app = [
 ]
 
 [[rule]]
-section = "credentials"
-text = "To show the access key id, it reads only the attributes."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem",
-]
-
-[[rule]]
-section = "credentials"
-text = "Otherwise it refuses with `which-bucket`"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfSeveralBuckets",
-]
-
-[[rule]]
-section = "credentials"
-text = "It replaces what is stored for that bucket and touches no other."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsAreReplaced",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfSeveralBuckets",
-]
-
-[[rule]]
-section = "credentials"
-text = "and then for the secret, without showing it"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentials",
-]
-gap = "Whether the terminal shows the secret is not tried."
-
-[[rule]]
-section = "credentials"
-text = "Its errors use the `SecBase.h` constants"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#failures",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#keychainRefuses",
-]
-
-[[rule]]
 section = "sync-configuration"
-text = "Two paths name the same graph if they lead to the same directory, whatever their links and capitals, and one directory has only one entry"
+text = "Two paths name the same graph if they lead to the same directory, and one directory has only one entry"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#severalNames",
@@ -865,9 +379,10 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "It is required, so an entry without it can't be read"
-ge = "-"
-gap = "Entries do not have the graph id yet."
+text = "It is required"
+ge = [
+  "cli/src/DAL/Log/ServiceConfigurationSpec.hs#reads the shared entry: ",
+]
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#sharedEntries",
 ]
@@ -891,7 +406,7 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "The service runs no engine for an entry that has a mark or is paused"
+text = "No engine runs for an entry that has a mark or is paused"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
@@ -900,7 +415,7 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "One that can't be read, for example because a field is missing, doesn't affect the others."
+text = "doesn't affect the others"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#unreadableEntries",
@@ -909,15 +424,26 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "`ge sync status` shows it as a problem of its directory, whose text names `ge sync add` (`unreadable-entry`)"
+text = "No engine runs for its directory, also if a readable entry stands beside it."
 ge = "-"
 app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#entryBesideAnUnreadableOne",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#entryThatCantBeRead",
 ]
 
 [[rule]]
 section = "sync-configuration"
-text = "A program that rewrites the file keeps it as it is, after the readable ones, until `add`, `join` or `join --merge` replaces it, or a `resume` that ends a merge."
+text = "A program that rewrites the file keeps it as it is, until a command replaces it."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#unreadableEntries",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#replacesAnEntryThatCantBeRead",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addLeavesOneEntry",
+]
+
+[[rule]]
+section = "sync-configuration"
+text = "A pause or a mark in it is lost then, and only fields that the program doesn't know are kept"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#unreadableEntries",
@@ -926,7 +452,7 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "keeps every field that it doesn't know, in an entry and outside of them"
+text = "**Fields that a program doesn't know** stay, in an entry and outside of them"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unknownFieldsStay",
@@ -934,7 +460,7 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "An entry that is replaced, also by a move or a merge, passes them on."
+text = "An entry that is replaced passes them on."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unknownFieldsStay",
@@ -984,77 +510,15 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "say after a second what they wait for"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#saysThatItWaitsForAnotherCommand",
-  "Nodal/NodalTests/SyncSettingsTests.swift#saysThatItWaitsForTheConfiguration",
-]
-gap = "The time is not looked at."
-
-[[rule]]
-section = "sync-configuration"
-text = "The service registers for it before it first reads either"
-ge = "-"
-
-[[rule]]
-section = "sync-configuration"
-text = "It also watches the configuration file for changes"
+text = "It also watches the file"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#watchesTheConfiguration",
 ]
-
-[[rule]]
-section = "sync-configuration"
-text = "If an entry is gone, paused, marked or changed, it stops its engine, after flushing it."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsTheConfiguration",
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#watchesTheConfiguration",
-]
-gap = "The tests do not look whether the engine was flushed."
-
-[[rule]]
-section = "sync-configuration"
-text = "the notification that `ge sync resume` posts always starts a new one"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedWhileTheServiceWaits",
-]
-gap = "No test looks at the notification after a resume."
-
-[[rule]]
-section = "sync-configuration"
-text = "it stops that engine and starts one for the directory that is there"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#directoryIsReplaced",
-]
-
-[[rule]]
-section = "sync-configuration"
-text = "If the credentials changed, it restarts each engine whose bucket needs them."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newCredentialsReachTheService",
-]
-
-[[rule]]
-section = "sync-configuration"
-text = "If it can't read them, it logs that, and the engines go on with those they have."
-ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsThatCannotBeRead"]
-
-[[rule]]
-section = "sync-configuration"
-text = "stops the engine of only that graph, while the others go on syncing"
-ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#recoveryStopsOnlyItsGraph"]
 
 [[rule]]
 section = "settings-in-the-app"
-text = '"Enable sync" and joining a graph turn it on too, after saying so.'
+text = "turns the sync service on, the app says so"
 ge = "-"
 app = [
   "Nodal/NodalTests/SyncSettingsTests.swift#turnsOnTheServiceToo",
@@ -1064,7 +528,7 @@ gap = "What the app says before is not looked at."
 
 [[rule]]
 section = "settings-in-the-app"
-text = '"Rejoin as a new device" is offered on a retired device, and where an error names it.'
+text = '"Rejoin as a new device" is offered on a retired device too.'
 ge = "-"
 app = [
   "Nodal/NodalTests/SyncSettingsTests.swift#offersToRejoinWhereAnErrorNamesIt",
@@ -1073,13 +537,7 @@ gap = "The retired device is not tried."
 
 [[rule]]
 section = "settings-in-the-app"
-text = "showing the graph's key code after device authentication"
-ge = "-"
-app = ["Nodal/NodalTests/SyncSettingsTests.swift#showsTheKeyCodeOnlyToTheOwner"]
-
-[[rule]]
-section = "settings-in-the-app"
-text = "Each asks for confirmation and says what it does"
+text = "each ask for confirmation and say what they do"
 ge = "-"
 app = [
   "Nodal/NodalTests/SyncSettingsTests.swift#explainsFirst",
@@ -1089,7 +547,7 @@ gap = "Only the repair and the merge are tried."
 
 [[rule]]
 section = "settings-in-the-app"
-text = "It stores the credentials only after the bucket has accepted them"
+text = "The app stores the credentials only after the bucket has accepted them"
 ge = "-"
 app = [
   "Nodal/NodalTests/GraphJoiningTests.swift#storesOnlyAcceptedCredentials",
@@ -1113,7 +571,7 @@ ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
-text = "Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count as only on this device"
+text = "Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too"
 ge = "-"
 
 [[rule]]
@@ -1151,14 +609,14 @@ ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
-text = "It is red for what someone has to do something about, and grey for what passes by itself or was chosen"
+text = "is for what someone has to do something about, and grey for what passes by itself or was chosen"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 gap = "The kinds are checked, but not the colours that the app gives them."
 
 [[rule]]
 section = "settings-in-the-app"
-text = "If syncing has gone on failing for a day (24 hours), counted from the first failure"
+text = "it is red for whatever reason, since a mistyped address looks like a lost connection too"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#failingSince",
@@ -1167,17 +625,11 @@ ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
-text = "Files that alone get no answer, while discovery works, are the exception and stay grey."
+text = "while discovery works, stay grey"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#filesThatDoNotCome",
 ]
 ge = "-"
-
-[[rule]]
-section = "settings-in-the-app"
-text = "They use the same cases, codes and words, which shared test cases check."
-ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 
 [[rule]]
 section = "settings-in-the-app"
@@ -1186,13 +638,4 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#allFiles",
-]
-
-[[rule]]
-section = "settings-in-the-app"
-text = "Turning it on first shows how much will be downloaded, and how much of it is for replaced versions. Turning it off deletes nothing."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#allFiles",
-  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
 ]
