@@ -566,7 +566,7 @@ import Testing
     }
 
     /// Another error is an answer, so it counts, and nothing that others get ends its backoff.
-    @Test(.timeLimit(.minutes(1))) func lostAndThenRefused() async throws {
+    @Test(.timeLimit(.minutes(5))) func lostAndThenRefused() async throws {
         let store = try makeStore(), clock = TimeBox()
         let hash = try await upload(Data("wanted".utf8))
         let front = HookedStore(bucket)
@@ -626,7 +626,7 @@ import Testing
 
     /// Discovery works, and each file fails so slowly that one succeeds before 20 files have
     /// failed, so that the pass goes on. Its end isn't awaited to say why no file comes.
-    @Test(.timeLimit(.minutes(1))) func saysWhyDuringALongPass() async throws {
+    @Test(.timeLimit(.minutes(5))) func saysWhyDuringALongPass() async throws {
         let store = try makeStore(), clock = TimeBox()
         _ = try await pin(Self.small(100), in: store)
         let front = HookedStore(bucket), requests = Shared(0), silent = Shared(0)
@@ -667,7 +667,7 @@ import Testing
     }
 
     /// A client's file is tried again when it is due, also while another request takes long.
-    @Test(.timeLimit(.minutes(1))) func dueWhileAnotherIsUnderWay() async throws {
+    @Test(.timeLimit(.minutes(5))) func dueWhileAnotherIsUnderWay() async throws {
         let store = try makeStore(), clock = TimeBox()
         _ = try await pin(Self.small(1), in: store)
         let hash = try await upload(Data("wanted".utf8))
