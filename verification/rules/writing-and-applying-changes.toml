@@ -156,6 +156,7 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChang
 [[rule]]
 section = "writing-a-change"
 text = "A change larger than 512 MiB is refused"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#refuses a change over 512 MiB, and writes nothing of it"]
 
 [[rule]]
 section = "writing-a-change"
@@ -526,6 +527,7 @@ ge = "-"
 [[rule]]
 section = "long-transactions"
 text = "Writers refuse a change that is larger than 512 MiB, with a readable error that keeps the code."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#refuses a change over 512 MiB, and writes nothing of it"]
 
 [[rule]]
 section = "long-transactions"

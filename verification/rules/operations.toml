@@ -1084,10 +1084,12 @@ ge = ["cli/src/DAL/Log/Operation.hs#names no operation that is larger than 4 GiB
 [[rule]]
 section = "limits"
 text = "Writers refuse a change that is larger than 512 MiB"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#refuses a change over 512 MiB, and writes nothing of it"]
 
 [[rule]]
 section = "limits"
 text = "They refuse it with a readable error that keeps the code `change-too-large`."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#refuses a change over 512 MiB, and writes nothing of it"]
 
 [[rule]]
 section = "limits"

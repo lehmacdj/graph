@@ -118,6 +118,9 @@ data LogGraph = LogGraph
     onLargeChange :: IO (),
     -- | the most bytes in a row (only tests choose another than 'itemCap')
     rowSize :: Int,
+    -- | the most bytes in a change (only tests choose another than
+    -- 'maximumWrittenSize')
+    changeLimit :: Int64,
     -- | in a dry run, what says what an action would change: transactions
     -- then change nothing, and print that instead
     dryRun :: Maybe (Transaction -> Action Tag -> IO Text),
@@ -317,6 +320,7 @@ openLogGraph program onLongWait directory = do
     pure
       LogGraph
         { rowSize = itemCap,
+          changeLimit = maximumWrittenSize,
           dryRun = Nothing,
           onLargeChange = pure (),
           onWait = pure (),
@@ -702,7 +706,7 @@ recordOne tx named = do
   let action = fst <$> named
       header = change.header
       size = before.size + fromIntegral (length encoded)
-  when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
+  when (size > tx.graph.changeLimit) . throwIO $ limitFailure (ChangeTooLarge size)
   when (before.buffered + length encoded > tx.graph.rowSize) $ writeRow tx change.number
   modifyIORef' tx.pending \p ->
     p
@@ -837,7 +841,7 @@ finish tx = do
         name = changeId header actionsHash
         size = changeSize p
         fits = size <= fromIntegral tx.graph.rowSize
-    when (size > maximumWrittenSize) . throwIO $ limitFailure (ChangeTooLarge size)
+    when (size > tx.graph.changeLimit) . throwIO $ limitFailure (ChangeTooLarge size)
     unless fits do
       writeRow tx number
       actionRows <- (.rows) <$> readIORef tx.pending

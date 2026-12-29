@@ -263,6 +263,31 @@ spec_logStore = do
     (withChange g False \c -> setData c n1 (inlineContent (replicate itemCap 0)))
       `shouldThrow` \(e :: SomeException) -> "action-too-large" `isInfixOf` show e
 
+  it "refuses a change over 512 MiB, and writes nothing of it" $ inGraph \g -> do
+    g.changeLimit `shouldBe` 512 * 1024 * 1024
+    let fill first' c = for_ [first', first' + 1] \i ->
+          setData c (smallNID i) (inlineContent (replicate 400 7))
+        written = for ["change", "change_part", "node", "data"] \table ->
+          rows g ("SELECT count(*) FROM " <> table)
+        sizes = rows g "SELECT length FROM change WHERE n > 1"
+    withChange g False \c -> addNode c n1 Nothing
+    withChange g False (fill 2)
+    size <-
+      sizes >>= \case
+        [[SQLInteger size]] -> pure size
+        other -> fail (show other)
+    before <- written
+    -- another such change has as many bytes. The refusal comes with the action that
+    -- is too much, or at the end for what a change has besides its actions.
+    for_ [(500, False), (size - 1, True)] \(changeLimit, isFilled) -> do
+      filled <- newIORef False
+      withChange g {changeLimit, rowSize = 500} False (\c -> fill 4 c >> writeIORef filled True)
+        `shouldThrow` \(e :: SomeException) -> "(change-too-large)" `isInfixOf` show e
+      readIORef filled `shouldReturn` isFilled
+      written `shouldReturn` before
+    withChange g {changeLimit = size} False (fill 4)
+    sizes `shouldReturn` [[SQLInteger size], [SQLInteger size]]
+
   it "waits for a large change of another program, and for no other" $ inGraph \g -> do
     let file = g.directory </> databaseFileName
     waits <- newEmptyMVar
