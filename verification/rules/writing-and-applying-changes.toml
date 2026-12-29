@@ -296,7 +296,7 @@ gap = "An interrupted batch excludes early marking but does not pin the last com
 
 [[rule]]
 section = "the-steps"
-text = "Apply the change's actions in array order."
+text = "Apply the change's actions in array order"
 formal = ["merge.json#own-tag-removed"]
 gap = "The resulting facts alone cannot distinguish every application order."
 
@@ -335,45 +335,31 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
 ge = "-"
 
 [[rule]]
-section = "the-steps"
-text = "insert the tag, unless it is tombstoned"
+section = "lean/Graph.lean"
+text = "| some f => if ⟨id, index⟩ ∈ tombstones then rows"
 formal = [
   "lean/Graph.lean#receiveAll_holds",
   "merge.json#node-removed",
   "merge.json#edge-removed",
-]
-
-[[rule]]
-section = "the-steps"
-text = "kill each listed tag"
-formal = [
-  "lean/Graph.lean#receiveAll_holds",
-  "merge.json#both-tags-removed",
-  "merge.json#tag-of-a-node",
-]
-
-[[rule]]
-section = "the-steps"
-text = "kill each tag in its replaces list"
-formal = [
-  "lean/Graph.lean#receiveAll_holds",
-  "merge.json#conflict-resolved",
-  "merge.json#replaces-an-edge",
-]
-
-[[rule]]
-section = "the-steps"
-text = "insert the version, with its tag, hash, size and inline content if it has any, unless its own tag is tombstoned"
-formal = [
-  "lean/Graph.lean#receiveAll_holds",
   "merge.json#data",
   "merge.json#data-replaced",
   "merge.json#removal-kills-a-version",
 ]
 
 [[rule]]
+section = "lean/Graph.lean"
+text = "let rows := s.rows.filter (·.1 ∉ a.kills)"
+formal = [
+  "lean/Graph.lean#receiveAll_holds",
+  "merge.json#both-tags-removed",
+  "merge.json#tag-of-a-node",
+  "merge.json#conflict-resolved",
+  "merge.json#replaces-an-edge",
+]
+
+[[rule]]
 section = "the-steps"
-text = "Killing a tag deletes its row wherever it is"
+text = "killing a tag deletes its row wherever it is"
 formal = [
   "lean/Graph.lean#receiveAll_holds",
   "merge.json#tag-of-a-node",
@@ -382,21 +368,17 @@ formal = [
 ]
 
 [[rule]]
-section = "the-steps"
-text = "If the tag's change isn't in state 3 or 4, it also inserts the tag into `tombstone`."
+section = "lean/Graph.lean"
+text = "a.kills.filter fun t => t.change ∉ s.done ∧ t.change ≠ id"
 formal = [
   "lean/Graph.lean#receiveAll_holds",
   "merge.json#tag-that-never-arrives",
   "merge.json#change-of-a-newer-program",
+  "merge.json#own-tag-removed",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
-
-[[rule]]
-section = "the-steps"
-text = "For a tag of the change that is being applied, it inserts none"
 ge = ["cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone"]
-formal = ["merge.json#own-tag-removed"]
-gap = "A transient insertion followed by deletion would pass."
+gap = "That a tag of the same change gets a tombstone which is deleted again would pass."
 
 [[rule]]
 section = "the-steps"

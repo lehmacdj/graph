@@ -35,17 +35,12 @@ A fetched segment reaches the database only once it has opened whole and passed 
 
 ### The steps
 
-1. Apply the change's actions in array order.
+1. Apply the change's actions in array order, each as `Store.act` in [Graph.lean](../../verification/lean/Graph.lean) says. The `rows` there are the tables `edge`, `node` and `data`, and `done` are the changes in state 3 or 4.
 2. Update the times of the nodes that the change touched.
 3. Advance the clock once, by the receive rule, from the change's timestamp.
 4. Delete the tombstones of the change's own tags, and set its state to 3.
 
-Applying an action:
-
-- **add edge** or **add node:** insert the tag, unless it is tombstoned.
-- **remove edge** or **remove node:** kill each listed tag.
-- **set data:** kill each tag in its replaces list, and insert the version, with its tag, hash, size and inline content if it has any, unless its own tag is tombstoned.
-Killing a tag deletes its row wherever it is (`edge`, `node` or `data`). If the tag's change isn't in state 3 or 4, it also inserts the tag into `tombstone`. For a tag of the change that is being applied, it inserts none, since step 4 would delete it. The tag may be one that hasn't arrived or never will. No step compares timestamps to choose a version.
+So killing a tag deletes its row wherever it is, and leaves a tombstone if its change isn't decided yet. No step compares timestamps to choose a version.
 
 The engine posts the change notification after it commits. Changes no larger than the item cap may share a transaction, in batches whose size is limited (see Waiting writers). A larger change gets a transaction of its own, announced as a long write (see Long transactions). Until that transaction commits, other processes read the state before the change. Splitting a change over several transactions was rejected, because every query would have to filter out the part that isn't visible yet.
 
