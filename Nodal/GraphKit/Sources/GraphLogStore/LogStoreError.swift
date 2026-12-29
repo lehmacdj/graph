@@ -55,6 +55,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// The bucket has no status of the device with this label, which could say that it
     /// is retired.
     case deviceHasNoStatus(String)
+    /// This device isn't retired, since it holds this many changes that the bucket is known to
+    /// lack.
+    case bucketLacksChanges(Int, URL)
     /// Something has changed since the caller looked at the graph.
     case lookAgain
 
@@ -132,6 +135,12 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .deviceHasNoStatus(let device):
             "The bucket has no usable status of the device \(device), so there is nothing to retire "
                 + "(device-has-no-status)"
+        case .bucketLacksChanges(let count, let directory):
+            "This device wasn't retired, since the bucket lacks "
+                + (count == 1 ? "1 change" : "\(count) changes")
+                + " that this device holds, maybe as the only one. "
+                + "\(shellCommand("ge sync repair", shellQuoted(directory.path))) sends what the "
+                + "bucket lacks. With --force it is retired without that (changes-missing)"
         case .lookAgain:
             "This graph, or what other devices have sent, has changed since it was looked at, so "
                 + "more could be lost than was said. Nothing was changed. Try again (look-again)"

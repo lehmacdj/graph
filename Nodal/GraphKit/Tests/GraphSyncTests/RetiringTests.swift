@@ -2,6 +2,7 @@ import Foundation
 import GraphEncryption
 import GraphLog
 import GraphStore
+import Synchronization
 import Testing
 @testable import GraphLogStore
 @testable import GraphSync
@@ -38,8 +39,12 @@ extension Machine {
 
 extension DeviceRequest.Outcome {
     /// In the bucket of these tests.
-    static func retiredThis(unsent: Int, files: Int = 0, isRepairing: Bool = false) -> Self {
-        .retiredThis(unsent: unsent, files: files, isRepairing: isRepairing, remote: testRemote)
+    static func retiredThis(
+        unsent: Int, missing: Int = 0, files: Int = 0, isRepairing: Bool = false
+    ) -> Self {
+        .retiredThis(
+            unsent: unsent, missing: missing, files: files, isRepairing: isRepairing,
+            remote: testRemote)
     }
 }
 
@@ -464,6 +469,93 @@ struct Statuses: Sendable {
         try await a.addNode()
         _ = try await DeviceRequest.begin(.retireThis(isForced: true), a.store, entry: a)
         #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        try await expectWhole([a, b])
+    }
+
+    /// The bucket loses a change that this device has sent, and that no other device has.
+    private func loseAChange(of machine: Machine) async throws {
+        let bucket = world.old.bucket
+        let before = Set(await bucket.keys)
+        try await machine.addNode()
+        try await machine.cycle()
+        let segments = await bucket.keys.filter { $0.contains("/ops/v1/") && !before.contains($0) }
+        #expect(segments.count == 1)
+        for segment in segments { try await bucket.delete(segment) }
+        #expect(try await machine.store.unsentIDs() == [])
+        world.clock.advance(by: .seconds(86_400))
+    }
+
+    /// It is marked as sent, so only what the last complete listing showed says that it is missing.
+    @Test(arguments: [false, true]) func bucketLacksAChange(isDismissed: Bool) async throws {
+        let (a, b) = try await pair()
+        try await loseAChange(of: a)
+        try await a.cycle()
+        #expect(try await a.store.missingChangesHeld() == 1)
+        if isDismissed { #expect(try await a.store.dismissNotices() > 0) }
+        await #expect {
+            try await a.perform(.retireThis(isForced: false))
+        } throws: {
+            "\($0)".contains("the bucket lacks 1 change that this device holds")
+                && "\($0)".contains("ge sync repair") && "\($0)".hasSuffix("(changes-missing)")
+        }
+        #expect(try await !a.store.isAsked())
+        // The repair comes first, and what it puts back is no reason any more.
+        try await a.store.requestRepair()
+        #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        try await expectWhole([a, b])
+    }
+
+    /// The engine finds out while the command waits.
+    @Test func bucketTurnsOutToLackAChange() async throws {
+        let (a, b) = try await pair()
+        try await loseAChange(of: a)
+        try await a.addNode()
+        await expectFailure("(changes-missing)") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        #expect(try await !a.store.isAsked())
+        try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
+    @Test func forcedWhileTheBucketLacksAChange() async throws {
+        let (a, b) = try await pair()
+        try await loseAChange(of: a)
+        try await a.cycle()
+        let outcome = try await a.perform(.retireThis(isForced: true))
+        #expect(outcome == .retiredThis(unsent: 0, missing: 1))
+        #expect("\(outcome)".contains("The bucket lacks 1 change that this device holds"))
+        #expect("\(outcome)".contains("A rejoin alone doesn't send that: run ge sync repair"))
+        #expect("\(outcome)".contains("Everything else was sent to \(testRemote)."))
+        try await a.perform(.rejoin)
+        try await a.cycle()
+        try await b.cycle()
+        #expect(try await b.store.changeIDs() != a.store.changeIDs())
+        try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
+    /// The transaction that asks looks again.
+    @Test func bucketLacksAChangeJustBeforeTheRequest() async throws {
+        let (a, b) = try await pair()
+        let holder = Mutex(try LogStore.openDatabase(in: a.store.directory, create: false))
+        try holder.withLock {
+            try $0.execute(
+                "BEGIN IMMEDIATE; INSERT INTO sync_state VALUES ('missing_changes', '[[1,1]]')")
+        }
+        let hasWaited = Shared(false)
+        var options = await a.store.options
+        options.betweenTries = {
+            if hasWaited.change({ let was = $0; $0 = true; return was }) { return }
+            try holder.withLock { try $0.execute("COMMIT") }
+        }
+        let store = try LogStore(at: a.store.directory, options: options)
+        await expectFailure("(changes-missing)") {
+            _ = try await store.requestOwnRetirement(of: try await a.id(), isForced: false)
+        }
+        #expect(hasWaited.value)
+        #expect(try await !a.store.isAsked())
+        try await a.store.requestRepair()
         try await expectWhole([a, b])
     }
 

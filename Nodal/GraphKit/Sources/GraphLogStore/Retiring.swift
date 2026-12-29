@@ -58,6 +58,8 @@ extension LogStore {
     /// - unless it is forced, no repair is asked for or going on, and every change is
     ///   sent, and every file that was missing and is here again.
     ///
+    /// The bucket can lack a change that is marked as sent, so `missing_changes` counts too.
+    ///
     /// From then on, the engine sends nothing more.
     /// - Parameter device: the id that the user saw. After a rejoin meanwhile, this throws
     ///   `lookAgain`, since it would retire the new device.
@@ -66,8 +68,10 @@ extension LogStore {
         func isReady() throws -> Bool {
             let stage = try tables.repairStage()
             if isForced { return stage != .reading }
-            return try stage == nil
-                && db.row("SELECT 1 FROM change WHERE not_sent = 1 LIMIT 1") == nil
+            guard stage == nil else { return false }
+            let missing = try missingChangesHeld()
+            if missing > 0 { throw LogStoreError.bucketLacksChanges(missing, directory) }
+            return try db.row("SELECT 1 FROM change WHERE not_sent = 1 LIMIT 1") == nil
                 && returnedFiles().isEmpty
         }
         func check() throws {

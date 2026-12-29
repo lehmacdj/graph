@@ -22,31 +22,40 @@ public actor DeviceRequest {
     public enum Outcome: Sendable, Equatable, CustomStringConvertible {
         case retired(label: String)
         /// - Parameter unsent: how many changes only this device has.
+        /// - Parameter missing: how many changes that this device holds the bucket is known to
+        ///   lack, although they were sent.
         /// - Parameter files: how many files are here again that the bucket lacked.
         /// - Parameter isRepairing: whether a repair hasn't ended.
         /// - Parameter remote: where it has sent everything else.
-        case retiredThis(unsent: Int, files: Int, isRepairing: Bool, remote: SyncRemote?)
+        case retiredThis(
+            unsent: Int, missing: Int, files: Int, isRepairing: Bool, remote: SyncRemote?)
         case rejoined(as: DeviceID)
 
         public var description: String {
             switch self {
             case .retired(let label):
                 return "The device \(label) is retired. It stops syncing when it next connects"
-            case .retiredThis(let unsent, let files, let isRepairing, let remote):
+            case .retiredThis(let unsent, let missing, let files, let isRepairing, let remote):
                 let left = DeviceRequest.unsent(unsent, files)
+                let isWhole = left == nil && missing == 0 && !isRepairing
                 return [
                     "This device is retired, and no longer syncs",
                     left.map {
                         "\($0) not sent, and lost if this device is erased before it "
                             + "rejoins"
                     },
+                    missing > 0
+                        ? "The bucket lacks \(missing == 1 ? "1 change" : "\(missing) changes") that "
+                            + "this device holds, maybe as the only one. A rejoin alone doesn't send "
+                            + "that: run ge sync repair after it, before this device is erased"
+                        : nil,
                     isRepairing
                         ? "The repair of the bucket hasn't ended, and goes on after a rejoin. Until "
                             + "then, the bucket can lack changes and files that only this device "
                             + "has, and they are lost if it is erased" : nil,
                     // It can't know whether the others have moved.
                     remote.map {
-                        "Everything \(left == nil && !isRepairing ? "" : "else ")was sent to "
+                        "Everything \(isWhole ? "" : "else ")was sent to "
                             + "\($0). If the graph has moved to another bucket, let this device "
                             + "rejoin and move there before it is erased"
                     },
@@ -219,6 +228,7 @@ public actor DeviceRequest {
             guard state.isRetired else { return nil }
             return .retiredThis(
                 unsent: try await store.exactUnsentCount(),
+                missing: try await store.missingChangesHeld(),
                 files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
                 remote: state.remote)
         case .rejoin:

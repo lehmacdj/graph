@@ -98,6 +98,18 @@ extension LogStore {
         return missing
     }
 
+    /// How many of these changes this device holds, also if the user dismissed the notice of them.
+    /// It may have the only copy.
+    public func missingChangesHeld() throws -> Int {
+        try read {
+            try tables.ranges(SyncStateKey.missingChanges).ranges.reduce(0) { count, range in
+                count + Int(try db.row(
+                    "SELECT count(*) FROM change WHERE n >= ? AND n < ? AND state <> 0",
+                    [range.lowerBound, range.upperBound])!.int(0))
+            }
+        }
+    }
+
     /// Records that a listing of all logs is complete, and what it showed. A new
     /// device has read the history then, and can be written.
     /// - Parameter missing: nil if that can't be told, since a newer program

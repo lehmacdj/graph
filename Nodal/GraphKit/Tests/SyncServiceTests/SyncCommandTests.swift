@@ -2090,6 +2090,25 @@ func eventually(
         }
     }
 
+    /// The last complete listing didn't find a change in the bucket that this device holds.
+    @Test func refusesWhileTheBucketLacksChanges() async throws {
+        try await withBusyEngine { mac, store, lock in
+            defer { withExtendedLifetime(lock) {} }
+            var missing = MissingChanges()
+            (missing.changes, missing.count) = (RangeSet(1..<2), 1)
+            try await store.recordListing(missing: missing, needsUpgrade: false)
+            let (status, text) = try await mac.run(["retire", "g"])
+            #expect(status == 1)
+            #expect(text.contains(
+                "This device wasn't retired, since the bucket lacks 1 change that this device holds, "
+                    + "maybe as the only one. `ge sync repair "), "\(text)")
+            #expect(text.contains(
+                "` sends what the bucket lacks. With --force it is retired without that "
+                    + "(changes-missing)"), "\(text)")
+            #expect(try await !isAsked(store))
+        }
+    }
+
     /// The graph is paused before the engine gets to the request.
     @Test func pausedMeanwhile() async throws {
         try await withBusyEngine { mac, store, lock in
