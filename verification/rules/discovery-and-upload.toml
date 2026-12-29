@@ -196,23 +196,13 @@ ge = "-"
 
 [[rule]]
 section = "discovery"
-text = "isn't used if its last page arrives more than an hour after its first request began"
+text = "the listing only lacks what came since it began, and a later one finds that"
+formal = ["lean/Join.lean#joined_holds", "lean/Join.lean#listed_holds"]
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong",
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#pageThatComesTooLate",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesDays",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#rejoinDuringASlowListing",
 ]
 ge = "-"
-
-[[rule]]
-section = "discovery"
-text = "It counts as a listing that failed: the error is recorded, that log or the complete listing waits for the next discovery, and this one goes on with the other logs."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingsThatTakeTooLong"]
-ge = "-"
-[[rule]]
-section = "discovery"
-text = "The clock for this goes on while the device sleeps."
-ge = "-"
-gap = "The engine uses ContinuousClock, which does. The tests have a clock of their own."
 
 [[rule]]
 section = "the-complete-listing"

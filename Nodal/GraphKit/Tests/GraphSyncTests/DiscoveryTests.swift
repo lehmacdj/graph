@@ -656,31 +656,78 @@ import Testing
         return all
     }
 
-    /// Lets time pass during the first requests of listings.
-    /// - Returns: counts the pages.
-    func pass(_ times: [Duration], inListingsOfAll ofAll: Bool) -> Shared<Int> {
+    /// Does something before each request of these listings, given its number.
+    /// - Returns: counts the requests.
+    func beforePages(
+        ofAll: Bool, _ body: @escaping @Sendable (Int) async throws -> Void
+    ) -> Shared<Int> {
         let prefix = remote.root + "ops/v1/" + (ofAll ? "" : "\(testDevice(1).hex)/")
         let pages = Shared(0)
-        front.before { [clock] request, key in
+        front.before { request, key in
             guard request == .list, key == prefix else { return }
-            let page = pages.change { $0 += 1; return $0 }
-            if page <= times.count { clock.advance(by: times[page - 1]) }
+            try await body(pages.change { $0 += 1; return $0 })
         }
         return pages
     }
 
-    /// The hour counts from before the first request to the last page.
-    @Test(arguments: [false, true]) func listingThatTakesLong(ofAll: Bool) async throws {
+    /// The device can sleep during a listing. Then it lacks only what came meanwhile, which
+    /// the next discovery reads.
+    @Test(arguments: [false, true]) func listingThatTakesDays(ofAll: Bool) async throws {
         let all = try await putTwoPages(ofAll: ofAll)
-        let pages = pass([.seconds(1_800), .seconds(1_800)], inListingsOfAll: ofAll)
+        // Its log comes before the first page's end.
+        let late = try changes(0, 1...1)[0]
+        let pages = beforePages(ofAll: ofAll) { [clock, remote] page in
+            clock.advance(by: .seconds(86_400))
+            if page == 2 { try await remote.putSegment(0, from: 1, [late]) }
+        }
         #expect(try await discovery.run() == .init())
         #expect(pages.value == 2)
         for change in all { #expect(try await holds(change)) }
+        #expect(try await !holds(late))
+        if ofAll {
+            #expect(try await store.syncState().lastListing == clock.wall)
+        } else {
+            #expect(try await readTo(1) == 3)
+        }
+
+        try await announce(testStatus(0, count: 1))
+        #expect(try await discovery.run() == .init())
+        #expect(try await holds(late))
+        #expect(try await readTo(0) == 1)
     }
 
-    /// It counts as one that failed. What it was for isn't recorded as done, the discovery
-    /// goes on with the other logs, and the next one lists again.
-    @Test(arguments: [false, true]) func listingsThatTakeTooLong(ofAll: Bool) async throws {
+    /// While the listing is past the log of a device, that uploads its last change and rejoins
+    /// under a new id. The listing still shows the new log, which names that change. It is
+    /// looked for once more, and doesn't count as missing.
+    @Test func rejoinDuringASlowListing() async throws {
+        // Two to a page.
+        for device in [1, 2, 4] as [UInt8] {
+            try await remote.putSegment(device, from: 1, try changes(device, 1...1))
+        }
+        let last = try changes(1, 2...2)[0]
+        let first = try LogOperation(
+            device: testDevice(3), previous: LogOperation.read(ByteSource(last)).id!,
+            timestamp: HLC(wall: 1_760_000_000_000, counter: 3), program: "test", zone: 0,
+            actions: [.addNode(NodeID("nnnnnnnnnnn1")!, created: nil)]
+        ).encoded()
+        let pages = beforePages(ofAll: true) { [clock, remote] page in
+            clock.advance(by: .seconds(86_400))
+            guard page == 2 else { return }
+            try await remote.putSegment(1, from: 2, [last])
+            try await remote.putSegment(3, from: 1, [first])
+        }
+        #expect(try await discovery.run() == .init())
+        // Two of the first listing, and three of the second.
+        #expect(pages.value == 5)
+        #expect(try await holds(first))
+        #expect(try await holds(last))
+        #expect(try await store.notices() == [])
+        #expect(try await store.syncText("missing_changes") == nil)
+    }
+
+    /// What a listing that fails halfway was for isn't recorded as done, the discovery goes on
+    /// with the other logs, and the next one lists again.
+    @Test(arguments: [false, true]) func listingThatFailsHalfway(ofAll: Bool) async throws {
         var all = try await putTwoPages(ofAll: ofAll)
         all += try changes(2, 1...1)
         try await remote.putSegment(2, from: 1, [all[3]])
@@ -688,39 +735,24 @@ import Testing
         status.lastIDs = [try LogOperation.read(ByteSource(all[3])).id!]
         try await announce(status)
         let listed = try await store.syncState().lastListing
-        let pages = pass([.seconds(1_800), .milliseconds(1_800_001)], inListingsOfAll: ofAll)
+        let isLost = Shared(true)
+        _ = beforePages(ofAll: ofAll) { page in
+            if page > 1, isLost.value { throw InMemoryObjectStore.Fault(.list).error }
+        }
         let report = try await discovery.run()
         #expect(report.failureCount == 1)
-        #expect(report.failures.values.first?.hasSuffix("(listing-too-slow)") == true)
         #expect(report.isListingUnfinished == ofAll)
-        #expect(pages.value == 2)
-        #expect(try await holds(all[3]))
+        // The first page's segments are read all the same.
+        for change in all[..<2] + all[3...] { #expect(try await holds(change)) }
         #expect(try await readTo(2) == 1)
         if !ofAll { #expect(try await readTo(1) == 0) }
         #expect(try await store.syncState().lastListing == listed)
 
+        isLost.change { $0 = false }
         #expect(try await discovery.run() == .init())
-        #expect(pages.value == 4)
         for change in all { #expect(try await holds(change)) }
         if !ofAll { #expect(try await readTo(1) == 3) }
         #expect(try await store.syncState().lastListing == (ofAll ? clock.wall : listed))
-    }
-
-    /// Nothing of the page that comes too late is used, and no other is asked for.
-    @Test(arguments: [false, true]) func pageThatComesTooLate(ofAll: Bool) async throws {
-        if !ofAll { _ = try await discovery.run() }
-        for (index, change) in try changes(1, 1...5).enumerated() {
-            try await remote.putSegment(1, from: UInt64(index + 1), [change])
-        }
-        if !ofAll { try await announce(testStatus(1, count: 5)) }
-        let pages = pass([.zero, .milliseconds(3_600_001)], inListingsOfAll: ofAll)
-        #expect(try await discovery.run().failureCount == 1)
-        #expect(pages.value == 2)
-        #expect(try await store.changeIDs().count == 2)
-
-        #expect(try await discovery.run() == .init())
-        #expect(pages.value == 5)
-        #expect(try await store.changeIDs().count == 5)
     }
 
     /// A new device has listed everything. While it lists one log, a later program replaces
@@ -749,12 +781,6 @@ import Testing
             try await remote.putSegment(1, from: 2, Array(all[1...]))
             for name in names[1...] { try await bucket.delete(remote.key(name)) }
         }
-        let report = try await discovery.run()
-        #expect(report.failureCount == 1)
-        #expect(report.failures.values.first?.hasSuffix("(listing-too-slow)") == true)
-        #expect(try await store.changeIDs().count == 3)
-        #expect(try await store.readTo(testDevice(1)) == 0)
-
         #expect(try await discovery.run() == .init())
         #expect(try await store.readTo(testDevice(1)) == 1)
         #expect(try await store.changeIDs().count == 3)

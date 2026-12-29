@@ -257,7 +257,7 @@ actor Discovery {
         counter += 1
         let listing = counter
         var otherNames: [String] = []
-        try await forEachSegmentPage(of: device, above: position) { segments, others in
+        try await remote.forEachSegmentPage(of: device, above: position) { segments, others in
             try await store.add(segments, listing: listing)
             otherNames += unreported(others)
         }
@@ -266,25 +266,6 @@ actor Discovery {
         }
         try await store.recordJoiningTotal()
         try await report(otherNames, .invalidSegment)
-    }
-
-    /// The longest time from before the first request of a listing of segments to its last
-    /// page. A program that replaces segments by others relies on it before it deletes the
-    /// old ones, so it can be made shorter, but not longer.
-    static let listingTime = Duration.seconds(3_600)
-
-    /// Hands on a listing of segments page by page, and throws if it takes too long, for
-    /// example because the device sleeps. It could lack changes that moved to another
-    /// segment meanwhile.
-    private func forEachSegmentPage(
-        of device: DeviceID?, above position: UInt64 = 0,
-        _ body: (_ segments: [RemoteSegment], _ otherNames: [String]) async throws -> Void
-    ) async throws {
-        let start = options.now()
-        try await remote.forEachSegmentPage(of: device, above: position) { segments, others in
-            guard options.now() - start <= Self.listingTime else { throw ListingTooSlow() }
-            try await body(segments, others)
-        }
     }
 
     /// Reads what is new in this device's whole log, where a copy of its database
@@ -617,7 +598,7 @@ actor Discovery {
         let listing = counter
         var otherNames: [String] = []
         var gone = try await reportedKeys()
-        try await forEachSegmentPage(of: nil) { segments, others in
+        try await remote.forEachSegmentPage(of: nil) { segments, others in
             try await store.add(segments, listing: listing)
             if !gone.isEmpty {
                 gone.subtract(segments.map { remote.key($0.name) })
@@ -718,15 +699,6 @@ struct RemoteChangesTooFast: Error, CustomStringConvertible {
     var description: String {
         "Segments that the bucket listed were gone when they were fetched, again and again "
             + "(segments-gone)"
-    }
-}
-
-/// A listing of segments took too long to be used.
-struct ListingTooSlow: Error, CustomStringConvertible {
-    var description: String {
-        "Listing the changes in the bucket took more than an hour, so what it showed may be out "
-            + "of date. This can happen if the device sleeps meanwhile. It is tried again later "
-            + "(listing-too-slow)"
     }
 }
 
