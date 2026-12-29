@@ -232,6 +232,51 @@ extension LogStore {
         return UnsentChanges(count: Int(row.int(0)), size: row.int(1), newest: row.int(2))
     }
 
+    /// The changes that the table or its index `change_not_sent` says aren't sent. The two can
+    /// differ: SQLite doesn't notice when it uses them, and its check doesn't tell if the index
+    /// has more. Neither is always the right one, and it does no harm to send a change again. So
+    /// one that either names counts as not sent, and also one whose mark is neither 0 nor 1.
+    ///
+    /// The subquery reads only the index, and the rest the whole table.
+    static let isUnsentAnywhere =
+        "state <> 0 AND (not_sent IS NOT 0 OR n IN (SELECT n FROM change WHERE not_sent = 1))"
+
+    /// How many aren't sent, for whoever could give up the graph's directory by the answer. This
+    /// reads the whole table.
+    public func exactUnsentCount() throws -> Int {
+        try read {
+            Int(try db.row(
+                "SELECT count(*) FROM change NOT INDEXED WHERE \(Self.isUnsentAnywhere)")!.int(0))
+        }
+    }
+
+    /// Marks in the table and the index what either says isn't sent. Without this, the engine
+    /// never sends what the index lacks.
+    ///
+    /// This reads the whole table, so it is only for each complete listing, which a repair
+    /// begins with too, and for a request to retire this device.
+    public func mendUnsentMarks() async throws {
+        unsentMarkChecks += 1
+        // With some statistics, SQLite would read both from the table, and find them equal.
+        let isRight = try read {
+            try db.row(
+                """
+                WITH listed AS MATERIALIZED (
+                  SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)
+                SELECT count(*) = total(n IN listed) AND count(*) = (SELECT count(*) FROM listed)
+                FROM change NOT INDEXED WHERE not_sent IS NOT 0
+                """)!.int(0) == 1
+        }
+        if isRight { return }
+        try await transaction(by: .request) {
+            // First, since the index is then made from the table.
+            try db.run(
+                "UPDATE change SET not_sent = 1 WHERE not_sent IS NOT 1 AND \(Self.isUnsentAnywhere)")
+            try db.run("REINDEX change_not_sent")
+        }
+        announceChange()
+    }
+
     /// The bytes of these changes together.
     public func size(of changes: Set<Int64>) throws -> Int64 {
         if changes.isEmpty { return 0 }

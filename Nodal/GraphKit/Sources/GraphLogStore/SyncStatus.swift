@@ -71,7 +71,6 @@ extension LogStore {
         let own = try deviceID()
         let ownIDs = devices.first { $0.device == own }?.lastIDs ?? []
         let expected = try lastIDs(keeping: Set(ownIDs))
-        let unsent = try unsentChanges().count
         return try read {
             func count(_ sql: String, with values: [any SQLBindable] = []) throws -> Int {
                 Int(try db.row("SELECT count(*) FROM \(sql)", values)!.int(0))
@@ -80,7 +79,11 @@ extension LogStore {
                 try count("change WHERE state = ?", with: [state.rawValue])
             }
             let log = try db.row(
-                "SELECT count(*), CAST(total(length) AS INTEGER) FROM change WHERE state <> 0")!
+                """
+                SELECT count(*), CAST(total(length) AS INTEGER),
+                  CAST(total(\(Self.isUnsentAnywhere)) AS INTEGER)
+                FROM change NOT INDEXED WHERE state <> 0
+                """)!
             let rows = try devices.map { record in
                 SyncStatus.Device(
                     record: record, label: try tables.label(of: record.device),
@@ -90,7 +93,7 @@ extension LogStore {
                     retiredBy: try record.retired.map { try tables.label(of: $0.by) })
             }
             return SyncStatus(
-                unsent: unsent,
+                unsent: min(Int(log.int(2)), Self.mostUnsentCounted),
                 unsentWithFiles: try unsentWithFiles(),
                 returnedFiles: try returnedFiles().count, repair: try tables.repairStage(),
                 pending: try count("change WHERE state = 1 AND state IN (1, 2)"),

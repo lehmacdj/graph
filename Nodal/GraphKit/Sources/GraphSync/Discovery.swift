@@ -92,6 +92,8 @@ actor Discovery {
         if try await store.syncState().isRetired { return report }
         if mustList {
             do {
+                // Without it, a repair would take for sent what the index lacks.
+                try await store.mendUnsentMarks()
                 try await store.retryInvalidSegments()
                 try await listAll()
                 hasLostSegments = false

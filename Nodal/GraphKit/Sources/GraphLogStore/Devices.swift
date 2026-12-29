@@ -115,7 +115,7 @@ extension LogStore {
                 status.retired.map { SQLValue.blob($0.by.bytes) } ?? .null,
             ])
         if status.device == own, !wasRetired, let retired = status.retired {
-            let unsent = try db.row("SELECT count(*) FROM change WHERE not_sent = 1")!.int(0)
+            let unsent = try exactUnsentCount()
             let date = Date(timeIntervalSince1970: Double(retired.wall) / 1_000)
                 .formatted(date: .abbreviated, time: .omitted)
             try tables.addNotice(

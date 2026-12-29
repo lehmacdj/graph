@@ -129,9 +129,13 @@ public actor DeviceRequest {
             if let change = RemoteHasChanged(
                 store.directory, request.source, configured: entry.place) { throw change }
         }
-        if case .retireThis(isForced: false) = kind {
-            // A forced one that was interrupted wouldn't wait for the changes.
-            try await store.endRetirement(of: request.source.device, error: nil)
+        if case .retireThis(let isForced) = kind {
+            // Whoever erases the device then goes by what is said to be sent.
+            try await store.mendUnsentMarks()
+            if !isForced {
+                // A forced one that was interrupted wouldn't wait for the changes.
+                try await store.endRetirement(of: request.source.device, error: nil)
+            }
         }
         try await request.ask()
         return request

@@ -81,7 +81,10 @@ public struct GraphSyncState: Sendable, Equatable {
         }
         isRepairing = state.repair != nil && lastSynced != nil
         history = try await store.historyProgress()
-        unsent = try await store.unsentChanges().count
+        // An engine looks after the marks. Without one, somebody may give up the directory by this.
+        unsent = isRunning
+            ? try await store.unsentChanges().count
+            : min(try await store.exactUnsentCount(), LogStore.mostUnsentCounted)
         clockOffset = try await store.clockOffset()
         if notices.contains(where: { $0.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") }) {
             invalidChanges = try await store.invalidChanges()
