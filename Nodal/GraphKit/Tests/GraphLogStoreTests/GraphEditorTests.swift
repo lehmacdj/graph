@@ -624,7 +624,6 @@ import Testing
         #expect(Set(view.incoming.map(\.node)) == [node(1), copy])
     }
 
-    /// The node must not lose its data because a deletion is the oldest version.
     /// Whoever keeps a version of a conflict hears that it is damaged, and nothing changes.
     @Test func damagedVersionsAreNotKept() async throws {
         let texts = ["right", "other"]
@@ -649,6 +648,7 @@ import Testing
         #expect(try await store.dataVersions(of: node(1)).count == 1)
     }
 
+    /// The node must not lose its data because a deletion is the oldest version.
     @Test func splitKeepsNoDeletion() async throws {
         let texts = ["one", "two"].map { DataContent.inline(Data($0.utf8)) }
         try await store.receive([
