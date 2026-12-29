@@ -13,6 +13,10 @@ import System.Posix.Files (FileStatus, getFileStatus)
 import Utils.Testing
 
 data FileSystem :: Effect where
+  -- | In each directory the directories and then the files, each by name: file
+  -- systems list them in orders of their own, and an import creates nodes in the
+  -- order given here. Of files with the same content, the first gives the node
+  -- its dates.
   ReadDirectory :: FilePath -> FileSystem m (DirTree ByteString)
   -- | Every file in the directory, or the file itself, by its path, with its
   -- size and which file it is. None is opened, and links are followed. What
@@ -36,7 +40,7 @@ runFileSystemIO ::
   Eff (FileSystem : effs) ~> Eff effs
 runFileSystemIO = interpret \_ -> \case
   ReadDirectory fp ->
-    liftIO $ dirTree <$> readDirectoryWithL readFile fp
+    liftIO $ sortDirShape . dirTree <$> readDirectoryWithL readFile fp
   StatusOfFiles fp ->
     liftIO $ Foldable.toList . zipPaths <$> readDirectoryWith getFileStatus fp
   WriteDirectory fp dt ->
