@@ -26,6 +26,10 @@ data Options = Options
     -- | for how long each part of the end at SIGTERM or SIGHUP may take, in
     -- microseconds, instead of 'endingAllowance'
     testOnlyEndingAllowance :: Maybe Int,
+    -- | for how long a write to a SQLite graph that waits for another program
+    -- waits between two tries to begin, in microseconds, instead of 10 ms. It
+    -- tries as often.
+    testOnlyWaitBetweenTries :: Maybe Int,
     -- | whether SIGCHLD is ignored, so that the system reaps the processes
     -- that ge starts: the stop of one ('stopProcess') then fails, and a wait
     -- for the exit status of one that ends by itself never returns (only for
@@ -88,6 +92,15 @@ optionsP =
           auto
           ( long "test-only-ending-allowance"
               <> help "for how long each part of the end at SIGTERM or SIGHUP may take, in microseconds"
+              <> metavar "<microseconds>"
+              <> internal
+          )
+      )
+    <*> optional
+      ( option
+          auto
+          ( long "test-only-wait-between-tries"
+              <> help "for how long a write to a SQLite graph that waits for another program waits between two tries to begin, in microseconds"
               <> metavar "<microseconds>"
               <> internal
           )

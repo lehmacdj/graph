@@ -1102,7 +1102,9 @@ spec_sqliteGraph = againIfGeIsKilled do
         flip finally (executeScript g.database "ROLLBACK") do
           (code, out, _) <- ge dir ["-e", "ls"]
           (code, decodeUtf8 out) `shouldSatisfy` \(c, o) -> c == 0 && ("a" :: Text) `isInfixOf` o
-          (code', _, err) <- ge dir ["-e", "mk b"]
+          -- (it tries as often as it does in 30 seconds: 'DAL.Log.StoreSpec'
+          -- has the number and the time between two)
+          (code', _, err) <- ge dir ["--test-only-wait-between-tries", "100", "-e", "mk b"]
           code' `shouldBe` 1
           decodeUtf8 err
             `shouldSatisfy` ( ( "waiting for other changes to the graph to finish being written\n"
@@ -1248,13 +1250,20 @@ spec_sqliteGraph = againIfGeIsKilled do
           <> pack (dir </> "graph.sqlite3")
           <> "' \"INSERT INTO meta VALUES ('maintenance', 'rebuilding')\""
       -- a graph with a node a, and ge on it with this editor, whose stderr
-      -- goes to a file
+      -- goes to a file. If it waits to write, it says so after half a second
+      -- instead of 5.
       viProcess scratch editor = do
         let dir = scratch </> "g"
         _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
         environment <- geEnvironment (scratch </> "data") <$> getEnvironment
         pure $
-          proc "sh" ["-c", "exec ge \"$0\" -e 'at a vi' 2> \"$1\"", dir, scratch </> "err"]
+          proc
+            "sh"
+            [ "-c",
+              "exec ge \"$0\" --test-only-wait-between-tries 1000 -e 'at a vi' 2> \"$1\"",
+              dir,
+              scratch </> "err"
+            ]
             & setEnv (("EDITOR", editor) : filter ((`notElem` ["EDITOR", "VISUAL"]) . fst) environment)
             & setStdin nullStream
             & setStdout nullStream

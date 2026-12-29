@@ -270,16 +270,21 @@ spec_logStore = do
       executeScript holder "BEGIN IMMEDIATE"
       told <- newIORef (0 :: Int)
       tries <- newIORef (0 :: Int)
+      delays <- newIORef ([] :: [Int])
       let quick =
             g
               { onLongWait = putMVar waits (),
                 onWait = modifyIORef' told (+ 1),
-                betweenTries = modifyIORef' tries (+ 1) >> yield
+                betweenTries = \delay -> do
+                  modifyIORef' tries (+ 1)
+                  modifyIORef' delays (ordNub . (delay :))
+                  yield
               }
           write = withChange quick False \c -> addNode c n1 Nothing
       write `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorBusy
-      -- each of these is a wait of 10 ms
+      -- about 30 seconds: so many waits, each of 10 ms
       readIORef tries `shouldReturn` 2999
+      readIORef delays `shouldReturn` [10000]
       readIORef told `shouldReturn` 1
       let lockFile = openFd (longWriteLockFile g.directory) ReadWrite defaultFileFlags {creat = Just 0o644}
       bracket lockFile closeFd \fd -> do
@@ -305,12 +310,12 @@ spec_logStore = do
     doesFileExist file `shouldReturn` False
     bracket (openConnection (g.directory </> databaseFileName)) closeDatabase \holder -> do
       executeScript holder "BEGIN IMMEDIATE"
-      write g {betweenTries = pure ()}
+      write g {betweenTries = \_ -> pure ()}
         `shouldThrow` \(e :: Direct.SQLError) -> e.sqlError == Direct.ErrorBusy
       someoneWaits `shouldReturn` False
       -- an interrupt ends the wait at once
       waiting <- newEmptyMVar
-      withAsync (write g {betweenTries = putMVar waiting () >> forever (threadDelay 1000000)}) \writer -> do
+      withAsync (write g {betweenTries = \_ -> putMVar waiting () >> forever (threadDelay 1000000)}) \writer -> do
         takeMVar waiting
         someoneWaits `shouldReturn` True
         timeout 10000000 (cancel writer) `shouldReturn` Just ()
@@ -339,7 +344,7 @@ spec_logStore = do
           let free = unlessM (readIORef isFree) do
                 executeScript holder "ROLLBACK"
                 writeIORef isFree True
-          let write = withChange g {betweenTries = free} False \c -> addNode c n1 Nothing
+          let write = withChange g {betweenTries = const free} False \c -> addNode c n1 Nothing
           unannounced (timeout 10000000 write) `shouldReturn` Just ()
           readIORef isFree `shouldReturn` True
         reading g (`nodeExists` n1) `shouldReturn` True

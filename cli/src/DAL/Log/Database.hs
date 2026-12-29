@@ -111,8 +111,8 @@ data LogGraph = LogGraph
     -- | what to do when a write has waited for 5 seconds for others that aren't
     -- known to be large: tell the user
     onWait :: IO (),
-    -- | what a write that waits does between two tries to begin
-    betweenTries :: IO (),
+    -- | how a write waits between two tries to begin, given the microseconds
+    betweenTries :: Int -> IO (),
     -- | what to do after a transaction whose change is larger than
     -- 'largeChangeSize': tell the user
     onLargeChange :: IO (),
@@ -320,7 +320,7 @@ openLogGraph program onLongWait directory = do
           dryRun = Nothing,
           onLargeChange = pure (),
           onWait = pure (),
-          betweenTries = threadDelay 10000,
+          betweenTries = threadDelay,
           ..
         }
 
@@ -641,10 +641,12 @@ beginWriting restore g =
               when (told /= Just isLong) . restore $
                 if isLong then g.onLongWait else g.onWait
               pure (Just isLong, if isLong then 0 else tries)
-        restore g.betweenTries
+        restore (g.betweenTries triesDelay)
         begin waiting told' (tries' + 1)
     -- (they take 5 seconds)
     triesOfRound = 500 :: Int
+    -- microseconds
+    triesDelay = 10000 :: Int
     isLongWriteAnnounced =
       withLockFile False (longWriteLockFile g.directory) $
         maybe (pure False) (ifPossible False . fmap not . tryLock Shared)

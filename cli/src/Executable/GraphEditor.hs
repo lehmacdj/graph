@@ -716,7 +716,9 @@ geWith program options = do
             { dryRun = guard options.dryRun $> describeAction,
               onLargeChange = eputStr (unpack largeChangeWarning),
               onWait =
-                eputStr "waiting for other changes to the graph to finish being written"
+                eputStr "waiting for other changes to the graph to finish being written",
+              betweenTries =
+                maybe g.betweenTries (const . threadDelay) options.testOnlyWaitBetweenTries
             }
       sayWaiting =
         eputStr
