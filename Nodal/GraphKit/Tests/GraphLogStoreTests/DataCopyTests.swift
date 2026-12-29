@@ -65,10 +65,11 @@ import Testing
             #expect(try await copy(index)?.pathExtension == name)
         }
         // a stated type counts unless the data is an image
+        let (longest, tooLong) = (String(repeating: "1", count: 20), String(repeating: "0", count: 21))
         try await store.edit { graph in
             try graph.insertEdge(from: SystemNodes.mimeTypes, .text("audio"), to: node(20))
             try graph.insertEdge(from: node(20), .text("mpeg"), to: node(21))
-            for name in ["a b", "aaa", "mp3"] {
+            for name in ["a b", tooLong, longest, "mp3"] {
                 try graph.insertEdge(from: SystemNodes.fileExtensions, .text(name), to: node(21))
             }
             for member in [3, 4] {
@@ -77,11 +78,11 @@ import Testing
         }
         #expect(try await copy(3)?.pathExtension == "png")
         #expect(try await copy(4)?.pathExtension == "mp3")
-        // the usual extension was removed, and the first one can't be in a name
+        // the usual extension was removed, and the first two can't be in a name
         try await store.edit { graph in
             try graph.removeEdge(
                 from: SystemNodes.fileExtensions, .plain(text: "mp3"), to: node(21))
         }
-        #expect(try await copy(4)?.pathExtension == "aaa")
+        #expect(try await copy(4)?.pathExtension == longest)
     }
 }

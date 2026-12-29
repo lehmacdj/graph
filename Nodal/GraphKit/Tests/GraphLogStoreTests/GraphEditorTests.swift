@@ -598,6 +598,9 @@ import Testing
             try graph.insertEdge(from: node(2), .text("loop"), to: node(2))
             try graph.insertEdge(from: node(3), .node(SystemNodes.mergedInto), to: node(2))
             try graph.insertEdge(from: SystemNodes.labels, .text("key"), to: node(2))
+            try graph.insertEdge(from: SystemNodes.mimeTypes, .text("text"), to: node(5))
+            try graph.insertEdge(from: node(5), .text("x-mine"), to: node(6))
+            try graph.insertEdge(from: node(6), .node(SystemNodes.member), to: node(2))
         }
         for text in texts.prefix(2) {
             _ = try await store.write { try $0.setData(text, of: node(2), replacing: SeenVersions(tags: [])) }
@@ -621,7 +624,9 @@ import Testing
         let view = try await store.view(of: copy)
         #expect(view.versions.map(\.content) == [texts[1]])
         #expect(try await outgoing(copy) == ["loop \(copy)"])
-        #expect(Set(view.incoming.map(\.node)) == [node(1), copy])
+        #expect(Set(view.incoming.map(\.node)) == [node(1), node(6), copy])
+        let mine = [MediaType("text", "x-mine")]
+        #expect(try await store.types(of: [node(2), copy]) == [node(2): mine, copy: mine])
     }
 
     /// Whoever keeps a version of a conflict hears that it is damaged, and nothing changes.

@@ -190,6 +190,11 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         let hash = try #require(try await store.dataVersions(of: node(a)).first?.content.hash)
         let copy = try await repository.dataFile(of: a)
         #expect(!copy.path.hasPrefix(store.directory.path) && copy.pathExtension != "")
+        // another program saves over it
+        let handle = try FileHandle(forWritingTo: copy)
+        try handle.write(contentsOf: Data("other".utf8))
+        try handle.close()
+        #expect(try store.blobs.read(hash) == Data(repeating: 7, count: 2_000))
         try FileManager.default.removeItem(at: store.blobs.url(for: hash))
         await repository.retryData(of: a, at: store.blobs.url(for: hash))
         _ = try await recorder.value("unavailable data") {
@@ -748,12 +753,19 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(tag.text == label.id.text)
     }
 
-    /// A neighbor's change is news of the row's node, but not of its data.
+    /// A neighbor's change is news of the row's node, but not of its data. The image shows although the
+    /// graph states another type.
     @MainActor @Test func aRowKeepsItsImage() async throws {
         let picture = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).pngData {
             $0.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
         }
         _ = try await setBlob(picture)
+        try await store.edit { [a = node(a), top = node(.random()), type = node(.random())] graph in
+            try graph.insertEdge(from: SystemNodes.mimeTypes, .text("text"), to: top)
+            try graph.insertEdge(from: top, .text("plain"), to: type)
+            try graph.insertEdge(from: type, .node(SystemNodes.member), to: a)
+        }
+        #expect(try await repository.dataDescription(of: a)?.type == MediaType("text", "plain"))
         try await insertEdge(from: b, to: a, via: "row")
         let link = GraphRepositoryTransitionVM(
             graphRepository: repository, sourceNid: b, transition: NodeTransition(transition: "row", nid: a),

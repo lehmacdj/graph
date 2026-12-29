@@ -132,5 +132,8 @@ private func firstValue<T: Sendable>(
     let subscription = Task { await vm.subscribe() }
     defer { subscription.cancel() }
     try await eventually("the node") { vm.state.loaded != nil }
-    #expect(Set(try #require(vm.state.loaded).links.map(\.destinationNid)) == [missing, present])
+    let links = try #require(vm.state.loaded).links
+    #expect(Set(links.map(\.destinationNid)) == [missing, present])
+    let time = try #require(links.first { $0.destinationNid == missing }).timestamp
+    #expect(time.isLoaded && time.loaded == .some(nil))
 }

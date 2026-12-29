@@ -250,6 +250,7 @@ import Testing
             let data = await follow(large)
             _ = try await data.value("the offer") { if case .offered(_, 3_001) = $0 { true } else { false } }
             #expect(try await store.want(for: hashes[1]) == nil)
+            #expect(try await repository.dataDescription(of: large) == DataDescription(type: nil, size: 3_001))
             // the user saw the offer of other data, which this node had before
             await repository.retryData(of: large, at: store.blobs.url(for: hashes[0]))
             #expect(try await store.want(for: hashes[1]) == nil)
@@ -264,6 +265,28 @@ import Testing
                 if case .offered = $0 { Issue.record("offered again") }
                 return isAskedFor($0)
             }
+    }
+
+    @Test func openingANodeDownloadsUpTo20MB() async throws {
+        let (_, file, graph) = service("only")
+        let store = try await LogGraphRepository.createGraph(at: graph, options: .app)
+        _ = try await SyncSetup(remote: remote.remote, keys: keys)
+            .add(store, to: try remote.objectStore { throw CancellationError() })
+        let repository = await LogGraphRepository(store: store, configuration: file)
+        for (size, isOffered) in [(20_000_000 as UInt64, false), (20_000_001, true)] {
+            let nid = Nodal.NID.random()
+            // data that another device has
+            let content = DataContent.content(hash: ContentHash(of: Data("\(size)".utf8)), size: size, inline: nil)
+            try await store.write { _ = try $0.setData(content, of: NodeID(nid.representation)!) }
+            _ = try await Recorder(repository) { try $0.fetch(nid: nid, dataNeed: .needDataEvenIfRemote).data }
+                .value("\(size) bytes") {
+                    switch $0 {
+                    case .offered: isOffered
+                    case .unavailable: !isOffered
+                    default: false
+                    }
+                }
+        }
     }
 
     /// The user asks and leaves at once, before anything follows the download.
