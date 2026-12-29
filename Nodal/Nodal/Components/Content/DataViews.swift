@@ -21,7 +21,7 @@ struct ShownDataView<Content: View>: View {
             .task(id: data) {
                 let result: Loading<ShownData>
                 do {
-                    result = .loaded(try await DataReader.shared.read(data, detail))
+                    result = .loaded(try await DataReader.opened.read(data, detail))
                 } catch {
                     result = .failed(error)
                 }

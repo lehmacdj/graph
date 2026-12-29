@@ -23,6 +23,27 @@ struct NodeState {
     var nameConflicts: [DataConflict] = []
     /// See ``NodeFacts/isReappearedStub``.
     var isReappearedStub = false
+
+    /// Of the list of rows.
+    struct ListSection: Identifiable {
+        let title: String?
+        let rows: [AnyTransitionVM]
+        var isShownEmpty = false
+        var id: String? { title }
+    }
+
+    /// From top to bottom, both on the screen and for the places of the rows.
+    var sections: [ListSection] {
+        [
+            ListSection(title: "Favorites", rows: favoriteLinks ?? []),
+            ListSection(title: nil, rows: links, isShownEmpty: true),
+            ListSection(title: "Tags", rows: tags),
+            ListSection(title: "Backlinks", rows: backlinks, isShownEmpty: true),
+            ListSection(title: "Worse", rows: worseLinks ?? []),
+        ].filter { !$0.rows.isEmpty || $0.isShownEmpty }
+    }
+
+    var rows: [AnyTransitionVM] { sections.flatMap(\.rows) }
 }
 
 enum NodeSection: Equatable {

@@ -80,43 +80,11 @@ struct NodeScreen: View {
                 ConflictSection("Conflicting names", vm: vm, conflict: conflict)
             }
 
-            if let favorites = state.favoriteLinks,
-               favorites.count > 0
-            {
-                Section("Favorites") {
-                    ForEach(favorites) { favorite in
-                        TransitionCell(favorite)
-                    }
-                }
-            }
-
-            Section {
-                ForEach(state.links) { link in
-                    TransitionCell(link)
-                }
-            }
-
-            if !state.tags.isEmpty {
-                Section("Tags") {
-                    ForEach(state.tags) { tag in
-                        TransitionCell(tag)
-                    }
-                }
-            }
-
-            Section("Backlinks") {
-                ForEach(state.backlinks) { backlink in
-                    TransitionCell(backlink)
-                }
-            }
-
-            if let worses = state.worseLinks,
-               worses.count > 0
-            {
-                Section("Worse") {
-                    ForEach(worses) { worse in
-                        TransitionCell(worse)
-                    }
+            ForEach(state.sections) { section in
+                Section {
+                    ForEach(section.rows) { TransitionCell($0) }
+                } header: {
+                    if let title = section.title { Text(title) }
                 }
             }
         }

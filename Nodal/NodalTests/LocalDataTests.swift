@@ -30,13 +30,13 @@ import UIKit
         let data = try LocalData(file: url)
         let start = try data.start(1_000)
         #expect(start.bytes.count == 1_000 && start.wholeSize == 1 << 38)
-        let shown = try await DataReader.shared.read(data, detail)
+        let shown = try await DataReader.opened.read(data, detail)
         #expect(shown == .text(String(repeating: "a", count: 999), wholeSize: 1 << 38))
     }
 
     @Test(arguments: [1_000, 1_001]) func aTextIsWholeUpToTheLimit(count: Int) async throws {
         let text = String(repeating: "a", count: count)
-        let shown = try await DataReader.shared.read(LocalData(Data(text.utf8)), detail)
+        let shown = try await DataReader.opened.read(LocalData(Data(text.utf8)), detail)
         #expect(shown == (count == 1_000 ? .text(text, wholeSize: nil) : .text(String(text.prefix(999)), wholeSize: 1_001)))
     }
 
@@ -77,7 +77,7 @@ import UIKit
             defer { try? FileManager.default.removeItem(at: url) }
             let data = try LocalData(file: url)
             try Data(after.utf8).write(to: url)
-            let shown = try await DataReader.shared.read(data, detail)
+            let shown = try await DataReader.opened.read(data, detail)
             #expect(shown == (after == small
                 ? .text(small, wholeSize: nil) : .text(String(large.prefix(499)), wholeSize: 10_000)))
         }
@@ -88,7 +88,7 @@ import UIKit
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
         let reading = Task {
             for await _ in gate { break }
-            return try await DataReader.shared.read(data, .full)
+            return try await DataReader.opened.read(data, .full)
         }
         reading.cancel()
         open.finish()
@@ -112,7 +112,7 @@ import UIKit
         defer { try? FileManager.default.removeItem(at: url) }
 
         for (pixels, shownSize) in [(300, CGSize(width: 200, height: 300)), (5_000, CGSize(width: 600, height: 900))] {
-            let shown = try await DataReader.shared.image(LocalData(file: url), pixels: pixels)
+            let shown = try await DataReader.thumbnails.image(LocalData(file: url), pixels: pixels, place: 0)
             guard case .image(let image, let size) = shown else {
                 Issue.record("not an image")
                 return
@@ -144,8 +144,8 @@ import UIKit
         ] as CFDictionary)
         #expect(CGImageDestinationFinalize(destination))
 
-        guard case .image(let image, let size) = try await DataReader.shared.image(
-            LocalData(jpeg as Data), pixels: 400)
+        guard case .image(let image, let size) = try await DataReader.thumbnails.image(
+            LocalData(jpeg as Data), pixels: 400, place: 0)
         else {
             Issue.record("not an image")
             return
@@ -170,7 +170,7 @@ import UIKit
         let pdf = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 100)).pdfData {
             $0.beginPage()
         }
-        #expect(try await DataReader.shared.read(LocalData(pdf), .full) == .unknown(size: UInt64(pdf.count)))
+        #expect(try await DataReader.opened.read(LocalData(pdf), .full) == .unknown(size: UInt64(pdf.count)))
     }
 
     /// A file that was written again is other data, also at the same place.

@@ -18,7 +18,11 @@ final class GraphRepositoryNodeVM: NodeVM {
         self.graphRepository = graphRepository
     }
 
-    var state: Loading<NodeState> = .idle
+    var state: Loading<NodeState> = .idle {
+        didSet {
+            for (place, row) in (state.loaded?.rows ?? []).enumerated() { row.place = place }
+        }
+    }
 
     var isSubscribed = false
 

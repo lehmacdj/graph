@@ -61,6 +61,8 @@ final class GraphRepositoryTransitionVM: TransitionVM {
 
     var thumbnail: Loading<ThumbnailValue> = .loaded(.noThumbnail)
 
+    @ObservationIgnored var place = 0
+
     /// Whether we require the thumbnail to be available locally
     /// Once set to true this should remain true
     private var requireThumbnail = false
@@ -156,8 +158,8 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                 case .data(.loaded(let dataWithURL)), .dataIfLocal(.localData(let dataWithURL)):
                     hasData = true
                     if thumbnailData != dataWithURL.data {
-                        let image = try await DataReader.shared.image(
-                            dataWithURL.data, pixels: ShownData.Detail.preview.pixels)
+                        let image = try await DataReader.thumbnails.image(
+                            dataWithURL.data, pixels: ShownData.Detail.preview.pixels, place: place)
                         try Task.checkCancellation()
                         (thumbnailData, thumbnailImage) = (dataWithURL.data, image)
                     }

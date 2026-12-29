@@ -43,6 +43,11 @@ import Foundation
         get { underlying.thumbnail }
     }
 
+    var place: Int {
+        get { underlying.place }
+        set { underlying.place = newValue }
+    }
+
     var timestamp: Loading<Date?> {
         get { underlying.timestamp }
     }

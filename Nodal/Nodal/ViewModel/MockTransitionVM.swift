@@ -14,6 +14,7 @@ class MockTransitionVM: TransitionVM {
     let tagNames: [EdgeLabel]
     let direction: Direction
     let thumbnail: Loading<ThumbnailValue>
+    @ObservationIgnored var place = 0
     let timestamp: Loading<Date?>
     let tags: Loading<[EdgeLabel]>
     let facts: NodeFacts? = nil

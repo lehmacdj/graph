@@ -55,6 +55,9 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     var thumbnail: Loading<ThumbnailValue> { get }
 
+    /// How many rows are above this one, whose thumbnails are made first.
+    var place: Int { get set }
+
     var timestamp: Loading<Date?> { get }
 
     var tags: Loading<[EdgeLabel]> { get }

@@ -72,12 +72,56 @@ enum ShownData: Equatable, Sendable {
     }
 }
 
-/// Reads data away from the main actor, one at a time, so that large images don't add up in memory. What
-/// nobody waits for any more is skipped, and throws `CancellationError`.
+/// Reads data away from the main actor, only so much at once that large images don't add up in memory.
+/// What nobody waits for any more is skipped, and throws `CancellationError`.
+///
+/// The rows of a list ask in no useful order (SwiftUI starts the tasks of the lowest one first), so of
+/// what waits, the row with the lowest place is next.
 actor DataReader {
-    static let shared = DataReader()
+    /// Four at once take a third of the time of one by one. Each takes up to 20 MB while it is made, also of
+    /// an image with 48 megapixels. More would take the threads that the rest of the app needs, since the
+    /// system has only one for each core.
+    static let thumbnails = DataReader(atOnce: 4)
+    /// What is shown large: such an image can take 400 MB while it is made. Never waits for thumbnails.
+    static let opened = DataReader(atOnce: 1)
 
-    func read(_ data: LocalData, _ detail: ShownData.Detail) throws -> ShownData {
+    nonisolated let atOnce: Int
+    private var free: Int
+    private(set) var waiting: [(place: Int, turn: CheckedContinuation<Void, Never>)] = []
+
+    init(atOnce: Int) { (self.atOnce, free) = (atOnce, atOnce) }
+
+    func read(_ data: LocalData, _ detail: ShownData.Detail) async throws -> ShownData {
+        try await inTurn(place: 0) { try Self.read(data, detail) }
+    }
+
+    /// Nil if the data isn't an image.
+    func image(_ data: LocalData, pixels: Int, place: Int) async throws -> ShownData? {
+        try await inTurn(place: place) { try Self.image(data, pixels: pixels) }
+    }
+
+    /// Runs `read` off this actor, so that others can ask meanwhile.
+    func inTurn<Value: Sendable>(
+        place: Int, _ read: @concurrent @Sendable () async throws -> Value
+    ) async throws -> Value {
+        if free > 0 {
+            free -= 1
+        } else {
+            await withCheckedContinuation { waiting.append((place, $0)) }
+        }
+        defer {
+            if let next = waiting.indices.min(by: { waiting[$0].place < waiting[$1].place }) {
+                // it takes over from this one, so that nobody comes between
+                waiting.remove(at: next).turn.resume()
+            } else {
+                free += 1
+            }
+        }
+        try Task.checkCancellation()
+        return try await read()
+    }
+
+    private static func read(_ data: LocalData, _ detail: ShownData.Detail) throws -> ShownData {
         if let image = try image(data, pixels: detail.pixels) { return image }
         let (start, size) = try data.start(detail.bytes)
         let isWhole = UInt64(start.count) >= size
@@ -85,9 +129,7 @@ actor DataReader {
         return .text(text, wholeSize: isWhole ? nil : size)
     }
 
-    /// Nil if the data isn't an image.
-    func image(_ data: LocalData, pixels: Int) throws -> ShownData? {
-        try Task.checkCancellation()
+    private static func image(_ data: LocalData, pixels: Int) throws -> ShownData? {
         guard let source = data.imageSource,
               // ImageIO also reads PDF documents
               let type = CGImageSourceGetType(source), UTType(type as String)?.conforms(to: .image) == true
