@@ -841,16 +841,17 @@ final class World: @unchecked Sendable {
                 count("others retired")
             case (
                 .retireThis(let isForced),
-                .retiredThis(let unsent, let files, let isRepairing, _)
+                .retiredThis(let unsent, let missing, let files, let isRepairing, _)
             ):
                 if try await !isAtOld(d) { retired.insert(own) }
                 count(isForced ? "devices retired by force" : "devices retired")
-                let isMissing = heldAndMissing(d) > 0
-                if isMissing, !isForced {
-                    leftBehind.append("\(d.name) retires and holds what the bucket lacks")
+                let known = heldAndMissing(d)
+                if known > 0 { count("devices retired while the bucket lacks what they hold") }
+                if missing != known {
+                    leftBehind.append("\(d.name) names \(missing) missing changes of \(known)")
                 }
                 // A user who is told that something is only here doesn't erase it.
-                if unsent == 0, !isMissing, files == 0, !isRepairing, !isCalm, devices.count > 1,
+                if unsent == 0, missing == 0, files == 0, !isRepairing, !isCalm, devices.count > 1,
                     d.hidden?.away == nil,
                     devices.contains(where: { $0 === d }), random.chance(0.5),
                     try await isCarriedOver(d) {

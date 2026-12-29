@@ -782,32 +782,43 @@ gap = "Only rejoining is tried."
 section = "retiring-this-device"
 text = "Without `--force`, retiring is refused while the bucket is known to lack a change that this device holds (`sync_state.missing_changes`), also if the user dismissed that notice."
 formal = ["engine/swift/main.swift#ask"]
-gap = "Not built yet. The random runs with damage and retiring fail until it is. They don't dismiss notices."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChange",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketTurnsOutToLackAChange",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#refusesWhileTheBucketLacksChanges",
+  "Nodal/NodalTests/SyncSettingsTests.swift#doesNotRetireWhileTheBucketLacksChanges",
+]
 
 [[rule]]
 section = "retiring-this-device"
 text = "If a repair is asked for or under way, the command waits for it first and looks at `missing_changes` after it."
-gap = "Not built yet."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChange"]
+gap = "Only a repair that is asked for is tried, not one under way."
 
 [[rule]]
 section = "retiring-this-device"
 text = "The command says how many such changes there are and that this device may hold the only copy, and names `ge sync repair`."
-gap = "Not built yet."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChange",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#refusesWhileTheBucketLacksChanges",
+]
 
 [[rule]]
 section = "retiring-this-device"
 text = "in a transaction that checks this again, `missing_changes` included"
-gap = "Not built yet."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChangeJustBeforeTheRequest"]
 
 [[rule]]
 section = "retiring-this-device"
 text = "It doesn't refuse because of changes that the bucket is known to lack."
-gap = "Not built yet. The case that only it helps is a change whose stored bytes are damaged."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#forcedWhileTheBucketLacksAChange"]
+gap = "The case that only it helps, a change whose stored bytes are damaged, isn't tried."
 
 [[rule]]
 section = "retiring-this-device"
 text = "The command also counts the changes that the bucket is known to lack and that this device holds."
-gap = "Not built yet."
+formal = ["engine/swift/main.swift#ask"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#forcedWhileTheBucketLacksAChange"]
 
 [[rule]]
 section = "retiring-this-device"
