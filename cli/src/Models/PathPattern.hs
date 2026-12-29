@@ -3,8 +3,7 @@
 --
 -- A pattern is an ordered list of routes. Each route walks from a bound root
 -- through hops to one output. Routes meet at shared vertices; a shared prefix
--- reuses the same 'EdgeId's. The pattern graph ('patternGraph') is derived
--- from the routes and is only an index for matching.
+-- reuses the same 'EdgeId's.
 module Models.PathPattern
   ( -- * Types
     VarId (..),
@@ -18,8 +17,6 @@ module Models.PathPattern
     PatternPath (..),
     PathQuery (..),
     EdgeSpec (..),
-    PEdge (..),
-    PAug (..),
 
     -- * Operations
     anyNode,
@@ -33,7 +30,6 @@ module Models.PathPattern
     patternEdges,
     edgeOrder,
     canonicalize,
-    patternGraph,
 
     -- * Helpers (also the 'Show' syntax)
     query,
@@ -56,8 +52,6 @@ module Models.PathPattern
 where
 
 import Data.Map.Strict qualified as Map
-import Models.Edge
-import Models.Graph (Graph', emptyGraph, insertEdge, insertNode, mapGraph)
 import Models.NID
 import Models.Node
 import Models.Path (TypedLabel, TypedLabel' (..))
@@ -226,36 +220,6 @@ canonicalize p =
       other -> other
     goRoute r = Route (vertex r.root) (map goHop r.hops)
     goHop (Hop e dir m t) = Hop (findWithDefault e e edgeNames) dir m (vertex t)
-
--- * Derived pattern graph
-
--- | The transition type of the pattern graph. The id keeps parallel pattern
--- edges distinct, e.g. the two independent @*@ edges of @(* & *)/\@@.
-data PEdge = PEdge {edgeId :: EdgeId, matcher :: Matcher}
-  deriving stock (Eq, Ord, Show, Generic)
-  deriving anyclass (NFData)
-
-newtype PAug = PAug {test :: NodeTest}
-  deriving stock (Eq, Ord, Show, Generic)
-
-instance DefaultAugmentation PAug where
-  defaultAugmentation = PAug anyNode
-
--- | The pattern as a graph, with edges in stored (not traversal)
--- orientation.
-patternGraph :: PatternPath -> Graph' PVertex PEdge PAug
-patternGraph p =
-  mapGraph (\n -> PAug (vertexTest p n.nid)) $
-    foldl'
-      (flip insertEdge)
-      (foldl' (\g v -> insertNode (emptyNode v) g) unit vertices)
-      (map toEdge (mapToList (patternEdges p)))
-  where
-    unit = emptyGraph :: Graph' PVertex PEdge ()
-    vertices = patternVertices p
-    toEdge (e, spec) = case spec.direction of
-      Out -> Edge spec.source (PEdge e spec.matcher) spec.target
-      In -> Edge spec.target (PEdge e spec.matcher) spec.source
 
 -- * Helpers
 

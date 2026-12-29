@@ -1,9 +1,6 @@
 module Models.PathPatternSpec where
 
-import Models.Edge (Edge' (..))
-import Models.Graph (Graph' (..), edgeSet)
 import Models.NID (unsafeNID)
-import Models.Node (Node' (..))
 import Models.Path.TH (path)
 import Models.PathPattern
 import Models.PathPattern.Compile (compilePath)
@@ -57,20 +54,3 @@ spec_pathPattern = describe "route patterns" do
     it "prints the canonical form" $
       show (pat [route current [out 7 "a" (var 3)]])
         `shouldBe` "pat [route current [out 0 \"a\" (var 0)]]"
-
-  describe "patternGraph" do
-    it "keeps parallel pattern edges distinct" $
-      length (edgeSet (patternGraph (pat [route current [outW 0 (var 0)], route current [outW 1 (var 0)]])))
-        `shouldBe` 2
-    it "stores a shared prefix once" $
-      case toList (compilePath [path| a/@/(b & c) |]).alternatives of
-        [p] -> length (edgeSet (patternGraph p)) `shouldBe` 3
-        ps -> expectationFailure (show ps)
-    it "orients incoming hops in stored direction" $
-      toList (edgeSet (patternGraph (pat [route current [inc 0 "a" (var 0)]])))
-        `shouldBe` [Edge (var 0) (PEdge (EdgeId 0) (MLiteral "a")) current]
-    it "records tests as augmentations" $
-      map
-        (\n -> (n.nid, n.augmentation))
-        (toList (patternGraph (patWith [(var 0, except [2])] [route (fixedN 1) [out 0 "a" (var 0)]])).nodeMap)
-        `shouldBe` [(fixedN 1, PAug (exactly 1)), (var 0, PAug (except [2]))]
