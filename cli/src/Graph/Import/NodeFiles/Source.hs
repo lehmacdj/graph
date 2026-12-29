@@ -9,7 +9,7 @@ module Graph.Import.NodeFiles.Source
     SourceFile (..),
     Kind (..),
     sourceFiles,
-    unknownFiles,
+    otherFiles,
     changesBetween,
     isNodeFile,
     isDataFile,
@@ -92,13 +92,20 @@ sourceFiles dir = do
 isOfNode :: FilePath -> Bool
 isOfNode name = isJust (nodeOfFile name <|> placeholderOf name <|> (nodeOfFile =<< originalOf name))
 
--- | What else is in the directory, by name, without hidden files such as those
--- of the Finder, and without the copies that `fix` keeps
-unknownFiles :: FilePath -> IO [FilePath]
-unknownFiles = fmap (sort . filter isUnknown) . listDirectory
+-- | What else is in the directory, but for what macOS puts there: the copies
+-- that `fix` kept of node files, and what ge doesn't know. A file that iCloud
+-- hasn't downloaded has its own name here, and is said to be that.
+otherFiles :: FilePath -> IO ([Text], [Text])
+otherFiles dir = do
+  names <- filter (not . isOfNode) <$> listDirectory dir
+  pure . bimap (map shown) (map shown) . partition (isKept . fst) $
+    sort [(file, file /= name) | name <- names, let file = fromMaybe name (stoodFor name), not (isOfMacOS file)]
   where
-    isUnknown name = not ("." `isPrefixOf` name || isOfNode name || isKept name)
-    isKept name = any ((`isKeptFileOf` name) . fst) (classifyFileName name)
+    shown (file, isAway) = shownName file <> (if isAway then ", not downloaded from iCloud" else "")
+    isKept file = any ((`isKeptFileOf` file) . fst) (classifyFileName file)
+    isOfMacOS file =
+      "._" `isPrefixOf` file
+        || file `elem` [".DS_Store", ".localized", "Icon\r", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100"]
 
 fileOf :: FileStatus -> SourceFile
 fileOf s =
@@ -146,7 +153,12 @@ nodeOfFile name = guard (isNodeFile name || isDataFile name) *> (fst <$> classif
 -- | The node whose file iCloud hasn't downloaded, if this is the name of what
 -- stands for that file
 placeholderOf :: FilePath -> Maybe NID
-placeholderOf = stripPrefix "." >=> stripSuffix ".icloud" >=> nodeOfFile
+placeholderOf = stoodFor >=> nodeOfFile
+
+-- | The name of the file that iCloud hasn't downloaded, if this is that of what
+-- stands for one
+stoodFor :: FilePath -> Maybe FilePath
+stoodFor = stripPrefix "." >=> stripSuffix ".icloud"
 
 -- | The name without the number that iCloud puts before the extension of a
 -- second version of a file, a conflict copy
@@ -271,3 +283,15 @@ spec_sourceFiles = do
     originalOf (id' <> " 12.json") `shouldBe` Just (id' <> ".json")
     for_ [id' <> " x.data", id' <> " .data", "notes 2.data", id' <> " 2.png"] \name ->
       (nodeOfFile =<< originalOf name) `shouldBe` Nothing
+  it "counts all else but what macOS puts there, and the copies that fix kept apart" $
+    withSystemTempDirectory "other-files" \dir -> do
+      for_
+        ( [id' <> ".json", id' <> ".data", "." <> id' <> ".data.icloud", id' <> " 2.data"]
+            <> [".DS_Store", "._" <> id' <> ".data", ".localized", ".gitignore", "notes.txt", ".photo.jpg.icloud", "." <> id' <> " 3.data.icloud"]
+            <> [id' <> ".json.unparsable", "." <> id' <> ".json.unparsable-2.icloud"]
+        )
+        \name -> writeFile (dir </> name) ""
+      otherFiles dir
+        `shouldReturn` ( [shownName (id' <> ".json.unparsable"), shownName (id' <> ".json.unparsable-2") <> ", not downloaded from iCloud"],
+                         ["\".gitignore\"", "\"notes.txt\"", "\"photo.jpg\", not downloaded from iCloud", shownName (id' <> " 3.data") <> ", not downloaded from iCloud"]
+                       )

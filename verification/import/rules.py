@@ -442,7 +442,7 @@ class Expected:
                   for n in src.nodes & NOT_IN_NODE_FILES]
         cases += [Case("data-without-node", ((o + ".data",), node_part(n)))
                   for o in src.orphans for n in src.nodes - set(src.data)
-                  - src.bad_data if o.lower() == n.lower()]
+                  - src.bad_data - src.awaited() if o.lower() == n.lower()]
         cases += [Case("unreadable-files", ((f, quoted(f)[1:-1]),))
                   for f in src.unreadable]
         # These stop nothing, so no code may go with them

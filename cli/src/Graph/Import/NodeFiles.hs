@@ -169,7 +169,7 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
               checkUnchanged
               confirm ask' settled ((.inShort) <$> mended) (length plan.nodes)
             copies <- describeConflictCopies source noted
-            unknown <- unknownFiles source
+            (kept, unknown) <- otherFiles source
             attributes <- unlessChanged checkUnchanged . for (mapToList settled.dataFiles) $ \(n, path) -> (n,) <$> userAttributes path
             sayErr $
               "importing "
@@ -201,9 +201,10 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
                   <> [Line Few what cases | (what, cases) <- changes]
                   <> [Line Few ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]
                   <> details plan typesGiven attributes settled.strays copies
-                  <> [ Line UpToThree (counted (length unknown) "file" <> " that ge doesn't know, not imported") (map shownName unknown)
-                     | not (null unknown)
+                  <> [ Line ToSee (counted (length kept) "file" <> " that fix kept, since it couldn't read " <> (if length kept == 1 then "it" else "them") <> ", not imported: edges may be only there") kept
+                     | not (null kept)
                      ]
+                  <> [Line UpToThree (counted (length unknown) "file" <> " that ge doesn't know, not imported") unknown | not (null unknown)]
   attempt `withException` \e ->
     whenM ((isInterrupt e &&) . not <$> readIORef isDone) $
       sayErr "\nnothing was imported, and nothing was changed"
@@ -358,7 +359,7 @@ build reached program new plan settled = do
         [SQLInteger wall] ->
           for_ (headMay (mapToList (laterThan wall plan.times `Map.withoutKeys` accepted))) \late -> do
             shown <- shownTime (fromIntegral wall / 1000)
-            node <- describeCase (uncurry LaterThanNow late)
+            node <- describeCase (called settled) (uncurry LaterThanNow late)
             failWith $
               "this device's clock was set back to "
                 <> shown

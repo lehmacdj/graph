@@ -82,7 +82,7 @@ def settle(source, keeps, place, ways):
 
     # Data whose name differs in capitals
     pairs = sorted((n, o) for o in new.orphans for n in new.nodes - set(
-        new.data) if n.lower() == o.lower())
+        new.data) - source.awaited() if n.lower() == o.lower())
     for n, o in pairs:
         doubt = sum(m == n or p == o for m, p in pairs) > 1
         if keeps("in doubt" if doubt else "capitals", o + n) and \

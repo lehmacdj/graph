@@ -11,6 +11,10 @@ KEPT = re.compile(r"([0-9A-Za-z]{12})\.json\.unparsable(-[0-9]+)?\Z")
 # What iCloud Drive makes: a stand-in for a file that isn't downloaded, and a
 # second version of one
 PLACEHOLDER = re.compile(r"\.([0-9A-Za-z]{12})\.(json|data)\.icloud\Z")
+# What macOS puts into directories
+OF_MACOS = re.compile(
+    r"\._|(\.DS_Store|\.localized|Icon\r|\.Spotlight-V100|\.Trashes|"
+    r"\.fseventsd|\.TemporaryItems|\.DocumentRevisions-V100)\Z")
 COPY = re.compile(
     r"([0-9A-Za-z]{12}) (?:[2-9]|[1-9][0-9]+)(\.(?:json|data))\Z")
 
@@ -23,7 +27,7 @@ class Source:
         self.orphans = set()        # data files without a node file
         self.bad_data = set()       # nodes whose data can't be read
         self.unreadable = set()     # files of a node that are no files
-        self.skipped = set()        # to be left out without a word
+        self.skipped = set()        # not of a node, nor a conflict copy
         self.copies = {}            # conflict copy -> what it is, if known
         self.unknown_fields = set()
         out, into, data = {}, {}, set()
@@ -60,6 +64,22 @@ class Source:
                     self.data[n] = f.read()
             except OSError:
                 self.bad_data.add(n)
+
+    def awaited(self):
+        """The nodes whose data iCloud hasn't downloaded"""
+        return {m[1] for f in self.unreadable
+                if (m := PLACEHOLDER.match(f)) and m[2] == "data"}
+
+    def others(self):
+        """The copies that fix kept, and the files that ge doesn't know, each
+        with whether iCloud hasn't downloaded it"""
+        kept, unknown = [], []
+        for f in self.skipped:
+            away = f.startswith(".") and f.endswith(".icloud") and len(f) > 8
+            name = f[1:-7] if away else f
+            if not OF_MACOS.match(name):
+                (kept if KEPT.match(name) else unknown).append((name, away))
+        return kept, unknown
 
     def compare_copy(self, name):
         """Whether it is a conflict copy"""

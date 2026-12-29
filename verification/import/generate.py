@@ -348,7 +348,9 @@ def not_known(r, spec, users):
     elif kind == "hidden":
         spec.files[r.choice([
             ".gitignore", ".git/HEAD", ".localized", ".DS_Store",
-            ".old/%s.data" % n, "._%s.data" % n])] = content(r)
+            ".old/%s.data" % n, "._%s.data" % n, ".photo.jpg.icloud",
+            n + ".json.unparsable", ".%s.json.unparsable-2.icloud" % n,
+            ".%s 2.data.icloud" % n])] = content(r)
     elif kind == "folder":
         spec.files[r.choice(["photos/a.jpg", "older/%s.data" % n,
                              n + " notes/x"])] = content(r)

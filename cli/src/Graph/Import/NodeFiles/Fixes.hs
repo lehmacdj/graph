@@ -14,6 +14,7 @@ module Graph.Import.NodeFiles.Fixes
     casesIn,
     settle,
     nameOf,
+    called,
     spec_fixes,
   )
 where
@@ -164,7 +165,9 @@ casesIn c =
     ownIds = (fixedNodes `difference` systemNodeNIDs) `Set.intersection` keysSet c.outgoing
     -- where the file system ignores capitals, the old ge reads these files
     -- as the data of such nodes
-    pairs = [(n, s) | not (null c.strays), n <- keys c.outgoing, n `notMember` c.dataFiles, s <- findWithDefault [] (ignoringCapitals n) byName]
+    pairs = [(n, s) | not (null c.strays), n <- keys c.outgoing, n `notMember` c.dataFiles, n `notMember` awaited, s <- findWithDefault [] (ignoringCapitals n) byName]
+    -- the nodes that have data, which iCloud hasn't downloaded
+    awaited = setFromList [n | NotDownloaded n False _ <- c.found] :: Set NID
     byName = Map.fromListWith (flip (<>)) [(ignoringCapitals s, [s]) | s <- keys c.strays]
     ignoringCapitals = toLower . nidRepresentation
 
@@ -243,10 +246,11 @@ settle decided start =
           setFromList [n | (_, n, _, Keep) <- uses]
             <> setFromList [e.sink | (_, e) <- kept, e.sink `member` leftOut] ::
             Set NID
-        -- these have no case of their own, and are said like the others
+        -- these have no case of their own, or one of what is left out, and are
+        -- said like the others
         alsoMade =
           [ (UsedButLeftOut n (join (lookup n leftOut)) use, n, use, Keep)
-          | n <- toList (toMake `difference` setFromList [m | (_, m, _, _) <- uses]),
+          | n <- toList (toMake `difference` setFromList [m | (_, m, _, Keep) <- uses]),
             let use = InUse False (setFromList [e | (_, e) <- kept, e.sink == n])
           ]
         -- a new node was created when the one that it stands for was
@@ -338,6 +342,23 @@ nameOf n = \case
     | length d == 4 -> "the year " <> d
     | length d == 7 -> "the month " <> d
     | otherwise -> "the day " <> d
+
+-- | What to call a node while the import asks: the ids of the nodes that the
+-- fixes made are nowhere yet
+called :: Contents -> NID -> Text
+called c n = maybe (tshow n) ("the new node for " <>) (lookup n new)
+  where
+    new =
+      mapFromList
+        [ (m, what)
+        | Change {about, new = Just (Right m)} <- c.changes,
+          let what = case about of
+                UsedButLeftOut old date _ -> nameOf old date
+                DataOnSystemNode old -> "the data of " <> tshow old
+                FixedIdInUse old -> tshow old
+                _ -> tshow m
+        ] ::
+        Map NID Text
 
 spec_fixes :: Spec
 spec_fixes = do
@@ -431,7 +452,12 @@ spec_fixes = do
     -- the edge is of the month, so the day that it leads to is made
     [l | Edge _ l _ <- added old c] `shouldMatchList` ["migrated-nodes", "from the month 2025-03", "from the day 2025-03-02", "b"]
     c.dataFiles `shouldBe` mempty
-    [x.decision | x <- c.changes] `shouldBe` [LeaveOut, Keep]
+    -- and named, although what else it has is left out
+    let made = [(about, new) | Change {about, new = Just (Right new)} <- c.changes]
+    [x.about | x <- c.changes, x.decision == LeaveOut] `shouldBe` [dayUse]
+    map fst made `shouldBe` [monthUse, UsedButLeftOut (n 3) (Just "2025-03-02") (InUse False (setFromList [e 2 "b" 3]))]
+    map (called c . snd) made `shouldBe` ["the new node for the month 2025-03", "the new node for the day 2025-03-02"]
+    called c (n 7) `shouldBe` tshow (n 7)
   it "moves only the source of an edge from import-urls that is no URL" do
     let old = contents [Edge importUrlsNID "ftp://a.com" (n 1), Edge importUrlsNID "x" importUrlsNID, Edge importUrlsNID "https://a.com" (n 1)] []
         kept = settled old Keep

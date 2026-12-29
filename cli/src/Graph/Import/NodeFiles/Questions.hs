@@ -139,7 +139,7 @@ settleAll ask' source clock = go True
               let open = length [() | x <- questions, allOf x `notMember` answers.given]
               when (isFirst && answers.asked == 0) . void $
                 sayErr (counted open "question" <> " before the import. Your graph stays as it is, and ctrl-C stops.")
-              question ask (answers.asked + 1) (answers.asked + open) next >>= \case
+              question ask (called contents) (answers.asked + 1) (answers.asked + open) next >>= \case
                 Nothing -> pure (LookAgain, answers)
                 Just decided ->
                   go False (settle decided contents) $
@@ -149,14 +149,14 @@ settleAll ask' source clock = go True
     allOf = concatMap snd
 
     -- Nothing to look again
-    question ask number total topics = do
-      shown <- traverse describeCase cases
+    question ask name number total topics = do
+      shown <- traverse (describeCase name) cases
       choice <- choose ask (heading <> text shown) choices (others shown)
       case choice of
         Stop -> stopped
         Again -> pure Nothing
         All decision -> pure (Just [(x, decision) | x <- cases])
-        Singly -> Just <$> singly ask cases
+        Singly -> Just <$> singly ask name cases
       where
         cases = allOf topics
         heading = ["", "Question " <> tshow number <> " of " <> tshow total <> ": " <> title]
@@ -171,12 +171,12 @@ settleAll ask' source clock = go True
             <> [("?", "why", Left ["  " <> why]) | Just why <- [reason . fst =<< headMay topics]]
             <> [("q", "stop", Right Stop)]
 
-    singly ask cases = go' (zip [1 :: Int ..] cases)
+    singly ask name cases = go' (zip [1 :: Int ..] cases)
       where
         go' = \case
           [] -> pure []
           (i, x) : rest -> do
-            shown <- describeCase x
+            shown <- describeCase name x
             choose
               ask
               ["", tshow i <> " of " <> tshow (length cases) <> ": " <> shown]
@@ -303,50 +303,51 @@ doneWith t decision n =
     (DatesOfSystemNodes, _) -> "no date any more"
     _ -> "left out"
 
-describeCase :: Case -> IO Text
-describeCase = \case
+-- | Given what to call its nodes
+describeCase :: (NID -> Text) -> Case -> IO Text
+describeCase name = \case
   LaterThanNow n times -> do
     shown <- traverse (shownTime . (/ 1000) . fromIntegral) (toList times)
-    pure (tshow n <> ": " <> intercalate ", " (ordNub shown))
-  x -> pure (describe x)
+    pure (name n <> ": " <> intercalate ", " (ordNub shown))
+  x -> pure (describe name x)
 
 -- | Without the times, which are shown in local time
-describe :: Case -> Text
-describe = \case
-  NotDownloaded n isNode _ -> (if isNode then "the node file of " else "the data of ") <> tshow n
-  Forbidden n _ -> "the data of " <> tshow n
-  NoFile n what -> "the data of " <> tshow n <> " is " <> what
+describe :: (NID -> Text) -> Case -> Text
+describe name = \case
+  NotDownloaded n isNode _ -> (if isNode then "the node file of " else "the data of ") <> name n
+  Forbidden n _ -> "the data of " <> name n
+  NoFile n what -> "the data of " <> name n <> " is " <> what
   NoFileProgram -> "file"
-  LaterThanNow n _ -> tshow n
-  TooLarge n -> "the data of " <> tshow n
+  LaterThanNow n _ -> name n
+  TooLarge n -> "the data of " <> name n
   UnknownField text -> text
   DatedSystemNode e date losing ->
-    tshow e.sink
+    name e.sink
       <> " as "
       <> date
-      <> (if null losing then "" else ", the time of " <> intercalate ", " (ordNub [tshow n | (n, _) <- losing]))
-  OtherCapitals n s _ -> nidRepresentation s <> ".data for " <> tshow n
+      <> (if null losing then "" else ", the time of " <> intercalate ", " (ordNub [name n | (n, _) <- losing]))
+  OtherCapitals n s _ -> nidRepresentation s <> ".data for " <> name n
   UsedButLeftOut n date use ->
     nameOf n date
       <> ", "
-      <> tshow n
+      <> name n
       <> ": "
       <> intercalate ", " (["data" | use.hasData] <> map (edgeOf n) (toList use.edges))
-  DataOnSystemNode n -> "the data of " <> tshow n
-  NulInLabel e -> shownEdge e
-  NameInUse e -> shownEdge e
-  FixedIdInUse n -> tshow n
-  NoSuchDate n date -> date <> " of " <> tshow n
+  DataOnSystemNode n -> "the data of " <> name n
+  NulInLabel e -> shownEdgeBy name e
+  NameInUse e -> shownEdgeBy name e
+  FixedIdInUse n -> name n
+  NoSuchDate n date -> date <> " of " <> name n
   where
     edgeOf n e
-      | e.source /= n = quoteLabel e.transition <> " from " <> tshow e.source
-      | otherwise = quoteLabel e.transition <> " to " <> tshow e.sink <> (if n == importUrlsNID then " (no URL to import)" else "")
+      | e.source /= n = quoteLabel e.transition <> " from " <> name e.source
+      | otherwise = quoteLabel e.transition <> " to " <> name e.sink <> (if n == importUrlsNID then " (no URL to import)" else "")
 
 -- | What stops an import that can't ask
 refusal :: FilePath -> Map Topic [Case] -> IO Text
 refusal source cases = do
   found <- for (mapToList cases) \(t, xs) -> do
-    example <- traverse describeCase (guard (t /= FileProgramMissing) *> headMay xs)
+    example <- traverse (describeCase tshow) (guard (t /= FileProgramMissing) *> headMay xs)
     pure ("- " <> withCode t (things t (length xs)) <> maybe "" ((", such as " <>) . short) example)
   pure . intercalate "\n" $
     (pack source <> " wasn't imported. In a terminal, the import asks what to do about:") : found
@@ -358,7 +359,7 @@ describeChanges c =
     (doneWith t d (length changes),) <$> traverse described changes
   where
     byTopic = Map.fromListWith (flip (<>)) [((topicOf x.about, x.decision), [x]) | x <- c.changes]
-    described x = describeCase x.about <&> (<> maybe "" ((" → " <>) . either quoteLabel tshow) x.new)
+    described x = describeCase tshow x.about <&> (<> maybe "" ((" → " <>) . either quoteLabel tshow) x.new)
 
 -- | The last question, if there were any others. Given are the repairs, in
 -- short, and how many nodes there will be.

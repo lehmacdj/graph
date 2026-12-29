@@ -12,6 +12,7 @@ module Graph.Import.NodeFiles.Plan
     systemLabels,
     laterThan,
     shownEdge,
+    shownEdgeBy,
     unknownFields,
     spec_planImport,
   )
@@ -131,7 +132,11 @@ lostEdges plan typesGiven =
 -- | An edge with its label as the user wrote it, but for characters that can't
 -- be seen
 shownEdge :: Edge Text -> Text
-shownEdge e = tshow e.source <> " -" <> quoteLabel e.transition <> "-> " <> tshow e.sink
+shownEdge = shownEdgeBy tshow
+
+-- | Given what to call its nodes
+shownEdgeBy :: (NID -> Text) -> Edge Text -> Text
+shownEdgeBy called e = called e.source <> " -" <> quoteLabel e.transition <> "-> " <> called e.sink
 
 -- | The fields in a node's file that @ge@ doesn't know, or that are there twice,
 -- of which it reads only one, each with where it is

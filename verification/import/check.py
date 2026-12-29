@@ -163,6 +163,8 @@ def check_named(said, must):
 def check_skipped(want, said):
     damage = {d[0] for d in want.source.damage}
     for f in want.source.skipped - damage:
+        if source.KEPT.match(f):        # the damage may be about it
+            continue
         if any(re.search(r"(?<!\w)%s(?!\w)" % re.escape(name), said)
                for name in (f, rules.quoted(f)[1:-1])):
             yield "NAMED a file to skip: %r: %s" % (f, said)
@@ -236,8 +238,9 @@ def check_settled(spec, want, folder):
         ge(folder + "/fixed.g", "-e", "fix")
         was = source.Source(folder + "/fixed.g")
         was.copies = want.source.copies
-        was.skipped = {f for f in want.source.skipped
-                       if not source.KEPT.match(f)}
+        was.skipped = want.source.skipped
+        # settle.py needs to know which data isn't there
+        was.unreadable = want.source.unreadable
         if was.damage:
             yield "REPAIRED, but not by fix: %s" % was.damage
             return
@@ -284,14 +287,18 @@ def check_settled(spec, want, folder):
 
 def check_report(want, said):
     yield from check_named(said, want.said)
-    unknown = sorted(f for f in want.source.skipped if f[0] != "."
-                     and not source.KEPT.match(f))
-    part = r"^- (\d+) files? that ge doesn't know, .*\n((?:  .*\n|and .*\n)*)"
-    for n, names in re.findall(part, said + "\n", re.M) or [("0", "")]:
-        if int(n) != len(unknown) or any(
-                rules.quoted(f)[1:-1][:50] not in names for f in unknown[:3]):
-            yield "UNKNOWN files %s: %s" % (unknown, said)
-    yield from check_skipped(want, re.sub(part, "", said + "\n", flags=re.M))
+    rest = said + "\n"
+    for files, words, most in zip(want.source.others(), (
+            r"files? that fix kept, ", r"files? that ge doesn't know, "),
+            (20, 3)):
+        part = r"^- (\d+) %s.*\n((?:  .*\n|and .*\n)*)" % words
+        for n, names in re.findall(part, rest, re.M) or [("0", "")]:
+            shown = sum(rules.quoted(f)[1:-1][:50] in names and (
+                not away or "not downloaded" in names) for f, away in files)
+            if int(n) != len(files) or shown < min(len(files), most):
+                yield "OTHER files %s: %s" % (files, said)
+        rest = re.sub(part, "", rest, flags=re.M)
+    yield from check_skipped(want, rest)
     # The cases are below their titles
     text = "\n".join(line for line in said.splitlines()
                      if line.startswith(("- ", "imported ")))

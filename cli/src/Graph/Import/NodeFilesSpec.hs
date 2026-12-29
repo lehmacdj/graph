@@ -444,6 +444,33 @@ spec_importNodeFiles = do
     -- other data without a node is only named
     renameFile (source </> "AbCdEfGhIjKl.data") (source </> "zzzzzzzzzzzz.data")
     importing'
+  it "gives a node no other data while its own isn't downloaded, and names what it doesn't import" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        node = unsafeNID "aBcDeFgHiJkL"
+    write source [Edge nilNID "a" node] []
+    for_ [".aBcDeFgHiJkL.data.icloud", "AbCdEfGhIjKl.data", "aBcDeFgHiJkL.json.unparsable", ".gitignore", ".photo.jpg.icloud", "b", "c", ".DS_Store"] \name ->
+      writeFile (source </> name) "x"
+    importing source target `shouldThrow` \e -> says ["unreadable-files", "the data of @aBcDeFgHiJkL"] e && not (says ["data-without-node"] e)
+    (result, asked) <- answering source target ["w", ""]
+    (result, length asked) `shouldBe` (Right (), 2)
+    contents <- sqliteContents target
+    contents.nodeData `shouldBe` mempty
+    written <- decodeUtf8 <$> readFile (target <> ".import.txt")
+    for_
+      [ ["- 1 data file of no node, not imported (data-without-node)", "  AbCdEfGhIjKl.data"],
+        ["- 1 file that fix kept, since it couldn't read it, not imported: edges may be only there", "  \"aBcDeFgHiJkL.json.unparsable\""],
+        ["- 4 files that ge doesn't know, not imported", "  \".gitignore\"", "  \"b\"", "  \"c\"", "  \"photo.jpg\", not downloaded from iCloud"],
+        ["- 1 file not downloaded from iCloud: left out", "  the data of @aBcDeFgHiJkL"]
+      ]
+      \part -> written `shouldSatisfy` isInfixOf (unlines part :: Text)
+  it "calls a new node by what it stands for while it asks" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        later = [Edge importDatesNID "2999" (n 21), Edge (n 21) "03" (n 22), Edge (n 22) "02" (n 23), Edge (n 23) "12:00:00.000000000000" (n 13)]
+    write source (day <> later) [(n 13, "diary")]
+    (result, asked) <- answering source (dir </> "new.g") ["", "c", ""]
+    result `shouldBe` Right ()
+    [_, clock, _] <- pure asked
+    clock `shouldSatisfy` isInfixOf "\n  the new node for the day 2025-03-02: 2999-03-02 "
   it "refuses times later than now, unless they are to be cut" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     write
