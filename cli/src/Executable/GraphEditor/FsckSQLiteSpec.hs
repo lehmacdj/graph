@@ -246,6 +246,7 @@ spec_fsckSQLite = do
       ["the change ", " in the log is damaged", "(damaged-change)", skipsTables, backup]
     lost "a change that is cut off" "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2" ["(damaged-change)", skipsTables]
     lost "a change that is gone" "DELETE FROM change WHERE n = 2" ["the numbers of the log's changes", "names a previous one that the log doesn't have", "names a change that the log doesn't have", "(log-incomplete)"]
+    lost "a graph without a clock" "DELETE FROM meta WHERE key = 'hlc_wall'; DELETE FROM node WHERE n = '000000000001'" ["lacks a valid hlc_wall", "(tables-differ: node)"]
     lost "a state that there isn't" "UPDATE change SET state = 9 WHERE n = 2" ["(invalid-row)"]
     lost "a graph without a mode" "DELETE FROM meta WHERE key = 'mode'" ["lacks a valid mode", "(invalid-row)", "If the graph is synced"]
     lost "a graph without a device" "DELETE FROM meta WHERE key = 'device_id'" ["device_id", "(invalid-row)"]
@@ -258,14 +259,31 @@ spec_fsckSQLite = do
       \ UPDATE node SET change = 0 WHERE change = 1; UPDATE edge SET change = 0 WHERE change = 1;\
       \ UPDATE data SET change = 0 WHERE change = 1; UPDATE change SET hlc_wall = 5 WHERE n = 3"
       ["the numbers of the log's changes aren't those from 1 on"]
-    lost
-      "a unique index that no graph has, which would stop a rebuild halfway"
-      "DELETE FROM node WHERE n = '000000000001'; CREATE UNIQUE INDEX one ON node (change) WHERE change = 99"
-      ["the database has something that no graph has: index \"one\"", "(tables-differ: node)"]
-    lost
-      "a trigger"
-      "CREATE TRIGGER t AFTER DELETE ON edge BEGIN SELECT 1; END"
-      ["the database has something that no graph has: trigger \"t\""]
+    for_
+      [ ("a unique index that no graph has", "UNIQUE INDEX one ON node (change) WHERE change = 2", "index \"one\"", "INDEX \"one\""),
+        ("a trigger", "TRIGGER t AFTER INSERT ON node BEGIN SELECT RAISE(ABORT, 'no'); END", "trigger \"t\"", "TRIGGER \"t\"")
+      ]
+      \(title, definition, shown, dropped) -> for_ [False, True] \isInterrupted ->
+        it (title <> ", which has to go before a rebuild" <> (if isInterrupted then " can go on" else "")) $ inGraph \dir' -> do
+          dir <- canonicalizePath dir'
+          sql dir "DELETE FROM node WHERE change = 2"
+          when isInterrupted $
+            sql dir "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); DELETE FROM edge; DELETE FROM node; DELETE FROM data; DELETE FROM node_time; UPDATE change SET state = 1"
+          () <- sql dir ("CREATE " <> definition)
+          let drop' = "DROP " <> dropped
+              command = "sqlite3 " <> pack dir <> "/graph.sqlite3 " <> quoted drop'
+              texts = ["the database has something that no graph has: " <> shown <> ". `" <> command <> "` drops it (schema-damaged)", "Then run fsck again"]
+          isDamaged NoRebuild texts dir
+          (_, out, _) <- fsck dir
+          out `shouldNotSatisfy` ("Nothing repairs" `isInfixOf`)
+          let database = lookup databaseFileName <$> contentsOf dir
+          before <- database
+          tryRebuild NoRebuild texts dir
+          database `shouldReturn` before
+          runProcess_ (shell (unpack command))
+          (_, after, _) <- fsck dir
+          after `shouldSatisfy` (rebuildCommand dir `isInfixOf`)
+          tryRebuild Rebuilding [] dir
     for_ ["UNIQUE INDEX sqlite_extra ON node (change) WHERE change = 99", "TRIGGER sqlite_extra AFTER DELETE ON edge BEGIN SELECT 1; END"] \extra ->
       lost
         ("what has a name like SQLite's own: " <> unpack (concat (take 1 (T.words extra))))
@@ -446,11 +464,10 @@ spec_fsckSQLite = do
       sql dir ("INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> damagedChange)
       isDamaged NoRebuild ["(graph-in-maintenance: rebuilding)", "(damaged-change)"] dir
       tryRebuild NoRebuild ["(damaged-change)"] dir
-    it "no rebuild that meets what it applied already" $ inGraph \dir -> do
+    it "a rebuild that meets what it applied already, and begins again" $ inGraph \dir -> do
       sql dir "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1 WHERE n = 2"
-      let texts = ["the table node has something of a change that is still to be applied"]
-      isDamaged NoRebuild texts dir
-      tryRebuild NoRebuild texts dir
+      isDamaged Rebuilding ["the table node has something of a change that is still to be applied"] dir
+      tryRebuild Rebuilding [] dir
     it "a rebuild that leaves without effect what waits" $ inGraph \dir -> do
       sql dir (synced <> "UPDATE change SET state = 2, previous = NULL, device = NULL, hlc_wall = NULL, hlc_counter = NULL WHERE n = 4")
       isDamaged Rebuilding ["1 change that this ge can read waits for an update of the sync service, without effect until then"] dir
