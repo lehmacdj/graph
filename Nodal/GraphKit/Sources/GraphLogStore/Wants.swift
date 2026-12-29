@@ -17,7 +17,6 @@ public struct BlobWant: Sendable, Equatable {
         public let rawValue: Int64
         public init(rawValue: Int64) { self.rawValue = rawValue }
 
-        public static let pinned = Reasons(rawValue: 1)
         public static let pinnedByAll = Reasons(rawValue: 2)
         /// A client wants it until it is stored.
         public static let client = Reasons(rawValue: 4)
@@ -83,10 +82,10 @@ extension LogStore {
     public func fulfil(_ hashes: [ContentHash]) async throws {
         try await transaction(by: .engine) {
             for hash in hashes {
-                try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned & 3 = 0", [hash])
+                try db.run("DELETE FROM blob_want WHERE hash = ? AND pinned & 2 = 0", [hash])
                 try db.run(
                     """
-                    UPDATE blob_want SET pinned = pinned & 3, present_at = ?, error = NULL
+                    UPDATE blob_want SET pinned = pinned & 2, present_at = ?, error = NULL
                     WHERE hash = ?
                     """, [options.now(), hash])
             }

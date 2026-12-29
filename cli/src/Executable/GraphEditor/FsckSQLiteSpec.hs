@@ -321,7 +321,17 @@ spec_fsckSQLite = do
       isDamaged NoRebuild ["a row of the table change is invalid"] dir
       tryRebuild NoRebuild ["a row of the table change is invalid"] dir
     lost "a segment before the first position" "INSERT INTO segment VALUES (1, zeroblob(16), 0, 1, zeroblob(16))" ["the table segment is invalid"]
-    lost "a wanted file with fewer than no attempts" "INSERT INTO blob_want VALUES (zeroblob(32), 1, 1, NULL, NULL, -1)" ["the table blob_want is invalid"]
+    lost "a wanted file with fewer than no attempts" "INSERT INTO blob_want VALUES (zeroblob(32), 1, 2, NULL, NULL, -1)" ["the table blob_want is invalid"]
+    for_ [0, 1, 3, 8 :: Int] \reasons ->
+      lost
+        ("a wanted file with the reasons " <> show reasons)
+        ("INSERT INTO blob_want VALUES (zeroblob(32), 1, " <> tshow reasons <> ", NULL, NULL, 0)")
+        ["the table blob_want is invalid"]
+    it "no damage in files wanted for each valid reason" $ inGraph \dir -> do
+      for_ [2, 4, 6 :: Int] \reasons ->
+        sql dir $ "INSERT INTO blob_want VALUES (randomblob(32), 1, " <> tshow reasons <> ", NULL, NULL, 0)"
+      (code, _, err) <- fsck dir
+      (code, err) `shouldBe` (0, "")
     lost
       "half a retirement"
       "INSERT INTO device (device, count, read_to, retired_ms) VALUES (zeroblob(16), 1, 0, 4)"

@@ -616,7 +616,7 @@ checkRows report copy = checkConditions report copy Replace checks
         invalid
           "device"
           "octet_length(device) <> 16 OR (retired_ms IS NULL) <> (retired_by IS NULL) OR octet_length(retired_by) <> 16",
-        invalid "blob_want" "octet_length(hash) <> 32 OR pinned NOT BETWEEN 1 AND 7 OR attempts < 0"
+        invalid "blob_want" "octet_length(hash) <> 32 OR pinned NOT IN (2, 4, 6) OR attempts < 0"
       ]
 
 -- | Check what changes the tables name that the log gives, given whether a rebuild is

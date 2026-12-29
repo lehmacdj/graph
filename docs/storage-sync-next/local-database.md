@@ -165,10 +165,10 @@ CREATE TABLE device (               -- what the bucket says about each device
 CREATE TABLE blob_want (
   hash BLOB PRIMARY KEY,
   wanted_at INTEGER NOT NULL,       -- ms since the Unix epoch
-  pinned INTEGER NOT NULL,          -- why the row exists, as bits: 1 pinned
-                                    --   singly, 2 by the rule "all", 4 a
-                                    --   client is waiting for it, until
-                                    --   stored; at least one bit is set
+  pinned INTEGER NOT NULL,          -- why the row exists, as bits: 2 pinned
+                                    --   by the rule "all", 4 a client is
+                                    --   waiting for it, until stored; at
+                                    --   least one bit is set
   present_at INTEGER,               -- ms; set when a pinned blob is stored
   error TEXT,                       -- last failure, readable with the code
   attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;

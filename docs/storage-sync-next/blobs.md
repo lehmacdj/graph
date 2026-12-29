@@ -59,11 +59,10 @@ Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store 
 
 On a synced device it is normal for a blob to be missing. The app shows it as available remotely until it arrives. A client asks the engine for it with a row in `blob_want`. On a local graph, a missing blob is damage, and reading it gives a readable error.
 
-A row in `blob_want` holds a client's want, reasons to pin the blob, or both. `pinned` has these bits, which can be combined:
+A row in `blob_want` holds a client's want, a pin, or both. `pinned` has these bits, which can be combined:
 
 | Bit | Reason |
 |---|---|
-| 1 | pinned singly |
 | 2 | pinned by the rule "all" |
 | 4 | wanted by a client until it is stored |
 
@@ -85,12 +84,12 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 **Serving wants:**
 
 - The engine serves rows with bit 4 first, newest first, whether or not they are pinned. Then it serves the other pinned rows, oldest first. So a client never waits behind thousands of pinned blobs.
-- When the blob is stored, the engine deletes a row that has neither bit 1 nor bit 2. On a pinned row it sets `present_at` and clears bit 4.
+- When the blob is stored, the engine deletes a row that lacks bit 2. On a pinned row it sets `present_at` and clears bit 4.
 - If a want fails, the engine records the error. If it has no usable key, or can't reach the bucket to find it, it records that as the error of the clients' wants, so that they don't wait in vain. The wants stay. A pinned file is tried again with backoff, doubling from 30 seconds to an hour. The engine keeps this schedule in memory, so after a restart it tries once at once.
 - **If the bucket can't be reached,** a client's want records that at once, and the file is tried again after 5 seconds, then after twice as long each time, up to a minute, and at once when the bucket has answered something. After about 20 failures in a row, no more pinned files are requested until the next discovery that succeeds. A request that got no answer counts against its file only if the file's try before got none either and the bucket has answered something in between: a file, a part of one or a whole discovery. Until there is such an answer, a pinned file isn't requested again. So a lost connection counts against no file, and one that always fails doesn't use up the connection.
 - **The graph's status says why pinned files don't come,** also if discovery works and only files get no answer. It is one of the graph's errors, of the kind `downloads`. [AGENT CHOICE: errors-of-downloads]
 
-**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive. When it is turned on, the engine does the same for every version in the log, replaced ones included, so that this device then holds all that the graph ever named. That holds each time it is turned on, also shortly after it was turned off. The engine only looks whether a file is there, and makes its name durable before it sets `present_at`: a program that was killed may have left a name that a power failure would take away. It doesn't check the content, since that would mean reading every file at each start. A damaged one is found when a program reads it, and by `ge backup`. Files that only a change waiting for an update names can't be known, so the program says how many such changes there are. [AGENT CHOICE: pinning-commands] Turning a rule off or unpinning a blob clears only that reason. The row is deleted only when no bit is left, so a blob stays pinned while another reason remains, and a client's want survives an unpin. The command and the switch are in Commands and configuration.
+**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive. When it is turned on, the engine does the same for every version in the log, replaced ones included, so that this device then holds all that the graph ever named. That holds each time it is turned on, also shortly after it was turned off. The engine only looks whether a file is there, and makes its name durable before it sets `present_at`: a program that was killed may have left a name that a power failure would take away. It doesn't check the content, since that would mean reading every file at each start. A damaged one is found when a program reads it, and by `ge backup`. Files that only a change waiting for an update names can't be known, so the program says how many such changes there are. [AGENT CHOICE: pinning-commands] Turning the setting off clears only bit 2. The row is deleted only when no bit is left, so a client's want survives. The command and the switch are in Commands and configuration.
 
 ## Fetching
 

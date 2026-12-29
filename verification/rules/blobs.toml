@@ -678,7 +678,7 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
-text = "When the blob is stored, the engine deletes a row that has neither bit 1 nor bit 2."
+text = "When the blob is stored, the engine deletes a row that lacks bit 2."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted"]
 ge = "-"
 
@@ -821,15 +821,14 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
-text = "Turning a rule off or unpinning a blob clears only that reason"
+text = "Turning the setting off clears only bit 2."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
 ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
-text = "The row is deleted only when no bit is left, so a blob stays pinned while another reason remains, and a client's want survives an unpin."
+text = "The row is deleted only when no bit is left, so a client's want survives."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
-gap = "Retention of an outstanding client want is unchecked."
 
 [[rule]]
 section = "fetching"

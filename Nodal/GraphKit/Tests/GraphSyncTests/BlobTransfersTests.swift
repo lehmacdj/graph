@@ -70,9 +70,9 @@ import Testing
         let store = try makeStore()
         let hash = try await upload(Data(repeating: 1, count: 2_000))
         try await store.want(hash)
-        try await store.run("UPDATE blob_want SET pinned = pinned | 1")
+        try await store.run("UPDATE blob_want SET pinned = pinned | 2")
         _ = try await BlobTransfers(remote: remote, store: store, cache: cache).serveWants()
-        #expect(try await store.want(for: hash)?.reasons == .pinned)
+        #expect(try await store.want(for: hash)?.reasons == .pinnedByAll)
         #expect(try await store.wants() == [])
     }
 
@@ -119,11 +119,11 @@ import Testing
         #expect(try await b.engine.serveWants() == nil)
         #expect(b.store.blobs.contains(hashes[3]))
 
-        // Turned off, it deletes no file and fetches no more.
-        try await b.store.run("UPDATE blob_want SET pinned = 3 WHERE hash = x'\(hashes[0].hex)'")
+        // Turned off, it deletes no file, fetches no more, and leaves what a client wants.
+        try await b.store.want(hashes[0])
         try await b.store.keepAllFiles(false)
         #expect(hashes.allSatisfy(b.store.blobs.contains))
-        #expect(try await b.store.want(for: hashes[0])?.reasons == .pinned)
+        #expect(try await b.store.want(for: hashes[0])?.reasons == .client)
         #expect(try await b.store.want(for: hashes[1]) == nil)
         _ = try await write(try a.store.content(Data(repeating: 9, count: 2_000)))
         try await sync()
@@ -378,7 +378,7 @@ import Testing
             try await store.run(
                 """
                 INSERT INTO blob_want (hash, wanted_at, pinned, attempts)
-                VALUES (x'\(hash.hex)', 1, 1, 0)
+                VALUES (x'\(hash.hex)', 1, 2, 0)
                 """)
         }
         return hashes
@@ -451,7 +451,7 @@ import Testing
         // Each small one once, and the large one for its size and three parts.
         #expect(rest.allSatisfy { hash in order.value.count { $0 == hash } == 1 })
         #expect(order.value.count { $0 == large } == 4)
-        #expect(try await store.want(for: large)?.reasons == .pinned)
+        #expect(try await store.want(for: large)?.reasons == .pinnedByAll)
     }
 
     /// A lost connection ends the pass. It says nothing about a file, and the next discovery
