@@ -35,7 +35,7 @@ symbol = L.symbol s
 ident :: Parser Text
 ident = L.lexeme s $ pack <$> some identChar
 
--- | 'stringLiteral', without the space after it
+-- | Doesn't skip the space after it, unlike the lexemes above
 unlexedStringLiteral :: Parser Text
 unlexedStringLiteral =
   label "<string literal>" $

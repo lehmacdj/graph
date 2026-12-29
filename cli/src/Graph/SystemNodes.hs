@@ -14,8 +14,6 @@ module Graph.SystemNodes
     mimeTypesNID,
     memberLabelNID,
     systemNodeNIDs,
-
-    -- * Full info for special nodes
   )
 where
 

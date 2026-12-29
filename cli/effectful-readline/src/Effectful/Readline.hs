@@ -94,7 +94,7 @@ outputStrLn s = outputStr (s ++ "\n")
 -- whatever the asking thread is at when it arrives: the line that is being
 -- read, or the command of a line that was handed over a moment ago.
 data InputState = InputState
-  { requests :: TMVar (Maybe Request),
+  { requests :: TMVar Request,
     ended :: TVar Bool,
     -- | the thread that the session runs in
     sessionThread :: ThreadId
@@ -111,7 +111,7 @@ data Request
 -- run).
 data Progress = Waiting | Taken | Withdrawn
 
--- | The session has ended: it was closed or cancelled, or what it runs in
+-- | The session has ended: it was cancelled, or what it runs in
 -- could not go on.
 data SessionEnded = SessionEnded
   deriving (Show)
@@ -120,8 +120,7 @@ instance E.Exception SessionEnded where
   displayException SessionEnded =
     "the session with the terminal has ended (session-ended)"
 
--- | Start a session. The terminal is the session's until 'cancelInput' or
--- 'closeInput'.
+-- | Start a session. The terminal is the session's until 'cancelInput'.
 initializeInput :: H.Settings IO -> IO InputState
 initializeInput settings = do
   requests <- newEmptyTMVarIO
@@ -135,25 +134,23 @@ initializeInput settings = do
         `E.finally` atomically (writeTVar ended True)
   pure InputState {requests, ended, sessionThread}
   where
-    serve requests =
-      next requests >>= \case
-        Nothing -> pure ()
-        Just (Request asked answer progress) -> do
-          wanted <-
-            liftIO . atomically $
-              readTVar progress >>= \case
-                Withdrawn -> pure False
-                _ -> writeTVar progress Taken $> True
-          when wanted do
-            result <- C.try asked
-            case result of
-              -- what stops the thread from outside ends the session, and
-              -- whoever asked learns that it ended
-              Left e
-                | isJust (E.fromException @E.SomeAsyncException e) ->
-                    liftIO (E.throwIO e)
-              _ -> liftIO (atomically (putTMVar answer result))
-          serve requests
+    serve requests = do
+      Request asked answer progress <- next requests
+      wanted <-
+        liftIO . atomically $
+          readTVar progress >>= \case
+            Withdrawn -> pure False
+            _ -> writeTVar progress Taken $> True
+      when wanted do
+        result <- C.try asked
+        case result of
+          -- what stops the thread from outside ends the session, and
+          -- whoever asked learns that it ended
+          Left e
+            | isJust (E.fromException @E.SomeAsyncException e) ->
+                liftIO (E.throwIO e)
+          _ -> liftIO (atomically (putTMVar answer result))
+      serve requests
     -- an interrupt for a request that is over: there is nothing to stop
     next requests =
       H.handleInterrupt (next requests) (liftIO (atomically (takeTMVar requests)))
@@ -176,7 +173,7 @@ askSession session asked = E.mask \restore -> do
       -- nothing over
       handOver = do
         over <- readTVar (ended session)
-        unless over (putTMVar (requests session) (Just (Request asked answer progress)))
+        unless over (putTMVar (requests session) (Request asked answer progress))
         pure (not over)
       -- an answer that is there counts, also when the session has ended
       -- since

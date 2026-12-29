@@ -80,7 +80,7 @@ newtype PathQuery = PathQuery { alternatives :: Set PatternPath }
   appearance along the routes. Canonical `PatternPath`s compare as
   syntactic equality.
 - **Test syntax.** There is no quasiquoter. Small Haskell helpers
-  (`pat`, `patWith`, `route`, `current`, `fixed`, `fixedN`, `var`, `out`,
+  (`pat`, `patWith`, `route`, `current`, `fixedN`, `var`, `out`,
   `inc`, `outW`, `inW`, `outM`, `inM`, `except`, `exactly`) build patterns.
   `Show` prints the same helper expression after canonical renumbering, so
   failing output can be pasted back as an expectation. The exception is a
@@ -1086,7 +1086,7 @@ directives are expanded per target. Each target starts from the history
 |---|---|
 | `rn`, `mv`, `cp`, `cl` target edge | last hop of route 0 |
 | preview / leftmost path | all hops of route 0 |
-| tags, FileType ("final edges") | last hop of each route |
+| tags | last hop of each route |
 | targets | route endpoints |
 
 What each command then does with what it selected, and its messages, is

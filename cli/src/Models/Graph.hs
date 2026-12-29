@@ -1,5 +1,3 @@
-{-# LANGUAGE CPP #-}
-
 module Models.Graph
   ( module Models.Graph,
   )
@@ -20,11 +18,8 @@ import MyPrelude
 -- alias 'Graph' that fixes it to 'NID'.
 -- - See 'checkedGraphInvariant' for details on the invariant we maintain about
 --   graphs.
--- - Functions ending in @'@ in this module expect a node is consistent with
---   the graph it is being passed to. See 'nodeConsistentWithGraph' for details.
---   Generally it is most likely preferrable to use the unprimed version of the
---   function though the primed version is slightly more efficient as it is
---   able to skip a node lookup in some cases
+-- - Functions ending in @'@ in this module expect the node that they are
+--   given to be as it is in the graph.
 newtype Graph' n t a = Graph
   { nodeMap :: Map n (Node' n t t a)
   }
@@ -37,23 +32,15 @@ type Graph t a = Graph' NID t a
 
 -- | Functions that operate on graphs maintain the invariant that any node to
 -- which there is a connection is also in the graph.
--- i.e. if you do @insertEdge e g@, then @maybeLookupNode g e.source == Just _@
+-- i.e. if you do @insertEdge e g@, then @maybeNodeLookup e.source g == Just _@
 -- regardless of whether @e.source@ was in the graph before.
 checkedGraphInvariant ::
   (ValidNode' n t a) =>
   Graph' n t a ->
   Graph' n t a
-#ifdef DEBUG
 checkedGraphInvariant g = g
-#else
-checkedGraphInvariant g = g
-#endif
 {-# INLINE checkedGraphInvariant #-}
 
-#ifdef DEBUG
-#else
-nodeConsistentWithGraph _ n = n
-#endif
 -- * Instances
 
 instance
