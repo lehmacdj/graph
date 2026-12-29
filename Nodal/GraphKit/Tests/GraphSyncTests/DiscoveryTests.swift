@@ -1011,6 +1011,21 @@ import Testing
         #expect(try await store.syncState().lastListing != nil)
     }
 
+    /// An old copy of the bucket was copied back, and a device that was stolen can sync again.
+    @Test func retirementThatIsLost() async throws {
+        try await announce(testStatus(1, retired: .init(wall: 5, by: testDevice(2))))
+        _ = try await discovery.run()
+        #expect(try await notices(.retirementLost) == [])
+        try await announce(testStatus(1))
+        // The status of a retired device whose log was read is looked at with the next listing.
+        clock.advance(by: .seconds(86_400))
+        for _ in 0..<2 { _ = try await discovery.run() }
+        #expect(try await record(1)?.retired == nil)
+        let notices = try await notices(.retirementLost)
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains("Retire the device again") == true)
+    }
+
     /// Nothing is read any more, and the retirement stays.
     @Test func ownRetirement() async throws {
         let own = try await store.deviceID()

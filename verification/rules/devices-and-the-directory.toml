@@ -319,6 +319,7 @@ ge = "-"
 [[rule]]
 section = "who-writes-a-status"
 text = "It then adds a `retirement lost` notice, which says that the user can retire it again."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#retirementThatIsLost"]
 ge = "-"
 
 [[rule]]
