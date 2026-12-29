@@ -335,7 +335,8 @@ public enum RecoveryError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "with the place that it was to leave. Run \(origin.command(directory)), or move the "
                 + "directory back if nothing is at \(path) now (move-pending)"
         case .notConfigured(let directory):
-            "The sync service has no configuration for \(directory.path), so it doesn't sync it "
+            "The sync service has no configuration for \(directory.path), so it doesn't sync it. "
+                + "\(shellCommand("ge sync add", shellQuoted(directory.path))) sets that up "
                 + "(not-configured)"
         case .alreadySyncs(let directory, let graph, let remote):
             "\(directory.path) syncs graph \(graph.hex) with \(remote) already "

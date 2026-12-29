@@ -684,9 +684,9 @@ private actor SlowEntry: GraphEntry {
         let more = LogStore.mostUnsentCounted + 5
         try await a.store.run(
             """
-            INSERT INTO change (n, id, state, not_sent)
+            INSERT INTO change (id, state, not_sent)
             WITH RECURSIVE number (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM number WHERE i < \(more))
-            SELECT 1000000 + i, CAST('test' || i AS BLOB), 3, 1 FROM number
+            SELECT CAST('test' || i AS BLOB), 3, 1 FROM number
             """)
         #expect(
             try await a.perform(.retireThis(isForced: true)) == .retiredThis(unsent: more, isForced: true))

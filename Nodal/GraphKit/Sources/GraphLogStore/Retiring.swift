@@ -66,7 +66,8 @@ extension LogStore {
     /// - unless it is forced, no repair is asked for or going on, and every change is
     ///   sent, and every file that was missing and is here again. Then a complete listing
     ///   has to confirm it: the bucket can lack a change that is marked as sent, and what
-    ///   `missing_changes` says from an earlier listing can be too old.
+    ///   `missing_changes` says from an earlier listing can be too old. And the log hasn't lost
+    ///   changes, which no mark says anything of any more.
     ///
     /// From then on, the engine sends nothing more.
     /// - Parameter device: the id that the user saw. After a rejoin meanwhile, this throws
@@ -97,6 +98,7 @@ extension LogStore {
             guard try tables.unusableObjects().newer.isEmpty else {
                 throw LogStoreError.listingNeedsUpgrade(directory)
             }
+            if try tables.lacksNumbers() { throw LogStoreError.lostChangesMayBeUnsent(directory) }
             return .isAsked
         }
         let (now, isDue) = try read {

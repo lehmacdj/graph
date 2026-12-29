@@ -60,6 +60,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// This device isn't retired, since it holds this many changes that the bucket is known to
     /// lack.
     case bucketLacksChanges(Int, URL)
+    /// This device isn't retired, since its log has lost changes, and nothing knows whether they
+    /// were sent.
+    case lostChangesMayBeUnsent(URL)
     /// This device isn't retired, since a newer program has written to the bucket. So no listing
     /// can tell whether the bucket lacks what this device holds.
     case listingNeedsUpgrade(URL)
@@ -150,6 +153,12 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + " that this device holds, maybe as the only one. "
                 + "\(shellCommand("ge sync repair", shellQuoted(directory.path))) sends what the "
                 + "bucket lacks. With --force it is retired without that (changes-missing)"
+        case .lostChangesMayBeUnsent(let directory):
+            "This device wasn't retired, since damage took changes out of its log, and nothing "
+                + "says whether they were sent. "
+                + "\(shellCommand("ge sync rebuild", shellQuoted(directory.path))) gets back what the "
+                + "bucket has of them, or says what helps. With --force it is retired without that "
+                + "(log-incomplete)"
         case .listingNeedsUpgrade(let directory):
             "This device wasn't retired, since a newer version of this program has written to the "
                 + "bucket, so this one can't tell whether the bucket lacks anything that this device "

@@ -220,6 +220,7 @@ spec_fsckSQLite = do
     rebuilt "data with another content inline" "UPDATE data SET inline = x'00' WHERE n = '000000000001'" [differs <> "data)"]
     rebuilt "a wrong time" "UPDATE node_time SET modified_wall = 5 WHERE n = '000000000001'" ["the times of @000000000001", differs <> "node_time)"]
     rebuilt "a note of a removal that wasn't" "INSERT INTO tombstone VALUES (2, 1)" [differs <> "tombstone)"]
+    rebuilt "a change in a segment that isn't there" "INSERT INTO segment_change VALUES (1, 2)" ["a change is in a segment that isn't there", "(invalid-row)"]
     rebuilt "a change whose row says another time" "UPDATE change SET hlc_wall = 5 WHERE n = 2" ["the change", "(invalid-row)"]
     rebuilt "a valid change that is kept as an invalid one" "UPDATE change SET state = 4 WHERE n = 5" ["(change-not-applied)"]
     it "an invalid change that was applied" $ inGraph \dir -> do
@@ -286,7 +287,6 @@ spec_fsckSQLite = do
     lost "a graph without a device" "DELETE FROM meta WHERE key = 'device_id'" ["device_id", "(invalid-row)"]
     lost "an index that is gone" "DROP INDEX edge_slo" ["edge_slo", "(schema-damaged)"]
     lost "a table that is gone" "DROP TABLE edge" ["edge", "(schema-damaged)"]
-    lost "a change in a segment that isn't there" "INSERT INTO segment_change VALUES (1, 2)" ["a change is in a segment that isn't there", "(invalid-row)"]
     lost
       "a change with the number 0"
       "UPDATE change SET n = 0 WHERE n = 1; UPDATE change SET previous = 0 WHERE previous = 1;\
@@ -491,6 +491,12 @@ spec_fsckSQLite = do
       [lacks, "`ge sync rejoin "]
     for_ ["DELETE FROM change WHERE n = 5", "DELETE FROM change WHERE n = 3", inSegment] \loss ->
       finds ("in a rebuild that has begun, whatever it is: " <> unpack loss) (begun <> loss) local Rebuilding ["(log-incomplete)", "it can go on"]
+    finds
+      "one whose segment is gone too"
+      (synced <> place <> given <> inTables <> "INSERT INTO segment_change VALUES (1, 9)")
+      (entryIn "")
+      Rebuilding
+      [lacks, inSegments, "a change is in a segment that isn't there"]
     finds "a part of a large one" "INSERT INTO change_part VALUES (9, 0, x'00')" local Rebuilding ["a part of a large change is there without its change"]
     finds "the last numbers" "DELETE FROM sqlite_sequence" local Rebuilding ["sqlite_sequence has for the table change is below"]
     finds

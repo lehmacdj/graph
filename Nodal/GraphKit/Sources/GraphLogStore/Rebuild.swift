@@ -115,6 +115,8 @@ extension LogStore {
                 [ChangeState.pending.rawValue, ChangeState.applied.rawValue])
             try judgeUnappliedChanges()
             if hasLost { try giveUpLostChanges() }
+            // Without its segment, nothing says that a change is in the bucket.
+            try db.run("DELETE FROM segment_change WHERE segment NOT IN (SELECT n FROM segment)")
             try tables.recordGivenUp()
             return hasLost
         }

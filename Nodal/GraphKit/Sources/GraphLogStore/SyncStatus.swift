@@ -18,8 +18,10 @@ public struct SyncStatus: Sendable, Equatable {
     public var repair: RepairStage?
     /// Whether this device knows of nothing that the bucket lacks and it holds.
     public var isEverythingSent: Bool {
-        unsent == 0 && returnedFiles == 0 && repair == nil && missing.held == 0
+        unsent == 0 && returnedFiles == 0 && repair == nil && missing.held == 0 && !hasLost
     }
+    /// Whether the log has lost changes, of which nothing says whether they were sent.
+    public var hasLost = false
     /// How many received changes aren't applied yet, for lack of space or since their bytes are
     /// damaged, as the errors say, or since that goes on now.
     public var pending = 0
@@ -62,6 +64,9 @@ extension LogStore {
         try read { try tables.syncState(SyncStateKey.clockOffset)?.int64 }
     }
 
+    /// See `SyncStatus.hasLost`.
+    public func hasLostChanges() throws -> Bool { try read { try tables.lacksNumbers() } }
+
     public func invalidChanges() throws -> Int {
         try read {
             Int(try db.row(
@@ -99,6 +104,7 @@ extension LogStore {
                 unsent: min(Int(log.int(2)), Self.mostUnsentCounted),
                 unsentWithFiles: try unsentWithFiles(),
                 returnedFiles: try returnedFiles().count, repair: try tables.repairStage(),
+                hasLost: try tables.lacksNumbers(),
                 pending: try count("change WHERE state = 1 AND state IN (1, 2)"),
                 waitingForUpdate: try count("change WHERE state = 2 AND state IN (1, 2)"),
                 invalid: try count(.invalid), missing: try recordedMissingChanges(),

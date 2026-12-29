@@ -30,6 +30,8 @@ public actor DeviceRequest {
         public var files = 0
         /// Whether a repair hasn't ended.
         public var isRepairing = false
+        /// Whether the log has lost changes, of which nothing says whether they were sent.
+        public var hasLost = false
         /// How it is known that the bucket has the rest.
         public var check = Check.listed
         /// Why it couldn't be checked which changes aren't sent.
@@ -69,7 +71,7 @@ public actor DeviceRequest {
                 let repair = shellCommand("ge sync repair", word)
                 let unsent = DeviceRequest.unsent(left.unsent, left.files)
                 let isWhole = unsent == nil && missing == 0 && !left.isRepairing
-                    && left.marksError == nil
+                    && left.marksError == nil && !left.hasLost
                 return [
                     "This device is retired, and no longer syncs",
                     left.check == .byAnother
@@ -81,6 +83,9 @@ public actor DeviceRequest {
                             + "rejoins"
                     },
                     left.marksError,
+                    left.hasLost
+                        ? "Damage took changes out of this device's log, and it isn't known whether "
+                            + "they were sent (log-incomplete)" : nil,
                     missing > 0
                         ? "The bucket lacks \(missing == 1 ? "1 change" : "\(missing) changes") that "
                             + "this device holds, maybe as the only one. A rejoin alone doesn't send "
@@ -287,6 +292,7 @@ public actor DeviceRequest {
                 unsent: try await store.exactUnsentCount(),
                 missing: try await store.missingChangesHeld(),
                 files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
+                hasLost: try await store.hasLostChanges(),
                 check: state.maintenance == .joining ? .joining
                     : !hasAsked ? .byAnother : isForced ? .forced : .listed,
                 marksError: marksError, remote: state.remote))

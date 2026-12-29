@@ -606,10 +606,6 @@ checkRows report copy = checkConditions report copy Replace checks
           \ WHERE first <> 0 OR last <> count - 1"
         ),
         invalid "segment" "octet_length(device) <> 16 OR octet_length(tag) <> 16 OR first < 1 OR first > last",
-        ( "invalid-row",
-          "a change is in a segment that isn't there",
-          "segment_change x LEFT JOIN segment s ON s.n = x.segment WHERE s.n IS NULL"
-        ),
         invalid
           "device"
           "octet_length(device) <> 16 OR (retired_ms IS NULL) <> (retired_by IS NULL) OR octet_length(retired_by) <> 16",
@@ -735,6 +731,15 @@ checkLosses report copy isCured isRebuilding getReading = do
   for_ (("segment_change", setToList inBucket) : ("tombstone", tombstones) : shown) \(table, numbers) ->
     say ("the table " <> table <> " names a change that the log doesn't have") numbers
   say "a part of a large change is there without its change" parts
+  checkConditions
+    report
+    copy
+    Rebuild
+    [ ( "invalid-row",
+        "a change is in a segment that isn't there",
+        "segment_change x LEFT JOIN segment s ON s.n = x.segment WHERE s.n IS NULL"
+      )
+    ]
   when isKept . checkConditions report copy Rebuild $
     [("change", namesOfChanges), ("segment", ["SELECT max(segment) FROM segment_change"])] <&> \(table, names) ->
       ( "invalid-row",

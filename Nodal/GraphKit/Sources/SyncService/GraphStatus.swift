@@ -91,6 +91,11 @@ public enum GraphStatus {
                 : "repair: sending what the bucket lacks")
         }
         if isWhole, let unsent = unsent(status) { lines.append("not sent: \(unsent)") }
+        if isWhole, status.hasLost {
+            lines.append("damage took changes out of the log. "
+                + "\(shellCommand("ge sync rebuild", shellQuoted(store.directory.path))) gets back "
+                + "what the bucket has of them, or says what helps (log-incomplete)")
+        }
         if status.pending > 0 {
             let verb = status.pending == 1 ? "isn't" : "aren't"
             lines.append("\(count(status.pending, "change")) \(verb) applied yet"
@@ -160,6 +165,7 @@ public enum GraphStatus {
                 unsent(status).map { "\($0) not sent" },
                 status.missing.held == 0
                     ? nil : "the bucket lacks \(count(status.missing.held, "change")) that it holds",
+                status.hasLost ? "it isn't known whether everything was sent" : nil,
             ].compactMap(\.self).joined(separator: ", and ")
         return "\(label): synced \(ago)\(state)" + (-seen.timeIntervalSinceNow > silence ? ", inactive" : "")
     }

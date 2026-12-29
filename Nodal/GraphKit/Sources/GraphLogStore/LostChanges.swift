@@ -161,13 +161,14 @@ extension LogStore {
             try tables.setSyncState(
                 SyncStateKey.joiningTotal, try db.row("SELECT count(*) FROM segment")!.int(0))
         }
+        // Those with fewer changes than positions, since damage can take the row that says where a
+        // change was with the change. One with an entry that has no id is read again for nothing.
         try db.run(
             """
-            DELETE FROM segment WHERE n IN (
-              SELECT segment FROM segment_change s
-              WHERE NOT EXISTS (SELECT 1 FROM change WHERE n = s.change AND state <> 0))
+            DELETE FROM segment WHERE last - first + 1 > (
+              SELECT count(*) FROM segment_change s JOIN change c ON c.n = s.change
+              WHERE s.segment = segment.n AND c.state <> 0)
             """)
-        try db.run("DELETE FROM segment_change WHERE segment NOT IN (SELECT n FROM segment)")
         // A complete listing finds all of this anew, and one is due without the first.
         for key in [
             SyncStateKey.lastListing, SyncStateKey.missingChanges, SyncStateKey.missingDismissed,

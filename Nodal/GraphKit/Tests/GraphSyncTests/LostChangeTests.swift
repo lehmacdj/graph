@@ -149,11 +149,102 @@ import Testing
             try await a.cycle()
             base.world.clock.advance(by: .seconds(40))
         }
-        #expect(try await a.store.syncStatus().isEverythingSent)
+        #expect(try await a.store.syncStatus().unsent == 0)
         let joined = try await base.world.joined(testGraph, oldOptions)
         try await base.world.settle([b, joined])
         #expect(try await joined.store.changeIDs().contains(edit.bytes))
         try await expectEqual(joined, b)
+    }
+
+    /// Then nothing says which segment it was in, or that anything of it was here.
+    @Test func withTheRowOfItsSegment() async throws {
+        let (a, b) = try await base.pair()
+        let node = try await b.store.write { try $0.createNode() }
+        for machine in [b, a] { try await machine.cycle() }
+        try await b.store.write { _ = try $0.deleteNode(node) }
+        for machine in [b, a] { try await machine.cycle() }
+        let id = try await b.store.newestID()
+        try await a.store.run(
+            """
+            DELETE FROM change WHERE id = x'\(id.hex)';
+            DELETE FROM segment_change WHERE change NOT IN (SELECT n FROM change)
+            """)
+        await a.stopEngine()
+        #expect(try await a.recovery.rebuild())
+        try await base.world.settle([a, b])
+        #expect(try await a.store.changeIDs().contains(id.bytes))
+        #expect(try await a.store.notices() == ["changes lost: \(LogStore.lostChanges)"])
+        #expect(try await b.store.notices() == [])
+        try await expectEqual(a, b)
+    }
+
+    /// The rows that name it as one of a segment are left, and the segment is read again.
+    @Test func withItsSegment() async throws {
+        let (a, b) = try await base.pair()
+        _ = try await lose(.newest, from: a, writtenBy: b)
+        try await a.store.run(
+            """
+            DELETE FROM segment WHERE n IN (
+              SELECT segment FROM segment_change WHERE change NOT IN (SELECT n FROM change))
+            """)
+        await a.stopEngine()
+        #expect(try await a.recovery.rebuild())
+        try await base.world.settle([a, b])
+        try await expectEqual(a, b)
+    }
+
+    /// No mark says any more that it wasn't sent.
+    @Test(arguments: [0, 1]) func ofItsOwnUnsent(editsAfter: Int) async throws {
+        let (a, b) = try await base.pair()
+        await a.stopEngine()
+        try await a.addNode()
+        let id = try await a.store.newestID()
+        for _ in 0..<editsAfter { try await a.addNode() }
+        try await a.store.run("DELETE FROM change WHERE id = x'\(id.hex)'")
+        try await base.world.settle([a, b])
+        #expect(try await !a.store.syncStatus().isEverythingSent)
+        let error = await #expect(throws: LogStoreError.self) {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        #expect(error == .lostChangesMayBeUnsent(a.store.directory))
+        #expect("\(try #require(error))".contains("`ge sync rebuild "))
+        let outcome = try await a.perform(.retireThis(isForced: true))
+        guard case .retiredThis(let left) = outcome else { throw try #require(error) }
+        #expect(left.hasLost)
+        #expect(outcome.text(of: a.store.directory).contains("(log-incomplete)"))
+    }
+
+    /// The refusal says what sets the graph up again, and that is enough.
+    @Test func withoutAnEntry() async throws {
+        let (a, b) = try await base.pair()
+        _ = try await lose(.newest, from: a, writtenBy: b)
+        await a.set(nil)
+        await #expect {
+            _ = try await a.recovery.rebuild()
+        } throws: { "\($0)".contains("`ge sync add ") && "\($0)".hasSuffix("(log-incomplete)") }
+        try await a.add(to: oldOptions)
+        await a.stopEngine()
+        #expect(try await a.recovery.rebuild())
+        try await base.world.settle([a, b])
+        try await expectEqual(a, b)
+    }
+
+    /// A retired device can't read the bucket until it has rejoined.
+    @Test func retired() async throws {
+        let (a, b) = try await base.pair()
+        let id = try await lose(.newest, from: a, writtenBy: b)
+        try await b.perform(.retire(try await a.id()))
+        try await a.cycle()
+        await a.stopEngine()
+        await #expect {
+            _ = try await a.recovery.rebuild()
+        } throws: { "\($0)".hasSuffix("(log-incomplete)") }
+        try await a.perform(.rejoin)
+        await a.stopEngine()
+        #expect(try await a.recovery.rebuild())
+        try await base.world.settle([a, b])
+        #expect(try await a.store.changeIDs().contains(id.bytes))
+        try await expectEqual(a, b)
     }
 
     /// A paused graph stays as it is, and what the refusal names is enough.
