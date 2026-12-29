@@ -1770,8 +1770,40 @@ ge = "-"
 [[rule]]
 section = "rebuilding"
 text = "Refuse with `damaged-change` if the bytes of any change can't be read or don't give its id."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog"]
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#damagedOneStaysInvalid",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#corruptPage",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#damagedChangeThatWaits",
+]
+
+[[rule]]
+section = "rebuilding"
+text = "That holds for changes that wait for an update (state 2) or are invalid (state 4) too"
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+  "test_rebuild.py#test_each_rule_is_needed",
+]
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#damagedChangeThatWaits",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#damagedOneStaysInvalid",
+]
+
+[[rule]]
+section = "rebuilding"
+text = "Refuse with `schema-damaged` if a table or an index of the graph is missing or isn't as every graph has it, or if another program has made an index or a trigger in one of its tables."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#refusesBeforeItEmpties",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#refusesToGoOn",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#otherErrorsStopIt",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1807,18 +1839,31 @@ formal = [
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#invalidOnesNeedNoSpace",
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#damagedOneStaysInvalid",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#invalidAsItCame",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#beginsAgain",
 ]
 
 [[rule]]
 section = "rebuilding"
 text = "After a refusal the graph stays usable as it is."
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#spaceForAnInvalidChange",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#otherErrorsStopIt",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#refusesBeforeItEmpties",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#canBeEditedAfterARefusal",
 ]
+
+[[rule]]
+section = "rebuilding"
+text = "The refusal says how the edits that only this device has can be kept."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#saysHowTheEditsAreKept",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#countsWhatIsNotSent",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#lostRow",
+]
 
 [[rule]]
 section = "rebuilding"
@@ -1826,6 +1871,42 @@ text = "check in the same way what was written since"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingChecksWhatCameMeanwhile",
+]
+
+[[rule]]
+section = "rebuilding"
+text = "If it still finds something, refuse with `database-damaged`, and nothing of this is saved."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#damagedPages",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#randomDamage",
+]
+
+[[rule]]
+section = "rebuilding"
+text = "So the only damage that a rebuild cures is in these five tables and their indexes."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#wrongIndex",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#impossibleValue",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#randomDamage",
+]
+
+[[rule]]
+section = "rebuilding"
+text = "An index of the log that disagrees with its table isn't made again, since nothing says which of the two is right."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#wrongIndexOfTheLog",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#appliedChangeThatSeemsToWait",
+]
+
+[[rule]]
+section = "rebuilding"
+text = "announce a long write"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#announcesItFirst",
 ]
 
 [[rule]]
@@ -1861,6 +1942,7 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#removedStaysRemoved",
   "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#rebuildAppliesAnEditHeldBackByMistake",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#fileOfAChangeThatWaited",
 ]
 
 [[rule]]
@@ -1892,11 +1974,12 @@ app = [
 [[rule]]
 section = "rebuilding"
 text = "One that is still invalid keeps state 4."
-formal = ["test_rebuild.py#test_as_if_it_had_never_been_wrong"]
+formal = [
+  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
+]
 ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#damagedOneStaysInvalid",
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#corruptPage",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#invalidAsItCame",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#notices",
 ]
 
@@ -1949,15 +2032,22 @@ gap = "The test checks the final state but does not count replayed changes."
 [[rule]]
 section = "rebuilding"
 text = "Whichever program goes on makes the check of step 1 first, reading only the changes in state 1."
-formal = [
-  "test_rebuild.py#test_as_if_it_had_never_been_wrong",
-  "test_rebuild.py#test_each_rule_is_needed",
-]
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#goingOnNeedsSpaceOnlyForTheRest",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#refusesToGoOn",
 ]
+
+[[rule]]
+section = "rebuilding"
+text = "If SQLite's check finds something, or if the tables have something of a change that is still to be applied, it begins again instead, with every change."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#beginsAgain",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#wrongIndex",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#impossibleValue",
+]
 
 [[rule]]
 section = "rebuilding"

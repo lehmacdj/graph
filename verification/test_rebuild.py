@@ -6,14 +6,16 @@ rebuilding-and-recovery.md, Applying received changes and Tombstones in
 writing-and-applying-changes.md, and the table change in local-database.md.
 
 An old program receives changes, and takes some for valid, invalid or unknown
-that aren't. The new program rebuilds, can be stopped after any change, and
-then retries the changes that wait. It has to come out as a device that has
+that aren't. The new program rebuilds, and can be stopped after any
+change. It has to come out as a device that has
 always had the new program: with the same facts, tombstones, states and
 columns. Changes add tags and kill tags, also of changes that come later or
 never. An invalid or unknown one names nothing. Some rows are damaged after
-they arrived, and the disk may have too little space for a large change. Only
-a change that was applied, is to be applied or is found valid may stop the
-rebuild.
+they arrived, and the disk may have too little space for a large change.
+
+The rebuild refuses before it changes anything if a change is damaged,
+whatever its state, if one that was applied is unknown to the new program, or
+if one that is to be applied is too large. It refuses for nothing else.
 
 Rules, each of which is left out once
   first    all changes are judged before the first one is applied. Without
@@ -23,14 +25,17 @@ Rules, each of which is left out once
   unknown  one that the program doesn't fully know gets state 2, and stays
            out of the refusal
   anew     changes in state 4 are judged at all
-  space    one in state 4 counts for the space only if it is found valid
-  resume   when a rebuild goes on, only the changes in state 1 are checked
+  waits    changes in state 2 are judged at all
+  whole    a damaged change in state 2 or 4 refuses, too. Without it, it is
+           judged by its damaged bytes, as invalid
+  space    one in state 2 or 4 counts for the space only if it is found valid
 """
 import random
 import unittest
 
 NAMED, READY, WAITS, APPLIED, INVALID = range(5)
-RULES = "first", "fill", "unknown", "anew", "space", "resume"
+JUDGED = WAITS, INVALID     # A rebuild judges these anew.
+RULES = "first", "fill", "unknown", "anew", "waits", "whole", "space"
 NEW = {"valid": APPLIED, "unknown": WAITS, "invalid": INVALID}
 
 
@@ -75,54 +80,57 @@ class Database:
             self.dead = {t for t in self.dead if t[0] != i}
 
     def check(self, new, held, also):
-        if any(new[i] == "unknown" or i in self.damaged for i in held):
+        """Changes that are to be applied, and ones that only have to be
+        whole"""
+        if any(new[i] == "unknown" for i in held):
             raise Refused
-        if any(i in self.too_large for i in [*held, *also]):
+        if any(i in self.damaged for i in [*held, *also]):
+            raise Refused
+        if any(i in self.too_large for i in held) or any(
+                i in self.too_large and
+                (new[i] == "valid" or "space" in self.broken) for i in also):
             raise Refused
 
     def rebuild(self, new, order, rng):
         held = [i for i in order if self.state[i] in (READY, APPLIED)]
-        self.check(new, held, [
-            i for i in order if self.state[i] == INVALID and
-            (new[i] == "valid" or "space" in self.broken)])
+        others = [i for i in order if self.state[i] in JUDGED]
+        self.check(new, held, [i for i in others if "whole" not in self.broken
+                               or i not in self.damaged])
         self.facts, self.dead = set(), set()
         for i in held:
             self.state[i] = READY
-        wrong = [i for i in order if self.state[i] == INVALID]
-        if "anew" not in self.broken:
-            for i in wrong:
-                if "first" not in self.broken:
-                    self.again(i, new[i])
+        left = [i for i in others
+                if ("anew" if self.state[i] == INVALID else "waits")
+                not in self.broken]
+        if "first" not in self.broken:
+            for i in left:
+                self.again(i, new[i])
+            left = []
         while True:     # Each round is a program that is stopped or gets done.
-            ready = [i for i in order if self.state[i] == READY or
-                     "first" in self.broken and i in wrong and
-                     self.state[i] == INVALID and new[i] != "invalid"]
+            ready = [i for i in order if self.state[i] == READY or i in left]
             if not ready:
                 return
-            self.check(new, [i for i in ready if self.state[i] == READY], [
-                i for i in order if self.state[i] == INVALID and
-                "resume" in self.broken])
+            self.check(new, [i for i in ready if self.state[i] == READY
+                             and new[i] != "invalid"], [])
             for i in ready[:rng.randint(1, len(ready))]:
-                if new[i] == "valid" or self.state[i] != READY:
-                    if self.state[i] == INVALID:
-                        self.again(i, new[i])
-                    if self.state[i] == READY:
+                if i in left:
+                    left.remove(i)
+                    self.again(i, new[i])
+                if self.state[i] == READY:
+                    if new[i] == "valid":
                         self.apply(i)
-                else:
-                    self.receive(i, new[i])
+                    else:
+                        self.receive(i, new[i])
 
     def again(self, i, verdict):
         if verdict == "unknown" and "unknown" in self.broken:
             raise Refused
+        if i in self.damaged:
+            verdict = "invalid"
         before = self.columns[i]
         self.state[i] = self.judge(i, verdict)
         if "fill" in self.broken:
             self.columns[i] = before
-
-    def retry(self, new, order):
-        for i in order:
-            if self.state[i] == WAITS and new[i] != "unknown":
-                self.receive(i, new[i])
 
 
 def run(seed, broken=()):
@@ -136,26 +144,24 @@ def run(seed, broken=()):
     order = rng.sample(range(count), count)
     verdicts = "valid", "valid", "invalid", "unknown"
     old, new = ({i: rng.choice(verdicts) for i in order} for _ in range(2))
-    damaged = {i for i in order if old[i] != "unknown" and rng.random() < .05}
-    # What nobody can read any more stays invalid.
-    new |= {i: "invalid" for i in damaged if old[i] == "invalid"}
+    damaged = {i for i in order if rng.random() < .03}
     too_large = {i for i in order if rng.random() < .05}
     a = Database(changes, broken, damaged, too_large)
     b = Database(changes)
     for i in order:
         a.receive(i, old[i])
         b.receive(i, new[i])
-    wrong = any(old[i] == "invalid" != new[i] for i in order)
+    wrong = any(old[i] in ("invalid", "unknown") and old[i] != new[i]
+                for i in order)
+    must_refuse = bool(damaged) or any(
+        old[i] == "valid" and new[i] == "unknown" or
+        i in too_large and "valid" in (old[i], new[i]) for i in order)
     try:
         a.rebuild(new, order, rng)
     except Refused:
-        fair = any(old[i] == "valid" and (new[i] == "unknown" or i in damaged)
-                   or i in too_large and
-                   (old[i] == "valid" or
-                    old[i] == "invalid" and new[i] == "valid")
-                   for i in order)
-        return None if fair else "refused", wrong
-    a.retry(new, order)
+        return None if must_refuse else "refused", False
+    if must_refuse:
+        return "not refused", False
     if a.facts != b.facts:
         return "facts", wrong
     # The old program can have named more, which harms nothing.
@@ -177,7 +183,9 @@ class Rebuild(unittest.TestCase):
         self.assertIn("facts", found["first"])
         self.assertIn("facts", found["anew"])
         self.assertIn("columns", found["fill"])
-        for rule in "unknown", "space", "resume":
+        self.assertIn("facts", found["waits"])
+        self.assertIn("not refused", found["whole"])
+        for rule in "unknown", "space":
             self.assertIn("refused", found[rule])
 
 
