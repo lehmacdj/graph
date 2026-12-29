@@ -126,7 +126,7 @@ e1 <!> e2 = uncurry (<>) <$> combineErrors e1 e2
 -- * Validation
 
 newtype Validation err a = Validation {either :: Either err a}
-  deriving stock (Eq, Generic, Ord, Show, Typeable)
+  deriving stock (Eq, Generic, Ord, Show)
   deriving newtype (Functor, Foldable, NFData, MonoFoldable, Bifunctor, Bifoldable)
 
 type instance Element (Validation err a) = a

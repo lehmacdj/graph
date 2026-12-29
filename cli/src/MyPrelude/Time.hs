@@ -52,12 +52,12 @@ timeToDateStrings time =
 formatMaybeRelativeTimestamp :: TimeZone -> UTCTime -> UTCTime -> String
 formatMaybeRelativeTimestamp tz currentTime t = case diff of
   _ | diff < 60 && diff > -60 -> "now"
-  (getDiffTimeMinutes -> minutes :: Int)
+  (getDiffTimeMinutes -> (minutes :: Int))
     | minutes == 1 -> "1 min ago"
     | minutes == -1 -> "in 1 min"
     | minutes < 60 && minutes > 0 -> show minutes ++ " mins ago"
     | minutes > -60 && minutes < 0 -> "in " ++ show (negate minutes) ++ " mins"
-  (getDiffTimeHours -> hours :: Int)
+  (getDiffTimeHours -> (hours :: Int))
     | hours == 1 -> "1 hour ago"
     | hours == -1 -> "in 1 hour"
     | hours < 24 && hours > 0 -> show hours ++ " hours ago"
