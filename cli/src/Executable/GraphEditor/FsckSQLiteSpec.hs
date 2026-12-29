@@ -359,6 +359,12 @@ spec_fsckSQLite = do
     it "that the directory of files is missing" $ inGraph \dir -> do
       removeDirectoryRecursive (dir </> "blobs")
       isDamaged NoRebuild ["(blobs-directory-missing)", "with it 1 file", "`mkdir "] dir
+      -- ge backup refuses until the directory is there
+      sql dir "DELETE FROM node WHERE n = '000000000001'"
+      (_, out, _) <- fsck dir
+      let (before, after) = T.breakOn "ge backup first" out
+      before `shouldSatisfy` ("`mkdir " `isInfixOf`)
+      after `shouldSatisfy` ("`ge sync rebuild " `isInfixOf`)
     it "damaged pages of a WAL that another program uses" $ inGraph \dir -> do
       -- (closing it would write them into the database)
       opened dir \g -> do

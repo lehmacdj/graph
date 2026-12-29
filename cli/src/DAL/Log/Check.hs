@@ -213,28 +213,18 @@ noOutcome :: Outcome
 noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, noRepair = Just "its database can't be read"}
 
 -- | What helps against these problems, for the graph in this directory. A command is
--- named only if it isn't refused.
+-- named only if it isn't refused. The files come first: ge backup, which is named
+-- before a rebuild, refuses a graph whose directory of files is gone.
 advice :: Text -> Outcome -> [(Cure, Text)] -> [Text]
 advice dir outcome problems =
-  [ if outcome.canRebuild && not (helps Replace)
-      then
-        "The tables can be made again from the log. That "
-          <> keepsTheLog outcome.mode
-          <> ". But something can come back whose removal the log has lost, or has in a change that waits. So"
-          <> " make a backup of the graph with ge backup first, and then run "
-          <> shellCommand ("ge sync rebuild " <> shellWord dir)
-          <> ". It needs the sync service of the Nodal app, also for a graph that isn't synced"
-      else
-        "The tables could be made again from the log, but not now: more of the database is damaged or"
-          <> " can't be read, or the graph is being changed"
-  | helps Rebuild
+  [ shellCommand ("mkdir " <> shellWord (dir <> "/blobs"))
+      <> " makes the directory of files again. The files that were in it have to come from a backup"
+  | helps MakeDirectory
   ]
-    <> [ "Nothing repairs a damaged log or database file in place. Keep the graph's directory. "
-           <> case outcome.mode of
-             Just Synced -> joinAgain
-             Just Local -> useBackup
-             Nothing -> useBackup <> ". If the graph is synced: " <> joinAgain
-       | helps Replace
+    <> [ "What is in the place of a file, or of a directory of them, has to be moved away first. Copy"
+           <> " nothing onto it: that could overwrite what it leads to. Then what is missing can be"
+           <> " copied there from a backup of the graph"
+       | helps MoveAway
        ]
     <> [ "A file that is missing or damaged here can be copied from a backup of the graph, to the"
            <> " same place in blobs/"
@@ -243,14 +233,25 @@ advice dir outcome problems =
              else ""
        | helps GetFile || (Unchecked, "blob-missing") `elem` problems
        ]
-    <> [ "What is in the place of a file, or of a directory of them, has to be moved away first. Copy"
-           <> " nothing onto it: that could overwrite what it leads to. Then what is missing can be"
-           <> " copied there from a backup of the graph"
-       | helps MoveAway
+    <> [ if outcome.canRebuild && not (helps Replace)
+           then
+             "The tables can be made again from the log. That "
+               <> keepsTheLog outcome.mode
+               <> ". But something can come back whose removal the log has lost, or has in a change that waits. So"
+               <> " make a backup of the graph with ge backup first, and then run "
+               <> shellCommand ("ge sync rebuild " <> shellWord dir)
+               <> ". It needs the sync service of the Nodal app, also for a graph that isn't synced"
+           else
+             "The tables could be made again from the log, but not now: more of the database is damaged or"
+               <> " can't be read, or the graph is being changed"
+       | helps Rebuild
        ]
-    <> [ shellCommand ("mkdir " <> shellWord (dir <> "/blobs"))
-           <> " makes the directory of files again. The files that were in it have to come from a backup"
-       | helps MakeDirectory
+    <> [ "Nothing repairs a damaged log or database file in place. Keep the graph's directory. "
+           <> case outcome.mode of
+             Just Synced -> joinAgain
+             Just Local -> useBackup
+             Nothing -> useBackup <> ". If the graph is synced: " <> joinAgain
+       | helps Replace
        ]
   where
     helps cure = cure `elem` map fst problems
