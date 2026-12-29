@@ -36,7 +36,7 @@ import Models.PathPattern
 import Models.PathPattern.Compile
 import Models.PathPattern.Match
 import Models.PathPattern.TestCorpus
-import MyPrelude hiding (at, choices, is, left, lefts, many, optional, pre, right, rights, unions)
+import MyPrelude hiding (at, is, left, lefts, many, optional, pre, right, rights, unions)
 import Test.QuickCheck.Gen (unGen)
 import Test.QuickCheck.Random (mkQCGen)
 import Utils.Testing hiding (node)

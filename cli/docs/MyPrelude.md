@@ -19,7 +19,6 @@ MyPrelude is composed of several submodules:
 - **IO**: Utilities for stderr output (`eputStr`, `eprint`) and error handling
 - **JSON**: Generic JSON encoding/decoding helpers
 - **MaybeEither**: Extensive utilities for `Maybe`/`Either` handling, `Validation` type
-- **MonadApplicative**: Monadic/applicative combinators
 - **Regex**: Type-safe regex with `CheckedRegex` and `[re|...|]` quasiquoter
 - **RawStrings**: `[rq|...|]` quasiquoter for raw string literals
 
@@ -39,8 +38,7 @@ MyPrelude is composed of several submodules:
   - `whenNonNull`: Execute action when collection is non-empty
   - `singletonNN*`: Create non-null singletons
   - `assertSingleton`, `assertMaxOne`: Runtime assertions for collection size
-  - `diagonal`, `diagonals`: Fair interleaving for potentially infinite lists
-  - `cartesianProduct`, `choices`: Cartesian product operations
+  - `cartesianProduct`: All pairs of two lists
 
 ## Lens Usage
 

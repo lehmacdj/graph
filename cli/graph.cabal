@@ -201,15 +201,12 @@ library
       MyPrelude.IO
       MyPrelude.JSON
       MyPrelude.MaybeEither
-      MyPrelude.MonadApplicative
       MyPrelude.Orphans
-      MyPrelude.OsPath
       MyPrelude.RawStrings
       MyPrelude.Regex
       MyPrelude.Time
       MyPrelude.Type
       MyPrelude.URI
-      MyPrelude.Vary
       Spec
       System.ControllingTerminal
       System.Directory.CreationDate
@@ -321,8 +318,6 @@ library
     , effectful-core
     , effectful-readline
     , effectful-th
-    , exceptions
-    , file-io
     , filepath
     , foreign-store
     , generic-data
@@ -365,7 +360,6 @@ library
     , unicode-transforms
     , unix
     , unliftio
-    , vary
     , vector
     , wreq
     , xdg-basedir
@@ -471,8 +465,6 @@ executable ge
     , effectful-core
     , effectful-readline
     , effectful-th
-    , exceptions
-    , file-io
     , filepath
     , foreign-store
     , generic-data
@@ -516,7 +508,6 @@ executable ge
     , unicode-transforms
     , unix
     , unliftio
-    , vary
     , vector
     , wreq
     , xdg-basedir
@@ -617,8 +608,6 @@ test-suite graph-test
     , effectful-core
     , effectful-readline
     , effectful-th
-    , exceptions
-    , file-io
     , filepath
     , foreign-store
     , generic-data
@@ -662,7 +651,6 @@ test-suite graph-test
     , unicode-transforms
     , unix
     , unliftio
-    , vary
     , vector
     , wreq
     , xdg-basedir

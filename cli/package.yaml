@@ -34,8 +34,6 @@ dependencies:
 - direct-sqlite
 - directory
 - directory-tree
-- exceptions
-- file-io
 - filepath
 - foreign-store
 - generic-data
@@ -84,7 +82,6 @@ dependencies:
 - unicode-transforms
 - unix
 - unliftio
-- vary
 - vector
 - wreq
 - xdg-basedir
