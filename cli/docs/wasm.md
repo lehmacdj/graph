@@ -129,7 +129,7 @@ cli/wasm/build.sh --no-test  # skip the node tests
 cli/wasm/build.sh --freeze   # regenerate the freeze file first
 ```
 
-- It refuses a `wasm32-wasi-ghc` that is not the native build's GHC
+- It refuses a `wasm32-wasi-ghc` that is not the GHC it is set up for
   (9.10.3) and a freeze file made from another resolver than
   `stack.yaml`'s.
 - It runs `sync-cabal.py`, builds with `wasm32-wasi-cabal`, post-links the
@@ -170,7 +170,7 @@ copied.
 - `cabal.project.freeze` pins the versions to the Stackage snapshot that
   `stack.yaml` uses. After changing the resolver, run `build.sh --freeze`:
   it downloads the snapshot's `cabal.config`, adds `stack.yaml`'s Hackage
-  extra-deps (`ixset-typed`), and freezes through `freeze.project`.
+  extra-deps, and freezes through `freeze.project`.
   `stack.yaml`'s fork of haskeline is not used by the wasm build. Like
   `stack.yaml`, `cabal.project` has `allow-newer: all`.
 
@@ -241,9 +241,12 @@ The toolchain sets these rules too:
   `-with-rtsopts=-N` fail to link: keep them in the executables'
   `ghc-options` in `package.yaml`, never the top-level list that
   `sync-cabal.py` copies.
-- **Same GHC as native.** The native build is on LTS 24.63, GHC 9.10.3,
-  the compiler of ghc-wasm-meta's 9.10 flavour, so both use the same
-  package versions. Template Haskell works under it (`makeEffect`,
+- **Same GHC as native**, so that both use the same package versions. The
+  native build is on LTS 25.3, GHC 9.12.5, but `build.sh` and the freeze
+  file are still those for ghc-wasm-meta's 9.10 flavour, so the wasm build
+  stops until they are moved to its 9.12 flavour. That one is built from
+  the 9.12 branch and calls itself 9.12.4 with a date (2026-12), so
+  `build.sh` must then compare 9.12, not the whole version. Template Haskell works under it (`makeEffect`,
   `[re|…|]`, the `[path|…|]` splices). Move both together: a new LTS needs
   a ghc-wasm-meta flavour of its GHC, then `build.sh --freeze`.
 

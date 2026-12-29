@@ -11,16 +11,9 @@ packages:
       size: 233
   original:
     hackage: inline-c-objc-0.1.0.0
-- completed:
-    hackage: ixset-typed-0.5.1.1@sha256:0cf31966853c8283bc13a2183f8503244d8591fcd0222ea32d87f64e18c9e524,2716
-    pantry-tree:
-      sha256: 0fd556c490fb10c13c4c7b582687800d4298f783225aee4ef52261f3ac57749e
-      size: 475
-  original:
-    hackage: ixset-typed-0.5.1.1
 snapshots:
 - completed:
-    sha256: f139fd3b951e8b16a316f4a5415e1cdbf1eba392409d1f253e7d5a0069a4b3fa
-    size: 732462
-    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/lts/24/63.yaml
-  original: lts-24.63
+    sha256: 07e9f48f6c4b1441d76363880b901fbddda568661cb0407c3a1a9cb3ca6cfb30
+    size: 849497
+    url: https://raw.githubusercontent.com/commercialhaskell/stackage-snapshots/master/lts/25/3.yaml
+  original: lts-25.3

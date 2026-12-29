@@ -41,7 +41,7 @@ runStateIORef ::
   IORef s ->
   Eff (State s : r) a ->
   Eff r a
-runStateIORef ref = interpret \env -> \case
+runStateIORef ref = interpret \_ -> \case
   Get -> readIORef ref
   Put s -> writeIORef ref s
   State f -> do
@@ -49,11 +49,9 @@ runStateIORef ref = interpret \env -> \case
     let (a, s') = f s
     writeIORef ref s'
     pure a
-  StateM f -> localSeqUnlift env \unlift -> do
-    s <- readIORef ref
-    (a, s') <- unlift (f s)
-    writeIORef ref s'
-    pure a
+  -- Only the deprecated StateM is left. Naming it is a warning, and so is each
+  -- use of stateM and modifyM, which alone send it.
+  _ -> error "runStateIORef: use get and put instead of stateM and modifyM"
 
 runStateInputIORefOf ::
   forall s env r a.

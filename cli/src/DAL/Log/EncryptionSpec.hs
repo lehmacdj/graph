@@ -94,7 +94,8 @@ fromBigEndian = B.foldl' (\n b -> n `shiftL` 8 .|. fromIntegral b) 0
 chunkCipher :: Keys -> ByteString -> Word64 -> Bool -> ChaCha.State
 chunkCipher keys header i isLast = succeed do
   nonce <- ChaCha.nonce12 (bigEndian 11 i <> B.singleton (if isLast then 1 else 0))
-  ChaCha.finalizeAAD . ChaCha.appendAAD header <$> ChaCha.initialize objectKey nonce
+  key <- ChaCha.key objectKey
+  pure (ChaCha.finalizeAAD (ChaCha.appendAAD header (ChaCha.initialize key nonce)))
   where
     -- the kind and the salt
     objectKey =

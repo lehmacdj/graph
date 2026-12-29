@@ -334,7 +334,6 @@ library
     , lens
     , lens-regex-pcre
     , megaparsec
-    , memory
     , mtl
     , network
     , optparse-applicative
@@ -344,6 +343,7 @@ library
     , prettyprinter-ansi-terminal
     , process
     , profunctors
+    , ram
     , random
     , resourcet
     , semigroupoids
@@ -482,7 +482,6 @@ executable ge
     , lens
     , lens-regex-pcre
     , megaparsec
-    , memory
     , mtl
     , network
     , optparse-applicative
@@ -492,6 +491,7 @@ executable ge
     , prettyprinter-ansi-terminal
     , process
     , profunctors
+    , ram
     , random
     , resourcet
     , semigroupoids
@@ -625,7 +625,6 @@ test-suite graph-test
     , lens
     , lens-regex-pcre
     , megaparsec
-    , memory
     , mtl
     , network
     , optparse-applicative
@@ -635,6 +634,7 @@ test-suite graph-test
     , prettyprinter-ansi-terminal
     , process
     , profunctors
+    , ram
     , random
     , resourcet
     , semigroupoids

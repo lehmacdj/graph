@@ -195,16 +195,13 @@ metadataOfGraphWithData ::
   (State (Graph LabelRef (Maybe ByteString)) :> r) =>
   Eff (State (Graph LabelRef ()) : r) a ->
   Eff r a
-metadataOfGraphWithData = interpret \env -> \case
+metadataOfGraphWithData = interpret \_ -> \case
   Get -> gets @(Graph LabelRef (Maybe ByteString)) withoutData
   Put g -> modify (withDataOf g)
   State f -> state \old ->
     let (a, g) = f (withoutData old) in (a, withDataOf g old)
-  StateM f -> localSeqUnlift env \unlift -> do
-    old <- get
-    (a, g) <- unlift (f (withoutData old))
-    put (withDataOf g old)
-    pure a
+  -- only the deprecated StateM, as in runStateIORef
+  _ -> error "metadataOfGraphWithData: use get and put instead of stateM"
   where
     withoutData :: Graph LabelRef (Maybe ByteString) -> Graph LabelRef ()
     withoutData = fmap (const ())

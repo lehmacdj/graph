@@ -23,7 +23,7 @@ import MyPrelude
 -- to a pipe, which a Haskell thread reads once the collection is over. It
 -- blocks only if this flag is set (@rts/sm/GC.c@). After the start, the flag
 -- (@--install-signal-handlers@) otherwise only decides whether the handlers are
--- taken back as the process ends (@rts/RtsStartup.c@, in GHC 9.10.3). So
+-- taken back as the process ends (@rts/RtsStartup.c@, in GHC 9.12.5). So
 -- clearing it then changes nothing else, as leaving the handlers out from the
 -- start would.
 holdNoSignals :: IO ()

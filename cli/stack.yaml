@@ -17,7 +17,7 @@
 #
 # resolver: ./custom-snapshot.yaml
 # resolver: https://example.com/snapshots/2018-01-01.yaml
-resolver: lts-24.63
+resolver: lts-25.3
 
 # User packages to be built.
 # Various formats can be used as shown in the example below.
@@ -43,7 +43,6 @@ extra-deps:
 # Submodule of github.com/lehmacdj/haskeline, branch graph
 - ./haskeline
 - inline-c-objc-0.1.0.0
-- ixset-typed-0.5.1.1
 # allow dependencies to be filled with newer things
 allow-newer: true
 
