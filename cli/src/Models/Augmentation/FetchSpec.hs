@@ -9,13 +9,10 @@ import Graph.Labels (Labels (..))
 import Graph.SystemNodes
 import Graph.TextLabels
 import Models.Augmentation.Fetcher
-import Models.Augmentation.FileType
 import Models.Augmentation.Tags
 import Models.Edge
-import Models.FileTypeInfo
 import Models.Graph (Graph)
 import Models.Label
-import Models.MimeType
 import Models.NID
 import Models.Node
 import MyPrelude
@@ -131,18 +128,3 @@ spec_fetchAugmentations = describe "fetching augmentations" do
   it "reads no tags of an untagged node" $
     fmap (.tags) (runFetch fixture (fetchOne fetchTags (smallNID 2)))
       `shouldBe` Right mempty
-  it "reads the file extension" $
-    fmap (.extension) (runFetch fixture (fetchFileExtension file))
-      `shouldBe` Right (Just "png")
-  it "reads the file type" $
-    fmap (.fileType) (runFetch fixture (fetchFileType file))
-      `shouldBe` Right
-        ( Just
-            FileTypeInfo
-              { mimeType = MimeType {type' = "image", subtype = "png"},
-                extension = "png"
-              }
-        )
-  it "has no file type without metadata" $
-    fmap (.fileType) (runFetch fixture (fetchFileType (smallNID 2)))
-      `shouldBe` Right Nothing

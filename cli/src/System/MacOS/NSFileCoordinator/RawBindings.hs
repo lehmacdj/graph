@@ -33,8 +33,6 @@ m_release (castToId -> obj) = [C.exp| void { [$(id obj) release] } |]
 
 type SingleURLAccessor = Ptr NSURL -> IO ()
 
-type DualURLAccessor = Ptr NSURL -> Ptr NSURL -> IO ()
-
 nsURL_initFileURL :: CString -> CBool -> IO (Ptr NSURL)
 nsURL_initFileURL cannonicalPath isDirectory =
   [C.exp| NSURL *{
@@ -303,40 +301,6 @@ m_NSFileCoordinator_coordinateWritingItem fileCoordinator url options accessor =
         options: $(NSFileCoordinatorWritingOptions options)
         error: &error
         byAccessor: ^(NSURL *url) { $fun:(void (*accessor)(NSURL *))(url); }
-      ];
-      [error retain];
-    }
-    return error;
-  }
-  |]
-
--- | - (void)coordinateReadingItemAtURL:(NSURL *)readingURL
---        options:(NSFileCoordinatorReadingOptions)readingOptions
---        writingItemAtURL:(NSURL *)writingURL
---        options:(NSFileCoordinatorWritingOptions)writingOptions
---        error:(NSError **)outError
---        byAccessor:(void (NS_NOESCAPE ^)(NSURL *newReadingURL, NSURL *newWritingURL))readerWriter;
-m_NSFileCoordinator_coordinateReadingAndWritingItem ::
-  Ptr NSFileCoordinator ->
-  Ptr NSURL ->
-  NSFileCoordinatorReadingOptions ->
-  Ptr NSURL ->
-  NSFileCoordinatorWritingOptions ->
-  DualURLAccessor ->
-  IO (Ptr NSError)
-m_NSFileCoordinator_coordinateReadingAndWritingItem fileCoordinator readingURL readingOptions writingURL writingOptions accessor =
-  [C.block| NSError *{
-    NSError *error = nil;
-    @autoreleasepool {
-      [$(NSFileCoordinator *fileCoordinator)
-        coordinateReadingItemAtURL: $(NSURL *readingURL)
-        options: $(NSFileCoordinatorReadingOptions readingOptions)
-        writingItemAtURL: $(NSURL *writingURL)
-        options: $(NSFileCoordinatorWritingOptions writingOptions)
-        error: &error
-        byAccessor: ^(NSURL *newReadingURL, NSURL *newWritingURL) {
-          $fun:(void (*accessor)(NSURL *, NSURL *))(newReadingURL, newWritingURL);
-        }
       ];
       [error retain];
     }

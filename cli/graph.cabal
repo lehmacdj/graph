@@ -143,7 +143,6 @@ library
       Models.Augmentation.Bundled
       Models.Augmentation.Fetcher
       Models.Augmentation.FetchSpec
-      Models.Augmentation.FileType
       Models.Augmentation.IsThin
       Models.Augmentation.NodeEdits
       Models.Augmentation.Preview
@@ -159,7 +158,6 @@ library
       Models.Damage
       Models.Edge
       Models.FileDates
-      Models.FileTypeInfo
       Models.FileTypes
       Models.Graph
       Models.GraphSpec

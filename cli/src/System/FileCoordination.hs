@@ -21,8 +21,6 @@
 module System.FileCoordination
   ( coordinateReading,
     coordinateWriting,
-    coordinateReadingThenWriting,
-    coordinateWritingAndWriting,
     FilesToCoordinate (..),
     WrappedReader (..),
     unwrappingReader,
@@ -250,52 +248,6 @@ coordinateWriting' fileCoordinator url options action = do
           action =<< filePathFromNSURL newUrl
   accessorResult result
 
-coordinateReadingThenWriting' ::
-  Ptr NSFileCoordinator ->
-  Ptr NSURL ->
-  ReadingOptions ->
-  Ptr NSURL ->
-  WritingOptions ->
-  (FilePath -> FilePath -> IO a) ->
-  IO a
-coordinateReadingThenWriting' fileCoordinator readingUrl readingOptions writingUrl writingOptions action = do
-  result <- newAccessorResult
-  throwingNSError $
-    m_NSFileCoordinator_coordinateReadingAndWritingItem
-      fileCoordinator
-      readingUrl
-      (fromReadingOptions readingOptions)
-      writingUrl
-      (fromWritingOptions writingOptions)
-      $ \newReadingUrl newWritingUrl -> runAccessorBody result do
-        readingPath <- filePathFromNSURL newReadingUrl
-        writingPath <- filePathFromNSURL newWritingUrl
-        action readingPath writingPath
-  accessorResult result
-
-coordinateWritingAndWriting' ::
-  Ptr NSFileCoordinator ->
-  Ptr NSURL ->
-  WritingOptions ->
-  Ptr NSURL ->
-  WritingOptions ->
-  (FilePath -> FilePath -> IO a) ->
-  IO a
-coordinateWritingAndWriting' fileCoordinator writingUrl1 writingOptions1 writingUrl2 writingOptions2 action = do
-  result <- newAccessorResult
-  throwingNSError $
-    m_NSFileCoordinator_coordinateWritingItem
-      fileCoordinator
-      writingUrl1
-      (fromWritingOptions writingOptions1)
-      $ \newWritingUrl1 -> runAccessorBody result do
-        writingPath1 <- filePathFromNSURL newWritingUrl1
-        -- an error of the second file is thrown here, in the body of the
-        -- first, and so becomes the result of the whole
-        coordinateWriting' fileCoordinator writingUrl2 writingOptions2 $
-          action writingPath1
-  accessorResult result
-
 -- | Prepares for the reading and writing of the files of the two arrays,
 -- and runs the action when that is done. An error of the preparing is
 -- thrown, as an error of reading or writing one file is.
@@ -341,28 +293,6 @@ coordinateWriting path isDirectory options action = runResourceT do
   liftIO $ coordinateWriting' fileCoordinator url options action
 #else
 coordinateWriting path _ _ action = action path
-#endif
-
-coordinateReadingThenWriting :: FilePath -> Bool -> ReadingOptions -> FilePath -> Bool -> WritingOptions -> (FilePath -> FilePath -> IO a) -> IO a
-#ifdef darwin_HOST_OS
-coordinateReadingThenWriting readingPath readingIsDirectory readingOptions writingPath writingIsDirectory writingOptions action = runResourceT do
-  (_, fileCoordinator) <- allocate nsFileCoordinator_init m_release
-  (_, readingUrl) <- allocateNSURL readingPath readingIsDirectory
-  (_, writingUrl) <- allocateNSURL writingPath writingIsDirectory
-  liftIO $ coordinateReadingThenWriting' fileCoordinator readingUrl readingOptions writingUrl writingOptions action
-#else
-coordinateReadingThenWriting readingPath _ _ writingPath _ _ action = action readingPath writingPath
-#endif
-
-coordinateWritingAndWriting :: FilePath -> Bool -> WritingOptions -> FilePath -> Bool -> WritingOptions -> (FilePath -> FilePath -> IO a) -> IO a
-#ifdef darwin_HOST_OS
-coordinateWritingAndWriting writingPath1 writingIsDirectory1 writingOptions1 writingPath2 writingIsDirectory2 writingOptions2 action = runResourceT do
-  (_, fileCoordinator) <- allocate nsFileCoordinator_init m_release
-  (_, writingUrl1) <- allocateNSURL writingPath1 writingIsDirectory1
-  (_, writingUrl2) <- allocateNSURL writingPath2 writingIsDirectory2
-  liftIO $ coordinateWritingAndWriting' fileCoordinator writingUrl1 writingOptions1 writingUrl2 writingOptions2 action
-#else
-coordinateWritingAndWriting writingPath1 _ _ writingPath2 _ _ action = action writingPath1 writingPath2
 #endif
 
 data FilesToCoordinate t = FilesToCoordinate
@@ -541,34 +471,12 @@ spec_coordinatedPathKept = do
       -- the body returns its path without looking at it
       keeping :: FilePath -> IO FilePath
       keeping = pure
-      keepingBoth :: FilePath -> FilePath -> IO (FilePath, FilePath)
-      keepingBoth = curry pure
   it "after reading" $ inTempFile \file ->
     coordinateReading file False defaultReadingOptions keeping
       `afterwards` file
   it "after writing" $ inTempFile \file ->
     coordinateWriting file False defaultWritingOptions keeping
       `afterwards` file
-  it "after reading then writing" $ inTempFile \file ->
-    coordinateReadingThenWriting
-      file
-      False
-      defaultReadingOptions
-      (file <> ".other")
-      False
-      defaultWritingOptions
-      keepingBoth
-      `afterwards` (file, file <> ".other")
-  it "after writing two files" $ inTempFile \file ->
-    coordinateWritingAndWriting
-      file
-      False
-      defaultWritingOptions
-      (file <> ".other")
-      False
-      defaultWritingOptions
-      keepingBoth
-      `afterwards` (file, file <> ".other")
   it "after accessing several files" $ inTempFile \file ->
     coordinateAccessing
       FilesToCoordinate
@@ -606,28 +514,6 @@ spec_coordinationFreesAutoreleased = do
   it "after writing" $ inTempFile \file -> do
     marker <-
       coordinateWriting file False defaultWritingOptions (const autoreleaseMarker)
-    wasFreed marker `shouldReturn` True
-  it "after reading then writing" $ inTempFile \file -> do
-    marker <-
-      coordinateReadingThenWriting
-        file
-        False
-        defaultReadingOptions
-        (file <> ".other")
-        False
-        defaultWritingOptions
-        (\_ _ -> autoreleaseMarker)
-    wasFreed marker `shouldReturn` True
-  it "after writing two files" $ inTempFile \file -> do
-    marker <-
-      coordinateWritingAndWriting
-        file
-        False
-        defaultWritingOptions
-        (file <> ".other")
-        False
-        defaultWritingOptions
-        (\_ _ -> autoreleaseMarker)
     wasFreed marker `shouldReturn` True
   it "after accessing several files, by the whole and by each access" $
     inTempFile \file -> do
@@ -715,22 +601,6 @@ spec_coordinationError = do
     coordinateReading' coordinator url defaultReadingOptions (const body)
   it "of writing" $ failsWithoutRunning \body coordinator url _ ->
     coordinateWriting' coordinator url defaultWritingOptions (const body)
-  it "of reading then writing" $ failsWithoutRunning \body coordinator url other ->
-    coordinateReadingThenWriting'
-      coordinator
-      url
-      defaultReadingOptions
-      other
-      defaultWritingOptions
-      (\_ _ -> body)
-  it "of writing two files" $ failsWithoutRunning \body coordinator url other ->
-    coordinateWritingAndWriting'
-      coordinator
-      url
-      defaultWritingOptions
-      other
-      defaultWritingOptions
-      (\_ _ -> body)
   it "of preparing to access several files" $
     failsWithoutRunning \body coordinator url other -> runResourceT do
       (_, reading) <- allocateNSArray [url]
@@ -824,28 +694,6 @@ spec_coordinatedBodyThrows = do
   it "passes on an error call" $ inTempFile \file ->
     coordinateReading file False defaultReadingOptions (\_ -> error "boom" :: IO ())
       `shouldThrow` anyErrorCall
-  it "passes on an exception thrown while reading then writing" $
-    inTempFile \file ->
-      coordinateReadingThenWriting
-        file
-        False
-        defaultReadingOptions
-        (file <> ".other")
-        False
-        defaultWritingOptions
-        (\_ _ -> throwing)
-        `shouldThrow` isThrown
-  it "passes on an exception thrown while writing two files" $
-    inTempFile \file ->
-      coordinateWritingAndWriting
-        file
-        False
-        defaultWritingOptions
-        (file <> ".other")
-        False
-        defaultWritingOptions
-        (\_ _ -> throwing)
-        `shouldThrow` isThrown
   it "passes on an exception thrown while accessing several files" $
     inTempFile \file ->
       coordinateAccessing
