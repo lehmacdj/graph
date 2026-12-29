@@ -169,8 +169,9 @@ app = "-"
 [[rule]]
 section = "ge"
 text = "The quoted text is the start of the first line, if the content is UTF-8 text on this device."
+ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#quotes the start of a large text, which it reads to its end"]
 app = "-"
-gap = "The tests give the list its texts, and none has a long text, several lines or a file that is missing."
+gap = "No test has a file that is missing."
 
 [[rule]]
 section = "ge"

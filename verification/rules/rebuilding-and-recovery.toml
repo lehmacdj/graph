@@ -2358,6 +2358,7 @@ ge = "-"
 [[rule]]
 section = "running-a-recovery"
 text = "A merge changes the graph id when that engine starts, and the iOS app then reopens the graph's session."
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#opensAgainOnceTheGraphIsAnother"]
 ge = "-"
 
 [[rule]]

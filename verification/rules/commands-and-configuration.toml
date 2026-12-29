@@ -189,7 +189,7 @@ app = "-"
 section = "how-ge-behaves"
 text = "nothing opens it any more but `ge backup`"
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph that the app removes from this device, also to read it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph that a newer program removes from this device, also to read it",
   "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph that the app removes, without the mark that says so",
 ]
 app = [

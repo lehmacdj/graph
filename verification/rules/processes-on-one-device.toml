@@ -83,6 +83,7 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsAllOfALogWithNews",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcesAChangeThatTurnsOutInvalid",
 ]
 ge = "-"
 
