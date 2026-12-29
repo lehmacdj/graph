@@ -1710,6 +1710,7 @@ gap = "The model checks unwanted syncing after replacement, not the restore inst
 [[rule]]
 section = "backups"
 text = "For a backup of a graph that wasn't synced then, it also says that if the graph has been synced since, `ge sync add` refuses the backup and names the merge that brings it in."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
 app = "-"
 
 [[rule]]

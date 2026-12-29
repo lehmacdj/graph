@@ -276,6 +276,7 @@ spec_backup = do
     for_ ["files-not-on-device", "graph-in-maintenance", "key", "--bucket"] (`saysNothingOf` local)
     local `shouldSatisfy` ("To put the backup back" `isInfixOf`)
     local `shouldSatisfy` ("Keep the old directory" `isInfixOf`)
+    local `shouldSatisfy` ("ge sync add refuses the backup and names the merge" `isInfixOf`)
     setMeta graph "mode" "synced"
     opened graph \g -> execute g.database "UPDATE change SET not_sent = 0" []
     for_ [1, 2] (removeFile . pathOf graph)
