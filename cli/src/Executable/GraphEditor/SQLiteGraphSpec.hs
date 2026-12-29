@@ -26,7 +26,18 @@ import Data.ByteString.Lazy qualified as BL
 import Data.List qualified as List
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
+import Effect.IOWrapper.GetTime (interpretTimeAsIO)
+import Effectful.Readline (runReadlineNonInteractive)
+import Executable.GraphEditor (notOpened, openingOnce)
+import Executable.GraphEditor.Completion (withSQLiteGraph)
 import Executable.GraphEditor.GoldenSpec
+import Graph.AppInterpreters
+  ( Env (..),
+    filesystemBehaviorSQLite,
+    printingErrorsAndWarnings,
+    runAppEffects,
+  )
+import Graph.Command (interpretCommand)
 import Graph.SystemNodes (fileExtensionsNID, fileHashesNID, importUrlsNID, memberLabelNID, mimeTypesNID, tagsNID)
 import Graph.SystemNodes.Shared
   ( hierarchyLabels,
@@ -36,6 +47,7 @@ import Graph.SystemNodes.Shared
     plainLabelsNID,
     systemNodeNamed,
   )
+import Models.Command.Parse (parseCommand)
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -3262,6 +3274,34 @@ spec_listedTags =
           any (`isInfixOf` l) [tshow (smallNID 5), tshow (smallNID 6)]
         ]
         `shouldBe` [["#t", "#u", "#w"], ["#w", "#x"]]
+
+-- | A node can have a hundred thousand links
+spec_goingToAHub :: Spec
+spec_goingToAHub =
+  it "goes to a node and shows its data without reading its links" do
+    let hub = smallNID 1
+        allocated line size = withSQLiteGraph (hubWith size) \env -> do
+          command <- either fail pure (parseCommand line)
+          let run =
+                runAppEffects
+                  runReadlineNonInteractive
+                  printingErrorsAndWarnings
+                  interpretTimeAsIO
+                  (filesystemBehaviorSQLite False)
+                  env
+                  (newIORef notOpened >>= \opened -> interpretCommand (openingOnce opened) command)
+          -- (what only the first run does)
+          run
+          bytes <- allocatedBy run
+          (view #now <$> readIORef env.history) `shouldReturn` hub
+          pure (fromIntegral bytes :: Double)
+        hubWith size tx = do
+          Store.setData tx hub (inlineContent "")
+          for_ [1 .. size] \n -> Store.insertEdge tx (Edge hub (smallNID 2) (smallNID (10 + n)))
+    for_ ["cd " <> tshow hub, "cd " <> tshow hub <> "; cat"] \line -> do
+      few <- allocated line 10
+      many' <- allocated line 1000
+      (line, many' / few) `shouldSatisfy` ((< 1.5) . snd)
 
 -- | A path that parts and meets twice, with n * n matches: of each, only the walk
 -- of the first route may stay in memory. With a solution kept for each, this

@@ -22,6 +22,15 @@ getNodeSem nid =
     Nothing -> throwMissing nid
     Just n -> pure n
 
+-- | Fail if the node isn't there, without reading its edges, which can be very
+-- many
+checkNodeThere ::
+  forall t effs.
+  (Members [GraphMetadataEditing' t, Error Missing] effs, Ord t) =>
+  NID ->
+  Eff effs ()
+checkNodeThere nid = void $ getNodeEdges @t nid Out (Just mempty) `onNothingM` throwMissing nid
+
 -- | nid `transitionsVia` t finds a node that can be transitioned to via the
 -- transition t from the node at nid. ThrowMissing if nid not in graph
 transitionsVia ::

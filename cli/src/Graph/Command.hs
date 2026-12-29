@@ -2330,7 +2330,7 @@ dataToShow ::
 dataToShow version = do
   n <- currentLocation
   sayingUnreadable . readingGraph $ do
-    _ <- subsumeUserError @Missing (getNodeSem @LabelRef n)
+    subsumeUserError @Missing (checkNodeThere @LabelRef n)
     case version of
       Nothing -> getRawData n
       Just v ->
@@ -2591,7 +2591,7 @@ runCommand' open = \case
       target <- the' err =<< Paths.queryTargets nid p
       -- every later command would start from a node that isn't there; an
       -- edge can only lead to one in a damaged graph
-      _ <- subsumeUserError @Missing (getNodeSem @LabelRef target)
+      subsumeUserError @Missing (checkNodeThere @LabelRef target)
       standing <- getStanding target
       when (standing.contents > 0) . warnText $
         "the data of "
