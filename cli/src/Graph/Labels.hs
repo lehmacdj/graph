@@ -25,6 +25,10 @@ import MyPrelude
 data Labels :: Effect where
   -- | What is known of each of the labels
   GetLabelInfos :: Set NID -> Labels m (Map NID LabelInfo)
+  -- | The labels of the node's edges, in both directions, but maybe without
+  -- some that have no text which begins with this one: of thousands of labels,
+  -- those worth asking 'GetLabelInfos' about, which takes far longer for each
+  LabelsBeginning :: Text -> NID -> Labels m (Set LabelRef)
   -- | The labels that something typed finds. A text finds the plain labels that
   -- have it, and those that the index has under it. An id finds that label if
   -- it exists; it is refused if the label doesn't have the text typed with it.

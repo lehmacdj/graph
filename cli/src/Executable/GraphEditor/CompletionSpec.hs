@@ -142,7 +142,7 @@ spec_completionInLines = do
   let parses = isRight . parseCommandLine
       labels = map ByText ["", "a", "ab", "a b", "c\"", ".", "--keep", "%last", "x"]
       at labelsAfter before after = do
-        let c = runIdentity (complete withoutGraph {labelsAt = pure . labelsAfter . walked} before after)
+        let c = runIdentity (complete withoutGraph {labelsAt = \h _ -> pure (labelsAfter (walked h))} before after)
         [dropEnd c.replaced before <> x.text | x <- c.candidates]
       cuts l = [T.splitAt i l | i <- [0 .. length l]]
       -- each place where a word or an operator begins
@@ -197,9 +197,11 @@ spec_completionProperties = do
             maybe False (`isPrefixOf` label) (openQuote typed)
               ==> test label typed (completed labels)
       completed labels line =
-        let steps _ = pure (map ByText labels)
-            c = runIdentity (complete withoutGraph {labelsAt = steps . walked} line "")
-         in ( dropEnd c.replaced line,
+        let offering ls = runIdentity (complete withoutGraph {labelsAt = \_ begun -> pure (map ByText (ls begun))} line "")
+            c = offering (const labels)
+            -- given only the labels that begin as it asks for
+            fewer = offering \begun -> filter (begun `isPrefixOf`) labels
+         in ( if fewer == c then dropEnd c.replaced line else "(other candidates)",
               [Completion (unpack x.text) (unpack x.listed) x.finished | x <- c.candidates]
             )
       heads = ["ls ", "mv x ", "ls x/", "ls (x & ", "ls x/(y | z/", "rm --dry-run "]
@@ -235,6 +237,8 @@ spec_completionProperties = do
         | h <- heads,
           let line = h <> typed
         ]
+  it "offers the same of the labels that begin as it asks for" $
+    typing \_ typed complete' -> fst (complete' ("ls " <> typed)) === "ls "
   it "offers no candidate twice" $
     typing \_ typed complete' ->
       let cs = map replacement (snd (complete' ("ls " <> typed))) in cs === ordNub cs

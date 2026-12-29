@@ -11,6 +11,7 @@ module DAL.Log.Labels
     -- * Finding labels
     LabelsFound (..),
     labelsWithText,
+    labelsBeginning,
 
     -- * What is known of a label
     isPlainLabel,
@@ -80,6 +81,21 @@ labelsWithText conn text = do
   pure LabelsFound {plain, indexed = toList (asSet (setFromList others))}
   where
     nids sql values = sort <$> (query conn sql values >>= traverse toNID . concat)
+
+-- | The labels of the node's edges, without the plain ones of which every text
+-- is in the database and begins otherwise ('LabelsBeginning'). Those are nearly
+-- all of a node with many, so only SQLite looks at them.
+labelsBeginning :: Connection -> Text -> NID -> IO (Set NID)
+labelsBeginning conn text n =
+  query
+    conn
+    "SELECT l FROM (SELECT DISTINCT l FROM edge WHERE s = ?1\
+    \ UNION ALL SELECT DISTINCT l FROM edge WHERE o = ?1) w\
+    \ WHERE NOT EXISTS (SELECT 1 FROM edge e WHERE e.s = ?2 AND e.l = w.l AND e.o = w.l)\
+    \ OR EXISTS (SELECT 1 FROM data d WHERE d.n = w.l\
+    \ AND ifnull(substr(d.inline, 1, length(?3)) = ?3, d.hash IS NOT NULL))"
+    [nidValue n, nidValue plainLabelsNID, SQLBlob (encodeUtf8 text)]
+    >>= fmap setFromList . traverse toNID . concat
 
 -- | The nodes that this one was merged into
 redirectsOf :: Connection -> NID -> IO [NID]

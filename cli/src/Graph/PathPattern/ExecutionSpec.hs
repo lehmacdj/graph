@@ -229,16 +229,16 @@ spec_walksThroughAHub = describe "allocation grows about as the nodes around a h
 spec_completionTransitions :: Spec
 spec_completionTransitions = do
   let offers g p = offersAt g (Here [] [After p])
-      offersAt g here =
-        first (either show show)
-          . runPureEff
+      offersAt g here = first (either show show) (beginningAt "" g here)
+      beginningAt begun g here =
+        runPureEff
           . evalStateLocal g
           . runInMemoryGraphMetadataEditing @Text
           . textLabelsEx
           . runStateLocal (mempty :: Map NID Int)
           . countingReads
           . runErrorNoCallStack @UserError
-          $ completionTransitions completionReads (smallNID 0) here
+          $ completionTransitions completionReads (smallNID 0) here begun
       labels = map tshow [100 .. 199 :: Int]
       star = [edge' 0 "a" 1, edge' 0 "b" 2] <> [edge' n l 9 | n <- [1, 2], l <- labels]
       readsOf p = maximumMay (toList (snd (offers (graphWithEdges star) p)))
@@ -253,6 +253,8 @@ spec_completionTransitions = do
       checked :: World -> [Int] -> Here P.Path -> Expectation
       checked w ns h = do
         let offered = fst (offersAt w.graph h)
+            -- given what the label begins with, only the others may be missing
+            beginning l = filter (== P.ByText l) <$> fst (beginningAt l w.graph h)
             matches q = any (\n -> not (null (finds w n q))) ns
             alternatives' q = toList (compilePath (filled h q)).alternatives
             found =
@@ -263,13 +265,32 @@ spec_completionTransitions = do
                   worldLabels
               ] ::
                 [P.TypedLabel]
+        for_ worldLabels \l ->
+          (show h, shownWorld w, first show (beginning l))
+            `shouldBe` (show h, shownWorld w, Right [P.ByText l | show (P.ByText l :: P.TypedLabel) `isInfixOf` offered])
         if all ((== 1) . length . (.routes)) (alternatives' marked)
           then (show h, shownWorld w, offered) `shouldBe` (show h, shownWorld w, show found)
           else (show h, shownWorld w, [l | l <- found, not (show l `isInfixOf` offered)]) `shouldBe` (show h, shownWorld w, [])
-  it "reads the nodes as often for many labels as for one" do
+  it "reads a node once for all of its labels, and once for each that a step names" do
     fst (offers (graphWithEdges star) [path| * |]) `shouldBe` show (map P.ByText labels :: [P.TypedLabel])
-    readsOf [path| * |] `shouldBe` Just 1
-    readsOf [path| a & b |] `shouldBe` Just 1
+    -- (and first whether the current node is there)
+    readsOf [path| * |] `shouldBe` Just 2
+    readsOf [path| a & b |] `shouldBe` Just 3
+  it "asks what is known only of the labels that begin as is typed, unless another step takes any" do
+    let asked begun p =
+          runPureEff
+            . evalStateLocal (graphWithEdges (star <> [edge' 9 "x" 1]))
+            . runInMemoryGraphMetadataEditing @Text
+            . textLabelsEx
+            . execStateLocal @(Set NID) mempty
+            . notingLabels
+            . runErrorNoCallStack @UserError
+            $ completionTransitions completionReads (smallNID 0) (Here [] [After p]) begun
+        asksFor begun p ls = asked begun p `shouldBe` setFromList (map textNID ls)
+    asksFor "10" [path| a |] ("a" : map tshow [100 .. 109 :: Int])
+    asksFor "10" [path| a & b |] (["a", "b"] <> map tshow [100 .. 109 :: Int])
+    asksFor "" [path| a |] ("a" : labels)
+    asksFor "10" [path| regex:"^a" |] (["a", "b"] <> labels)
   it "reads some of the nodes of a path that reaches very many" do
     let wide =
           graphWithEdges $
@@ -278,7 +299,8 @@ spec_completionTransitions = do
     for_ [([path| * |], ["c"]), ([path| */* |], ["d"]), ([path| (*/c | *)/* & */* |], ["c", "d"])] \(p, ls) -> do
       let (offered, counts) = offers wide p
       (shown p, offered) `shouldBe` (shown p, show (map P.ByText ls :: [P.TypedLabel]))
-      (shown p, sum (toList counts)) `shouldSatisfy` ((<= completionReads) . snd)
+      (shown p, length counts) `shouldSatisfy` ((<= completionReads) . snd)
+      (shown p, maximumMay (toList counts)) `shouldSatisfy` ((<= Just 2) . snd)
   it "reads some of the nodes also when each label leads to many others" do
     -- 100 labels lead to the origin, each from 300 nodes
     let sources = [(l, l * 1000 + n) | l <- [1 .. 100], n <- [1 .. 300]]
@@ -288,6 +310,21 @@ spec_completionTransitions = do
         (offered, counts) = offersAt many' (Here [] [InReverse, After [path| a |]])
     offered `shouldNotBe` "[]"
     sum (toList counts) `shouldSatisfy` (<= 3 * completionReads)
+  it "offers a label also where others lead to nodes that a later step reads" do
+    -- from node 2 the label leads to 500 nodes, and only half of them can be
+    -- read. The ones with an a are the later half, but the other label leads to
+    -- them from node 1, so they have been read.
+    let g =
+          graphWithEdges $
+            [edge' 0 ("x" :: Text) 1, edge' 0 "y" 2]
+              <> concat
+                [ [edge' (n + 5000) "other" 1, edge' (n + 5000) "want" 2, edge' 9 "a" (n + 5000), edge' (n + 1000) "want" 2]
+                | n <- [1 .. completionReads `div` 4]
+                ]
+        here = Here [] [After [path| x | y |], InReverse, After [path| a |]]
+        want = P.ByText "want" :: P.TypedLabel
+    fst (offersAt g here) `shouldSatisfy` (show want `isInfixOf`)
+    first show (elem want <$> fst (beginningAt "want" g here)) `shouldBe` Right True
   it "tries a label at each of many nodes" do
     let starts =
           graphWithEdges $

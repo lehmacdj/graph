@@ -95,6 +95,25 @@ spec_logLabels = do
       `shouldBe` map plainly [["1"], ["2", "another text"], ["299"], ["300"]]
     texts [n3, smallNID 5] `shouldBe` [plainly [], Just (OtherLabel mempty mempty mempty)]
 
+  it "finds the labels of a node that may begin with a text, and few others" $ inSystemGraph \g -> do
+    -- two texts that aren't in the database, and a label without one of its own
+    let long = replicate 2000 'b' :: Text
+        elsewhere text' = Content (contentHash (encodeUtf8 text')) 2000 Nothing
+    storeBlobsFor g [encodeUtf8 long]
+    unknown <- (n1 :) <$> writing g \tx -> for [long, "missing"] (labelWith tx . elsewhere)
+    (items, accent, others) <- writing g \tx -> do
+      items <- traverse (labelWith tx . inlineContent) ["item 1", "item 1", "a", "item 2"]
+      for_ (drop 2 items & take 1) \l -> setDataReplacing tx l [] (inlineContent "item in conflict")
+      accent <- labelFor tx "it\233"
+      others <- (:) <$> labelFor tx "ite" <*> traverse (labelWith tx) [Deleted]
+      for_ (unknown <> take 3 items <> [accent] <> others) \l -> insertEdge tx (Edge n3 l n2)
+      for_ (drop 3 items) \l -> insertEdge tx (Edge n2 l n3)
+      pure (items, accent, others)
+    let beginning t = reading g \conn -> labelsBeginning conn t n3
+    beginning "item" `shouldReturn` setFromList (unknown <> items)
+    beginning "it\233" `shouldReturn` setFromList (accent : unknown)
+    beginning "ite" `shouldReturn` setFromList (unknown <> items <> take 1 others)
+
   it "takes no text from bytes that aren't what their hash says" $ inSystemGraph \g -> do
     label <- writing g (`labelFor` "keep")
     let keep = contentHash "keep"
@@ -298,6 +317,13 @@ spec_logLabels = do
       query conn "SELECT count(*) FROM change" [] >>= \case
         [[SQLInteger count]] -> pure count
         other -> fail (show other)
+
+-- | A new plain label with this for its text
+labelWith :: Transaction -> Content -> IO NID
+labelWith tx content = do
+  n <- getStdRandom uniform
+  insertEdge tx (Edge plainLabelsNID n n)
+  n <$ setData tx n content
 
 -- | 'plainLabelFor', with a random id if it is new
 labelFor :: Transaction -> Text -> IO NID

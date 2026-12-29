@@ -93,7 +93,7 @@ Completion (`Models.Completion`):
   `Candidate {text :: Text, finished :: Bool, listed :: Text}`
   (`candidate` makes one listed as its text); `replaced` in code points.
 - `CompletionLookups m {nodesWithPrefix :: Text -> m [NID], labelsAt ::
-  Here Path -> m [TypedLabel], labelTextAsStored :: Text -> Text,
+  Here Path -> Text -> m [TypedLabel], labelTextAsStored :: Text -> Text,
   filePathsWithPrefix :: Text -> m [Text]}` is all
   completion asks of a graph and of the files that `:import` can name.
   `withoutGraph` has nothing. A `Here` is where a label stands

@@ -20,6 +20,7 @@ import Graph.Labels
 import Graph.SystemNodes.Shared (descriptionLabelNID)
 import Graph.Versions (SeenVersions (..))
 import Models.Augmentation.Standing
+import Models.Connect
 import Models.Edge
 import Models.Graph (Graph, emptyGraph)
 import Models.Label
@@ -40,6 +41,13 @@ textLabels = labels . metadata
     labels = interpret \_ -> \case
       GetLabelInfos ns ->
         pure (Map.mapMaybe id (Map.fromSet (fmap info . textOfNID) ns))
+      LabelsBeginning text nid ->
+        getNodeMetadata @Text nid <&> foldMap \n ->
+          setFromList
+            [ textLabelRef c.transition
+            | c <- toList (n.incoming <> n.outgoing),
+              text `isPrefixOf` c.transition
+            ]
       FindLabels typed -> case (textOfTyped typed, typed) of
         (Just t, _) -> pure (singletonSet (textNID t))
         (_, ById _ n) -> refuseNode n

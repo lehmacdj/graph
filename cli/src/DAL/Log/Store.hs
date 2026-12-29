@@ -196,7 +196,10 @@ connects ::
   Connection -> NID -> Direction -> Maybe (Set LabelRef) -> IO (Set (Connect LabelRef))
 connects conn n direction = \case
   Nothing -> rows "" []
-  Just labels -> concat <$> for (toList labels) \l -> rows " AND l = ?" [nidValue l.nid]
+  Just labels
+    | null labels -> pure mempty
+    | otherwise ->
+        rows " AND l IN (SELECT value FROM json_each(?))" [nidsValue (mapSet (.nid) labels)]
   where
     (near, far) = case direction of Out -> ("s", "o"); In -> ("o", "s")
     rows restriction values =

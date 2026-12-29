@@ -1190,7 +1190,9 @@ stepsForRead = 200
 -- | How far the search for labels may go
 data Search = Search
   { readsLeft :: Int,
-    stepsLeft :: Int
+    stepsLeft :: Int,
+    -- | the labels of a node that can begin as those asked for do
+    beginning :: Map NID (Set LabelRef)
   }
   deriving stock (Generic)
 
@@ -1208,19 +1210,20 @@ data Searched = Searched
 -- more nodes than are read, given how many that are, or very many edges. The path
 -- may go on, so walks needn't meet after the label, and others needn't have the
 -- same one: in @(a & b)/(c | d)@ the @a@ walk may take the @c@ and the @b@ walk the
--- @d@.
+-- @d@. Labels that aren't shown by a text which begins with the one given can be
+-- left out.
 completionTransitions ::
-  (PathReading r) => Int -> NID -> Here P.Path -> Eff r [P.TypedLabel]
-completionTransitions reads cur here = flip S.evalStateT mempty . flip S.evalStateT (Search reads (stepsForRead * reads)) $ do
+  (PathReading r) => Int -> NID -> Here P.Path -> Text -> Eff r [P.TypedLabel]
+completionTransitions reads cur here begun = flip S.evalStateT mempty . flip S.evalStateT (Search reads (stepsForRead * reads) mempty) $ do
   let move ns p = do
-        found <- searching ns [(lastEdges q, q) | q <- toList (queryPath p).alternatives]
+        found <- searching "" ns [(lastEdges q, q) | q <- toList (queryPath p).alternatives]
         ends <- for found \s -> foldMap (maybe (endOfAll s) singletonSet) <$> answersIn snd s
         toRead (fold ends)
       -- all routes of a query end at one vertex
       endOfAll s = candidateNodes s.candidates s.start (routeEnd (NE.head s.path.routes))
       lastEdges q = setFromList [h.edge | r <- toList q.routes, Just h <- [lastMay r.hops]]
   starts <- foldM move (singletonSet cur) here.moves
-  found <- searching starts (concatMap withAnyLabel (toList whole.alternatives))
+  found <- searching begun starts (concatMap withAnyLabel (toList whole.alternatives))
   let labels =
         sortOn listingOrder . ordNub $
           [ l
@@ -1255,18 +1258,40 @@ completionTransitions reads cur here = flip S.evalStateT mempty . flip S.evalSta
           routes = having <> meeting (foldMap vars having) (map before others)
           kept = setFromList (concat [r.root : map (.target) r.hops | r <- routes]) :: Set PVertex
        in q {tests = Map.restrictKeys q.tests kept, routes = fromMaybe q.routes (NE.nonEmpty routes)}
-    searching starts qs =
+    searching beginning starts qs =
       catMaybes
         <$> sequenceA
-          [ fmap (uncurry (Searched n asked q)) <$> loadPattern reading n q
+          [ fmap (uncurry (Searched n asked q)) <$> loadPattern (reading (labelsRead beginning asked q)) n q
           | n <- toList starts,
             (asked, q) <- qs
           ]
     answersIn answer s = answers takeOf s.asked answer s.candidates s.graph s.start s.path
-    reading =
+    -- which labels of a node are read where a step takes any: if only the steps
+    -- asked for do, the others needn't be known. Knowing them takes too long
+    -- at a node with tens of thousands of edges. But if the path goes on from
+    -- where those steps end, the nodes that the other labels lead to are read
+    -- too, and which nodes later steps may still read depends on what was read.
+    labelsRead beginning asked q n
+      | null beginning || any (\s -> takesAny s || s.source `member` ends) others = pure Nothing
+      | otherwise =
+          S.gets (lookup n . (.beginning)) >>= \case
+            Just ls -> pure (Just ls)
+            Nothing -> do
+              ls <- lift (lift (labelsBeginning beginning n))
+              S.modify' \s -> s {beginning = insertMap n ls s.beginning}
+              pure (Just ls)
+      where
+        steps = patternEdges q
+        others = Map.withoutKeys steps asked
+        ends = setFromList (map (.target) (toList (Map.restrictKeys steps asked))) :: Set PVertex
+    takesAny spec = case spec.matcher of
+      MLiteral _ -> False
+      _ -> True
+    reading ofAny =
       GraphReader
-        { -- with every label, since it is nodes that are counted
-          readEdges = \n direction _ -> lift (graphReader.readEdges n direction Nothing),
+        { readEdges = \n direction labels -> do
+            wanted <- maybe (ofAny n) (pure . Just) labels
+            lift (graphReader.readEdges n direction wanted),
           readNamed = lift . graphReader.readNamed,
           untested = \setting -> lift . graphReader.untested setting,
           lookedAt = \goesOn ns ->

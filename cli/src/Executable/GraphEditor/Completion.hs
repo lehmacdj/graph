@@ -147,7 +147,7 @@ spec_completeWith = do
   it "quotes a label that has to be, in a quote typed or not" do
     let quoting =
           Core.withoutGraph
-            { labelsAt = \_ -> pure ["hello world", "help"]
+            { labelsAt = \_ _ -> pure ["hello world", "help"]
             }
     completedTo quoting "ls \"hello w" `shouldReturn` ["ls \"hello world\""]
     completedTo quoting "ls hello"
@@ -169,7 +169,7 @@ spec_completeWith = do
     -- what haskeline puts in place of what is typed: the common part of
     -- the replacements
     let shared labels line = do
-          let lookups = Core.withoutGraph {labelsAt = \_ -> pure labels}
+          let lookups = Core.withoutGraph {labelsAt = \_ _ -> pure labels}
           (rest, cs) <- completeWith lookups (reverse line, "")
           length cs `shouldBe` length labels
           let common = foldr1Ex (\a b -> map fst (takeWhile (uncurry (==)) (zip a b)))
@@ -184,7 +184,7 @@ spec_completeWith = do
     shared ["\tb", "\tc"] "ls " `shouldReturn` "ls \"\\t"
     shared ["\1b", "\1c"] "ls " `shouldReturn` "ls \"\\1"
   it "lists the whole candidates whose common part it cuts" do
-    let lookups = Core.withoutGraph {labelsAt = \_ -> pure ["\t", "\n"]}
+    let lookups = Core.withoutGraph {labelsAt = \_ _ -> pure ["\t", "\n"]}
     (_, cs) <- completeWith lookups (reverse "ls ", "")
     map display cs `shouldBe` ["\"\\t\"", "\"\\n\""]
   it "leaves a file path with backslashes whole" do
@@ -216,7 +216,7 @@ graphLookups handling env =
               readingSQLiteGraph g ((`Store.nodesWithPrefix` prefix) . connection)
         )
           `catch` \(_ :: SomeException) -> pure [],
-      labelsAt = \here ->
+      labelsAt = \here beginning ->
         runAppEffects
           runReadlineNonInteractive
           handling
@@ -234,7 +234,8 @@ graphLookups handling env =
               -- when the node was merged into another
               let survivor n =
                     survivorOf getRedirects n >>= either throwError pure . meantBy n
-              completionTransitions completionReads nid =<< traverse (resolvingStubsWith absurd survivor) here,
+              meant <- traverse (resolvingStubsWith absurd survivor) here
+              completionTransitions completionReads nid meant beginning,
       labelTextAsStored = case env.store of
         NodeFiles -> id
         SQLiteStore _ -> toNFC,

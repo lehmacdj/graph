@@ -65,9 +65,10 @@ data Completions = Completions
 data CompletionLookups m = CompletionLookups
   { -- | The nodes whose id begins with these base62 characters.
     nodesWithPrefix :: Text -> m [NID],
-    -- | The labels that a path can have here so that it matches something. The
+    -- | The labels that a path can have here so that it matches something, but
+    -- maybe without some whose text doesn't begin with this one. The
     -- paths are ones that commands run ('checkCopies').
-    labelsAt :: Here Path -> m [TypedLabel],
+    labelsAt :: Here Path -> Text -> m [TypedLabel],
     -- | The text of a label that is typed, in the form that the graph
     -- compares and stores texts in.
     labelTextAsStored :: Text -> Text,
@@ -84,7 +85,7 @@ withoutGraph :: (Applicative m) => CompletionLookups m
 withoutGraph =
   CompletionLookups
     { nodesWithPrefix = \_ -> pure [],
-      labelsAt = \_ -> pure [],
+      labelsAt = \_ _ -> pure [],
       labelTextAsStored = id,
       filePathsWithPrefix = \_ -> pure []
     }
@@ -140,7 +141,7 @@ complete lookups before afterwards =
         | Just h <- plain =<< here -> do
             let rest = restOfWord e afterwards
             labelCandidates lookups.labelTextAsStored typed (null rest) . filter (takes form)
-              <$> lookups.labelsAt h
+              <$> lookups.labelsAt h (beginningOf lookups.labelTextAsStored typed)
         | otherwise -> pure []
       ANodeId ->
         map (\n -> candidate (tshow n) False) <$> lookups.nodesWithPrefix (drop 1 typed)
@@ -207,6 +208,15 @@ fileCandidate p = Candidate p False (snd (T.breakOnEnd "/" name) <> slash)
   where
     (name, slash) = maybe (p, "") (,"/") (T.stripSuffix "/" p)
 
+-- | What the texts of all 'labelCandidates' begin with, as far as that is easily
+-- told: up to an escape, what is typed is in the text as it is
+beginningOf :: (Text -> Text) -> Text -> Text
+beginningOf asStored typed = case openQuote typed of
+  Nothing -> asStored typed
+  Just said ->
+    maybe "" (\(common, _, _) -> common) $
+      T.commonPrefixes (asStored said) (T.takeWhile (/= '\\') (drop 1 typed))
+
 -- | The labels that begin with what is typed. All are in quotes when one of
 -- them has to be, so that they share what is typed (haskeline puts what they
 -- share in place of it), unless the word goes on after the cursor.
@@ -257,7 +267,7 @@ spec_complete = do
           { nodesWithPrefix = \prefix -> do
               S.modify (<> ["nodes " <> prefix])
               pure (filter ((prefix `isPrefixOf`) . nidRepresentation) nids),
-            labelsAt = \h -> do
+            labelsAt = \h _ -> do
               S.modify (<> ["labels " <> tshow (walked h)])
               pure (labels (walked h)),
             labelTextAsStored = id,
@@ -384,7 +394,7 @@ spec_complete = do
             ""
           ]
         quoting =
-          withoutGraph {labelsAt = pure . quotingLabels . walked}
+          withoutGraph {labelsAt = \h _ -> pure (quotingLabels (walked h))}
         quotes before replaced texts =
           it (show before) $
             runIdentity (complete quoting before "")
@@ -477,7 +487,7 @@ spec_complete = do
     it "offers a label by its id, and one without a text before a text is typed" do
       let lookups =
             withoutGraph
-              { labelsAt = \_ ->
+              { labelsAt = \_ _ ->
                   Identity [ById (Just "a b") (smallNID 1), ById Nothing (smallNID 2), memberLabel]
               }
           offered before = map (.text) (runIdentity (complete lookups before "")).candidates
@@ -489,14 +499,14 @@ spec_complete = do
       offered "text " `shouldBe` ["\"a b\"" <> at 1, "."]
       offered "dd " `shouldBe` []
     it "completes a word up to the cursor as it is written, though others need quotes" do
-      let lookups = withoutGraph {labelsAt = \_ -> Identity ["ab", "a b"]}
+      let lookups = withoutGraph {labelsAt = \_ _ -> Identity ["ab", "a b"]}
           offered before = map (.text) . (.candidates) . runIdentity . complete lookups before
       offered "ls a" "b/c" `shouldBe` ["a"]
       for_ ["", "/c", " & b"] \rest ->
         offered "ls a" rest `shouldBe` ["\"ab\"", "\"a b\""]
     it "quotes a label that a command would read as an option" do
       let options =
-            withoutGraph {labelsAt = \_ -> Identity ["--dry-run", "-x"]}
+            withoutGraph {labelsAt = \_ _ -> Identity ["--dry-run", "-x"]}
           offered before = map (.text) (runIdentity (complete options before "")).candidates
       offered "rm " `shouldBe` ["\"--dry-run\"", "-x"]
       offered "rm --d" `shouldBe` ["\"--dry-run\""]
@@ -504,7 +514,7 @@ spec_complete = do
       offered "rm -" `shouldBe` ["\"--dry-run\"", "\"-x\""]
     it "offers a label that parses back, quoted or not" $
       property \(pack -> l) ->
-        let single = withoutGraph {labelsAt = \_ -> Identity [ByText l]}
+        let single = withoutGraph {labelsAt = \_ _ -> Identity [ByText l]}
             parsed before =
               [ either (const Nothing) Just (parsePath x.text)
               | x <- (runIdentity (complete single before "")).candidates

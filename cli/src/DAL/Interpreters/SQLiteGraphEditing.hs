@@ -106,6 +106,8 @@ runGraphEditingSQLite g access action = do
           ( \_ -> \case
               GetLabelInfos ns ->
                 db (labelInfos tx ns)
+              LabelsBeginning text n ->
+                db $ mapSet labelRef <$> Labels.labelsBeginning conn text n
               FindLabels typed -> db (labelsTyped tx typed)
               TextsNotRead setting labels
                 -- (what is too long is skipped all the same)
