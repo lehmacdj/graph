@@ -136,6 +136,8 @@ extension LogStore {
         if !needsUpgrade, try !tables.hasChangesThatWaitForAnUpdate() {
             try tables.dropNotices(.upgradeNeeded)
         }
+        // Part of the bucket can't be read, so what it lacked before still counts.
+        if missing == nil, try tables.repairStage() != .reading { return try forgetWhatIsBack() }
         // A repair is about to find out, and nothing is said until then.
         guard let missing, !missing.isEmpty,
             try tables.repairStage() != .reading
@@ -150,6 +152,18 @@ extension LogStore {
             .intersection(missing.changes)
         try tables.setRanges(SyncStateKey.missingDismissed, dismissed)
         try setNotice(of: missing)
+    }
+
+    /// Takes changes out of the missing ones that the listing did show, or that a repair has just
+    /// marked to be sent.
+    private func forgetWhatIsBack() throws {
+        try noLongerMissing(try tables.ranges(SyncStateKey.missingChanges).ranges.flatMap {
+            try db.rows(
+                """
+                SELECT n FROM change WHERE n >= ? AND n < ?
+                  AND (not_sent = 1 OR n IN (SELECT change FROM segment_change))
+                """, [$0.lowerBound, $0.upperBound]).map { $0.int(0) }
+        })
     }
 
     /// Takes changes that a segment from the bucket brought out of the missing

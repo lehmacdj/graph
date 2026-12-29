@@ -89,8 +89,13 @@ extension LogStore {
             else { return .hasToWait }
             // It takes no edits yet, so all that it holds came from the bucket.
             if try tables.maintenance() == .joining { return .isAsked }
-            return try awaitsListing && tables.syncState(SyncStateKey.lastListing) != nil
-                ? .isAsked : .awaitsListing
+            guard awaitsListing, try tables.syncState(SyncStateKey.lastListing) != nil else {
+                return .awaitsListing
+            }
+            guard try tables.unusableObjects().newer.isEmpty else {
+                throw LogStoreError.listingNeedsUpgrade
+            }
+            return .isAsked
         }
         let now = try read {
             try checkRequest()

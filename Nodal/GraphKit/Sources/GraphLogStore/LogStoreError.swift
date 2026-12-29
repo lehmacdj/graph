@@ -58,6 +58,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// This device isn't retired, since it holds this many changes that the bucket is known to
     /// lack.
     case bucketLacksChanges(Int, URL)
+    /// This device isn't retired, since a newer program has written to the bucket. So no listing
+    /// can tell whether the bucket lacks what this device holds.
+    case listingNeedsUpgrade
     /// Something has changed since the caller looked at the graph.
     case lookAgain
 
@@ -141,6 +144,11 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + " that this device holds, maybe as the only one. "
                 + "\(shellCommand("ge sync repair", shellQuoted(directory.path))) sends what the "
                 + "bucket lacks. With --force it is retired without that (changes-missing)"
+        case .listingNeedsUpgrade:
+            "This device wasn't retired, since a newer version of this program has written to the "
+                + "bucket, so this one can't tell whether the bucket lacks anything that this device "
+                + "holds. Update this program first. With --force it is retired without that "
+                + "(upgrade-needed)"
         case .lookAgain:
             "This graph, or what other devices have sent, has changed since it was looked at, so "
                 + "more could be lost than was said. Nothing was changed. Try again (look-again)"

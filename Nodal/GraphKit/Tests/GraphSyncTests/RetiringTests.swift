@@ -591,6 +591,36 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// No listing can tell then what the bucket lacks, so what is known stays until a repair, and
+    /// nothing confirms that everything is sent.
+    @Test func newerFormatInTheBucket() async throws {
+        let (a, b) = try await pair()
+        try await loseAChange(of: a)
+        try await a.cycle()
+        #expect(try await a.store.missingChangesHeld() == 1)
+        let key = "\(testGraph.hex)/ops/v2/x"
+        try await world.old.bucket.put(key, .data(Data([1])))
+        world.clock.advance(by: .seconds(86_400))
+        try await a.cycle()
+        #expect(try await !a.store.syncState().isListingDue)
+        #expect(try await a.store.missingChangesHeld() == 1)
+        #expect(try await a.store.notices().contains { $0.contains("(changes-missing)") })
+        await expectFailure("(changes-missing)") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+
+        try await a.store.requestRepair()
+        await expectFailure("(upgrade-needed)") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        #expect(try await a.store.missingChangesHeld() == 0)
+        #expect(try await !a.store.notices().contains { $0.contains("(changes-missing)") })
+        #expect(try await !a.store.isAsked())
+        try await world.old.bucket.delete(key)
+        #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        try await expectWhole([a, b])
+    }
+
     /// The listing finds an edit that the index lacks. That is sent, and listed again.
     @Test func listingFindsAnUnsentEdit() async throws {
         let (a, b) = try await pair()
