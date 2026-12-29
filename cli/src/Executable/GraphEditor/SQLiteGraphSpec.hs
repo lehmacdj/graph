@@ -1248,12 +1248,12 @@ spec_sqliteGraph = againIfGeIsKilled do
       decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
       withLogGraph "ge test" (pure ()) dir \g ->
         query g.database "SELECT count(*) FROM node" [] `shouldReturn` [[SQLInteger 0]]
-  it "refuses a graph that the app removes from this device, also to read it" $
+  it "refuses a graph that a newer program removes from this device, also to read it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
           removing =
-            "the graph is being removed from this device by the Nodal app; open the app"
-              <> " to finish that (graph-in-maintenance: removing)\n"
+            "the graph is being removed from this device by a newer version of the program,"
+              <> " which has to finish that; this version can't (graph-in-maintenance: removing)\n"
       _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
       withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "INSERT INTO meta VALUES ('maintenance', 'removing')" []

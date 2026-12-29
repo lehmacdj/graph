@@ -35,6 +35,13 @@ import Testing
             == "the system could not do it: Directory not empty (errno 66)")
     }
 
+    /// In the words of `ge`. No screen of the app could finish it.
+    @Test func saysWhoFinishesRemovingAGraph() {
+        #expect(GraphStoreError.inMaintenance(.removing).description
+            == "The graph is being removed from this device by a newer version of the program, "
+            + "which has to finish that; this version can't (graph-in-maintenance: removing)")
+    }
+
     @Test func describesErrorsOfFoundation() throws {
         let missing = "/nowhere/\(UUID().uuidString)/a"
         let read = #expect(throws: (any Error).self) { try Data(contentsOf: URL(filePath: missing)) }

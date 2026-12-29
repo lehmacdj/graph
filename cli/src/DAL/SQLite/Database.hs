@@ -245,8 +245,8 @@ inMaintenance = \case
         <> " (graph-in-maintenance: rebuilding)"
   "removing" ->
     OtherError $
-      "the graph is being removed from this device by the Nodal app; open the app"
-        <> " to finish that (graph-in-maintenance: removing)"
+      "the graph is being removed from this device by a newer version of the program,"
+        <> " which has to finish that; this version can't (graph-in-maintenance: removing)"
   what ->
     OtherError $
       "the graph is being changed by the sync service ("
