@@ -77,10 +77,14 @@ class NodalUITests: XCTestCase {
     @MainActor private func checkHidden(_ name: String, in app: XCUIApplication) throws {
         let secret = "gk1-made-up"
         let field = app.secureTextFields[name]
-        // a form has only the rows near those that show, so on a small screen this one can be missing until
-        // someone scrolls to it
+        // a form has only the rows near those that show, so on a small screen or with large text this one can
+        // be missing until someone scrolls to it
         let end = Date.now + 20
-        while !field.waitForExistence(timeout: 2), Date.now < end { app.swipeUp() }
+        while !field.waitForExistence(timeout: 2), Date.now < end {
+            // not swipeUp, which moves nothing while the keyboard covers the lower part of the screen
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)))
+        }
         XCTAssertTrue(field.exists, "no secure field “\(name)” in \(app.debugDescription)")
         XCTAssertFalse(app.textFields[name].exists)
         func check(_ count: Int, _ how: String) {
