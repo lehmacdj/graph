@@ -133,6 +133,12 @@ spec_logLabels = do
     isKnown
     bytesAre "keep"
 
+  it "finds a label in conflict by either text" $ inSystemGraph \g -> do
+    label <- writing g (`labelFor` "one")
+    writing g \tx -> setDataReplacing tx label [] (inlineContent "other")
+    for_ ["one", "other"] \t ->
+      reading g (`labelsWithText` t) `shouldReturn` LabelsFound [label] []
+
   it "goes by the text that the user gives a system label" $ inSystemGraph \g -> do
     own <- maybe (fail "no label") pure (lookup "description" hierarchyLabels)
     let shown = shownText . Label descriptionLabelNID <$> info g descriptionLabelNID

@@ -163,7 +163,7 @@ app = [
 [[rule]]
 section = "plain-labels"
 text = "until it is resolved the label is found by either text"
-gap = "No test looks for a label in conflict by a typed text."
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#finds a label in conflict by either text"]
 
 [[rule]]
 section = "plain-labels"
