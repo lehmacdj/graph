@@ -80,9 +80,13 @@ spec_systemFailure = do
       `shouldBe` "its disk can only be read; use another place (errno 30)"
     systemFailure (failing eIO Nothing)
       `shouldBe` "its disk could not read or write it, and may be failing or gone (errno 5)"
-  it "gives the system's text and the number of a code without words" $
+  it "gives the system's text and the number of a code without words" do
+    -- (which is another one on Linux than on macOS)
+    let Errno number = eNOTEMPTY
     systemFailure (failing eNOTEMPTY (Just "/g"))
-      `shouldBe` "can't use /g: the system could not do it: Directory not empty (errno 66)"
+      `shouldBe` "can't use /g: the system could not do it: Directory not empty (errno "
+      <> tshow number
+      <> ")"
   it "gives the kind of an error without a code" $
     systemFailure (IOError Nothing InvalidArgument "hGetContents" "cannot decode byte 255" Nothing (Just "/g/a"))
       `shouldBe` "can't use /g/a: the system could not do it: cannot decode byte 255 (invalid argument)"
