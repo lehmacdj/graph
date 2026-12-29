@@ -21,6 +21,8 @@ Once a day while it runs, and at its start if the last one is more than a day ol
 
 This is needed because a refused upload leaves its segment behind. A reader that goes by positions can miss it. It also finds a log whose status is gone. A year of edits on four devices takes about 75 requests.
 
+It also compares the marks of the changes that aren't sent with the index by which they are found (`change_not_sent`), and sends what a damaged index hid. Until then, a client may call the graph synced although an edit isn't sent: comparing the two reads the whole table, and no edit is lost by the delay. [AGENT CHOICE: compare-unsent-at-listing]
+
 ### What the bucket lacks
 
 After a complete listing, the engine compares it with what it holds. Two things show a loss:

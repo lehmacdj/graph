@@ -99,11 +99,9 @@ The content says what kind of file it is, and the extension says which one exact
 
 ### When a file changes
 
-A command that sets a node's data corrects its types in the same change, but only where the content leaves no doubt. A type that contradicted the old content too was set by the user, and stays. If `ge` can't tell what the old content was, it corrects nothing. [AGENT CHOICE: types-and-extensions-together]
+A command of `ge` that sets a node's data corrects its types in the same change, but only where the content leaves no doubt. A type that contradicted the old content too was set by the user, and stays. If `ge` can't tell what the old content was, it corrects nothing. [AGENT CHOICE: types-and-extensions-together]
 
 `ge check-types` finds what this misses: content that wasn't on the device, edits in the app, and changes that two devices made at once. It only lists. Its exit code is 0 all the same, since a type that doesn't fit is no damage. [AGENT CHOICE: check-types]
-
-The app recognizes only text, so it corrects only a bookmark that became a note. [AGENT CHOICE: types-and-extensions-together]
 
 ## Importing node files
 

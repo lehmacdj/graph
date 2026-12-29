@@ -251,7 +251,7 @@ app = "-"
 
 [[rule]]
 section = "how-ge-behaves"
-text = 'The warning says how many changes wait to be sent, also if there are none (above 100,000 it says "at least 100000")'
+text = 'The warning says how many changes wait to be sent (above 100,000 it says "at least 100000"). With none, it says nothing of them'
 ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 

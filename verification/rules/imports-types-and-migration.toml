@@ -408,7 +408,7 @@ app = [
 
 [[rule]]
 section = "when-a-file-changes"
-text = "A command that sets a node's data corrects its types in the same change, but only where the content leaves no doubt."
+text = "A command of `ge` that sets a node's data corrects its types in the same change, but only where the content leaves no doubt."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects a type that fitted the old data and contradicts the new, in one change",
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects nothing that the content leaves in doubt, or that the user set",
@@ -446,15 +446,6 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#lists the files whose types don't fit, with commands that correct them",
 ]
 app = "-"
-
-[[rule]]
-section = "when-a-file-changes"
-text = "The app recognizes only text, so it corrects only a bookmark that became a note."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#firstDataGetsItsType",
-]
-gap = "The test shows that another type stays. The type of a bookmark that became a note stays too: `GraphEditor.write` corrects nothing, and the app has no way yet to change a text."
 
 [[rule]]
 section = "importing-node-files"
