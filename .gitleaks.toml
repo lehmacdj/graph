@@ -11,7 +11,6 @@ description = "Published or generated test vectors: hashes and example keys"
 targetRules = ["generic-api-key"]
 paths = [
   '''^docs/storage-sync-vectors/[^/]+\.json$''',
-  '''^Nodal/GraphKit/Tests/GraphStoreTests/Resources/blake3_test_vectors\.json$''',
   '''^Nodal/GraphKit/Tests/GraphSyncTests/Resources/sigv4/''',
 ]
 

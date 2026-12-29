@@ -1,4 +1,4 @@
-[![CI](https://github.com/lehmacdj/graph/actions/workflows/ci.yml/badge.svg)](https://github.com/lehmacdj/graph/actions/workflows/ci.yml)
+[![CI](https://github.com/lehmacdj/graph/actions/workflows/cli.yml/badge.svg)](https://github.com/lehmacdj/graph/actions/workflows/cli.yml)
 
 # graph
 This project is an attempt to construct a more expressive datastructure than a filesystem tree for organizing data. It allows users to organize arbitrary binary data in a graph structure with labeled links to other data. The basic format is extremely simple, for each node in the graph with nid `n` there are two files `n`.json and `n`.data (`n`.data may not exist if there is no data associated with a node, which can occur if the node is metadata only acting kind of like a directory).
