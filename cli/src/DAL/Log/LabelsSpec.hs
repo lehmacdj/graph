@@ -271,6 +271,17 @@ spec_logLabels = do
     label <- writing g (`labelFor` "a label")
     withTransaction g Reading id (`describeAction` AddEdge (Edge n1 label n2))
       `shouldReturn` ("would add the edge " <> tshow n1 <> " -\"a label\"-> " <> tshow n2)
+
+  it "counts the contents that a dry run would replace, as lists do" $ inSystemGraph \g -> do
+    let alone content = writing g \tx -> ensureNode tx n1 >> act tx (SetData n1 content [])
+        replacing = withTransaction g Reading id \tx -> do
+          versions <- dataVersions (connection tx) n1
+          describeAction tx (SetData n1 Deleted (map (.tag) versions))
+    alone (inlineContent "a")
+    alone (inlineContent "a")
+    replacing `shouldReturn` ("would delete the data of " <> tshow n1)
+    alone (inlineContent "b")
+    replacing `shouldReturn` ("would delete the data of " <> tshow n1 <> ", replacing 2 versions")
   where
     n1 = smallNID 1
     n2 = smallNID 2

@@ -34,7 +34,7 @@ import DAL.Log.Blobs (BlobNotDownloaded (..), blobMissing, tryReadBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.Log.Store
-import DAL.SQLite.Database (Connection, Mode (..), SQLData (..), query)
+import DAL.SQLite.Database (Connection, Mode (..), SQLData (..), Tag (..), query)
 import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Text.Normalize qualified as Normalize
@@ -293,26 +293,29 @@ descriptions :: [(NID, Text)]
 descriptions = mapMaybe (.description) systemNodes
 
 -- | What a dry run says of an action that it would take
-describeAction :: Transaction -> Action tag -> IO Text
+describeAction :: Transaction -> Action Tag -> IO Text
 describeAction tx = \case
   AddEdge e -> ("would add the edge " <>) <$> describeEdge e
   RemoveEdge e _ -> ("would remove the edge " <>) <$> describeEdge e
   AddNode n _ _ -> pure $ "would add the node " <> tshow n
   RemoveNode n _ -> pure $ "would remove the node " <> tshow n
   SetData n (Content _ size _) replaced ->
-    pure $
-      "would set the data of "
-        <> tshow n
-        <> " ("
-        <> tshow size
-        <> " bytes)"
-        <> replacing replaced
+    (("would set the data of " <> tshow n <> " (" <> tshow size <> " bytes)") <>)
+      <$> replacing replaced
   SetData n Deleted replaced ->
-    pure $ "would delete the data of " <> tshow n <> replacing replaced
+    (("would delete the data of " <> tshow n) <>) <$> replacing replaced
   where
-    replacing versions
-      | length versions > 1 = ", replacing " <> tshow (length versions) <> " versions"
-      | otherwise = ""
+    -- versions with the same content are one to the user, as in a list
+    replacing versions = do
+      count <- if length versions > 1 then length . ordNub <$> traverse contentOf versions else pure 0
+      pure if count > 1 then ", replacing " <> tshow count <> " versions" else ""
+    -- by its hash. The tables have lost the version by now.
+    contentOf tag@(Tag change i) =
+      storedOperation (connection tx) change <&> \bytes ->
+        case drop (fromIntegral i) . operationActions <$> bytes of
+          Just (SetData _ content _ : _) -> Right (contentDigest content)
+          -- this change wrote it
+          _ -> Left tag
     describeEdge e = do
       label <- Label e.transition <$> labelInfo tx e.transition
       pure $
