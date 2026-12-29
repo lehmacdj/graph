@@ -179,6 +179,23 @@ gap = "This comparison covers Azure and the in-memory store."
 
 [[rule]]
 section = "discovery"
+text = "A request in which nothing moves for 60 seconds fails"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#aSilentRequestEnds"]
+ge = "-"
+gap = "The test reads the session's setting, and waits for no request."
+
+[[rule]]
+section = "discovery"
+text = "A listing also fails if a continuation token comes twice or 1,000 pages in a row are empty"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#endlessListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#editsGoThoughNoListingWorks",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportAfterAFailedListing",
+]
+ge = "-"
+
+[[rule]]
+section = "discovery"
 text = "isn't used if its last page arrives more than an hour after its first request began"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong",

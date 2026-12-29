@@ -211,6 +211,9 @@ package struct HTTPTransport: Sendable {
     package static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.urlCache = nil
+        // If nothing is sent or received for so long, a request fails. For all of it, the default
+        // of 7 days stays, since a large file on a slow connection can rightly take hours.
+        configuration.timeoutIntervalForRequest = 60
         configuration.httpMaximumConnectionsPerHost = 2 * RemoteGraph.fetchesInFlight + 4
         return URLSession(configuration: configuration)
     }()

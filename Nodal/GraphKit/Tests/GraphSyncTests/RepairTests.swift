@@ -1100,13 +1100,16 @@ extension LogStore {
     }
 
     /// Without the bucket, uploads of files wait, so that they are counted.
-    @Test func reportAfterAFailedListing() async throws {
+    @Test(arguments: [false, true])
+    func reportAfterAFailedListing(isEndless: Bool) async throws {
         let device = try await device()
         for byte in UInt8(1)...3 { try await addFile(device, byte) }
+        let front = front
         front.before { request, key in
-            if request == .list, key.hasSuffix("/blobs/v1/") {
-                throw InMemoryObjectStore.Fault(.list).error
-            }
+            guard request == .list else { return }
+            let isOfFiles = key.hasSuffix("/blobs/v1/")
+            front.repeatsPages.change { $0 = isOfFiles && isEndless }
+            if isOfFiles, !isEndless { throw InMemoryObjectStore.Fault(.list).error }
         }
         try await device.store.requestRepair()
         for occasion in [SyncEngine.Occasion.now, .flush, .now] {
@@ -1115,6 +1118,7 @@ extension LogStore {
         #expect(await bucket.keys.allSatisfy { !$0.contains("/blobs/") })
         #expect(try await device.store.repairReport()?.files == nil)
         front.before(nil)
+        front.repeatsPages.change { $0 = false }
         #expect(try await finish(device).files == 3)
         try await expectWhole([device])
     }

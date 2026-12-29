@@ -130,6 +130,9 @@ final class HookedStore: ObjectStore {
     /// Sizes that the bucket gives instead of the objects' own.
     let sizes = Shared<[String: Int64]>([:])
 
+    /// Whether every page of a listing is its first one again.
+    let repeatsPages = Shared(false)
+
     /// How often each object was fetched whole.
     var gets: [String: Int] { counts.withLock { $0 } }
 
@@ -184,9 +187,11 @@ final class HookedStore: ObjectStore {
         maxKeys: Int?
     ) async throws -> ListPage {
         try await perform(.list, prefix) {
+            let isEndless = repeatsPages.value
             var page = try await bucket.list(
                 prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-                continuationToken: continuationToken, maxKeys: maxKeys)
+                continuationToken: isEndless ? nil : continuationToken, maxKeys: maxKeys)
+            if isEndless { page.nextContinuationToken = "again" }
             page.objects = page.objects.map(withItsSize)
             return page
         }

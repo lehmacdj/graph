@@ -170,33 +170,38 @@ extension ObjectStore {
         }
     }
 
-    /// Hands on a listing page by page.
+    /// Hands on a listing page by page. Throws if it gets nowhere.
     func forEachPage(
         prefix: String, delimiter: String? = nil, startAfter: String? = nil,
         isolation: isolated (any Actor)? = #isolation,
         _ body: (ListPage) async throws -> Void
     ) async throws {
         var token: String?
+        var progress = ListingProgress(prefix: prefix)
         repeat {
             let page = try await list(
                 prefix: prefix, delimiter: delimiter, startAfter: startAfter,
                 continuationToken: token, maxKeys: nil)
             try await body(page)
-            token = page.nextContinuationToken
+            token = try progress.token(after: page)
         } while token != nil
     }
 
     /// The first page of a listing that has an object, or its last page. A page can be empty
-    /// before the end of the listing.
+    /// before the end of the listing, as it may be on Azure where it passes older versions, which
+    /// aren't shown. So that these don't make many small pages, only the first has the limit.
+    /// - Parameter maxKeys: the most keys of the first page, which mostly is the only one.
     func firstPage(
         prefix: String, startAfter: String? = nil, maxKeys: Int
     ) async throws -> ListPage {
         var page = ListPage(objects: [], commonPrefixes: [], nextContinuationToken: nil)
+        var progress = ListingProgress(prefix: prefix)
         repeat {
             page = try await list(
                 prefix: prefix, delimiter: nil, startAfter: startAfter,
-                continuationToken: page.nextContinuationToken, maxKeys: maxKeys)
-        } while page.objects.isEmpty && page.nextContinuationToken != nil
+                continuationToken: page.nextContinuationToken,
+                maxKeys: page.nextContinuationToken == nil ? maxKeys : nil)
+        } while try page.objects.isEmpty && progress.token(after: page) != nil
         return page
     }
 
@@ -211,6 +216,30 @@ extension ObjectStore {
             prefixes += $0.commonPrefixes
         }
         return (objects, prefixes)
+    }
+}
+
+/// Ends a listing whose pages would go on for ever, since the engine sends no edits while
+/// it lists.
+struct ListingProgress {
+    /// A page can be empty before the end of a listing, but surely not so many in a row.
+    static let mostEmptyPages = 1_000
+    let prefix: String
+    private var tokens: Set<String> = []
+    private var emptyPages = 0
+
+    init(prefix: String) { self.prefix = prefix }
+
+    /// The token of the next page, or nil after the last one.
+    mutating func token(after page: ListPage) throws -> String? {
+        guard let token = page.nextContinuationToken else { return nil }
+        emptyPages = page.objects.isEmpty && page.commonPrefixes.isEmpty ? emptyPages + 1 : 0
+        guard tokens.insert(token).inserted, emptyPages < Self.mostEmptyPages else {
+            throw ObjectStoreError.invalidResponse(
+                "the listing for \(prefix) seems to have no end, since its pages repeat or stay "
+                    + "empty (endless-listing)")
+        }
+        return token
     }
 }
 

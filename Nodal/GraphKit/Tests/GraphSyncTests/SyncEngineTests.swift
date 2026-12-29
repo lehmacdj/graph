@@ -721,6 +721,27 @@ extension LogStore {
         #expect(try await other.engine.completeCycle().errors == [])
     }
 
+    /// A listing that would never end is reported, and isn't taken for complete. The edits go in
+    /// the same cycle, and the next one lists again.
+    @Test func editsGoThoughNoListingWorks() async throws {
+        let device = try await TestDevice(front, clock)
+        #expect(try await device.engine.completeCycle().error == nil)
+        let listed = try await device.store.syncState().lastListing
+        #expect(listed != nil)
+        front.repeatsPages.change { $0 = true }
+        clock.advance(by: .seconds(86_400))
+        try await device.addNode()
+        let cycle = await device.engine.cycle(.now)
+        #expect(cycle.error?.contains("Unexpected response from object storage: the listing") == true)
+        #expect(cycle.error?.contains("(endless-listing)") == true)
+        #expect(cycle.sent == 1)
+        #expect(try await device.store.syncState().lastListing == listed)
+
+        front.repeatsPages.change { $0 = false }
+        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(try await device.store.syncState().lastListing != listed)
+    }
+
     /// After many failures in a row, only the next discovery lets pinned files go on.
     @Test func filesGoOnAfterADiscovery() async throws {
         let (_, device) = try await devicesWithFiles(40)

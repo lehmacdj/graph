@@ -286,6 +286,73 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
     var requests: [URLRequest] { StubURLProtocol.requests.withLock { $0 } }
 
+    enum Endless: CaseIterable { case sameToken, twoTokens, emptyPages }
+
+    /// A listing that would never end fails. Until then the engine sends no edits.
+    @Test(arguments: Endless.allCases) func endlessListing(kind: Endless) async throws {
+        let count = Mutex(0)
+        let s3 = store { _ in
+            let page = count.withLock { $0 += 1; return $0 }
+            // So that the test ends without the check too.
+            if page > 2_000 { return .init(500) }
+            let token = switch kind {
+            case .sameToken: 0
+            case .twoTokens: page % 2
+            case .emptyPages: page
+            }
+            let object = """
+                <Contents><Key>p/k</Key><Size>7</Size><ETag>"e1"</ETag>
+                <LastModified>2026-10-21T07:00:00.000Z</LastModified></Contents>
+                """
+            return .init(200, [:], """
+                <ListBucketResult><IsTruncated>true</IsTruncated>
+                <NextContinuationToken>\(token)</NextContinuationToken>
+                \(kind == .emptyPages ? "" : object)</ListBucketResult>
+                """)
+        }
+        let error = ObjectStoreError.invalidResponse(
+            "the listing for p/ seems to have no end, since its pages repeat or stay empty "
+                + "(endless-listing)")
+        await #expect(throws: error) { try await s3.forEachPage(prefix: "p/") { _ in } }
+        let expected = switch kind {
+        case .sameToken: 2
+        case .twoTokens: 3
+        case .emptyPages: ListingProgress.mostEmptyPages
+        }
+        #expect(requests.count == expected)
+    }
+
+    /// The only object comes after many that the listing counts and doesn't show, such as
+    /// older versions of it.
+    @Test func firstPageAfterManyHiddenObjects() async throws {
+        let hidden = 2_500
+        let s3 = store { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!
+                .queryItems!
+            func number(_ name: String) -> Int? {
+                query.first { $0.name == name }?.value.flatMap { Int($0) }
+            }
+            let start = number("continuation-token") ?? 0
+            let end = min(start + (number("max-keys") ?? 1_000), hidden + 1)
+            let object = """
+                <Contents><Key>p/k</Key><Size>7</Size><ETag>"e1"</ETag>
+                <LastModified>2026-10-21T07:00:00.000Z</LastModified></Contents>
+                """
+            return .init(200, [:], """
+                <ListBucketResult><IsTruncated>\(end <= hidden)</IsTruncated>
+                \(end <= hidden ? "<NextContinuationToken>\(end)</NextContinuationToken>" : object)
+                </ListBucketResult>
+                """)
+        }
+        let page = try await s3.firstPage(prefix: "p/", maxKeys: 1)
+        #expect(page.objects.map(\.key) == ["p/k"])
+        #expect(requests.count == 4)
+    }
+
+    @Test func aSilentRequestEnds() {
+        #expect(HTTPTransport.session.configuration.timeoutIntervalForRequest == 60)
+    }
+
     @Test func requestsAndResponses() async throws {
         let s3 = store { request in
             switch (request.httpMethod!, request.url!.path) {
