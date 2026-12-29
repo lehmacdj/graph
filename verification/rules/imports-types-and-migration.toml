@@ -577,6 +577,7 @@ formal = [
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#names the placeholders of node files beside damage",
   "cli/src/Graph/Import/NodeFilesSpec.hs#names the conflict copies of a missing node file beside damage",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#names few of many conflict copies beside damage, and all in the list",
 ]
 app = "-"
 

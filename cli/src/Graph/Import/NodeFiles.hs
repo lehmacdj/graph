@@ -528,7 +528,7 @@ report source target imported ls = do
       OnlyInFile -> []
       ToSee
         | length cases > 20 -> saying what (map short (take 10 cases) <> ["and " <> tshow (length cases - 10) <> " more"])
-      UpToThree -> saying what (map short (take 3 cases) <> ["and " <> tshow (length cases - 3) <> " more" | length cases > 3])
+      UpToThree -> saying what (upToThree (map short cases))
       _
         | length cases > 3 && extent == Few || extent == CountOnly -> saying what []
         | otherwise -> saying what (map short cases)

@@ -27,7 +27,7 @@ import Data.Text.Encoding.Error (lenientDecode)
 import Error.UserError
 import Graph.Import.NodeFiles.Fixes
 import Graph.Import.NodeFiles.Plan
-import Graph.Import.NodeFiles.Source (counted, shownTime)
+import Graph.Import.NodeFiles.Source (counted, shownTime, upToThree)
 import Graph.SystemNodes
 import Models.Edge
 import Models.NID
@@ -380,12 +380,13 @@ confirm ask contents repair nodes = do
 -- | Whether to repair the damage in what was read, or to look again. Given are
 -- the problems, what to look at first, and what the repairs do and all of them,
 -- if they are enough.
-askOfDamage :: Maybe Ask -> FilePath -> [Text] -> [Text] -> Maybe (Text, [Text]) -> IO Bool
-askOfDamage ask' source problems first' repair = case ask' of
+askOfDamage :: Maybe Ask -> FilePath -> [Text] -> (Maybe Text, [Text]) -> Maybe (Text, [Text]) -> IO Bool
+askOfDamage ask' source problems (placeholders, copies) repair = case ask' of
   Nothing ->
     throwIO . OtherError . intercalate "\n" $
       [pack source <> " wasn't imported, since it is damaged: " <> title <> maybe "" ((", such as " <>) . short) (headMay problems)]
         <> first'
+        <> ["In a terminal, the import can list all of these files." | length copies > 3]
         <> ["In a terminal, the import offers to repair this in the new graph." | isJust repair]
   Just ask ->
     choose
@@ -399,12 +400,15 @@ askOfDamage ask' source problems first' repair = case ask' of
           Just _ -> [("", "stop", Nothing), ("r", "repair this in the new graph only", Just True), ("g", "look again", Just False)]
           Nothing -> [("", "look again", Just False)]
       )
-      ( [("a", "list all", Left (map ("  " <>) (problems <> foldMap (("Repairs:" :) . snd) repair)))]
+      ( [("a", "list all", Left (map ("  " <>) (problems <> allCopies <> foldMap (("Repairs:" :) . snd) repair)))]
           <> [("q", "stop", Right Nothing)]
       )
       >>= maybe stopped pure
   where
     title = counted (length problems) "problem" <> " (damaged-graph)"
+    -- the commands in these have to stay whole
+    first' = toList placeholders <> upToThree copies
+    allCopies = if length copies > 3 then "Conflict copies of missing node files:" : copies else []
 
 -- | Ask to look again after the graph changed
 askOfChanges :: Ask -> [Text] -> IO ()

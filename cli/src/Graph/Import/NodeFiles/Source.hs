@@ -21,6 +21,7 @@ module Graph.Import.NodeFiles.Source
     userAttributes,
     shownName,
     counted,
+    upToThree,
     spec_sourceFiles,
   )
 where
@@ -183,15 +184,16 @@ placeholders :: SourceFiles -> [(NID, Bool, FilePath)]
 placeholders files =
   [(n, ".json.icloud" `isSuffixOf` name, name) | name <- keys files, Just n <- [placeholderOf name]]
 
--- | What may hold nodes whose files are missing: placeholders, and conflict
--- copies without the file that they are copies of, with commands for a shell.
--- The first argument is the directory.
-besideMissingNodeFiles :: FilePath -> SourceFiles -> [Text]
+-- | What may hold nodes whose files are missing: placeholders, all in one
+-- line, and conflict copies without the file that they are copies of, a line
+-- for each file. Both with commands for a shell. The first argument is the
+-- directory.
+besideMissingNodeFiles :: FilePath -> SourceFiles -> (Maybe Text, [Text])
 besideMissingNodeFiles dir files =
-  [ counted (length missing) "node file" <> " not downloaded from iCloud. To download: " <> command ["brctl download", dir]
-  | not (null missing)
-  ]
-    <> map (uncurry copied) (mapToList copies)
+  ( justIfTrue (not (null missing)) $
+      counted (length missing) "node file" <> " not downloaded from iCloud. To download: " <> command ["brctl download", dir],
+    map (uncurry copied) (mapToList copies)
+  )
   where
     missing = [n | (n, True, _) <- placeholders files]
     copies =
@@ -238,6 +240,10 @@ insteadOfFile = \case
 counted :: Int -> Text -> Text
 counted 1 what = "1 " <> what
 counted count what = tshow count <> " " <> what <> "s"
+
+-- | The first three of these lines, and how many more there are
+upToThree :: [Text] -> [Text]
+upToThree ls = take 3 ls <> ["and " <> tshow (length ls - 3) <> " more" | length ls > 3]
 
 -- | What each conflict copy is, with whether the original has all of it
 describeConflictCopies :: FilePath -> SourceFiles -> IO [(Bool, Text)]

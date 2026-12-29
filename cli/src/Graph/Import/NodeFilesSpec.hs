@@ -219,6 +219,24 @@ spec_importNodeFiles = do
     removeFile (source </> copyOf (n 1) "3")
     void $ readProcess_ (proc "bash" ["-c", command])
     importing'
+  it "names few of many conflict copies beside damage, and all in the list" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        copyOf i = digits (n i) <> " 2.json"
+        named text = [i | i <- [1 .. 5], pack (copyOf i) `isInfixOf` text]
+        more = "and 2 more"
+        inTerminal = "In a terminal, the import can list all of these files."
+        rename i = renameFile (metadataFile source (n i)) (source </> copyOf i)
+    write source [Edge nilNID (tshow i) (n i) | i <- [1 .. 5]] []
+    traverse_ rename [1 .. 3]
+    refused <- (importing source target *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
+    (named refused, inTerminal `isInfixOf` refused) `shouldBe` ([1, 2, 3], False)
+    traverse_ rename [4, 5]
+    refused' <- (importing source target *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
+    named refused' `shouldBe` [1, 2, 3]
+    filter (`elem` [more, inTerminal]) (lines refused') `shouldBe` [more, inTerminal]
+    (_, asked) <- answering source target ["a", "q"]
+    map named asked `shouldBe` [[1, 2, 3], [1 .. 5]]
+    map ((("  " <> more) `elem`) . lines) asked `shouldBe` [True, False]
   it "takes a node file that is no file for damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         nodeFile = metadataFile source (n 1)
