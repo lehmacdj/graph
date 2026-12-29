@@ -356,6 +356,7 @@ library
     , pcre-light
     , prettyprinter
     , prettyprinter-ansi-terminal
+    , process
     , profunctors
     , random
     , random-shuffle
@@ -517,6 +518,7 @@ executable ge
     , pcre-light
     , prettyprinter
     , prettyprinter-ansi-terminal
+    , process
     , profunctors
     , random
     , random-shuffle
@@ -673,6 +675,7 @@ test-suite graph-test
     , pcre-light
     , prettyprinter
     , prettyprinter-ansi-terminal
+    , process
     , profunctors
     , random
     , random-shuffle

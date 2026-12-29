@@ -69,6 +69,7 @@ dependencies:
 - effectful-th
 - prettyprinter
 - prettyprinter-ansi-terminal
+- process
 - profunctors
 - QuickCheck
 - random

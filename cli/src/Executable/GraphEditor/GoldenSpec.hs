@@ -49,7 +49,9 @@ import System.Posix.Signals
     signalProcess,
     signalProcessGroup,
   )
+import System.Process (CmdSpec (..))
 import System.Process.Typed
+import System.Process.Typed.Internal (ProcessConfig (..))
 import Test.Hspec (around_)
 import Test.Tasty.Golden
 import UnliftIO.Concurrent (threadDelay)
@@ -299,6 +301,12 @@ geEnvironment dataHome environment =
 -- (by a 'timeout' around it) the whole group is killed first: @ge@ and
 -- whatever it started.
 --
+-- Perl makes the group and then becomes @ge@. With 'setCreateGroup' the process
+-- library forks (https://github.com/haskell/process/issues/391), one test at a
+-- time, and a fork copies the page tables of the test program, which has several
+-- GB after some tests. On GitHub's Linux a test with a single fork took 0.5
+-- seconds.
+--
 -- 'readProcess' alone did not end a run at a timeout. Its cleanup closes
 -- the pipes of stdout and stderr before it stops the process, and closing
 -- one waits for the thread that reads it, which waits for the end of the
@@ -311,8 +319,7 @@ readGeProcess ::
 readGeProcess config = E.mask \restore -> do
   running <-
     startProcess $
-      config
-        & setCreateGroup True
+      config {pcCmdSpec = inOwnGroup config.pcCmdSpec}
         & setStdout byteStringOutput
         & setStderr byteStringOutput
   -- the number of the group: the process's, which stays the group's while
@@ -339,6 +346,11 @@ readGeProcess config = E.mask \restore -> do
   let (code, _, _) = ran
   _ <- notKilled code
   pure ran
+  where
+    inOwnGroup = \case
+      RawCommand program arguments ->
+        RawCommand "perl" ("-e" : "setpgrp; exec { $ARGV[0] } @ARGV; die" : program : arguments)
+      ShellCommand line -> inOwnGroup (RawCommand "sh" ["-c", line])
 
 data BaseGraphLine
   = BaseEdge (Edge Text)
