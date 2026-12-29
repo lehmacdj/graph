@@ -113,7 +113,7 @@ contentOfNewGraph :: FilePath -> FilePath -> IO Content
 contentOfNewGraph graphDir file = withBinaryFile file ReadMode \h -> do
   -- before any of it is copied, which takes long and may fill the disk
   hFileSize h >>= refuseTooLarge
-  L.hGetContents h >>= inlineOr \bytes ->
+  readPieces h >>= inlineOr \bytes ->
     fmap fileContent . writeBlob graphDir syncToDrive bytes $ \temporary digest -> do
       let path = blobPath graphDir digest
       createDirectoryIfMissing True (takeDirectory path)
@@ -179,7 +179,7 @@ hashFile file =
 -- it, or the reason why it can't be read. An error about another file fails.
 readingFile :: FilePath -> (LByteString -> IO a) -> IO (Either IOException a)
 readingFile file action =
-  (Right <$> withBinaryFile file ReadMode (L.hGetContents >=> action)) `catch` \e ->
+  (Right <$> withBinaryFile file ReadMode (readPieces >=> action)) `catch` \e ->
     if ioe_filename e == Just file then pure (Left e) else throwIO e
 
 -- | Run each action with what stores a blob, and have all blobs in place when
@@ -332,7 +332,7 @@ tryStreamBlob ::
   FilePath -> ByteString -> (ByteString -> IO ()) -> IO (Either UserError (Maybe FileData))
 tryStreamBlob graphDir digest each =
   tryIfPresent path $ withBinaryFile path ReadMode \h -> do
-    (actual, size) <- L.hGetContents h >>= hashPieces (const each)
+    (actual, size) <- readPieces h >>= hashPieces (const each)
     pure (justIfTrue (actual == digest) (FileData path digest size))
   where
     path = blobPath graphDir digest

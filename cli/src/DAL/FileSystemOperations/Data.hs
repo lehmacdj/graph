@@ -3,10 +3,9 @@
 module DAL.FileSystemOperations.Data where
 
 import DAL.DirectoryFormat
-import DAL.Log.ContentHash (hashPieces)
+import DAL.Log.ContentHash (hashPieces, readPieces)
 import DAL.RawGraph
 import DAL.Serialization (ifFileThere, readFileIfThere)
-import Data.ByteString.Lazy qualified as L
 import Error.Catching
 import Error.Interrupt (fromExceptionVia)
 import Error.UserError
@@ -84,7 +83,7 @@ nodeDataHasHash_ nid fileExtension digest =
   readingNodeData hasHash nid fileExtension
   where
     hasHash path = withBinaryFile path ReadMode \h ->
-      (== digest) . fst <$> (L.hGetContents h >>= hashPieces (\_ _ -> pure ()))
+      (== digest) . fst <$> (readPieces h >>= hashPieces (\_ _ -> pure ()))
 
 writeNodeData_ ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
@@ -119,7 +118,7 @@ copyForNodeData_ nid extension file created = do
         openBinaryTempFileWithDefaultPermissions (takeDirectory path) (takeFileName path <> ".tmp")
       created copy $> opened
     flip finally (hClose target) do
-      (digest, _) <- L.hGetContents source >>= hashPieces (\_ -> hPut target)
+      (digest, _) <- readPieces source >>= hashPieces (\_ -> hPut target)
       when (digest /= file.digest) . throwIO $ fileChanged file
     pure file {path = copy}
 

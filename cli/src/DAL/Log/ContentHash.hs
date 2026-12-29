@@ -13,9 +13,11 @@ module DAL.Log.ContentHash
     hashPiece,
     endHashing,
     hashPieces,
+    readPieces,
 
     -- * Tests
     test_contentHash,
+    spec_readPieces,
   )
 where
 
@@ -24,7 +26,7 @@ import Data.ByteArray qualified as ByteArray
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import MyPrelude
-import System.IO.Unsafe (unsafePerformIO)
+import System.IO.Unsafe (unsafeInterleaveIO, unsafePerformIO)
 import Utils.Testing.External
 #if !defined(darwin_HOST_OS)
 import Crypto.Hash qualified as Crypton
@@ -111,6 +113,30 @@ hashPieces each bytes = do
           size' `seq` go size' pieces
   size <- go 0 (L.toChunks bytes)
   (,size) <$> endHashing hashing
+
+-- | The rest of the file, read as it is used, like 'L.hGetContents', but up to
+-- 1 MiB at once: the 32 KiB of that one make copying a file several times slower.
+-- The first pieces are smaller, since most files are.
+readPieces :: Handle -> IO LByteString
+readPieces h = L.fromChunks <$> pieces 32768
+  where
+    pieces size = unsafeInterleaveIO do
+      piece <- B.hGetSome h size
+      if null piece then pure [] else (piece :) <$> pieces (min 1048576 (2 * size))
+
+spec_readPieces :: Spec
+spec_readPieces =
+  it "reads all of a file, in few pieces" $ withSystemTempFile "pieces" \path h -> do
+    hClose h
+    let content = L.toStrict (L.take 5000000 (L.cycle (L.pack [0 .. 250])))
+    for_ [content, take 100 content, ""] \bytes -> do
+      B.writeFile path bytes
+      pieces <- withBinaryFile path ReadMode \source -> do
+        pieces <- L.toChunks <$> readPieces source
+        length pieces `seq` pure pieces
+      concat pieces == bytes `shouldBe` True
+      -- 32 to 512 KiB are nearly 1 MiB, and 4 MiB remain
+      length pieces `shouldSatisfy` (<= 9)
 
 test_contentHash :: TestTree
 test_contentHash =
