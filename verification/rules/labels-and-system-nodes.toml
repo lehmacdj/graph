@@ -695,7 +695,7 @@ gap = "No test of ge types a text with several indexed labels."
 
 [[rule]]
 section = "typing-labels"
-text = "It leaves out labels whose texts are not on the device."
+text = "A label whose text is not on the device is offered as `*@id`."
 app = "-"
 
 [[rule]]

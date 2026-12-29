@@ -88,11 +88,7 @@ ge = "-"
 
 [[rule]]
 section = "the-database-is-the-channel"
-text = "A client that waits registers for the notification before it commits what it waits on."
-
-[[rule]]
-section = "the-database-is-the-channel"
-text = "After it registers, it checks the state once, so it can't miss a notification in between."
+text = "A client that waits registers for the notification and then checks the state once, so it can't miss a notification in between."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -397,7 +393,7 @@ gap = "The tests also allow GRAPH_SYNCD to select a program without the installe
 
 [[rule]]
 section = "the-macos-service"
-text = "The user picks a graph's directory in the Mac app once, and the app keeps a security-scoped bookmark."
+text = "The user picks a graph's directory in the Mac app once, and the app keeps a bookmark."
 ge = "-"
 
 [[rule]]

@@ -173,7 +173,7 @@ A typed text is converted to NFC and hashed. Through the `data_hash` index (see 
 - **In a construction,** a step that must create an edge chooses its label from what the text finds. One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous, with each listed as `text@N`. If there is none, the plain label for the text is used. Where the walk can follow an existing edge, it does, as in any construction.
 - **A stub as a label** means the stub itself in a query. Creating an edge labelled by one is refused (see Commands that rearrange facts: Stubs).
 
-**Completion** may scan the labels of the edges at a node, without an index of label texts. Nodes rarely have more than about 1,000 edges, and larger ones may take longer. It leaves out labels whose texts are not on the device. It offers each label as a listing would write it, so one that isn't plain and isn't indexed is offered as `text@L`.
+**Completion** may scan the labels of the edges at a node, without an index of label texts. Nodes rarely have more than about 1,000 edges, and larger ones may take longer. A label whose text is not on the device is offered as `*@id`. It offers each label as a listing would write it, so one that isn't plain and isn't indexed is offered as `text@L`.
 
 **Output can be typed back.** `ge` writes labels in a listing by these rules:
 
