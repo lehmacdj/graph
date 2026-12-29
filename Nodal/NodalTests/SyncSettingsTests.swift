@@ -7,7 +7,7 @@
 
 import Foundation
 import GraphEncryption
-import GraphLogStore
+@testable import GraphLogStore
 import GraphStore
 import GraphSync
 import LocalAuthentication
@@ -199,6 +199,33 @@ import Testing
             return
         }
         #expect(text == "Interrupted. The graph stays paused (interrupted)")
+    }
+
+    /// Repairing the bucket comes first, and the page says so with its own names.
+    @Test func doesNotRetireWhileTheBucketLacksChanges() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        try await whileSyncing {
+            try await eventually("the first sync") { try await !store.syncState().isFirstSyncPending }
+            try await eventually("the upload") { try await store.syncStatus().unsent == 0 }
+            var missing = MissingChanges()
+            (missing.changes, missing.count) = (RangeSet(1..<2), 1)
+            try await store.recordListing(missing: missing, needsUpgrade: false)
+            settings.retireThisDevice()
+            let action = try #require(settings.action)
+            #expect(action.explanation?.contains("repair the bucket first") == true)
+            action.start(action.choices[0])
+            guard case .failed(let text) = try await end(settings) else {
+                Issue.record("\(action.phase)")
+                return
+            }
+            #expect(text == "This device wasn't retired, since the bucket lacks 1 change that this device "
+                + "holds, maybe as the only one. “Repair the bucket” in the sync settings sends what the "
+                + "bucket lacks. With “Retire without sending” it is retired without that (changes-missing)")
+            #expect(try await !store.syncState().isRetired)
+        }
     }
 
     /// As when its window is closed: nobody can answer or stop it any more.
