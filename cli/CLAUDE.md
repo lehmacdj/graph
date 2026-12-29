@@ -15,7 +15,6 @@ Use the `language-design` skill when designing or changing the semantics of the 
 
 - **[SQLite graphs](docs/sqlite-graphs.md)** - Graphs stored in a SQLite database (a log of operations and its tables) and a blob store instead of node files: creating them, how commands differ on them, the modules that implement them, and their tests.
 
-- **[WebAssembly](docs/wasm.md)** - Reference for the wasm module (path parsing, syntax feedback, completion) for the browser extension: its JavaScript and Haskell APIs, how to build and test it, and what code it compiles must not reach. Its history and decisions are in [docs/archive/wasm-plan.md](docs/archive/wasm-plan.md).
-
+- **[WebAssembly](docs/wasm.md)** - Reference for the wasm module (path parsing, syntax feedback, completion) for the browser extension: its JavaScript and Haskell APIs, how to build and test it, and what code it compiles must not reach.
 - **[Testing Best Practices](docs/Testing.md)** - Guidelines for writing tests, including in-file tests, test utilities, golden tests, and avoiding cyclic imports.
 
