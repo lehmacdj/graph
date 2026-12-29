@@ -382,7 +382,7 @@ gap = "The vectors would have to be changed too, but nothing compares them with 
 
 [[rule]]
 section = "system-nodes"
-text = "An import of a node-file graph refuses before it writes anything if one of these nodes has data, the origin included"
+text = "If one of these nodes has data in a node-file graph, the origin included, an import moves the data to a new node (`system-node-data`, see Importing node files)."
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",

@@ -750,7 +750,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "must not be inside the source (`target-inside-source`) in iCloud Drive (`target-in-icloud`) or on a network drive (`target-on-network-drive`)"
+text = "must not be inside the source (`target-inside-source`), in iCloud Drive (`target-in-icloud`) or on a network drive (`target-on-network-drive`)."
 formal = ["import/check.py#check_cases"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses places that can't be used, without leaving anything",
@@ -761,10 +761,10 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "A damaged source is refused (`damaged-graph`), with a message that names `fsck` and `fix`."
+text = "Enter stops. If `fix` couldn't repair everything, the import can only look again."
 formal = ["import/check.py#check_refusal"]
 ge = [
-  "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#repairs damage only in the new graph, and only if told to",
 ]
 app = "-"
 
@@ -795,7 +795,7 @@ gap = "That it isn't used again is only checked by the folders that stay."
 
 [[rule]]
 section = "importing-node-files"
-text = "So the import stops if the source has a time later than now (`times-in-the-future`)."
+text = "So the import asks if the source has a time later than now (`times-in-the-future`)."
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses times later than now, unless they are to be cut",
@@ -804,7 +804,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "`--cut-future-times` imports them, and those nodes show the moment of the import"
+text = "If the times are, those nodes show the moment of the import. `--cut-future-times` gives that answer without a question."
 formal = ["import/check.py#check_seeds"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses times later than now, unless they are to be cut",
@@ -848,7 +848,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "Only a conflict copy of iCloud (`<id> 2.data`, `<id> 2.json`) gets a warning, at the end of the summary"
+text = "Only a conflict copy of iCloud (`<id> 2.data`, `<id> 2.json`) is named at the end"
 formal = ["import/check.py#check_report"]
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out files that it doesn't know, and says what conflict copies are",
@@ -867,7 +867,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "What belongs to a node but can't be read still stops the import (`unreadable-files`), with a list of all of it: a placeholder of iCloud (`.<id>.json.icloud`, `.<id>.data.icloud`), which has to be downloaded first"
+text = "What belongs to a node but can't be read is asked about (`unreadable-files`)"
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
@@ -915,7 +915,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "If one of them is used for anything else, the import refuses (`nodes-left-out-in-use`)."
+text = "If one of them is used for anything else, that has to be settled first (`nodes-left-out-in-use`)."
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#lists every other use of what it leaves out",
@@ -934,7 +934,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "if it leads to nothing, it is left out, and otherwise it is listed with what it leads to"
+text = "if it leads to nothing, it is left out, and otherwise it counts as in use"
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#leaves out a date that doesn't exist only if it leads to no node",
@@ -943,7 +943,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "The import also refuses if a label under `import-urls` is not an http or https URL that can be split"
+text = "Also in use is `import-urls` with a label that is not an http or https URL that can be split"
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#splits URLs, and refuses labels that aren't URLs",
@@ -952,7 +952,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "It refuses too if an edge from `system-nodes` has the name of a system node that is directly under it in the new graph, and leads to another node (`system-name-in-use`)"
+text = "An edge from `system-nodes` that has the name of a system node that is directly under it in the new graph, and leads to another node, needs another name (`system-name-in-use`)"
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses an edge from system-nodes that has the name of another system node",
@@ -1084,12 +1084,6 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "So one round of tidying up is usually enough. In rare combinations, another run of the import lists what the first round brought up."
-formal = ["import/check.py#check_commands"]
-app = "-"
-
-[[rule]]
-section = "importing-node-files"
 text = "Where a node loses a tag or its place in a list in one of these cases, the import names the edge at the end."
 formal = ["import/check.py#check_report"]
 ge = [
@@ -1133,7 +1127,44 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "lists all cases of all kinds at once, each with its nodes and labels as `ge` prints them"
+text = "At a terminal, the import asks one question for each kind below, in this order, with the number of cases and up to two of them."
+formal = ["import/check.py#check_settled"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#has for each question the choices that it shows",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "**Enter never drops anything,** so that it is safe to press it at every question."
+formal = ["import/check.py#check_settled"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#settles all at once that loses nothing, with Enter only",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "**Look again** reads the source once more, after the user downloaded a file, say, and keeps the answers so far."
+formal = []
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#gives commands that a shell runs as they stand, looks again, and keeps the answers",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "Nothing stays behind, and it says that nothing was changed (`import-stopped`)."
+formal = []
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#leaves nothing behind and the source as it is if it is stopped at any question",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks at a terminal what it can't import as it is, also while its messages go through tee",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "the import asks nothing. It refuses, with one line for each kind: how many there are, the code and one case."
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
@@ -1142,8 +1173,26 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "the import refuses and names that edge, and the nodes that lose a time with it"
-formal = ["import/check.py#check_refusal"]
+text = "All nodes that these fixes make hang from one new node, to which the origin leads by `migrated-nodes`"
+formal = ["import/check.py#check_settled"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#has for each question the choices that it shows",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If there is more, all of it is in a file beside the new graph, `<dir>.import.txt` or the first free name with a number, whose path it prints."
+formal = ["import/check.py#check_report"]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#writes a long list to a file beside the new graph",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "that edge has to go, and with it the times below it"
+formal = ["import/settle.py#settle"]
 ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#names the edge that makes a system node with other uses a date",
   "cli/src/Graph/Import/NodeFiles/Plan.hs#names the times that go with the date of a system node",
@@ -1153,13 +1202,13 @@ app = "-"
 [[rule]]
 section = "importing-node-files"
 text = "The system node's own edges and data stay, unless it is one of those left out."
-formal = ["import/check.py#edges_held"]
+formal = ["import/check.py#check_settled"]
 app = "-"
 gap = "In ge, the message says so of file-hashes too if that is used as a date."
 
 [[rule]]
 section = "importing-node-files"
-text = "A time that is spelled under such a node counts as a time, also where another label would be refused."
+text = "A time that is spelled under such a node counts as a time, also where another label would have to be settled."
 formal = ["import/rules.py#refuse"]
 ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#keeps the times of a system node that is used as a date",
@@ -1169,16 +1218,17 @@ gap = "Not tried under import-urls."
 
 [[rule]]
 section = "importing-node-files"
-text = "The list begins by telling the user to make a copy of the graph, to tidy up and import there, and to keep the original until the new graph has been checked"
-formal = ["import/check.py#check_refusal"]
+text = "The source stays as it is, down to the modes and dates of its files."
+formal = ["import/check.py#check_settled"]
 ge = [
-  "cli/src/Graph/Import/NodeFilesSpec.hs#says to work in a copy, and moves no file aside to a name that is in use",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#leaves nothing behind and the source as it is if it is stopped at any question",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks at a terminal what it can't import as it is, also while its messages go through tee",
 ]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "A field in a node file that `ge` doesn't know is such a case too (`unknown-fields`)."
+text = "a field in a node file that `ge` doesn't know (`unknown-fields`)"
 formal = ["import/check.py#check_refusal"]
 ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#finds fields that ge doesn't know",
@@ -1202,7 +1252,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "If the type of a file can't be found (`no-file-type`) or its data can't be read (`data-not-imported`), the import stops."
+text = "If the type of a file can't be found (`no-file-type`) or its data can't be read after all (`data-not-imported`), the import stops."
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
 ]
@@ -1211,13 +1261,13 @@ formal = ["import/check.py#check_cases"]
 
 [[rule]]
 section = "importing-node-files"
-text = "A warning names it (`data-without-node`)"
-formal = ["import/check.py#check_refusal"]
+text = "The import names it at the end (`data-without-node`)"
+formal = ["import/check.py#check_report"]
 app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "If its name differs only in capitals from that of a node without data, the import stops instead and names both"
+text = "a data file whose name differs only in capitals from that of one node without data (`data-without-node`)"
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses data whose name differs from its node's only in capitals",
 ]
@@ -1225,7 +1275,7 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "if a node of the old graph has one of the fixed ids that it doesn't use itself, and names the node"
+text = "a node with one of the fixed ids that node files don't use (`fixed-ids-in-use`)"
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses ids that a SQLite graph gives to its own nodes",
 ]
@@ -1246,7 +1296,7 @@ ge = [
 
 [[rule]]
 section = "node-file-graphs-until-the-migration"
-text = "The names mean nothing there, so `mk %system-nodes/labels/a` makes ordinary nodes, as with any other name, and an import then asks to move them (see Importing node files)."
+text = "The names mean nothing there, so `mk %system-nodes/labels/a` makes ordinary nodes, as with any other name, and an import then gives them other names (see Importing node files)."
 app = "-"
 
 [[rule]]
