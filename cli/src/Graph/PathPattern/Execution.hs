@@ -37,6 +37,7 @@ import Graph.Labels
 import Graph.PathPattern.ForOne (ForOne, resolvingOne)
 import Graph.PathPattern.Resolve (ResolvedPath (..), graphReader, resolveQuery)
 import Models.Command (MaxRepairs)
+import Models.Connect
 import Models.Edge
 import Models.Label
 import Models.NID
@@ -864,8 +865,54 @@ construct construction maxRepairs prompt cur asTyped p = do
   case planned of
     Nothing -> pure (Constructed mempty 0)
     Just r -> do
+      unknownTextNotes construction r >>= traverse_ warnText
       created <- applyResidual r
       pure (Constructed (setFromList (toList created)) (length r.patch.edges))
+
+-- | A note for each node from which a step creates an edge by its text, although
+-- the node has labels there that may turn out to have that text
+-- (docs/storage-sync-next/labels-and-system-nodes.md, "Label texts on a device")
+unknownTextNotes ::
+  (GraphMetadataReading :> r, Labels :> r) => Construction -> Residual -> Eff r [Text]
+unknownTextNotes construction r =
+  fmap catMaybes . for (mapToList created) $ \((n, direction), texts) -> do
+    unknown <- labelsOfUnknownText n
+    there <-
+      if null unknown then pure Nothing else getNodeEdges n direction (Just unknown)
+    let labels = asSet . setFromList $ maybe [] (map (.transition) . toList . connects) there
+        connects node = case direction of
+          Out -> node.outgoing
+          In -> node.incoming
+    pure . justIfTrue (not (null labels)) $
+      "the texts of "
+        <> tshow (length labels)
+        <> (if length labels == 1 then " label" else " labels")
+        <> " at "
+        <> tshow n
+        <> " aren't known (label-text-unknown). If one turns out to be "
+        <> intercalate " or " (map tshow (toList texts))
+        <> ", "
+        <> construction.name
+        <> " has made a second edge with that text"
+  where
+    created =
+      Map.fromListWith (<>) $
+        [ ((n, hop.direction), singletonSet text)
+        | route <- toList r.patternPath.routes,
+          (start, hop) <- zip (route.root : map (.target) route.hops) route.hops,
+          Just source@(Existing n) <- [lookup start r.sigma],
+          Just target <- [lookup hop.target r.sigma],
+          Just label <- [lookup hop.edge r.labels],
+          let edge = case hop.direction of
+                Out -> Edge source label target
+                In -> Edge target label source,
+          edge `member` r.patch.edges,
+          Just text <- [plainText label]
+        ] ::
+        Map (NID, Direction) (Set Text)
+    plainText = \case
+      NewPlain text -> Just text
+      OfGraph l -> guard (isPlain l) *> shownText l
 
 -- * Editing selected edges
 

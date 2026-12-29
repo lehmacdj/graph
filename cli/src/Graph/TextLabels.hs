@@ -52,6 +52,7 @@ textLabels = labels . metadata
       GetNodeTimes _ -> pure (NodeTimes Nothing Nothing)
       AddImportedNode _ _ -> error "node files don't keep the times of nodes"
       NodesWithContent _ -> pure mempty
+      LabelsOfUnknownText _ -> pure mempty
       GetLabelUses _ -> pure mempty
       GetRedirects _ -> pure []
       GetUnreached -> error "gc is only for graphs whose labels are nodes"

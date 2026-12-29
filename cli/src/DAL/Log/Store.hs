@@ -33,6 +33,7 @@ module DAL.Log.Store
 
     -- * Rows
     toNID,
+    validNID,
     nidValue,
     nidsValue,
 
@@ -128,9 +129,12 @@ nidsValue ns =
   SQLText $ "[" <> intercalate "," ["\"" <> nidRepresentation n <> "\"" | n <- toList ns] <> "]"
 
 toNID :: SQLData -> IO NID
-toNID = \case
-  SQLText t | Right n <- nid (CText t) -> pure n
-  other -> unexpected [other]
+toNID value = maybe (unexpected [value]) pure (validNID value)
+
+validNID :: SQLData -> Maybe NID
+validNID = \case
+  SQLText t | Right n <- nid (CText t) -> Just n
+  _ -> Nothing
 
 toEdge :: [SQLData] -> IO (Edge NID)
 toEdge = \case

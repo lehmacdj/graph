@@ -2524,8 +2524,24 @@ spec_labelsInCommands = do
       listed dir "ls *" >>= (`shouldContain` ["*" <> tshow unknown])
       listed dir ("ls *" <> show unknown) `shouldReturn` ["*" <> tshow unknown]
       -- a new edge gets a label of its own
-      _ <- ge dir "mk word"
+      (code, _, note) <- ge dir "mk word"
+      (code, decodeUtf8 note)
+        `shouldBe` ( 0,
+                     "the texts of 1 label at "
+                       <> tshow nilNID
+                       <> " aren't known (label-text-unknown). If one turns out to be"
+                       <> " \"word\", mk has made a second edge with that text\n" ::
+                       Text
+                   )
       listed dir "ls word" `shouldReturn` ["word"]
+      -- what is there is no second one, and other nodes and the other direction
+      -- have no such labels
+      for_ ["mk word", "mk author/word", "d ; mk back"] \line ->
+        (line,) . (^. _3) <$> ge dir line `shouldReturn` (line, "")
+      -- of edges to a node, those count that a step goes back along
+      for_ ["mk @000000000003/~back", "at @000000000003 {d ; mk dual}"] \line ->
+        (line,) . isInfixOf "(label-text-unknown)" . (^. _3)
+          <$> ge dir line `shouldReturn` (line, True)
   it "skips labels without their texts in a regex, or waits for the texts" $
     withAuthors \dir _ -> do
       let long = replicate 1100 'x' :: String

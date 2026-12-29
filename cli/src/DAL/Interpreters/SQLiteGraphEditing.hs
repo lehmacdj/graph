@@ -127,6 +127,7 @@ runGraphEditingSQLite g access action = do
               AddImportedNode n dates ->
                 db $ Store.addImportedNode tx n (ofTime <$> dates.created) (ofTime <$> dates.modified)
               NodesWithContent digest -> db (Store.nodesWithContent conn digest)
+              LabelsOfUnknownText n -> db (Labels.labelsOfUnknownText tx n)
               GetLabelUses n ->
                 db $ setFromList . map (fmap labelRef) <$> Store.edgesOf conn Store.AsLabel n
               GetRedirects n -> db (redirectsOf conn n)

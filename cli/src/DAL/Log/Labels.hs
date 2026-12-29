@@ -17,6 +17,7 @@ module DAL.Log.Labels
     membership,
     labelInfo,
     labelInfos,
+    labelsOfUnknownText,
     redirectsOf,
 
     -- * Writing
@@ -126,6 +127,19 @@ longestShownText = 64 * 1024
 
 labelInfo :: Transaction -> NID -> IO LabelInfo
 labelInfo tx n = (Map.! n) <$> labelInfos tx (singletonSet n)
+
+-- | The labels of the node's edges for which 'hasUnknownText' holds
+labelsOfUnknownText :: Transaction -> NID -> IO (Set LabelRef)
+labelsOfUnknownText tx n = do
+  withoutData <-
+    query
+      (connection tx)
+      "SELECT DISTINCT l FROM edge WHERE (s = ?1 OR o = ?1)\
+      \ AND NOT EXISTS (SELECT 1 FROM data d WHERE d.n = edge.l)"
+      [nidValue n]
+  -- (a damaged row beside what a command reads doesn't stop it)
+  infos <- labelInfos tx (setFromList (mapMaybe validNID (concat withoutData)))
+  pure $ setFromList [labelRef l | (l, info) <- mapToList infos, hasUnknownText (Label l info)]
 
 -- | What is known of each of the labels. A node can have thousands, nearly all
 -- of them plain, so what those need of the database is read for many at once.

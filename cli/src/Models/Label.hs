@@ -20,6 +20,7 @@ module Models.Label
     shownText,
     WhyNotRead (..),
     lacksText,
+    hasUnknownText,
     unreadTexts,
     canBeWaitedFor,
     textsToFetch,
@@ -174,6 +175,14 @@ shownText l = case l.augmentation of
 -- one that is too long, a listing says nothing.)
 lacksText :: KnownLabel -> Bool
 lacksText l = isNothing (shownText l) && canBeWaitedFor l
+
+-- | Whether not even the hash of a text of it is known, so that a typed text
+-- can't be compared with it
+hasUnknownText :: KnownLabel -> Bool
+hasUnknownText l =
+  isNothing (systemName l) && case l.augmentation of
+    PlainLabel texts -> null texts
+    OtherLabel nameTexts keyTexts _ -> null (nameTexts <> keyTexts)
 
 -- | The hashes of all of its texts that weren't read, and why
 unreadTexts :: KnownLabel -> [(ByteString, WhyNotRead)]
