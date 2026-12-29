@@ -180,6 +180,37 @@ import Testing
         #expect(store.blobs.contains(contents[0].hash!))
     }
 
+    /// A rebuild applies a change that waited for an update as an update of the program does.
+    /// So its file is fetched as well.
+    @Test(arguments: [false, true]) func fileOfAChangeThatWaited(byRebuild: Bool) async throws {
+        let clock = TimeBox()
+        let a = try await TestDevice(bucket, clock), b = try await TestDevice(bucket, clock)
+        let content = try a.store.content(Data(repeating: 1, count: 2_000))
+        try await a.store.write { try $0.setData(content, of: $0.createNode()) }
+        for device in [a, b] { #expect(try await device.engine.completeCycle().error == nil) }
+        let whole = try await b.store.contents()
+        #expect(try await b.store.count("data") == 1)
+        // As if an older program had received it.
+        try await b.store.run(
+            """
+            UPDATE change SET state = 2, previous = NULL, device = NULL, hlc_wall = NULL,
+              hlc_counter = NULL;
+            DELETE FROM data; DELETE FROM node; DELETE FROM node_time
+            """)
+        try await b.store.keepAllFiles(true)
+
+        if byRebuild {
+            try await b.store.rebuildFromLog()
+        } else {
+            await b.store.applyChangesThatWaitedForAnUpdate()
+        }
+        #expect(try await b.store.contents() == whole)
+        #expect(try await b.store.count("change WHERE state <> 3") == 0)
+        #expect(!b.store.blobs.contains(content.hash!))
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(b.store.blobs.contains(content.hash!))
+    }
+
     /// What a client asks for while many files are fetched comes next.
     @Test func clientsBeforeAllFiles() async throws {
         let front = HookedStore(bucket), clock = TimeBox()

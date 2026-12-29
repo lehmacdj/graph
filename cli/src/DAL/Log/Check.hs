@@ -375,7 +375,7 @@ checkCopy report source scratch copy = do
       logged <- part report "the log" (checkLog report copy replay isRebuilding)
       isDamaged <- any ((`elem` [Replace, Foreign True]) . fst) . keys <$> readIORef report.problems
       entry <- configured source
-      let readsAll = maybe False (\l -> l.unusable == 0 && l.newer == 0) logged
+      let readsAll = maybe False (\l -> l.unread == 0 && l.newer == 0) logged
           canRebuild = readsAll && not isDamaged && (isNothing maintenance || isRebuilding)
           tables = "whether the tables have what the log gives, since "
       if
@@ -403,7 +403,7 @@ checkCopy report source scratch copy = do
                   <> " for an update of the sync service, without effect until then. If it can read "
                   <> (if l.needlesslyWaiting == 1 then "it" else "them")
                   <> " by now, a rebuild is enough"
-      unless (maybe False (\l -> l.unread == 0 && l.newer == 0) logged) $ notChecked report "check-incomplete" "files that only the changes name which can't be read"
+      unless readsAll $ notChecked report "check-incomplete" "files that only the changes name which can't be read"
       -- (whatever is wrong with them is found above)
       let quietly = handle (\(_ :: SQLError) -> pure Nothing)
           isOK check = (== [[SQLText "ok"]]) <$> query copy ("PRAGMA " <> check) []
@@ -431,7 +431,7 @@ checkCopy report source scratch copy = do
             needsNewer = maybe False ((> 0) . (.newer)) logged,
             maintenance,
             unsent,
-            hasLog = maybe False ((== 0) . (.unusable)) logged && hasRows == Just (1 :: Int),
+            hasLog = maybe False ((== 0) . (.unread)) logged && hasRows == Just (1 :: Int),
             isCured,
             noRepair =
               if
@@ -648,9 +648,7 @@ checkConditions report copy cure conditions =
 data Logged = Logged
   { -- | the changes that aren't only named
     count :: Int,
-    -- | the damaged ones that a rebuild needs
-    unusable :: Int,
-    -- | all whose bytes couldn't be read
+    -- | those whose bytes couldn't be read, each of which stops a rebuild
     unread :: Int,
     -- | applied ones, and ones to be applied, that only a newer program can read
     newer :: Int,
@@ -736,7 +734,6 @@ checkLog report copy replay isRebuilding = do
   pure
     Logged
       { count = number "all",
-        unusable = number "unusable",
         unread = number "unread",
         needlesslyWaiting = number "needlessly waiting",
         newer = number "newer",
@@ -820,17 +817,13 @@ checkChange report copy isRebuilding count noted n pieces name state notSent siz
       SQLBlob bytes -> length bytes == 16
       _ -> False
     damaged cure code what = foundOne report cure code ("the change " <> shownChange name n <> " " <> what)
-    -- a rebuild leaves an invalid one as it is
-    unread = do
-      count "unread"
-      when (state /= 4) (count "unusable")
     -- (which the format allows)
     tooMany = do
-      unread
+      count "unread"
       notChecked report "check-incomplete" $
         "the change " <> shownChange name n <> ", whose bytes are in more than 100,000 pieces"
     unusable why = do
-      unread
+      count "unread"
       damaged Replace "damaged-change" ("in the log is damaged: " <> why)
     judged v = case (state, v) of
       (2, Valid _ _) -> count "waiting" >> count "needlessly waiting" >> fits Rebuild []

@@ -77,12 +77,7 @@ extension LogStore {
 
     private func makeTablesAgain() async throws {
         // Reading a long log takes a while, so it doesn't hold up writers.
-        let checked = try read {
-            let found = try damage()
-            var checked = try checkLog(after: CheckedLog(isDamaged: !found.isEmpty))
-            checked.isDamaged = try !damage(in: found, besides: checked.damaged).isEmpty
-            return checked
-        }
+        let checked = try read { try checkLog(after: CheckedLog(isDamaged: damage() != nil)) }
         try await transaction(by: .rebuild) {
             // First, since reading the log again can take long too, on a busy disk.
             announceLongWrite()
@@ -91,9 +86,7 @@ extension LogStore {
             for table in Self.emptied { try db.run("DELETE FROM \(table)") }
             // Before anything else is written. If a damaged page led to one of the log, that
             // one is free now too, which this finds, and nothing of it is saved.
-            if checked.isDamaged,
-                let found = try damage(in: damage(), besides: checked.damaged).first
-            {
+            if checked.isDamaged, let found = try damage() {
                 throw LogStoreError.damagedDatabase(
                     "SQLite's check found: \(found.prefix(300))", code: "database-damaged")
             }
@@ -101,7 +94,7 @@ extension LogStore {
             try db.run(
                 "UPDATE change SET state = ? WHERE state = ?",
                 [ChangeState.pending.rawValue, ChangeState.applied.rawValue])
-            try judgeUnappliedChanges(except: checked.damaged)
+            try judgeUnappliedChanges()
         }
         if let error = await settleChanges(in: .pending, by: .rebuild).errors.first { throw error }
         try await transaction(by: .rebuild) { try tables.setMaintenance(nil) }
@@ -110,25 +103,18 @@ extension LogStore {
 
     /// Judges the changes in state 4 anew, since an older program's check may have
     /// been wrong, and those in state 2, since this program may know them, and nothing else
-    /// looks at them in a local graph. One that is still invalid, or damaged, stays as it is
-    /// and doesn't stop the rebuild.
+    /// looks at them in a local graph. One that is still invalid, or unknown, stays as it is.
     ///
     /// This belongs to the transaction that empties the tables. A removal that is
     /// applied while a change is in state 4 leaves no tombstone for its tags, so if
     /// the change were judged later, what was removed would come back.
-    /// - Parameter damaged: those that the check found damaged. They aren't read again,
-    ///   since SQLite refuses all writes of a transaction that has met a corrupt page.
-    private func judgeUnappliedChanges(except damaged: Set<Int64>) throws {
+    private func judgeUnappliedChanges() throws {
         let unapplied = try db.rows(
             "SELECT n, state FROM change WHERE state IN (?, ?) ORDER BY n",
             [ChangeState.waiting.rawValue, ChangeState.invalid.rawValue])
-        for row in unapplied where !damaged.contains(row.int(0)) {
+        for row in unapplied {
             let change = row.int(0)
-            let verdict: OperationVerdict
-            do {
-                verdict = try readChange(change).1
-            } catch LogStoreError.damagedChange { continue }
-            switch verdict {
+            switch try readChange(change).1 {
             case .valid(let id, let header):
                 try tables.setState(.pending, of: change, header)
                 try tables.dropNotices(.invalidChange, about: id.hex)
@@ -205,60 +191,35 @@ extension LogStore {
         "sync_state",
     ].map { "'\($0)'" }.joined(separator: ", ")
 
-    /// What SQLite's check finds in the database: its pages, the rows, and the indexes. It
-    /// reads all of the file, tables of others included, so a sound database is checked only
-    /// outside of a write transaction. No write of a program can damage these.
-    private func damage() throws -> [Substring] {
+    /// The first that SQLite's check finds in the database: its pages, the rows, and the
+    /// indexes. It reads all of the file, tables of others included, so a sound database is
+    /// checked only outside of a write transaction. No write of a program can damage these.
+    private func damage() throws -> Substring? {
         do {
-            return try db.rows("PRAGMA integrity_check(\(Self.mostDamage))").map { $0.text(0) }
-                .flatMap { $0.split(separator: "\n") }
-                .filter { $0 != "ok" && !$0.hasPrefix("*** ") }
+            return try db.rows("PRAGMA integrity_check(1)")
+                .flatMap { $0.text(0).split(separator: "\n") }
+                .first { $0 != "ok" && !$0.hasPrefix("*** ") }
         } catch GraphStoreError.sqlite(let code, let message, _)
             where code & 0xff == 11 /* SQLITE_CORRUPT */
         {
             // The check itself can't go on.
-            return [message[...]]
-        }
-    }
-
-    /// SQLite's check stops after so many problems.
-    private static let mostDamage = 100_000
-
-    /// What of the damage found counts.
-    /// - Parameter invalid: the damaged changes in state 4. If there are any, what their bytes
-    ///   cause by themselves doesn't count: an overflow list that breaks off in the table of the
-    ///   changes, and the pages after that, which nothing uses. The same is said of a broken way
-    ///   to other changes, but they are all read. A page that is used twice, and any text that
-    ///   isn't known here, counts. So does a change whose bytes are in several parts and can't
-    ///   be read, since SQLite's check breaks off there.
-    private func damage(in lines: [Substring], besides invalid: Set<Int64>) throws -> [Substring] {
-        guard !invalid.isEmpty, lines.count < Self.mostDamage else { return lines }
-        let tree = try db.row("SELECT rootpage FROM sqlite_schema WHERE name = 'change'")
-            .map { "\($0.int(0))" }
-        return lines.filter { line in
-            if line.wholeMatch(of: #/Page \d+: never used/#) != nil { return false }
-            let list = line.wholeMatch(
-                of: #/Tree (\d+) page \d+ cell \d+: (invalid page number|overflow list length is) .*/#)
-            return list.map { String($0.1) != tree } ?? true
+            return message[...]
         }
     }
 
     private struct CheckedLog {
-        /// Whether SQLite's check found something that could stop the rebuild, unless emptying
-        /// the tables cures it.
-        var isDamaged: Bool
+        /// Whether SQLite's check found something, which stops the rebuild unless emptying the
+        /// tables cures it.
+        let isDamaged: Bool
         /// The size that each change counts for when the space is checked.
         var sizes: [Int64: Int64] = [:]
-        /// The changes in state 4 whose bytes can't be read or don't give their ids.
-        var damaged: Set<Int64> = []
     }
 
     /// Checks that this program can apply every change that made the tables or
     /// is to be applied, that nothing in the tables would stop it, and that there is space
-    /// for the largest. One in state 4 counts only if it is valid: nothing in another one, a
-    /// damaged length included, stops the rebuild. One in state 2 stops it only if it is
-    /// damaged, since its state may be too. Whoever goes on with a rebuild applies only
-    /// the changes in state 1, so the others don't matter then. A row that no program writes
+    /// for the largest. One that waits or is invalid stops it only if it is damaged, since its
+    /// state may be too, and counts for the space only if it is valid. Whoever goes on with a
+    /// rebuild applies only the changes in state 1, so the others don't matter then. A row that no program writes
     /// always stops it: one with an unknown state would be left out, as would one that has
     /// bytes and is only named.
     /// - Parameter earlier: what was checked before.
@@ -282,12 +243,7 @@ extension LogStore {
                 throw LogStoreError.damagedChange((try? tables.id(of: change).hex) ?? "\(change)")
             }
             if checked.sizes[change] == nil {
-                do {
-                    checked.sizes[change] = try sizeToApply(change, in: state)
-                } catch LogStoreError.damagedChange where state == .invalid {
-                    checked.sizes[change] = 0
-                    checked.damaged.insert(change)
-                }
+                checked.sizes[change] = try sizeToApply(change, in: state)
             }
             largest = max(largest, checked.sizes[change]!)
         }

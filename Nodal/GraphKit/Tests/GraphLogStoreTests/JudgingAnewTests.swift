@@ -103,6 +103,7 @@ import Testing
         "DELETE FROM change_part WHERE change = 2",
         "DELETE FROM change_part WHERE change = 2 AND part = 1",
         "UPDATE change SET length = length + 1 WHERE n = 2",
+        "UPDATE change SET length = 9223372036854775807 WHERE n = 2",
         // They give no id, or another one.
         "UPDATE change_part SET bytes = zeroblob(length(bytes)) WHERE change = 2",
         """
@@ -140,17 +141,34 @@ import Testing
         return (store, changes)
     }
 
+    /// Nothing says whether it was invalid when it came, since its state may be damaged too. So
+    /// the rebuild refuses.
     @Test(arguments: damages, [false, true])
     func damagedOneStaysInvalid(damage: String, meanwhile: Bool) async throws {
         let (store, changes) = try await store(with: damage, meanwhile: meanwhile)
-        try await store.rebuildFromLog()
-        #expect(try await store.states() == [3, 4, 3])
-        #expect(try await store.column("SELECT n FROM node ORDER BY n")
-            == [.text(node(1).text), .text(node(3).text)])
+        let nodes = try await store.count("node")
+        await store.expectRefusal(.damagedChange(id(changes[1]).hex))
+        #expect(try await store.states() == [4, 4, 4])
+        #expect(try await store.count("node") == nodes)
         #expect(try await store.maintenance() == nil)
-        let notices = try await store.notices()
-        #expect(notices.count == 1)
-        #expect(notices.first?.contains(id(changes[1]).hex) == true)
+        #expect(try await store.notices().count == 3)
+    }
+
+    /// Whatever came as invalid is no damage: a change that is stored as it came, or one that
+    /// nothing can name, of which only a notice is kept.
+    @Test func invalidAsItCame() async throws {
+        let store = try scratch.store("g")
+        try await store.receive([
+            change, rawOperation([4: .unsigned(1 << 40)]), rawOperation([7: .bytes(Data(count: 3))]),
+            Data([0xff]), removal,
+        ])
+        #expect(try await store.states() == [3, 4, 3])
+        let (state, notices) = (try await store.state(), try await store.notices())
+        #expect(notices.count == 2)
+        #expect(notices.contains { $0.contains("2 changes in") && $0.contains("nothing can name") })
+        try await store.rebuildFromLog()
+        #expect(try await store.state() == state)
+        #expect(try await store.notices() == notices)
     }
 
     /// Any other error can concern every change, so nothing is emptied.
@@ -164,10 +182,7 @@ import Testing
         #expect(try await store.count("node") == 1)
     }
 
-    /// SQLite can't read the bytes of the change. It would refuse to write anything if the
-    /// transaction that empties the tables read them. If they are in several parts, its check
-    /// stops there, so nobody knows whether it would find something else, and the rebuild
-    /// refuses.
+    /// SQLite can't read the bytes of the change, in its row or in its parts.
     @Test(arguments: [100_000, 20_000]) func corruptPage(itemCap: Int) async throws {
         let large = try operation((0..<2_000).map { .addNode(node($0), created: nil) })
         // Closed before its file is read and written here, which only SQLite may do until then
@@ -199,15 +214,8 @@ import Testing
             guard case GraphStoreError.sqlite(let code, _, _) = $0 else { return false }
             return code & 0xff == 11 /* SQLITE_CORRUPT */
         }
-        if itemCap < large.count {
-            await store.expectRefusal(.damagedDatabase(
-                "SQLite's check found: database disk image is malformed", code: "database-damaged"))
-            #expect(try await store.states() == [4, 4])
-        } else {
-            try await store.rebuildFromLog()
-            #expect(try await store.states() == [4, 3])
-            #expect(try await store.nodeExists(node(4)))
-        }
+        await store.expectRefusal(.damagedChange(id(large).hex))
+        #expect(try await store.states() == [4, 4])
         #expect(try await store.maintenance() == nil)
     }
 
@@ -258,9 +266,8 @@ import Testing
         #expect(try await store.state() == expected([small, large]))
     }
 
-    /// One that isn't valid is never applied, however large it is or says that it is.
-    @Test(arguments: [nil, "1000000000000000", "9223372036854775807"])
-    func invalidOnesNeedNoSpace(length: String?) async throws {
+    /// One that isn't valid is never applied, however large it is.
+    @Test func invalidOnesNeedNoSpace() async throws {
         var options = scratch.options
         options.itemCap = 200
         options.availableSpace = { _ in 1_000 }
@@ -271,9 +278,6 @@ import Testing
             try operation([.addNode(node(1), created: nil)]),
             rawOperation([4: .unsigned(1 << 40), 8: .text(long)]),
         ])
-        if let length {
-            try await store.run("UPDATE change SET length = \(length) WHERE n = 2")
-        }
         try await store.rebuildFromLog()
         #expect(try await store.states() == [3, 4])
         #expect(try await store.nodeExists(node(1)))

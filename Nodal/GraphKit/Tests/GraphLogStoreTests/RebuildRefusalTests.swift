@@ -351,59 +351,6 @@ import Testing
         #expect(finished > runs / 2 && finished < runs)
     }
 
-    /// Bytes of an invalid change that give no id, or that can't be read, excuse nothing else:
-    /// a page of the log in the list of free ones would be written over.
-    @Test(arguments: [false, true]) func unreadableChangeExcusesNothingElse(
-        isUnreadable: Bool
-    ) async throws {
-        let (directory, root) = try await {
-            let store = try await store()
-            // Bytes of the invalid change, over several pages
-            try await store.run(
-                """
-                UPDATE change SET bytes = CAST(zeroblob(20000) AS BLOB), length = 20000 WHERE state = 4;
-                CREATE TABLE other (a); INSERT INTO other VALUES (zeroblob(100000)); DROP TABLE other
-                """)
-            _ = try await store.rows("PRAGMA wal_checkpoint(TRUNCATE)")
-            return (store.directory, try await store.column(
-                "SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_change_1'"
-            )[0].int64!)
-        }()
-        let path = directory.appending(path: "graph.sqlite3")
-        var file = DatabasePages(bytes: try Data(contentsOf: path))
-        if isUnreadable {
-            let page = try #require((2...file.count).first { page in
-                let start = (page - 1) * file.size
-                return file.bytes[start..<start + 4] != Data(count: 4)
-                    && file.bytes[start + 4..<start + file.size].allSatisfy { $0 == 0 }
-            })
-            file.set([0x7f, 0xff, 0xff, 0xff], at: (page - 1) * file.size)
-        }
-        try file.bytes.write(to: path)
-        let sound = scratch.root.appending(path: "sound")
-        try FileManager.default.copyItem(at: directory, to: sound)
-        // By itself it stops nothing.
-        try await LogStore(at: sound, options: scratch.options).rebuildFromLog()
-
-        // The first page that the list names is one of the log now.
-        let trunk = file.number(at: 32)
-        file.set(
-            withUnsafeBytes(of: UInt32(root).bigEndian) { Array($0) },
-            at: (trunk - 1) * file.size + 8)
-        try file.bytes.write(to: path)
-        let before = file.bytes
-        try await {
-            let store = try LogStore(at: directory, options: scratch.options)
-            await #expect {
-                try await store.rebuildFromLog()
-            } throws: {
-                "\($0)".hasSuffix("(database-damaged)")
-            }
-            #expect(try await store.maintenance() == nil)
-        }()
-        #expect(try Data(contentsOf: path) == before)
-    }
-
     /// Whatever stops it, the user learns in which state the graph is.
     @Test func saysThatItIsUnfinished() async throws {
         let store = try await store()

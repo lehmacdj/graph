@@ -402,6 +402,7 @@ spec_fsckSQLite = do
       opened dir \g -> store g 4 (invalid 15)
       sql dir "UPDATE change SET bytes = substr(bytes, 1, 5), length = 5 WHERE n = 6"
       isDamaged NoRebuild ["(damaged-change)", "could not check files that only the changes name"] dir
+      tryRebuild NoRebuild ["(damaged-change)"] dir
     it "that the directory of files is missing" $ inGraph \dir -> do
       removeDirectoryRecursive (dir </> "blobs")
       isDamaged NoRebuild ["(blobs-directory-missing)", "with it 1 file", "`mkdir "] dir
