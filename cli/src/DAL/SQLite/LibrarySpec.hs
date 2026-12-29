@@ -4,12 +4,12 @@ module DAL.SQLite.LibrarySpec where
 
 import Data.ByteString qualified as B
 import MyPrelude
-import System.Directory (copyFile, createDirectory, findExecutable, makeAbsolute)
+import System.Directory (copyFile, createDirectory, makeAbsolute)
 import System.Environment (getExecutablePath)
 import System.Exit (ExitCode (..))
 import System.Info (os)
 import System.Posix.Files (setFileMode)
-import System.Process.Typed (proc, readProcess, runProcess_, setWorkingDir)
+import System.Process.Typed (proc, readProcess, readProcessStdout_, runProcess_, setWorkingDir)
 import Utils.Testing
 
 spec_ourSQLite :: Spec
@@ -39,11 +39,13 @@ spec_ourSQLite = do
     changing "sqlite3.h" (replaceFirst "#ifdef __cplusplus" "#if 0") "header-differs"
 
   it "is the only SQLite of ge and of these tests" do
-    ge <- findExecutable "ge"
+    -- as it was linked: Cabal removes symbols of the installed one, on Linux all
+    -- and on macOS those by which a second copy would show
+    [dist] <- lines . decodeUtf8 . toStrict <$> readProcessStdout_ (proc "stack" ["path", "--dist-dir"])
+    let ge = unpack dist </> "build/ge/ge"
     -- (in ghci this is GHC, and the SQLite is that of direct-sqlite)
     self <- filter ("/graph-test" `isSuffixOf`) . pure <$> getExecutablePath
-    toList ge `shouldSatisfy` (not . null)
-    for_ (toList ge <> self) \program -> passes "check-sqlite.sh" [program]
+    for_ (ge : self) \program -> passes "check-sqlite.sh" [program]
 
   it "is told from the system's, from a second copy and from another version" $
     withSystemTempDirectory "sqlite" \dir -> do
