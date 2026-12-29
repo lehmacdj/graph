@@ -46,7 +46,7 @@ import Error.UserError
 import Models.NID
 import MyPrelude hiding (index, say)
 import System.Directory hiding (isSymbolicLink)
-import System.FilePath (takeDirectory)
+import System.FilePath (dropTrailingPathSeparator, takeDirectory)
 import System.Posix.Files (FileStatus, getSymbolicLinkStatus, isDirectory, isRegularFile, isSymbolicLink)
 import System.Posix.Types (DeviceID, FileID)
 import Utils.PrintedCommand (shellCommand, shellWord)
@@ -158,7 +158,7 @@ checkSQLiteGraph = checkSQLiteGraphWith Trial {onPart = const (pure ()), maxPage
 
 checkSQLiteGraphWith :: Trial -> (Text -> IO ()) -> Maybe (DeviceID, FileID) -> FilePath -> IO ()
 checkSQLiteGraphWith trial say' opened directory = do
-  source <- makeAbsolute directory
+  source <- dropTrailingPathSeparator <$> makeAbsolute directory
   temporary <- placeForCopy source
   report <- Report (say' . printable) trial temporary <$> newIORef mempty
   file <- databaseFileIn source
@@ -218,15 +218,10 @@ data Outcome = Outcome
     -- | whether a newer program wrote what a rebuild has to read
     needsNewer :: Bool,
     maintenance :: Maybe Text,
-    -- | how many changes aren't uploaded. Nothing if that isn't certain
-    unsent :: Maybe Int,
-    -- | whether the changes seem to be there, so that the damage is in what is beside
-    -- them
-    hasLog :: Bool,
     -- | whether SQLite's check found damage, which emptying the tables cures
     isCured :: Bool,
-    -- | why @ge sync repair@ would be refused, if it would
-    noRepair :: Maybe Text,
+    -- | whether @ge sync repair@ isn't refused
+    canRepair :: Bool,
     -- | what has to come before it: commands, and what each does
     beforeRepair :: [(Text, Text)],
     -- | why a rebuild can't get from the bucket now what the log has lost, and what
@@ -235,7 +230,7 @@ data Outcome = Outcome
   }
 
 noOutcome :: Outcome
-noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, needsNewer = False, maintenance = Nothing, unsent = Nothing, hasLog = False, isCured = False, noRepair = Just "its database can't be read", beforeRepair = [], unreachable = Nothing}
+noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, needsNewer = False, maintenance = Nothing, isCured = False, canRepair = False, beforeRepair = [], unreachable = Nothing}
 
 -- | What helps against these problems, for the graph in this directory. A command is
 -- named only if it isn't refused. The files come first: ge backup, which is named
@@ -285,15 +280,12 @@ advice dir outcome problems =
        ]
     <> [ "Nothing repairs in place a damaged log, or anything else that a rebuild doesn't make again."
            <> " Keep the graph's directory"
-           <> ( if
-                  | (Replace, "log-incomplete") `elem` problems -> ": it may still show what its log has lost. "
-                  | outcome.hasLog -> ": the newest edits are most likely still in it. "
-                  | otherwise -> ". "
-              )
-           <> case outcome.mode of
-             Just Synced -> joinAgain
-             Just Local -> useBackup
-             Nothing -> useBackup <> ". If the graph is synced: " <> joinAgain
+           <> (if (Replace, "log-incomplete") `elem` problems then ": it may still show what its log has lost. " else ". ")
+           <> shellCommand ("ge sync rebuild " <> shellWord dir <> " --into " <> shellWord (dir <> "-rebuilt"))
+           <> " makes a new graph of all that can still be read, and says how to go on, also if that"
+           <> " is nothing. It needs the sync service of the Nodal app, also for a graph that isn't synced. A backup lacks what was"
+           <> " edited since it was made"
+           <> if outcome.mode == Just Synced then ". " <> syncing else ""
        | helps Replace
        ]
   where
@@ -307,25 +299,15 @@ advice dir outcome problems =
       | outcome.needsNewer = "a newer program wrote some changes. Update the Nodal app and ge, and run fsck again"
       | Just what <- outcome.maintenance, what /= "rebuilding" = "the graph is being changed (" <> what <> "). Run fsck again when that is done"
       | otherwise = "not all of the log could be read, as said above. Run fsck again when it can be"
-    useBackup = "A backup lacks what was edited since it was made"
-    joinAgain =
-      sendUnsent <> ". Then move the directory away as a whole and join the graph again with ge sync join. Keep the old one, since a new join lacks what isn't uploaded"
-    sendUnsent = case outcome.noRepair of
-      Nothing ->
-        concat [shellCommand (command <> shellWord dir) <> " " <> does <> ". " | (command, does) <- outcome.beforeRepair]
-          <> (if null outcome.beforeRepair then "While" else "After that, while")
-          <> " the sync service runs, "
-          <> shellCommand ("ge sync repair " <> shellWord dir)
-          <> " sends what only this device has, as far as it finds it and can read it"
-      -- (the sync service goes on with a rebuild before it sends anything)
-      Just why -> case outcome.unsent of
-        Just 0 -> "Every change is uploaded"
-        unsent ->
-          let them = if unsent == Just 1 then "it" else "them"
-           in maybe "Changes may not be uploaded" (\n -> counted n "change" <> (if n == 1 then " isn't uploaded" else " aren't uploaded")) unsent
-                <> if outcome.maintenance == Just "rebuilding"
-                  then ", and no command can send " <> them <> " from there, since the rebuild can't go on"
-                  else ". ge sync repair could send " <> them <> ", but not now, since " <> why
+    syncing =
+      (if outcome.canRepair then "A shorter way: " <> repairing <> ". " else "")
+        <> "The graph can also be joined again beside it, under another name, but that lacks what isn't uploaded"
+    repairing =
+      concat [shellCommand (command <> shellWord dir) <> " " <> does <> ". " | (command, does) <- outcome.beforeRepair]
+        <> (if null outcome.beforeRepair then "while" else "After that, while")
+        <> " the sync service runs, "
+        <> shellCommand ("ge sync repair " <> shellWord dir)
+        <> " sends what only this device has, as far as it finds it and can read it"
 
 -- | What a rebuild promises
 keepsTheLog :: Maybe Mode -> Text
@@ -375,7 +357,7 @@ checkCopy report source scratch copy = do
   try (handle (throwIO . databaseFailure) (checkGraph source copy)) >>= \case
     Left (e :: UserError) -> noOutcome <$ notChecked report "check-incomplete" ("what the database holds: " <> tshow e)
     Right () -> withReplay scratch \replay -> do
-      _ <- part report "the schema of the database" (checkSchema report copy)
+      hasTables <- fromMaybe False <$> part report "the schema of the database" (checkSchema report copy)
       (mode, maintenance, isRetired, graph) <- fromMaybe (Nothing, Nothing, False, Nothing) <$> part report "the table meta" (stateOf copy)
       let isRebuilding = maintenance == Just "rebuilding"
       _ <- part report "the tables beside the log" (checkRows report copy)
@@ -386,6 +368,8 @@ checkCopy report source scratch copy = do
           checkLosses report copy isCured isRebuilding (bucketReading (shellWord (pack source)) isRetired mode entry <$> placeOf copy)
       logged <- part report "the log" (checkLog report copy replay isRebuilding (maybe Replace (.cure) losses))
       isDamaged <- any ((`elem` [Replace, Foreign True]) . fst) . keys <$> readIORef report.problems
+      -- (the engine needs all of its tables, and can stop at whatever SQLite's check finds)
+      isReadable <- all ((/= "database-damaged") . snd) . keys <$> readIORef report.problems
       let readsAll = maybe False (\l -> l.unread == 0 && l.newer == 0) logged
           unreachable = (.unreachable) =<< losses
           canRebuild = readsAll && not isDamaged && isNothing unreachable && (isNothing maintenance || isRebuilding)
@@ -417,28 +401,6 @@ checkCopy report source scratch copy = do
                   <> (if l.needlesslyWaiting == 1 then "it" else "them")
                   <> " by now, a rebuild is enough"
       unless readsAll $ notChecked report "check-incomplete" "files that only the changes name which can't be read"
-      -- (whatever is wrong with them is found above)
-      let quietly = handle (\(_ :: SQLError) -> pure Nothing)
-          isOK check = (== [[SQLText "ok"]]) <$> query copy ("PRAGMA " <> check) []
-          number statement = query copy statement [] <&> \rows -> headMay [fromIntegral n | [SQLInteger n] <- rows]
-      -- SQLite's check doesn't report a row that only the index names. The bucket may
-      -- lack what was sent if a repair hasn't ended, or if a listing showed it
-      unsent <-
-        quietly $
-          ((&&) (maybe False (not . (.hasLost)) losses) <$> isOK "integrity_check(change)") >>= bool (pure Nothing) do
-            number
-              "SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'repair')\
-              \ OR EXISTS (SELECT 1 FROM sync_state s, json_each(s.value) r JOIN change c\
-              \ ON c.n BETWEEN json_extract(r.value, '$[0]') AND json_extract(r.value, '$[1]')\
-              \ WHERE s.key = 'missing_changes' AND c.state <> 0) THEN NULL ELSE\
-              \ (SELECT count(*) FROM (SELECT n FROM change NOT INDEXED WHERE not_sent <> 0\
-              \ UNION SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)) END"
-      hasRows <-
-        quietly $
-          (and <$> traverse isOK ["quick_check(change)", "quick_check(change_part)"]) >>= bool (pure Nothing) do
-            number
-              "SELECT (SELECT count(*) FROM change NOT INDEXED)\
-              \ >= (SELECT count(*) FROM change INDEXED BY sqlite_autoindex_change_1)"
       files <- fromMaybe 0 <$> part report "the names of files" (checkFiles report source mode replay)
       pure
         Outcome
@@ -448,21 +410,12 @@ checkCopy report source scratch copy = do
             canRebuild,
             needsNewer = maybe False ((> 0) . (.newer)) logged,
             maintenance,
-            unsent,
-            hasLog = maybe False ((== 0) . (.unread)) logged && hasRows == Just (1 :: Int),
             isCured,
-            noRepair =
-              if
-                | isNothing mode || isNothing graph -> Just "its mode, its graph id or its device id can't be read"
-                | isJust maintenance -> Just "the graph is being changed"
-                | Configured e <- entry ->
-                    if
-                      | Just e.place.graph /= graph ->
-                          Just "the sync service is set up for another graph in this directory"
-                      | isJust e.origin || not (null e.recoveries) -> Just "a move or a merge of it isn't finished"
-                      | otherwise -> Nothing
-                | Service.Unreadable why <- entry -> Just ("its entry in the configuration of the sync service can't be read: " <> why)
-                | otherwise -> Nothing,
+            canRepair =
+              isReadable && hasTables && isJust mode && isJust graph && isNothing maintenance && case entry of
+                Configured e -> Just e.place.graph == graph && isNothing e.origin && null e.recoveries
+                Service.Unreadable _ -> False
+                _ -> True,
             beforeRepair =
               case entry of
                 Configured e -> [("ge sync resume ", "starts its syncing again") | isJust e.pausedSince]
@@ -525,7 +478,8 @@ checkDatabase report scratch copy = do
 -- | Compare the tables and indexes with those that every graph has. SQLite's check
 -- doesn't miss one that is gone. One that is too much, such as a unique index or a
 -- trigger, can stop edits, and the sync service refuses to rebuild the tables with it.
-checkSchema :: Report -> Connection -> IO ()
+-- Returns whether all tables are there.
+checkSchema :: Report -> Connection -> IO Bool
 checkSchema report copy = do
   isKept <- keepsNumbers copy
   let -- see 'keepsNumbers'
@@ -534,8 +488,8 @@ checkSchema report copy = do
         _ -> Nothing
   expected <- bracket (openConnection ":memory:") closeDatabase \conn -> do
     executeScript conn schema
-    query conn "SELECT name, CAST(sql AS BLOB) FROM sqlite_schema WHERE sql IS NOT NULL AND (name <> 'sqlite_sequence' OR ?)" [SQLInteger (bool 0 1 isKept)]
-  names <- for [(name, sql) | [SQLText name, SQLBlob sql] <- expected] \(name, sql) -> do
+    query conn "SELECT type, name, CAST(sql AS BLOB) FROM sqlite_schema WHERE sql IS NOT NULL AND (name <> 'sqlite_sequence' OR ?)" [SQLInteger (bool 0 1 isKept)]
+  (names, areThere) <- fmap unzip . for [(kind, name, sql) | [SQLText kind, SQLText name, SQLBlob sql] <- expected] $ \(kind, name, sql) -> do
     actual <-
       query
         copy
@@ -543,7 +497,7 @@ checkSchema report copy = do
         [SQLText name]
     unless (map (map inWords) actual == [[inWords (SQLBlob sql)]]) . foundOne report Replace "schema-damaged" $
       "the table or index " <> name <> " of the database is missing, or isn't as every graph has it"
-    pure name
+    pure (name, kind /= "table" || not (null actual))
   -- SQLite makes tables whose names nobody else can give, and indexes without a
   -- definition. The name alone says nothing: writable_schema allows any.
   let others =
@@ -568,6 +522,7 @@ checkSchema report copy = do
             <> (if isRefused then ". A rebuild refuses because of it" else "")
         | row <- examples
         ]
+  pure (and areThere)
 
 -- | Check what other tables than those that the log gives have, as far as
 -- docs/storage-sync-next/local-database.md says what it must be

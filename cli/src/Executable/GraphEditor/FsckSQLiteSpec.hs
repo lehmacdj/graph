@@ -78,6 +78,7 @@ spec_fsckSQLite = do
       saysAll texts printed = for_ texts \t -> printed `shouldSatisfy` (t `isInfixOf`)
       quoted t = "'" <> t <> "'"
       rebuildCommand dir = "`ge sync rebuild " <> pack dir <> "`"
+      intoCommand dir = "`ge sync rebuild " <> pack dir <> " --into " <> pack dir <> "-rebuilt`"
       isDamaged helps texts dir = isDamagedWith (const (pure [])) helps texts dir
       isDamagedWith prepareHome helps texts dir = do
         path <- canonicalizePath dir
@@ -110,7 +111,8 @@ spec_fsckSQLite = do
             <> "}]}"
         pure [("HOME", home)]
       -- that the cure works and loses no change, or that a rebuild leaves the same
-      -- damage, if there is a program to try it with
+      -- damage and the way into another directory makes a graph without any, if there
+      -- is a program to try it with
       tryRebuild = tryRebuildWith (const (pure []))
       tryRebuildWith prepareHome helps texts dir =
         lookupEnv "GRAPH_SYNCD_FOR_TESTS" >>= traverse_ \program -> withSystemTempDirectory "ge-rebuild" \home -> do
@@ -119,11 +121,23 @@ spec_fsckSQLite = do
           _ <- prepareHome home
           let config = home </> "Library/Application Support/graph-syncd/config.json"
           for_ ["keys.json", "credentials.json"] \name -> writeFile (home </> name) ("{}" :: ByteString)
-          (code, _, err) <-
-            geWith [("GRAPH_SYNCD", program)] "sync" $
-              ["rebuild", dir, "--no-launchctl", "--config", config]
-                <> ["--keys-file", home </> "keys.json", "--credentials-file", home </> "credentials.json"]
+          let rebuild arguments =
+                geWith [("GRAPH_SYNCD", program)] "sync" $
+                  ["rebuild", dir, "--no-launchctl", "--config", config]
+                    <> ["--keys-file", home </> "keys.json", "--credentials-file", home </> "credentials.json"]
+                    <> arguments
+          (code, _, err) <- rebuild []
           (codeAfter, out, _) <- fsck dir
+          when (" --into " `isInfixOf` out) do
+            let new = dir <> "-rebuilt"
+            (_, _, reason) <- rebuild ["--into", new]
+            isMade <- doesDirectoryExist new
+            -- (if nothing of the log can be read, there is no graph)
+            isMade `shouldBe` not ("(log-unreadable)" `isInfixOf` (decodeUtf8 reason :: Text))
+            when isMade do
+              (codeOfNew, found, _) <- fsck new
+              (codeOfNew, found) `shouldSatisfy` ((== 0) . fst)
+              removeDirectoryRecursive new
           (helps, code, codeAfter, err, out) `shouldSatisfy` \_ -> case helps of
             Rebuilding -> (code, codeAfter) == (0, 0)
             NoRebuild -> codeAfter == 1 && all (`isInfixOf` out) (take 1 texts)
@@ -270,21 +284,22 @@ spec_fsckSQLite = do
   describe "finds damage that no rebuild cures:" do
     let lost title statements = damagedBy title statements NoRebuild
         skipsTables = "could not check whether the tables have what the log gives"
-        backup = "Keep the graph's directory. A backup lacks what was edited since it was made"
+        saved = "Keep the graph's directory. `ge sync rebuild "
     lost
       "a change with another byte"
       "UPDATE change SET bytes = CAST(substr(bytes, 1, 20) || CASE substr(bytes, 21, 1) WHEN x'ff' THEN x'00' ELSE x'ff' END || substr(bytes, 22) AS BLOB) WHERE n = 2"
-      ["the change ", " in the log is damaged", "(damaged-change)", skipsTables, backup]
+      ["the change ", " in the log is damaged", "(damaged-change)", skipsTables, saved]
     lost
       "a change, and the row of another, which a rebuild would write again"
       "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2; UPDATE change SET hlc_wall = 5 WHERE n = 3"
-      ["more than those tables is damaged. What helps against that is said below", backup]
+      ["more than those tables is damaged. What helps against that is said below", saved]
     lost "a change that is cut off" "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2" ["(damaged-change)", skipsTables]
     lost "a change that is gone" "DELETE FROM change WHERE n = 2" ["the log lacks changes that were in it", "names a previous one that the log doesn't have", "names a change that the log doesn't have", "(log-incomplete)"]
     lost "a graph without a clock" "DELETE FROM meta WHERE key = 'hlc_wall'; DELETE FROM node WHERE n = '000000000001'" ["lacks a valid hlc_wall", "(tables-differ: node)"]
     lost "a state that there isn't" "UPDATE change SET state = 9 WHERE n = 2" ["(invalid-row)"]
-    lost "a graph without a mode" "DELETE FROM meta WHERE key = 'mode'" ["lacks a valid mode", "(invalid-row)", "If the graph is synced"]
-    lost "a graph without a device" "DELETE FROM meta WHERE key = 'device_id'" ["device_id", "(invalid-row)"]
+    lost "a graph without a mode" "DELETE FROM meta WHERE key = 'mode'" ["lacks a valid mode", "(invalid-row)", saved]
+    lost "a graph without a device" "DELETE FROM meta WHERE key = 'device_id'" ["device_id", "(invalid-row)", saved]
+    lost "a graph without an id" "DELETE FROM meta WHERE key = 'graph_id'" ["graph_id", "(invalid-row)", saved]
     lost "an index that is gone" "DROP INDEX edge_slo" ["edge_slo", "(schema-damaged)"]
     lost "a table that is gone" "DROP TABLE edge" ["edge", "(schema-damaged)"]
     lost
@@ -473,6 +488,11 @@ spec_fsckSQLite = do
           () <- sql dir statements
           isDamagedWith (entry dir) helps texts dir
           tryRebuildWith (entry dir) helps texts dir
+          -- named only where nothing cures it in place
+          (_, out, _) <- withSystemTempDirectory "ge-home" \home -> do
+            variables <- entry dir home
+            fsckWith (const variables) dir
+          (intoCommand dir `isInfixOf` out) `shouldBe` (helps == NoRebuild && notNow `notElem` texts)
         local _ _ = pure []
     finds "one that nothing names" given local Rebuilding [lacks]
     finds "one that a segment names" (synced <> place <> inSegment) (entryIn "") Rebuilding [lacks, inSegments]
@@ -557,6 +577,7 @@ spec_fsckSQLite = do
   describe "names only what isn't refused:" do
     let damagedChange = "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2;"
         repairCommand dir = "`ge sync repair " <> pack dir <> "`"
+        joinedAgain = "The graph can also be joined again beside it, under another name, but that lacks what isn't uploaded"
         -- run this while SQLite doesn't know this index of the changes
         without name statements dir = do
           [[SQLInteger page, SQLText definition]] <- select dir ("SELECT rootpage, sql FROM sqlite_schema WHERE name = '" <> name <> "'")
@@ -570,10 +591,10 @@ spec_fsckSQLite = do
               <> ", "
               <> quoted definition
               <> ")"
-        refused title statements entry why = it title $ inGraph \dir' -> do
+        refused title statements entry = it title $ inGraph \dir' -> do
           dir <- canonicalizePath dir'
           sql dir (synced <> damagedChange <> statements)
-          isDamagedWith (entry dir) NoRebuild ["not now, since " <> why, "join the graph again"] dir
+          isDamagedWith (entry dir) NoRebuild [intoCommand dir] dir
           (_, out, _) <- withSystemTempDirectory "ge-home" \home -> do
             variables <- entry dir home
             fsckWith (const variables) dir
@@ -581,7 +602,12 @@ spec_fsckSQLite = do
     it "a repair of a graph that syncs" $ inGraph \dir' -> do
       dir <- canonicalizePath dir'
       sql dir (synced <> damagedChange)
-      isDamagedWith (entryIn "" dir) NoRebuild ["While the sync service runs, " <> repairCommand dir] dir
+      isDamagedWith (entryIn "" dir) NoRebuild ["A shorter way: while the sync service runs, " <> repairCommand dir, intoCommand dir, joinedAgain] dir
+    it "the same place for the new graph, also if the directory is given with a slash" $ inGraph \dir' -> do
+      dir <- canonicalizePath dir'
+      sql dir damagedChange
+      (_, out, _) <- fsck (dir <> "/")
+      out `shouldSatisfy` (intoCommand dir `isInfixOf`)
     it "what comes before the repair of a graph that doesn't sync here" $ do
       for_
         [ ("add", "sets it up to sync on this device again", \_ _ -> pure []),
@@ -593,63 +619,62 @@ spec_fsckSQLite = do
           isDamagedWith
             (entry dir)
             NoRebuild
-            ["Keep the graph's directory. `ge sync " <> command <> " " <> pack dir <> "` " <> does <> ". After that, while the sync service runs, " <> repairCommand dir]
+            ["A shorter way: `ge sync " <> command <> " " <> pack dir <> "` " <> does <> ". After that, while the sync service runs, " <> repairCommand dir]
             dir
           sql dir "INSERT INTO device (device, count, read_to, retired_ms, retired_by) SELECT value, 1, 0, 4, value FROM meta WHERE key = 'device_id'"
           isDamagedWith (entry dir) NoRebuild [does <> ". `ge sync rejoin " <> pack dir <> "` makes this retired device a new one. After that, while "] dir
-    refused "no repair of one whose entry is for another graph" "" (entryOf (pack (replicate 32 'a')) "") "the sync service is set up for another graph"
+    refused "no repair of one whose entry is for another graph" "" (entryOf (pack (replicate 32 'a')) "")
     for_ ["mode", "device_id", "graph_id"] \key ->
-      refused ("no repair of one without its " <> unpack key) ("DELETE FROM meta WHERE key = '" <> key <> "'") (entryIn "") "its mode, its graph id or its device id"
-    refused "no repair of one that is being joined" "INSERT INTO meta VALUES ('maintenance', 'joining')" (entryIn "") "the graph is being changed"
+      refused ("no repair of one without its " <> unpack key) ("DELETE FROM meta WHERE key = '" <> key <> "'") (entryIn "")
+    refused "no repair of one that is being joined" "INSERT INTO meta VALUES ('maintenance', 'joining')" (entryIn "")
+    refused "no repair of one without a table of the engine" "DROP TABLE sync_state" (entryIn "")
+    it "no repair of one with a damaged change and a damaged page of the tables" $ inGraph \dir' -> do
+      dir <- canonicalizePath dir'
+      sql dir (synced <> damagedChange)
+      page <- rootOf dir "node"
+      overwrite dir ((page - 1) * 4096) (B.replicate 4096 0x5a)
+      isDamagedWith (entryIn "" dir) NoRebuild ["(database-damaged)", "(damaged-change)", intoCommand dir, joinedAgain] dir
+      (_, out, _) <- withSystemTempDirectory "ge-home" \home -> do
+        variables <- entryIn "" dir home
+        fsckWith (const variables) dir
+      out `shouldNotSatisfy` (repairCommand dir `isInfixOf`)
+    -- its engine would stop at the damage
+    it "no repair of one with a damaged index" $ inGraph \dir' -> do
+      dir <- canonicalizePath dir'
+      sql dir (synced <> "UPDATE change SET not_sent = 0")
+      without "change_not_sent" "UPDATE change SET not_sent = 1" dir
+      isDamagedWith (entryIn "" dir) NoRebuild ["(database-damaged)", intoCommand dir, joinedAgain] dir
+      (_, out, _) <- withSystemTempDirectory "ge-home" \home -> do
+        variables <- entryIn "" dir home
+        fsckWith (const variables) dir
+      out `shouldNotSatisfy` (repairCommand dir `isInfixOf`)
     it "no rebuild that can't go on" $ inGraph \dir -> do
       sql dir ("INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> damagedChange)
       isDamaged NoRebuild ["(graph-in-maintenance: rebuilding)", "(damaged-change)"] dir
       tryRebuild NoRebuild ["(damaged-change)"] dir
-    it "that nothing sends the edits of a synced graph whose rebuild can't go on" $ inGraph \dir' -> do
+    it "no repair of a synced graph whose rebuild can't go on" $ inGraph \dir' -> do
       dir <- canonicalizePath dir'
-      sql dir (synced <> "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1; UPDATE change SET not_sent = 0 WHERE n < 4;" <> damagedChange)
-      isDamagedWith
-        (entryIn "" dir)
-        NoRebuild
-        ["Keep the graph's directory. 2 changes aren't uploaded, and no command can send them from there, since the rebuild can't go on. Then "]
-        dir
+      sql dir (synced <> "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> damagedChange)
+      isDamagedWith (entryIn "" dir) NoRebuild [intoCommand dir, joinedAgain] dir
       (_, out, _) <- fsck dir
       out `shouldNotSatisfy` (repairCommand dir `isInfixOf`)
-    it "how many changes aren't uploaded, if nothing is wrong with what says so" $ do
-      let unsent said statements prepare = inGraph \dir -> do
-            sql dir (synced <> "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> statements)
-            () <- prepare dir
-            sql dir damagedChange
-            isDamaged NoRebuild [said <> ", and no command can send "] dir
-      unsent "5 changes aren't uploaded" "" (const (pure ()))
-      -- only the index still names it, which SQLite's check doesn't report
-      unsent "1 change isn't uploaded" "UPDATE change SET not_sent = 0 WHERE n > 1;" \dir ->
-        without "change_not_sent" "UPDATE change SET not_sent = 0" dir
-      unsent "Changes may not be uploaded" "UPDATE change SET not_sent = 0;" $
-        without "change_not_sent" "UPDATE change SET not_sent = 1"
-      unsent "Changes may not be uploaded" "DROP INDEX change_not_sent;" (const (pure ()))
-      -- the bucket may have lost what was sent
-      unsent "Changes may not be uploaded" "UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('repair', 1);" (const (pure ()))
-      unsent "Changes may not be uploaded" "UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('missing_changes', '[[2,3]]');" (const (pure ()))
-    -- the damage, whether a rebuild cures it, and whether the changes seem to be there
+    -- the damage, whether a rebuild cures it
     for_
-      [ ("an index of what isn't uploaded that lacks changes", \dir -> sql dir "UPDATE change SET not_sent = 0" >> without "change_not_sent" "UPDATE change SET not_sent = 1" dir, NoRebuild, True),
-        ("an applied change that seems to wait", without "change_open" "UPDATE change SET state = 2 WHERE n = 2", NoRebuild, True),
-        ("the same without the index", \dir -> sql dir "DROP INDEX change_open; UPDATE change SET state = 2 WHERE n = 2", NoRebuild, True),
-        ("the same with it", (`sql` "UPDATE change SET state = 2 WHERE n = 2"), Rebuilding, True),
-        ("a missing index of the tables", (`sql` "DROP INDEX edge_slo"), NoRebuild, True),
-        ("a missing index of what isn't uploaded", (`sql` "DROP INDEX change_not_sent"), NoRebuild, True),
-        ("a change that waits and is damaged", (`sql` "UPDATE change SET state = 2, previous = NULL, device = NULL, hlc_wall = NULL, hlc_counter = NULL, bytes = zeroblob(length) WHERE n = 5"), NoRebuild, False),
-        ("a lost change", (`sql` "DELETE FROM change WHERE n = 5"), NoRebuild, False),
-        ("a lost change in the middle", (`sql` "DELETE FROM change WHERE n = 3"), NoRebuild, False),
-        ("a lost change that is still named", (`sql` "UPDATE change SET state = 0, not_sent = 0, previous = NULL, device = NULL, hlc_wall = NULL, hlc_counter = NULL, length = NULL, bytes = NULL WHERE n = 5"), NoRebuild, False),
-        ("a page of the index of the ids", \dir -> rootOf dir "sqlite_autoindex_change_1" >>= \page -> overwrite dir ((page - 1) * 4096) (B.replicate 4096 0x5a), NoRebuild, False)
+      [ ("an index of what isn't uploaded that lacks changes", \dir -> sql dir "UPDATE change SET not_sent = 0" >> without "change_not_sent" "UPDATE change SET not_sent = 1" dir, NoRebuild),
+        ("an applied change that seems to wait", without "change_open" "UPDATE change SET state = 2 WHERE n = 2", NoRebuild),
+        ("the same without the index", \dir -> sql dir "DROP INDEX change_open; UPDATE change SET state = 2 WHERE n = 2", NoRebuild),
+        ("the same with it", (`sql` "UPDATE change SET state = 2 WHERE n = 2"), Rebuilding),
+        ("a missing index of the tables", (`sql` "DROP INDEX edge_slo"), NoRebuild),
+        ("a missing index of what isn't uploaded", (`sql` "DROP INDEX change_not_sent"), NoRebuild),
+        ("a change that waits and is damaged", (`sql` "UPDATE change SET state = 2, previous = NULL, device = NULL, hlc_wall = NULL, hlc_counter = NULL, bytes = zeroblob(length) WHERE n = 5"), NoRebuild),
+        ("a lost change", (`sql` "DELETE FROM change WHERE n = 5"), NoRebuild),
+        ("a lost change in the middle", (`sql` "DELETE FROM change WHERE n = 3"), NoRebuild),
+        ("a lost change that is still named", (`sql` "UPDATE change SET state = 0, not_sent = 0, previous = NULL, device = NULL, hlc_wall = NULL, hlc_counter = NULL, length = NULL, bytes = NULL WHERE n = 5"), NoRebuild),
+        ("a page of the index of the ids", \dir -> rootOf dir "sqlite_autoindex_change_1" >>= \page -> overwrite dir ((page - 1) * 4096) (B.replicate 4096 0x5a), NoRebuild)
       ]
-      \(title, damage, helps, hasLog) -> it ("what a rebuild does with " <> title) $ inGraph \dir -> do
+      \(title, damage, helps) -> it ("what a rebuild does with " <> title) $ inGraph \dir -> do
         () <- damage dir
-        isDamaged helps ["most likely still in it" | hasLog && helps == NoRebuild] dir
-        (_, out, _) <- fsck dir
-        ("most likely" `isInfixOf` out) `shouldBe` (hasLog && helps == NoRebuild)
+        isDamaged helps [] dir
         tryRebuild helps [] dir
     it "a rebuild that meets what it applied already, and begins again" $ inGraph \dir -> do
       sql dir "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1 WHERE n = 2"
