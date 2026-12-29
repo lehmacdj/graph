@@ -60,7 +60,8 @@ resolveQuery cur q = do
         nonexistentNodes = Map.keysSet (Map.filter isNothing nodes)
       }
 
--- | Reads the graph with what is known of its labels, nothing of it twice
+-- | Reads the graph with what is known of its labels. The nodes and edges that
+-- it read are kept; what a text finds is asked each time.
 graphReader ::
   (LabelledReading r) => GraphReader (S.StateT (Map NID (Maybe NodeRead)) (Eff r))
 graphReader =

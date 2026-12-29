@@ -67,6 +67,11 @@ newtype VarId = VarId Int
   deriving stock (Eq, Ord, Generic)
   deriving anyclass (NFData)
 
+-- | One for each copy of a step, which the routes that share the copy share:
+-- @(* & *)/\@@ chooses two edges, each on its own, and @*/\@/(b & c)@ one for
+-- both routes. Labels, selection and what @mk@ creates are kept by this id and
+-- not by the ends of the edge, since a @*@, a regex or a text that
+-- several labels have can take any of several edges between two nodes.
 newtype EdgeId = EdgeId Int
   deriving stock (Eq, Ord, Generic)
   deriving anyclass (NFData)
@@ -116,12 +121,15 @@ data Hop = Hop
   deriving stock (Eq, Ord, Generic)
   deriving anyclass (NFData)
 
+-- | A walk. The compiler makes none that starts at a 'Var'.
 data Route = Route {root :: PVertex, hops :: [Hop]}
   deriving stock (Eq, Ord, Generic)
   deriving anyclass (NFData)
 
 -- | Tests are only stored when they constrain something: 'Fixed' vertices
--- implicitly test 'Exactly' their NID and absent vertices accept any node.
+-- implicitly test 'Exactly' their NID and absent vertices accept any node. So
+-- a stored 'Exactly' is only ever one on 'Current', as in a relative path
+-- joined with @\@5@: @(\@ & \@5)/\@@.
 data PatternPath = PatternPath
   { tests :: Map PVertex NodeTest,
     routes :: NonEmpty Route
@@ -339,6 +347,8 @@ instance Show NodeTest where
         Just k -> showString "smallNID " . shows k
         Nothing -> showsNID 0 n
 
+-- | A regex is the one thing printed that can't be pasted back as an
+-- expectation: it has to be written @[re|…|]@.
 instance Show Matcher where
   showsPrec d = \case
     MLiteral t -> showParen (d > 10) $ showString "MLiteral " . shows t

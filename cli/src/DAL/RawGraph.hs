@@ -1,5 +1,10 @@
 {-# LANGUAGE TemplateHaskell #-}
 
+-- | Where the files of a graph are, and how they are changed. Whatever changes
+-- one goes through 'changingGraphFiles' and 'changingGraphFile' (or
+-- 'countingGraphFile' and 'changingGraphFileOutside'). Otherwise an interrupt
+-- can cut a change in half, and an interrupted command line doesn't say that it
+-- left something behind.
 module DAL.RawGraph where
 
 import Control.Concurrent (forkIO, myThreadId, threadDelay)

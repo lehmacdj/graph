@@ -344,6 +344,9 @@ expandWith use p0 = do
   if null marks
     then pure (p0, p)
     else do
+      -- No @ of a conjunct with a %all is called idle: an @ before a
+      -- %all(@N/…) makes the @N a test of the node, which would be a root
+      -- without it.
       checkPathWith (unmarked marks) (not . anyMarked marks) (written marked) p
       current <- currentLocation
       notes <- get @EmptyTargets

@@ -1168,7 +1168,7 @@ together sideJoins
 -- * Copied meeting points
 
 -- | A path that no command runs: a product would copy a meeting point
--- (docs/path-route-ir.md, Meeting points).
+-- (docs/path-language.md 3.1).
 data CopiedMeetingPoint = CopiedMeetingPoint
   { -- | the conjunct in which several walks meet at a join or leave it
     meeting :: Path,

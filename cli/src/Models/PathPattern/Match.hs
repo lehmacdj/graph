@@ -77,7 +77,8 @@ data Partial = Partial
   deriving stock (Eq, Ord, Show)
 
 -- | The matches of one alternative. The witnesses are the cartesian product
--- of the component lists, none of which is empty.
+-- of the component lists, none of which is empty. No components at all is a
+-- match too, that of a path without a step (@ls \@@).
 data Resolution = Resolution
   { patternPath :: PatternPath,
     current :: Maybe NID,
@@ -225,7 +226,10 @@ matchPatternWithin candidates graph cur p = do
           == max 0 (length c.vars - 1)
     -- The steps of the first route, each once however many walks lead to it. If
     -- every walk is part of a solution and doesn't come to a variable twice, a
-    -- step can be taken however its walk came to it.
+    -- step can be taken however its walk came to it. That the
+    -- component has no cycle isn't enough, since the route can also pass a bound
+    -- node: in @a/\@/(~a/\@1/a & b)/\@@ the @b@ ties what follows node 1 to
+    -- what comes before it.
     lastHopsOf values comps = do
       let first' = NE.head p.routes
           onRoute = [v | h <- first'.hops, v@(Var _) <- [h.target]]

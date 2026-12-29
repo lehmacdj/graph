@@ -1978,8 +1978,6 @@ spec_lawLeftDistribution = describe "4.7: (A & B)/C = A/C & B/C" do
       [ ([path| (a & b)/@/c |], []),
         ([path| a/@/c & b/@/c |], [9])
       ]
-    -- (the document's graph for the next pair has no d edge, so both
-    -- paths find nothing on it; on this one they differ)
     lsFinds
       [(0, "a", 1), (0, "b", 2), (1, "c", 3), (2, "c", 4), (3, "d", 9), (4, "d", 9)]
       [ ([path| (a & b)/c/@/d |], []),
