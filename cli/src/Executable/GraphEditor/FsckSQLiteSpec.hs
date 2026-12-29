@@ -252,7 +252,7 @@ spec_fsckSQLite = do
         backup = "Keep the graph's directory. A backup lacks what was edited since it was made"
     lost
       "a change with another byte"
-      "UPDATE change SET bytes = CAST(substr(bytes, 1, 20) || x'ff' || substr(bytes, 22) AS BLOB) WHERE n = 2"
+      "UPDATE change SET bytes = CAST(substr(bytes, 1, 20) || CASE substr(bytes, 21, 1) WHEN x'ff' THEN x'00' ELSE x'ff' END || substr(bytes, 22) AS BLOB) WHERE n = 2"
       ["the change ", " in the log is damaged", "(damaged-change)", skipsTables, backup]
     lost
       "a change, and the row of another, which a rebuild would write again"
