@@ -2459,8 +2459,9 @@ func eventually(
         func starts() -> Int { mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count - 1 }
         try await mac.whileServing {
             try await eventually { starts() == 1 }
+            // Only for the engine. The service could work off news only after the version is back.
             let version = try await store.setVersion(1_000)
-            news.continuation.yield()
+            await store.announceChange()
             try await eventually { mac.log.contains("(newer-database)") }
             #expect(try !EngineLock.isHeld(graph: store.directory))
             try await store.setVersion(version)
