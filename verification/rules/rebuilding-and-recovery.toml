@@ -1879,7 +1879,6 @@ text = "The refusal says how the edits that only this device has can be kept."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#saysHowTheEditsAreKept",
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#countsWhatIsNotSent",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#lostRow",
 ]
 
@@ -2123,9 +2122,84 @@ gap = "The wait and a move or a merge are checked, not waking on the notificatio
 
 [[rule]]
 section = "rebuilding"
-text = "In a synced graph, a repair run on the directory first sends what only this device has, as far as it can be read."
+text = "In a synced graph whose database the engine can still use, a repair run on the directory is shorter: it sends what only this device has, as far as it can be read."
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#damagedGraphBringsItsEdits"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#damagedGraphBringsItsEdits",
+  "Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#repairing",
+]
+
+[[rule]]
+section = "rebuilding"
+text = "`ge sync rebuild <dir> --into <new dir>` makes a new graph of every change and file that can still be read"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#readsWhatIsThere",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#takesAllThatIsThere",
+  "Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#intoANewDirectory",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "It never writes to the old database and its files, since they may be the last trace of what is lost."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#takesAllThatIsThere",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#readsWhatIsThere",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "each number up to it that no rebuild gave up either brings out a change or is reported as lost"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#readsWhatIsThere",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#rowsThatAreGone",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#numbersThatWereGivenUp",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "The exit code says so too."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#damagedLocalGraph",
+  "Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#intoANewDirectory",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "If that number can't be read, the program says that more may be lost."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#noHighestNumber",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "What another table names says nothing of the log, since it can itself be the damage."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#numbersOfOtherTables",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "The new graph is a new device and marks every change as not sent"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#readsWhatIsThere",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#takesAllThatIsThere",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "If the graph was synced, a merge then brings both together."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#damagedSyncedGraph",
+  "Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#intoANewDirectory",
+]
+ge = "-"
 
 [[rule]]
 section = "rebuilding"
