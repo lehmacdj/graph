@@ -1,29 +1,23 @@
 # SQLite storage and sync: the design to build
 
-This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that says what to build.
+This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that states the rules.
 
-The local store is built: `ge` and Nodal can create and edit SQLite graphs with it, and graphs of node files stay the default. The sync engine is built in `Nodal/GraphKit/`, and the service `graph-syncd` runs it, so far only with test data. This design replaces a prototype, whose specification is only in the history (`git show 809106c0:docs/storage-sync.md`). The prototype was removed from both implementations (the Haskell CLI in `cli/` and the Swift package in `Nodal/GraphKit/`; commit 809106c0 is the last one with its syncing). They refuse its databases. No real data was synced through the prototype. **The format is frozen as version 1** (owner, 2026-12-26). The rules marked (permanent) and the bytes in the shared vectors, except `writer-tags.json`, no longer change without a new format version. The tables of the local database can still change with a migration.
+`ge` and Nodal create and edit SQLite graphs, and graphs of node files stay the default. The sync engine is in `Nodal/GraphKit/`, and the service `graph-syncd` runs it, so far only with test data. [Implementation plan](storage-sync-next/implementation-plan.md) says what is left.
+
+**The format is frozen as version 1** (owner, 2026-12-26). The rules marked (permanent) and the bytes in the shared vectors, except `writer-tags.json`, no longer change without a new format version. The tables of the local database can still change with a migration.
+
+Both programs refuse databases of the prototype that came before this design. Its specification is only in the history (`git show 809106c0:docs/storage-sync.md`), and so are the log of decisions (`git show c19a5389:docs/storage-sync-decisions.md`) and the design drafts (`docs/storage-sync-drafts/` of the same commit).
 
 ## How to read this document
 
-- **Text without a marker** is decided, and counts as the owner's decision. A rule has its reason with it where somebody might otherwise undo it or suggest a rejected alternative again. New rules are written only in this specification.
-- **`[OPEN: name]`** marks text that depends on a question the owner has not answered. The text usually follows the recommended answer so that the document reads as a whole, but nobody has decided it. Each question is listed in [Open questions](storage-sync-next/open-questions.md).
-- **`[AGENT CHOICE: name]`** marks something an agent chose. **The owner did not decide it** and can come back to it at any time. Only things that can change without a new format version or a migration are chosen this way. A few were chosen before the format was frozen and are frozen with it now; their entries say so. Each choice is listed in [Choices made by agents](storage-sync-next/choices-made-by-agents.md), with its alternatives. It stays an agent's choice until the owner decides otherwise.
-- **(permanent)** marks a rule that stored data or every reader depends on. Since the format is frozen, changing it takes a new format version. A rule can be both permanent and open.
+- **Text without a marker**: treat it as decided, and change what it says only after asking the owner. The missing marker doesn't prove that the owner said it: look in the history and the transcripts for that. A rule has its reason with it where somebody might otherwise undo it or suggest a rejected alternative again.
+- **`[OPEN: name]`** marks text that depends on a question the owner has not answered. The text usually follows the recommended answer so that the document reads as a whole, but nobody has decided it. Each is listed in [Open questions](storage-sync-next/open-questions.md).
+- **`[AGENT CHOICE: name]`** marks something an agent chose. **The owner did not decide it** and can come back to it at any time. Only things that can change without a new format version or a migration are chosen this way. A few were chosen before the format was frozen and are frozen with it now; their entries say so. Each is listed in [Choices made by agents](storage-sync-next/choices-made-by-agents.md), with its alternatives.
+- **(permanent)** marks a rule that stored data or every reader depends on. Changing it takes a new format version. A rule can be both permanent and open.
 
-A marker covers the sentence or bullet it ends.
+A marker covers the sentence or bullet it ends. A reference such as "see Encryption: Names" means the section Names in the chapter Encryption.
 
-The chapters are in `storage-sync-next/`, listed below. A reference such as "see Encryption: Names" means the section Names in the chapter Encryption.
-
-The [verification tracker](storage-sync-verification.md) lists formal checks, counterexamples, assumptions and work still to do. Its [advice before building](storage-sync-verification.md#what-to-decide-before-building) links the most consequential findings to the decisions and tests they affect.
-
-**What has been checked.** Two independent agents compared this document with its sources, and the differences they found are fixed or listed as open questions:
-
-- Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The specification text of the design drafts was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply. The log and the drafts are in the history: `git show c19a5389:docs/storage-sync-decisions.md`, and `docs/storage-sync-drafts/` of the same commit.
-- What was still open when this document was written was compared with the open questions and agent choices, row by row, and that comparison was checked by a second agent. Each item is an open question or an agent choice here, or was answered or became moot.
-- Not done: comparing the text on naming changes by a hash, and on everything that follows from it, with its sources by a second agent. Its rules were checked in two models, not against the real bytes.
-- Not done: checking every new open question against its sources. Check a question's sources before asking it.
-- Nothing here was checked against provider documentation or SDK headers, and only a few facts were checked against the code.
+**What checks each rule.** The files in `verification/rules/` name the proofs, models and tests for the rules of each chapter that states behavior, and `python3 verification/check_rules.py --gaps` lists what nothing checks, or only in part. The [verification tracker](storage-sync-verification.md) has the results, their assumptions and the work still to do.
 
 ## Chapters
 
