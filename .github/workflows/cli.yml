@@ -50,6 +50,14 @@ jobs:
           working-directory: cli
           # a warning fails the check; local builds only print it
           stack-build-arguments: --fast --pedantic
+          test: false # by the next step
+      # Many tests make SQLite graphs, and each change of one waits until the disk
+      # has it. On Linux, /dev/shm is in memory, where that takes no time.
+      - name: Test
+        working-directory: cli
+        run: |
+          if [[ $RUNNER_OS == Linux ]]; then export TMPDIR=/dev/shm; fi
+          stack build --test --fast --pedantic
 
   hlint:
     name: HLint
