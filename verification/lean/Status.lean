@@ -79,7 +79,7 @@ example : Prepares ⟨100, false⟩ ⟨120, false⟩ ∧
 
 end Status
 
--- D10 in devices-and-the-directory.md, for one foreign id. Only two
+-- Who writes a status, in devices-and-the-directory.md, for one foreign id. Only two
 -- intents: a restore that knows no retirement of the id, and a union.
 -- Each prefix is uploaded and confirmed. Each intent applies atomically
 -- to the current status (a conditional write against a fresh read, or

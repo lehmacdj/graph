@@ -13,7 +13,7 @@ import random
 CHANGES, UPLOADS, SIZE, NAME = 124_000, 72_926, 230, 40
 SHARES = .55, .25, .15, .05
 FAN, CAP, PAGE = 16, 4 << 20, 1000
-SECONDS = 0.085  # For each request, as choices-made-by-agents.md assumes
+SECONDS = 0.085  # For each request, an assumption
 
 
 def year():
