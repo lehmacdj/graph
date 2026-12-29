@@ -521,6 +521,7 @@ formal = [
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out files that it doesn't know, and says what conflict copies are",
   "cli/src/Graph/Import/NodeFiles/Source.hs#knows what iCloud makes of them",
+  "cli/src/Graph/Import/NodeFiles/Source.hs#says that a conflict copy is the only one if its original is no file",
 ]
 app = "-"
 

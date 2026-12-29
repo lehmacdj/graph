@@ -35,11 +35,18 @@ import Graph.Fsck (classifyFileName, isKeptFileOf)
 import Models.NID
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
-import System.Directory (listDirectory)
+import System.Directory
+  ( createDirectory,
+    createFileLink,
+    listDirectory,
+    removeFile,
+    removePathForcibly,
+  )
 import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.FilePath (splitExtension, takeFileName)
 import System.Posix.Files
   ( FileStatus,
+    createNamedPipe,
     fileID,
     fileSize,
     getFileStatus,
@@ -219,12 +226,14 @@ notFiles files =
     Just n <- [nodeOfFile name],
     Just what <- [insteadOfFile f.kind]
   ]
-  where
-    insteadOfFile = \case
-      File -> Nothing
-      Waiting -> Just "a pipe, a socket or a device"
-      Directory -> Just "a directory"
-      BrokenLink -> Just "a link that leads to no file"
+
+-- | What it is, if it isn't a file
+insteadOfFile :: Kind -> Maybe Text
+insteadOfFile = \case
+  File -> Nothing
+  Waiting -> Just "a pipe, a socket or a device"
+  Directory -> Just "a directory"
+  BrokenLink -> Just "a link that leads to no file"
 
 counted :: Int -> Text -> Text
 counted 1 what = "1 " <> what
@@ -238,6 +247,9 @@ describeConflictCopies dir files =
     \(name, f, original) ->
       second (shownName name <>) <$> case lookup original files of
         Nothing -> pure (False, " is the only one, since there is no " <> pack original)
+        Just o
+          | Just what <- insteadOfFile o.kind ->
+              pure (False, " is the only one, since " <> pack original <> " is " <> what)
         Just o ->
           try (if o.size == f.size then sameBytes (dir </> name) (dir </> original) else pure False) <&> \case
             Right True -> (True, " has the same content as " <> pack original)
@@ -283,6 +295,26 @@ spec_sourceFiles = do
     originalOf (id' <> " 12.json") `shouldBe` Just (id' <> ".json")
     for_ [id' <> " x.data", id' <> " .data", "notes 2.data", id' <> " 2.png"] \name ->
       (nodeOfFile =<< originalOf name) `shouldBe` Nothing
+  it "says that a conflict copy is the only one if its original is no file" $
+    withSystemTempDirectory "conflict-copies" \dir -> do
+      let original = dir </> id' <> ".data"
+          copy = id' <> " 2.data"
+          said = map snd <$> (describeConflictCopies dir =<< sourceFiles dir)
+          onlyOne why = [shownName copy <> " is the only one, since " <> why]
+      writeFile (dir </> copy) "x"
+      said `shouldReturn` onlyOne ("there is no " <> pack id' <> ".data")
+      createFileLink "nowhere" original
+      said `shouldReturn` onlyOne (pack id' <> ".data is a link that leads to no file")
+      removeFile original
+      createDirectory original
+      said `shouldReturn` onlyOne (pack id' <> ".data is a directory")
+      removePathForcibly original
+      createNamedPipe original 0o600
+      said `shouldReturn` onlyOne (pack id' <> ".data is a pipe, a socket or a device")
+      -- a link to a file is one
+      removeFile original
+      createFileLink copy original
+      said `shouldReturn` [shownName copy <> " has the same content as " <> pack id' <> ".data"]
   it "counts all else but what macOS puts there, and the copies that fix kept apart" $
     withSystemTempDirectory "other-files" \dir -> do
       for_
