@@ -431,6 +431,7 @@ ge = "-"
 [[rule]]
 section = "the-macos-service"
 text = "Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changedWhileTheServiceRegisters"]
 ge = "-"
 
 [[rule]]
@@ -482,6 +483,7 @@ ge = "-"
 [[rule]]
 section = "the-macos-service"
 text = "After an engine that ended for another reason, such as a newer database, it waits for the next notification."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newerDatabaseWaitsForNews"]
 ge = "-"
 
 [[rule]]

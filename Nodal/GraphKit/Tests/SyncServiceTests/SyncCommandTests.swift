@@ -25,6 +25,14 @@ extension LogStore {
     fileprivate func setMaintenance(_ maintenance: Maintenance?) async throws {
         try await transaction(by: .engine) { try tables.setMaintenance(maintenance) }
     }
+
+    /// - Returns: the version before.
+    @discardableResult
+    fileprivate func setVersion(_ version: Int64) throws -> Int64 {
+        let old = try db.row("PRAGMA user_version")!.int(0)
+        try db.execute("PRAGMA user_version = \(version)")
+        return old
+    }
 }
 
 /// A Mac with a configuration, keys and credentials of its own. Several share a bucket.
@@ -2327,6 +2335,57 @@ func eventually(
             }
         }
         #expect(sleeps.withLock { $0 } == 0)
+    }
+
+    /// The change comes while the service registers, which is before it reads the file, so nothing
+    /// has to tell it.
+    @Test func changedWhileTheServiceRegisters() async throws {
+        let mac = Mac {
+            $0.notifications = { [configuration = $0.configuration] in
+                do {
+                    try configuration.change { $0.graphs[0].pausedSince = nil }
+                } catch { Issue.record(error) }
+                return AsyncStream(Void.self, { _ in })
+            }
+            $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
+        }
+        _ = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try mac.configuration.change { $0.graphs[0].pausedSince = .now }
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("Syncing \(mac.path("g"))\n") }
+        }
+    }
+
+    /// Only an update of this program helps, so the service doesn't try again by itself.
+    @Test func newerDatabaseWaitsForNews() async throws {
+        let news = AsyncStream<Void>.makeStream()
+        let sleeps = Mutex(0)
+        let mac = Mac {
+            $0.notifications = { news.stream }
+            $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
+            $0.sleep = { _ in
+                sleeps.withLock { $0 += 1 }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        func starts() -> Int { mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count - 1 }
+        try await mac.whileServing {
+            try await eventually { starts() == 1 }
+            let version = try await store.setVersion(1_000)
+            news.continuation.yield()
+            try await eventually { mac.log.contains("(newer-database)") }
+            #expect(try !EngineLock.isHeld(graph: store.directory))
+            try await store.setVersion(version)
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(starts() == 1)
+            news.continuation.yield()
+            try await eventually { starts() == 2 }
+        }
+        #expect(sleeps.withLock { $0 } == 0)
+        #expect(mac.log.components(separatedBy: "Can't sync").count == 2, "\(mac.log)")
     }
 
     /// The service hasn't heard of the pause yet, so its engine still runs. It carries out no
