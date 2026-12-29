@@ -849,6 +849,21 @@ spec_sqliteGraph = againIfGeIsKilled do
               (_, out, _) <- ge dir ["-e", "ls " <> show importUrlsNID <> "/*"]
               for_ urls \url ->
                 decodeUtf8 out `shouldSatisfy` (tshow url `isInfixOf`)
+  it "fetches a URL once for a command line, also after its node was deleted" $
+    inScratch \scratch -> do
+      asked <- newIORef (0 :: Int)
+      let answering _ = atomicModifyIORef' asked (\n -> (n + 1, "fetched"))
+      servingHttpWith answering \port ->
+        for_ [["--new"], ["--new", "--sqlite"]] \options ->
+          for_ ["mk x/URL ; rmnf URL ; mk y/URL", "at URL nid ; rmnf URL ; mk y/URL"] \line ->
+            withTempDirectory scratch "graph" \parent -> do
+              writeIORef asked 0
+              let dir = parent </> "g"
+              _ <- geNew (options <> [dir, "-e", "nid"])
+              let url = "http://127.0.0.1:" <> tshow port <> "/a"
+              (code, _, err) <- ge dir ["-e", unpack (T.replace "URL" url line)]
+              (options, line, code, err) `shouldBe` (options, line, 0, "")
+              readIORef asked >>= \times -> (options, line, times) `shouldBe` (options, line, 1)
   it "fetches a URL before the transaction that imports it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

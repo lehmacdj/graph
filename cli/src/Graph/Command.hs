@@ -440,10 +440,7 @@ importUrlOnce uri = do
         Just content -> importing content
         Nothing -> do
           checkingWritable
-          guardDangerousDualizedOperation
-          content <- fetching uri
-          storingBlobsFirst (fetchedFrom uri) content
-          importing content
+          fetchingFirst uri >>= importing
       uri
       known.nodes
   modify @ImportedUrls \i -> ImportedUrls {nodes = nodes', fetched = i.fetched}
@@ -480,11 +477,32 @@ prefetchUrl uri = do
   reusable <- case lookup uri known.nodes of
     Just nid -> readingGraph (isJust <$> getNodeMetadata @LabelRef nid)
     Nothing -> pure False
-  unless (reusable || member uri known.fetched) do
-    guardDangerousDualizedOperation
-    content <- fetching uri
-    storingBlobsFirst (fetchedFrom uri) content
-    modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
+  unless (reusable || member uri known.fetched) $ void (fetchingFirst uri)
+
+-- | Fetch a URL before the transaction that imports it, for this whole command
+-- line
+fetchingFirst ::
+  ( Members
+      [ RawGraph,
+        Echo,
+        IOE,
+        State ImportedUrls,
+        Error UserError,
+        Web,
+        FileTypeOracle,
+        Dualizeable,
+        Readline
+      ]
+      effs
+  ) =>
+  HttpUrl ->
+  Eff effs Imported
+fetchingFirst uri = do
+  guardDangerousDualizedOperation
+  content <- fetching uri
+  storingBlobsFirst (fetchedFrom uri) content
+  modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
+  pure content
 
 -- | What was fetched from a URL, for an error
 fetchedFrom :: HttpUrl -> Text
