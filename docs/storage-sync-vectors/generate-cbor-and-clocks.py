@@ -132,8 +132,9 @@ WELL_FORMED_CBOR = [
 
 # --- HLC ------------------------------------------------------------------
 #
-# "The hybrid logical clock" in docs/storage-sync-next/identifiers-and-clocks.md.
-# Each result is worked out by hand from the text, and the rules below must give
+# "The hybrid logical clock" in docs/storage-sync-next/identifiers-and-clocks.md,
+# whose exact steps are `edit` and `receive` in verification/lean/Clock.lean.
+# Each result is worked out by hand from their comments, and the rules below must give
 # the same.
 
 MIN, MAX = -2**63, 2**63 - 1

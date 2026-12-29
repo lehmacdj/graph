@@ -1,6 +1,6 @@
 # SQLite storage and sync: the design to build
 
-This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that states the rules.
+This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that states the rules. Where a chapter says so, the exact form of a rule is in the comments of a file in `verification/lean/`.
 
 `ge` and Nodal create and edit SQLite graphs, and graphs of node files stay the default. The sync engine is in `Nodal/GraphKit/`, and the service `graph-syncd` runs it, so far only with test data. [Implementation plan](storage-sync-next/implementation-plan.md) says what is left.
 

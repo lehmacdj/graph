@@ -2,7 +2,7 @@
 
 ## Which file is right
 
-- The specification is `storage-sync-next.md` (how to read it, and the list of chapters) with its chapters in `storage-sync-next/`. It is the only place for rules and their reasons. Read only the chapters that a task needs.
+- The specification is `storage-sync-next.md` (how to read it, and the list of chapters) with its chapters in `storage-sync-next/`. It is the only place for rules and their reasons, with one exception: where a chapter says that a file in `verification/lean/` has the exact rule, the comments there are part of the specification, and change like it. Read only the chapters that a task needs.
 - `storage-sync-next/open-questions.md` lists what the owner still has to answer. `python3 docs/check-docs.py --choices` lists what agents chose, with the places in the chapters.
 - `storage-sync-verification.md` holds the evidence and what is left to check. It states no rules.
 
@@ -15,7 +15,7 @@
 - A marker (`[OPEN: name]`, `[AGENT CHOICE: name]`, `(permanent)`) covers only the sentence or bullet that it ends, so put decided and undecided claims in separate ones. A `(permanent)` claim that depends on an open question needs its `[OPEN: name]` marker too.
 - Before every commit that touches these docs, run both and fix what they report:
   - `python3 docs/check-docs.py` checks the markers, the entries of open questions, change notes, and links with their anchors.
-  - `python3 verification/check_rules.py` checks that the sentences quoted in `verification/rules/` are still in the chapters. If you changed one, update the quotation and tell the session "graph formalization" which rule changed, so that it looks at the evidence again.
+  - `python3 verification/check_rules.py` checks that the sentences quoted in `verification/rules/` are still in the chapters, or in the comments of the Lean file that a chapter points to. If you changed one, update the quotation and tell the session "graph formalization" which rule changed, so that it looks at the evidence again.
 
 ## Choices agents may make
 

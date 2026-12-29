@@ -277,7 +277,7 @@ formal = [
 
 [[rule]]
 section = "the-hybrid-logical-clock"
-text = "Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise"
+text = "Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total"
 ge = ["cli/src/DAL/Log/StoreSpec.hs#orders versions by time, then by id, then by index"]
 formal = [
   "merge.json#order-by-time",
@@ -299,7 +299,7 @@ formal = ["merge.json#order-by-id"]
 
 [[rule]]
 section = "the-hybrid-logical-clock"
-text = "The clock state `(wall, counter)` is stored in the database."
+text = "**The clock's state** `(wall, counter)` is stored in the database."
 app = ["verification/stores/compare.py#edit"]
 ge = ["verification/stores/compare.py#edit"]
 
@@ -323,8 +323,8 @@ ge = [
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timeIsReadUnderTheWriteLock"]
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "if the state is far ahead, or `now > wall`, the new state is `(now, 0)`"
+section = "lean/Clock.lean"
+text = "If the state is far ahead, or `now > wall`, the result is `(now, 0)`."
 ge = ["cli/src/DAL/Log/StoreSpec.hs#leaves a time that is far ahead, even the last one"]
 formal = [
   "cbor-and-clocks.json#local-1-ms-too-far",
@@ -333,7 +333,7 @@ formal = [
 ]
 
 [[rule]]
-section = "the-hybrid-logical-clock"
+section = "lean/Clock.lean"
 text = "Otherwise it is `(wall, counter + 1)`."
 formal = [
   "cbor-and-clocks.json#local-clock-behind",
@@ -342,15 +342,15 @@ formal = [
 ]
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "If the counter would overflow, it is `(wall + 1, 0)` instead."
+section = "lean/Clock.lean"
+text = "If the counter would overflow in 2, it is `(wall + 1, 0)` instead."
 formal = [
   "cbor-and-clocks.json#local-counter-full",
   "cbor-and-clocks.json#local-at-the-limit-counter-full",
 ]
 
 [[rule]]
-section = "the-hybrid-logical-clock"
+section = "lean/Clock.lean"
 text = "the edit is refused (`clock-at-its-end`)"
 formal = [
   "cbor-and-clocks.json#local-end-clock-at-the-end",
@@ -361,7 +361,7 @@ gap = "The printed error code is not compared."
 
 [[rule]]
 section = "the-hybrid-logical-clock"
-text = "The clock advances once for each change, and the change carries the new state."
+text = "Its change carries the new state as its timestamp."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
   "verification/stores/compare.py#edit",
@@ -369,8 +369,8 @@ app = [
 ge = ["verification/stores/compare.py#edit"]
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`"
+section = "lean/Clock.lean"
+text = "its new state is the largest of"
 formal = [
   "cbor-and-clocks.json#receive-now-largest",
   "cbor-and-clocks.json#receive-state-largest",
@@ -381,20 +381,20 @@ formal = [
 ge = "-"
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "The second is left out if the state is far ahead"
+section = "lean/Clock.lean"
+text = "but not if the state is far ahead"
 formal = ["cbor-and-clocks.json#receive-only-the-state-too-far"]
 ge = "-"
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "and the third if the remote timestamp is"
+section = "lean/Clock.lean"
+text = "but not if the change's timestamp is far ahead"
 formal = ["cbor-and-clocks.json#receive-only-the-remote-too-far"]
 ge = "-"
 
 [[rule]]
-section = "the-hybrid-logical-clock"
-text = "One that would leave the range of wall times is left out too."
+section = "lean/Clock.lean"
+text = "takes the place of that time, or none if the wall time can't grow either"
 formal = [
   "cbor-and-clocks.json#receive-end-remote",
   "cbor-and-clocks.json#receive-end-state",
@@ -404,7 +404,7 @@ formal = [
 ge = "-"
 
 [[rule]]
-section = "the-hybrid-logical-clock"
+section = "lean/Clock.lean"
 text = "The limit applies to the times that go in, not to the result."
 formal = [
   "cbor-and-clocks.json#receive-remote-at-the-limit-full",
@@ -414,7 +414,7 @@ ge = "-"
 
 [[rule]]
 section = "the-hybrid-logical-clock"
-text = "A reader applies this rule once for each change."
+text = "**Two steps advance the clock:** one for each edit's change, and one for each received change that is applied."
 formal = [
   "merge.json#two-in-a-row",
   "merge.json#no-actions",
@@ -423,7 +423,7 @@ formal = [
 ge = "-"
 
 [[rule]]
-section = "the-hybrid-logical-clock"
+section = "what-the-clock-is-for"
 text = "A change is applied when it arrives, whatever its timestamp."
 formal = ["merge.json#far-ahead"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeFromFarAhead"]
@@ -454,7 +454,7 @@ ge = "-"
 
 [[rule]]
 section = "what-the-clock-is-for"
-text = "A change that could have seen another has a larger timestamp"
+text = "A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time."
 app = ["verification/engine/swift/main.swift#checkOrder"]
 formal = [
   "lean/Clock.lean#causes_before",
@@ -464,7 +464,7 @@ gap = "Lean's runs have no limits of wall times, which matter only in the last m
 
 [[rule]]
 section = "what-the-clock-is-for"
-text = "Which edges, nodes and data exist after a set of changes doesn't depend on the clock."
+text = "Which edges, nodes and data exist after a set of changes doesn't depend on the clock"
 formal = [
   "merge.json#conflict",
   "merge.json#concurrent-add-survives",
@@ -476,29 +476,6 @@ section = "what-the-clock-is-for"
 text = "`split` leaves the oldest content on the node"
 ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives each content its own node with split"]
 app = "-"
-
-[[rule]]
-section = "what-the-clock-is-for"
-text = "A cut at a time `T` holds those of the changes that the device has applied whose timestamp is at or before `T`."
-formal = ["lean/Clock.lean#Cut"]
-
-[[rule]]
-section = "what-the-clock-is-for"
-text = "It never holds part of a change."
-formal = ["lean/Clock.lean#Cut"]
-
-[[rule]]
-section = "what-the-clock-is-for"
-text = "it never holds an effect without its cause, unless the cause hasn't arrived"
-formal = ["lean/Clock.lean#cut_closed"]
-
-[[rule]]
-section = "what-the-clock-is-for"
-text = "The times that add-node actions carry are information about nodes and don't affect cuts."
-
-[[rule]]
-section = "what-the-clock-is-for"
-text = "Version 1 has no command that shows a cut."
 
 [[rule]]
 section = "drift"

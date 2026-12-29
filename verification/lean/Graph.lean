@@ -90,7 +90,8 @@ def Created (cs : List Change) (t : Tag) (f : Fact) : Prop :=
 def Killed (cs : List Change) (t : Tag) : Prop :=
   ∃ c ∈ cs, ∃ a ∈ c.actions, t ∈ a.kills
 
-/-- A fact is live while its action has been applied and nothing kills it. -/
+/-- A fact is live while its action has been applied and nothing kills it. No
+time is in that, so what exists doesn't depend on the clock. -/
 def Live (cs : List Change) (t : Tag) (f : Fact) : Prop :=
   Created cs t f ∧ ¬Killed cs t
 

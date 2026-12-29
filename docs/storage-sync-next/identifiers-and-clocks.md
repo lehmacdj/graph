@@ -50,26 +50,22 @@ The clock's counter is below 2^32 **(permanent)**.
 
 ## The hybrid logical clock
 
-Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed (see Integers), and `counter` is a 32-bit unsigned integer. Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. Two data versions of one change are ordered by their index. No order uses a change's local number, which differs between devices.
+Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed, and `counter` is a 32-bit unsigned integer (see Integers). Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. Two data versions of one change are ordered by their index. No order uses a change's local number, which differs between devices.
 
-The clock state `(wall, counter)` is stored in the database. It begins at `(0, 0)` and advances in the same transaction that writes the change, so two programs that share a database never use the same state. The device's time is read once the transaction holds the write lock, since a writer may have waited long for it. This holds in local graphs too. After a wrong clock is corrected, a timestamp can occur twice. That does no harm, since the change ids break ties.
+**The clock's state** `(wall, counter)` is stored in the database. It begins at `(0, 0)` and advances in the same transaction that writes the change, so two programs that share a database never use the same state. The device's time is read once the transaction holds the write lock, since a writer may have waited long for it. This holds in local graphs too. After a wrong clock is corrected, a timestamp can occur twice. That does no harm, since the change ids break ties.
 
-Both steps leave out a time that is **far ahead**, which means more than `maxDrift` ahead of `now`, the device's physical clock.
+**Two steps advance the clock:** one for each edit's change, and one for each received change that is applied. The rules above `edit` and `receive` in [Clock.lean](../../verification/lean/Clock.lean) say exactly how, also at the limits of the integers.
 
-- **Local event:** if the state is far ahead, or `now > wall`, the new state is `(now, 0)`. Otherwise it is `(wall, counter + 1)`. If the counter would overflow, it is `(wall + 1, 0)` instead. If the wall time can't grow either, the edit is refused (`clock-at-its-end`). The clock advances once for each change, and the change carries the new state.
-- **Receiving** a remote timestamp `(rw, rc)`: the new state is the largest of `(now, 0)`, `(wall, counter + 1)` and `(rw, rc + 1)`, with the same overflow rule. The second is left out if the state is far ahead, and the third if the remote timestamp is. One that would leave the range of wall times is left out too. The limit applies to the times that go in, not to the result. So a remote timestamp exactly `maxDrift` ahead with a full counter counts, and leaves the state 1 ms further ahead. A reader applies this rule once for each change.
+- **An edit** takes the device's time, or a time just after the state if that is later. Its change carries the new state as its timestamp. At the very end of the range, the edit is refused (`clock-at-its-end`).
+- **Receiving a change** moves the state past the change's timestamp too. The change keeps its own.
 
-A change is applied when it arrives, whatever its timestamp. It doesn't wait for that time: an edit dated ten years ahead would stay hidden on the other devices for ten years.
-
-An invalid change doesn't advance the clock, since its timestamp cannot be trusted. Nor does a change that waits for an update, until it is applied, or one that the database already holds.
+Both steps leave out a time that is **far ahead**, which means more than `maxDrift` ahead of the device's physical clock. So a clock that is far wrong doesn't move the others. An invalid change doesn't advance the clock, since its timestamp cannot be trusted. Nor does a change that waits for an update, until it is applied, or one that the database already holds.
 
 ## What the clock is for
 
-A change that could have seen another has a larger timestamp, as long as no clock is far off. That holds if every device's clock is always within half of `maxDrift` of the real time. More exactly, it holds as long as no clock shows a time more than `maxDrift` before one that any device's clock showed earlier, and no counter is full. See the [proof](../storage-sync-verification.md#clock-order-and-drift).
+A change is applied when it arrives, whatever its timestamp. It doesn't wait for that time: an edit dated ten years ahead would stay hidden on the other devices for ten years. Which edges, nodes and data exist after a set of changes doesn't depend on the clock (`Live` in [Graph.lean](../../verification/lean/Graph.lean)). It labels and orders data versions, and gives nodes their times. A command may read it, though: where data is in conflict, `split` leaves the oldest content on the node.
 
-Which edges, nodes and data exist after a set of changes doesn't depend on the clock. A command may read it, though: where data is in conflict, `split` leaves the oldest content on the node. It labels and orders data versions, gives nodes their times, and dates cuts of the history.
-
-**Cuts of the history.** A cut at a time `T` holds those of the changes that the device has applied whose timestamp is at or before `T`. It never holds part of a change. With clocks as above, it never holds an effect without its cause, unless the cause hasn't arrived. If a clock was further off, it can: for example, a photo in an album that has no name yet. The times that add-node actions carry are information about nodes and don't affect cuts. Version 1 has no command that shows a cut.
+A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time. This is [proved](../storage-sync-verification.md#clock-order-and-drift) for clocks after 1970 and counters that never fill up (`causes_before` in [Clock.lean](../../verification/lean/Clock.lean), which has the exact conditions).
 
 ## Drift
 
