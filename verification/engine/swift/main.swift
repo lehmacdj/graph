@@ -864,7 +864,8 @@ final class World: @unchecked Sendable {
                 }
                 // A user who is told that something is only here doesn't erase it, nor one who
                 // is told that nothing was compared with the bucket.
-                if left.unsent == 0, missing == 0, left.files == 0, !isRepairing,
+                if left.unsent == 0, missing == 0, left.files == 0, !isRepairing, !left.hasLost,
+                    left.marksError == nil,
                     left.check == .listed || left.check == .joining, !isCalm, devices.count > 1,
                     d.hidden?.away == nil,
                     devices.contains(where: { $0 === d }), random.chance(0.5),
