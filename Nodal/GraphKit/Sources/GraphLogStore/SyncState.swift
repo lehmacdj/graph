@@ -176,7 +176,7 @@ extension LogStore {
 
     public func addNotice(_ kind: NoticeKind, _ text: String) async throws {
         guard try !read({ try tables.notices(kind) }).contains(kind.line(text)) else { return }
-        try await transaction(by: .engine) { try tables.addNotice(kind, text) }
+        try await transaction(by: .engine) { _ = try tables.addNotice(kind, text) }
         announceChange()
     }
 }

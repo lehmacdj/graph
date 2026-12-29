@@ -1026,6 +1026,17 @@ import Testing
         #expect(try await store.state() == state)
     }
 
+    /// Its state and the notice about it are news too.
+    @Test(.timeLimit(.minutes(1))) func announcesAChangeThatTurnsOutInvalid() async throws {
+        let store = try scratch.store("g")
+        try await store.receive([rawOperation([4: .unsigned(1 << 40)])])
+        try await store.run("UPDATE change SET state = 2; DELETE FROM sync_state WHERE key = 'notices'")
+        var changes = await store.changes().makeAsyncIterator()
+        #expect(await store.applyChangesThatWaitedForAnUpdate().devices == [])
+        await changes.next()
+        #expect(try await store.notices().count == 1)
+    }
+
     /// A removal arrives before what it removes, which waits for an update meanwhile.
     @Test func removalBeforeAnAddThatWaits() async throws {
         let add = try operation([

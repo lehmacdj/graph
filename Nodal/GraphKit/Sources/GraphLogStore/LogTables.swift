@@ -111,12 +111,17 @@ struct LogTables {
     }
 
     /// Adds a one-off diagnostic, once, and keeps the latest 50.
-    func addNotice(_ kind: NoticeKind, _ text: String) throws {
+    /// - Returns: false if it is there already.
+    @discardableResult
+    func addNotice(_ kind: NoticeKind, _ text: String) throws -> Bool {
         let notice = kind.line(text)
         var notices = try self.notices()
-        guard !notices.contains(where: { $0.utf8.elementsEqual(notice.utf8) }) else { return }
+        guard !notices.contains(where: { $0.utf8.elementsEqual(notice.utf8) }) else {
+            return false
+        }
         notices.append(notice)
         try setSyncState(SyncStateKey.notices, notices.suffix(50).joined(separator: "\n"))
+        return true
     }
 
     func dropNotices(_ kind: NoticeKind) throws {

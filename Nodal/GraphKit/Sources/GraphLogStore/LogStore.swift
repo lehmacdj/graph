@@ -700,9 +700,11 @@ public actor LogStore {
     }
 
     /// Applies a stored change if this program knows it, and records its state.
+    /// - Returns: whether that changed anything.
+    @discardableResult
     private func settle(
         _ change: Int64, _ bytes: ByteSource, _ verdict: OperationVerdict, was state: ChangeState
-    ) throws {
+    ) throws -> Bool {
         switch verdict {
         case .valid(_, let header):
             if bytes.count > options.itemCap {
@@ -722,7 +724,7 @@ public actor LogStore {
             try tables.setState(.applied, of: change, header)
         case .waits:
             if state != .waiting { try tables.setState(.waiting, of: change) }
-            try tables.addNotice(.upgradeNeeded, Self.changesWait)
+            return try tables.addNotice(.upgradeNeeded, Self.changesWait) || state != .waiting
         case .invalid(let id, let device, let reason):
             try tables.setState(.invalid, of: change, device: device)
             let writer = device.map { " of device \($0.hex)" } ?? ""
@@ -732,6 +734,7 @@ public actor LogStore {
                     + "(invalid-change)")
         case .noID: throw LogStoreError.damagedChange("\(change)")
         }
+        return true
     }
 
     /// What became of changes that waited.
@@ -760,14 +763,16 @@ public actor LogStore {
         while let first = from {
             do {
                 let isShared = try maintenance() == nil
-                let (settled, next) = try await transaction(by: writer, letsEditsGo: isShared) {
+                let (settled, next, hasChanged) = try await transaction(
+                    by: writer, letsEditsGo: isShared
+                ) {
                     try settleBatch(
                         of: state, from: first, upTo: Self.batchLimit(isShared: isShared))
                 }
                 all.devices.formUnion(settled.devices)
                 all.errors += settled.errors
                 from = next
-                if !settled.devices.isEmpty { announceChange() }
+                if hasChanged { announceChange() }
                 // A rebuild goes on, since nobody can write until it is done.
                 if from != nil, writer == .engine { try Task.checkCancellation() }
             } catch {
@@ -783,13 +788,14 @@ public actor LogStore {
     /// - Returns: also the number to go on from, or nil if there are no more.
     private func settleBatch(
         of state: ChangeState, from first: Int64, upTo limit: (count: Int, size: Int)
-    ) throws -> (SettledChanges, next: Int64?) {
+    ) throws -> (SettledChanges, next: Int64?, hasChanged: Bool) {
         var settled = SettledChanges()
+        var hasChanged = false
         var (next, size, count) = (Optional(first), 0, 0)
         while let from = next, let row = try db.row(Self.changeToSettle, [state.rawValue, from]) {
             // A large change gets a transaction of its own.
             if count == limit.count || size > 0 && size + Int(row.int(1)) > limit.size {
-                return (settled, from)
+                return (settled, from, hasChanged)
             }
             let change = row.int(0)
             next = change == .max ? nil : change + 1
@@ -798,7 +804,7 @@ public actor LogStore {
             do {
                 try db.savepoint {
                     let (bytes, verdict) = try readChange(change)
-                    try settle(change, bytes, verdict, was: state)
+                    if try settle(change, bytes, verdict, was: state) { hasChanged = true }
                     if case .valid(_, let header) = verdict { settled.devices.insert(header.device) }
                 }
             } catch LogStoreError.notEnoughSpace where state == .waiting && db.isInTransaction {
@@ -806,12 +812,13 @@ public actor LogStore {
                 guard case .valid(_, let header) = try readChange(change).1 else { continue }
                 try tables.setState(.pending, of: change, header)
                 settled.devices.insert(header.device)
+                hasChanged = true
             } catch {
                 guard db.isInTransaction else { throw error }
                 settled.errors.append(error)
             }
         }
-        return (settled, nil)
+        return (settled, nil, hasChanged)
     }
 
     /// Reads a change of the log and checks that its bytes give its id.
