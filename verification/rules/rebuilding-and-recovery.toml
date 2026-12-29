@@ -1754,7 +1754,7 @@ gap = "The app action is unchecked."
 
 [[rule]]
 section = "rebuilding"
-text = "**Check before anything is emptied.** Read every change that was applied or is to be applied."
+text = "read every change that has arrived, whatever its state."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade",
@@ -1763,19 +1763,19 @@ ge = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "Refuse with `upgrade-needed` if this program can't read one, for example after a newer program applied it and the user went back to an older one."
+text = "Refuse with `upgrade-needed` if this program can't read one that was applied or is to be applied, for example after a newer program applied it and the user went back to an older one."
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog"]
 ge = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "Refuse with `damaged-change` if the bytes of one don't give its id"
+text = "Refuse with `damaged-change` if the bytes of any change can't be read or don't give its id."
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingRefusesADamagedLog"]
 ge = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "with `not-enough-space` if the disk has too little space for the largest one."
+text = "Refuse with `not-enough-space` if the disk has too little space for the largest change that is to be applied."
 formal = [
   "test_rebuild.py#test_as_if_it_had_never_been_wrong",
   "test_rebuild.py#test_each_rule_is_needed",
@@ -1787,7 +1787,7 @@ app = [
 
 [[rule]]
 section = "rebuilding"
-text = "An invalid change (state 4) counts for the space only if it is found valid here, since step 2 will then apply it."
+text = "One in state 2 or 4 counts for that only if it is found valid here, since step 2 will then apply it."
 formal = [
   "test_rebuild.py#test_as_if_it_had_never_been_wrong",
   "test_rebuild.py#test_each_rule_is_needed",
@@ -1799,7 +1799,7 @@ app = [
 
 [[rule]]
 section = "rebuilding"
-text = "Nothing in one that isn't, a damaged length included, stops the rebuild."
+text = "One that is whole and waits, or is invalid as it came, doesn't stop the rebuild."
 formal = [
   "test_rebuild.py#test_as_if_it_had_never_been_wrong",
   "test_rebuild.py#test_each_rule_is_needed",
@@ -1822,13 +1822,7 @@ ge = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "Changes that wait for an update anyway don't count."
-app = ["verification/stores/compare.py#receive_run"]
-ge = "-"
-
-[[rule]]
-section = "rebuilding"
-text = "In one transaction, check in the same way what was written since"
+text = "check in the same way what was written since"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rebuildingChecksWhatCameMeanwhile",
@@ -1858,7 +1852,7 @@ app = [
 
 [[rule]]
 section = "rebuilding"
-text = "Judge every invalid change (state 4) anew, since an older program's check may have been wrong."
+text = "Judge every invalid change (state 4) anew, since an older program's check may have been wrong, and every one that waits for an update (state 2)"
 formal = [
   "test_rebuild.py#test_as_if_it_had_never_been_wrong",
   "test_rebuild.py#test_each_rule_is_needed",
@@ -1885,7 +1879,7 @@ app = [
 
 [[rule]]
 section = "rebuilding"
-text = "One that this program doesn't fully know gets state 2."
+text = "One that this program doesn't fully know gets or keeps state 2."
 formal = [
   "test_rebuild.py#test_as_if_it_had_never_been_wrong",
   "test_rebuild.py#test_each_rule_is_needed",
@@ -1897,7 +1891,7 @@ app = [
 
 [[rule]]
 section = "rebuilding"
-text = "One that is still invalid, or whose bytes don't give its id, keeps state 4. None of them stops the rebuild."
+text = "One that is still invalid keeps state 4."
 formal = ["test_rebuild.py#test_as_if_it_had_never_been_wrong"]
 ge = "-"
 app = [
@@ -1924,13 +1918,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#interruptedAfterJudging",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#goingOnJudgesNothing",
 ]
-
-[[rule]]
-section = "rebuilding"
-text = "Changes that wait for an update keep state 2."
-app = ["verification/stores/compare.py#receive_run"]
-ge = "-"
-gap = "Only the final states are compared."
 
 [[rule]]
 section = "rebuilding"
@@ -1961,7 +1948,7 @@ gap = "The test checks the final state but does not count replayed changes."
 
 [[rule]]
 section = "rebuilding"
-text = "Whichever program goes on makes the check of step 1 first, for the changes in state 1 alone."
+text = "Whichever program goes on makes the check of step 1 first, reading only the changes in state 1."
 formal = [
   "test_rebuild.py#test_as_if_it_had_never_been_wrong",
   "test_rebuild.py#test_each_rule_is_needed",
@@ -1974,13 +1961,13 @@ ge = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "If it can't read a change, it stops with `upgrade-needed` and leaves `maintenance` set."
+text = "If the check refuses, for example with `upgrade-needed`, `maintenance` stays set."
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuildNeedsAnUpgrade"]
 ge = "-"
 
 [[rule]]
 section = "rebuilding"
-text = "The graph can then be read, though incomplete, but not written until the newer program finishes the rebuild."
+text = "The graph can then be read, though incomplete, but not written until a rebuild succeeds, such as that of the newer program."
 ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#reads a graph that the sync service maintains, saying it may be incomplete"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedRebuild"]
 gap = "The tests exercise general rebuilding, not a downgrade while reading."
@@ -2028,7 +2015,7 @@ gap = "The wait and a move or a merge are checked, not waking on the notificatio
 
 [[rule]]
 section = "rebuilding"
-text = "If the old one can still be read, a repair run on it brings what it hadn't sent."
+text = "In a synced graph, a repair run on the directory first sends what only this device has, as far as it can be read."
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#damagedGraphBringsItsEdits"]
 
