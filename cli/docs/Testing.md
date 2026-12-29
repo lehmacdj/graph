@@ -36,6 +36,12 @@ Benefits:
 
 On a Mac, `../scripts/on-ram-disk.sh stack test` runs the tests with their temporary files on a disk in memory, which is faster while other programs use the disk: there, each write that makes a file longer waits while any program flushes (`F_FULLFSYNC`). Plain `stack test` works as well, only slower. The script needs to run outside a sandbox. Flushes, locks, file coordination, clones and full disks behave the same there. What a loss of power leaves is tested on neither disk.
 
+### Speed
+
+A test that guards a speedup counts work, for example allocations (`allocatedBy`) or SQL statements (`setTrace`), and compares two sizes of the same input. It never reads a clock, since that depends on what else the machine does.
+
+[`scripts/bench-ge.py`](../../scripts/bench-ge.py) times about 20 commands on a generated graph, for one build of `ge` or to compare two by turns. Run it by hand before and after a change that is about speed; no test run includes it. Results go into the commit message, not into a file.
+
 ## Test Organization
 
 ### In-File Tests (Preferred)
