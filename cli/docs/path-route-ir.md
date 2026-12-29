@@ -354,32 +354,6 @@ a join of its own (`(p & q)/(m/@1/(x/@ & z) & y)`) is not warned about is
 a choice of this implementation, not a ruling: the check reads only the
 conjuncts of the group that is copied.
 
-Measured on 2026-10-09 with the compiler of the commit 6e962c22600e
-("Refuse a path in which a product would copy a meeting point"), by
-scratch tools and path sets that are not part of the repository, so
-these figures cannot be taken again from it:
-
-- The verdict is the same for a path and its reverse on all 292,129
-  paths it was tried on.
-- The check and the rule worked by writing the product out
-  (`handRefuses` in the tests) agree on 7,000 random and planted paths,
-  of which 1,770 are refused. (How often the quick test of
-  path-language.md 3.1 is wrong was not measured: it is a shortcut that
-  errs both ways, and that section lists the kinds of path it gets
-  wrong.)
-- Two evaluators that share no code with the check (a product expander
-  of their own, and the compiled routes with every `@` and `!{…}`
-  marked) flag no path that is run, among 688,000 paths of which
-  222,832 are refused.
-- A warned `@` does nothing: every `@` whose removal takes a warning
-  away was taken out, 106,107 times. The path then compiled to the same
-  alternatives in the same order 101,465 times, to the same alternatives
-  listed in another order 174 times (the routes of each in the same
-  order), and never to anything else; 4,468 were too large to compare.
-- The check takes 4 to 16 microseconds a path on those sets (optimised
-  build, a machine doing other work), and at most quadratic time in the
-  length of the path: about 50 ms for 320 groups in one stretch.
-
 **Unions.** The three union operators, how a side is read and what each
 law keeps or loses are in
 [path-language.md](path-language.md#29-unions) (2.9, and 4.2 to 4.9);
