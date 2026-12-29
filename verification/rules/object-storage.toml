@@ -1080,7 +1080,7 @@ ge = "-"
 
 [[rule]]
 section = "how-readers-check-a-segment"
-text = "retried with the download backoff"
+text = "which is tried again at the next discovery"
 ge = "-"
 
 [[rule]]
