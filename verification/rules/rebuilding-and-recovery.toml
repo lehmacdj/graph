@@ -472,7 +472,7 @@ gap = "The initial table contents and freshness of the device id are unchecked."
 [[rule]]
 section = "new-devices"
 text = "Its first complete listing reads the whole log, several segments at once."
-formal = ["lean/Join.lean#joined_holds_v1"]
+formal = ["lean/Join.lean#joined_holds"]
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory",
@@ -489,7 +489,7 @@ ge = "-"
 [[rule]]
 section = "new-devices"
 text = "An interrupted join goes on with the segments that it hasn't read."
-formal = ["lean/Join.lean#joined_holds_v1"]
+formal = ["lean/Join.lean#joined_holds"]
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory",
@@ -1340,7 +1340,6 @@ text = "Until then their short ids are shown."
 section = "moving-a-graph"
 text = "**Before a graph leaves a bucket,** in a move or a merge, the engine runs the repair there, and downloads every blob that a change names and this device doesn't hold."
 formal = [
-  "test_files_of_changes.py#test_controls",
   "lean/Files.lean#no_file_left_behind",
   "lean/Files.lean#look_is_needed",
 ]

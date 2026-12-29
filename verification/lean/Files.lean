@@ -9,7 +9,6 @@ or leaves it alone. Every request is a step of its own, so that other devices
 come between an answer and what a device does with it.
 
 Files can disappear from devices, and a backup can come back without its files.
-Version 1 evicts no files. The step is here since a later version may.
 
 Left out: buckets that lose something, for which there is the repair, files
 that can't be read, which hold their changes back (so no step), damaged
@@ -67,8 +66,6 @@ inductive Step [DecidableEq Id] (look : Prop) (w : World Id Place) (i : Id) :
       (w.set i { w.device i with knows := True })
   | fetch (there : w.file (w.device i).place) : Step look w i
       (w.set i { w.device i with file := True })
-  | evict (there : (w.device i).there) : Step look w i
-      (w.set i { w.device i with file := False })
   /-- A move or a merge -/
   | move (p : Place) (looked : look → (w.device i).knows →
       (w.device i).file ∨ (w.device i).lacks) : Step look w i
@@ -136,7 +133,7 @@ theorem lost_stays [DecidableEq Id] {look : Prop} {w w' : World Id Place}
 
 /-- **If no device loses the file, every bucket that has the change has the
 file,** and each device that has the change has the file or finds it in its
-bucket, also after moves, merges and evictions. -/
+bucket, also after moves and merges. -/
 theorem no_file_left_behind [DecidableEq Id] {place : Id → Place}
     {w : World Id Place} (s : Steps True (.empty place) w)
     (kept : ¬w.lost) : Whole w := by
@@ -146,13 +143,14 @@ theorem no_file_left_behind [DecidableEq Id] {place : Id → Place}
     exact whole_step s kept (ih (fun h => kept (lost_stays s h)))
 
 /-- **Without the look, a move leaves the file behind,** although nothing is
-lost: the device has evicted it, and the new bucket gets the change alone. -/
-theorem look_is_needed : ∃ w : World Unit Bool,
+lost: a device has the change of another one, but not yet the file, and the new
+bucket gets the change alone. -/
+theorem look_is_needed : ∃ w : World Bool Bool,
     Steps False (.empty fun _ => false) w ∧ ¬w.lost ∧
     w.change true ∧ ¬w.file true ∧ w.file false := by
-  refine ⟨_, .step () (.step () (.step () (.step () (.step () (.step ()
-    (.step () .refl .write) (.upload ?_)) (.ask ?_)) (.evict ?_))
-    (.move true ?_)) (.ask ?_)) (.send ?_ ?_), ?_⟩ <;>
-    simp [World.set, World.empty]
+  refine ⟨_, .step true (.step true (.step true (.step true (.step false
+    (.step false (.step false (.step false .refl .write) (.upload ?_))
+    (.ask ?_)) (.send ?_ ?_)) (.receive ?_)) (.move true ?_)) (.ask ?_))
+    (.send ?_ ?_), ?_⟩ <;> simp [World.set, World.empty]
 
 end Files

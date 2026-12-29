@@ -3,9 +3,8 @@
 
 One change names one file (a blob). Its author A and a second device B hold
 the change, share the bucket "old", and can move to "new", as in a merge. The
-rules are those of docs/storage-sync-next/blobs.md (Uploading, Collection and
-eviction) and rebuilding-and-recovery.md (The repair, Before a graph leaves a
-bucket). Every state is visited. Each request is a step, so that devices and
+rules are those of docs/storage-sync-next/blobs.md (Uploading) and
+rebuilding-and-recovery.md (The repair, Before a graph leaves a bucket). Every state is visited. Each request is a step, so that devices and
 faults come between a question to the bucket and what follows from it.
 
 Faults, at most two of them in one history
@@ -19,11 +18,6 @@ This fails if
 - "silent": a device sends the change, holds no file, was told that the
   bucket has none, and doesn't say so
 - "gone": no fault destroyed anything, but the file is nowhere
-- "evicted": a device evicts the last copy of the file, which the bucket
-  didn't have when the device decided to
-- "left behind": no fault destroyed anything, but in the new bucket the
-  change lacks its file, only the old bucket has it, and nobody said so
-  before the device left
 - "repair": every device in a bucket has run the repair there and nothing was
   lost since, but the bucket lacks a file that one of them holds, or lacks a
   file that nobody holds and no device says so
@@ -31,27 +25,22 @@ This fails if
 Options
   tell    whose change makes a device say that the file is lost: "own" those
           that carry its present device id, "any" all that it sends
-  look    a device that leaves a bucket first fetches the files it lacks
-  ask     a device evicts a file only if the bucket has it
-  spare   it evicts no file that a change marked as not sent names. Whoever
-          asks doesn't need this rule
   hold    a file that can't be read holds its change back
 """
 import unittest
 from collections import deque, namedtuple
 
-# file: "ok", "blocked" or None. told: "before" if the device said so before it
-# left the old bucket, and the user went on. does: what a request in progress
-# will do.
+# file: "ok", "blocked" or None. told: whether the device said that the file is
+# lost. does: what a request in progress will do.
 Device = namedtuple("Device", "at knows unsent file own told does repaired")
 Bucket = namedtuple("Bucket", "change blob")
-State = namedtuple("State", "a b old new faults silent destroyed evicted")
+State = namedtuple("State", "a b old new faults silent destroyed")
 NONE = Bucket(False, False)
 
 
 def start(b):
     return State(Device("old", True, True, "ok", True, False, None, False),
-                 b, NONE, NONE, 2, False, False, False)
+                 b, NONE, NONE, 2, False, False)
 
 
 READER = Device("old", False, False, None, False, False, None, False)
@@ -59,8 +48,7 @@ READER = Device("old", False, False, None, False, False, None, False)
 COPY = Device("old", True, True, "ok", False, False, None, False)
 
 
-def steps(s, faults, tell="own", look=True, ask=True, spare=True, hold=True,
-          evicts=True):
+def steps(s, faults, tell="own", hold=True):
     def spoil(**more):
         new = s._replace(faults=s.faults - 1, destroyed=True, **more)
         return new._replace(a=new.a._replace(repaired=False),
@@ -122,17 +110,6 @@ def steps(s, faults, tell="own", look=True, ask=True, spare=True, hold=True,
         if d.knows and bucket.blob and not d.file and d.does is None:
             yield put("fetches the file", file="ok")
 
-        # Evicting
-        if evicts and d.file == "ok" and d.does is None and (
-                bucket.blob or not ask):
-            yield put("may evict the file",
-                      does="evict" if bucket.blob else "evict unasked")
-        if d.does in ("evict", "evict unasked") and not (spare and d.unsent):
-            says, new = put("evicts the file", does=None, file=None)
-            last = not (s.old.blob or s.new.blob or new.a.file or new.b.file)
-            yield says, new._replace(
-                evicted=last and d.does == "evict unasked")
-
         # The repair: the marks, then the files that the listing lacks
         if d.knows and d.does is None and not d.repaired:
             yield put("repairs: marks", does="files",
@@ -144,14 +121,15 @@ def steps(s, faults, tell="own", look=True, ask=True, spare=True, hold=True,
                           blob=bucket.blob or d.file == "ok"),
                       repaired=True)
 
-        # Leaving for another bucket. The look comes before anything changes.
+        # Leaving for another bucket. The device first fetches the files it
+        # lacks (look_is_needed in lean/Files.lean).
         if d.at == "old" and d.knows and d.does is None and not d.unsent:
-            if not look or d.file:
+            if d.file:
                 yield put("moves", at="new", unsent=True, own=False,
                           repaired=False, bucket=bucket)
             elif not bucket.blob:
                 yield put("is told that the file is lost, and moves",
-                          at="new", unsent=True, own=False, told="before",
+                          at="new", unsent=True, own=False, told=True,
                           repaired=False, bucket=bucket)
 
 
@@ -159,15 +137,9 @@ def problem(s):
     devices = s.a, s.b
     if s.silent:
         return "silent"
-    if s.evicted:
-        return "evicted"
     held = any(d.file for d in devices) or s.old.blob or s.new.blob
     if not held and not s.destroyed:
         return "gone"
-    if s.new.change and not s.new.blob and s.old.blob and \
-            not s.destroyed and not any(
-                d.file or d.told == "before" for d in devices):
-        return "left behind"
     for name in "old", "new":
         here = [d for d in devices if d.at == name and d.knows]
         bucket = getattr(s, name)
@@ -218,17 +190,6 @@ class Files(unittest.TestCase):
         self.assertIn("silent", explore(READER, ALL, tell="any",
                                         hold=False)[1])
         self.assertIn("silent", explore(COPY, ("bare",))[1])
-        self.assertIn("evicted", explore(READER, ALL, tell="any",
-                                         ask=False)[1])
-        self.assertIn("evicted", explore(READER, tell="any", ask=False,
-                                         spare=False)[1])
-        self.assertIn("left behind", explore(READER, tell="any",
-                                             look=False)[1])
-
-    def test_asking_is_enough_before_evicting(self):
-        for b in READER, COPY:
-            self.assertEqual({}, explore(b, ALL + ("bare",), tell="any",
-                                         spare=False)[1])
 
 
 if __name__ == "__main__":

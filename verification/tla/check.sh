@@ -109,14 +109,6 @@ check_model FirstDirectory first-stamp-late
 check_model FirstDirectory first-stamp-join
 check_model FirstDirectory first-stamp-copied CreatorOnly
 
-check_model BlobFence blob-stated Bytes
-check_model BlobFence blob-own
-check_model BlobFence blob-own-holds Bytes
-check_model BlobFence blob-keep
-check_model BlobFence blob-keep-holds
-check_model BlobFence blob-gone NeverGone
-check_model BlobFence blob-retired Bytes
-
 if [[ $checked == 0 ]]; then
   echo "No TLC checks match MODEL=${MODEL:-} CASE=${CASE:-}" >&2
   exit 1

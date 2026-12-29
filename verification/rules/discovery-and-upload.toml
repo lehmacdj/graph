@@ -56,7 +56,6 @@ section = "discovery"
 text = "Fetches and applies every listed segment that it hasn't read, also one that ends above the count"
 formal = [
   "lean/Join.lean#read_to_covers",
-  "lean/Join.lean#count_hides_a_change",
   "test_change_sets.py#test_a_merged_segment_that_ends_above_the_count",
 ]
 app = [
@@ -171,10 +170,6 @@ gap = "This comparison covers Azure and the in-memory store."
 [[rule]]
 section = "discovery"
 text = "isn't used if its last page arrives more than an hour after its first request began"
-formal = [
-  "lean/Join.lean#joined_holds",
-  "lean/Join.lean#waiting_must_be_longer",
-]
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listingThatTakesLong",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#pageThatComesTooLate",
@@ -203,7 +198,7 @@ gap = "Restart timing is unchecked."
 [[rule]]
 section = "the-complete-listing"
 text = "It fetches and applies every segment that it hasn't read, in any order."
-formal = ["lean/Join.lean#joined_holds_v1"]
+formal = ["lean/Join.lean#joined_holds"]
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced",
@@ -212,7 +207,7 @@ app = [
 [[rule]]
 section = "the-complete-listing"
 text = "The listing is complete once it has read them all, and the engine then records `sync_state.listed_ms`."
-formal = ["lean/Join.lean#joined_holds_v1"]
+formal = ["lean/Join.lean#joined_holds"]
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#unfinishedListing",

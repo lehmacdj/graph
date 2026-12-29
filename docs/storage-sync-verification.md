@@ -143,11 +143,10 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 
 ## Blobs with whole engines
 
-Whole engines of the design with positions also ran with [blobs](storage-sync-next/blobs.md), 24,000 runs for each rule. Their models were removed. They are in the parent of the commit "Remove the models of whole engines with positions". What they found doesn't depend on how changes are named, and [changes and their files](#changes-and-their-files) checks the first and the last for the present design:
+Whole engines of the design with positions also ran with [blobs](storage-sync-next/blobs.md), 24,000 runs for each rule. Their models were removed. They are in the parent of the commit "Remove the models of whole engines with positions". What they found doesn't depend on how changes are named, and [changes and their files](#changes-and-their-files) checks the first for the present design:
 
 - **A change without its blob.** A copy of a database can send a change of the original without having its file. The original then finds the change in the bucket and never sends the file, in 160 to 362 runs. If a device also checks the files of its own changes when it finds them there already, none fail.
 - **Files that the bucket lost.** If only the device that asked for the repair [sends them again](storage-sync-next/blobs.md#blobs-the-remote-lacks), 2,437 runs end without one. If every device does so now and then, none do.
-- **Eviction** is [not in version 1](storage-sync-next/blobs.md#collection-and-eviction). In runs with it, and without a question to the bucket first, 2,098 runs with losses end with a blob that nobody holds.
 
 ## Leaving a bucket, exports and lost changes
 
@@ -211,9 +210,7 @@ If the lost status had retired the device, and the device never read that, nothi
 
 ### Joining, merging and later features
 
-**What a join holds, proved in Lean.** A listing isn't one moment: it comes in pages while others upload. [Join.lean](../verification/lean/Join.lean) proves that a device which has read every segment of a listing holds every change that the bucket had when that listing began, whatever is uploaded meanwhile and however often the device stopped before (`joined_holds_v1`). That assumes that the bucket loses nothing and that each segment can be read.
-
-A later program may [replace small segments by a larger one](storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open), and version-1 readers list again when a listed segment is gone. **That isn't enough:** the new segment can appear under a name that the listing has already passed, and an old one can be deleted before the listing comes to it. No listed segment is gone then, and the device says that it has joined without those changes, until its next complete listing. It is enough if a listing that [took too long](storage-sync-next/discovery-and-upload.md#discovery) isn't used, and the program deletes an old segment only when the new one has been there for longer than a listing may take (`joined_holds`). Waiting for exactly as long isn't enough (`waiting_must_be_longer`), so without a limit no waiting time would be. The proof measures both times with one clock.
+**What a join holds, proved in Lean.** A listing isn't one moment: it comes in pages while others upload. [Join.lean](../verification/lean/Join.lean) proves that a device which has read every segment of a listing holds every change that the bucket had when that listing began, whatever is uploaded meanwhile and however often the device stopped before (`joined_holds`). That assumes that the bucket loses nothing and that each segment can be read.
 
 **Reading a log to its count.** A discovery reads every listed segment, [also one that ends above the count](storage-sync-next/discovery-and-upload.md#discovery). If it skipped those, it could pass a change that it doesn't have, however long the later program waits before it deletes a segment: the reader knows an older count, or that program has merged what a refused upload left above the count (`count_hides_a_change`). A daily listing finds such a change, and the next discovery does if the count has risen. If the reader reads all that it lists, it holds every announced change up to the count (`read_to_covers`). The replacing segment has to end where the last one that it replaces does, or later. The runs show the same with a program that waits, failed downloads, and no daily listing:
 
@@ -243,8 +240,6 @@ A device also has to wait for the segments above the count before it moves `read
 - With snapshots, a device that joined from one shows edits whose bytes it hasn't received yet, and then the last bytes are lost.
 - With merging that deletes, a second model needed a second round of repairs in 13 of 60,000 runs. A merge deletes a segment after the one that replaces it was lost. (That model isn't in the repository.) These runs stop the merges that began before the repair, so they don't reach it.
 - Leaving the tombstones of missing changes out of snapshots didn't fail. So these runs don't show that the rule is needed.
-
-**Merging.** [test_set_merging.py](../verification/test_set_merging.py) visits every state of two compactors over two or three segments, with late writes and at most one loss from outside, and without repair. No change is lost, and one more quiet pass leaves one segment. Deleting by the range of positions loses a change, and so does deleting without listing again. Checking that the other segment is there and deleting are one step in this model. A loss between the two can still cost a change.
 
 **Requests.** [segment_requests.py](../verification/segment_requests.py) counts them for a synthetic year of 124,000 changes in 72,926 uploads by four devices. The times assume 85 ms for each request, and no time for the transfer.
 
@@ -289,13 +284,13 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## A rebuild after wrong verdicts
 
-[test_rebuild.py](../verification/test_rebuild.py) asks whether a [rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding) corrects what an older program judged wrongly. That program has taken changes for valid, invalid or unknown that aren't, and they remove tags of each other in any order. The new program rebuilds, is stopped at any change, goes on, and applies what waited. In 20,000 random histories, it ends with the facts, tombstones, states and columns of a device that has always had the new program, or refuses since it can't read a change that was applied.
+[test_rebuild.py](../verification/test_rebuild.py) asks whether a [rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding) corrects what an older program judged wrongly. That program has taken changes for valid, invalid or unknown that aren't, and they remove tags of each other in any order. The new program rebuilds, is stopped at any change, and goes on. In 20,000 random histories, it ends with the facts, tombstones, states and columns of a device that has always had the new program. It refuses exactly when a change is damaged, whatever its state, when the new program doesn't know one that was applied, or when one that is to be applied is too large for the disk.
 
 - **All invalid changes must be judged before the first change is applied.** Otherwise a removal that is applied before the change it names leaves no tombstone, and the removed fact comes back.
 - A change that is valid after all needs its columns set, as when it arrives. Its device was the only one that was known.
 - One that the new program doesn't fully know must wait, and not stop the rebuild.
 
-**Limits.** At most 7 changes in one history. The clock, damaged changes, notices and lack of space are left out.
+**Limits.** At most 7 changes in one history. The clock and notices are left out, and SQLite's check of the file.
 
 ## The first step of a repair
 
@@ -333,19 +328,17 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 
 ## Changes and their files
 
-[test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 166,763.
+[test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 67,013.
 
 **Proved in Lean.** [Files.lean](../verification/lean/Files.lean) has any number of devices and buckets. While no bucket loses anything:
 
 - **No change is in a bucket without its file, unless the device that sent it said so** (`missing_is_said`), also if files disappear from devices and copies come back without them.
-- **If no device loses a file, every bucket that has a change has its file** (`no_file_left_behind`), also after moves, merges and evictions. The look before leaving a bucket is needed for that (`look_is_needed`).
+- **If no device loses a file, every bucket that has a change has its file** (`no_file_left_behind`), also after moves and merges. The look before leaving a bucket is needed for that (`look_is_needed`): otherwise a device that has another one's change, but not yet its file, brings the change alone into the new bucket.
 
 The model of two devices also has buckets that lose something, repairs, and files that can't be read:
 
 - **If the notice covers only a device's own changes, yes.** After `ge sync add`, a merge or a copy, the device has a new id, so the changes that it wrote before don't count as its own. It then sends them without their files and says nothing. If it says so for any change that it sends, no case is left.
 - **A file that can't be read** must hold its change back. Otherwise the change arrives without it, although the file still exists.
-- **The look before leaving** a bucket is needed once devices evict files. Without it, a change arrives in the new bucket, and only the old one has its file.
-- **Before evicting,** asking the bucket is enough. The rule that a device also keeps the files of changes that it hasn't sent adds nothing.
 - After a repair on every device, the bucket has each file that any of them holds.
 
 **Limits.** One change and one file, which is still current. Damaged objects, newer programs' changes and sizes are left out. A device that says a file is lost can be wrong, if another device still has it.
@@ -445,7 +438,7 @@ The checks notice a missing file, a changed byte, a missing row, and a database 
 
 **The prototype.** Before that, a prototype in Python followed the text at `ab055a2c`: the database with SQLite's online backup in one step, then the files. It ran beside the real store and service of that commit.
 
-- **No file was missing** in 40 backups during constant edits, with 108,801 files checked. With the files copied before the database, all of 10 backups lacked some. A later version that evicts or collects files must spare a running backup.
+- **No file was missing** in 40 backups during constant edits, with 108,801 files checked. With the files copied before the database, all of 10 backups lacked some.
 - **A copy beside the original loses nothing.** In 14 rounds with 11,200 edits, 8 of them with a backup during the first sync, a third device got every edit and file once.
 - **Others can go on writing.** Beside a writer that never stopped, the slowest commit took 0.2 seconds with a database of 3 GB. That one backup took 155 seconds, against 9 without the writer, and the write-ahead log grew to 590 MB.
 - **A backup must not be copied over the old directory.** The old write-ahead log stays there, and SQLite applies it to the new database. This damaged 13 of 20 graphs. The service also doesn't notice a directory that is put in the place of another until `ge sync add` runs. The text says how to put a backup back.
@@ -717,7 +710,7 @@ export TLA2TOOLS=/absolute/path/to/tla2tools.jar
 bash verification/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the [definitions in Lean](../verification/test_lean_graph.py), the [change sets](../verification/test_change_sets.py) and [their merging](../verification/test_set_merging.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), a [rebuild after wrong verdicts](../verification/test_rebuild.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the definitions in Lean of [merging](../verification/test_lean_graph.py) and of [the clock](../verification/test_lean_clock.py), the [change sets](../verification/test_change_sets.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), a [rebuild after wrong verdicts](../verification/test_rebuild.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
 [The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
