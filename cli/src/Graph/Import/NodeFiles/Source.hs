@@ -13,10 +13,12 @@ module Graph.Import.NodeFiles.Source
     isNodeFile,
     isDataFile,
     besideMissingNodeFiles,
-    unreadableFiles,
+    placeholders,
+    notFiles,
     describeConflictCopies,
     shownTime,
     userAttributes,
+    counted,
     spec_sourceFiles,
   )
 where
@@ -144,23 +146,23 @@ originalOf name = do
   guard (not (null number) && all isDigit number)
   pure (first' <> extension)
 
--- | The node files that iCloud hasn't downloaded
-nodeFilePlaceholders :: SourceFiles -> [Text]
-nodeFilePlaceholders files =
-  [ shownName name <> " stands for the node file of " <> tshow n <> ", which iCloud hasn't downloaded: download it first"
-  | (name, n) <- placeholders files,
-    ".json.icloud" `isSuffixOf` name
-  ]
-
-placeholders :: SourceFiles -> [(FilePath, NID)]
-placeholders files = [(name, n) | name <- keys files, Just n <- [placeholderOf name]]
+-- | The nodes whose files iCloud hasn't downloaded, whether that is the node
+-- file, and the name of what stands for it
+placeholders :: SourceFiles -> [(NID, Bool, FilePath)]
+placeholders files =
+  [(n, ".json.icloud" `isSuffixOf` name, name) | name <- keys files, Just n <- [placeholderOf name]]
 
 -- | What may hold nodes whose files are missing: placeholders, and conflict
--- copies without the file that they are copies of. The first argument is the
--- directory.
+-- copies without the file that they are copies of, with commands for a shell.
+-- The first argument is the directory.
 besideMissingNodeFiles :: FilePath -> SourceFiles -> [Text]
-besideMissingNodeFiles dir files = nodeFilePlaceholders files <> map (uncurry copied) (mapToList copies)
+besideMissingNodeFiles dir files =
+  [ counted (length missing) "node file" <> " not downloaded from iCloud. To download: " <> command ["brctl download", dir]
+  | not (null missing)
+  ]
+    <> map (uncurry copied) (mapToList copies)
   where
+    missing = [n | (n, True, _) <- placeholders files]
     copies =
       Map.fromListWith
         (flip (<>))
@@ -173,35 +175,36 @@ besideMissingNodeFiles dir files = nodeFilePlaceholders files <> map (uncurry co
         ]
     copied original names =
       intercalate " and " (map shownName names)
-        <> " may hold the node of "
+        <> " may be the missing "
         <> pack original
-        <> ", which is missing. "
         <> case names of
           [name]
             | ("." <> original <> ".icloud") `notMember` files ->
-                "Compare it with what you know of the node. If it is right, this gives it the name without the number, in a shell: "
-                  <> shellCommand (unwords ("mv -n" : map (shellWord . pack . (dir </>)) [name, original]))
-          _ -> "Compare all that there is of it, and give the right one the name without the number"
+                ". To use it: " <> command ["mv -n", dir </> name, dir </> original]
+          _ -> ". To use one, take the number out of its name"
+    command = \case
+      program : paths -> shellCommand (unwords (pack program : map (shellWord . pack) paths))
+      [] -> ""
 
--- | What belongs to a node by its name, but can't be read
-unreadableFiles :: SourceFiles -> [Text]
-unreadableFiles files =
-  nodeFilePlaceholders files
-    <> [ shownName name <> " stands for the data of " <> tshow n <> ", which iCloud hasn't downloaded: download it first"
-       | (name, n) <- placeholders files,
-         ".data.icloud" `isSuffixOf` name
-       ]
-    <> [ shownName name <> " is no file but " <> what
-       | (name, f) <- mapToList files,
-         isJust (nodeOfFile name),
-         Just what <- [insteadOfFile f.kind]
-       ]
+-- | The nodes of which something else has the name of the data file, and what
+notFiles :: SourceFiles -> [(NID, Text)]
+notFiles files =
+  [ (n, what)
+  | (name, f) <- mapToList files,
+    isDataFile name,
+    Just n <- [nodeOfFile name],
+    Just what <- [insteadOfFile f.kind]
+  ]
   where
     insteadOfFile = \case
       File -> Nothing
       Waiting -> Just "a pipe, a socket or a device"
       Directory -> Just "a directory"
       BrokenLink -> Just "a link that leads to no file"
+
+counted :: Int -> Text -> Text
+counted 1 what = "1 " <> what
+counted count what = tshow count <> " " <> what <> "s"
 
 -- | What each conflict copy is
 describeConflictCopies :: FilePath -> SourceFiles -> IO [Text]
@@ -210,7 +213,7 @@ describeConflictCopies dir files =
     [(name, f, original) | (name, f) <- mapToList files, f.kind == File, Just original <- [originalOf name]]
     \(name, f, original) ->
       (shownName name <>) <$> case lookup original files of
-        Nothing -> pure (" is only a copy, since there is no " <> pack original <> ", so the new graph has nothing of it")
+        Nothing -> pure (" is the only one, since there is no " <> pack original)
         Just o ->
           try (if o.size == f.size then sameBytes (dir </> name) (dir </> original) else pure False) <&> \case
             Right True -> " has the same content as " <> pack original

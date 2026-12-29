@@ -48,14 +48,19 @@ import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
-import System.Posix.Files (createLink, createSymbolicLink, fileMode, getFileStatus, setFileMode, setFileSize)
+import System.Posix.Files (createLink, createSymbolicLink, fileMode, getFileStatus, modificationTimeHiRes, setFileMode, setFileSize)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
+    closeFd,
     defaultFileFlags,
+    dup,
+    fdToHandle,
+    fdWrite,
     openFd,
   )
 import System.Posix.Signals qualified as Signals
+import System.Posix.Terminal (openPseudoTerminal)
 import System.Process.Typed
 import System.Random (getStdRandom, mkStdGen, uniform)
 import Utils.Testing hiding (edge, node)
@@ -280,7 +285,7 @@ spec_sqliteGraph = againIfGeIsKilled do
       code `shouldBe` 0
       decodeUtf8 out `shouldSatisfy` (("b" :: Text) `isInfixOf`)
       decodeUtf8 err `shouldSatisfy` (("imported " :: Text) `isInfixOf`)
-      listDirectory scratch >>= (`shouldMatchList` ["source.g", "g"])
+      listDirectory scratch >>= (`shouldMatchList` ["source.g", "g", "g.import.txt"])
       for_ [("target-exists", []), ("incompatible-options", ["--dry-run"])] \(refusal, more) -> do
         (failed, _, reason) <- geNew (["--import-node-files", source, dir, "-e", "nid"] <> more)
         failed `shouldBe` 1
@@ -290,6 +295,60 @@ spec_sqliteGraph = againIfGeIsKilled do
       (alone, "(incompatible-options)" `B.isInfixOf` reason) `shouldBe` (1, True)
       (cut, _, _) <- geNew ["--import-node-files", source, scratch </> "cut", "--cut-future-times", "-e", "nid"]
       cut `shouldBe` 0
+  it "asks at a terminal what it can't import as it is, also while its messages go through tee" $ inScratch \scratch -> do
+    let (source, dir, copy) = (scratch </> "s.g", scratch </> "g", scratch </> "copy")
+        state = do
+          names <- sort <$> listDirectory source
+          for names \name -> do
+            status <- getFileStatus (source </> name)
+            (name,fileMode status,modificationTimeHiRes status,) <$> readFile (source </> name)
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    writeFile (source </> "000000000000.data") ("text" :: ByteString)
+    before <- state
+    environment <- getEnvironment
+    let -- what it says, given what is done once it waits at each question
+        importing' script actions = withSystemTempDirectory "ge-data" \dataHome ->
+          bracket openPseudoTerminal (\(ours, its) -> closeFd ours *> closeFd its) \(ours, its) -> do
+            input <- fdToHandle =<< dup its
+            let config =
+                  proc "bash" ["-c", "set -o pipefail; " <> script, copy, "ge", "--import-node-files", source, dir, "-e", "nid"]
+                    & setStdin (useHandleClose input)
+                    & setStdout createPipe
+                    & setEnv (geEnvironment dataHome environment)
+            withProcessTerm config \p -> do
+              Just pid <- getPid p
+              let untilPrompt said
+                    | "\n> " `B.isSuffixOf` said = pure said
+                    | otherwise =
+                        B.hGetSome (getStdout p) 4096 >>= \part ->
+                          if null part then pure said else untilPrompt (said <> part)
+                  answer = \case
+                    Left signal -> Signals.signalProcess signal pid
+                    Right text -> void (fdWrite ours text)
+              said <- timeout 60000000 (for actions \act -> untilPrompt "" <* answer act)
+              rest <- B.hGetContents (getStdout p)
+              code <- waitExitCode p
+              _ <- notKilled (if code == ExitFailure 137 then ExitFailure (-9) else code)
+              pure (code, concat (concat said) <> rest)
+        withTee = "\"$@\" 2>&1 | tee \"$0\""
+        gone (code, said) = do
+          code `shouldNotBe` ExitSuccess
+          said `shouldSatisfy` ("nothing was imported, and nothing was changed" `B.isInfixOf`)
+          listDirectory scratch >>= (`shouldBe` ["s.g"]) . filter (/= "copy")
+          state `shouldReturn` before
+    -- (that is Ctrl-D)
+    for_ [[Right "\EOT"], [Right "\n", Right "\EOT"], [Right "q\n"]] (importing' withTee >=> gone)
+    for_ [[Left Signals.sigINT], [Right "\n", Left Signals.sigINT]] (importing' "exec \"$@\" 2>&1" >=> gone)
+    -- where nobody sees a question
+    for_ ["\"$@\" </dev/null 2>&1", "\"$@\" 2>\"$0\" || { cat \"$0\"; false; }"] \script -> do
+      (code, said) <- importing' script []
+      (code, "(system-node-data)" `B.isInfixOf` said, "Enter" `B.isInfixOf` said) `shouldBe` (ExitFailure 1, True, False)
+    (code, said) <- importing' withTee [Right "\n", Right "\n"]
+    code `shouldBe` ExitSuccess
+    readFile copy `shouldReturn` said
+    said `shouldSatisfy` ("all new nodes are under migrated-nodes, @" `B.isInfixOf`)
+    state `shouldReturn` before
+    ge dir ["-e", "at migrated-nodes/* cat"] `shouldReturn` (0, "text", "")
   it "says what looks different after an import, and what a killed one left" $ inScratch \scratch -> do
     -- with a source whose path file(1) would take for an option
     let (source, dir) = (scratch </> "-s.g", scratch </> "g")
@@ -307,8 +366,10 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, null out) `shouldBe` (ExitSuccess, False)
     doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
-      all (`isInfixOf` said) [", 11 edges and", "added 1 member edge where a tag", "(edges-not-members)", "-\"description\"-> ", ".g.importing1 is left", "(unfinished-import)" :: Text]
-    listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", ".g.importing1"])
+      all (`isInfixOf` said) [", 11 edges and", "(edges-not-members)", "-\"description\"-> ", ".g.importing1 is left", "(unfinished-import)", "details: " :: Text]
+    written <- readFile (dir <> ".import.txt")
+    decodeUtf8 written `shouldSatisfy` (("- 1 member edge added where a tag" :: Text) `isInfixOf`)
+    listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", "g.import.txt", ".g.importing1"])
   -- (ge warns only where these folders are protected)
   onMacOS . it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
@@ -424,9 +485,11 @@ spec_sqliteGraph = againIfGeIsKilled do
     code `shouldBe` 0
     traverse (extendedAttributes . dataFile) ids `shouldReturn` before
     let said = lines (decodeUtf8 err)
-    filter ("(attributes-not-imported)" `isInfixOf`) said `shouldSatisfy` all ("2 data files" `isPrefixOf`)
-    filter ("- " `isPrefixOf`) said
-      `shouldBe` ["- Finder tags: " <> intercalate ", " (sort [a, b]), "- mine: " <> b]
+    take 3 (dropWhile (not . ("(attributes-not-imported)" `isInfixOf`)) said)
+      `shouldBe` [ "- 2 data files with Finder tags or other attributes, which aren't imported (attributes-not-imported)",
+                   "  Finder tags: " <> intercalate ", " (sort [a, b]),
+                   "  mine: " <> b
+                 ]
   it "leaves out files that it doesn't know, and says what conflict copies are" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
         at name = source </> name
@@ -461,24 +524,22 @@ spec_sqliteGraph = againIfGeIsKilled do
             <> ["folder/" <> a <> ".data", a <> ".png", a <> ".data.tmp", "notes 2.data"]
     for_ skipped \name -> writeFile (at name) "skipped"
     before <- filesBelow source
-    (code, _, err) <- importing "with"
+    (code, _, _) <- importing "with"
     code `shouldBe` 0
     filesBelow source `shouldReturn` before
     contents <- sqliteContents (scratch </> "without")
     sqliteContents (scratch </> "with") `shouldReturn` contents
-    let said = lines (decodeUtf8 err)
-        (summary, warned) = break ("warning: " `isPrefixOf`) said
-        about name what = tshow name <> " " <> what
-    summary `shouldSatisfy` any ("imported " `isPrefixOf`)
-    drop 1 warned
+    written <- readFile (scratch </> "with.import.txt")
+    let about name what = tshow name <> " " <> what
+    take 6 (drop 1 (dropWhile (/= "- 6 files that iCloud copied in a conflict, not imported") (lines (decodeUtf8 written))))
       `shouldMatchList` map
-        ("- " <>)
+        ("  " <>)
         [ about (a <> " 2.data") ("has the same content as " <> pack a <> ".data"),
           about (a <> " 2.json") ("has the same content as " <> pack a <> ".json"),
           about (b <> " 2.data") ("differs from " <> pack b <> ".data"),
           about (b <> " 12.data") ("differs from " <> pack b <> ".data"),
-          about (c <> " 2.data") ("is only a copy, since there is no " <> pack c <> ".data, so the new graph has nothing of it"),
-          about ("zzzzzzzzzzzz 2.json" :: String) "is only a copy, since there is no zzzzzzzzzzzz.json, so the new graph has nothing of it"
+          about (c <> " 2.data") ("is the only one, since there is no " <> pack c <> ".data"),
+          about ("zzzzzzzzzzzz 2.json" :: String) "is the only one, since there is no zzzzzzzzzzzz.json"
         ]
   it "names what a failed import can't remove" $ inScratch \scratch -> do
     let (source, bin, parent) = (scratch </> "s.g", scratch </> "bin", scratch </> "parent")
@@ -523,9 +584,8 @@ spec_sqliteGraph = againIfGeIsKilled do
         decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
           "imported " `isInfixOf` said && not ("EndedBySignal" `isInfixOf` said)
         removePathForcibly dir
-  -- (extended attributes make the summary long)
-  onMacOS . it "says all of a long summary that waits to be read when a signal arrives" $ inScratch \scratch -> do
-    -- more than a pipe holds
+  -- (ge reads extended attributes only there)
+  onMacOS . it "puts what is too long for the summary of an import into a file" $ inScratch \scratch -> do
     let (source, dir) = (scratch </> "s.g", scratch </> "g")
     let succeeding arguments =
           geNew arguments >>= \(code, out, err) ->
@@ -539,30 +599,14 @@ spec_sqliteGraph = againIfGeIsKilled do
     for_ datas (`writeFile` "text")
     for_ [100 .. 299 :: Int] \i ->
       runProcess_ (proc "/usr/bin/xattr" (["-w", "n" <> show i <> replicate 100 'x', "x"] <> datas))
-    withSystemTempDirectory "ge-data" \dataHome -> do
-      environment <- geEnvironment dataHome <$> getEnvironment
-      let config =
-            proc "ge" ["--import-node-files", source, dir, "-e", "nid"]
-              & setStdin nullStream
-              & setStdout nullStream
-              & setStderr createPipe
-              & setEnv environment
-      withProcessTerm config \p -> do
-        Just pid <- getPid p
-        let waitForDir =
-              doesPathExist dir >>= \is -> unless is do
-                traverse_ notKilled =<< getExitCode p
-                threadDelay 1000
-                waitForDir
-        timeout 60000000 waitForDir `shouldReturn` Just ()
-        -- until it waits
-        threadDelay 500000
-        Signals.signalProcess Signals.sigINT pid
-        threadDelay 200000
-        said <- B.hGetContents (getStderr p)
-        waitExitCode p `shouldReturn` ExitFailure (negate (fromIntegral Signals.sigINT))
-        -- each attribute with its nodes
-        [length (words l) | l <- lines (decodeUtf8 said), "- n" `isPrefixOf` l] `shouldBe` replicate 200 22
+    (code, _, err) <- geNew ["--import-node-files", source, dir, "-e", "nid"]
+    code `shouldBe` 0
+    let said = lines (decodeUtf8 err)
+        attributes = filter ("  n" `isPrefixOf`)
+    (length said < 20, attributes said) `shouldBe` (True, [])
+    written <- decodeUtf8 <$> readFile (dir <> ".import.txt")
+    -- each attribute with its nodes
+    [length (words l) | l <- attributes (lines written)] `shouldBe` replicate 200 21
   it "writes each line of what it says at once" $ inScratch \scratch ->
     -- each write to such a socket is read by itself
     bracket (Socket.socketPair Socket.AF_UNIX Socket.Datagram Socket.defaultProtocol) (Socket.close . fst) \(ours, its) -> do

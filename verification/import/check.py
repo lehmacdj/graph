@@ -7,13 +7,12 @@ check.py [--ge PATH] cases                   targets, changes, interruptions
 check.py [--ge PATH] big [NODES]             a large graph, with time taken
 """
 import collections
-import itertools
 import json
 import multiprocessing
 import os
 import random
 import re
-import shlex
+import select
 import shutil
 import signal
 import sqlite3
@@ -25,6 +24,7 @@ import time
 import generate
 import result
 import rules
+import settle
 import source
 
 COLOUR = re.compile("\x1b\\[[0-9;]*m")
@@ -44,10 +44,14 @@ TAMPER = [
     "(SELECT max(idx) FROM data WHERE inline IS NOT NULL)"]
 
 
+def environment(path=""):
+    return {**os.environ, "XDG_DATA_HOME": os.environ["CHECK_HISTORY"],
+            "TERM": "dumb", "PATH": path + os.environ["PATH"]}
+
+
 def ge(*args, path="", **options):
     """The exit code, the output and the messages"""
-    env = {**os.environ, "XDG_DATA_HOME": os.environ["CHECK_HISTORY"],
-           "TERM": "dumb", "PATH": path + os.environ["PATH"]}
+    env = environment(path)
     for _ in range(4):
         r = subprocess.run([os.environ["GE"], *args], env=env,
                            stdin=subprocess.DEVNULL, capture_output=True,
@@ -64,47 +68,96 @@ def run_import(folder, *more, name="out", **options):
               *more, "-e", "nid", **options)
 
 
-def in_full(said):
-    """The lines of a refusal, without the commands. What is listed below a
-    node that is left out gets that node, with its date."""
-    lines, node = [], None
-    for line in said.splitlines():
-        if m := re.match(r"(?:[a-z]+-[a-z]+|the (?:year|month|day|dates) .*), "
-                         r"(@\w{12}):\Z", line):
-            node = m[1]
-            about = " " + line
-        elif not line:
-            node = None
-        elif node and (m := re.match(r"- (%s) (to|from) (@.*)" % STRING,
-                                     line)):
-            for other in re.findall(r"@\w{12}", m[3]):
-                ends = (node, other) if m[2] == "to" else (other, node)
-                dates = "".join(re.findall(r" \([^)]*\)", m[3]))
-                lines.append("- %s %s %s%s%s" % (
-                    ends[0], m[1], ends[1], dates, about))
-        elif node and line.startswith("- "):
-            lines.append("- " + node + line[1:] + about)
-        elif not line.startswith(("  ", "to take the date from it")):
-            lines.append(line)
-    return "\n".join(lines)
+def converse(folder, answer, name="out"):
+    """An import that is asked at a terminal, while its messages go through a
+    pipe, as with tee. answer gives what to type, or None to end the input.
+    Returns the exit code and the messages."""
+    for _ in range(4):
+        ours, its = os.openpty()
+        p = subprocess.Popen(
+            [os.environ["GE"], folder + "/" + name, "--import-node-files",
+             folder + "/s.g", "-e", "nid"], env=environment(), stdin=its,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        os.close(its)
+        said, at = b"", 0
+        while part := os.read(p.stderr.fileno(), 65536):
+            said += part
+            if said.endswith(b"\n> "):
+                text = answer(said[at:].decode())
+                at = len(said)
+                os.write(ours, b"\x04" if text is None else
+                         text.encode() + b"\n")
+            while select.select([ours], [], [], 0)[0] and os.read(ours, 4096):
+                pass        # what is typed is shown
+        code = p.wait()
+        p.stderr.close()
+        os.close(ours)
+        if code != -signal.SIGKILL:     # by file coordination
+            break
+    return code, COLOUR.sub("", said.decode())
 
 
-def check_named(said, must, may):
-    """Both ways: each case is on a line, and each line is of a case"""
+class Answers:
+    """Answers each question by one of three plans: what Enter does, unless
+    that doesn't go on; leaving out; or a decision for each case"""
+
+    def __init__(self, plan, seed):
+        self.plan, self.random = plan, random.Random(seed)
+        self.whole, self.single, self.kind = {}, {}, None
+        self.repaired, self.problems, self.asked = False, [], 0
+
+    def __call__(self, text):
+        choices = dict(re.findall(r"^  (Enter|\w) +(\S.*)$", text, re.M))
+        lines = [line for line in text.split("\n") if line]
+        head = next((i for i, line in enumerate(lines)
+                     if re.match("Question|The graph|Ready|\\d+ of", line)), 0)
+        shown = [line for line in lines[head:] if not re.match(
+            r"  (Enter|\w) +\S|  \(|> ", line)]
+        # a title, two cases, what helps against them, and here a repair
+        if len(shown) > 4 + ("  Repair: " in text and "`mv " in text) and \
+                not re.match("Ready|Question .* small", lines[head]):
+            self.problems.append("LONG question: " + text)
+        if self.asked > 5000:
+            return None
+        self.asked += 1
+        if m := re.search(r"^\d+ of \d+: (.*)", text, re.M):
+            keep = self.random.random() < .5
+            key = "".join(re.findall(r"(\w{12})\.data for @(\w{12})", m[1])[0]
+                          ) if self.kind != "in use" else re.search(
+                              r"@(\w{12}): ", m[1])[1]
+            self.single[self.kind, key] = keep
+            return "l" if not keep else "" if "Enter" in choices else "k"
+        title = lines[head] if lines else ""
+        self.kind = "in use" if "(nodes-left-out-in-use)" in title else \
+            "in doubt" if " to match data files " in title else \
+            "capitals" if "(data-without-node)" in title else "other"
+        goes_on = not re.match("stop|look again", choices.get("Enter", ""))
+        other = next((x for x in "wclr" if x in choices), None)
+        if "The graph is damaged" in text:
+            self.repaired = other is not None
+            return other
+        if self.plan == "singly" and "1" in choices:
+            return "1"
+        if goes_on and (self.plan == "keep" or not other):
+            self.whole[self.kind] = True
+            return ""
+        if "1" in choices and self.plan == "keep":
+            return "1"
+        self.whole[self.kind] = False
+        return other
+
+    def keeps(self, kind, what):
+        if (kind, what) in self.single:
+            return self.single[kind, what]
+        return self.whole.get(kind, True)
+
+
+def check_named(said, must):
+    """Each case is on a line"""
     lines = said.splitlines()
     for case in must:
         if not any(rules.names(case, line) for line in lines):
             yield "NOT NAMED %s: %r" % (case.code, case.parts)
-    text = repr([c.parts for c in [*must, *may]])
-    for line in lines:
-        ids = re.findall(r"@(\w{12})\b|(?<![\w.])(\w{12})\.(?:data|json)\b",
-                         line)
-        # A field of an edge is named with the edge
-        if " has the field " not in line and any(
-                a + b not in text for a, b in ids) or re.match(
-                r"\s*- ", line) and not any(
-                rules.names(c, line) for c in [*must, *may]):
-            yield "NAMED WRONGLY: " + line
 
 
 def check_skipped(want, said):
@@ -116,179 +169,125 @@ def check_skipped(want, said):
 
 
 def check_refusal(want, said, src):
+    """What an import without a terminal says: each kind with its number"""
+    found = dict((code, (int(n), line)) for line, n, code in re.findall(
+        r"^(- (\d+) .*?\(([a-z]+(?:-[a-z]+)+)\).*)$", said, re.M))
     codes = set(re.findall(r"\(([a-z]+(?:-[a-z]+)+)\)", said))
-    must = [c for c in want.refusals if c.code in codes]
-    for code in {c.code for c in want.refusals if c not in must}:
+    for code in {c.code for c in want.refusals} - codes:
         yield "NOT REFUSED %s: only %s" % (code, sorted(codes))
     for code in codes - {c.code for c in want.refusals + want.beside}:
         yield "REFUSED WRONGLY %s: %s" % (code, said)
-    yield from check_named(in_full(said), must, want.beside)
-    for m in re.finditer(
-            r"^to take the date from it(.*):\n(?:  `?rm .*/@(\w{12})`?\n?)+",
-            said, re.M):
-        ids = set(re.findall(r"@(\w{12}) \(", m[1]))
-        if ids != want.losing(m[2]):
-            yield "LOSE A TIME by %s: %s, not %s" % (
-                m[2], ids, want.losing(m[2]))
+    for code in ("system-node-data", "times-in-the-future",
+                 "system-name-in-use", "fixed-ids-in-use"):
+        n = len({c for c in want.refusals if c.code == code})
+        if code in found and found[code][0] != n:
+            yield "NUMBER of %s: %d, not %d" % (code, found[code][0], n)
     yield from check_skipped(want, said)
-    if "download" not in said and any(
-            source.PLACEHOLDER.match(f) and (
-                "unreadable-files" in codes or ".json" in f and
-                f[1:13] not in want.source.nodes)
-            for f in want.source.unreadable):
-        yield "NO ADVICE to download: " + said
-    if "times-in-the-future" in codes and not (
-            "--cut-future-times" in said and
-            time.strftime("%Y-%m-%d") in said):
-        yield "NO ADVICE on the clock: " + said
-    first = min(map(said.find, codes), default=0)
-    if "damaged-graph" not in codes and not re.search(
-            r"make another first(.|\n)*keep the original", said[:first]):
-        yield "NO ADVICE on a copy: " + said
-    if not want.refusals and codes <= {"data-without-node"}:
+    if len(said) > 3000 or any(len(line) > 400 for line in said.splitlines()):
+        yield "LONG: " + said
+    if not want.refusals:
         yield "REFUSED: " + said
     if "damaged-graph" in codes:
         n = re.search(r"(\d+) problem", said)
         fsck = re.search(r"(\d+) problem", ge(src, "-e", "fsck")[2])
-        if not (n and "fsck" in said and "fix" in said) or \
-                fsck and n[1] != fsck[1]:
+        if not n or fsck and n[1] != fsck[1]:
             yield "DAMAGE: %s, but fsck says %s" % (said, fsck)
+        lost = [f for f in want.source.unreadable | set(want.source.copies)
+                if ".json" in f and f.lstrip(".")[:12] not in
+                want.source.nodes]
+        if any(source.PLACEHOLDER.match(f) for f in lost) and \
+                "brctl download" not in said:
+            yield "NO ADVICE to download: " + said
+        if any(source.COPY.match(f) for f in lost) and " may be " not in said:
+            yield "NO ADVICE on a copy: " + said
 
 
-IN_GE = {"nodes-left-out-in-use", "system-name-in-use", "label-with-nul",
-         "system-node-data", "fixed-ids-in-use"}
+def copied(a, b):
+    """What can be copied of a graph. The rest is only left empty."""
+    os.mkdir(b)
+    for name in os.listdir(a):
+        full = os.path.join(a, name)
+        if source.FILE.match(name) and os.path.isfile(full):
+            try:
+                shutil.copyfile(full, os.path.join(b, name))
+            except PermissionError:
+                open(os.path.join(b, name), "w").close()
+                os.chmod(os.path.join(b, name), 0)
 
 
-def commands(said, choice):
-    """Those that a refusal gives, in their order: whether it's for a shell,
-    and the command. Where a node's edges can be moved or removed, it's the
-    one that is chosen."""
-    todo, use = [], True
-    for line in said.splitlines():
-        shell = typed(line.partition("in a shell: ")[2])
-        if line.startswith("No step here deletes a file"):
-            todo.append((True, shell))
-        elif not line.startswith("  "):
-            use = not re.match("to (move|remove) ", line) or \
-                line.startswith("to %s " % choice)
-            # Only this can be done with the edges of an index
-            use |= "has no node here to lead to" in line
-        elif use and line.startswith("  in a shell: "):
-            todo.append((True, shell))
-        elif use:
-            todo.append((False, typed(line)))
-    return todo
-
-
-def typed(line):
-    """A printed command, without the backticks around it"""
-    return re.sub(r"\A`(.*)`\Z", r"\1", line.strip())
-
-
-def in_shell(command, folder):
-    """Only on the files of this test, whatever ge printed"""
-    words = shlex.split(command)
-    if any(w.startswith("/") and not os.path.realpath(w).startswith(
-            os.path.realpath(folder) + "/") for w in words) or \
-            "rm" in words or "~" in command:
-        raise ValueError("a command for elsewhere: " + command)
-    subprocess.run(["/bin/sh", "-c", command], check=True, cwd=folder)
-
-
-def edges_held(want, src):
-    """How often each label leads from somewhere to a node that is imported,
-    or to one that the commands made. A label that was in use gets a
-    number, and a date is taken from a system node on purpose."""
-    old, found = want.source.nodes, collections.Counter()
-    for e in src.edges:
-        s, t, o = e
-        if s == rules.ROOT or o in rules.OF_NODE_FILES and (
-                e in want.chain_edges):
-            continue
-        if o not in old or o in rules.NOT_IN_NODE_FILES or (
-                o in want.days and o in want.gone and e in want.moved):
-            o = "a new node"
-        elif o in want.gone:
-            continue        # as is one into an index, which is only removed
-        found[re.sub(r"( \(\d+\))+\Z", "", t.replace("\0", "")), o] += 1
-    return found
-
-
-def data_held(src, aside):
-    found = collections.Counter(src.data.values())
-    for name in os.listdir(aside) if os.path.isdir(aside) else ():
-        if ".data" in name:
-            with open(os.path.join(aside, name), "rb") as f:
-                found[f.read()] += 1
-    return found
-
-
-def check_commands(want, said, src, choice):
-    """Whether the import goes through once the commands were typed"""
-    for tries in range(1, 5):
-        todo = commands(said, choice)
-        if any(line.startswith("(") for _, line in todo):
+def check_settled(spec, want, folder):
+    """An import at a terminal, compared with a graph that is put right"""
+    src = folder + "/s.g"
+    answers = Answers(["keep", "leave out", "singly"][spec.style % 3],
+                      spec.style)
+    start = time.time() * 1000
+    code, said = converse(folder, answers, "settled")
+    yield from answers.problems
+    if code:
+        # Where nothing helps but another look, the check ends the input
+        if want.source.damage and not answers.repaired and \
+                "nothing was changed" in said:
             return
-        for shell, lines in itertools.groupby(todo, lambda x: x[0]):
-            lines = [line for _, line in lines]
-            if shell:
-                for line in lines:
-                    in_shell(line, os.path.dirname(src))
-                continue
-            # In one run, as a user would type them
-            code, _, err = ge(src, "-e", "\n".join(lines))
-            if code:
-                yield "COMMANDS to %s fail: %s: %s" % (choice, err, lines)
-                return
-        now = rules.Expected(source.Source(src), want.cut)
-        cut = ["--cut-future-times"] if want.cut else []
-        code, _, said = run_import(os.path.dirname(src), *cut, name="after")
-        if bool(code) != bool(now.refusals):
-            yield "COMMANDS to %s: refused %s, but %s: %s" % (
-                choice, bool(code), now.refusals, said)
+        yield "NOT SETTLED: exit %d: %s" % (code, said)
+        return
+    was = want.source
+    if was.damage:
+        copied(src, folder + "/fixed.g")
+        ge(folder + "/fixed.g", "-e", "fix")
+        was = source.Source(folder + "/fixed.g")
+        was.copies = want.source.copies
+        if was.damage:
+            yield "REPAIRED, but not by fix: %s" % was.damage
             return
-        if not code:
-            # ge adds edges to a system node that it opens. If that node is a
-            # date without other uses, they are its first ones.
-            if tries > 1 and not (
-                    set(want.days) & rules.OF_NODE_FILES - want.as_date):
-                yield "COMMANDS to %s: it took %d rounds" % (choice, tries)
-            move = choice == "move"
-            lost = data_held(want.source, "") - data_held(
-                now.source, "" if move else src + ".moved-aside")
-            if move:
-                lost += edges_held(want, want.source) - edges_held(
-                    want, now.source)
-            if lost:
-                yield "COMMANDS to %s lost %s" % (choice, list(lost)[:3])
-            return
-    yield "COMMANDS to %s don't end: %s" % (choice, said)
+    out = folder + "/settled"
+    details = out + ".import.txt"
+    if os.path.exists(details):
+        with open(details) as f:
+            said += f.read()
+    known = rules.FIXED | was.nodes
+    made = settle.Made(out, known)
+    found = ["PLACES: %s" % made.places] if len(made.places) > 1 else []
+    ways = []
+    for way in made.ways():
+        now, unused = settle.settle(
+            was, answers.keeps, (made.places or ["none"])[0], way)
+        x = rules.Expected(now, True, settled=True)
+        got = result.Result(out, known_ids(x))
+        for n in made.ids():
+            # It is made at some time of the import
+            times = list(got.adds.get(n, {}))
+            if len(times) == 1 and times[0] and \
+                    start - 1000 < times[0][0] < time.time() * 1000 + 1000:
+                x.adds[n] = collections.Counter([times[0][0]])
+        wrong = result.compare(x, got) + ["MADE for nothing: " + t
+                                          for t in unused]
+        ways.append((len(wrong), wrong, x))
+        if not wrong:
+            break
+    _, wrong, x = min(ways, key=lambda w: w[0])
+    if wrong:
+        found.append("SETTLED %s: %d differences, such as %s" % (
+            answers.plan, len(wrong), "; ".join(sorted(wrong)[:4])))
+    yield from found or check_report(x, said)
 
 
 def check_report(want, said):
-    yield from check_named(said, want.said, [])
+    yield from check_named(said, want.said)
     yield from check_skipped(want, said)
-    summary = re.search(r"imported \d+ node", said)
-    for case in want.warned:
-        if summary and any(rules.names(case, line) for line in
-                           said[:summary.start()].splitlines()):
-            yield "WARNED before the summary: %r: %s" % (case.parts, said)
-    # Labels can hold any words, so the counts are looked for without them
-    text = re.sub(STRING, "", said)
+    # The cases are below their titles
+    text = "\n".join(line for line in said.splitlines()
+                     if line.startswith(("- ", "imported ")))
     for what, words in {
-            "added": r"\b(added|adds)\b.*(link|edge)|(link|edge).*\badded\b",
-            "one with another": r"(link|edge).*\b(one|same|merged)\b",
-            "left-out links": r"(link|edge).*(system-nodes|sequence-ids)",
-            "empty dates": r"left out.*node.*(date|day)",
-            "left-out times": r"left out.*\btimes? that"}.items():
-        lines = [s for s in re.split(r"[\n;]|\. |(?:,| and) (?=\d)", text)
-                 if re.search(words, s) and not s.startswith("- ")
-                 and (what == "left-out links") == ("sequence-ids" in s)]
-        numbers = {int(n.replace(",", "")) for s in lines
-                   for n in re.findall(r"\b\d[\d,]*\b", s)} or {0}
+            "added": r"\bedges? added\b",
+            "one with another": r"\blinks? became one\b",
+            "left-out links": r"\blinks? left out\b",
+            "empty dates": r"\bnodes? left out, of the tree of dates\b",
+            "left-out times": r"\btimes? left out that\b"}.items():
+        numbers = {int(line.split()[1]) for line in text.splitlines()
+                   if re.search(words, line)} or {0}
         if want.counts[what] not in numbers:
             yield "COUNT %s: %s, not %s: %s" % (
-                what, want.counts[what], numbers, lines)
+                what, want.counts[what], numbers, text)
     n = re.search(r"imported (\d+) nodes?, (\d+) edges? and (\d+) data", text)
     if not n or tuple(map(int, n.groups())) != want.numbers:
         yield "COUNT all: %s: %s" % (want.numbers, said)
@@ -443,15 +442,18 @@ def judge(spec, folder, more=False):
         found = []
         if source.snapshot(src) != before:
             found.append("SOURCE changed")
-        beside = set(os.listdir(folder)) - {"s.g", "" if code else "out"}
+        beside = set(os.listdir(folder)) - {"s.g", *(
+            () if code else ("out", "out.import.txt"))}
+        if os.path.exists(folder + "/out.import.txt"):
+            with open(folder + "/out.import.txt") as f:
+                said += f.read()
         if beside:
             found.append("LEFT beside the target: %s" % beside)
         if code:
             found += check_refusal(want, said, src)
-            if want.refusals and not want.source.bad_data and {
-                    c.code for c in want.refusals} <= IN_GE:
-                found += check_commands(
-                    want, said, src, ["move", "remove"][spec.style // 2 % 2])
+            found += check_settled(spec, want, folder)
+            if source.snapshot(src) != before:
+                found.append("SOURCE changed by the questions")
         elif want.refusals:
             found += ["NOT REFUSED %s: %s" % (c, said) for c in sorted(
                 {c.code for c in want.refusals})]
@@ -602,10 +604,10 @@ def check_cases():
             "a data file changes": "echo x >> s.g/%s.data" % n,
             "another file of the same size and date":
                 "cp -p s.g/%s.data x; mv x s.g/%s.data" % (n, n),
-            "a file is added": "echo x > s.g/new",
             "a data file is added": "echo x > s.g/%s.data" % rules.ORIGIN,
             "a file is removed": "rm -f s.g/%s.json" % n}.items():
         case(name, "source-changed", script=script)
+    case("an unknown file is added", "", script="echo x > s.g/new")
     case("no type found", "no-file-type", script="exit 1")
     case("interrupted", "stopped", script="kill -INT $PPID; sleep 1")
     case("terminated", "stopped", script="kill -TERM $PPID; sleep 1")

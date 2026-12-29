@@ -11,7 +11,8 @@ module Graph.Import.NodeFiles
 where
 
 import Control.Exception (fromException)
-import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
+import DAL.DirectoryFormat (legacyNodeDataFile)
+import DAL.FileSystemOperations.Metadata (isNameTaken)
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes, plainLabelFor)
@@ -21,32 +22,33 @@ import DAL.Log.Store qualified as Store
 import DAL.RawGraph (runRawGraphWithPath)
 import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query)
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime)
 import Effect.IOWrapper.FileTypeOracle (askForTypes, examineFile)
 import Error.Catching (exceptionAsUserError)
+import Error.Interrupt (isInterrupt)
 import Error.UserError
 import GHC.IO.Exception (IOException (ioe_filename))
+import Graph.Fix hiding (counted)
 import Graph.Fsck
+import Graph.Import.NodeFiles.Fixes
 import Graph.Import.NodeFiles.Plan
+import Graph.Import.NodeFiles.Questions
 import Graph.Import.NodeFiles.Source
 import Graph.SystemNodes
-import Graph.SystemNodes.Shared (SystemNode (..), fixedNodes, kindOfNID, nodesWithFixedData, systemNodeNamed, systemNodes)
+import Graph.SystemNodes.Shared (fixedNodes, kindOfNID, systemNodeNamed)
 import Graph.TypeTree
-import Models.Connect
+import Models.Command (FixScope (..))
 import Models.ContentType (Evidence)
+import Models.Damage
 import Models.Edge
 import Models.MimeType
 import Models.NID
 import Models.Node
-import Models.Path.Parse (quoteLabel)
-import MyPrelude hiding (aside)
-import System.Directory (doesDirectoryExist, findExecutable, getHomeDirectory, listDirectory, makeAbsolute)
-import System.FilePath (dropTrailingPathSeparator, splitExtension, takeFileName)
-import System.Info (os)
+import MyPrelude hiding (ask)
+import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
+import System.FilePath (dropTrailingPathSeparator, takeFileName)
 import System.Posix.Files (fileAccess)
-import System.Random (getStdRandom, uniform)
-import Utils.PrintedCommand (geCommand, shellCommand, shellWord)
+import System.Random (getStdRandom, newStdGen, uniform)
 
 -- | How far an import is. Tests change the source there.
 data Stage
@@ -63,381 +65,236 @@ data Stage
 -- the graph of node files in the first, which stays as it is. If this fails
 -- or is interrupted, there is still nothing.
 --
--- It is refused if a node has a time later than now, unless the second argument
--- says that such nodes are to show the moment of the import. The first is what
--- the change says of the program.
+-- What has to be settled first is asked at the terminal, and settled only in
+-- the new graph. Without a terminal, such an import is refused. If the second
+-- argument says so, nodes with times later than now show the moment of the
+-- import, without a question. The first is what the change says of the program.
 importNodeFiles :: Text -> Bool -> FilePath -> FilePath -> IO ()
-importNodeFiles program cutFutureTimes source =
-  void . importNodeFilesWith getPOSIXTime (\_ -> pure ()) program cutFutureTimes source
+importNodeFiles program cutFutureTimes source target = do
+  ask <- askTerminal
+  void $ importNodeFilesWith getPOSIXTime (\_ -> pure ()) ask program cutFutureTimes source target
 
--- | Given the clock that the source is checked with. Returns the edges of which
--- it says that they don't give a tag or a place in a list any more.
+-- | What the user has settled so far
+data Session = Session
+  { answers :: Answers,
+    -- | the damage that is to be repaired
+    toRepair :: Set Damage
+  }
+
+-- | These files of the source changed while it was imported
+newtype SourceChanged = SourceChanged [Text]
+  deriving stock (Show)
+  deriving anyclass (Exception)
+
+-- | Given the clock that the source is checked with, and who answers questions.
+-- Returns the edges of which it says that they don't give a tag or a place in a
+-- list any more.
 importNodeFilesWith ::
-  IO POSIXTime -> (Stage -> IO ()) -> Text -> Bool -> FilePath -> FilePath -> IO [Edge Text]
-importNodeFilesWith clock reached program cutFutureTimes source' target' = readably Import do
-  -- commands for a shell must work in any directory
+  IO POSIXTime -> (Stage -> IO ()) -> Maybe Ask -> Text -> Bool -> FilePath -> FilePath -> IO [Edge Text]
+importNodeFilesWith clock reached ask program cutFutureTimes source' target' = readably Import do
   source <- dropTrailingPathSeparator <$> makeAbsolute source'
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
-  unlessM (doesDirectoryExist source) . failWith $
-    "there is no graph of node files at "
-      <> pack source
-      <> " (no-graph-directory)"
+  unlessM (doesDirectoryExist source) $ noGraphAt source
   whenM (isSQLiteGraph source) . failWith $
     "the graph at "
       <> pack source
       <> " is a SQLite graph, not one of node files (not-node-files)"
   checkPlaces Import source target
-  noted <- sourceFiles source
-  reached SourceNoted
-  unless (any isNodeFile (keys noted)) . failWith $
-    "there is no graph of node files at "
-      <> pack source
-      <> " (no-graph-directory)"
-  let importing = importCommand target
-      checkUnchanged = do
-        changes <- changesBetween noted <$> sourceFiles source
-        unless (null changes) . failWith $
-          "the graph at "
-            <> pack source
-            <> " changed while it was imported, so it wasn't (source-changed): "
-            <> intercalate ", " (take 10 changes)
-            <> (if length changes > 10 then ", and " <> tshow (length changes - 10) <> " more" else "")
-            <> ". Import it again while nothing edits or syncs it"
-      -- what seems to be wrong may only come from a change
-      orChanged :: IO a -> IO a
-      orChanged action =
-        readably Import action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
-  (plan, withData) <- orChanged (readSource clock reached importing cutFutureTimes source noted)
-  copies <- describeConflictCopies source noted
-  attributes <- orChanged . for (toList withData) $ \n ->
-    (n,) <$> userAttributes (legacyNodeDataFile source n)
-  sayErr $
-    "importing "
-      <> counted (length plan.nodes) "node"
-      <> " and "
-      <> counted (length withData) "data file"
-      <> "; this can take minutes"
-  let buildUnchanged new = do
-        -- (not every failure to write says where)
-        typesGiven <- orChanged . noticingFullDisk new . modifyIOError (naming new) $ build reached importing program cutFutureTimes source new plan withData
-        reached GraphBuilt
-        checkUnchanged
-        pure (lostEdges plan typesGiven)
-      naming path e = e {ioe_filename = ioe_filename e <|> Just path}
-  buildInPlace Import target buildUnchanged $ \lost ->
-    sayErr (summary plan lost attributes copies)
+  session <- newIORef (Session noAnswers mempty)
+  isDone <- newIORef False
+  -- the same for every reading, so that the answers fit
+  random <- newStdGen
+  let attempt =
+        try once >>= \case
+          Right lost -> pure lost
+          Left (SourceChanged changes) -> case ask of
+            Just ask' -> askOfChanges ask' changes *> lookAgain
+            Nothing ->
+              failWith $
+                pack source
+                  <> " changed while it was imported, so it wasn't (source-changed): "
+                  <> intercalate ", " (take 3 changes)
+                  <> (if length changes > 3 then ", and " <> tshow (length changes - 3) <> " more" else "")
+                  <> ". Import it again while nothing edits or syncs it"
+      lookAgain = sayErr "reading the graph again" *> attempt
+      once = do
+        noted <- sourceFiles source
+        reached SourceNoted
+        unless (any isNodeFile (keys noted)) $ noGraphAt source
+        let checkUnchanged = do
+              changes <- changesBetween noted <$> sourceFiles source
+              unless (null changes) $ throwIO (SourceChanged changes)
+        now <- clock
+        scan <- unlessChanged checkUnchanged (readSource source noted)
+        reached NodeFilesRead
+        case scan of
+          Left problems -> do
+            checkUnchanged
+            _ <- askOfDamage ask source problems (besideMissingNodeFiles source noted) Nothing
+            lookAgain
+          Right (files, nodeFiles) -> do
+            let damage = scanDamage files
+                proceed = do
+                  found <- unlessChanged checkUnchanged (contentsOf source noted (applyPlan (planFix AllDamage files) files) nodeFiles)
+                  settleAndBuild now noted checkUnchanged (not (null damage)) $
+                    found {latest = justIfTrue (not cutFutureTimes) (floor (now * 1000)), random}
+            toRepair <- (.toRepair) <$> readIORef session
+            if all (`member` toRepair) damage
+              then proceed
+              else do
+                checkUnchanged
+                doRepair <-
+                  askOfDamage
+                    ask
+                    source
+                    (map (pack . describeDamage) (toList damage))
+                    (besideMissingNodeFiles source noted)
+                    (repairOf files)
+                if doRepair
+                  then modifyIORef' session (\s -> s {toRepair = damage}) *> proceed
+                  else lookAgain
+      settleAndBuild now noted checkUnchanged isRepaired found = do
+        shown <- shownTime now
+        before <- (.answers) <$> readIORef session
+        (outcome, answers) <- settleAll ask source shown found before
+        modifyIORef' session \s -> s {answers}
+        case outcome of
+          LookAgain -> lookAgain
+          Settled settled -> do
+            let plan = planWithNew now settled
+            for_ ask \ask' -> when (answers.asked > 0 || isRepaired) do
+              checkUnchanged
+              confirm ask' settled (length plan.nodes)
+            copies <- describeConflictCopies source noted
+            attributes <- unlessChanged checkUnchanged . for (mapToList settled.dataFiles) $ \(n, path) -> (n,) <$> userAttributes path
+            sayErr $
+              "importing "
+                <> counted (length plan.nodes) "node"
+                <> " and "
+                <> counted (length settled.dataFiles) "data file"
+                <> "; this can take minutes"
+            let naming path e = e {ioe_filename = ioe_filename e <|> Just path}
+                buildUnchanged new = do
+                  -- (not every failure to write says where)
+                  typesGiven <- unlessChanged checkUnchanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program new plan settled
+                  reached GraphBuilt
+                  checkUnchanged
+                  pure (lostEdges plan typesGiven)
+            buildInPlace Import target buildUnchanged \lost -> do
+              writeIORef isDone True
+              changes <- describeChanges settled
+              report source target $
+                Imported (length plan.nodes) (length plan.edges - plan.membersAdded + length plan.urls) (length settled.dataFiles)
+                  : [Shown what cases | (what, cases) <- changes]
+                    <> [Shown ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]
+                    <> details plan lost attributes settled.strays copies
+  attempt `withException` \e ->
+    whenM ((isInterrupt e &&) . not <$> readIORef isDone) $
+      sayErr "\nnothing was imported, and nothing was changed"
+  where
+    noGraphAt source =
+      failWith $ "there is no graph of node files at " <> pack source <> " (no-graph-directory)"
+
+-- | If this action fails, first run the other, which fails if the source has
+-- changed: what seems to be wrong may only come from that
+unlessChanged :: IO () -> IO a -> IO a
+unlessChanged checkUnchanged action =
+  readably Import action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
 
 failWith :: Text -> IO a
 failWith = throwIO . OtherError
 
-counted :: Int -> Text -> Text
-counted 1 what = "1 " <> what
-counted count what = tshow count <> " " <> what <> "s"
-
--- | A paragraph with these lines, unless there are none
-listing :: Text -> [Text] -> [Text]
-listing heading items = [intercalate "\n- " (heading <> ":" : items) | not (null items)]
-
 -- * Reading and writing
 
--- | A paragraph with these nodes and their times, which are later than the clock
--- and the command that imports them all the same
-timesInTheFuture :: Text -> POSIXTime -> Map NID (Set Int64) -> IO [Text]
-timesInTheFuture importing now tooLate = do
-  clock <- shownTime now
-  listing
-    ( "this device's clock shows "
-        <> clock
-        <> ", and these nodes have times later than that (times-in-the-future). If \
-           \the clock is wrong, set it. If the times are, "
-        <> importing
-        <> " imports the nodes, which then show the moment of the import"
-    )
-    <$> for (mapToList tooLate) \(n, times) -> do
-      shown <- traverse (shownTime . (/ 1000) . fromIntegral) (toList times)
-      pure (tshow n <> ": " <> intercalate ", " (ordNub shown))
-
--- | The command that imports a graph to the first directory: with the option for
--- times later than now or without it, and from the second directory
-importCommand :: FilePath -> Bool -> FilePath -> Text
-importCommand target cutFutureTimes source =
-  shellCommand . unwords $
-    ["ge", "--import-node-files", shellWord (pack source), shellWord (pack target)]
-      <> ["--cut-future-times" | cutFutureTimes]
-
--- | Say what stops the import, in paragraphs. Given is the command that imports
--- the graph of a directory.
-refuse :: (FilePath -> Text) -> FilePath -> [Text] -> IO a
-refuse importing source problems = do
-  copying <- copyFirst importing source
-  failWith . intercalate "\n\n" $
-    [ "the graph at "
-        <> pack source
-        <> " wasn't imported. This has to be settled first. Do the steps once each, in the order in \
-           \which they are here. If one gives an error, or you skip one, stop there, import again and \
-           \follow the new list.",
-      copying
-    ]
-      <> problems
-      <> [ "Nothing was written, and nothing in the graph was changed. Once all of this is \
-           \settled in it, this imports it: "
-             <> importing source
-         ]
-
--- | What to do before any step that changes the graph
-copyFirst :: (FilePath -> Text) -> FilePath -> IO Text
-copyFirst importing source = do
-  home <- getHomeDirectory
-  there <- listDirectory home `catch` \(_ :: IOError) -> pure []
-  let (name, extension) = splitExtension (takeFileName source)
-      names = [name <> "-copy" <> number <> extension | number <- "" : ["-" <> show i | i <- [2 :: Int ..]]]
-      copy = home </> fromMaybe name (find (`notElem` there) names)
-      -- on macOS, a copy that takes no space
-      program = if os == "darwin" then "cp -Rpc " else "cp -Rp "
-  pure $
-    "Don't do this in the only copy of the graph. If this is it, make another first, outside iCloud \
-    \Drive, in a shell: "
-      <> shellCommand (program <> shellWord (pack (source </> ".")) <> " " <> shellWord (pack copy))
-      <> "\nThen import that copy: "
-      <> importing copy
-      <> "\nFollow the list that this prints instead of this one, and keep the original as it is \
-         \until you have checked the new graph."
-
--- | What to import, and the nodes with data. All that stops the import and can
--- be known without the contents of data files is said at once, but for damage,
--- with which the rest can't be told.
-readSource :: IO POSIXTime -> (Stage -> IO ()) -> (Bool -> FilePath -> Text) -> Bool -> FilePath -> SourceFiles -> IO (Plan, Set NID)
-readSource clock reached importing cutFutureTimes source noted = do
-  asideAlready <- listDirectory asideDirectory `catch` \(_ :: IOError) -> pure []
-  let -- one for each file, so that no two steps have the same target
-      asideNames = newLabels (setFromList (map pack asideAlready)) [(name, pack name) | name <- keys noted]
-      aside = shellCommand . movingAside
-      movingAside name =
-        "mv -n "
-          <> inShell (source </> name)
-          <> " "
-          <> inShell (asideDirectory </> unpack (findWithDefault (pack name) name asideNames))
-  let withDirectory problems
-        | any (pack asideSuffix `isInfixOf`) problems =
-            ( "No step here deletes a file. Those that aren't needed are moved aside, to a directory \
-              \beside the graph. This makes it, in a shell: "
-                <> shellCommand ("mkdir -p " <> inShell asideDirectory)
-            )
-              : problems
-        | otherwise = problems
-      damaged what = do
-        copying <- copyFirst (importing cutFutureTimes) source
-        failWith . intercalate "\n\n" $
-          [ "the graph at "
-              <> pack source
-              <> " is damaged ("
-              <> what
-              <> "), so it wasn't imported (damaged-graph). In ge, `fsck` lists what is wrong with it, and \
-                 \`fix` repairs it.\nThis opens the graph: "
-              <> opening,
-            copying
-          ]
-            <> listing
-              "look at these before you run fix, which removes the edges to a node whose file is \
-              \missing"
-              (besideMissingNodeFiles source noted)
+-- | The files of the source with the bytes of its node files, or why node files
+-- can't be read
+readSource :: FilePath -> SourceFiles -> IO (Either [Text] (GraphFiles, Map NID ByteString))
+readSource source noted
   -- reading one would wait for good, also in ge
-  for_ [name | (name, f) <- mapToList noted, isNodeFile name, f.kind == Waiting] \name ->
-    damaged (pack name <> " is a pipe, a socket or a device, which has to go first")
-  scan <-
-    runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source scanGraph))
-      >>= either throwIO pure
-  reached NodeFilesRead
-  let damage = length (scanDamage scan.files)
-  when (damage > 0) $ damaged (counted damage "problem")
-  now <- clock
-  let nodes = readableNodes scan.files
-      dataFiles = setFromList [n | n <- keys scan.files.others, ((.kind) <$> lookup (dataFile n) noted) == Just File]
-      withData = dataFiles `Set.intersection` Map.keysSet nodes
-      orphans = dataFiles `difference` Map.keysSet scan.files.nodes
-      -- where the file system ignores capitals, the old ge reads these files
-      -- as the data of such nodes
-      otherCapitals =
-        [ quoteLabel (pack (dataFile o))
-            <> " and "
-            <> tshow n
-            <> ": "
-            -- (where capitals are ignored, the second name is that of the file)
-            <> shellCommand
-              ( "mv -n "
-                  <> unwords (map inShell [file o, file o <> ".renamed"])
-                  <> " && mv -n "
-                  <> unwords (map inShell [file o <> ".renamed", file n])
-              )
-        | o <- toList orphans,
-          n <- findWithDefault [] (ignoringCapitals o) withoutData
-        ]
-      file = legacyNodeDataFile source
-      withoutData = Map.fromListWith (<>) [(ignoringCapitals n, [n]) | n <- keys nodes, n `notMember` withData]
-      ignoringCapitals = toLower . nidRepresentation
-      planned = planImport nodes withData (justIfTrue (not cutFutureTimes) (floor (now * 1000)))
-      obstacles = either id (const (Obstacles mempty mempty mempty mempty)) planned
-      tooLarge n = maybe False ((> maximumBlobSize) . (.size)) (lookup (dataFile n) noted)
-  unreadable <- filterM (fmap not . mayRead) (toList withData)
-  hasFileProgram <- isJust <$> findExecutable "file"
-  tooLate <- timesInTheFuture (importing True source) now obstacles.tooLate
-  let ownIds = (fixedNodes `difference` systemNodeNIDs) `Set.intersection` Map.keysSet nodes
-      systemData = (withData `Set.intersection` nodesWithFixedData) `difference` ownIds
-      inUse = filterSet ((`notMember` ownIds) . (.node)) obstacles.inUse
-      -- of one message, all new nodes get different labels
-      -- also those that the commands give
-      atOrigin = labelsFrom nilNID <> setFromList [label | (e, label) <- withoutNul, e.source == nilNID]
-      withoutNul = labelsWithoutNul labelsBetween (toList obstacles.withNul)
-      -- the names of system nodes are theirs alone
-      labelsBetween start sink
-        | start == systemNodeNID = labelsFrom start <> setFromList (map (.name) systemNodes)
-        | otherwise = setFromList [c.transition | Just node <- [lookup start nodes], c <- toList node.outgoing, c.node == sink]
-      dataLabels = newLabels atOrigin [(n, "data of " <> nidRepresentation n) | n <- toList systemData]
-      ownLabels = newLabels (atOrigin <> setFromList (toList dataLabels)) [(n, "instead of " <> nidRepresentation n) | n <- toList ownIds]
-      inUseLabels = newLabels (atOrigin <> setFromList (toList dataLabels <> toList ownLabels)) (labelsWanted inUse)
-      newFor n = newNode . findWithDefault "" n
-      labelsFrom :: NID -> Set Text
-      labelsFrom n = setFromList [c.transition | Just node <- [lookup n nodes], c <- toList node.outgoing]
-  attributes <-
-    fmap (mapFromList @(Map NID [Text])) . for (toList (withData `Set.intersection` (systemData <> ownIds <> setFromList [u.node | u <- toList inUse]))) $ \n ->
-      (n,) <$> (userAttributes (file n) `catch` \(_ :: IOError) -> pure [])
-  let problems =
-        listing
-          "these belong to nodes, but can't be read (unreadable-files)"
-          (unreadableFiles noted)
-          <> listing
-            "fields that ge doesn't know, or that are there twice, of which ge reads only one, \
-            \so they would be lost (unknown-fields). Remove them from the node files with a text \
-            \editor, once you have what you need of them"
-            (concatMap (uncurry unknownFields) (mapToList scan.contents))
-          <> listing
-            "these data files belong to no node, but their names differ only in capitals from \
-            \those of nodes without data (data-without-node). If a file is the data of its node, \
-            \rename it with the command, in a shell. Otherwise move it away"
-            otherCapitals
-          <> tooLate
-          <> listing
-            "data that can't be read (data-not-imported)"
-            ( [ tshow n
-                  <> ": there is no permission to read "
-                  <> pack (dataFile n)
-                  <> ", which this gives in a shell: "
-                  <> shellCommand ("chmod u+r " <> inShell (file n))
-              | n <- unreadable
-              ]
-                <> [ tshow n
-                       <> ": it is larger than 4 GiB, the most that a node can hold \
-                          \(blob-too-large). This moves it aside, in a shell: "
-                       <> aside (dataFile n)
-                   | n <- toList withData,
-                     tooLarge n
-                   ]
-            )
-          <> [ "the program `file`, which finds the types of data, isn't there (no-file-type)"
-             | not (null withData || hasFileProgram)
-             ]
-          <> ( if null forGe
-                 then []
-                 else
-                   ( "The rest can be settled in ge. This opens the graph: "
-                       <> opening
-                       <> "\nThe commands on the indented lines below are typed in ge, but for those marked \
-                          \as for a shell."
-                   )
-                     : forGe
-             )
-      forGe =
-        listing
-          "data on system nodes, which can't be changed in a SQLite graph (system-node-data). \
-          \These commands move it to new nodes"
-          [ withCommands (tshow n <> lackingOn n) [geCommand (making new (Just n))]
-          | n <- toList systemData,
-            let new = newFor n dataLabels
-          ]
-          <> listing
-            "labels can't have the character U+0000 (label-with-nul). These commands take it out"
-            [ withCommands (shownEdge e) [geCommand ("rn " <> path e.transition <> "/" <> tshow e.sink <> " " <> path label')]
-            | (e, label') <- withoutNul,
-              let path label = tshow e.source <> "/" <> quoteLabel label
-            ]
-          <> listing
-            "these edges from system-nodes have the names of system nodes, but lead to other nodes, so \
-            \each name would lead to two nodes in the new graph (system-name-in-use). These commands \
-            \give them other names"
-            [ withCommands (shownEdge e) [geCommand ("rn " <> path e.transition <> "/" <> tshow e.sink <> " " <> path (unusedLabel (labelsFrom systemNodeNID) e.transition))]
-            | e <- toList obstacles.namesInUse,
-              let path label = tshow e.source <> "/" <> quoteLabel label
-            ]
-          <> ( if null inUse
-                 then []
-                 else
-                   "a SQLite graph has no nodes for days, months and years, only the times that they \
-                   \give to other nodes. It has no index of file hashes, and stores imported URLs by \
-                   \their domains. So these edges and data would be lost (nodes-left-out-in-use). For \
-                   \each node, choose one of the two blocks, to move them to a new node or to \
-                   \remove them:"
-                     : describeInUse (aside . dataFile) inUseLabels attributes inUse
-             )
-          -- last, since edges of the nodes above can lead to them
-          <> listing
-            "these nodes have ids that a SQLite graph gives to nodes of its own \
-            \(fixed-ids-in-use). These commands move all that they hold to new nodes. The one for a \
-            \shell then moves the node's file aside, which ge itself doesn't do for such nodes, \
-            \but only if nothing is left in it"
-            [ withCommands (tshow n <> lackingOn n) $
-                map
-                  geCommand
-                  [ making new (justIfTrue (n `member` withData) n),
-                    -- first the ends that lead to it, also of its edges to itself
-                    "mv " <> tshow n <> "/~* " <> new,
-                    "mv " <> tshow n <> "/* " <> new
-                  ]
-                  <> [ "in a shell: "
-                         <> shellCommand
-                           ( "[ ! -e "
-                               <> inShell (file n)
-                               <> " ] && tr -d '[:space:]' < "
-                               <> inShell (source </> nodeFile n)
-                               <> " | grep -qxF '{\"id\":\""
-                               <> nidRepresentation n
-                               <> "\",\"incoming\":[],\"outgoing\":[]}' && "
-                               <> movingAside (nodeFile n)
-                           )
-                     ]
-            | n <- toList ownIds,
-              let new = newFor n ownLabels
-            ]
-      lackingOn n = lacking (findWithDefault [] n attributes)
-      withCommands what commands = intercalate "\n  " (what : commands)
-  case planned of
-    Right plan | null problems -> do
-      unless (null orphans) . sayErr $
-        "warning: these data files belong to no node, so they are not imported and stay \
-        \only where they are (data-without-node): "
-          <> intercalate ", " [pack (legacyNodeDataFile source n) | n <- toList orphans]
-      pure (plan, withData)
-    _ -> refuse (importing cutFutureTimes) source (withDirectory problems)
+  | not (null waiting) = pure (Left [pack name <> " is a pipe, a socket or a device" | name <- waiting])
+  | otherwise = do
+      scan <-
+        runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source scanGraph))
+          >>= either throwIO pure
+      pure
+        if null scan.failures
+          then Right (scan.files, scan.contents)
+          else Left (map (pack . describeDamage) (toList (scanDamage scan.files)))
   where
-    opening = shellCommand ("ge " <> inShell source)
-    asideDirectory = source <> asideSuffix
-    asideSuffix = ".moved-aside"
-    inShell = shellWord . pack
-    nodeFile = takeFileName . metadataFile source
-    dataFile = takeFileName . legacyNodeDataFile source
-    mayRead n = fileAccess (legacyNodeDataFile source n) True False False
+    waiting = [name | (name, f) <- mapToList noted, isNodeFile name, f.kind == Waiting]
+
+-- | What the repairs of `fix` do to these files, in short and in full, if they
+-- leave no damage
+repairOf :: GraphFiles -> Maybe (Text, [Text])
+repairOf files = do
+  guard (looksLikeGraph files && null plan.notRepaired)
+  pure
+    ( intercalate ", " . catMaybes $
+        [ count [() | AddRecord _ _ <- plan.repairs] \n -> "add " <> counted n "edge" <> " to the other node",
+          count [() | Rebuild _ _ <- plan.repairs] \n -> "rebuild " <> counted n "node" <> " from the edges of others, without what only the lost file had",
+          count [() | CorrectId _ _ <- plan.repairs] \n -> "correct " <> counted n "id",
+          count [() | RemoveLeftOver _ _ <- plan.repairs] \n -> "leave out what is left of " <> counted n "deleted node"
+        ],
+      -- the others are about copies of the files
+      [pack (describeRepair files r) | r <- plan.repairs, case r of SetAside _ _ -> False; RemoveLeftOver _ _ -> False; _ -> True]
+    )
+  where
+    plan = planFix AllDamage files
+    count xs what = justIfTrue (not (null xs)) (what (length xs))
+
+-- | What the import has of an undamaged source, before anything is settled
+contentsOf :: FilePath -> SourceFiles -> GraphFiles -> Map NID ByteString -> IO Contents
+contentsOf source noted files nodeFiles = do
+  let nodes = readableNodes files
+      dataFiles = mapFromList [(n, file n) | n <- keys files.others, ((.kind) <$> lookup (name n) noted) == Just File] :: Map NID FilePath
+      isTooLarge n = maybe False ((> maximumBlobSize) . (.size)) (lookup (name n) noted)
+  forbidden <- filterM (\path -> not <$> fileAccess path True False False) (toList dataFiles)
+  hasFileProgram <- isJust <$> findExecutable "file"
+  random <- newStdGen
+  pure
+    Contents
+      { outgoing = map (.outgoing) nodes,
+        dataFiles = dataFiles `Map.intersection` nodes,
+        strays = dataFiles `Map.difference` nodes,
+        forbidden = setFromList forbidden,
+        tooLarge = setFromList [path | (n, path) <- mapToList dataFiles, isTooLarge n],
+        hasFileProgram,
+        found =
+          [NotDownloaded n isNode placeholder | (n, isNode, placeholder) <- placeholders noted]
+            <> map (uncurry NoFile) (notFiles noted)
+            <> map UnknownField (concatMap (uncurry unknownFields) (mapToList nodeFiles)),
+        latest = Nothing,
+        settled = mempty,
+        changes = [],
+        migrated = Nothing,
+        random
+      }
+  where
+    file = legacyNodeDataFile source
+    name = takeFileName . file
+
+-- | What the import writes. Its new nodes have the time at which they were
+-- made, as every node that ge makes.
+planWithNew :: POSIXTime -> Contents -> Plan
+planWithNew now settled = plan {times = Map.unionWith (<>) plan.times made}
+  where
+    (_, plan) = planOf settled
+    made =
+      Map.fromSet (const (singletonSet (floor (now * 1000)))) . Map.keysSet $
+        mapFromList [(n, ()) | n <- toList settled.migrated <> [n | Change {new = Just (Right n)} <- settled.changes], n `member` plan.nodes]
 
 -- | Make the graph in this directory. Returns the types that it gave files.
-build :: (Stage -> IO ()) -> (Bool -> FilePath -> Text) -> Text -> Bool -> FilePath -> FilePath -> Plan -> Set NID -> IO (Map NID NID)
-build reached importing program cutFutureTimes source new plan withData = do
+build :: (Stage -> IO ()) -> Text -> FilePath -> Plan -> Contents -> IO (Map NID NID)
+build reached program new plan settled = do
   createLogGraph new
   types <-
     fmap (mapFromList @(Map NID (Maybe MimeType)) . concat) $
-      pooledForConcurrentlyN 8 (chunksOf 100 (filter needsType (toList withData))) \ns ->
-        zip ns <$> askForTypes (map (legacyNodeDataFile source) ns)
+      pooledForConcurrentlyN 8 (chunksOf 100 (filter (needsType . fst) (mapToList settled.dataFiles))) \files ->
+        zip (map fst files) <$> askForTypes (map snd files)
   contents <-
     fmap (mapFromList @(Map NID (Content, Maybe Evidence))) $
-      pooledForConcurrentlyN 8 (toList withData) \n ->
-        (n,) <$> importData n (lookup n types) <* reached (DataRead n)
+      pooledForConcurrentlyN 8 (mapToList settled.dataFiles) \(n, file) ->
+        (n,) <$> importData n file (lookup n types) <* reached (DataRead n)
   flushNewBlobs new
   withLogGraph program (pure ()) new \g -> do
     -- (long label texts are blobs)
@@ -447,35 +304,40 @@ build reached importing program cutFutureTimes source new plan withData = do
     storeBlobsFor g (filter ((> 1024) . length) (map encodeUtf8 texts))
     withTransaction g {onLargeChange = sayErr largeChangeWarning} Importing id \tx -> do
       ensureSystemNodes tx
-      unless cutFutureTimes (checkTimes tx)
+      when (isJust settled.latest) (checkTimes tx)
       writePlan tx plan contents
   where
     -- The clock may have been set back since the source was checked, and the
     -- times are cut to that of the change, which has one by now.
     checkTimes tx =
       query (connection tx) "SELECT hlc_wall FROM change" [] >>= traverse_ \case
-        [SQLInteger wall] -> do
-          problems <- timesInTheFuture (importing True source) (fromIntegral wall / 1000) (laterThan wall plan.times)
-          unless (null problems) (refuse (importing False) source problems)
+        [SQLInteger wall] ->
+          for_ (headMay (mapToList (laterThan wall plan.times))) \late -> do
+            shown <- shownTime (fromIntegral wall / 1000)
+            node <- describeCase (uncurry LaterThanNow late)
+            failWith $
+              "this device's clock was set back to "
+                <> shown
+                <> ", and there are nodes with later times, such as "
+                <> node
+                <> " (times-in-the-future). Import again"
         row -> fail ("a change has the time " <> show row)
-    importData n answer =
+    importData n file answer =
       ( do
           content <- contentOfNewGraph new file
-          (content,) <$> traverse (evidenceOf n) answer
+          (content,) <$> traverse (evidenceOf n file) answer
       )
         `catchAny` \e ->
           -- an error about another file is of the new graph, so not of the data
           if maybe False ((/= Just file) . ioe_filename) (fromException e)
             then throwIO e
-            else failWith $ "the data of " <> tshow n <> " can't be imported (data-not-imported): " <> tshow (exceptionAsUserError e)
-      where
-        file = legacyNodeDataFile source n
+            else failWith $ pack file <> " can't be imported (data-not-imported): " <> tshow (exceptionAsUserError e)
     needsType n = n `notMember` plan.typed && n `notMember` fixedNodes
     -- the labels in code point order, whose first usable extension counts
-    evidenceOf :: NID -> Maybe MimeType -> IO Evidence
-    evidenceOf n = \case
+    evidenceOf :: NID -> FilePath -> Maybe MimeType -> IO Evidence
+    evidenceOf n file = \case
       Just answer ->
-        examineFile answer (toList (findWithDefault mempty n plan.names)) (legacyNodeDataFile source n)
+        examineFile answer (toList (findWithDefault mempty n plan.names)) file
       Nothing -> failWith "its type can't be found, since file(1) gave no answer (no-file-type)"
 
 -- | Returns the types that it gave files
@@ -537,53 +399,74 @@ writePlan tx plan contents = do
       taken <- Store.nodeExists (connection tx) n
       if taken then freshNode else pure n
 
--- | What was imported, and what looks different in the new graph
-summary :: Plan -> [Edge Text] -> [(NID, [Text])] -> [Text] -> Text
-summary plan lost attributes copies =
-  intercalate "\n" $
-    ( "imported "
-        <> counted (length plan.nodes) "node"
-        <> ", "
-        <> counted (length plan.edges - plan.membersAdded + length plan.urls) "edge"
-        <> " and "
-        <> counted (length attributes) "data value"
-    )
-      : [ "left out " <> counted (length plan.emptyDates) "node" <> " of the tree of dates that led to no node any more"
-        | not (null plan.emptyDates)
-        ]
-        <> [ "left out " <> counted plan.timesLeftOut "time" <> " that the tree of dates gave to its own nodes or to file-hashes"
-           | plan.timesLeftOut > 0
-           ]
-        <> [ "left out " <> counted plan.linksLeftOut "link" <> " from system-nodes and sequence-ids to the tree of dates and the file hashes"
-           | plan.linksLeftOut > 0
-           ]
-        <> [ counted plan.linksInOne "link" <> " became one with another between the same nodes"
-           | plan.linksInOne > 0
-           ]
-        <> [ "added "
-               <> counted plan.membersAdded "member edge"
-               <> " where a tag or a list of favorites or worse nodes led to a node only by edges \
-                  \with labels of their own, which don't give a tag or a place in a list in the new graph"
-           | plan.membersAdded > 0
-           ]
-        <> listing
-          "these edges gave a node a tag or a place in a list of favorites or worse nodes, which it \
-          \doesn't have in the new graph, since only member edges give these there (edges-not-members)"
-          (map shownEdge lost)
-        <> listing
-          ( counted (length (filter (not . null . snd) attributes)) "data file"
-              <> " with Finder tags or other extended attributes that a user sets, which aren't \
-                 \imported and stay with the old files (attributes-not-imported)"
-          )
+-- * What an import says at the end
+
+data Line
+  = -- | how many nodes, edges and data values
+    Imported Int Int Int
+  | -- | what differs in the new graph, with the cases
+    Shown Text [Text]
+  | -- | what only the file with the details has
+    Detail Text
+
+-- | What looks different in the new graph, beside what the user decided
+details :: Plan -> [Edge Text] -> [(NID, [Text])] -> Map NID FilePath -> [Text] -> [Line]
+details plan lost attributes strays copies =
+  [Shown what cases | (what, cases) <- shown, not (null cases)]
+    <> [Detail (counted count what <> more) | (count, what, more) <- routine, count > 0]
+  where
+    shown =
+      [ ( counted (length lost) "edge" <> (if length lost == 1 then " no longer gives" else " no longer give") <> " a tag or a place in a list, since only member edges do (edges-not-members)",
+          map shownEdge lost
+        ),
+        ( counted (length (filter (not . null . snd) attributes)) "data file"
+            <> " with Finder tags or other attributes, which aren't imported (attributes-not-imported)",
           [ name <> ": " <> intercalate ", " (map tshow nodes)
           | (name, nodes) <- mapToList (Map.fromListWith (flip (<>)) [(name, [n]) | (n, names) <- attributes, name <- names])
           ]
-        <> listing
-          "these nodes are tags without a name, and the node tags is itself a tag, a type or a list \
-          \of favorites or worse nodes, whose edges without a label make members, so the new graph \
-          \shows the name of these tags as \".\" (tags-without-name)"
-          (map tshow (toList plan.namelessTags))
-        <> listing
-          "warning: iCloud made these copies when a file was changed in two places at once. They \
-          \weren't imported, and stay with the old graph"
-          copies
+        ),
+        (counted (length plan.namelessTags) "tag" <> " without a name: shown as \".\" (tags-without-name)", map tshow (toList plan.namelessTags)),
+        (counted (length strays) "data file" <> " of no node, not imported (data-without-node)", map (pack . takeFileName) (toList strays)),
+        (counted (length copies) "file" <> " that iCloud copied in a conflict, not imported", copies)
+      ]
+    routine =
+      [ (plan.membersAdded, "member edge", " added where a tag or a list led to a node only by edges with labels of their own"),
+        (plan.linksInOne, "link", " became one with another between the same nodes"),
+        (length plan.emptyDates, "node", " left out, of the tree of dates, that led to no node any more"),
+        (plan.timesLeftOut, "time", " left out that the tree of dates gave to its own nodes or to file-hashes"),
+        (plan.linksLeftOut, "link", " left out from system-nodes and sequence-ids to the tree of dates and the file hashes")
+      ]
+
+-- | Say in a few lines what was imported. The rest is in a file beside the new
+-- graph, if there is more.
+report :: FilePath -> FilePath -> [Line] -> IO ()
+report source target ls = do
+  sayErr . intercalate "\n" $ concatMap inShort ls
+  when (any hasMore ls) do
+    written <- tryIO do
+      let names = [target <> ".import" <> number <> ".txt" | number <- "" : ["-" <> show i | i <- [2 :: Int ..]]]
+      path <- firstFree names
+      writeFile path . encodeUtf8 . unlines $
+        ("The import of " <> pack source <> " to " <> pack target) : concatMap inFull ls
+      pure path
+    sayErr case written of
+      Right path -> "details: " <> pack path
+      Left e -> "the details couldn't be written: " <> tshow (exceptionAsUserError (toException e))
+  where
+    inShort = \case
+      Shown what cases ->
+        ("- " <> what) : if length cases > 3 then [] else map (("  " <>) . short) cases
+      Detail _ -> []
+      l -> inFull l
+    inFull = \case
+      Imported nodes edges datas ->
+        ["imported " <> counted nodes "node" <> ", " <> counted edges "edge" <> " and " <> counted datas "data value"]
+      Shown what cases -> ("- " <> what) : map ("  " <>) cases
+      Detail what -> ["- " <> what]
+    hasMore = \case
+      Shown _ cases -> length cases > 3 || any (\c -> short c /= c) cases
+      Detail _ -> True
+      Imported {} -> False
+    firstFree = \case
+      [] -> fail "no name is free"
+      path : rest -> isNameTaken path >>= bool (pure path) (firstFree rest)

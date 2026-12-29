@@ -36,18 +36,28 @@ import Models.Node
 import Models.Path.Simple (Path)
 import Models.Path.TH
 import Models.PathPattern.Match (targets)
-import MyPrelude hiding (aside, right, swap)
+import MyPrelude hiding (aside, ask, right, swap)
 import System.Directory
   ( createDirectory,
     createDirectoryLink,
     createFileLink,
+    doesPathExist,
     listDirectory,
     removeFile,
     removePathForcibly,
     renameDirectory,
     renameFile,
   )
-import System.Posix.Files (createNamedPipe, setFileMode, setFileSize)
+import System.Posix.Files
+  ( createNamedPipe,
+    fileID,
+    fileMode,
+    fileSize,
+    getSymbolicLinkStatus,
+    modificationTimeHiRes,
+    setFileMode,
+    setFileSize,
+  )
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (WriteOnly),
@@ -86,9 +96,9 @@ spec_importNodeFiles = do
       ]
       [(n 1, ""), (n 2, "plain words"), (n 3, B.replicate 5000 0), (n 4, "without edges")]
     before <- filesOf source
-    importNodeFiles "ge test" False source target
+    importing source target
     filesOf source `shouldReturn` before
-    listDirectory dir >>= (`shouldMatchList` ["source.g", "target.g"])
+    listDirectory dir >>= (`shouldMatchList` ["source.g", "target.g", "target.g.import.txt"])
     contents <- sqliteContents target
     contents.nodeData
       `shouldBe` mapFromList
@@ -118,7 +128,7 @@ spec_importNodeFiles = do
       length into1 `shouldBe` 5
   it "refuses places that can't be used, without leaving anything" $ inDirectory \dir -> do
     let source = dir </> "source.g"
-        refused code old new = importNodeFiles "ge test" False old new `shouldThrow` says [code]
+        refused code old new = importing old new `shouldThrow` says [code]
     refused "no-graph-directory" source (dir </> "new.g")
     simple source
     before <- filesOf source
@@ -149,7 +159,7 @@ spec_importNodeFiles = do
   it "lists all that stops an import at once, before it reads data" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         stage = \case DataRead _ -> fail "read data"; _ -> pure ()
-        importing' = importNodeFilesWith getPOSIXTime stage "ge test" False source (dir </> "new.g")
+        importing' = importNodeFilesWith getPOSIXTime stage Nothing "ge test" False source (dir </> "new.g")
     write
       source
       [ Edge importUrlsNID "caf\233" (n 1),
@@ -164,34 +174,20 @@ spec_importNodeFiles = do
     createDirectory (legacyNodeDataFile source (n 3))
     node <- readFile (metadataFile source (n 3))
     writeFile (metadataFile source (n 3)) ("{\"title\":1," <> drop 1 node)
-    importing'
-      `shouldThrow` says
-        [ "unreadable-files",
-          "." <> digits (n 2) <> ".data.icloud\" stands for the data of " <> show (n 2) <> ", which iCloud hasn't downloaded: download it",
-          "." <> digits (n 7) <> ".json.icloud\" stands for the node file of " <> show (n 7) <> ", which iCloud hasn't downloaded: download it",
-          digits (n 3) <> ".data\" is no file but a directory",
-          "unknown-fields",
-          show (n 3) <> " has the field \"title\"",
-          "system-node-data",
-          show nilNID,
-          show tagsNID,
-          "nodes-left-out-in-use",
-          "import-urls, " <> show importUrlsNID,
-          "- \"caf\233\" to " <> show (n 1) <> ", which is no http or https URL",
-          "file-hashes, " <> show fileHashesNID,
-          "`rm " <> show fileHashesNID <> "/\"x\"`\n",
-          "label-with-nul",
-          show nilNID <> " -\"a\\0\"-> " <> show (n 2),
-          show (n 2) <> " -\"b\\0\"-> " <> show (n 3),
-          "data-not-imported",
-          show (n 1) <> ": there is no permission",
-          "The rest can be settled in ge",
-          "Nothing was written"
-        ]
-    importing' `shouldThrow` (not . says ["notes.txt"])
+    message <- (importing' *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
+    lines message
+      `shouldBe` [ pack source <> " wasn't imported. In a terminal, the import asks what to do about:",
+                   "- 2 files not downloaded from iCloud (unreadable-files), such as the data of " <> tshow (n 2),
+                   "- 1 data file without permission to read (data-not-imported), such as the data of " <> tshow (n 1),
+                   "- 1 data file that is no file (unreadable-files), such as the data of " <> tshow (n 3) <> " is a directory",
+                   "- 1 field that ge doesn't know (unknown-fields), such as " <> tshow (n 3) <> " has the field \"title\"",
+                   "- 2 nodes with edges or data that the new graph has no place for (nodes-left-out-in-use), such as file-hashes, " <> tshow fileHashesNID <> ": \"x\" to " <> tshow (n 1),
+                   "- 2 system nodes with data (system-node-data), such as the data of " <> tshow nilNID,
+                   "- 2 labels with the character U+0000 (label-with-nul), such as " <> tshow nilNID <> " -\"a\\0\"-> " <> tshow (n 2)
+                 ]
   it "names the placeholders of node files beside damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
-        importing' = importNodeFiles "ge test" False source (dir </> "new.g")
+        importing' = importing source (dir </> "new.g")
         placeholder = "." <> digits (n 1) <> ".json.icloud"
     simple source
     for_ ["notes.txt", "." <> digits (n 1) <> ".data.icloud", placeholder] \name ->
@@ -199,17 +195,13 @@ spec_importNodeFiles = do
     removeFile (metadataFile source (n 1))
     importing'
       `shouldThrow` says
-        [ "1 problem",
-          "damaged-graph",
-          "before you run fix, which removes the edges",
-          show placeholder <> " stands for the node file of " <> show (n 1) <> ", which iCloud hasn't downloaded: download it"
-        ]
+        ["1 problem (damaged-graph)", "1 node file not downloaded from iCloud. To download: `brctl download " <> source <> "`"]
     importing' `shouldThrow` (not . says ["notes.txt"])
     importing' `shouldThrow` (not . says [".data.icloud"])
     listDirectory dir `shouldReturn` ["source.g"]
   it "names the conflict copies of a missing node file beside damage" $ inDirectory \dir -> do
     let source = dir </> "it's.g"
-        importing' = importNodeFiles "ge test" False source (dir </> "new.g")
+        importing' = importing source (dir </> "new.g")
         nodeFile = metadataFile source (n 1)
         copyOf m number = digits m <> " " <> number <> ".json"
         command = "mv -n " <> unwords [unpack (shellWord (pack file)) | file <- [source </> copyOf (n 1) "2", nodeFile]]
@@ -219,10 +211,10 @@ spec_importNodeFiles = do
     renameFile nodeFile (source </> copyOf (n 1) "2")
     importing'
       `shouldThrow` says
-        ["1 problem", "damaged-graph", show (copyOf (n 1) "2") <> " may hold the node of " <> digits (n 1) <> ".json, which is missing", "in a shell: `" <> command <> "`"]
+        ["1 problem (damaged-graph)", show (copyOf (n 1) "2") <> " may be the missing " <> digits (n 1) <> ".json", "`" <> command <> "`"]
     importing' `shouldThrow` (not . says [copyOf (n 2) "2"])
     writeFile (source </> copyOf (n 1) "3") "{}"
-    importing' `shouldThrow` says [show (copyOf (n 1) "2") <> " and " <> show (copyOf (n 1) "3") <> " may hold the node", "Compare all"]
+    importing' `shouldThrow` says [show (copyOf (n 1) "2") <> " and " <> show (copyOf (n 1) "3") <> " may be the missing"]
     importing' `shouldThrow` (not . says ["mv -n"])
     removeFile (source </> copyOf (n 1) "3")
     void $ readProcess_ (proc "bash" ["-c", command])
@@ -233,98 +225,222 @@ spec_importNodeFiles = do
         refusedWith problem make = do
           removePathForcibly nodeFile
           () <- make
-          importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["damaged-graph", problem]
+          importing source (dir </> "new.g") `shouldThrow` says ["damaged-graph", problem]
     simple source
     refusedWith "1 problem" (writeFile nodeFile "not a node")
     refusedWith "1 problem" (createDirectory nodeFile)
     -- a pipe would never be read to its end
     refusedWith (digits (n 1) <> ".json is a pipe") (createNamedPipe nodeFile 0o600)
-  it "says to work in a copy, and moves no file aside to a name that is in use" $ inDirectory \dir -> do
+  it "asks nothing about a graph that it can import as it is" $ inDirectory \dir -> do
     let source = dir </> "source.g"
-        moved = source <> ".moved-aside"
-        dataFile = digits (n 1) <> ".data"
-    write source [Edge importDatesNID "2025" (n 1)] [(n 1, "text")]
-    createDirectory moved
-    writeFile (moved </> dataFile) "x"
-    importNodeFiles "ge test" False source (dir </> "new.g")
-      `shouldThrow` says
-        [ "If this is it, make another first, outside iCloud Drive, in a shell: `cp -Rp",
-          source <> "/. ",
-          "mkdir -p " <> moved <> "`\n",
-          "mv -n " <> source </> dataFile <> " '" <> moved </> dataFile <> " (2)'`"
-        ]
-  it "prints commands that a shell runs as they stand" $ inDirectory \dir -> do
+    simple source
+    (result, asked) <- answering source (dir </> "new.g") []
+    (result, asked) `shouldBe` (Right (), [])
+    listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g"])
+  it "settles all at once that loses nothing, with Enter only" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+    write
+      source
+      ( day
+          <> [ Edge (n 13) "trip" (n 1),
+               Edge (n 2) "that day" (n 13),
+               Edge nilNID "a\0" (n 1),
+               Edge systemNodeNID "tags" (n 2),
+               Edge nilNID "b" (n 2)
+             ]
+      )
+      [(nilNID, "origin"), (n 13, "diary"), (n 1, "words")]
+    before <- filesWithDates source
+    (result, asked) <- answering source target ["", "", ""]
+    result `shouldBe` Right ()
+    map (take 2 . filter (not . null) . lines) asked
+      `shouldBe` [ [ "Question 1 of 2: 1 node with edges or data that the new graph has no place for (nodes-left-out-in-use)",
+                     "  the day 2025-03-02, " <> tshow (n 13) <> ": data, \"that day\" from " <> tshow (n 2) <> ", \"trip\" to " <> tshow (n 1)
+                   ],
+                   [ "Question 2 of 2: small fixes, which lose nothing",
+                     "  1 system node with data: moved to new nodes (system-node-data)"
+                   ],
+                   [ "Ready to import 7 nodes and 3 data files:",
+                     "- 1 node with edges or data that the new graph has no place for: kept in new nodes"
+                   ]
+                 ]
+    filesWithDates source `shouldReturn` before
+    contents <- sqliteContents target
+    let to' label = [e.sink | e <- toList contents.edges, e.transition == label]
+    [place] <- pure (to' "migrated-nodes")
+    [new] <- pure (to' "from the day 2025-03-02")
+    [origins] <- pure (to' "data of 000000000000")
+    for_
+      [ Edge nilNID "migrated-nodes" place,
+        Edge new "trip" (n 1),
+        Edge (n 2) "that day" new,
+        Edge nilNID "a" (n 1),
+        Edge systemNodeNID "tags (2)" (n 2)
+      ]
+      \e -> contents.edges `shouldSatisfy` member e
+    contents.nodeData `shouldBe` mapFromList [(n 1, "words"), (new, "diary"), (origins, "origin")]
+  it "has for each question the choices that it shows" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        target = dir </> "new.g"
+        dataFile = legacyNodeDataFile source (n 1)
+        note = [Edge nilNID "a" (n 1)]
+        future = [Edge importDatesNID "2999" (n 11), Edge (n 11) "03" (n 12), Edge (n 12) "02" (n 13), Edge (n 13) "00:00:01.000000000000" (n 1)]
+        capitals = [(unsafeNID "AAAAAAAAAAAA", "big")]
+        withStray = do
+          write source [Edge nilNID "a" (unsafeNID "aaaaaaaaaaaa")] capitals
+          removeFile (metadataFile source (unsafeNID "AAAAAAAAAAAA"))
+          -- the node that has the data
+          removePathForcibly (metadataFile source (unsafeNID "aaaaaaaaaaaa"))
+          writeFile (metadataFile source (unsafeNID "aaaaaaaaaaaa")) "{\"id\":\"aaaaaaaaaaaa\",\"incoming\":[{\"t\":\"a\",\"n\":\"000000000000\"}],\"outgoing\":[]}"
+        -- how the graph is made, what is answered, the code that the question
+        -- has, and what data the new graph has if there is one
+        cases :: [(IO (), [Text], String, Maybe [ByteString])]
+        cases =
+          [ (write source note [] >> writeFile (source </> "." <> digits (n 1) <> ".data.icloud") "x", ["", "w", ""], "unreadable-files", Just []),
+            (write source note [(n 1, "x")] >> setFileMode dataFile 0, ["", "w", ""], "data-not-imported", Just []),
+            (write source note [] >> createDirectory dataFile, ["w", ""], "unreadable-files", Just []),
+            (write source future [(n 1, "x")], ["", "c", ""], "times-in-the-future", Just ["x"]),
+            (write source note [(n 1, "x")] >> setFileSize dataFile 4294967297, [""], "blob-too-large", Nothing),
+            (write source note [(n 1, "x")] >> setFileSize dataFile 4294967297, ["w", ""], "blob-too-large", Just []),
+            (write source note [] >> addField source (n 1), [""], "unknown-fields", Nothing),
+            (write source note [] >> addField source (n 1), ["l", ""], "unknown-fields", Just []),
+            (write source (take 2 day <> [Edge (n 12) "02" nilNID, Edge nilNID "00:00:01.000000000000" (n 1), Edge nilNID "a" (n 1)]) [], [""], "nodes-left-out-in-use", Nothing),
+            (write source (take 2 day <> [Edge (n 12) "02" nilNID, Edge nilNID "00:00:01.000000000000" (n 1), Edge nilNID "a" (n 1)]) [], ["l", ""], "nodes-left-out-in-use", Just []),
+            (withStray, ["", ""], "data-without-node", Just ["big"]),
+            (withStray, ["l", ""], "data-without-node", Just []),
+            (withStray, ["1", "", ""], "data-without-node", Just ["big"]),
+            (withStray, ["1", "l", ""], "data-without-node", Just []),
+            (write source day [(n 13, "x"), (n 12, "y")], ["", ""], "nodes-left-out-in-use", Just ["x", "y"]),
+            (write source day [(n 13, "x"), (n 12, "y")], ["l", ""], "nodes-left-out-in-use", Just []),
+            (write source day [(n 13, "x"), (n 12, "y")], ["1", "l", "", ""], "nodes-left-out-in-use", Just ["x"]),
+            (write source day [(n 13, "x"), (n 12, "y")], ["1", "r", ""], "nodes-left-out-in-use", Just ["x", "y"]),
+            (write source note [(nilNID, "x")], ["", ""], "system-node-data", Just ["x"])
+          ]
+    for_ (zip [1 :: Int ..] cases) \(i, (make, answers, asksOf, expected)) -> do
+      removePathForcibly source
+      removePathForcibly target
+      make
+      before <- filesWithDates source
+      (result, asked) <- answering source target answers
+      let context = (i, asked, result)
+      (context, length asked) `shouldBe` (context, length answers)
+      unpack (headEx asked) `shouldSatisfy` isInfixOf ("(" <> asksOf <> ")")
+      filesWithDates source `shouldReturn` before
+      there <- doesPathExist target
+      (context, there) `shouldBe` (context, isJust expected)
+      when there do
+        contents <- sqliteContents target
+        (context, sort (toList contents.nodeData)) `shouldBe` (context, concat expected)
+  it "leaves nothing behind and the source as it is if it is stopped at any question" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+    write source (Edge nilNID "a\0" (n 1) : day) [(n 13, "x")]
+    before <- filesWithDates source
+    for_ [[], [""], ["", ""], ["q"], ["", "q"], ["", "", "q"], ["1"], ["1", "q"], ["what?", "?", "a"]] \answers -> do
+      (result, _) <- answering source (dir </> "new.g") answers
+      result `shouldBe` Left "nothing was imported, and nothing was changed (import-stopped)"
+      listDirectory dir `shouldReturn` ["source.g"]
+      filesWithDates source `shouldReturn` before
+  it "gives commands that a shell runs as they stand, looks again, and keeps the answers" $ inDirectory \dir -> do
     let (source, target) = (dir </> "it's `a` b.g", dir </> "new `.g")
-        importing' = importNodeFiles "ge test" False source target
-        importCommand directory = "ge --import-node-files " <> directory <> " " <> shellWord (pack target)
-    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2)] [(n 1, "one"), (n 2, "two")]
-    for_ [n 1, n 2] \m -> setFileMode (legacyNodeDataFile source m) 0
-    message <- (importing' *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
-    -- (the first line has the path of the graph as it is)
-    let commands = concatMap (spans . T.splitOn "`") (drop 1 (lines message))
+        dataFile = legacyNodeDataFile source . n
+        commands = spans . T.splitOn "`" . unlines . drop 1 . lines
         spans = \case
-          _ : command : others' -> command : spans others'
+          _ : command : others -> command : spans others
           _ -> []
-        (steps, others) = partition ("chmod " `isPrefixOf`) commands
-    length steps `shouldBe` 2
-    case others of
-      [copying, importingCopy, importing] -> do
-        copying `shouldSatisfy` isInfixOf (" " <> shellWord (pack (source </> ".")) <> " ")
-        importingCopy `shouldSatisfy` isPrefixOf "ge --import-node-files "
-        importing `shouldBe` importCommand (shellWord (pack source))
-      _ -> expectationFailure (show others)
-    for_ steps \step -> readProcess_ (proc "bash" ["-c", unpack step])
-    importing'
-  it "gives no new node a label that another command gives to an edge" $ inDirectory \dir -> do
-    let source = dir </> "source.g"
-    write source [Edge nilNID "2025\0" (n 1), Edge importDatesNID "2025" (n 2), Edge (n 2) "a" (n 3)] []
-    importNodeFiles "ge test" False source (dir </> "new.g")
-      `shouldThrow` says
-        [ "rn " <> show nilNID <> "/\"2025\\0\"/" <> show (n 1) <> " " <> show nilNID <> "/\"2025\"`\n",
-          "mk " <> show nilNID <> "/\"2025 (2)\"`\n"
-        ]
+    for_ [2, 7] \count -> do
+      removePathForcibly source
+      removePathForcibly target
+      write source [Edge nilNID "a" (n i) | i <- [1 .. count]] [(n i, "x") | i <- [1 .. count]]
+      for_ [1 .. count] \i -> setFileMode (dataFile i) 0
+      asked <- newIORef []
+      let ask text = do
+            modifyIORef' asked (text :)
+            for_ (commands text) \command -> readProcess_ (proc "bash" ["-c", unpack command])
+            pure (Just "")
+      void (importNodeFilesWith getPOSIXTime (\_ -> pure ()) (Just ask) "ge test" False source target)
+      -- one question, after which nothing is left to settle
+      length <$> readIORef asked `shouldReturn` 1
+      contents <- sqliteContents target
+      length contents.nodeData `shouldBe` count
+    -- the decision on the day is asked for once, also after a change
+    removePathForcibly source
+    removePathForcibly target
+    write source (Edge (n 13) "trip" (n 1) : day) []
+    asked <- newIORef []
+    let ask text = do
+          modifyIORef' asked (<> [text])
+          count <- length <$> readIORef asked
+          when (count == 1) $ write source (Edge nilNID "a" (n 5) : Edge (n 13) "trip" (n 1) : day) [(n 5, "new")]
+          pure (Just "")
+    void (importNodeFilesWith getPOSIXTime (\_ -> pure ()) (Just ask) "ge test" False source target)
+    questions <- readIORef asked
+    [any (`isInfixOf` q) ["Question", "source-changed", "Ready"] | q <- questions] `shouldBe` [True, True, True]
+    contents <- sqliteContents target
+    lookup (n 5) contents.nodeData `shouldBe` Just "new"
+    [() | e <- toList contents.edges, e.transition == "trip"] `shouldBe` [()]
+  it "repairs damage only in the new graph, and only if told to" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+    write source [Edge nilNID "a" (n 1), Edge (n 1) "b" (n 2), Edge nilNID "c" (n 2)] [(n 1, "x")]
+    removeFile (metadataFile source (n 1))
+    before <- filesWithDates source
+    (stopping, asked) <- answering source target [""]
+    stopping `shouldBe` Left "nothing was imported, and nothing was changed (import-stopped)"
+    unpack (unlines asked)
+      `shouldSatisfy` \said -> all (`isInfixOf` said) ["The graph is damaged: 2 problems (damaged-graph)", "Repair: rebuild 1 node from the edges of others"]
+    doesPathExist target `shouldReturn` False
+    (result, _) <- answering source target ["r", ""]
+    result `shouldBe` Right ()
+    filesWithDates source `shouldReturn` before
+    contents <- sqliteContents target
+    [e | e <- toList contents.edges, e.sink `elem` [n 1, n 2], e.source /= mimeTypesNID, e.transition /= "."]
+      `shouldSatisfy` \es -> all (`elem` es) [Edge nilNID "a" (n 1), Edge (n 1) "b" (n 2), Edge nilNID "c" (n 2)]
+    lookup (n 1) contents.nodeData `shouldBe` Just "x"
+  it "writes a long list to a file beside the new graph" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+    write source [Edge nilNID (tshow i <> "\0") (n 1) | i <- [1 .. 12 :: Int]] []
+    writeFile (target <> ".import.txt") "mine"
+    (result, _) <- answering source target ["", ""]
+    result `shouldBe` Right ()
+    listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g", "new.g.import.txt", "new.g.import-2.txt"])
+    written <- decodeUtf8 <$> readFile (target <> ".import-2.txt")
+    length (filter ("\\0\"-> " `isInfixOf`) (lines written)) `shouldBe` 12
   it "refuses an edge from system-nodes that has the name of another system node" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         names = [s.name | s <- systemNodes, s.parent == Just "system-nodes"]
         right = [Edge systemNodeNID "tags" tagsNID, Edge tagsNID "red" (n 2), Edge systemNodeNID "mine" (n 1)]
-        importing' = importNodeFiles "ge test" False source target
-        renaming name new = "rn " <> show systemNodeNID <> "/\"" <> name <> "\"/" <> show (n 1) <> " " <> show systemNodeNID <> "/\"" <> new <> "\"`\n"
     length names `shouldSatisfy` (> 5)
-    write source (right <> [Edge systemNodeNID name (n 1) | name <- names]) []
-    importing' `shouldThrow` says ("system-name-in-use" : [renaming (unpack name) (unpack name <> " (2)") | name <- names, name /= lastEx names])
-    listDirectory dir `shouldReturn` ["source.g"]
     for_ names \name -> do
       removePathForcibly source
       write source (right <> [Edge systemNodeNID name (n 1)]) []
-      importing' `shouldThrow` says ["system-name-in-use", unpack name]
+      importing source target `shouldThrow` says ["system-name-in-use", unpack name]
     removePathForcibly source
     write source right []
-    importing'
+    importing source target
     contents <- sqliteContents target
     [e.transition | e <- toList contents.edges, e.source == systemNodeNID, e.sink == n 1] `shouldBe` ["mine"]
   it "takes a URL with a domain of any length" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         domain = replicate 1025 'a'
     write source [Edge importUrlsNID ("https://" <> domain <> "/x") (n 1)] []
-    importNodeFiles "ge test" False source target
+    importing source target
     contents <- sqliteContents target
     [e.transition | e <- toList contents.edges, length e.transition > 1000] `shouldBe` [domain]
   it "refuses ids that a SQLite graph gives to its own nodes" $ inDirectory \dir -> do
     let source = dir </> "source.g"
     Just label <- pure (lookup "tags" hierarchyLabels)
     write source [Edge nilNID "a" (n 1)] [(label, "strangers")]
-    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label, "/~* ", "| grep -qxF '{\"id\":\"" <> digits label <> "\",\"incoming\":[],\"outgoing\":[]}' && mv -n "]
+    importing source (dir </> "new.g") `shouldThrow` says ["fixed-ids-in-use", show label]
     -- which is said once, also of a node with data that can't be changed
     Just name <- pure (find (\s -> s.nid `notMember` systemNodeNIDs) systemNodes)
     removePathForcibly source
     write source [Edge nilNID "a" name.nid] [(name.nid, "strange")]
-    importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` (not . says ["system-node-data"])
+    importing source (dir </> "new.g") `shouldThrow` (not . says ["system-node-data"])
   it "refuses data whose name differs from its node's only in capitals" $ inDirectory \dir -> do
     let source = dir </> "source.g"
-        importing' = importNodeFiles "ge test" False source (dir </> "new.g")
+        importing' = importing source (dir </> "new.g")
     write source [Edge nilNID "a" (unsafeNID "aBcDeFgHiJkL"), Edge nilNID "b" (n 1)] [(n 1, "text")]
     writeFile (source </> "AbCdEfGhIjKl.data") "x"
-    importing' `shouldThrow` says ["data-without-node", "\"AbCdEfGhIjKl.data\" and @aBcDeFgHiJkL"]
+    importing' `shouldThrow` says ["data-without-node", "AbCdEfGhIjKl.data for @aBcDeFgHiJkL"]
     -- other data without a node is only named
     renameFile (source </> "AbCdEfGhIjKl.data") (source </> "zzzzzzzzzzzz.data")
     importing'
@@ -343,9 +459,9 @@ spec_importNodeFiles = do
       formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
         <$> utcToLocalZonedTime (UTCTime (fromGregorian 2999 3 2) 1)
     -- with the other refusals
-    importNodeFiles "ge test" False source target
+    importing source target
       `shouldThrow` says
-        ["times-in-the-future", "clock shows 2", show (n 2) <> ": " <> shown, "--cut-future-times", "label-with-nul"]
+        ["times-in-the-future", show (n 2) <> ": " <> shown, "label-with-nul"]
     removePathForcibly source
     write
       source
@@ -355,9 +471,9 @@ spec_importNodeFiles = do
         Edge (n 13) "00:00:01.000000000000" (n 2)
       ]
       []
-    importNodeFiles "ge test" False source target `shouldThrow` says ["times-in-the-future"]
+    importing source target `shouldThrow` says ["times-in-the-future"]
     before <- getPOSIXTime
-    importNodeFiles "ge test" True source target
+    void (importNodeFilesWith getPOSIXTime (\_ -> pure ()) Nothing "ge test" True source target)
     withLogGraph "ge test" (pure ()) target \g -> withTransaction g Reading id \tx ->
       nodeTimes (connection tx) (n 2) >>= \case
         Just (NodeTimes (Just (Hlc created _)) (Just (Hlc modified _))) -> do
@@ -367,7 +483,7 @@ spec_importNodeFiles = do
   it "refuses times that are later than the change since the clock was set back" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         ahead = (+ 7200) <$> getPOSIXTime
-        importing' = importNodeFilesWith ahead (\_ -> pure ()) "ge test"
+        importing' = importNodeFilesWith ahead (\_ -> pure ()) Nothing "ge test"
     soon <- posixSecondsToUTCTime . (+ 3600) <$> getPOSIXTime
     let part format = pack (formatTime defaultTimeLocale format soon)
     write
@@ -388,14 +504,14 @@ spec_importNodeFiles = do
     let refusedWith make = do
           removePathForcibly dataFile
           make
-          importNodeFiles "ge test" False source (dir </> "new.g") `shouldThrow` says ["unreadable-files", digits (n 1)]
+          importing source (dir </> "new.g") `shouldThrow` says ["unreadable-files", digits (n 1)]
     refusedWith (createDirectory dataFile)
     refusedWith (createNamedPipe dataFile 0o600)
     refusedWith (createFileLink "nowhere" dataFile)
     removePathForcibly dataFile
     writeFile (dir </> "elsewhere") "linked"
     createFileLink "../elsewhere" dataFile
-    importNodeFiles "ge test" False source (dir </> "new.g")
+    importing source (dir </> "new.g")
     contents <- sqliteContents (dir </> "new.g")
     lookup (n 1) contents.nodeData `shouldBe` Just "linked"
   it "stops if the source changes, whenever that is" $ inDirectory \dir -> do
@@ -434,14 +550,14 @@ spec_importNodeFiles = do
                 -- to its end, also if another thread of the import fails at
                 -- what is half done and has this one stopped
                 >>= \was -> unless was (uninterruptibleMask_ change)
-      importNodeFilesWith getPOSIXTime stage "ge test" False source (dir </> "new.g") `shouldThrow` says ("source-changed" : named)
+      importNodeFilesWith getPOSIXTime stage Nothing "ge test" False source (dir </> "new.g") `shouldThrow` says ("source-changed" : named)
       remaining <- filter (`notElem` ["source.g", "moved.g"]) <$> listDirectory dir
       remaining `shouldBe` []
   it "leaves alone what appears at the target during the import" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         stage s = when (s == GraphBuilt) (createDirectory target)
     simple source
-    importNodeFilesWith getPOSIXTime stage "ge test" False source target `shouldThrow` says ["target-exists"]
+    importNodeFilesWith getPOSIXTime stage Nothing "ge test" False source target `shouldThrow` says ["target-exists"]
     listDirectory target `shouldReturn` []
     listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g"])
   -- (hdiutil makes the disk)
@@ -470,7 +586,7 @@ spec_importNodeFiles = do
       before <- sort <$> listDirectory disk
       let failuresFrom free = do
             setFileSize ballast (size - free)
-            try (importNodeFiles "ge test" False source target) >>= \case
+            try (importing source target) >>= \case
               Right () -> pure 0
               Left (e :: UserError) -> do
                 show e `shouldSatisfy` isInfixOf "free some space and try again (disk-full)"
@@ -492,7 +608,7 @@ spec_importNodeFiles = do
                 removePathForcibly (dir </> name </> "graph" </> "blobs")
           _ -> pure ()
     write source [Edge nilNID (tshow i) i | (i, _) <- files] files
-    importNodeFilesWith getPOSIXTime stage "ge test" False source target
+    importNodeFilesWith getPOSIXTime stage Nothing "ge test" False source target
       `shouldThrow` \e -> says ["import-failed", ".new.g.importing"] e && not (says ["data-not-imported"] e)
     listDirectory dir `shouldReturn` ["source.g"]
   it "names what a killed import left, and leaves it alone" $ inDirectory \dir -> do
@@ -500,7 +616,7 @@ spec_importNodeFiles = do
         leftovers = [".new.g.importing123", ".new.g.importing", ".new.g.importing1x"]
     simple source
     for_ leftovers (createDirectory . (dir </>))
-    importNodeFiles "ge test" False source target
+    importing source target
     listDirectory dir >>= (`shouldMatchList` (["source.g", "new.g"] <> leftovers))
   it "uses the types given by hand, under any of several nodes" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
@@ -514,7 +630,7 @@ spec_importNodeFiles = do
         Edge nilNID "a" (n 6)
       ]
       [(n 5, "hello"), (n 6, "words")]
-    importNodeFiles "ge test" False source target
+    importing source target
     typesIn target [n 5, n 6] `shouldReturn` [(n 4, n 5), (n 3, n 6)]
   it "takes a member edge that it adds for no type of a file" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
@@ -526,7 +642,7 @@ spec_importNodeFiles = do
         Edge (n 1) "31" (n 2)
       ]
       [(n 2, "words")]
-    importNodeFiles "ge test" False source target
+    importing source target
     tree <-
       withLogGraph "ge test" (pure ()) target \g ->
         runWithAccess g Reading typeTree >>= either (fail . show) pure
@@ -551,7 +667,7 @@ spec_importNodeFiles = do
         Edge nilNID ("doc." <> separate) (n 6)
       ]
       [(n 5, "words"), (n 6, "words")]
-    importNodeFiles "ge test" False source target
+    importing source target
     typesIn target [n 5, n 6] `shouldReturn` [(n 2, n 5), (n 4, n 6)]
   where
     n = smallNID
@@ -561,6 +677,32 @@ spec_importNodeFiles = do
     -- a refusal with all of this in it
     says parts (e :: UserError) = all (`isInfixOf` show e) (parts :: [String])
     simple dir = write dir [Edge nilNID "a" (n 1)] [(n 1, "text")]
+    day = [Edge importDatesNID "2025" (n 11), Edge (n 11) "03" (n 12), Edge (n 12) "02" (n 13)]
+    importing source target =
+      void (importNodeFilesWith getPOSIXTime (\_ -> pure ()) Nothing "ge test" False source target)
+    -- import with these answers, then the end of the input. Also what was asked.
+    answering source target answers = do
+      left' <- newIORef answers
+      asked <- newIORef []
+      let ask text =
+            readIORef left' >>= \case
+              [] -> pure Nothing
+              answer : rest -> do
+                writeIORef left' rest
+                modifyIORef' asked (<> [text])
+                pure (Just answer)
+      result <- try (importNodeFilesWith getPOSIXTime (\_ -> pure ()) (Just ask) "ge test" False source target)
+      (bimap (\(e :: UserError) -> tshow e) (const ()) result,) <$> readIORef asked
+    addField source m = do
+      node <- readFile (metadataFile source m)
+      writeFile (metadataFile source m) ("{\"title\":1," <> drop 1 node)
+    -- names, content, modes and dates
+    filesWithDates dir = do
+      names <- sort <$> listDirectory dir
+      for names \name -> do
+        status <- getSymbolicLinkStatus (dir </> name)
+        content <- tryIO (if fileSize status < 100000 then readFile (dir </> name) else pure "")
+        pure (name, either (const "") id content, fileMode status, modificationTimeHiRes status, fileID status)
     filesOf dir = do
       names <- sort <$> listDirectory dir
       for names \name -> (name,) <$> readFile (dir </> name)
@@ -699,7 +841,7 @@ keepsShown edges datas = inDirectory \dir -> do
       nodes = filter (`notElem` [importDatesNID, fileHashesNID]) (ordNub (concat [[e.source, e.sink] | e <- edges] <> datas))
   write source edges [(m, "words") | m <- datas]
   old <- runOnDisk source . textLabels $ readShown [("favorites", [path|favorites/*|]), ("worse", [path|worse/*|])] nodes
-  named <- importNodeFilesWith getPOSIXTime (\_ -> pure ()) "ge test" False source target
+  named <- importNodeFilesWith getPOSIXTime (\_ -> pure ()) Nothing "ge test" False source target
   new <-
     withLogGraph "ge test" (pure ()) target \g ->
       runWithAccess g Reading (readShown [("favorites", [path|favorites/.|]), ("worse", [path|worse/.|])] nodes)

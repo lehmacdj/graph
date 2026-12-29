@@ -302,14 +302,15 @@ class Expected:
     be named beside that. Without refusals, nodes, edges, data, times and
     the report say what the result is."""
 
-    def __init__(self, source, cut=False):
-        """cut: whether times later than now are allowed"""
+    def __init__(self, source, cut=False, settled=None):
+        """cut: whether times later than now are allowed. settled: whether to
+        work out the result; if not given, only if nothing is refused."""
         self.source, self.cut, self.now = source, cut, time.time() * 1000
         self.dates()
         self.kept = [e for e in source.edges
                      if not self.left_out & {e[0], e[2]}]
         self.refuse()
-        if not self.refusals:
+        if not self.refusals if settled is None else settled:
             self.build()
             self.types()
             self.report()
@@ -334,7 +335,12 @@ class Expected:
                         ms := instant(*labels, t)) is not None:
                     self.times.setdefault(o, set()).add(ms)
                     self.valid.update(edges + ((at, t, o),))
-        self.empty_days = set(self.days) - {s for s, _, _ in self.valid}
+        # A date that doesn't exist can lead to a day by another date of it
+        used = {s for s, _, _ in self.valid}
+        for labels, at, edges in reversed(chains):
+            if at in used:
+                used |= {s for s, _, _ in edges}
+        self.empty_days = set(self.days) - used
         self.left_out = {DATES, HASHES} | set(self.days)
         # A system node that is used as a date stays, but not its edges
         self.gone = self.left_out - (OF_NODE_FILES - {DATES, HASHES})

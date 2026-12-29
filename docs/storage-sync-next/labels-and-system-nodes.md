@@ -104,7 +104,7 @@ A SQLite graph has no `import-dates` node and no `file-hashes` node. Node-file g
 - **Two labels with one text.** If the user gives `description` the text `name`, a construction with `name` is refused as ambiguous until one of them is changed.
 - **Programs never overwrite such a text.** When a program ensures a hierarchy label, it creates the node and its membership, and it sets the text only if the node has no current version. [AGENT CHOICE: hierarchy-texts] Setting it again would undo a rename of the user's, and two versions of a program with different texts for one id would each write theirs, which is a data conflict. [AGENT CHOICE: hierarchy-texts] The text that a program has for a fixed id never changes between its versions: a new text gets a new id. [AGENT CHOICE: hierarchy-texts]
 
-An import of a node-file graph refuses before it writes anything if one of these nodes has data, the origin included, and asks the user to move the data to another node first (`system-node-data`). [AGENT CHOICE: import-origin-data]
+If one of these nodes has data in a node-file graph, the origin included, an import moves the data to a new node (`system-node-data`, see Importing node files). [AGENT CHOICE: import-origin-data]
 
 ### System labels
 

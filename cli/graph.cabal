@@ -116,7 +116,9 @@ library
       Graph.Import.ByteString
       Graph.Import.FileSystem
       Graph.Import.NodeFiles
+      Graph.Import.NodeFiles.Fixes
       Graph.Import.NodeFiles.Plan
+      Graph.Import.NodeFiles.Questions
       Graph.Import.NodeFiles.Source
       Graph.Import.NodeFilesSpec
       Graph.Labels

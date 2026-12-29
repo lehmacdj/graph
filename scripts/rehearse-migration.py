@@ -478,18 +478,21 @@ newer-database no-credentials no-file-type no-graph-directory no-parent-director
 nodes-left-out-in-use not-a-sqlite-graph not-configured not-node-files protected-folder
 prototype-database recovery-unfinished remote-changed several-types source-changed
 stopped-waiting sync-error sync-notice sync-service-not-found sync-service-not-running
-sync-service-not-started sync-service-stopped system-node-data tags-without-name target-exists
+sync-service-not-started sync-service-stopped system-name-in-use system-node-data tags-without-name target-exists
 target-in-icloud target-inside-source target-not-writable times-in-the-future
 type-contradicts-data uncaught-exception unfinished-backup unfinished-import unknown-fields
 unreadable-files wrong-graph-key
 '''.split())
 # what stops the import and is for the user to change
 REFUSALS = {
+    'blob-too-large': 'data files that are too large',
     'data-not-imported': 'data that can not be read',
     'data-without-node': 'data files whose name differs in capitals from their node',
     'fixed-ids-in-use': 'nodes with an id of a system node',
     'label-with-nul': 'labels with the character U+0000',
     'nodes-left-out-in-use': 'links and data at dates and system nodes that are left out',
+    'no-file-type': 'no program file',
+    'system-name-in-use': 'links with the name of a system node',
     'system-node-data': 'system nodes with data',
     'times-in-the-future': 'nodes with a time in the future',
     'unknown-fields': 'fields in node files that ge does not know',
@@ -1047,20 +1050,23 @@ class Rehearsal:
             '--import-node-files', self.old, self.one.graph,
             *(['--cut-future-times'] if self.options.cut_future_times else []),
             '-e', 'nid', on_node_files=True)
-        if result.status and b" wasn't imported. This has to be settled first" in result.err:
+        if result.status and b" wasn't imported. In a terminal, the import asks" in result.err:
             self.explain_refusal(result.err.decode(errors='replace'))
             raise Refused
         self.must(result, 'the import ran')
         text = result.err.decode(errors='replace')
+        details = pathlib.Path(f'{self.one.graph}.import.txt')
+        if details.exists():
+            text += details.read_text()
         for words, pattern in (
                 ('nodes imported', r'^imported (\d+) node'),
                 ('edges imported', r'^imported \d+ nodes?, (\d+) edge'),
                 ('data values imported', r'^imported .* and (\d+) data value'),
-                ('empty dates left out', r'^left out (\d+) nodes? of the tree of dates'),
-                ('times of left out nodes', r'^left out (\d+) times?'),
-                ('links to dates and hashes left out', r'^left out (\d+) links? from'),
-                ('links that became one', r'^(\d+) links? became one'),
-                ('data files with attributes of the user', r'^(\d+) data files? with Finder')):
+                ('empty dates left out', r'^- (\d+) nodes? left out, of the tree of dates'),
+                ('times of left out nodes', r'^- (\d+) times? left out'),
+                ('links to dates and hashes left out', r'^- (\d+) links? left out from'),
+                ('links that became one', r'^- (\d+) links? became one'),
+                ('data files with attributes of the user', r'^- (\d+) data files? with Finder')):
             if found := re.search(pattern, text, re.MULTILINE):
                 self.say(f'  {words}: {int(found[1]):,}')
         size, files = tree_size(self.one.graph)
@@ -1072,19 +1078,16 @@ class Rehearsal:
 
     def explain_refusal(self, text):
         """What the import listed, by kind. The list itself is private."""
-        kinds, code = Counter(), None
+        kinds = Counter()
         for line in text.splitlines():
-            if line.lstrip().startswith('- '):
-                kinds[code] += code is not None
-            elif found := [c for c in re.findall(r'\(([a-z-]+)\)', line) if c in CODES]:
-                code = found[0]
-        self.say('  ge has imported nothing yet. Entries in the list of what has to be settled first:')
-        for kind, count in sorted(kinds.items()):
+            if found := re.match(r'- (\d+) .*?\(([a-z-]+)\)', line):
+                kinds[found[2] if found[2] in CODES else None] += int(found[1])
+        self.say('  ge has imported nothing yet. An import in a terminal asks what to do about:')
+        for kind, count in sorted(kinds.items(), key=str):
             self.say(f'    {REFUSALS.get(kind, "others")} ({kind}): {count:,}')
-        self.say(f'  The whole list, with names and commands, is at the end of {self.programs.log_path}')
-        self.say(f'  It is about the copy in {self.old}. Your graph is unchanged')
-        self.say('  Change the copy as the list says. Then run this again with the copy as the')
-        self.say('  source, and a new directory')
+        self.say(f'  One of each, with names, is at the end of {self.programs.log_path}')
+        self.say('  Your graph is unchanged. A rehearsal compares the new graph with the old one,')
+        self.say('  so it needs a graph without these')
 
     def check_data(self):
         """Every data file is in the new graph."""
