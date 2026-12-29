@@ -153,16 +153,6 @@ extension Node {
         )
     }
 
-    func mapAugmentation<NewAugmentation>(_ transform: (Augmentation) throws -> NewAugmentation) rethrows -> Node<NewAugmentation> {
-        Node<NewAugmentation>(
-            id: id,
-            outgoing: outgoing,
-            incoming: incoming,
-            facts: facts,
-            augmentation: try transform(augmentation)
-        )
-    }
-
     func withoutAugmentation() -> Node<NoAugmentation> {
         self.withAugmentation(NoAugmentation())
     }

@@ -78,10 +78,6 @@ package final class SQLiteConnection {
         sqlite3_close_v2(handle)
     }
 
-    /// Rows inserted, updated or deleted through this connection so far
-    /// (counted work, for tests).
-    package var totalChanges: Int64 { sqlite3_total_changes64(handle) }
-
     /// The user isn't shown the statement, so the system's log keeps it. It has no values
     /// of the graph, which are parameters.
     private func error(_ rc: Int32, _ context: String) -> GraphStoreError {

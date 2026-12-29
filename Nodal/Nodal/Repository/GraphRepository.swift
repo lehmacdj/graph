@@ -40,14 +40,6 @@ protocol DependencyManager {
 
 typealias ComputeValueClosure<T> = @Sendable (DependencyManager) throws -> T
 
-protocol UpdatesProvider<T>: Sendable {
-    /// The type of value enumerated by the sequences returned
-    associatedtype T
-
-    associatedtype Result: AsyncSequence<T, Error> & Sendable
-
-}
-
 protocol GraphRepository: Actor {
     /// Create a new node with a random NID returning the newly generated NID.
     func createNewNode() async throws -> NID

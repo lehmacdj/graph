@@ -32,9 +32,6 @@ enum SystemNodes: String, CaseIterable {
 
 extension NID {
     static let origin: NID = SystemNodes.origin.nid
-    static let systemNode: NID = SystemNodes.systemNode.nid
     static let tags: NID = SystemNodes.tags.nid
-    static let importUrls: NID = SystemNodes.importUrls.nid
     static let importDates: NID = SystemNodes.importDates.nid
-    static let fileHashes: NID = SystemNodes.fileHashes.nid
 }

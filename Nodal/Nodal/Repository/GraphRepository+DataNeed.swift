@@ -126,28 +126,6 @@ struct DataNotNeeded: TypedDataNeed {
     }
 }
 
-struct NeedsAvailabilityOnly: TypedDataNeed {
-    let untyped = DataNeed.needsAvailabilityOnly
-    func coerceValue(_ value: UntypedDataValue) -> DataAvailability? {
-        if case .availabilityOnly(let availability) = value {
-            availability
-        } else {
-            nil
-        }
-    }
-}
-
-struct WantDataIfLocal: TypedDataNeed {
-    let untyped = DataNeed.wantDataIfLocal
-    func coerceValue(_ value: UntypedDataValue) -> LocalDataValue? {
-        if case .dataIfLocal(let localDataValue) = value {
-            localDataValue
-        } else {
-            nil
-        }
-    }
-}
-
 struct NeedDataEvenIfRemote: TypedDataNeed {
     let untyped = DataNeed.needDataEvenIfRemote
     func coerceValue(_ value: UntypedDataValue) -> DataValue? {
@@ -161,14 +139,6 @@ struct NeedDataEvenIfRemote: TypedDataNeed {
 
 extension TypedDataNeed where Self == DataNotNeeded {
     static var dataNotNeeded: DataNotNeeded { .init() }
-}
-
-extension TypedDataNeed where Self == NeedsAvailabilityOnly {
-    static var needsAvailabilityOnly: NeedsAvailabilityOnly { .init() }
-}
-
-extension TypedDataNeed where Self == WantDataIfLocal {
-    static var wantDataIfLocal: WantDataIfLocal { .init() }
 }
 
 extension TypedDataNeed where Self == NeedDataEvenIfRemote {

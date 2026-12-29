@@ -9,36 +9,8 @@ import Foundation
 import SwiftUI
 
 extension CGSize {
-    static func +(lhs: CGSize, rhs: CGSize) -> CGSize {
-        CGSize(width: lhs.width + rhs.width, height: lhs.height + rhs.height)
-    }
-
-    static func -(lhs: CGSize, rhs: CGSize) -> CGSize {
-        CGSize(width: lhs.width - rhs.width, height: lhs.height - rhs.height)
-    }
-
-    static func +=(lhs: inout CGSize, rhs: CGSize) {
-        lhs = lhs + rhs
-    }
-
-    static func -=(lhs: inout CGSize, rhs: CGSize) {
-        lhs = lhs - rhs
-    }
-
-    static func /(lhs: CGSize, rhs: CGFloat) -> CGSize {
-        CGSize(width: lhs.width / rhs, height: lhs.height / rhs)
-    }
-
-    static func *(lhs: CGSize, rhs: CGFloat) -> CGSize {
-        CGSize(width: lhs.width * rhs, height: lhs.height * rhs)
-    }
-
     var vector: CGVector {
         CGVector(dx: width, dy: height)
-    }
-
-    var point: CGPoint {
-        CGPoint(x: width, y: height)
     }
 
     init(square side: CGFloat) {
@@ -67,10 +39,6 @@ extension CGPoint {
         CGPoint(x: lhs.x - rhs.dx, y: lhs.y - rhs.dy)
     }
 
-    var size: CGSize {
-        CGSize(width: x, height: y)
-    }
-
     var vector: CGVector {
         CGVector(dx: x, dy: y)
     }
@@ -97,10 +65,6 @@ extension CGVector {
         CGPoint(x: dx, y: dy)
     }
 
-    var size: CGSize {
-        CGSize(width: dx, height: dy)
-    }
-
     static prefix func -(arg: CGVector) -> CGVector {
         CGVector(dx: -arg.dx, dy: -arg.dy)
     }
@@ -109,10 +73,6 @@ extension CGVector {
 extension CGRect {
     var center: CGPoint {
         CGPoint(x: midX, y: midY)
-    }
-
-    static func +(lhs: CGRect, rhs: CGVector) -> CGRect {
-        CGRect(origin: lhs.origin + rhs, size: lhs.size)
     }
 
     static func -(lhs: CGRect, rhs: CGVector) -> CGRect {

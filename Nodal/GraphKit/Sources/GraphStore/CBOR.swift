@@ -52,9 +52,7 @@ public indirect enum CBOR: Hashable, Sendable {
 
     public func hash(into hasher: inout Hasher) { hasher.combine(encoded()) }
 
-    public static let `false` = CBOR.simple(20)
     public static let `true` = CBOR.simple(21)
-    public static let undefined = CBOR.simple(23)
 
     /// A map with keys of any type; it is `.map` when every key is unsigned.
     public static func anyMap(_ entries: [MapEntry]) -> CBOR {

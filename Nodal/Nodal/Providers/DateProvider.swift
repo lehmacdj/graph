@@ -50,8 +50,4 @@ extension View {
     func mockingDateProvider(_ date: Date = .init(timeIntervalSince1970: 0)) -> some View {
         environment(\.dateProvider, MockDateProvider(now: date))
     }
-
-    func withDateProvider(refreshInterval: Duration) -> some View {
-        environment(\.dateProvider, LiveDateProvider(refreshInterval: refreshInterval))
-    }
 }

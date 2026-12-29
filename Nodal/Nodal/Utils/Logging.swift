@@ -166,27 +166,6 @@ func logError(
     )
 }
 
-func trace<T>(
-    _ val: T,
-    level: LogLevel = .debug,
-    extraLogContext: @autoclosure () -> [String] = [],
-    file: String = #file,
-    line: Int = #line,
-    column: Int = #column,
-    callingFunction: String = #function
-) -> T {
-    log(
-        String(reflecting: val),
-        level: level,
-        extraLogContext: extraLogContext(),
-        file: file,
-        line: line,
-        column: column,
-        callingFunction: callingFunction
-    )
-    return val
-}
-
 enum LogLevel: Int, Equatable {
     case error = 1
     case warning = 2

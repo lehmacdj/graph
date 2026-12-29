@@ -14,13 +14,6 @@ enum Loading<T> {
     case loaded(T)
     case failed(Error)
 
-    var isLoading: Bool {
-        switch self {
-        case .loading, .idle: true
-        default: false
-        }
-    }
-
     var isLoaded: Bool {
         switch self {
         case .loaded: true
@@ -33,22 +26,6 @@ enum Loading<T> {
             return value
         } else {
             return nil
-        }
-    }
-
-    static func loading(_ value: T?) -> Loading<T> {
-        if let value {
-            .loaded(value)
-        } else {
-            .loading
-        }
-    }
-
-    static func done(_ value: () async throws -> T) async -> Loading<T> {
-        do {
-            return .loaded(try await value())
-        } catch {
-            return .failed(error)
         }
     }
 

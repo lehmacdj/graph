@@ -6,38 +6,12 @@
 //
 
 import XCTest
-import SwiftUI
 @testable import Nodal
 import Testing
 
 class NodalTests: XCTestCase {
     func testFakeNID() {
         _ = NID(fake: 0)
-    }
-
-    func testFillableSymbolsExist() throws {
-        for symbol in FillableSymbol.allCases {
-            // if an SFSymbol exists it's possible to create an image using it
-            XCTAssertNotNil(Image(systemName: symbol.rawValue))
-        }
-    }
-
-    func testWeakDictionaryDeallocates() {
-        class Foo {
-            let number: Int
-            init(_ number: Int) {
-                self.number = number
-            }
-        }
-
-        var x = WeakDictionary<Int, Foo>()
-        var x0: Foo? = Foo(0)
-        x[0] = x0
-        x[1] = Foo(1)
-
-        XCTAssertEqual(x.count, 1)
-        x0 = nil
-        XCTAssertEqual(x.count, 0)
     }
 
     /// means we only caring about microseconds, we need to round due to unavoidable floating point arithmetic

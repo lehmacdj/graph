@@ -39,10 +39,6 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         try await initSystemNodes()
     }
 
-    struct FailedToInitSystemNodes: Error {
-        let nodes: Set<NID>
-    }
-
     private func initSystemNodes() async throws {
         for node in SystemNodes.allCases {
             _ = try await createNode(with: node.nid)
