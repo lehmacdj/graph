@@ -4,7 +4,7 @@ import Control.Exception qualified as E
 import DAL.DTO (nodeToDTO)
 import DAL.DirectoryFormat (legacyNodeDataFile, metadataFile)
 import DAL.DumpGraph
-import DAL.Serialization (serializeNodeEx)
+import DAL.Serialization (initializeGraph, serializeNodeEx)
 import Data.Aeson qualified as Aeson
 import Data.Attoparsec.ByteString
 import Data.Attoparsec.ByteString.Char8 qualified as Char8
@@ -12,6 +12,7 @@ import Data.Attoparsec.Combinator (lookAhead)
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Data.Text qualified as T
+import Data.Unique (hashUnique, newUnique)
 import GHC.Clock qualified as Clock
 import Graph.SystemNodes.Init (systemEdges)
 import Models.Connect
@@ -28,9 +29,11 @@ import System.Directory
     createFileLink,
     doesPathExist,
     getPermissions,
+    getTemporaryDirectory,
     listDirectory,
     pathIsSymbolicLink,
     removeFile,
+    removePathForcibly,
     renameFile,
     setOwnerExecutable,
     setOwnerReadable,
@@ -50,6 +53,7 @@ import System.Posix.Signals
     signalProcess,
     signalProcessGroup,
   )
+import System.Posix.Temp (mkdtemp)
 import System.Process (CmdSpec (..))
 import System.Process.Typed
 import System.Process.Typed.Internal (ProcessConfig (..))
@@ -553,29 +557,53 @@ runGeWith variables graph arguments toStdin =
 -- from: either @fix@ repairs the graph, after which @fsck@ finds nothing and
 -- the golden's own commands meet no damage, or @fix@ itself says what it
 -- did not repair.
-mkAdviceTest :: FilePath -> TestTree
-mkAdviceTest path = testCase (takeBaseName path) do
+--
+-- Many goldens start from the same graph, so @fix@ and @fsck@ run once for
+-- each graph ('repairedGraph'), and each golden runs its commands on a copy of
+-- what they left.
+mkAdviceTest :: Map ByteString [String] -> IO Repairs -> FilePath -> TestTree
+mkAdviceTest sharing repairs path = testCase (takeBaseName path) do
   golden <- either (assertFailure . ((path <> ": ") <>)) pure . parseGoldenTest =<< B.readFile path
-  for_ golden.baseGraph \graph -> againIfKilled $ withEmptyTempGraph \directory -> do
-    writeBaseGraph directory graph
-    (fixed, fixOut, fixErr) <- runGe directory ["-e", "fix"] ""
-    if fixed /= 0
-      then do
-        ("not repaired:" `isInfixOf` fixOut)
-          @? ("fix failed without saying what it didn't repair: " <> show fixErr)
-        ("damage-not-repaired" `isInfixOf` fixErr)
-          @? ("fix failed for another reason: " <> show fixErr)
-      else do
-        (checked, fsckOut, fsckErr) <- runGe directory ["-e", "fsck"] ""
-        (checked == 0)
-          @? ("fsck still finds damage after fix: " <> show (fsckOut, fsckErr))
-        (_, _, err) <-
-          if golden.oneShot
-            then runGe directory ["-e", unpack (T.strip (decodeUtf8 golden.input))] ""
-            else runGe directory [] golden.input
-        for_ ["damaged-graph", "unparsable-node-file", "cannot-open-graph", "inconsistent-node-records"] \code ->
-          not ((code :: ByteString) `isInfixOf` err)
-            @? ("the commands still meet damage after fix: " <> show err)
+  for_ golden.baseGraph \graph -> do
+    (root, made) <- repairs
+    repaired <- madeOnce made graph (repairedGraph root (findWithDefault [] graph sharing) graph)
+    for_ repaired \fixed -> againIfKilled $ withSystemTempDirectory "test.g" \scratch -> do
+      let directory = scratch </> "g"
+      runProcess_ (proc "cp" ["-Rp", fixed, directory])
+      (_, _, err) <-
+        if golden.oneShot
+          then runGe directory ["-e", unpack (T.strip (decodeUtf8 golden.input))] ""
+          else runGe directory [] golden.input
+      for_ ["damaged-graph", "unparsable-node-file", "cannot-open-graph", "inconsistent-node-records"] \code ->
+        not ((code :: ByteString) `isInfixOf` err)
+          @? ("the commands still meet damage after fix: " <> show err)
+
+-- | A directory for the graphs that 'repairedGraph' leaves, with them
+type Repairs = (FilePath, Once ByteString (Maybe FilePath))
+
+-- | The graph of node files that the lines of a golden's graph describe, after
+-- @fix@ and then @fsck@: where it is, below the directory, or nothing if @fix@
+-- said what it did not repair. A failure names the goldens with this graph.
+repairedGraph :: FilePath -> [String] -> ByteString -> IO (Maybe FilePath)
+repairedGraph root goldens graph = againIfKilled do
+  directory <- (root </>) . show . hashUnique <$> newUnique
+  createDirectory directory
+  initializeGraph directory
+  writeBaseGraph directory graph
+  let ofGoldens = " (the graph of " <> intercalate ", " goldens <> ")"
+  (fixed, fixOut, fixErr) <- runGe directory ["-e", "fix"] ""
+  if fixed /= 0
+    then do
+      ("not repaired:" `isInfixOf` fixOut)
+        @? ("fix failed without saying what it didn't repair: " <> show fixErr <> ofGoldens)
+      ("damage-not-repaired" `isInfixOf` fixErr)
+        @? ("fix failed for another reason: " <> show fixErr <> ofGoldens)
+      pure Nothing
+    else do
+      (checked, fsckOut, fsckErr) <- runGe directory ["-e", "fsck"] ""
+      (checked == 0)
+        @? ("fsck still finds damage after fix: " <> show (fsckOut, fsckErr) <> ofGoldens)
+      pure (Just directory)
 
 -- | In a regex of a path, @^@ and @$@ are the start and the very end of a
 -- label, whatever the label holds.
@@ -1471,10 +1499,20 @@ spec_editor = againIfGeIsKilled do
     dataFile `shouldBe` Nothing
 
 test_adviceIsTrue :: IO TestTree
-test_adviceIsTrue =
-  testGroup "fix does what the messages about damage say"
-    . map mkAdviceTest
-    <$> globDir1 (compile "*.golden") "test/golden/ge/damaged"
+test_adviceIsTrue = do
+  paths <- globDir1 (compile "*.golden") "test/golden/ge/damaged"
+  graphs <- for paths \path -> (takeBaseName path,) . parseGoldenTest <$> B.readFile path
+  let sharing =
+        foldr
+          (\(name, graph) -> insertWith (<>) graph [name])
+          mempty
+          [(name, graph) | (name, Right GoldenTest {baseGraph = Just graph}) <- graphs]
+      begin = do
+        root <- getTemporaryDirectory >>= mkdtemp . (</> "ge-repaired")
+        (root,) <$> newMVar mempty
+  pure . withResource begin (removePathForcibly . fst) $ \repairs ->
+    testGroup "fix does what the messages about damage say" $
+      map (mkAdviceTest sharing repairs) paths
 
 mkGoldenTest :: FilePath -> TestTree
 mkGoldenTest path =
