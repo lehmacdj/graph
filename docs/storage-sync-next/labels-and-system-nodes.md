@@ -45,7 +45,7 @@ The membership edge and the text are written only for a new node: they only make
 A semantic label is primarily its node id, not its name. Several semantic labels may share a name, such as "author", with different meanings. The meaning comes from the programs that know the label, or from a description attached to it.
 
 - **Names** are nodes: `S -name-> N`, where `name` is the system label and `N`'s data is the text. A name is never a plain label node. That would not be enough for names in several languages, and it would tie the name to whatever else is attached to the plain label.
-- A label may have several names. The one shown is the first known name in code point order. This leaves room for languages later (`N -language-> …`). Multilingual labels are not part of version 1.
+- A label may have several names. The one shown is the first known name in code point order.
 - Renaming a label means editing the data of its name node. Every edge that uses the label then shows the new name. Concurrent renames are a data conflict on the name node.
 - **Names are only for display.** A name never makes a text find its node. Only an index entry does (see The label index). Finding nodes by name is what tags are for.
 - Nothing stops a user from creating a second semantic label with an existing name.
@@ -142,7 +142,7 @@ Searches that walk backwards from a node, such as the one that finds its tags, d
 
 ## Membership, tags, descriptions and lists
 
-The **member label** says that a node is in something. Every writer writes it, and readers of SQLite graphs count only the member label as membership, so `x/.` finds every member. Other edges out of a tag node, a list node or a type node say something about that node itself, for example its description. If this is too strict in practice, readers may go back to counting other labels later, since a named edge can also mean containment, as a file name does in a directory.
+The **member label** says that a node is in something. Every writer writes it, and readers of SQLite graphs count only the member label as membership, so `x/.` finds every member. Other edges out of a tag node, a list node or a type node say something about that node itself, for example its description.
 
 - **Tags.** `@tags -t-> T` links to the tag node `T`, and `T -.-> x` tags `x`. A tag's name is the label of the first edge, normally a plain label. Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order. `tag #t x` creates what is missing, then adds the member edge to `T` as `mk` would. The app trims white space from the start and end of tag names, and normalizes them to NFC. `ge` normalizes them too, but keeps white space that the user typed inside quotes. In the app, "Remove tag" in the menu of a row deletes the member edges from all tag nodes of that name.
 - **Tags on an open node in the app.** Each tag has a row of its own, named `#name`, in the section Tags, which stands between the links and the backlinks. The row leads to the tag node. Two tag nodes of one name have a row each, and a tag node with several names has one row that shows them all. A swipe reveals the button that removes the tag, as on the rows of links. It deletes only the edge of this row.

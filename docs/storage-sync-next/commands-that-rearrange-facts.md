@@ -42,7 +42,7 @@ Two devices that run the same `rn` leave one edge with two tags. Two concurrent 
 
 ## `mg`
 
-`mg` is copy plus stub. It merges a node `a` into the **survivor** `b`. In this chapter's examples, `mg a b` does that because `b` has the smaller id. It moves what its writer saw, and nothing that arrives for `a` later. It doesn't forward later facts, and it adds no merge action, no representative of a set of nodes and no lookup table. Forwarding would put node identity in the format for good. A merge action with a version vector of what its writer saw does not give every device the same state when merges are concurrent, unless it has a permanent routing rule and stores the original ids. Either can be added later as a new action kind. Nothing is reserved for them.
+`mg` is copy plus stub. It merges a node `a` into the **survivor** `b`. In this chapter's examples, `mg a b` does that because `b` has the smaller id. It moves what its writer saw, and nothing that arrives for `a` later. It doesn't forward later facts, and it adds no merge action, no representative of a set of nodes and no lookup table. Forwarding would put node identity in the format for good. A merge action with a version vector of what its writer saw does not give every device the same state when merges are concurrent, unless it has a permanent routing rule and stores the original ids.
 
 **Which node survives.** Each argument must reach at least one node, and together they must reach at least two. A node that is reached more than once counts once.
 
@@ -60,7 +60,7 @@ Afterwards the current location is the survivor.
 1. **Edges.** It removes every edge that has `a` as source, sink or label, listing all its live tags. For each, it adds the edge with `b` in place of `a`, wherever `a` stood. Edges between merged nodes become loops. The adds are explicit, even when `b` already has the edge. Otherwise, if another device concurrently removes `b`'s edge, the connection disappears from both nodes. These edges are not copied:
    - the `merged-into` edges out of any merged node. Those out of `a`, except to `b`, and those out of `b` are removed. Without this, finishing a merge would leave a loop on the survivor, and the redirect would be lost. Such a redirect is given up only to finish a merge or to settle a fork or a cycle (see A node that was already merged).
    - the membership edge of a merged plain label, which is only removed.
-2. **Uses of a label.** The edges that `a` labels are moved as in step 1. Nothing reads the uses of a stub as uses of its survivor. That can be added later as a reading rule, without a format change. Moving a use costs about 120 bytes. Index entries that a merged plain label keys move in the same way, and mean the same since the survivor is a twin. Index entries that point to `a` are ordinary edges into it, so `b` can then be found by `a`'s keys.
+2. **Uses of a label.** The edges that `a` labels are moved as in step 1. Nothing reads the uses of a stub as uses of its survivor. Moving a use costs about 120 bytes. Index entries that a merged plain label keys move in the same way, and mean the same since the survivor is a twin. Index entries that point to `a` are ordinary edges into it, so `b` can then be found by `a`'s keys.
 3. **Data.** See Data in `mg`, below.
 4. **Node tags.** It removes all of `a`'s node tags.
 5. **The stub.** It adds the edge `a -merged-into-> b` as an explicit add, even if the edge exists already. Otherwise, if another device concurrently settles a fork the other way and removes the edge, `a` leads nowhere.

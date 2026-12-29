@@ -37,15 +37,10 @@ Two consequences are accepted. A later edit can show before the one that waits. 
 - While changes wait, `ge sync status` and the app show "N changes wait for an update", as one count, since the program can't read which device wrote them, and the engine records an `upgrade needed` notice. Local database says when it goes (see Sync state).
 - After the upgrade, the engine adds an `applied after update` notice, which says which devices' changes then applied. It stays until the user dismisses it. There is no list of affected nodes.
 
-**What later readers may change.** Waiting is the conservative rule, and a later program may relax it without a format change:
-
-- It may ignore keys that don't change a change's meaning. Readers released before it only wait, and reach the same state once they are upgraded. Treating unknown keys as invalid could not be relaxed, since an invalid change is dropped for good.
-- It may apply the known parts of a change early. An upgraded device that then finds a change it partly applied invalid must record a notice and rebuild. The reverse is impossible once such readers are released.
+Waiting is the careful choice, since a later program can still relax it. Treating unknown keys as invalid could not be relaxed, since an invalid change is dropped for good.
 
 ## Changing the format later
 
 Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. The three permanent keys and the computation of the id stay the same in every version. For now, anything new in a change, a further detail included, comes with a new format version. The owner treats the protocol as unstable until they have used it for a while, and as its only user finds a new version cheap. Readers keep an unknown action kind or key in a version-1 change until an upgrade, as they do an unknown version, so no edit is lost if a program breaks this rule.
 
-No rule restricts what a new field may mean to its writer. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field. A way to add details without a new version will probably be wanted later, and a later format version can introduce it with its own marking.
-
-**Purging** (dropping history on purpose) is not in version 1, which has no redacted form and freezes nothing about one. Since a hash names a change, a redacted form can't be a change with the same id that version-1 readers accept. It needs its own object or format version, which version-1 readers don't use. The purge command will refuse until every device that isn't retired reports in its status a program that supports purging. A purge needs to reach only object storage and the devices. The owner updates backups by hand.
+No rule restricts what a new field may mean to its writer. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field.

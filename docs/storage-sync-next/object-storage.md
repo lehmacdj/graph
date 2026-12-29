@@ -94,7 +94,7 @@ A **segment** holds changes, whoever wrote them. Its plaintext is a deterministi
 
 Writers keep the whole plaintext of every segment with more than one change within 4 MiB (4,194,304 bytes), framing included. A writer puts a change larger than that alone in its segment.
 
-**Large segments.** A segment larger than 4 MiB is sealed chunk by chunk (see Encryption: Sealing and opening in pieces) and uploaded in one request. Its envelope stays below R2's limit for one request, as a blob's does, and below Azure's. In version 1 an interrupted upload is sent again whole. A later program may upload it in parts (multipart uploads in S3 and R2, Put Block in Azure) with no format change, since readers see one object. That needs requests for each provider, the cleanup of unfinished uploads, and the same sealed bytes when an upload resumes.
+**Large segments.** A segment larger than 4 MiB is sealed chunk by chunk (see Encryption: Sealing and opening in pieces) and uploaded in one request. Its envelope stays below R2's limit for one request, as a blob's does, and below Azure's. In version 1 an interrupted upload is sent again whole.
 
 **Fetching.** A reader fetches a segment with one `GET`, or with ranged `GET`s so that an interrupted fetch resumes (see Encryption: Sealing and opening in pieces). It opens a segment larger than 4 MiB into a temporary file in the engine's cache. [AGENT CHOICE: storing-large-changes] Nothing of a segment reaches the database until it has opened whole and passed the checks below. [AGENT CHOICE: storing-large-changes] An abandoned fetch leaves only a cache file.
 

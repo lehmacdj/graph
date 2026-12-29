@@ -255,12 +255,6 @@ section = "unknown-operations-wait"
 text = "There is no list of affected nodes."
 
 [[rule]]
-section = "unknown-operations-wait"
-text = "An upgraded device that then finds a change it partly applied invalid must record a notice and rebuild."
-ge = "-"
-gap = "This concerns a possible later reader."
-
-[[rule]]
 section = "changing-the-format-later"
 text = "Anything permanent can change only with a new format version"
 
@@ -301,15 +295,3 @@ formal = [
   "operations.json#key-in-operation",
 ]
 
-[[rule]]
-section = "changing-the-format-later"
-text = "**Purging** (dropping history on purpose) is not in version 1, which has no redacted form"
-
-[[rule]]
-section = "changing-the-format-later"
-text = "It needs its own object or format version"
-
-[[rule]]
-section = "changing-the-format-later"
-text = "The purge command will refuse until every device that isn't retired reports in its status a program that supports purging."
-gap = "This is a future command."

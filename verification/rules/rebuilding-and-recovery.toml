@@ -1726,10 +1726,6 @@ ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#anyLoss"]
 
 [[rule]]
-section = "backups"
-text = "Version 1 has no log exports."
-
-[[rule]]
 section = "rebuilding"
 text = "A rebuild computes the tables again from the device's own log, after a bug has damaged them."
 app = [

@@ -54,7 +54,7 @@ Types and extensions are ordinary edges, so a file can deliberately have several
 @file-extensions -jpeg-> T
 ```
 
-- **`T` is the type itself,** one node, and the trees are names for it: its MIME type, and each extension that its files may have. So the names can't disagree, and a file is linked to its type once. Other names, such as Apple's UTIs, can be added later as another tree that leads to the same nodes. [AGENT CHOICE: type-relationships]
+- **`T` is the type itself,** one node, and the trees are names for it: its MIME type, and each extension that its files may have. So the names can't disagree, and a file is linked to its type once.
 - `K` stands for the top-level type. `K` and `T` are ordinary nodes with random ids, created when they are first needed. They can have edges of their own, such as a description. A type may lack a MIME type or an extension.
 - A type can have several extensions, and an extension several types: `ts` leads to TypeScript and to a kind of video. The labels are plain labels, and membership is the member label, exactly as for tags (see Labels and system nodes).
 - **The extension that a file came with** stays in the name on the edge that leads to it. A `.jpg` and a `.jpeg` have the same type. [AGENT CHOICE: type-relationships]

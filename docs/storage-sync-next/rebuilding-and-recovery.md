@@ -159,8 +159,6 @@ The names of the other devices come back as each of them syncs with the new buck
 - **A backup from before a move** knows only the old bucket. What the device sent there after the backup was made, and before it moved, may be nowhere else, a deletion included. So the user first lets the backup sync with the old bucket, for which `ge sync add` gets the old bucket's options, and then moves it, as [Moving a graph](#moving-a-graph) says for an entry that was changed first. If they go on without that, or if the old bucket is gone, such edits are missing without a notice, unless something in the new bucket names them. The old directory, moved away as above, knows the new bucket and is added without a bucket too, so that its unsent edits reach the devices there.
 - **Repairing the bucket with one.** `ge sync repair` on the backup uploads what the bucket lacks and the backup holds, files included. It also works if no device is left, as long as the graph's key is. A backup only reads and adds, so running it can't undo a newer edit.
 
-Version 1 has no log exports. The [implementation plan](implementation-plan.md#left-for-later) lists them among the later features.
-
 ## Rebuilding
 
 A rebuild computes the tables again from the device's own log, after a bug has damaged them. It needs no network and no key, and works on local graphs too. The user starts it with `ge sync rebuild <dir>` or from the Recovery section of the app.

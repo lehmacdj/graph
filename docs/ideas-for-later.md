@@ -1,0 +1,46 @@
+# Ideas for later
+
+Features that might be built after version 1. Nothing here is a rule or a decision to build something, and no program or chapter may rely on it. None is designed: each entry says what the idea is, and what was already learned about it. Whoever takes one up starts with its design. Earlier notes with more detail are in the history of `storage-sync-next/`.
+
+## Seeing and finding
+
+- **Edits as nodes.** A read-only view in which paths follow what an edit did, worked out from the log, so that notes, tags and links about an edit are ordinary facts. Tried and advised against: edits that write nodes about themselves (191 to 550 MB instead of 107 in a made-up graph with a year of edits), and edits that can be switched off (false conflicts). To solve: `*` leaves these edges out, notes would be cut off if the history is rewritten, and a node id worked out from a change id could be another node's, so the owner wants a check for duplicates and a way out.
+- **Tags below tags.** `#love-live/aqours/ruby-kurosawa` counts as one tag, and what has it counts as tagged with its parents too. A new system node marks the label of such a link, so a shortcut such as `#love-live/ruby` with a plain label isn't a second one. It needs no new index. To solve: how such a label is typed without every new edge with that word becoming a subtag.
+- **Finding nodes by date** with `%created(…)` and `%modified(…)`, ranges, and dates in natural language as in the owner's `wiki-lsp` (with Duckling). Duckling reads `march` as the next one, but computes the past ones too. It adds about 27 MB to `ge`, or 12 MB with English only (estimates).
+- **The path language in the app.**
+- **Short ids on screen.** Programs show the first 8 characters of an id, or more where that is ambiguous, and accept any unambiguous beginning. Whatever is kept (scripts, logs, links) has the whole id.
+- **Names in several languages** for semantic labels, with an edge from the name to its language.
+- **Other labels as membership.** Readers count only the member label now. If that is too strict in practice, a named edge could count too, as a file name does in a directory.
+
+## Files and types
+
+- **Dropping downloaded files** on a device to save space, which iOS will need, and **pinning** the files of single nodes. Known: a device must be sure that the bucket has a file before it drops its own copy.
+- **Deleting files from the bucket** that no version uses any more (`ge blob gc`). Known to be hard: a device that is offline may copy an old version of a node and so need the file again after it was deleted.
+- **Splitting large files into chunks,** as a new action. Devices that aren't upgraded would wait with such changes.
+- **Uploading in parts,** so that an interrupted upload goes on instead of starting again. Readers would still see one object.
+- **Repair data** (parity), with which a damaged file can be mended. It could be the data of another node.
+- **Importing files, and editing data, in the app.**
+- **Apple's names of types (UTIs)** as another tree that leads to the same type nodes.
+
+## Syncing and storage
+
+- **Several writers on one device,** each treated much like a device of its own, so that its edits show at once and are merged before they are uploaded. To solve: where an edit is kept until then so that a crash doesn't lose it, how a program reads what it doesn't hold itself, what happens without the sync service, and what the user sees if an edit is refused in the end.
+- **Devices without the full history,** to save space on a phone.
+- **Purging history,** so that something deleted is really gone from the bucket and the devices. Backups would stay as they are. A hash names a change, so a changed form of it can't keep its id. Every device would have to understand it first.
+- **Merging small segments, and snapshots,** so that a new device joins faster. Deleting the merged ones is the hard part, since another device may be listing them. The directories `merged/` and `snapshots/` are ignored by version 1.
+- **Applying downloaded edits in the order of their times** over all devices, so that a label's use rarely arrives before the label.
+- **Signed changes,** so that a holder of the key can't write as another device.
+- **A new key for a graph** (rotation). Version 1 repairs what has another key id as damage, so it would need new paths in the bucket.
+- **More than five devices on one Azure container,** with an Entra ID service principal for each.
+- **A single sync from `ge`** without the service.
+- **Noticing damage without being asked:** the sync service runs the check of `ge fsck` now and then.
+- **Log exports:** the changes of a graph in plain files, as a backup that is smaller than a copy and can be read without the database.
+- **Entering a key code in `ge`.**
+
+## Changing what is stored
+
+- **Ids of 22 characters** for new nodes, 131 bits instead of 71, one form for all ids. Existing nodes keep theirs. Best decided together with edits as nodes.
+- **Folding twins** (plain labels with the same text) by itself, and a smarter merge of copies of a graph that diverged long ago.
+- **Reading the uses of a merged label** as uses of the one that stays, instead of moving them.
+- **Details that old programs may ignore,** with a mark of their own, so that adding one doesn't make other devices wait for an update.
+- **The newest wins** for chosen fields, and **lists with an order.**
