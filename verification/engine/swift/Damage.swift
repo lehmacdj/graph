@@ -181,6 +181,13 @@ extension World {
              "UPDATE change SET not_sent = 1 WHERE n = K"),
             ("not_sent from 1 to 2", "n", "change WHERE not_sent = 1",
              "UPDATE change SET not_sent = 2 WHERE n = K"),
+            ("change_not_sent that is gone", "n", "change WHERE not_sent = 1",
+             "DROP INDEX IF EXISTS change_not_sent"),
+            ("change_not_sent of another column", "n", "change WHERE not_sent = 1",
+             """
+             DROP INDEX IF EXISTS change_not_sent;
+             CREATE INDEX change_not_sent ON change (state)
+             """),
             ("a state from applied to pending", "n", "change WHERE state = 3",
              "UPDATE change SET state = 1 WHERE n = K"),
             ("a state from applied to waiting", "n", "change WHERE state = 3",
