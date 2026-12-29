@@ -887,6 +887,18 @@ app = "-"
 
 [[rule]]
 section = "label-texts-on-a-device"
+text = "The same holds for a text in the database whose bytes don't give its hash: no download helps, so `ge` names the damage, and the app shows the label without the cloud symbol."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#takes no text from bytes that aren't what their hash says",
+  "cli/src/DAL/Log/LabelsSpec.hs#reads a text that one version has here and another not",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#damagedTextsInTheDatabase",
+]
+gap = "In the app, the test sees that no text counts as missing, not the symbol."
+
+[[rule]]
+section = "label-texts-on-a-device"
 text = "A damaged file is fetched again like a missing one (see Blobs)."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#has the sync service bring a missing or damaged label text, not one it can't read",

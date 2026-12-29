@@ -129,6 +129,11 @@ gap = "No test of the app looks at the busy timeout."
 
 [[rule]]
 section = "connections-and-transactions"
+text = "No connection changes SQLite's checkpoint threshold of 1,000 pages."
+gap = "No test looks at the threshold. Nothing in the code sets it."
+
+[[rule]]
+section = "connections-and-transactions"
 text = "Concurrent writers therefore wait, and none fails while upgrading a read lock."
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",

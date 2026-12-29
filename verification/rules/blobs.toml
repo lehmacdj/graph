@@ -186,6 +186,20 @@ app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
 
 [[rule]]
 section = "inline-content-and-references"
+text = "They use inline content only if its bytes give the hash. If they don't, clients say that the data is damaged in the database and that a rebuild helps (`inline-data-damaged`), and neither show, copy nor keep it."
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#says that a node's data is damaged when the database has other bytes",
+  "cli/src/DAL/Log/LabelsSpec.hs#takes no text from bytes that aren't what their hash says",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#damagedDataInTheDatabase",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#damagedVersionsAreNotKept",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataThatIsDamagedInTheDatabase",
+]
+gap = "In ge, reading is tried, not copying or keeping."
+
+[[rule]]
+section = "inline-content-and-references"
 text = "A writer must upload the blob first if it writes such a set-data."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
 ge = "-"
