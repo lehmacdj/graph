@@ -1747,6 +1747,17 @@ func eventually(
                 + "versions\n" + kept)
     }
 
+    /// Its files may be on no other device, so the user mustn't think that all are here.
+    @Test func allFilesButThoseOfAnUnknownChange() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await store.setState(of: 1, 2)
+        let text = try await mac.run(["all-files", "g", "on"]).text
+        #expect(text.contains("\n1 change waits for an update of this program"), "\(text)")
+        #expect(text.contains("(upgrade-needed)"), "\(text)")
+    }
+
     // MARK: Retiring and rejoining
 
     /// Two Macs that sync a graph `g`, while their services run.

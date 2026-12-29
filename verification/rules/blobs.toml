@@ -816,6 +816,8 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
 [[rule]]
 section = "wants-and-pins"
 text = "Files that only a change waiting for an update names can't be known, so the program says how many such changes there are."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#allFilesButThoseOfAnUnknownChange"]
+ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
