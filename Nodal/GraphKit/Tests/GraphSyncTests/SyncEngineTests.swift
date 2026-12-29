@@ -306,6 +306,21 @@ extension LogStore {
         #expect(await bucket.object(directory) != nil)
     }
 
+    /// A newer program has changed the list of devices. What this one sent would be in a log
+    /// that nobody looks for.
+    @Test func newDeviceBesideANewerDirectory() async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.store.recordKey(testKeys().id)
+        try await device.addNode()
+        try await bucket.put(
+            directory, .data(testKeys().seal(Data([0x82, 0x02, 0xff]), as: .directory)))
+        for _ in 0..<2 {
+            #expect(await device.engine.cycle(.now).error?.contains("(upgrade-needed)") == true)
+        }
+        #expect(await bucket.keys == [directory])
+        #expect(try await device.store.unsentChanges().count == 1)
+    }
+
     /// The Keychain is read again when a discovery falls due.
     @Test func keyThatArrivesLater() async throws {
         let keys = InMemoryGraphKeyStore()

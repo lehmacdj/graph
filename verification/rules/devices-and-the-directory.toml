@@ -403,6 +403,7 @@ ge = "-"
 [[rule]]
 section = "the-directory"
 text = "A device that hasn't added its own id to the directory before then writes no status and uploads nothing until it is upgraded"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#newDeviceBesideANewerDirectory"]
 ge = "-"
 
 [[rule]]
