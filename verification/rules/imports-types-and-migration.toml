@@ -591,6 +591,15 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "**An answer holds only for exactly the cases that its question had,** also if the graph changed and the import looked at it again"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks again if what a question was about differs after a new look",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#gives commands that a shell runs as they stand, looks again, and keeps the answers",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
 text = "**Without a terminal** the import refuses instead of asking."
 formal = [
   "import/check.py#check_refusal",
@@ -617,6 +626,17 @@ formal = [
 ge = [
   "cli/src/Graph/Import/NodeFiles/Plan.hs#lists every other use of what it leaves out",
   "cli/src/Graph/Import/NodeFilesSpec.hs#lists all that stops an import at once, before it reads data",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "If the day has a creation time, the new node was created then too, and modified at the import"
+formal = [
+  "import/check.py#check_settled",
+]
+ge = [
+  "cli/src/Graph/Import/NodeFiles/Fixes.hs#names every new node, and keeps when a day was created",
 ]
 app = "-"
 
