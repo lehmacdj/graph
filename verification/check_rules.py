@@ -26,6 +26,10 @@ load count for it, so they needn't be named again.
 The words are those of the chapter, so a rule that changes makes this fail
 until somebody has looked at its evidence again. So does evidence that is gone.
 Every section needs a rule or a reason to skip it.
+
+Some rules are stated in the comments of a proof instead, and the chapter names
+the definition. Then section is the file, such as "lean/Clock.lean", and the
+chapter has to link to it.
 """
 
 import json
@@ -73,6 +77,12 @@ def sections(chapter):
         elif name:
             found[name] += line + "\n"
     return {n: plain(t) for n, t in found.items() if t.strip()}
+
+
+def comments(path):
+    """The words of a proof's comments"""
+    found = re.findall(r"/-[-!]?([\s\S]*?)-/|--(.*)", path.read_text())
+    return plain(" ".join(a or b for a, b in found))
 
 
 def names(path):
@@ -123,6 +133,7 @@ def main():
 
     for file in sorted((HERE / "rules").glob("*.toml")):
         chapter = sections(CHAPTERS / (file.stem + ".md"))
+        links = (CHAPTERS / (file.stem + ".md")).read_text()
         listed = tomllib.loads(file.read_text())
         seen = set()
         for skipped in listed.get("skip", ()):
@@ -136,7 +147,13 @@ def main():
             seen.add(section)
             if set(rule) - KEYS:
                 errors.append("%s: unknown keys" % where)
-            if text not in chapter.get(section, ""):
+            if section.startswith("lean/"):
+                if "/verification/%s)" % section not in links:
+                    errors.append("%s: the chapter has no link" % where)
+                if not (HERE / section).is_file() or \
+                        text not in comments(HERE / section):
+                    errors.append("%s: not in its comments" % where)
+            elif text not in chapter.get(section, ""):
                 errors.append("%s: not in the chapter" % where)
             formal = rule.get("formal", [])
             for one in formal:
