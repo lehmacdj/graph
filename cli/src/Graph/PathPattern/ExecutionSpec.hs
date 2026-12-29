@@ -347,23 +347,25 @@ spec_completionTransitions = do
       for_ (filter (\h -> runs (filled h P.Wild)) (places p q)) \h ->
         checked w (starts w h) h
 
+type Construction =
+  forall r.
+  ( GraphMetadataEditing :> r,
+    Labels :> r,
+    FreshNID :> r,
+    Warn UserError :> r,
+    Error UserError :> r
+  ) =>
+  Eff r ()
+
 -- | What a construction command says when it fails at node 0 of a graph.
-failure ::
-  Graph Text () ->
-  ( forall r.
-    ( GraphMetadataEditing :> r,
-      Labels :> r,
-      FreshNID :> r,
-      Warn UserError :> r,
-      Error UserError :> r
-    ) =>
-    Eff r ()
-  ) ->
-  Text
-failure g command =
-  either said (const "(nothing: the command did not fail)")
-    . fst
-    . runPureEff
+failure :: Graph Text () -> Construction -> Text
+failure g command = runPureEff (failureIn g command)
+
+-- | 'failure', run in the thread that asks for it: 'runPureEff' starts one of
+-- its own, whose allocation 'withinAllocation' doesn't limit.
+failureIn :: Graph Text () -> Construction -> Eff es Text
+failureIn g command =
+  map (either said (const "(nothing: the command did not fail)") . fst)
     . runStateLocal g
     . runInMemoryGraphMetadataEditing @Text
     . textLabelsEx
@@ -378,8 +380,10 @@ failure g command =
       other -> tshow other
 
 mkFailure :: Graph Text () -> Text -> Text
-mkFailure g p =
-  failure g (void (constructPath Nothing (smallNID 0) (smallNID 0) plainlyTyped (typed p)))
+mkFailure g p = failure g (mkAt0 p)
+
+mkAt0 :: Text -> Construction
+mkAt0 p = void (constructPath Nothing (smallNID 0) (smallNID 0) plainlyTyped (typed p))
 
 -- | What @tag p \@0@ says on a graph.
 tagFailure :: Graph Text () -> Text -> Text
@@ -561,7 +565,7 @@ spec_refusalAdvice = describe "what a refusal advises applies to the path" do
               <> ") & !{"
               <> intercalate ", " ["@" <> tshow i | i <- [1 .. 200 :: Int]]
               <> "}"
-      said <- withinAllocation (512 * 1024 * 1024) (evaluate (force (refusedWith p)))
+      said <- withinAllocation (512 * 1024 * 1024) (evaluate . force =<< runEff (failureIn (graphOf [1, 2, 3] []) (mkAt0 p)))
       fmap ("(CircularSuppliers)" `isSuffixOf`) said `shouldBe` Just True
   describe "a join after a copied step" do
     it "is suggested where every copy comes the same way" $
