@@ -127,7 +127,8 @@ data WhyNotRead
     NotOnDevice
   | -- | it is so long that it isn't read to show or test it
     TooLong
-  | -- | something is wrong with its file: what to tell the user
+  | -- | something is wrong with its file or its bytes in the database: what to
+    -- tell the user
     AtFault Text
   deriving stock (Eq, Ord, Show, Generic)
   deriving anyclass (NFData)

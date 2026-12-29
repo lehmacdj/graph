@@ -27,6 +27,7 @@ module DAL.Log.Store
     nodeTimes,
     contentBytes,
     contentHere,
+    inlineFirst,
     withLengthOfFile,
 
     -- * Rows
@@ -56,7 +57,7 @@ module DAL.Log.Store
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobLength, tryReadBlob)
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobLength, hashHex, tryReadBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -83,6 +84,7 @@ import Models.NID
 import Models.Node
 import MyPrelude
 import Utils.Base62 (isBase62Char)
+import Utils.PrintedCommand (shellCommand, shellWord)
 
 -- | The place of a node in an edge
 data Place = AsSource | AsLabel | AsSink
@@ -296,13 +298,15 @@ valueOf :: [DataVersion] -> NodeData
 valueOf versions
   | length (asSet (setFromList (map (contentDigest . (.content)) versions))) > 1 =
       Conflict versions
-  | otherwise = case sortOn (not . isInline) (map (.content) versions) of
+  | otherwise = case inlineFirst (map (.content) versions) of
       content@Content {} : _ -> HasData content
       _ -> NoData
-  where
-    isInline = \case
-      Content _ _ (Just _) -> True
-      _ -> False
+
+-- | One version of a content may have it inline and another not
+inlineFirst :: [Content] -> [Content]
+inlineFirst = sortOn \case
+  Content _ _ (Just _) -> False
+  _ -> True
 
 contentDigest :: Content -> Maybe ByteString
 contentDigest = \case
@@ -331,11 +335,19 @@ contentBytes :: Transaction -> Content -> IO (Maybe ByteString)
 contentBytes tx content = tryContentBytes tx content >>= either throwIO pure
 
 -- | 'contentBytes', giving the error of a file that can't be read
--- ('tryReadBlob')
+-- ('tryReadBlob'), or of bytes in the database that aren't the content
 tryContentBytes :: Transaction -> Content -> IO (Either UserError (Maybe ByteString))
 tryContentBytes tx = \case
   Deleted -> pure (Right Nothing)
-  Content _ _ (Just bytes) -> pure (Right (Just bytes))
+  Content digest _ (Just bytes)
+    | contentHash bytes == digest -> pure (Right (Just bytes))
+    | otherwise ->
+        pure . Left . OtherError $
+          "the graph's database has other bytes than their hash says; "
+            <> shellCommand ("ge " <> shellWord (pack (graphDirectory tx)) <> " -e fsck")
+            <> " checks the graph, and says what helps (inline-data-damaged "
+            <> hashHex digest
+            <> ")"
   Content digest _ Nothing ->
     pendingBlob tx digest >>= \case
       Just bytes -> pure (Right (Just bytes))

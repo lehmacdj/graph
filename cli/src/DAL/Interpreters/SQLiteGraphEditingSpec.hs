@@ -384,6 +384,14 @@ spec_transactions = do
     -- setting it again, by another run of the program, repairs the file
     withLogGraph "ge test" (pure ()) g.directory \again -> runOnSQLite again (writeRawData n1 big)
     runOnSQLite g (getRawData n1) `shouldReturn` Just big
+  it "says that a node's data is damaged when the database has other bytes" $ withGraph \g -> do
+    let digest = contentHash "right"
+        bytesAre bytes = execute g.database "UPDATE data SET inline = ? WHERE hash = ?" [SQLBlob bytes, SQLBlob digest]
+    runOnSQLite g (writeRawData n1 "right")
+    bytesAre "wrong"
+    refusedWith g (getRawData n1) ("inline-data-damaged " <> hashHex digest)
+    bytesAre "right"
+    runOnSQLite g (getRawData n1) `shouldReturn` Just "right"
   it "imports a folder in work that grows linearly" do
     -- the first import, and one that finds everything there
     let folder size =

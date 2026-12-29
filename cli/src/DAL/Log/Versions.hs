@@ -57,12 +57,8 @@ versionContent tx n digest =
     >>= withLengthOfFile tx
       . fromMaybe Deleted
       . find ((== digest) . contentDigest)
-      . sortOn (not . isInline)
+      . inlineFirst
       . map (.content)
-  where
-    isInline = \case
-      Content _ _ (Just _) -> True
-      _ -> False
 
 -- | The different contents of the node's data, the earliest first. Data that is
 -- not in conflict has one, or none.
@@ -75,7 +71,6 @@ dataContents tx n = do
     let Hlc wall _ = v.hlc
         written = posixSecondsToUTCTime (fromIntegral wall / 1000)
     zone <- getTimeZone written
-    -- one version of a content may have it inline and another not
     content <- versionContent tx n (contentDigest v.content)
     here <- contentHere tx n content
     label <- deviceLabel conn v.device

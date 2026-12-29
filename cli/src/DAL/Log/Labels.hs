@@ -34,6 +34,7 @@ import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.Log.Store
 import DAL.SQLite.Database (Connection, Mode (..), SQLData (..), query)
+import Data.List.NonEmpty qualified as NE
 import Data.Map.Strict qualified as Map
 import Data.Text.Normalize qualified as Normalize
 import Error.UserError
@@ -172,20 +173,30 @@ labelInfos tx ns =
     texts node = dataVersions conn node >>= textsOf node
     textsOf node versions =
       -- (evaluated, so that no version is kept for it)
-      (setFromList . catMaybes <$!!>) . for versions $ \version -> do
-        content <- withLengthOfFile tx version.content
-        case content of
-          Deleted -> pure Nothing
-          Content digest size _
-            -- a file that is longer than its version says may be a damaged one,
-            -- which only reading it tells
-            | size > longestShownText, content == version.content -> pure (Just (NotRead digest TooLong))
-            | otherwise ->
-                contentHere tx node content >>= \case
-                  Here bytes -> pure (Just (toText digest bytes))
-                  NotHere -> lost digest (blobMissing (graphDirectory tx) (BlobNotDownloaded node digest))
-                  Damaged e -> lost digest e
-                  NotReadable e -> pure (Just (NotRead digest (AtFault (tshow e))))
+      (setFromList . catMaybes <$!!>)
+        . traverse (textOf node)
+        . NE.groupAllWith contentDigest
+        $ inlineFirst (map (.content) versions)
+    -- of versions with the same content, one may have its text here, and
+    -- another not
+    textOf node (stored :| others) =
+      readText node stored >>= \case
+        Just (NotRead _ _) | next : rest <- others -> textOf node (next :| rest)
+        text -> pure text
+    readText node stored = do
+      content <- withLengthOfFile tx stored
+      case content of
+        Deleted -> pure Nothing
+        Content digest size _
+          -- a file that is longer than its version says may be a damaged one,
+          -- which only reading it tells
+          | size > longestShownText, content == stored -> pure (Just (NotRead digest TooLong))
+          | otherwise ->
+              contentHere tx node content >>= \case
+                Here bytes -> pure (Just (toText digest bytes))
+                NotHere -> lost digest (blobMissing (graphDirectory tx) (BlobNotDownloaded node digest))
+                Damaged e -> lost digest e
+                NotReadable e -> pure (Just (NotRead digest (AtFault (tshow e))))
     -- the sync service can bring what a synced graph lacks
     lost digest e =
       rememberedMode tx <&> \mode ->

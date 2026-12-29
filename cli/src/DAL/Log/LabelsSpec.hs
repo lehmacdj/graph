@@ -95,6 +95,44 @@ spec_logLabels = do
       `shouldBe` map plainly [["1"], ["2", "another text"], ["299"], ["300"]]
     texts [n3, smallNID 5] `shouldBe` [plainly [], Just (OtherLabel mempty mempty mempty)]
 
+  it "takes no text from bytes that aren't what their hash says" $ inSystemGraph \g -> do
+    label <- writing g (`labelFor` "keep")
+    let keep = contentHash "keep"
+        bytesAre bytes = execute g.database "UPDATE data SET inline = ? WHERE hash = ?" [SQLBlob bytes, SQLBlob keep]
+    bytesAre "drop"
+    info g label >>= \case
+      PlainLabel texts | [NotRead digest (AtFault why)] <- toList texts -> do
+        digest `shouldBe` keep
+        for_ ["`ge " <> pack g.directory <> " -e fsck`", "(inline-data-damaged "] \part ->
+          why `shouldSatisfy` (part `isInfixOf`)
+      other -> expectationFailure (show other)
+    -- typed text finds it by its hash
+    reading g (`labelsWithText` "keep") `shouldReturn` LabelsFound [label] []
+    reading g (`labelsWithText` "drop") `shouldReturn` LabelsFound [] []
+    bytesAre "keep"
+    info g label `shouldReturn` PlainLabel (setFromList [text "keep"])
+
+  it "reads a text that one version has here and another not" $ inSystemGraph \g -> do
+    label <- writing g (`labelFor` "keep")
+    let keep = contentHash "keep"
+        bytesAre bytes =
+          execute
+            g.database
+            "UPDATE data SET inline = ? WHERE hash = ? AND inline IS NOT NULL"
+            [SQLBlob bytes, SQLBlob keep]
+        isKnown = info g label `shouldReturn` PlainLabel (setFromList (map text ["keep", "other"]))
+    writing g \tx -> do
+      setDataReplacing tx label [] (inlineContent "other")
+      setDataReplacing tx label [] (Content keep 4 Nothing)
+    length <$> reading g (`dataVersions` label) `shouldReturn` 3
+    isKnown
+    -- the file gives it if the bytes in the database are damaged
+    bytesAre "drop"
+    unreadTexts . Label label <$> info g label >>= (`shouldSatisfy` (not . null))
+    storeBlobsFor g ["keep"]
+    isKnown
+    bytesAre "keep"
+
   it "goes by the text that the user gives a system label" $ inSystemGraph \g -> do
     own <- maybe (fail "no label") pure (lookup "description" hierarchyLabels)
     let shown = shownText . Label descriptionLabelNID <$> info g descriptionLabelNID
