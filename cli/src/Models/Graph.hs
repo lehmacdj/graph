@@ -263,9 +263,9 @@ updateNode ::
   Node' n t t a ->
   Graph' n t a ->
   Graph' n t a
-updateNode n g = withEarlyReturn_ do
+updateNode n g = fromMaybe g do
   let nid = n.nid
-  original <- unwrapReturningDefault g $ maybeNodeLookup nid g
+  original <- maybeNodeLookup nid g
   let outgoingAdded = n.outgoing \\ original.outgoing
       outgoingRemoved = original.outgoing \\ n.outgoing
       incomingAdded = n.incoming \\ original.incoming

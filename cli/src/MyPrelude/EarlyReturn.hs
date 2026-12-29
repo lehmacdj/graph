@@ -8,7 +8,6 @@ module MyPrelude.EarlyReturn
     unwrap,
     unwrapM,
     withEarlyReturn,
-    withEarlyReturn_,
     withEarlyReturnIO,
   )
 where
@@ -64,9 +63,6 @@ unwrapM = unwrapReturningDefaultM @m mempty
 
 newtype EarlyReturnResult result = EarlyReturnResult {result :: result}
   deriving stock (Show, Eq, Ord, Generic)
-
-withEarlyReturn_ :: Eff '[EarlyReturn result] result -> result
-withEarlyReturn_ = runPureEff . withEarlyReturn
 
 withEarlyReturnIO ::
   Eff '[EarlyReturn result, IOE] result ->
