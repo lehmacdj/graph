@@ -291,6 +291,40 @@ theorem time_can_repeat :
     stamp 0 [stamp (maxDrift + 1) [stamp 0 []]] = stamp 0 [] := by
   decide
 
+-- The order of changes, and of the data versions that they set. An id has 16
+-- bytes. Read as one number, the first byte highest, ids compare as their
+-- bytes do.
+structure Version where
+  time : Ts
+  id : Nat
+  index : Nat
+  deriving DecidableEq
+
+-- Two changes compare as their versions with the index 0.
+def Version.Before (a b : Version) : Prop :=
+  Clock.Before a.time b.time ∨ a.time = b.time ∧
+    (a.id < b.id ∨ a.id = b.id ∧ a.index < b.index)
+
+theorem order_total {a b : Version} (other : a ≠ b) :
+    a.Before b ∨ b.Before a := by
+  obtain ⟨⟨w, c⟩, i, x⟩ := a
+  obtain ⟨⟨w', c'⟩, i', x'⟩ := b
+  simp only [ne_eq, Version.mk.injEq, Ts.mk.injEq, Version.Before,
+    Clock.Before] at *
+  omega
+
+theorem order_trans {a b c : Version} (x : a.Before b) (y : b.Before c) :
+    a.Before c := by
+  obtain ⟨⟨_, _⟩, _, _⟩ := a
+  obtain ⟨⟨_, _⟩, _, _⟩ := b
+  obtain ⟨⟨_, _⟩, _, _⟩ := c
+  simp only [Version.Before, Clock.Before, Ts.mk.injEq] at *
+  omega
+
+theorem order_irrefl (a : Version) : ¬ a.Before a := by
+  simp only [Version.Before, Clock.Before]
+  omega
+
 -- The range of wall times, which are signed 64-bit integers
 
 abbrev least : Int := -9223372036854775808
