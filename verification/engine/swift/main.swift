@@ -8,7 +8,7 @@
 //              [loss] [ends] [files] [repair] [first] [keys] [merge] [retire] [pause]
 //              [edges] [same] [move] [clocks] [rebuild]
 //              [drift] [hidden] [merged] [many] [parallel] [stopped] [unstored]
-//              [joining] [threads] [kills] [trace]
+//              [joining] [threads] [kills] [damage] [trace]
 //
 //   requests  requests fail, before or after they take effect
 //   outages   during some cycles, half of the requests fail
@@ -60,6 +60,11 @@
 //             if its disk was full
 //   kills     devices keep every file. Between any two steps on a graph's files, a
 //             program can be killed and the power fail, which is tried with copies.
+//   damage    once or twice, a device's database is damaged: a row, an index beside its
+//             table, a page, the end of the WAL or a file of data. Changes that its
+//             log still holds must reach the others, or the device must say something.
+//             What else goes wrong without a word is counted, not a failure.
+//             DAMAGE="a state" in the environment damages only such rows or indexes.
 //   joining   devices that come later join as with ge sync join, and can't be
 //             written until they have read everything. With restore, a backup is
 //             often one that was made before that, also while a move waits.
@@ -243,6 +248,12 @@ final class Device {
     var beginsOld = false
     /// How far its clock is ahead, in milliseconds
     var offset: Int64 = 0
+    /// What was damaged in its database
+    var damage: [String] = []
+    /// The changes that its log still held after that, and those that it made since
+    var owes: Set<String> = []
+    /// The database's file at some time before
+    var olderFile: Data?
     /// A file that is elsewhere, or there but can't be read
     var hidden: (hash: ContentHash, file: URL, away: URL?)?
 
@@ -328,6 +339,14 @@ final class World: @unchecked Sendable {
     /// Each is added once, so nobody shows one whose add it hasn't read.
     var edges: [LogEdge: Int] = [:]
     var names = 0
+    /// What was damaged and how that ended (Damage.swift)
+    var damages = 0, thrown: [String: String] = [:], stepping: Device?
+    /// Damaged devices that were erased, since nothing seemed unsent, with what their logs held
+    var erased: [(Device, Set<String>)] = []
+    /// Failures that damage doesn't excuse
+    var leftBehind: [String] = []
+    /// Each edit of a user by the id of its change
+    var made: [String: Edit] = [:]
     var adds = 0
     /// The adds whose devices may go on
     var claims: Set<Int> = []
@@ -424,6 +443,7 @@ final class World: @unchecked Sendable {
         lastWritten[d.name] = (Int64(times[1])!, wall)
     }
     var lastWritten: [String: (n: Int64, wall: Int64)] = [:]
+    var lastRemoved: Set<Int> = []
 
     /// Nothing that the device has read may be as new as its newest change, unless
     /// the writer's clock was a year ahead of this one.
@@ -612,6 +632,8 @@ final class World: @unchecked Sendable {
 
     /// Whoever says that it is complete must have what was there when it began to join.
     func checkJoined(_ d: Device) async throws {
+        // What a damaged device counts as sent may not be there.
+        guard damages == 0 else { return }
         guard !d.owed.isEmpty, !losesSomething, try await canWrite(d) else { return }
         let lacking = d.owed.subtracting(removed).subtracting(try await facts(d))
         if lacking.isEmpty { return }
@@ -820,11 +842,16 @@ final class World: @unchecked Sendable {
             ):
                 if try await !isAtOld(d) { retired.insert(own) }
                 count(isForced ? "devices retired by force" : "devices retired")
+                let isMissing = heldAndMissing(d) > 0
+                if isMissing, !isForced {
+                    leftBehind.append("\(d.name) retires and holds what the bucket lacks")
+                }
                 // A user who is told that something is only here doesn't erase it.
-                if unsent == 0, files == 0, !isRepairing, !isCalm, devices.count > 1,
+                if unsent == 0, !isMissing, files == 0, !isRepairing, !isCalm, devices.count > 1,
                     d.hidden?.away == nil,
                     devices.contains(where: { $0 === d }), random.chance(0.5),
                     try await isCarriedOver(d) {
+                    if !d.damage.isEmpty { erased.append((d, held(d))) }
                     close(d)
                     devices.removeAll { $0 === d }
                     stops[d.name] = nil
@@ -978,6 +1005,8 @@ final class World: @unchecked Sendable {
 
     /// What is only in the old bucket, or nowhere, when nobody can get it any more
     func countLost() async throws {
+        // There the end looks into the logs instead.
+        if faults.contains("damage") { return }
         var held: Set<Int> = sentTo[place(graph, World.remote)] ?? []
         for d in devices {
             held.formUnion(try await facts(d))
@@ -1173,6 +1202,7 @@ final class World: @unchecked Sendable {
     /// After a complete look, the device has all that the old bucket had when the
     /// look began, and every file of what it shows.
     func checkLook(_ d: Device, _ there: Set<Int>) async throws {
+        guard damages == 0 else { return }
         let shown = try await facts(d)
         let lacking = there.subtracting(removed).subtracting(shown)
         if !lacking.isEmpty { early.append("\(d.name) left without \(list(lacking))") }
@@ -1258,8 +1288,10 @@ final class World: @unchecked Sendable {
         }
         failsFiles = random.chance(0.6)
         defer { failsFiles = false }
-        for _ in 0..<3 { try await edit(other) }
-        try await pass(other, .now)
+        try await tolerate(other) {
+            for _ in 0..<3 { try await self.edit(other) }
+            try await self.pass(other, .now)
+        }
         count("other devices that write during a look")
     }
     var failsFiles = false
@@ -1295,6 +1327,10 @@ final class World: @unchecked Sendable {
 
     func beforeRequest(_ key: String, of requests: Requests? = nil) async throws {
         for d in devices where d.isBusy && d.asked != nil { try await checkRepair(d) }
+        if faults.contains("damage"), !isCalm, depth == 1, random.chance(0.004),
+            let d = devices.first(where: { $0.isBusy }) {
+            try damage(d)
+        }
         if let left = crashIn, depth == 1 {
             crashIn = left - 1
             if left == 0 {
@@ -1330,7 +1366,13 @@ final class World: @unchecked Sendable {
             return
         }
         count("steps in between")
-        if random.chance(0.4) { try await edit(other) } else { try await pass(other) }
+        try await tolerate(other) {
+            if self.random.chance(0.4) {
+                try await self.edit(other)
+            } else {
+                try await self.pass(other)
+            }
+        }
     }
 
     // MARK: Steps
@@ -1341,7 +1383,9 @@ final class World: @unchecked Sendable {
         if !edges.isEmpty { facts.formUnion(try await store.edges().compactMap { edges[$0] }) }
         for node in nodes.keys.sorted(by: { nodes[$0]! < nodes[$1]! }) {
             for version in try await store.dataVersions(of: node) {
-                if let hash = version.content.hash { facts.insert(versions[hash]!) }
+                if let hash = version.content.hash, let fact = fact(of: hash, d) {
+                    facts.insert(fact)
+                }
             }
         }
         return facts
@@ -1349,7 +1393,7 @@ final class World: @unchecked Sendable {
 
     func edit(_ d: Device) async throws {
         let last = isPresent(d) ? newestChange(d) : ""
-        try await makeEdit(d)
+        if faults.contains("damage") { try await record(d) } else { try await makeEdit(d) }
         if faults.contains("clocks"), isPresent(d), newestChange(d) != last { checkTime(d) }
         if faults.contains("drift"), isPresent(d), newestChange(d) != last { checkOrder(d) }
     }
@@ -1440,13 +1484,14 @@ final class World: @unchecked Sendable {
 
     func remove(_ facts: Set<Int>, _ d: Device) {
         removed.formUnion(facts)
+        lastRemoved = facts
         d.unsentRemovals.formUnion(facts)
         for fact in facts { removers[fact, default: []].insert(d.name) }
     }
 
     func versionsShown(_ store: LogStore, _ node: NodeID) async throws -> Set<Int> {
         Set(try await store.dataVersions(of: node).compactMap {
-            $0.content.hash.map { versions[$0]! }
+            $0.content.hash.flatMap { versions[$0] }
         })
     }
 
@@ -1673,6 +1718,7 @@ final class World: @unchecked Sendable {
         to.unsentRemovals = d.unsentRemovals
         (to.asked, to.askedAt, to.entry) = (d.asked, d.askedAt, d.entry)
         to.owed = d.owed
+        (to.damage, to.owes, to.olderFile) = (d.damage, d.owes, d.olderFile)
         to.offset = d.offset
         for (fact, author) in authors where author == d.name { authors[fact] = nil }
         for (fact, names) in origins where names.contains(d.name) {
@@ -1729,6 +1775,7 @@ final class World: @unchecked Sendable {
         mayBeLost.formUnion(d.unsent)
         d.unsent = []
         if let owed = d.backupOwed { d.owed = owed }
+        if !d.damage.isEmpty { d.owes = held(d) }
         note("\(d.name) goes back")
         count("databases that went back")
     }
@@ -1933,96 +1980,104 @@ final class World: @unchecked Sendable {
         throw Impossible(what: "the repair of \(d.name) doesn't end")
     }
 
+    /// Something that happens while faults do
+    func step() async throws {
+        if faults.contains("keys"), random.chance(0.05) { try await syncKeys() }
+        let d = devices.filter { !$0.isBusy }.randomElement(using: &random)!
+        if faults.contains("damage") {
+            stepping = d
+            if try await damageBetween(d) { return }
+        }
+        if faults.contains("many"), random.chance(0.08) {
+            for _ in 0..<Int.random(in: 5...40, using: &random) {
+                try await edit(d)
+                try await pass(d, .now)
+            }
+        }
+        if faults.contains("clocks"), random.chance(0.15) { setClock(d) }
+        if faults.contains("rebuild"), random.chance(0.06) { try await rebuild(d) }
+        if faults.contains("hidden"), random.chance(0.2) { try await bringBack(d) }
+        if leaves {
+            losesOld = random.chance(0.5)
+            if random.chance(0.08), try await isAtOld(d) {
+                if faults.contains("crash"), random.chance(0.6) {
+                    crashIn = .random(in: 0..<60, using: &random)
+                }
+                isOut = faults.contains("outages") && random.chance(0.3)
+                try await leave(d)
+                (isOut, crashIn) = (false, nil)
+                return
+            }
+        }
+        if faults.contains("retire"), random.chance(0.12) {
+            if faults.contains("crash"), random.chance(0.4) {
+                crashIn = .random(in: 0..<30, using: &random)
+            }
+            isOut = faults.contains("outages") && random.chance(0.3)
+            try await retireOrRejoin(d)
+            (isOut, crashIn) = (false, nil)
+            return
+        }
+        if faults.contains("merged"), random.chance(0.08) { try await merge() }
+        if faults.contains("pause"), random.chance(0.05) {
+            try await pause(d)
+            return
+        }
+        switch Double.random(in: 0..<1, using: &random) {
+        case ..<0.4: try await edit(d)
+        case ..<0.86:
+            if faults.contains("crash"), random.chance(0.3) {
+                crashIn = .random(in: 0..<30, using: &random)
+            }
+            if faults.contains("repair"), random.chance(0.15) { try await ask(d) }
+            if faults.contains("stopped"), random.chance(0.3) {
+                stopIn = .random(in: 0..<30, using: &random)
+            }
+            isOut = faults.contains("outages") && random.chance(0.3)
+            try await pass(d)
+            isOut = false
+            (crashIn, stopIn) = (nil, nil)
+        case ..<(startsLocal ? 0.885 : 0.88):
+            if devices.count < (leaves ? 6 : 4) { try await addDevice() }
+        case ..<0.89:
+            if faults.contains("gone"), devices.count > 2 {
+                close(d)
+                devices.removeAll { $0 === d }
+                stops[d.name] = nil
+                if leaves { try await countLost() } else { mayBeLost.formUnion(d.unsent) }
+                // What only it removed, without having sent that, is still there.
+                for fact in d.unsentRemovals {
+                    removers[fact]?.remove(d.name)
+                    if removers[fact]?.isEmpty == true { removed.remove(fact) }
+                }
+                note("\(d.name) disappears")
+                count("devices that disappear")
+            }
+        case ..<0.91: if !faults.isDisjoint(with: ["loss", "status"]) { try await lose() }
+            if faults.contains("plant") { try await plant() }
+            if !faults.isDisjoint(with: ["back", "older"]) { try await replaceBucket() }
+            if faults.contains("empty"), random.chance(0.5) { try await empty() }
+            if faults.contains("ends") { try await loseEnd() }
+            if faults.contains("files") { try await loseFile() }
+            if faults.contains("repair") { try await ask(d) }
+        case ..<0.94:
+            if faults.contains("copy"), devices.count < (leaves ? 7 : 5) { try copy(d) }
+        default:
+            if faults.contains("restore") {
+                try await disk(d)
+                if leaves { try await countLost() }
+            }
+        }
+    }
+
     func run() async throws -> [String] {
         if startsLocal {
             try await beginLocally()
         } else {
             for _ in 0..<(merges ? 4 : 2) { try await addDevice() }
         }
-        for _ in 0..<45 {
-            if faults.contains("keys"), random.chance(0.05) { try await syncKeys() }
-            let d = devices.filter { !$0.isBusy }.randomElement(using: &random)!
-            if faults.contains("many"), random.chance(0.08) {
-                for _ in 0..<Int.random(in: 5...40, using: &random) {
-                    try await edit(d)
-                    try await pass(d, .now)
-                }
-            }
-            if faults.contains("clocks"), random.chance(0.15) { setClock(d) }
-            if faults.contains("rebuild"), random.chance(0.06) { try await rebuild(d) }
-            if faults.contains("hidden"), random.chance(0.2) { try await bringBack(d) }
-            if leaves {
-                losesOld = random.chance(0.5)
-                if random.chance(0.08), try await isAtOld(d) {
-                    if faults.contains("crash"), random.chance(0.6) {
-                        crashIn = .random(in: 0..<60, using: &random)
-                    }
-                    isOut = faults.contains("outages") && random.chance(0.3)
-                    try await leave(d)
-                    (isOut, crashIn) = (false, nil)
-                    continue
-                }
-            }
-            if faults.contains("retire"), random.chance(0.12) {
-                if faults.contains("crash"), random.chance(0.4) {
-                    crashIn = .random(in: 0..<30, using: &random)
-                }
-                isOut = faults.contains("outages") && random.chance(0.3)
-                try await retireOrRejoin(d)
-                (isOut, crashIn) = (false, nil)
-                continue
-            }
-            if faults.contains("merged"), random.chance(0.08) { try await merge() }
-            if faults.contains("pause"), random.chance(0.05) {
-                try await pause(d)
-                continue
-            }
-            switch Double.random(in: 0..<1, using: &random) {
-            case ..<0.4: try await edit(d)
-            case ..<0.86:
-                if faults.contains("crash"), random.chance(0.3) {
-                    crashIn = .random(in: 0..<30, using: &random)
-                }
-                if faults.contains("repair"), random.chance(0.15) { try await ask(d) }
-                if faults.contains("stopped"), random.chance(0.3) {
-                    stopIn = .random(in: 0..<30, using: &random)
-                }
-                isOut = faults.contains("outages") && random.chance(0.3)
-                try await pass(d)
-                isOut = false
-                (crashIn, stopIn) = (nil, nil)
-            case ..<(startsLocal ? 0.885 : 0.88):
-                if devices.count < (leaves ? 6 : 4) { try await addDevice() }
-            case ..<0.89:
-                if faults.contains("gone"), devices.count > 2 {
-                    close(d)
-                    devices.removeAll { $0 === d }
-                    stops[d.name] = nil
-                    if leaves { try await countLost() } else { mayBeLost.formUnion(d.unsent) }
-                    // What only it removed, without having sent that, is still there.
-                    for fact in d.unsentRemovals {
-                        removers[fact]?.remove(d.name)
-                        if removers[fact]?.isEmpty == true { removed.remove(fact) }
-                    }
-                    note("\(d.name) disappears")
-                    count("devices that disappear")
-                }
-            case ..<0.91: if !faults.isDisjoint(with: ["loss", "status"]) { try await lose() }
-                if faults.contains("plant") { try await plant() }
-                if !faults.isDisjoint(with: ["back", "older"]) { try await replaceBucket() }
-                if faults.contains("empty"), random.chance(0.5) { try await empty() }
-                if faults.contains("ends") { try await loseEnd() }
-                if faults.contains("files") { try await loseFile() }
-                if faults.contains("repair") { try await ask(d) }
-            case ..<0.94:
-                if faults.contains("copy"), devices.count < (leaves ? 7 : 5) { try copy(d) }
-            default:
-                if faults.contains("restore") {
-                    try await disk(d)
-                    if leaves { try await countLost() }
-                }
-            }
-        }
+        for _ in 0..<45 { try await tolerate(nil) { try await self.step() } }
+        if faults.contains("damage") { return try await endWithDamage() }
         isCalm = true
         var bad0: [String] = []
         note("calm")
@@ -2097,7 +2152,7 @@ final class World: @unchecked Sendable {
         }
         try await syncKeys()
         for _ in 0..<2 { try await pass(new, .now) }
-        var bad = self.early + bad0
+        var bad = self.early + leftBehind + bad0
         if startsLocal { bad += try await leaveOutRefused(heldBy) }
         if faults.contains("rebuild") { for d in devices { try await rebuild(d) } }
         let all = devices.map { tables($0) }
@@ -2245,7 +2300,7 @@ final class World: @unchecked Sendable {
         }
         for hash in blobs.sorted() { try await store.want(hash) }
         _ = try await engine(of: d, store).serveWants()
-        return Set(blobs.filter { !store.blobs.contains($0) }.map { versions[$0]! })
+        return Set(blobs.filter { !store.blobs.contains($0) }.compactMap { fact(of: $0, d) })
     }
 
     func end() {
@@ -2301,7 +2356,7 @@ let known: Set = [
     "requests", "outages", "crash", "between", "copy", "restore", "gone", "status", "plant",
     "back", "older", "empty", "loss", "ends", "files", "repair", "first", "keys", "merge",
     "retire", "pause", "edges", "same", "move", "clocks", "rebuild", "drift", "hidden", "merged",
-    "many", "parallel", "stopped", "unstored", "joining", "threads", "kills",
+    "many", "parallel", "stopped", "unstored", "joining", "threads", "kills", "damage",
     "trace",
 ]
 let wrong = [
@@ -2310,6 +2365,8 @@ let wrong = [
         ? "first can't be combined with merge or move" : nil,
     faults.contains("keys") && !faults.contains("first") ? "keys needs first" : nil,
     faults.contains("same") && !faults.contains("merge") ? "same needs merge" : nil,
+    faults.contains("damage") && !faults.isSubset(of: World.besideDamage)
+        ? "damage can only be combined with \(World.besideDamage.sorted())" : nil,
 ].compactMap { $0 }
 if !wrong.isEmpty {
     print(wrong.joined(separator: "\n"))
@@ -2341,7 +2398,8 @@ for seed in first..<first + runs {
         if !bad.isEmpty {
             failed += 1
             if world.stops.isEmpty { silent += 1 }
-            if world.stops.isEmpty || failed <= 2 || faults.contains("trace") {
+            if world.stops.isEmpty || failed <= 2 || faults.contains("trace")
+                || faults.contains("damage") {
                 print("seed \(seed):", bad.joined(separator: "; "), world.stops)
             }
         }
