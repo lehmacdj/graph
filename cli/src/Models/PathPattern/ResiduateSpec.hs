@@ -347,6 +347,20 @@ spec_walkExamples = describe "what mk creates" do
     it "mk a/~a + (zz & a/~a) creates 0 -a-> new1, either way round" do
       mk empty' "a/~a ++ (zz & a/~a)" `shouldBe` Creates ["0 -a-> new1"]
       mk empty' "(zz & a/~a) ++ a/~a" `shouldBe` Creates ["0 -a-> new1"]
+    it "two new nodes are not one: mk (a & b) + ((a & b)/@ & c) asks" $
+      -- the second creates as many nodes and all of the labels, but its a
+      -- and its b lead to one node
+      mk empty' "(a & b) ++ ((a & b)/@ & c)"
+        `shouldBe` Asks
+          [ ["0 -a-> new1", "0 -b-> new2"],
+            ["0 -a-> new1", "0 -b-> new1", "0 -c-> new2"]
+          ]
+    it "a possibility is listed once, also with one much like it between its two walks" $
+      mk empty' "(a/c/d & b/c/e) ++ (a/c/e & b/c/d) ++ (b/c/e & a/c/d)"
+        `shouldBe` Asks
+          [ ["0 -a-> new1", "0 -b-> new4", "new1 -c-> new2", "new2 -d-> new3", "new4 -c-> new5", "new5 -e-> new6"],
+            ["0 -a-> new1", "0 -b-> new4", "new1 -c-> new2", "new2 -e-> new3", "new4 -c-> new5", "new5 -d-> new6"]
+          ]
     it "mk (a & a/@3)/~x/(a + b) with 0 -x-> 3 creates 0 -a-> 3" $
       mk (graphOf [] [(0, "x", 3)]) "(a & a/@3)/~x/(a ++ b)"
         `shouldBe` Creates ["0 -a-> 3"]

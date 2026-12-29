@@ -349,6 +349,10 @@ spec_completionTransitions = do
     after' [path| b/@/(y & z) |] `shouldBe` shows' []
     after' [path| (a & b)/@ |] `shouldBe` shows' []
     after' [path| (b & c)/@ |] `shouldBe` shows' ["z"]
+  it "offers around a loop only the labels of a node that the loop returns to" do
+    -- x leads from 1 to 1 and to 2, but from 2 only to 1
+    let g = graphWithEdges [edge' 0 ("a" :: Text) 1, edge' 0 "a" 2, edge' 1 "x" 1, edge' 1 "x" 2, edge' 2 "x" 1, edge' 2 "y" 3]
+    fst (offers g [path| a/@/(@ & x)/@ |]) `shouldBe` show [P.ByText "x" :: P.TypedLabel]
   it "doesn't go through all matches of a path" do
     -- each label leads from the origin to one node, so that 3 sides of an & have
     -- 300 ^ 3 matches

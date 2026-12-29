@@ -471,6 +471,19 @@ spec_suggestPath = describe "suggestPaths" do
   it "has no line where copies of a step went different ways: mk a/(b & c)" $
     map isJust (suggestionsIn (graphWithEdges [edge' 1 "a" 2, edge' 1 "a" 3]) [path| a/(b & c) |])
       `shouldMatchList` [True, True, False, False]
+  it "writes the same lines whatever order the sides are written in: mk (x & y)/(a/@ | a | b)" $
+    -- the walk that takes a alone is the same with a/@: one is written
+    suggestionsIn (graphWithEdges []) [path| (x & y)/(a/@ | a | b) |]
+      `shouldBe` suggestionsIn (graphWithEdges []) [path| (x & y)/(b | a | a/@) |]
+  it "shows no line that no command runs: mk a/!{@2} & (l/a/(c & d) & b)/(e & f)" do
+    -- the refused path has one walk, in which every copy of the later a goes
+    -- to the node that the first a creates; that is a possibility here too
+    let g = graphWithEdges [edge' 1 "a" 2, edge' 1 "l" 1]
+        p = [path| a/!{@000000000002} & (l/a/(c & d) & b)/(e & f) |]
+        refused = [path| a/!{@000000000002} & (l/a/!{@000000000002}/(c & d) & b)/(e & f) |]
+    checkCopies refused `shouldSatisfy` isLeft
+    length (possibilitiesIn g refused) `shouldBe` 1
+    suggestionsIn g p `shouldSatisfy` notElem (Just (renderSurfacePath refused))
   it "shows no line that would create something else: mk (a & b)/(@ + a)" $
     -- For the possibility in which the first a goes round the loop at the
     -- current node and the last a goes round it again, the line would be
