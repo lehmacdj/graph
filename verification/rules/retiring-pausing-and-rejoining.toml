@@ -627,6 +627,14 @@ gap = "Directory membership is checked after retirement, not the order."
 
 [[rule]]
 section = "rejoining"
+text = "It needs no complete listing, since it takes no edits before the join ends."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#whileJoining",
+]
+ge = "-"
+
+[[rule]]
+section = "rejoining"
 text = "Another device can't retire it, since it has no status until the join ends (`device-has-no-status`)."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#whileJoining"]
 ge = "-"
@@ -777,6 +785,29 @@ app = [
 ]
 ge = "-"
 gap = "Only rejoining is tried."
+
+[[rule]]
+section = "retiring-this-device"
+text = "Then it makes a complete listing, so that `missing_changes` tells what the bucket lacks now, and not at the last daily listing: afterwards the user may erase the device, and nobody can notice any more."
+formal = ["engine/swift/main.swift#ask"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChangeThatNoListingHasShown",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#markDamagedSinceTheLastListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#listingFindsAnUnsentEdit",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#waitsForTheListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#stopBeforeTheListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#stopAfterTheListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#listingFromLongAgo",
+]
+ge = "-"
+
+[[rule]]
+section = "retiring-this-device"
+text = "If a newer program has written to the bucket, no listing can tell what is missing, so retiring is refused without `--force` (`upgrade-needed`)."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#newerFormatInTheBucket",
+]
+ge = "-"
 
 [[rule]]
 section = "retiring-this-device"
