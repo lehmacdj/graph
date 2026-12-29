@@ -153,4 +153,4 @@ Questions that must be answered before real data syncs, or before the owner's gr
   - Listing the items and reading their attributes, the access key id in `kSecAttrGeneric` included, needs no secret and shows no prompt.
   - A device that was removed from the Apple account no longer receives synchronizable items.
   - Joining a graph in the app, and syncing on an iPhone, work with a signed build and a real bucket.
-- **Before the owner's graph is migrated:** the format is frozen and the owner is comfortable with it. The graph's data files must be on the device, because every blob is stored. The graph is imported only after a trial on a copy. `check-types` has run on the graph imported for the trial, and the owner has looked at its list.
+- **Before the owner's graph is migrated:** the format is frozen and the owner is comfortable with it. The graph's data files must be on the device, because every blob is stored. The trial on a copy succeeded, and `ge fsck` and `check-types` found nothing in the imported graph. The import has changed since then, so the final one runs both again before the old graph is put away.
