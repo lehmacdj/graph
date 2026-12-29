@@ -467,18 +467,43 @@ spec_fsckSQLite = do
               <> more
               <> "}]}"
           pure [("HOME", home)]
+        -- take all rows out of the index of the changes that aren't sent
+        hideUnsent dir = do
+          [[SQLInteger page, SQLText definition]] <- select dir "SELECT rootpage, sql FROM sqlite_schema WHERE name = 'change_not_sent'"
+          sql dir "UPDATE change SET not_sent = 0"
+          sql dir "PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'change_not_sent'"
+          sql dir "UPDATE change SET not_sent = 1"
+          sql dir $
+            "PRAGMA writable_schema = ON; INSERT INTO sqlite_schema VALUES ('index', 'change_not_sent', 'change', "
+              <> tshow page
+              <> ", "
+              <> quoted definition
+              <> ")"
         refused title statements entry why = it title $ inGraph \dir' -> do
           dir <- canonicalizePath dir'
           sql dir (synced <> damagedChange <> statements)
           isDamagedWith (entry dir) NoRebuild ["not now, since " <> why, "join the graph again"] dir
-          (_, out, _) <- fsck dir
+          (_, out, _) <- withSystemTempDirectory "ge-home" \home -> do
+            variables <- entry dir home
+            fsckWith (const variables) dir
           out `shouldNotSatisfy` (repairCommand dir `isInfixOf`)
     it "a repair of a graph that syncs" $ inGraph \dir' -> do
       dir <- canonicalizePath dir'
       sql dir (synced <> damagedChange)
       isDamagedWith (entryIn "" dir) NoRebuild ["While the sync service runs, " <> repairCommand dir] dir
-    refused "no repair of one that has no entry" "" (\_ _ -> pure []) "the graph isn't set up"
-    refused "no repair of one that is paused" "" (entryIn ", \"pausedSince\": \"2027-01-15T08:00:00Z\"") "its syncing is paused. `ge sync resume "
+    it "what comes before the repair of a graph that doesn't sync here" $ do
+      for_
+        [ ("add", "sets it up to sync on this device again", \_ _ -> pure []),
+          ("resume", "starts its syncing again", entryIn ", \"pausedSince\": \"2027-01-15T08:00:00Z\"")
+        ]
+        \(command, does, entry) -> inGraph \dir' -> do
+          dir <- canonicalizePath dir'
+          sql dir (synced <> damagedChange)
+          isDamagedWith
+            (entry dir)
+            NoRebuild
+            ["Keep the graph's directory. `ge sync " <> command <> " " <> pack dir <> "` " <> does <> ". After that, while the sync service runs, " <> repairCommand dir]
+            dir
     refused "no repair of one whose entry is for another graph" "" (entryOf (pack (replicate 32 'a')) "") "the sync service is set up for another graph"
     for_ ["mode", "device_id", "graph_id"] \key ->
       refused ("no repair of one without its " <> unpack key) ("DELETE FROM meta WHERE key = '" <> key <> "'") (entryIn "") "its mode, its graph id or its device id"
@@ -502,6 +527,22 @@ spec_fsckSQLite = do
         dir
       (_, out, _) <- fsck dir
       out `shouldNotSatisfy` (repairCommand dir `isInfixOf`)
+    it "how many changes aren't uploaded by the log, not by an index that is damaged" $ inGraph \dir -> do
+      sql dir (synced <> "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;")
+      hideUnsent dir
+      isDamaged Rebuilding ["5 changes may not have been uploaded", "fsck can't tell whether the log has lost changes"] dir
+      sql dir damagedChange
+      isDamaged NoRebuild ["5 changes aren't uploaded. What they say is only in this directory, and no command can send it from there"] dir
+      sql dir "UPDATE change SET bytes = zeroblob(length) WHERE n = 2"
+      page <- rootOf dir "sqlite_autoindex_change_1"
+      overwrite dir ((page - 1) * 4096) (B.replicate 4096 0x5a)
+      isDamaged NoRebuild ["Changes may not be uploaded"] dir
+    it "a rebuild that makes the index of what isn't uploaded again" $ inGraph \dir -> do
+      sql dir synced
+      hideUnsent dir
+      isDamaged Rebuilding ["(database-damaged)", "5 changes may not have been uploaded, since the index that says so is damaged. The sync service can send what it lacks after the rebuild"] dir
+      tryRebuild Rebuilding [] dir
+      select dir "SELECT count(*) FROM change INDEXED BY change_not_sent WHERE not_sent = 1" `shouldReturn` [[SQLInteger 5]]
     it "a rebuild that meets what it applied already, and begins again" $ inGraph \dir -> do
       sql dir "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1 WHERE n = 2"
       isDamaged Rebuilding ["the table node has something of a change that is still to be applied"] dir

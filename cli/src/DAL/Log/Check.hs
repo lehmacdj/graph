@@ -29,6 +29,7 @@ import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
 import DAL.Log.Places (isInICloudDrive, isWithin)
 import DAL.Log.ServiceConfiguration (Configured (Configured), Entry (..), Place (..), configured)
+import DAL.Log.ServiceConfiguration qualified as Service
 import DAL.Log.Store (applyAction, nidValue, toNID)
 import DAL.SQLite.Database
 import Data.ByteString qualified as B
@@ -217,14 +218,21 @@ data Outcome = Outcome
     -- | whether a newer program wrote what a rebuild has to read
     needsNewer :: Bool,
     maintenance :: Maybe Text,
-    -- | how many changes aren't uploaded, if that can be read
+    -- | how many changes aren't uploaded, by the log itself. Nothing if that isn't
+    -- certain
     unsent :: Maybe Int,
+    -- | how many of them the index lacks by which the sync service finds them
+    unfound :: Int,
+    -- | whether SQLite's check found damage, which emptying the tables cures
+    isCured :: Bool,
     -- | why @ge sync repair@ would be refused, if it would
-    noRepair :: Maybe Text
+    noRepair :: Maybe Text,
+    -- | what has to come before it, if anything: a command, and what that does
+    beforeRepair :: Maybe (Text, Text)
   }
 
 noOutcome :: Outcome
-noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, needsNewer = False, maintenance = Nothing, unsent = Nothing, noRepair = Just "its database can't be read"}
+noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, needsNewer = False, maintenance = Nothing, unsent = Nothing, unfound = 0, isCured = False, noRepair = Just "its database can't be read", beforeRepair = Nothing}
 
 -- | What helps against these problems, for the graph in this directory. A command is
 -- named only if it isn't refused. The files come first: ge backup, which is named
@@ -262,7 +270,13 @@ advice dir outcome problems =
            then
              "The tables can be made again from the log. That "
                <> keepsTheLog outcome.mode
-               <> ". But something can come back whose removal the log has lost, or has in a change that waits. So"
+               <> ". But something can come back whose removal the log has lost, or has in a change that waits. "
+               <> (if outcome.isCured then "Because of the damage, fsck can't tell whether the log has lost changes. What only the tables still say of them would go. " else "")
+               <> ( if outcome.unfound > 0 && outcome.mode == Just Synced
+                      then counted outcome.unfound "change" <> " may not have been uploaded, since the index that says so is damaged. The sync service can send what it lacks after the rebuild. "
+                      else ""
+                  )
+               <> "So"
                <> " make a backup of the graph with ge backup first, and then run "
                <> shellCommand ("ge sync rebuild " <> shellWord dir)
                <> ". It needs the sync service of the Nodal app, also for a graph that isn't synced"
@@ -291,14 +305,16 @@ advice dir outcome problems =
       sendUnsent <> ". Then move the directory away as a whole and join the graph again with ge sync join. Keep the old one"
     sendUnsent = case outcome.noRepair of
       Nothing ->
-        "While the sync service runs, "
+        maybe "While" (\(command, does) -> shellCommand (command <> shellWord dir) <> " " <> does <> ". After that, while") outcome.beforeRepair
+          <> " the sync service runs, "
           <> shellCommand ("ge sync repair " <> shellWord dir)
           <> " sends what only this device has, as far as it can be read"
       -- (the sync service goes on with a rebuild before it sends anything)
       Just why -> case outcome.unsent of
         Just 0 -> "Every change is uploaded"
         unsent ->
-          maybe "What isn't uploaded" (\n -> counted n "change" <> (if n == 1 then " isn't uploaded. What it says" else " aren't uploaded. What they say")) unsent
+          maybe "Changes may not be uploaded" (\n -> counted n "change" <> (if n == 1 then " isn't uploaded" else " aren't uploaded")) unsent
+            <> (if unsent == Just 1 then ". What it says" else ". What they say")
             <> " is only in this directory"
             <> if outcome.maintenance == Just "rebuilding"
               then ", and no command can send it from there, since the rebuild can't go on"
@@ -346,7 +362,7 @@ copyForCheck report checkThere source scratch = do
 -- scratch directory and the copy in it
 checkCopy :: Report -> FilePath -> FilePath -> Connection -> IO Outcome
 checkCopy report source scratch copy = do
-  isCured <- fromMaybe False <$> part report "SQLite's own check" (checkDatabase report scratch copy)
+  (isSound, isCured) <- fromMaybe (False, False) <$> part report "SQLite's own check" (checkDatabase report scratch copy)
   -- for the tables that a rebuild empties
   let partOfTables = partCuredBy report (if isCured then Rebuild else Replace)
   try (handle (throwIO . databaseFailure) (checkGraph source copy)) >>= \case
@@ -388,7 +404,16 @@ checkCopy report source scratch copy = do
                 (if l.needlesslyWaiting == 1 then "1 change that this ge can read waits" else tshow l.needlesslyWaiting <> " changes that this ge can read wait")
                   <> " for an update of the sync service, without effect until then, also after a rebuild"
       unless (maybe False (\l -> l.unread == 0 && l.newer == 0) logged) $ notChecked report "check-incomplete" "files that only the changes name which can't be read"
-      unsent <- part report "how many changes aren't uploaded" (query copy "SELECT count(*) FROM change WHERE not_sent = 1" [])
+      let countOf statement =
+            part report "how many changes aren't uploaded" $
+              query copy ("SELECT count(*) FROM " <> statement) [] <&> \rows -> headMay [fromIntegral n | [SQLInteger n] <- rows]
+          inTheLog = "change NOT INDEXED WHERE not_sent <> 0"
+      -- (never by the index, which may be what is damaged)
+      unsent <- if isSound || isCured then join <$> countOf inTheLog else pure Nothing
+      unfound <-
+        if isCured
+          then join <$> countOf ("(SELECT n FROM " <> inTheLog <> " EXCEPT SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)")
+          else pure (Just 0)
       files <- fromMaybe 0 <$> part report "the names of files" (checkFiles report source mode replay)
       pure
         Outcome
@@ -398,7 +423,10 @@ checkCopy report source scratch copy = do
             canRebuild,
             needsNewer = maybe False ((> 0) . (.newer)) logged,
             maintenance,
-            unsent = headMay [fromIntegral count | [SQLInteger count] <- fold unsent],
+            unsent,
+            -- (or all, if it can't be read)
+            unfound = fromMaybe (fromMaybe 0 unsent) unfound,
+            isCured,
             noRepair =
               if
                 | isNothing mode || isNothing graph -> Just "its mode, its graph id or its device id can't be read"
@@ -409,13 +437,12 @@ checkCopy report source scratch copy = do
                       | Just e.place.graph /= graph ->
                           Just "the sync service is set up for another graph in this directory"
                       | isJust e.origin || not (null e.recoveries) -> Just "a move or a merge of it isn't finished"
-                      | isJust e.pausedSince ->
-                          Just $
-                            "its syncing is paused. "
-                              <> shellCommand ("ge sync resume " <> shellWord (pack source))
-                              <> " starts it again. Then run fsck again"
                       | otherwise -> Nothing
-                | otherwise -> Just "the graph isn't set up to sync on this device"
+                | Service.Unreadable why <- entry -> Just ("its entry in the configuration of the sync service can't be read: " <> why)
+                | otherwise -> Nothing,
+            beforeRepair = case entry of
+              Configured e -> ("ge sync resume ", "starts its syncing again") <$ e.pausedSince
+              _ -> Just ("ge sync add ", "sets it up to sync on this device again")
           }
 
 -- | The graph's mode, its maintenance, whether its device is retired, and its id, if
@@ -444,9 +471,10 @@ maintenances :: Text
 maintenances = "'joining', 'rebuilding', 'migrating', 'removing'"
 
 -- | SQLite's own check, of its pages and of what it knows of the rows and indexes.
--- Whether it finds damage that emptying the tables cures which a rebuild makes again.
--- This is tried on the copy, in this directory, as the rebuild does it.
-checkDatabase :: Report -> FilePath -> Connection -> IO Bool
+-- Whether it finds no damage, and whether it finds some that is cured by emptying the
+-- tables that a rebuild makes again, and by making those indexes of the log again that a
+-- rebuild makes. This is tried on the copy, in this directory, as the rebuild does it.
+checkDatabase :: Report -> FilePath -> Connection -> IO (Bool, Bool)
 checkDatabase report scratch copy = do
   damage <- damageOf most copy
   isCured <-
@@ -456,6 +484,8 @@ checkDatabase report scratch copy = do
         bracket (openConnection (scratch </> databaseFileName)) closeDatabase \conn -> do
           executeScript conn $
             "BEGIN IMMEDIATE; " <> concat ["DELETE FROM " <> table.name <> "; " | table <- comparedTables]
+          indexes <- query conn "SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN ('change_open', 'change_not_sent')" []
+          for_ [name | [SQLText name] <- indexes] \name -> executeScript conn ("REINDEX " <> name)
           null <$> damageOf 1 conn
   for_ damage \problem ->
     foundOne
@@ -465,7 +495,7 @@ checkDatabase report scratch copy = do
       ("SQLite's check of the database found: " <> shortened 300 (intercalate ", " (T.lines problem)))
   when (length damage >= most) $
     report.say "SQLite's check stopped there, and there may be more"
-  pure isCured
+  pure (null damage, isCured)
   where
     most = 20
 

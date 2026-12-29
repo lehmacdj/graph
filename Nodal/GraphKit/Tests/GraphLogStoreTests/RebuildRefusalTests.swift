@@ -294,7 +294,7 @@ import Testing
         }()
         let roots = try await scratch.roots(in: "template-false", [
             "edge", "node", "node_time", "tombstone", "data", "edge_slo", "edge_los", "edge_ols",
-            "node_n", "data_n", "data_hash",
+            "node_n", "data_n", "data_hash", "change_open", "change_not_sent",
         ])
         let directory = scratch.root.appending(path: "damaged")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -393,6 +393,7 @@ import Testing
                 try await store.rebuildFromLog()
             } throws: {
                 "\($0)".hasSuffix("(database-damaged)")
+                    && "\($0)".contains("which waits or is invalid, can't be read here") == isUnreadable
             }
             #expect(try await store.maintenance() == nil)
         }()
@@ -413,19 +414,104 @@ import Testing
 
     /// The edits that only this device has are never given up without a word.
     @Test func saysHowTheEditsAreKept() {
-        func text(_ mode: LogStore.Mode?, isUnfinished: Bool, unsent: Int?) -> String {
-            "\(RebuildRefusal(directory: "/g", isUnfinished: isUnfinished, isDamage: true, mode: mode, unsent: unsent))"
+        func text(
+            _ mode: LogStore.Mode?, isUnfinished: Bool, unsent: Int?, isLogDamaged: Bool = true,
+            unreadable: [RebuildRefusal.Unreadable] = []
+        ) -> String {
+            let refusal = RebuildRefusal(
+                directory: "/g", isUnfinished: isUnfinished, isDamage: true,
+                isLogDamaged: isLogDamaged, mode: mode, unsent: unsent, unreadable: unreadable)
+            #expect("\(refusal)".contains("Keep the directory /g. "))
+            return "\(refusal)"
         }
-        #expect(text(.local, isUnfinished: false, unsent: 3).contains("only a backup can take its"))
+        let local = text(.local, isUnfinished: false, unsent: 3)
+        #expect(local.contains("Nothing repairs a damaged log, so only a backup can take its"))
+        #expect(!text(.local, isUnfinished: false, unsent: 3, isLogDamaged: false).contains("log,"))
         let synced = text(.synced, isUnfinished: false, unsent: 3)
         #expect(synced.contains("`ge sync repair /g` sends what only this device has"))
-        #expect(synced.contains("once the directory /g is moved away as a whole. Keep that one"))
+        #expect(synced.contains("`ge sync add /g` comes first"))
         let stuck = text(.synced, isUnfinished: true, unsent: 3)
         #expect(stuck.contains("3 changes aren't uploaded"))
-        #expect(stuck.contains("no command can send it from there now, so keep the directory"))
+        #expect(stuck.contains("no command can send it from there now"))
         #expect(!stuck.contains("ge sync repair"))
         #expect(!text(.synced, isUnfinished: true, unsent: 0).contains("no command"))
-        #expect(text(.synced, isUnfinished: true, unsent: nil).contains("no command can send it"))
+        #expect(text(.synced, isUnfinished: true, unsent: nil).contains("may not be uploaded"))
+        let both = text(
+            .synced, isUnfinished: false, unsent: 1, isLogDamaged: false,
+            unreadable: [.init(change: "a", isSent: true), .init(change: "b", isSent: false)])
+        #expect(both.contains("The change a, which waits or is invalid, can't be read here. The bucket"))
+        #expect(both.contains("The change b, which waits or is invalid, can't be read here, and may not"))
+    }
+
+    /// The indexes that say which changes aren't sent, and which are still to be applied, are
+    /// made again from the log. With such damage, the engine would never send some of them, and
+    /// a rebuild that goes on would leave some out.
+    @Test(arguments: ["change_not_sent", "change_open"], [false, true])
+    func wrongIndexOfTheLog(index: String, isGoingOn: Bool) async throws {
+        let store = try await store()
+        let whole = try await store.state()
+        if isGoingOn { try await rewind(store) }
+        let found = index == "change_open"
+            ? "SELECT n FROM change WHERE state IN (1, 2) ORDER BY n"
+            : "SELECT n FROM change WHERE not_sent = 1 ORDER BY n"
+        let all = try await store.rows(found)
+        #expect(!all.isEmpty)
+        try await hide(index, in: store)
+        #expect(try await store.rows(found).isEmpty)
+        try await store.expectWhole(whole)
+        let after = try await store.rows(found)
+        // The one in state 1 is applied then.
+        #expect(after == (index == "change_open" && isGoingOn ? Array(all.dropFirst()) : all))
+    }
+
+    /// Takes all rows out of one of these indexes.
+    private func hide(_ index: String, in store: LogStore) async throws {
+        try await store.run("CREATE TABLE old AS SELECT n, state, not_sent FROM change")
+        try await store.run(
+            index == "change_open"
+                ? "UPDATE change SET state = 3 WHERE state IN (1, 2)" : "UPDATE change SET not_sent = 0")
+        try await store.run(store.unchecked("change", index: index, """
+            UPDATE change SET (state, not_sent) =
+              (SELECT state, not_sent FROM old WHERE old.n = change.n)
+            """))
+        try await store.run("DROP TABLE old")
+        #expect(try await store.rows("PRAGMA integrity_check") != [[.text("ok")]])
+    }
+
+    /// The count comes from the log, not from the index that is damaged, and isn't claimed if
+    /// the log itself is.
+    @Test(arguments: [false, true]) func countsWhatIsNotSent(isTableDamaged: Bool) async throws {
+        let store = try await store()
+        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
+        try await interrupt(store)
+        try await hide("change_not_sent", in: store)
+        try await store.run(
+            isTableDamaged
+                ? store.unchecked(
+                    "change", index: "change_not_sent",
+                    "UPDATE change SET not_sent = NULL WHERE n = 2")
+                : "UPDATE change SET bytes = zeroblob(length) WHERE n = 2")
+        await #expect {
+            try await store.rebuildFromLog()
+        } throws: {
+            "\($0)".contains(
+                isTableDamaged ? "Changes may not be uploaded" : ". 5 changes aren't uploaded.")
+        }
+    }
+
+    /// Before the first thing that can take long under the lock, so that edits don't give up.
+    @Test func announcesItFirst() async throws {
+        let made = try await store()
+        let announced = Mutex<[Bool]>([])
+        var options = scratch.options
+        options.itemCap = 10
+        options.availableSpace = { directory in
+            announced.withLock { $0.append(Announcement.isMade(.longWrite, in: directory)) }
+            return .max
+        }
+        try await LogStore(at: made.directory, options: options).rebuildFromLog()
+        // It looks for space at the end of each reading of the log.
+        #expect(announced.withLock { Array($0.prefix(2)) } == [false, true])
     }
 
     /// Damaged pages that applying would meet only after the tables are empty: those that are

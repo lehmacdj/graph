@@ -120,6 +120,26 @@ import Testing
         try await base.expectNoNotices([other, new])
     }
 
+    /// As the refusal of a rebuild says: joining again brings back a change that can't be read
+    /// here if the bucket has it, and a repair never replaces what this device holds.
+    @Test(arguments: ["received", "sent", "unsent"])
+    func whatBringsBackADamagedChange(kind: String) async throws {
+        let device = try await base.device(), other = try await base.device()
+        try await (kind == "received" ? other : device).addNode()
+        if kind != "unsent" {
+            for one in [other, device] { _ = try await one.engine.completeCycle() }
+        }
+        let ids = try await device.store.changeIDs()
+        #expect(ids.count == 1)
+        #expect(try await device.store.unsentIDs() == (kind == "unsent" ? ids : []))
+        try await device.store.run("UPDATE change SET state = 4, bytes = zeroblob(length)")
+        _ = try await base.repair(device)
+        #expect(try await device.store.count("change WHERE bytes = zeroblob(length)") == 1)
+        let new = try await base.device()
+        _ = try await new.engine.completeCycle()
+        #expect(try await new.store.changeIDs() == (kind == "unsent" ? [] : ids))
+    }
+
     /// Without the notice, nobody would look for the device that can't send the change. A
     /// repair can't bring it, so it must not end the notice either.
     @Test func changeThatIsHeldBack() async throws {

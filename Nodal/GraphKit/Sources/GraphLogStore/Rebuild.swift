@@ -32,13 +32,29 @@ extension LogStore {
                 }
             let isForeign = if case LogStoreError.foreignDefinition = error { true } else { false }
             guard isUnfinished || isDamage || isForeign else { throw error }
+            let isLogDamaged = if case LogStoreError.damagedChange = error { true } else { false }
             throw LogStoreError.rebuildRefused(
                 because: "\(error)",
                 RebuildRefusal(
-                    directory: directory.path, isUnfinished: isUnfinished,
-                    isDamage: isDamage, mode: try? mode(),
-                    unsent: (try? unsentChanges())?.count))
+                    directory: directory.path, isUnfinished: isUnfinished, isDamage: isDamage,
+                    isLogDamaged: isLogDamaged, mode: try? mode(),
+                    unsent: try? read { try countUnsentInTable() },
+                    unreadable: isDamage && !isLogDamaged
+                        ? (try? read { try unreadableSpareChanges() }) ?? [] : []))
         }
+    }
+
+    /// How many changes aren't uploaded, for whoever could give them up by it: not from the
+    /// index of them, which may be what is damaged.
+    /// - Returns: nil if SQLite's check finds damage in the table itself.
+    private func countUnsentInTable() throws -> Int? {
+        let indexes = ["change_open", "change_not_sent", "sqlite_autoindex_change_1"]
+        let isCertain = try db.rows("PRAGMA integrity_check(change)").allSatisfy { row in
+            row.text(0) == "ok" || indexes.contains { row.text(0).hasSuffix(" index \($0)") }
+        }
+        guard isCertain else { return nil }
+        return Int(
+            try db.row("SELECT count(*) FROM change NOT INDEXED WHERE not_sent <> 0")!.int(0))
     }
 
     /// The tables that a rebuild empties.
@@ -48,16 +64,18 @@ extension LogStore {
         // Reading a long log takes a while, so it doesn't hold up writers.
         let checked = try read {
             let found = try damage()
-            let hasUnreadable = try !found.isEmpty && hasUnreadableSpareChange()
+            let hasUnreadable = try !found.isEmpty && !unreadableSpareChanges().isEmpty
             let isDamaged = try !damage(in: found, besidesUnreadable: hasUnreadable).isEmpty
             return try checkLog(
                 after: CheckedLog(isDamaged: isDamaged, hasUnreadable: hasUnreadable))
         }
         try await transaction(by: .rebuild) {
+            // First, since reading the log again can take long too, on a busy disk.
+            announceLongWrite()
             let checked = try checkLog(after: checked)
             if try canGoOn(checked) { return }
-            announceLongWrite()
             for table in Self.emptied { try db.run("DELETE FROM \(table)") }
+            if checked.isDamaged { try makeIndexesOfLogAgain() }
             // Before anything else is written. If a damaged page led to one of the log, that
             // one is free now too, which this finds, and nothing of it is saved.
             if checked.isDamaged,
@@ -77,6 +95,17 @@ extension LogStore {
         if let error = await settleChanges(in: .pending, by: .rebuild).errors.first { throw error }
         try await transaction(by: .rebuild) { try tables.setMaintenance(nil) }
         announceChange()
+    }
+
+    /// Those that say in which order changes are applied, and which aren't sent. Their damage
+    /// is cured like that of the tables, since the log itself has all that they say.
+    private func makeIndexesOfLogAgain() throws {
+        let indexes = try db.rows(
+            """
+            SELECT name FROM sqlite_schema
+            WHERE type = 'index' AND name IN ('change_open', 'change_not_sent')
+            """)
+        for index in indexes { try db.run("REINDEX \(index.text(0))") }
     }
 
     /// Judges the changes in state 4 anew, since an older program's check may have
@@ -213,20 +242,20 @@ extension LogStore {
         }
     }
 
-    /// Whether SQLite can't read the row of a change that waits or is invalid. Its bytes aren't
-    /// needed.
-    private func hasUnreadableSpareChange() throws -> Bool {
+    /// The changes that wait or are invalid whose bytes SQLite can't read. They aren't needed.
+    private func unreadableSpareChanges() throws -> [RebuildRefusal.Unreadable] {
         let spare = try db.rows(
-            "SELECT n FROM change WHERE state IN (?, ?)",
+            "SELECT n, id, not_sent FROM change NOT INDEXED WHERE state IN (?, ?)",
             [ChangeState.waiting.rawValue, ChangeState.invalid.rawValue])
-        return try spare.contains { row in
+        return try spare.compactMap { row in
             do {
-                _ = try tables.bytes(of: row.int(0))
-                return false
+                if let bytes = try tables.bytes(of: row.int(0)) { _ = try LogOperation.read(bytes) }
+                return nil
             } catch GraphStoreError.sqlite(let code, _, _) where code & 0xff == 11 {
-                return true
+                let id = row[1].blob.flatMap(ChangeID.init(bytes:))
+                return .init(change: id?.hex ?? "\(row.int(0))", isSent: row.int(2) == 0)
             } catch is LogStoreError {
-                return false
+                return nil
             }
         }
     }
