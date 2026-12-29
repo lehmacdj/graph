@@ -243,6 +243,24 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#segmentThatCan
 ge = "-"
 
 [[rule]]
+section = "the-complete-listing"
+text = "It also compares the marks of the changes that aren't sent with the index by which they are found (`change_not_sent`), and sends what a damaged index hid."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#mendedOnceADay",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#leavesARightIndexAlone",
+]
+
+[[rule]]
+section = "the-complete-listing"
+text = "Until then, a client may call the graph synced although an edit isn't sent: comparing the two reads the whole table, and no edit is lost by the delay."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#onlyTheStatusCountsExactly",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#mendedOnceADay",
+]
+
+[[rule]]
 section = "what-the-bucket-lacks"
 text = "**a change that this device holds,** isn't marked as not sent, and is in no listed segment"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
