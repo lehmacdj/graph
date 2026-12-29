@@ -1390,12 +1390,18 @@ import Testing
         let made = try scratch.store("g")
         let (directory, path) = (made.directory, made.directory.appending(path: "long-write.lock").path)
         @Sendable func looking() -> Int32 {
-            let file = open(path, O_RDONLY | O_CREAT, 0o644)
+            let file = open(path, O_RDONLY | O_CREAT | O_CLOEXEC, 0o644)
             #expect(flock(file, LOCK_SH | LOCK_NB) == 0)
             return file
         }
-        let first = looking()
-        await made.announceLongWrite { _ = close(first) }
+        // Closing alone leaves the lock to a process that another test is just starting.
+        @Sendable func stopLooking(_ file: Int32) {
+            #expect(flock(file, LOCK_UN) == 0)
+            #expect(close(file) == 0)
+        }
+        // Closed only once, since the number can be another test's file right after that.
+        let first = Mutex<Int32?>(looking())
+        await made.announceLongWrite { first.withLock { $0.take() }.map(stopLooking) }
         #expect(Announcement.isMade(.longWrite, in: directory))
 
         // Somebody who takes longer holds up nobody, and the next row announces it.
@@ -1412,7 +1418,7 @@ import Testing
         try await store.write { change in
             let file = looking()
             for n in 1...20 { try change.addNode(node(n)) }
-            close(file)
+            stopLooking(file)
             #expect(!Announcement.isMade(.longWrite, in: directory))
             for n in 21...40 { try change.addNode(node(n)) }
         }
@@ -1951,7 +1957,9 @@ import Testing
         try holder.execute("BEGIN IMMEDIATE")
         var file: Int32 = -1
         if isLocked {
-            file = open(directory.appending(path: "waiting-edit.lock").path, O_RDWR | O_CREAT, 0o600)
+            file = open(
+                directory.appending(path: "waiting-edit.lock").path,
+                O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
             #expect(flock(file, LOCK_EX | LOCK_NB) == 0)
         } else {
             #expect(chmod(directory.path, 0o500) == 0)

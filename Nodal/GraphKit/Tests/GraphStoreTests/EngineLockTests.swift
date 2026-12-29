@@ -10,7 +10,7 @@ import Testing
         let directory = temporaryGraphDirectory()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         // Another process's probe, caught while it holds its lock.
-        let fd = open(EngineLock.url(forGraph: directory).path, O_RDWR | O_CREAT, 0o644)
+        let fd = open(EngineLock.url(forGraph: directory).path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
         defer { close(fd) }
         #expect(flock(fd, LOCK_SH | LOCK_NB) == 0)
         #expect(try !EngineLock.isHeld(graph: directory))
