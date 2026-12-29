@@ -57,7 +57,7 @@ extension RemoteGraph {
         var attempt = 0
         while true {
             do {
-                try await store.put(key(name), content, onProgress: onUploadProgress)
+                try await store.put(key(name), content, onProgress: onProgress)
                 return
             } catch let error as ObjectStoreError where error.mayHaveWritten {
                 attempt += 1

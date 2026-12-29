@@ -110,6 +110,7 @@ public actor SyncEngine {
     private var nextDiscovery: ContinuousClock.Instant?
     private var interval = SyncEngine.shortestInterval
     private var changeAtDiscovery: Int64?
+    /// Whether the database has had the time of a complete listing since the last one was asked for.
     private var hasListed = false
     private var discoveryFailed = false
 
@@ -233,7 +234,11 @@ public actor SyncEngine {
         if !hasUpdated { try await applyChangesThatWaitedForAnUpdate(&cycle) }
         // Whoever retires this device waits for a complete listing. Only once, so that one that
         // fails isn't tried again with each change of the database.
-        if hasListed, state.lastListing == nil { (hasListed, nextDiscovery) = (false, nil) }
+        if state.lastListing != nil {
+            hasListed = true
+        } else if hasListed {
+            (hasListed, nextDiscovery) = (false, nil)
+        }
         let nextLook = parts == nil ? nextDiscovery : nil
         if occasion == .now { await endWaits() }
         if let change = RemoteHasChanged(store.directory, state, configured: place) {
@@ -389,7 +394,7 @@ public actor SyncEngine {
             try await store.setNotices(.keyNeeded, [])
             let remote = RemoteGraph(
                 store: bucket, prefix: self.remote.prefix, keys: keys, retries: options.retries,
-                onUploadProgress: noteUploads())
+                onProgress: noteProgress())
             try await makeFirstSyncCheck(remote)
             let discovery = Discovery(remote: remote, store: store, options: options)
             let files = FileUploads(remote: remote, store: store, options: options) {
@@ -432,8 +437,9 @@ public actor SyncEngine {
         }
     }
 
-    /// Notes now and then that parts of uploads get through, for programs that wait.
-    private func noteUploads() -> @Sendable () -> Void {
+    /// Notes now and then that parts of uploads get through and that a complete listing gets on,
+    /// for programs that wait.
+    private func noteProgress() -> @Sendable () -> Void {
         let last = Mutex(ContinuousClock.Instant?.none)
         return { [options, store] in
             let now = options.now()
@@ -649,7 +655,8 @@ public actor SyncEngine {
         }
         try await applyPendingChanges()
         let newest = try await store.syncState().newestChange
-        interval = newest != changeAtDiscovery
+        // Somebody may wait for the listing, and gives up before the longest interval.
+        interval = newest != changeAtDiscovery || !hasListed
             ? Self.shortestInterval : min(interval * 2, Self.longestInterval)
         changeAtDiscovery = newest
         nextDiscovery = options.now() + interval

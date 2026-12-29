@@ -429,6 +429,8 @@ import Testing
         // It has the lock, and doesn't run.
         _ = try await b.device()
         try await b.store.setLastErrors(["something else (test)"])
+        // The listing isn't progress any more then.
+        world.clock.advance(by: .seconds(60))
         let piece = b.store.blobs.root.appending(path: ".tmp-test")
         try Data([1]).write(to: piece)
         try FileManager.default.setAttributes(

@@ -72,7 +72,8 @@ extension LogStore {
     /// - Parameter device: the id that the user saw. After a rejoin meanwhile, this throws
     ///   `lookAgain`, since it would retire the new device.
     /// - Parameter awaitsListing: whether the last call returned that. A listing from before
-    ///   doesn't count.
+    ///   doesn't count, except one that is still going on. Nor does one that ended long ago,
+    ///   for example since whoever asks was stopped meanwhile.
     public func requestOwnRetirement(
         of device: DeviceID, isForced: Bool, awaitsListing: Bool = false
     ) async throws -> OwnRetirement {
@@ -89,19 +90,20 @@ extension LogStore {
             else { return .hasToWait }
             // It takes no edits yet, so all that it holds came from the bucket.
             if try tables.maintenance() == .joining { return .isAsked }
-            guard awaitsListing, try tables.syncState(SyncStateKey.lastListing) != nil else {
-                return .awaitsListing
-            }
+            guard awaitsListing,
+                let listed = try tables.syncState(SyncStateKey.lastListing)?.int64,
+                0...Self.mostAge ~= options.now() - listed
+            else { return .awaitsListing }
             guard try tables.unusableObjects().newer.isEmpty else {
                 throw LogStoreError.listingNeedsUpgrade(directory)
             }
             return .isAsked
         }
-        let now = try read {
+        let (now, isDue) = try read {
             try checkRequest()
-            return try next()
+            return (try next(), try tables.syncState(SyncStateKey.lastListing) == nil)
         }
-        if now == .hasToWait || now == .awaitsListing && awaitsListing { return now }
+        if now == .hasToWait || now == .awaitsListing && awaitsListing && isDue { return now }
         let written = try await transaction(by: .request) {
             try checkRequest()
             let now = try next()
@@ -109,7 +111,7 @@ extension LogStore {
             case .hasToWait: break
             case .awaitsListing:
                 // That makes one due.
-                if !awaitsListing { try tables.dropSyncState(SyncStateKey.lastListing) }
+                try tables.dropSyncState(SyncStateKey.lastListing)
             case .isAsked:
                 // A device that is still joining has no row.
                 try db.run(

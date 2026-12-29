@@ -47,6 +47,9 @@ actor Discovery {
     private var counter: Int64 = 0
     /// When all logs were listed for a complete listing that isn't finished.
     private var listedAll: ContinuousClock.Instant?
+    /// How many pages of all logs the listings since the last whole one have shown. Only more is
+    /// progress, so that a listing that always fails at one page doesn't keep a program waiting.
+    private var pagesOfFailed = 0
     /// Whether segments that a listing had shown were gone in a later one.
     private var hasLostSegments = false
     /// Why the last `mendUnsentMarks` failed. The next is a day later, and the user is told until then.
@@ -596,6 +599,7 @@ actor Discovery {
         listedAll = nil
         counter += 1
         let listing = counter
+        var pages = 0
         var otherNames: [String] = []
         var gone = try await reportedKeys()
         try await remote.forEachSegmentPage(of: nil) { segments, others in
@@ -605,7 +609,13 @@ actor Discovery {
                 gone.subtract(others.map { remote.root + $0 })
             }
             otherNames += unreported(others)
+            pages += 1
+            if pages > pagesOfFailed {
+                pagesOfFailed = pages
+                remote.onProgress()
+            }
         }
+        pagesOfFailed = 0
         if try await store.finishListing(listing) { hasLostSegments = true }
         try await store.recordJoiningTotal()
         listedAll = options.now()

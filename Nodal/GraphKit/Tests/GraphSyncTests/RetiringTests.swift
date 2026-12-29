@@ -45,7 +45,7 @@ extension DeviceRequest.Outcome {
     ) -> Self {
         .retiredThis(.init(
             unsent: unsent, missing: missing, files: files, isRepairing: isRepairing,
-            isForced: isForced, remote: testRemote))
+            check: isForced ? .forced : .listed, remote: testRemote))
     }
 }
 
@@ -705,6 +705,149 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// Another device, or a second command, retires the device while the first waits for its
+    /// listing. Only the first would have noticed that the bucket lacks an edit.
+    @Test(arguments: [false, true]) func retiredBeforeTheListing(isByThis: Bool) async throws {
+        let (a, b) = try await pair()
+        try await a.cycle()
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        try await a.addNode()
+        try await a.store.setMark(0, "not_sent = 1")
+        if isByThis {
+            let second = try await DeviceRequest.begin(.retireThis(isForced: true), a.store, entry: a)
+            #expect(try await a.finish(second) == .retiredThis(unsent: 0, isForced: true))
+        } else {
+            try await b.perform(.retire(try await a.id()))
+        }
+        let outcome = try await a.finish(request)
+        #expect(outcome == .retiredThis(.init(check: .byAnother, remote: testRemote)))
+        let text = outcome.text(of: a.store.directory)
+        #expect(text.contains("so it isn't known whether the bucket lacks anything"), "\(text)")
+        #expect(text.contains("As far as this device knows, everything was sent to "), "\(text)")
+        try await a.perform(.rejoin)
+        try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
+    /// A command is stopped for days between the listing and its next look.
+    @Test func listingFromLongAgo() async throws {
+        let (a, b) = try await pair()
+        try await a.cycle()
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        try await a.cycle()
+        #expect(try await a.store.syncState().lastListing != nil)
+        try await a.addNode()
+        try await a.store.setMark(0, "not_sent = 1")
+        world.clock.advance(by: .seconds(3 * 86_400))
+        await expectFailure("(changes-missing)") { _ = try await a.finish(request) }
+        try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
+    /// The listing goes on for longer than the command waits without news, and the command that
+    /// asked for it is gone. The next one goes on with the same listing.
+    @Test(.timeLimit(.minutes(5))) func slowListing() async throws {
+        let (a, b) = try await pair()
+        for _ in 0..<4 {
+            try await a.addNode()
+            try await a.cycle()
+        }
+        _ = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        let pages = Shared(0), goesOn = Shared(false)
+        world.old.before { request, key in
+            guard request == .list, key.hasSuffix("/ops/v1/") else { return }
+            if pages.change({ $0 += 1; return $0 }) == 2 {
+                while !goesOn.value { try await Task.sleep(for: .milliseconds(10)) }
+            }
+        }
+        world.clock.holdWall()
+        let last = try await a.store.uploadProgress()
+        let engine = try #require(try await a.device()).engine
+        let running = Task { await engine.run() }
+        while try await a.store.uploadProgress() == last {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        let release = Task {
+            try await Task.sleep(for: .seconds(2))
+            goesOn.change { $0 = true }
+        }
+        var end: Result<DeviceRequest.Outcome, any Error>
+        do {
+            end = .success(try await request.run(patience: .milliseconds(500)))
+        } catch {
+            end = .failure(error)
+        }
+        release.cancel()
+        goesOn.change { $0 = true }
+        #expect(try end.get() == .retiredThis(unsent: 0))
+        let segments = await world.old.bucket.keys.filter { $0.contains("/ops/v1/") }.count
+        #expect(segments > 3 && pages.value == (segments + 2) / 3)
+        world.old.before(nil)
+        running.cancel()
+        await running.value
+        try await expectWhole([a, b])
+    }
+
+    /// A program that waits gives up on listings that always fail at one page.
+    @Test func listingsThatFailAtOnePage() async throws {
+        let (a, _) = try await pair()
+        for _ in 0..<4 {
+            try await a.addNode()
+            try await a.cycle()
+        }
+        _ = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        let pages = Shared(0)
+        world.old.before { request, key in
+            guard request == .list, key.hasSuffix("/ops/v1/") else { return }
+            if pages.change({ $0 += 1; return $0 }) % 2 == 0 {
+                throw InMemoryObjectStore.Fault(.list).error
+            }
+        }
+        let last = try await a.store.uploadProgress()
+        world.clock.advance(by: .seconds(40))
+        let engine = try #require(try await a.device()).engine
+        _ = await engine.cycle(.due)
+        while try await a.store.uploadProgress() == last { await Task.yield() }
+        let progress = try await a.store.uploadProgress()
+        world.clock.advance(by: .seconds(40))
+        _ = await engine.cycle(.due)
+        #expect(pages.value == 4)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try await a.store.uploadProgress() == progress)
+        world.old.before(nil)
+    }
+
+    /// Listings have failed until the engine looks only every five minutes. One that is asked for
+    /// begins at once, and if that fails too, the next one soon.
+    @Test func listingAfterFailedOnes() async throws {
+        let (a, b) = try await pair()
+        try await a.cycle()
+        world.clock.advance(by: .seconds(86_400))
+        let isLost = Shared(true)
+        world.old.before { request, key in
+            if request == .list, key.hasSuffix("/ops/v1/"), isLost.value {
+                throw InMemoryObjectStore.Fault(.list).error
+            }
+        }
+        await a.stopEngine()
+        let engine = try #require(try await a.device()).engine
+        for _ in 0..<7 {
+            _ = await engine.cycle(.due)
+            world.clock.advance(by: .seconds(300))
+        }
+        _ = await engine.cycle(.due)
+        _ = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        _ = await engine.cycle(.due)
+        isLost.change { $0 = false }
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        world.clock.advance(by: .seconds(30))
+        _ = await engine.cycle(.due)
+        #expect(try await a.store.syncState().lastListing != nil)
+        #expect(try await a.finish(request) == .retiredThis(unsent: 0))
+        try await expectWhole([a, b])
+    }
+
     /// Another program writes between the last upload and the retirement.
     @Test func editMeanwhile() async throws {
         let (a, b) = try await pair()
@@ -1228,7 +1371,9 @@ struct Statuses: Sendable {
         #expect(try await statuses.directory() == [first])
         #expect(try await statuses.read(id) == nil)
 
-        #expect(try await b.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
+        let outcome = try await b.perform(.retireThis(isForced: false))
+        #expect(outcome.text(of: b.store.directory) == "This device is retired, and no longer syncs. "
+            + "It was still joining, so it had nothing to send")
         #expect(statuses.live.value[id] == nil)
         #expect(try await statuses.directory() == [first, id])
         #expect(try await b.store.maintenance() == .joining)

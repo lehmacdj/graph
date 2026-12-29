@@ -488,7 +488,7 @@ import Testing
 }
 
 extension LogStore {
-    fileprivate func uploadProgress() throws -> Int64? {
+    func uploadProgress() throws -> Int64? {
         try tables.syncState(SyncStateKey.uploadProgress)?.int64
     }
 }

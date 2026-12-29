@@ -80,8 +80,10 @@ final class TimeBox: Sendable {
     /// In milliseconds.
     var wall: Int64 { held.withLock { $0 } ?? 1_760_000_000_000 + passed.withLock { $0 } }
     /// From now on, only `now` goes on. For an engine that runs by itself and passes its
-    /// waits at once, which would make requests too old.
+    /// waits at once, which would make requests too old. A minute passes first, so that nothing
+    /// from before counts as progress for a program that waits.
     func holdWall() {
+        advance(by: .seconds(60))
         let time = wall
         held.withLock { $0 = time }
     }

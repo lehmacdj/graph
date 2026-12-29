@@ -375,6 +375,21 @@ extension LogStore {
 
     // MARK: Texts
 
+    private func forcedText(_ directory: URL) -> String {
+        var left = DeviceRequest.Left()
+        (left.missing, left.check) = (1, .forced)
+        left.remote = SyncRemote(endpoint: "https://e", bucket: "b", prefix: "p")
+        return DeviceRequest.Outcome.retiredThis(left).text(of: directory)
+    }
+
+    private func waiting(
+        isRepairing: Bool = false, isListing: Bool = false
+    ) -> DeviceRequest.Waiting {
+        var waiting = DeviceRequest.Waiting()
+        (waiting.isRepairing, waiting.isListing) = (isRepairing, isListing)
+        return waiting
+    }
+
     @Test func namesTheSettingsInsteadOfCommands() throws {
         let directory = URL(filePath: "/graphs/my notes", directoryHint: .isDirectory)
         func app(_ error: any Error) -> String {
@@ -398,6 +413,16 @@ extension LogStore {
         #expect(app(LogStoreError.listingNeedsUpgrade(directory)).hasSuffix(
             "Update this program and retire the device then, or use “Retire without sending”, which "
                 + "says what it couldn't check (upgrade-needed)"))
+        let texts = [
+            describe(LogStoreError.bucketLacksChanges(2, directory)),
+            describe(DeviceRequestError.notSent(
+                unsent: 1, files: 0, isRepairing: true, isListing: true, reason: "offline")),
+            forcedText(directory), "\(waiting(isRepairing: true))", "\(waiting(isListing: true))",
+        ].map { SyncAdvice.app.adapted($0, of: directory) }
+        for text in texts {
+            #expect(text.contains("“Retire without sending”"), "\(text)")
+            #expect(!text.contains("--force") && !text.contains("ge sync"), "\(text)")
+        }
         #expect(SyncAdvice.app.adapted("It waits until ge sync resume '/graphs/my notes'", of: directory)
             == "It waits until you choose “Resume” in the sync settings")
         #expect(SyncAdvice.app.adapted(

@@ -30,12 +30,23 @@ public actor DeviceRequest {
         public var files = 0
         /// Whether a repair hasn't ended.
         public var isRepairing = false
-        /// Whether no complete listing has confirmed the rest.
-        public var isForced = false
+        /// How it is known that the bucket has the rest.
+        public var check = Check.listed
         /// Why it couldn't be checked which changes aren't sent.
         public var marksError: String?
         /// Where it has sent everything else.
         public var remote: SyncRemote?
+    }
+
+    public enum Check: Sendable {
+        /// This request was written after a complete listing.
+        case listed
+        /// It isn't, since the retirement was forced.
+        case forced
+        /// It isn't, since something else retired the device before that.
+        case byAnother
+        /// The device was still joining. It takes no edits then, so there is no rest.
+        case joining
     }
 
     public enum Outcome: Sendable, Equatable {
@@ -48,8 +59,11 @@ public actor DeviceRequest {
             switch self {
             case .retired(let label):
                 return "The device \(label) is retired. It stops syncing when it next connects"
+            case .retiredThis(let left) where left.check == .joining:
+                return "This device is retired, and no longer syncs. It was still joining, so it had "
+                    + "nothing to send"
             case .retiredThis(let left):
-                let (missing, isForced) = (left.missing, left.isForced)
+                let missing = left.missing
                 let word = shellQuoted(directory.path)
                 let rejoin = shellCommand("ge sync rejoin", word)
                 let repair = shellCommand("ge sync repair", word)
@@ -58,6 +72,10 @@ public actor DeviceRequest {
                     && left.marksError == nil
                 return [
                     "This device is retired, and no longer syncs",
+                    left.check == .byAnother
+                        ? "Another device or another program retired it before this request did, so it "
+                            + "isn't known whether the bucket lacks anything that this device holds"
+                        : nil,
                     unsent.map {
                         "\($0) not sent, and lost if this device is erased before it "
                             + "rejoins"
@@ -74,9 +92,10 @@ public actor DeviceRequest {
                             + "has, and they are lost if it is erased" : nil,
                     // It can't know whether the others have moved.
                     left.remote.map {
-                        (isForced ? "As far as this device knows, everything" : "Everything")
+                        (left.check == .listed
+                            ? "Everything" : "As far as this device knows, everything")
                             + " \(isWhole ? "" : "else ")was sent to \($0)"
-                            + (isForced ? "; --force didn't check that" : "")
+                            + (left.check == .forced ? "; --force didn't check that" : "")
                             + ". If the graph has moved to another bucket, let this device "
                             + "rejoin and move there before it is erased"
                     },
@@ -268,7 +287,9 @@ public actor DeviceRequest {
                 unsent: try await store.exactUnsentCount(),
                 missing: try await store.missingChangesHeld(),
                 files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
-                isForced: isForced, marksError: marksError, remote: state.remote))
+                check: state.maintenance == .joining ? .joining
+                    : !hasAsked ? .byAnother : isForced ? .forced : .listed,
+                marksError: marksError, remote: state.remote))
         case .rejoin:
             return state.device == source.device ? nil : .rejoined(as: state.device)
         }

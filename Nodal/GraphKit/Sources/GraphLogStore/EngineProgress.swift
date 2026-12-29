@@ -89,17 +89,18 @@ extension LogStore {
         throw CancellationError()
     }
 
-    /// Records that a part of an upload got through. It isn't announced, since that
-    /// would wake every engine: those that wait look when they are about to give up.
+    /// Records that a part of an upload or a page of a complete listing got through. It isn't
+    /// announced, since that would wake every engine: those that wait look when they are about to
+    /// give up.
     public func noteUploadProgress() async throws {
         try await transaction(by: .engine) {
             try tables.setSyncState(SyncStateKey.uploadProgress, options.now())
         }
     }
 
-    /// What counts as progress of the engine beside a change of the graph: a part of a
-    /// file that has gone up or arrived within this time. Every wait for the engine asks
-    /// this.
+    /// What counts as progress of the engine beside a change of the graph: a part of a file that
+    /// has gone up or arrived within this time, or a page of a complete listing that has. Every
+    /// wait for the engine asks this.
     func isGettingOn(within time: Duration) throws -> Bool {
         // The database doesn't show how far the download of a large file is.
         let start = Date(timeIntervalSinceNow: -(time / .seconds(1)))
