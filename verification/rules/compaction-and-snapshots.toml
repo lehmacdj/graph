@@ -29,11 +29,6 @@ gap = "The model bounds histories and assumes repairs can finish."
 
 [[rule]]
 section = "what-the-format-keeps-open"
-text = "hold the changes of many small ones, which stay where they are."
-ge = "-"
-
-[[rule]]
-section = "what-the-format-keeps-open"
 text = "Version 1 ignores the directory and reads every segment under `ops/v1/` itself."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
 ge = "-"
@@ -41,19 +36,13 @@ gap = "The test checks the upgrade notice, not a join with a competing merged co
 
 [[rule]]
 section = "what-the-format-keeps-open"
-text = "It would live under `snapshots/v1/`, which version-1 programs ignore, with envelope kind 7."
+text = "Version-1 programs ignore this directory too."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
 ge = "-"
-gap = "The later writer's path and envelope kind are unchecked."
 
 [[rule]]
 section = "what-the-format-keeps-open"
-text = "The device that starts from one must still fetch the whole log afterwards, since every device keeps the full history."
-ge = "-"
-
-[[rule]]
-section = "what-the-format-keeps-open"
-text = "Version-1 readers read it like any other, skip the changes that they have"
+text = "like any other, skip the changes that they have"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentWithTheChangesOfOthers"]
 ge = "-"
 
@@ -70,45 +59,3 @@ app = [
 ]
 gap = "It isn't enough by itself: the later program must also leave the old segments there until every listing has ended that began before the new one was there."
 
-[[rule]]
-section = "what-the-format-keeps-open"
-text = "comparing the ids of the changes in the new segment with those of the old ones before anything is deleted"
-formal = [
-  "test_set_merging.py#test_controls_lose_a_change",
-  "test_set_merging.py#test_nothing_is_lost",
-]
-ge = "-"
-
-[[rule]]
-section = "what-the-format-keeps-open"
-text = "never merging a segment that can't be read whole or holds a change without an id"
-ge = "-"
-
-[[rule]]
-section = "what-the-format-keeps-open"
-text = "listing again just before each delete"
-formal = ["test_set_merging.py#test_controls_lose_a_change"]
-ge = "-"
-gap = "The model combines the listing and deletion in one step."
-
-[[rule]]
-section = "what-the-format-keeps-open"
-text = "writing the new segment into the same log with an end that isn't below the end of the last one that it replaces"
-formal = ["lean/Join.lean#read_to_covers"]
-ge = "-"
-
-[[rule]]
-section = "what-the-format-keeps-open"
-text = "waiting before the delete until every listing has ended that began before the new segment was there"
-formal = [
-  "lean/Join.lean#joined_holds",
-  "lean/Join.lean#waiting_must_be_longer",
-]
-ge = "-"
-
-[[rule]]
-section = "what-the-format-keeps-open"
-text = "a fixed order that decides which of two equal segments stays"
-formal = ["test_set_merging.py#test_nothing_is_lost"]
-ge = "-"
-gap = "No control turns the order off."

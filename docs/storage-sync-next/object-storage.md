@@ -32,7 +32,7 @@ The `v1` path component is the object format version, which includes the envelop
 
 The default provider is Cloudflare R2, through its S3 API. Any S3-compatible store that offers the following works too:
 
-- `PUT`, `GET` and `HEAD`. A later program that deletes objects will need `DELETE` too.
+- `PUT`, `GET` and `HEAD`.
 - A read or a listing that starts after a write has completed sees that write.
 - An object is read and listed only once it is complete. A reader fetches every segment that a listing shows, also one that nobody has announced, and would take a half-written one for invalid.
 - Listings in ascending order of key, paginated by continuation token (1,000 keys a page on R2 and S3), with a start position and a delimiter. They return each key's ETag, size and `LastModified`. A client takes an answer as a page of a listing only if it has the expected root element and says whether more pages follow, whatever prefixes its XML uses for namespaces. Anything else is a failed request and never an empty listing, since a device that takes a full bucket for an empty one would say that nothing is missing.
@@ -93,7 +93,7 @@ A **segment** holds changes, whoever wrote them. Its plaintext is a deterministi
 
 **Size.** A segment's plaintext is at most 4 GiB (4,294,967,296 bytes), and a larger segment is invalid **(permanent)**. The limit holds whatever the format versions of the changes inside. Raising it, or the item cap (see Operations: Limits), needs a new object format (`ops/v2/`).
 
-Writers keep the whole plaintext of every segment with more than one change within 4 MiB (4,194,304 bytes), framing included. The limit also holds for a segment that a later program writes from several small ones, so that all writers have one limit. [AGENT CHOICE: segment-cap] A writer puts a change larger than that alone in its segment.
+Writers keep the whole plaintext of every segment with more than one change within 4 MiB (4,194,304 bytes), framing included. A writer puts a change larger than that alone in its segment.
 
 **Large segments.** A segment larger than 4 MiB is sealed chunk by chunk (see Encryption: Sealing and opening in pieces) and uploaded in one request. Its envelope stays below R2's limit for one request, as a blob's does, and below Azure's. In version 1 an interrupted upload is sent again whole. A later program may upload it in parts (multipart uploads in S3 and R2, Put Block in Azure) with no format change, since readers see one object. That needs requests for each provider, the cleanup of unfinished uploads, and the same sealed bytes when an upload resumes.
 
@@ -115,7 +115,7 @@ Before taking anything from a segment, a reader opens the envelope (see Encrypti
 The outcomes are:
 
 - **Invalid.** A reader takes nothing from a segment that fails a check, and the engine adds an `invalid segment` notice. It counts as a listed segment that holds nothing, so its changes count as missing (see Discovery and upload: What the bucket lacks). The notice names the object, and says: if other devices report it too, delete it in the bucket, and then run `ge sync repair` on every device. If only this device reports it, the downloads were probably damaged, and nothing should be deleted. Deleting and repairing brings its changes back, because a repair goes by the names in the listing, and a device that read the segment before it was damaged doesn't fetch it again.
-- **A change without an id** (see Operations: The id of a change) is skipped alone, and the segment's other changes apply **(permanent)**. [AGENT CHOICE: details-of-hash-names] The engine adds an `invalid change` notice that names the object. A program that merges segments leaves such a segment alone.
+- **A change without an id** (see Operations: The id of a change) is skipped alone, and the segment's other changes apply **(permanent)**. [AGENT CHOICE: details-of-hash-names] The engine adds an `invalid change` notice that names the object.
 - **An unknown or invalid change** with an id is kept (see Unknown and invalid operations).
 - **Unknown format version.** From a segment that opens, but whose format version is unknown, a reader takes nothing, and the engine reports that an upgrade is needed. An unknown envelope version is junk instead.
 
