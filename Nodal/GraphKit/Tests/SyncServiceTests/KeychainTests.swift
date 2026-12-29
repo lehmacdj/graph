@@ -172,6 +172,17 @@ final class FakeKeychain: Keychain {
         #expect(keychain.state.withLock { $0.items } == [name: item])
     }
 
+    /// iCloud Keychain would delete the key on every device.
+    @Test func credentialsGoWithoutTheKey() async throws {
+        let key = GraphKeys(graph: .random(), key: try .random())
+        try keys.add(key)
+        let before = keychain.state.withLock { $0.items }
+        try credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "s1"), for: bucket)
+        try credentials.delete(for: bucket)
+        #expect(keychain.state.withLock { $0.items } == before)
+        #expect(try keys.items(of: key.graph) == [key.id: key.key.bytes])
+    }
+
     /// A graph's keys are read without those of other graphs, and names that aren't a key's
     /// are left out.
     @Test func keysOfOneGraph() throws {

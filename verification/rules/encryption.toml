@@ -1379,6 +1379,7 @@ gap = "Not with `--force`, and no rejoin."
 [[rule]]
 section = "keys-on-devices"
 text = "Version 1 has no action that deletes a graph's key."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsGoWithoutTheKey"]
 ge = "-"
 
 [[rule]]
