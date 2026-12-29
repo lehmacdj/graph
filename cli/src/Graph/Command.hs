@@ -15,11 +15,9 @@ import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
 import Data.ByteString qualified as B
-import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Data.Traversable (mapAccumL)
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.Editor
@@ -443,7 +441,7 @@ importUrlOnce uri = do
           checkingWritable
           guardDangerousDualizedOperation
           content <- fetching uri
-          storingBlobsFirst (fetchedFrom uri) [content]
+          storingBlobsFirst (fetchedFrom uri) content
           importing content
       uri
       known.nodes
@@ -484,7 +482,7 @@ prefetchUrl uri = do
   unless (reusable || member uri known.fetched) do
     guardDangerousDualizedOperation
     content <- fetching uri
-    storingBlobsFirst (fetchedFrom uri) [content]
+    storingBlobsFirst (fetchedFrom uri) content
     modify @ImportedUrls \i -> i {fetched = insertMap uri content i.fetched}
 
 -- | What was fetched from a URL, for an error
@@ -504,24 +502,12 @@ fetching uri = do
           throwText
             "a URL with a user name or password isn't imported, since it would be stored with it (url-with-user-name)"
     _ -> pure ()
-  i <- imported <$> getHttp uri
-  i.sha `seq` (runIdentity <$> findingTypes (Identity (httpUrlText uri, i)))
-
--- | Imports, given with their names or URLs, with what they show of their types:
--- for a SQLite graph, and before the transaction that writes them
-findingTypes ::
-  (Traversable t, Members [RawGraph, FileTypeOracle] effs) =>
-  t (Text, Imported) ->
-  Eff effs (t Imported)
-findingTypes named =
-  getGraphStore >>= \case
-    NodeFiles -> pure (snd <$> named)
+  content <- getHttp uri
+  case store of
+    NodeFiles -> pure $! importedToNodeFiles content
     SQLiteStore _ -> do
-      found <- examineContents [([name], i.content) | (name, i) <- Foldable.toList named]
-      let next (_, i) = \case
-            evidence : rest -> (rest, i {evidence})
-            [] -> ([], i)
-      pure . snd $ mapAccumL (flip next) found named
+      evidence <- examineContent [httpUrlText uri] content
+      pure $! (imported content) {evidence}
 
 -- | What data that a command writes shows of its type, for a SQLite graph
 examineNew ::
@@ -543,8 +529,7 @@ givingType n evidence =
 
 -- | On a SQLite graph, store the blobs of data that a transaction will set
 -- before it, which may not wait for that, so that it doesn't have to run
--- again to store them ('inOneTransaction'), and hash them (which it would
--- otherwise do while it holds the database): not in a dry run, which
+-- again to store them ('inOneTransaction'): not in a dry run, which
 -- stores nothing, and not in a transaction, which stores what it lacks
 -- itself, between two runs. If the transaction then fails, the blobs stay,
 -- unreferenced: they only take space (docs/storage-sync-next/blobs.md). The
@@ -552,16 +537,15 @@ givingType n evidence =
 storingBlobsFirst ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
   Text ->
-  [Imported] ->
+  Imported ->
   Eff effs ()
-storingBlobsFirst what contents =
+storingBlobsFirst what i =
   getGraphStore >>= \case
     SQLiteStore g -> do
-      for_ contents \content -> liftIO (evaluate content.digest)
       transacting <- liftIO (inTransaction g)
       unless (isJust g.dryRun || transacting) $
         -- what is shorter travels in the change
-        storingBlobs what g (filter ((> 1024) . length) (map (.content) contents))
+        storingBlobs what g [content | Left content <- [i.content], length content > 1024]
     NodeFiles -> pure ()
 
 -- | Whether this is a part of a transaction of a SQLite graph
@@ -1539,7 +1523,7 @@ filesToType c = do
             [content] -> content
             _ -> Nothing
           known = mapMaybe one (zip ns contents)
-      shown <- examineContents [([], content) | (_, content) <- known]
+      shown <- examineContents [([], Left content) | (_, content) <- known]
       let evidences = mapFromList (zip (map fst known) shown) :: Map NID (Maybe Evidence)
       pure [FileToType (Just (Right n)) (join (lookup n evidences)) | n <- ns]
 
@@ -2362,8 +2346,9 @@ contentsAtPath p0 =
       fetched <- gets \(urls :: ImportedUrls) -> urls.fetched
       case p0 of
         Directive _ (HttpResource uri)
-          | Just new <- lookup uri fetched ->
-              pure (singletonMap new.digest (Here new.content))
+          | Just new <- lookup uri fetched,
+            Left content <- new.content ->
+              pure (singletonMap new.digest (Here content))
         _
           | any (`member` fetched) (urlsIn p0) -> pure mempty
           | otherwise -> do
@@ -2785,10 +2770,7 @@ runCommand' open = \case
     expanded <- subsumeUserError @IOError (expandHome (untry homeDirectory) fp)
     fp' <- subsumeUserError @IOError . untry $ canonicalizePath expanded
     refuseUnfitFiles fp'
-    -- read, hashed and stored before the transaction, which may wait for
-    -- none of it
-    tree <- readImport fp' >>= findingTypes . withNames
-    storingBlobsFirst ("a file of " <> pack fp') (Foldable.toList tree)
+    tree <- readImport fp'
     editing . subsumeUserError @Missing . withTypeTree $ addDirectories tree nilNID
     changeLocation nilNID
   Debug -> do

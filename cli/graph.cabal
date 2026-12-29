@@ -159,6 +159,7 @@ library
       Models.ContentType
       Models.Damage
       Models.Edge
+      Models.FileData
       Models.FileDates
       Models.FileTypes
       Models.Graph
@@ -301,7 +302,6 @@ library
   build-depends:
       Glob
     , QuickCheck
-    , SHA
     , aeson
     , attoparsec
     , base >=4.7 && <5
@@ -448,7 +448,6 @@ executable ge
   build-depends:
       Glob
     , QuickCheck
-    , SHA
     , aeson
     , attoparsec
     , base >=4.7 && <5
@@ -591,7 +590,6 @@ test-suite graph-test
   build-depends:
       Glob
     , QuickCheck
-    , SHA
     , aeson
     , attoparsec
     , base >=4.7 && <5

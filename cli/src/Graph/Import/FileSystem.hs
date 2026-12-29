@@ -6,11 +6,17 @@
 --   from their place in the directory tree.
 module Graph.Import.FileSystem where
 
-import DAL.Log.Blobs (maximumBlobSize)
-import DAL.Log.Database (LogGraph (..))
+import Crypto.Hash (hashFinalize, hashInit, hashUpdate)
+import DAL.Interpreters.SQLiteGraphEditing (storingFor)
+import DAL.Log.Blobs (maximumBlobSize, readingFile, smallOr)
+import DAL.Log.ContentHash (contentHash, hashPieces)
+import DAL.Log.Database (LogGraph (..), filesToImport)
 import DAL.RawGraph
+import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Traversable (mapAccumL)
 import Effect.IOWrapper.FileSystem
+import Effect.IOWrapper.FileTypeOracle
 import Effect.IOWrapper.GetTime
 import Effectful.State.Dynamic (State)
 import Error.Missing
@@ -24,6 +30,7 @@ import Graph.Time (taggingFreshNodesWithTime)
 import Graph.TypeTree (TypeTree)
 import Graph.Types (newChild)
 import Graph.Utils
+import Models.FileData
 import Models.FileDates
 import Models.Label
 import Models.NID
@@ -37,13 +44,6 @@ data ImportTree a
   = ImportedFile Text FileDates a
   | ImportedDirectory Text FileDates [ImportTree a]
   deriving stock (Functor, Foldable, Traversable)
-
--- | Every file with the name that it has
-withNames :: ImportTree a -> ImportTree (Text, a)
-withNames = \case
-  ImportedFile name dates a -> ImportedFile name dates (name, a)
-  ImportedDirectory name dates children ->
-    ImportedDirectory name dates (map withNames children)
 
 -- | Fail before any file is opened if a SQLite graph can't import one of them.
 -- None is skipped, since an import without it would look complete.
@@ -78,15 +78,21 @@ refuseUnfitFiles base =
           <> concatMap (("\n- " <>) . pack) (sort unfit)
 
 -- | Read the directory to import, before the transaction that imports it
--- ('addDirectories'): every file, with its hash. A directory that can't be
+-- ('addDirectories'), which may wait for none of this: hash every file, and
+-- for a SQLite graph find its type and store it. A directory that can't be
 -- read fails; the parts of it that can't be read are skipped, with a
 -- warning that names them.
 readImport ::
-  (Members [FileSystem, Warn UserError, Error UserError] effs) =>
+  (Members [FileSystem, FileTypeOracle, RawGraph, Warn UserError, Error UserError, IOE] effs) =>
   FilePath ->
   Eff effs (ImportTree Imported)
 readImport base = do
-  fileTree <- readDirectory base
+  listed <- readDirectory base
+  contents <- readFiles base (Foldable.toList listed)
+  let next = \case
+        content : later -> (later, content)
+        [] -> ([], Left (userError "it was not read"))
+      fileTree = unreadFailed . snd $ mapAccumL (\later _ -> next later) contents listed
   case fileTree of
     Failed _ e -> throwError (UnreadableDirectory base e)
     File name content -> file base name content
@@ -97,9 +103,7 @@ readImport base = do
   where
     file path name content = do
       dates <- datesOfFile path
-      -- the file is read, and hashed, now
-      let i = imported content
-      i.sha `seq` pure (ImportedFile (pack name) dates i)
+      pure (ImportedFile (pack name) dates content)
     directory path name children = do
       dates <- datesOfFile path
       ImportedDirectory (pack name) dates . catMaybes
@@ -107,6 +111,49 @@ readImport base = do
           File child content -> Just <$> file (path FilePath.</> child) child content
           Dir child below -> Just <$> directory (path FilePath.</> child) child below
           Failed _ _ -> pure Nothing
+
+-- | What each of the files in the directory holds, or why it can't be read
+readFiles ::
+  (Members [FileTypeOracle, RawGraph, Error UserError, IOE] effs) =>
+  FilePath ->
+  [FilePath] ->
+  Eff effs [Either IOError Imported]
+readFiles base files =
+  getGraphStore >>= \case
+    NodeFiles -> liftIO (traverse hashForNodeFiles files)
+    SQLiteStore g -> do
+      contents <- storingFor ("a file of " <> pack base) g (filesToImport g files)
+      evidence <-
+        examineContents
+          [ ([pack (FilePath.takeFileName file)], (.path) <$> content)
+          | (file, Right content) <- zip files contents
+          ]
+      let withEvidence found = \case
+            Left e -> (found, Left e)
+            Right content ->
+              ( drop 1 found,
+                Right (Imported content (either contentHash (.digest) content) (join (headMay found)))
+              )
+      pure . snd $ mapAccumL withEvidence evidence contents
+
+hashForNodeFiles :: FilePath -> IO (Either IOError Imported)
+hashForNodeFiles file = readingFile file \bytes -> do
+  sha512 <- newIORef hashInit
+  let toFileData =
+        fmap (uncurry (FileData file))
+          . hashPieces (\_ piece -> modifyIORef' sha512 (`hashUpdate` piece))
+  smallOr toFileData bytes >>= \case
+    Left content -> pure (importedToNodeFiles content)
+    Right content -> do
+      digest <- digestBytes . hashFinalize <$> readIORef sha512
+      pure (Imported (Right content) digest Nothing)
+
+-- | With the files that couldn't be read as parts that couldn't
+unreadFailed :: DirTree (Either IOError a) -> DirTree a
+unreadFailed = \case
+  Failed name e -> Failed name e
+  File name content -> either (Failed name) (File name) content
+  Dir name children -> Dir name (map unreadFailed children)
 
 -- | The parts of a directory tree that could not be read, each by its path
 -- below the root of the tree, with why.

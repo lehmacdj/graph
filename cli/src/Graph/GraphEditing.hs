@@ -62,6 +62,7 @@ copyingDataToNodesThatAreThere = interpose @GraphDataEditing \_ -> \case
   GetRawData nid -> getRawData nid
   WriteRawData nid d -> writeRawData nid d
   WriteHashedData nid digest d -> writeHashedData nid digest d
+  WriteDataOfFile nid file -> writeDataOfFile nid file
   DeleteRawData nid -> deleteRawData nid
   GetRawDataSize nid -> getRawDataSize nid
   EditingDataOutside nid -> editingDataOutside nid

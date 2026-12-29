@@ -45,6 +45,7 @@ import System.FileCoordination
 import System.FilePath
 import System.FilePath.Glob
 import System.IO.Unsafe (unsafePerformIO)
+import System.Posix.Files (fileSize, getFileStatus, setFileSize)
 import System.Posix.Signals
   ( sigHUP,
     sigINT,
@@ -1411,6 +1412,38 @@ spec_importUnreadable = againIfGeIsKilled do
       '\ESC' : '[' : rest -> uncoloured (drop 1 (dropWhile (/= 'm') rest))
       c : rest -> c : uncoloured rest
       [] -> []
+
+spec_importLarge :: Spec
+spec_importLarge = againIfGeIsKilled do
+  for_ [("node files", []), ("SQLite", ["--sqlite"])] \(kind, creating) ->
+    it ("imports files that are larger than its memory, on a graph of " <> kind) $
+      withSystemTempDirectory "import" \scratch' -> do
+        scratch <- canonicalizePath scratch'
+        let graph = scratch </> "g"
+            files = scratch </> "files"
+            size = 64 * 1024 * 1024
+            names = ["a", "b", "c"]
+            -- the heap may have fewer bytes than one of the files
+            ge arguments = runGeWith [("GHCRTS", "-M48m")] graph (arguments <> ["-e", ":i " <> files]) ""
+        (0, _, _) <- runGe graph (["--new", "-e", "nid"] <> creating) ""
+        createDirectory files
+        for_ names \name -> do
+          B.writeFile (files </> name) (encodeUtf8 (pack name))
+          -- (sparse, so it takes no space)
+          setFileSize (files </> name) (fromIntegral (size :: Int))
+        let storedData = do
+              paths <- globDir1 (compile "**/*") graph
+              sizes <- for paths (fmap fileSize . getFileStatus)
+              large <- traverse B.readFile [p | (p, s) <- zip paths sizes, s == fromIntegral size]
+              pure (sort (map (B.takeWhile (/= 0)) large))
+        (dryCode, _, _) <- ge ["--dry-run"]
+        dryCode `shouldBe` 0
+        storedData `shouldReturn` []
+        -- the second time, all of it is there
+        for_ [(), ()] \() -> do
+          (code, _, err) <- ge []
+          (code, err) `shouldBe` (0, "")
+          storedData `shouldReturn` ["a", "b", "c"]
 
 spec_readGeProcess :: Spec
 spec_readGeProcess = do

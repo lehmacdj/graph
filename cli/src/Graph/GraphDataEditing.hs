@@ -8,6 +8,7 @@
 module Graph.GraphDataEditing where
 
 import Effectful.State.Dynamic
+import Models.FileData
 import Models.Graph
 import Models.NID
 import Models.Node
@@ -22,6 +23,9 @@ data GraphDataEditing :: Effect where
   -- writers: for data that is read before it (what @:import@ and a URL
   -- import). A store that names no blobs leaves the hash alone.
   WriteHashedData :: NID -> ByteString -> ByteString -> GraphDataEditing m ()
+  -- | 'WriteRawData' with what the file holds, which is only copied. In a
+  -- SQLite graph it is a blob that was stored before the transaction.
+  WriteDataOfFile :: NID -> FileData -> GraphDataEditing m ()
   DeleteRawData :: NID -> GraphDataEditing m ()
   -- | The size of the node's data in bytes, if it has data: what
   -- 'GetRawData' would give the length of, without reading the data where
@@ -61,6 +65,8 @@ runInMemoryGraphDataEditing = interpret \_ -> \case
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation ?~ bs
   WriteHashedData nid _ bs ->
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation ?~ bs
+  WriteDataOfFile _ file ->
+    error ("a graph in memory can't take the data of a file: " <> file.path)
   DeleteRawData nid ->
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation .~ Nothing
   GetRawDataSize nid ->

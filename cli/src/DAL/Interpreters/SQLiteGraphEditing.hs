@@ -9,6 +9,7 @@ module DAL.Interpreters.SQLiteGraphEditing
     inOneTransaction,
     retryingForBlobs,
     storingBlobs,
+    storingFor,
     readingSQLiteGraph,
   )
 where
@@ -158,6 +159,8 @@ runGraphEditingSQLite g access action = do
               WriteRawData n d -> db (checkData n >> Store.setBytes tx n d)
               WriteHashedData n digest d ->
                 db (checkData n >> Store.setHashedBytes tx n digest d)
+              WriteDataOfFile n file ->
+                db (checkData n >> Store.setStoredFile tx n file)
               DeleteRawData n -> db (checkData n >> Store.setData tx n Deleted)
               GetRawDataSize n ->
                 db $
@@ -319,13 +322,18 @@ notDownloaded e =
   (fromException e <&> \(BlobNotDownloaded n digest) -> singletonMap digest n)
     <|> (fromException e <&> \(TextsNotDownloaded texts) -> texts)
 
--- | Store contents for transactions of the graph to refer to ('storeBlobsFor').
--- The first argument says what they are, for an error.
+-- | Store contents for transactions of the graph to refer to ('storeBlobsFor')
 storingBlobs ::
   (Members [IOE, Error UserError] r) => Text -> LogGraph -> [ByteString] -> Eff r ()
-storingBlobs what g contents =
-  liftIO (try (try (storeBlobsFor g contents))) >>= \case
-    Right (Right ()) -> pure ()
+storingBlobs what g = storingFor what g . storeBlobsFor g
+
+-- | Run what stores blobs in the graph, which can fail for want of space, say.
+-- The first argument says what they are, for an error.
+storingFor ::
+  (Members [IOE, Error UserError] r) => Text -> LogGraph -> IO a -> Eff r a
+storingFor what g action =
+  liftIO (try (try action)) >>= \case
+    Right (Right result) -> pure result
     -- too large
     Right (Left (e :: UserError)) -> throwError e
     Left (e :: IOException) ->

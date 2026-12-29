@@ -37,9 +37,11 @@ module DAL.Log.Database
 
     -- * Blobs that a transaction needs
     storeBlobsFor,
+    filesToImport,
     blobBatches,
     pendingBlob,
     keepPendingBlob,
+    isStoredBlob,
     BlobsNotStored (..),
 
     -- * Large changes
@@ -54,7 +56,7 @@ where
 
 import Control.Concurrent (ThreadId, myThreadId, threadDelay)
 import Crypto.Random (getRandomBytes)
-import DAL.Log.Blobs (blobPath, blobsDirectory, storeBlobs, syncDirectory)
+import DAL.Log.Blobs (blobPath, blobsDirectory, hashFile, storeBlobs, storeFiles, syncDirectory)
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation
 import DAL.Log.Places (refuseUnfitPlace)
@@ -69,6 +71,7 @@ import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Database.SQLite3 (SQLError (..))
 import Database.SQLite3 qualified as Direct
 import Error.UserError
+import Models.FileData
 import Models.Label (LabelInfo)
 import Models.NID
 import MyPrelude hiding (index)
@@ -82,7 +85,7 @@ import System.Directory
 import System.FilePath (dropTrailingPathSeparator, takeDirectory)
 import System.Flock
 import System.IO.Unsafe (unsafeInterleaveIO)
-import System.Posix.Files (deviceID, fileID, getFileStatus)
+import System.Posix.Files (deviceID, fileID, fileSize, getFileStatus)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly),
@@ -917,19 +920,37 @@ storedOperation conn number =
 -- ('keepPendingBlob'). Not in a transaction, which would hold up other writers.
 storeBlobsFor :: LogGraph -> [ByteString] -> IO ()
 storeBlobsFor g contents =
-  for_ (blobBatches contents) \batch -> do
+  for_ (blobBatches length contents) \batch -> do
     stored <- storeBlobs g.directory (map L.fromStrict batch)
-    modifyIORef' g.storedBlobs (setFromList [digest | Content digest _ _ <- stored] <>)
+    noteStored g [digest | Content digest _ _ <- stored]
+
+noteStored :: LogGraph -> [ByteString] -> IO ()
+noteStored g digests = modifyIORef' g.storedBlobs (setFromList digests <>)
+
+-- | What each of the files holds, for transactions of the graph to set, or why
+-- it can't be read. Blobs are stored, as by 'storeBlobsFor', but not in a dry
+-- run.
+filesToImport :: LogGraph -> [FilePath] -> IO [Either IOException (Either ByteString FileData)]
+filesToImport g files
+  | isJust g.dryRun = traverse hashFile files
+  | otherwise = do
+      sized <- for files \file ->
+        (file,) . either (\(_ :: IOException) -> 0) (fromIntegral . fileSize)
+          <$> try (getFileStatus file)
+      concat <$> for (blobBatches snd sized) \batch -> do
+        contents <- storeFiles g.directory (map fst batch)
+        noteStored g [stored.digest | Right (Right stored) <- contents]
+        pure contents
 
 -- | What is stored at once: up to 256 contents and 64 MiB, or one that is larger
-blobBatches :: [ByteString] -> [[ByteString]]
-blobBatches = \case
+blobBatches :: (a -> Int) -> [a] -> [[a]]
+blobBatches sizeOf = \case
   [] -> []
   content : others ->
-    let sizes = drop 1 (List.scanl (+) (length content) (map length others))
+    let sizes = drop 1 (List.scanl (+) (sizeOf content) (map sizeOf others))
         fitting = length (takeWhile (<= 64 * 1024 * 1024) (take 255 sizes))
         (batch, later) = splitAt fitting others
-     in (content : batch) : blobBatches later
+     in (content : batch) : blobBatches sizeOf later
 
 -- | Content that the transaction refers to and that isn't stored
 pendingBlob :: Transaction -> ByteString -> IO (Maybe ByteString)
@@ -941,11 +962,15 @@ pendingBlob tx digest = lookup digest . (.blobs) <$> readIORef tx.pending
 -- takes reading it, which 'storeBlobsFor' does outside of the transaction.
 keepPendingBlob :: Transaction -> ByteString -> ByteString -> IO ()
 keepPendingBlob tx digest content = do
-  isStored <-
-    (member digest <$> readIORef tx.graph.storedBlobs)
-      <&&> doesFileExist (blobPath tx.graph.directory digest)
+  isStored <- isStoredBlob tx digest
   unless isStored $
     modifyIORef' tx.pending \p -> p {blobs = insertMap digest content p.blobs}
+
+-- | Whether this program has stored the blob, and it is still there
+isStoredBlob :: Transaction -> ByteString -> IO Bool
+isStoredBlob tx digest =
+  (member digest <$> readIORef tx.graph.storedBlobs)
+    <&&> doesFileExist (blobPath tx.graph.directory digest)
 
 -- | An outermost transaction set data whose blobs are not stored, and was
 -- rolled back: it is to run again once they are stored. A blob is written

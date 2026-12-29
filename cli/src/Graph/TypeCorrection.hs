@@ -49,7 +49,7 @@ type Examined = Map ByteString Evidence
 examined :: (FileTypeOracle :> r) => [ByteString] -> Eff r Examined
 examined contents = do
   -- without names, since only the content counts
-  found <- examineContents (map ([],) contents)
+  found <- examineContents (map (([],) . Left) contents)
   pure $ mapFromList [(contentHash content, e) | (content, Just e) <- zip contents found]
 
 -- | Run what sets the data of these nodes, in a transaction, and correct the

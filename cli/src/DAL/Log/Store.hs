@@ -51,13 +51,14 @@ module DAL.Log.Store
     setBytes,
     setBytesReplacing,
     setHashedBytes,
+    setStoredFile,
 
     -- * Tests
     act,
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobLength, hashHex, tryReadBlob)
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobGone, blobLength, fileContent, hashHex, tryReadBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -79,6 +80,7 @@ import Error.UserError
 import Graph.Versions (ContentHere (..))
 import Models.Connect
 import Models.Edge
+import Models.FileData
 import Models.Label (Label (..), LabelRef, labelRef)
 import Models.NID
 import Models.Node
@@ -614,6 +616,15 @@ setBytes tx n bytes = setHashedBytes tx n (contentHash bytes) bytes
 -- | 'setBytes', given the hash of the bytes too
 setHashedBytes :: Transaction -> NID -> ByteString -> ByteString -> IO ()
 setHashedBytes tx n digest bytes = contentOfBytes tx digest bytes >>= setData tx n
+
+-- | 'setData' to a blob that was stored before the transaction ('filesToImport')
+setStoredFile :: Transaction -> NID -> FileData -> IO ()
+setStoredFile tx n file = do
+  isStored <- isStoredBlob tx file.digest
+  unless (isStored || isDryRun tx)
+    . throwIO
+    $ blobGone (graphDirectory tx) file.digest
+  setData tx n (fileContent file)
 
 -- | 'setBytes', but replacing only these versions, as 'setDataReplacing' does
 setBytesReplacing :: Transaction -> NID -> [Tag] -> ByteString -> IO ()

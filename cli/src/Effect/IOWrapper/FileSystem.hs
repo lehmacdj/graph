@@ -16,8 +16,9 @@ data FileSystem :: Effect where
   -- | In each directory the directories and then the files, each by name: file
   -- systems list them in orders of their own, and an import creates nodes in the
   -- order given here. Of files with the same content, the first gives the node
-  -- its dates.
-  ReadDirectory :: FilePath -> FileSystem m (DirTree ByteString)
+  -- its dates. The files are given by their paths and none is opened, so one
+  -- that can't be read isn't among the failures.
+  ReadDirectory :: FilePath -> FileSystem m (DirTree FilePath)
   -- | Every file in the directory, or the file itself, by its path, with its
   -- size and which file it is. None is opened, and links are followed. What
   -- can't be found out is left out.
@@ -39,7 +40,7 @@ runFileSystemIO ::
   Eff (FileSystem : effs) ~> Eff effs
 runFileSystemIO = interpret \_ -> \case
   ReadDirectory fp ->
-    liftIO $ sortDirShape . dirTree <$> readDirectoryWithL readFile fp
+    liftIO $ sortDirShape . dirTree <$> readDirectoryWith pure fp
   StatusOfFiles fp ->
     liftIO $ Foldable.toList . zipPaths <$> readDirectoryWith getFileStatus fp
   CanonicalizePath fp ->

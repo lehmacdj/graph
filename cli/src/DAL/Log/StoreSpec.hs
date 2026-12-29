@@ -442,12 +442,12 @@ spec_logStore = do
 
   it "stores blobs in batches limited by their number and size" do
     let mebibytes n = replicate (n * 1024 * 1024) 7
-        sizes = map (map length) . blobBatches
-        contents = [mebibytes 30, mebibytes 34, "a", mebibytes 65, "b", "c"]
-    concat (blobBatches contents) `shouldBe` contents
+        sizes = map (map length) . blobBatches length
+        contents = [mebibytes 30, mebibytes 34, "a", mebibytes 65, "b", "c"] :: [ByteString]
+    concat (blobBatches length contents) `shouldBe` contents
     sizes contents `shouldBe` map (map length) [take 2 contents, ["a"], [mebibytes 65], ["b", "c"]]
-    map length (blobBatches (replicate 600 "x")) `shouldBe` [256, 256, 88]
-    blobBatches [] `shouldBe` []
+    map length (blobBatches length (replicate 600 ("x" :: ByteString))) `shouldBe` [256, 256, 88]
+    blobBatches length ([] :: [ByteString]) `shouldBe` []
 
   it "gives the changes of two copies different ids" $ inGraph \g -> do
     withChange g False \c -> addNode c n1 Nothing

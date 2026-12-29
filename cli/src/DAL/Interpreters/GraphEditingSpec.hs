@@ -8,6 +8,7 @@ import DAL.FileSystemOperations.Data
 import DAL.FileSystemOperations.Metadata
 import DAL.FileSystemOperations.MetadataWriteDiff
 import DAL.Interpreters.GraphEditing
+import DAL.Log.ContentHash (contentHash)
 import DAL.RawGraph
 import DAL.Serialization (doesNodeExist, serializeNodeEx)
 import Data.Aeson qualified as Aeson
@@ -20,6 +21,7 @@ import Graph.GraphMetadataEditing
 import Models.Connect
 import Models.Damage
 import Models.Edge
+import Models.FileData
 import Models.NID
 import Models.Node
 import MyPrelude
@@ -517,6 +519,8 @@ spec_runGraphEditingTransactionally = do
               ReadNodeData n extension -> readNodeData n extension
               ReplaceNodeData extension nodes -> replaceNodeData extension nodes
               DeleteNodeData n extension -> deleteNodeData n extension
+              NodeDataHasHash n extension digest -> nodeDataHasHash n extension digest
+              CopyToNodeData n extension file -> copyToNodeData n extension file
               WriteNodeData n extension d -> do
                 writeNodeData n extension (take 1 d)
                 throwError . IOFail $
@@ -539,6 +543,8 @@ spec_runGraphEditingTransactionally = do
                 liftIO (interrupting main)
                 replaceNodeData extension nodes
               DeleteNodeData n extension -> deleteNodeData n extension
+              NodeDataHasHash n extension digest -> nodeDataHasHash n extension digest
+              CopyToNodeData n extension file -> copyToNodeData n extension file
               WriteNodeData n extension d -> writeNodeData n extension d
         runCommandLine False dir (interrupted (runGraphEditingTransactionally (swapRawData n1 n2)))
           `shouldThrow` (== E.UserInterrupt)
@@ -573,6 +579,35 @@ spec_runGraphEditingTransactionally = do
               )
               `shouldThrow` (== E.UserInterrupt)
             dataOf dir `shouldReturn` expected
+  describe "the data of a file" do
+    let ofFile dir content = do
+          let path = dir </> "source"
+          B.writeFile path content
+          pure (FileData path (contentHash content) (fromIntegral (length content)))
+    it "is copied to a node without data, and replaces other data" $
+      withEmptyTempGraph \dir -> withSystemTempDirectory "source" \scratch -> do
+        new <- ofFile scratch "new"
+        runOnDisk dir do
+          for_ [n1, n2] (touchNode @Text)
+          writeRawData n1 "old"
+        copied <- runOnDisk dir do
+          -- twice, as of two files with the same content
+          for_ [n1, n1, n2, n2] (`writeDataOfFile` new)
+          traverse getRawData [n1, n2]
+        copied `shouldBe` [Just "new", Just "new"]
+        runOnDisk dir (traverse getRawData [n1, n2]) `shouldReturn` copied
+        -- that it is there already is seen without the file
+        removeFile new.path
+        runOnDisk dir (for_ [n1, n2] (`writeDataOfFile` new))
+        runOnDisk dir (traverse getRawData [n1, n2]) `shouldReturn` copied
+    it "isn't written if the file has changed since it was hashed" $
+      withEmptyTempGraph \dir -> withSystemTempDirectory "source" \scratch -> do
+        new <- ofFile scratch "new"
+        _ <- ofFile scratch "newer"
+        result <- runOnDiskEither dir (touchNode @Text n1 >> writeDataOfFile n1 new)
+        for_ [new.path <> " changed while it was imported (source-changed)", "(data-not-written)"] \said ->
+          either show (const "") result `shouldContain` said
+        doesFileExist (legacyNodeDataFile dir n1) `shouldReturn` False
   it "is refused when a file that it read was changed meanwhile, naming it" do
     withEmptyTempGraph \dir -> do
       runOnDisk dir $ insertEdge @Text (Edge nilNID "a" n1)

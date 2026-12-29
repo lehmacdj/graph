@@ -12,6 +12,7 @@ module DAL.Log.ContentHash
     beginHashing,
     hashPiece,
     endHashing,
+    hashPieces,
 
     -- * Tests
     test_contentHash,
@@ -21,6 +22,7 @@ where
 import Crypto.Hash (SHA256 (..), hashWith)
 import Data.ByteArray qualified as ByteArray
 import Data.ByteString qualified as B
+import Data.ByteString.Lazy qualified as L
 import MyPrelude
 import System.IO.Unsafe (unsafePerformIO)
 import Utils.Testing.External
@@ -94,6 +96,21 @@ endHashing :: Hashing -> IO ByteString
 endHashing (Hashing context) = ByteArray.convert . Crypton.hashFinalize <$> readIORef context
 
 #endif
+
+-- | The hash and the size of what is read piece by piece, each of which goes to
+-- the action too, after the size up to its end
+hashPieces :: (Int64 -> ByteString -> IO ()) -> LByteString -> IO (ByteString, Int64)
+hashPieces each bytes = do
+  hashing <- beginHashing
+  let go size = \case
+        [] -> pure size
+        piece : pieces -> do
+          let size' = size + fromIntegral (length piece)
+          each size' piece
+          hashPiece hashing piece
+          size' `seq` go size' pieces
+  size <- go 0 (L.toChunks bytes)
+  (,size) <$> endHashing hashing
 
 test_contentHash :: TestTree
 test_contentHash =

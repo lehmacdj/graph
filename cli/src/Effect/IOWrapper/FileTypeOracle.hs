@@ -27,20 +27,26 @@ data FileTypeOracle :: Effect where
   -- | What each content shows of its type, given the names or URLs that it is
   -- imported from. None if file(1) can't be asked and the content isn't text.
   -- file(1) is a process for each: not to be waited for in a transaction.
-  ExamineContents :: [([Text], ByteString)] -> FileTypeOracle m [Maybe Evidence]
+  ExamineContents ::
+    [([Text], Either ByteString FilePath)] -> FileTypeOracle m [Maybe Evidence]
 
 makeEffect ''FileTypeOracle
 
 examineContent :: (FileTypeOracle :> r) => [Text] -> ByteString -> Eff r (Maybe Evidence)
-examineContent names content = join . headMay <$> examineContents [(names, content)]
+examineContent names content =
+  join . headMay <$> examineContents [(names, Left content)]
 
-examineIO :: [Text] -> ByteString -> IO (Maybe Evidence)
-examineIO names content =
-  askForType (Left content) >>= \case
-    Just answer -> Just <$> evaluate (examine answer names (fromStrict content))
+examineIO :: [Text] -> Either ByteString FilePath -> IO (Maybe Evidence)
+examineIO names source =
+  askForType source >>= \case
+    Just answer -> Just <$> examined answer
     Nothing -> do
-      e <- evaluate (examine (MimeType "application" "octet-stream") names (fromStrict content))
+      e <- examined (MimeType "application" "octet-stream")
       pure (guard (e.shown /= Unrecognized) $> e)
+  where
+    examined answer = case source of
+      Left content -> evaluate (examine answer names (fromStrict content))
+      Right path -> examineFile answer names path
 
 -- | What file(1) says of the content or the file
 askForType :: Either ByteString FilePath -> IO (Maybe MimeType)

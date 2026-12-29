@@ -3,18 +3,29 @@
 module DAL.FileSystemOperations.Data where
 
 import DAL.DirectoryFormat
+import DAL.Log.ContentHash (hashPieces)
 import DAL.RawGraph
-import DAL.Serialization (readFileIfThere)
+import DAL.Serialization (ifFileThere, readFileIfThere)
+import Data.ByteString.Lazy qualified as L
 import Error.Catching
+import Error.Interrupt (fromExceptionVia)
 import Error.UserError
+import Models.FileData
 import Models.NID
 import MyPrelude
 import System.Directory (removeFile)
 import System.FileCoordination
+import System.IO (openBinaryFile)
 
 data GraphDataFilesystemOperations :: Effect where
   ReadNodeData :: NID -> String -> GraphDataFilesystemOperations m (Maybe ByteString)
+  -- | Whether the data of the node has the SHA-256 hash, or 'Nothing' if it has
+  -- none: for data that is too large to hold
+  NodeDataHasHash :: NID -> String -> ByteString -> GraphDataFilesystemOperations m (Maybe Bool)
   WriteNodeData :: NID -> String -> ByteString -> GraphDataFilesystemOperations m ()
+  -- | Give a node that has no data what the file holds. If that fails, or the
+  -- file has changed since it was hashed, the node still has none.
+  CopyToNodeData :: NID -> String -> FileData -> GraphDataFilesystemOperations m ()
   -- | Give nodes that have data (the first of the two) other data (the
   -- second), all of them or none: see 'replaceNodeData_'
   ReplaceNodeData ::
@@ -42,10 +53,30 @@ readNodeData_ ::
   -- | File extension for the node's data
   String ->
   Eff effs (Maybe ByteString)
-readNodeData_ nid fileExtension = do
+readNodeData_ = readingNodeData readFile
+
+readingNodeData ::
+  (Members [RawGraph, IOE, Error UserError] effs) =>
+  (FilePath -> IO a) ->
+  NID ->
+  String ->
+  Eff effs (Maybe a)
+readingNodeData reading nid fileExtension = do
   path <- getNodeDataFile nid fileExtension
-  embedCatchingErrors (coordinateReading path False defaultReadingOptions readFileIfThere)
+  embedCatchingErrors (coordinateReading path False defaultReadingOptions (ifFileThere reading))
     `catchError` \_ e -> throwError (UnreadableNodeData path e)
+
+nodeDataHasHash_ ::
+  (Members [RawGraph, IOE, Error UserError] effs) =>
+  NID ->
+  String ->
+  ByteString ->
+  Eff effs (Maybe Bool)
+nodeDataHasHash_ nid fileExtension digest =
+  readingNodeData hasHash nid fileExtension
+  where
+    hasHash path = withBinaryFile path ReadMode \h ->
+      (== digest) . fst <$> (L.hGetContents h >>= hashPieces (\_ _ -> pure ()))
 
 writeNodeData_ ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
@@ -64,6 +95,30 @@ writeNodeData_ nid extension rawData = do
     coordinateWriting path False defaultWritingOptions $
       \path' ->
         changingGraphFile writes (writeFile path' evaluated)
+
+copyToNodeData_ ::
+  (Members [RawGraph, IOE, Error UserError] effs) =>
+  NID ->
+  String ->
+  FileData ->
+  Eff effs ()
+copyToNodeData_ nid extension file = do
+  path <- getNodeDataFile nid extension
+  writes <- getGraphWrites
+  fromExceptionVia exceptionAsUserError . coordinateWriting path False defaultWritingOptions $ \path' ->
+    changingGraphFile writes . withBinaryFile file.path ReadMode $ \source ->
+      bracket (openBinaryFile path' WriteMode) hClose \target ->
+        copy source target `onException` removeFile path'
+  where
+    copy source target = do
+      (digest, _) <- L.hGetContents source >>= hashPieces (\_ -> hPut target)
+      hFlush target
+      when (digest /= file.digest) . throwIO $ fileChanged file
+
+fileChanged :: FileData -> UserError
+fileChanged file =
+  OtherError $
+    pack file.path <> " changed while it was imported (source-changed)"
 
 -- | Replace the data of these nodes as one change: what a file held may be
 -- nowhere else than in this change, which has it for another of the nodes
@@ -137,7 +192,9 @@ runGraphDataFilesystemOperationsIO ::
   Eff r a
 runGraphDataFilesystemOperationsIO = interpret \_ -> \case
   ReadNodeData nid extension -> readNodeData_ nid extension
+  NodeDataHasHash nid extension digest -> nodeDataHasHash_ nid extension digest
   WriteNodeData nid extension rawData -> writeNodeData_ nid extension rawData
+  CopyToNodeData nid extension file -> copyToNodeData_ nid extension file
   ReplaceNodeData extension nodes -> replaceNodeData_ extension nodes
   DeleteNodeData nid extension -> deleteNodeData_ nid extension
 
@@ -147,15 +204,17 @@ runGraphDataFilesystemOperationsDryRun ::
   Eff r a
 runGraphDataFilesystemOperationsDryRun = interpret \_ -> \case
   ReadNodeData nid extension -> readNodeData_ nid extension
-  WriteNodeData nid extension rawData -> sayOverwriting nid extension rawData
+  NodeDataHasHash nid extension digest -> nodeDataHasHash_ nid extension digest
+  WriteNodeData nid extension rawData -> sayOverwriting nid extension (length rawData)
+  CopyToNodeData nid extension file -> sayOverwriting nid extension (fromIntegral file.size)
   ReplaceNodeData extension nodes -> do
-    for_ nodes \(nid, (_, new)) -> sayOverwriting nid extension new
+    for_ nodes \(nid, (_, new)) -> sayOverwriting nid extension (length new)
     pure Nothing
   DeleteNodeData nid extension ->
     say $ "delete data for " <> tshow nid <> "." <> tshow extension
   where
-    sayOverwriting :: (IOE :> es) => NID -> String -> ByteString -> Eff es ()
-    sayOverwriting nid extension rawData =
+    sayOverwriting :: (IOE :> es) => NID -> String -> Int -> Eff es ()
+    sayOverwriting nid extension size =
       say $
-        ("overwrite " <> tshow (length rawData) <> " bytes of data for ")
+        ("overwrite " <> tshow size <> " bytes of data for ")
           <> (tshow nid <> "." <> tshow extension)

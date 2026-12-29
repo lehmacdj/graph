@@ -15,6 +15,7 @@ module DAL.Serialization
     deserializeNode,
     doesNodeExist,
     readFileIfThere,
+    ifFileThere,
     initializeGraph,
     nodesWithPrefix,
     spec_nodesWithPrefix,
@@ -134,15 +135,18 @@ spec_nodesWithPrefix =
 tryGetBinaryData :: FilePath -> NID -> IO (Maybe ByteString)
 tryGetBinaryData = (readFileIfThere .) . legacyNodeDataFile
 
--- | What a file of the graph holds, or 'Nothing' if there is none. Only that
+readFileIfThere :: FilePath -> IO (Maybe ByteString)
+readFileIfThere = ifFileThere B.readFile
+
+-- | What this reads of a file of the graph, or 'Nothing' if there is none. Only that
 -- the system knows no such file counts as that. Whatever else keeps the file
 -- from being read is thrown (no permission, a disk that fails or is gone, a
 -- file in iCloud that can't be downloaded, a symbolic link to a file that isn't
 -- there): whoever took it for a missing file would write over what is there, or
 -- delete it.
-readFileIfThere :: FilePath -> IO (Maybe ByteString)
-readFileIfThere path =
-  (Just <$> B.readFile path) `catch` \e -> do
+ifFileThere :: (FilePath -> IO a) -> FilePath -> IO (Maybe a)
+ifFileThere reading path =
+  (Just <$> reading path) `catch` \e -> do
     -- (not 'isDoesNotExistError', which also holds for a disk that is gone)
     let noSuchFile = (Errno <$> ioe_errno e) == Just eNOENT
     isLink <- pathIsSymbolicLink path `catch` \(_ :: IOError) -> pure False

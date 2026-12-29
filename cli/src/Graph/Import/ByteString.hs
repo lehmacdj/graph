@@ -1,7 +1,9 @@
 module Graph.Import.ByteString where
 
+import Crypto.Hash (Digest, SHA512 (..), hashWith)
+import DAL.Log.Blobs (hashHex)
 import DAL.Log.Operation (contentHash)
-import Data.Digest.Pure.SHA
+import Data.ByteArray qualified as ByteArray
 import Effect.IOWrapper.GetTime
 import Effectful.State.Dynamic
 import Error.Missing
@@ -22,6 +24,7 @@ import Graph.Utils
 import Models.Augmentation.Standing (Standing (..))
 import Models.ContentType (Evidence)
 import Models.Edge (Edge' (..))
+import Models.FileData
 import Models.FileDates
 import Models.Graph (Graph, emptyGraph)
 import Models.Label
@@ -30,25 +33,32 @@ import MyPrelude
 import System.Random (mkStdGen)
 import Utils.Testing hiding (edge)
 
-computeSHA :: ByteString -> Text
-computeSHA = pack . showDigest . sha512 . fromStrict
-
--- | Data to import, with the hash that the graph finds it by (its edge
--- from the system node of hashes), which is computed once the data is,
--- before the transaction that imports it; and the hash that a SQLite graph
--- knows content by, which is computed when it is first needed: before that
--- transaction too ('Graph.Command.storingBlobsFirst'), and never for node
--- files.
+-- | Data to import, all of it found before the transaction that imports it
 data Imported = Imported
-  { content :: ByteString,
-    sha :: !Text,
+  { -- | a file only where it is too large to travel in a change
+    content :: Either ByteString FileData,
+    -- | the hash that the graph finds it by: SHA-256 in a SQLite graph, and in
+    -- one of node files SHA-512, whose digits label the edge from the system
+    -- node of hashes
     digest :: ByteString,
-    -- | of its type, found before that transaction, and only for a SQLite graph
+    -- | of its type, only for a SQLite graph
     evidence :: Maybe Evidence
   }
 
+-- | For a SQLite graph
 imported :: ByteString -> Imported
-imported content = Imported content (computeSHA content) (contentHash content) Nothing
+imported content = Imported (Left content) (contentHash content) Nothing
+
+importedToNodeFiles :: ByteString -> Imported
+importedToNodeFiles content =
+  Imported (Left content) (digestBytes (hashWith SHA512 content)) Nothing
+
+digestBytes :: Digest SHA512 -> ByteString
+digestBytes = ByteArray.convert
+
+-- | Write the data to a node of a graph of either kind
+writeImported :: (GraphDataEditing :> effs) => NID -> Imported -> Eff effs ()
+writeImported n d = either (writeHashedData n d.digest) (writeDataOfFile n) d.content
 
 -- | Import what was fetched from the URL (fetched before the transaction
 -- that this runs in, which may not wait for the network), under the system
@@ -123,7 +133,7 @@ importInto parents newParent text dates d = do
           pure n
         Nothing -> do
           n <- newChild parent text dates
-          writeHashedData n d.digest d.content
+          writeImported n d
           traverse_ (writeType n) d.evidence
           pure n
 
@@ -145,9 +155,10 @@ importData ::
   Imported ->
   Eff effs NID
 importData d = do
-  label <- plainLabelFor d.sha
+  label <- plainLabelFor (hashHex d.digest)
   nnid <- taggingFreshNodesWithTime $ fileHashesNID `transitionsVia` label
-  writeHashedData nnid d.digest d.content
+  -- (node files leave the hash alone, which isn't the SHA-256 one here)
+  writeImported nnid d
   pure nnid
 
 test_importData :: TestTree
@@ -175,4 +186,4 @@ test_importData =
         . interpretTimeAsMonotonicIncreasingUnixTime
         $ do
           traverse_ (touchNode @LabelRef) [fileHashesNID, importDatesNID]
-          traverse_ (importData . imported) ds
+          traverse_ (importData . importedToNodeFiles) ds

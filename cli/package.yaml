@@ -66,7 +66,6 @@ dependencies:
 - random
 - resourcet
 - semigroupoids
-- SHA
 - tasty
 - tasty-discover
 - tasty-golden

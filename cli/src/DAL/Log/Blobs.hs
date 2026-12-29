@@ -6,6 +6,11 @@ module DAL.Log.Blobs
   ( contentOf,
     storeBlob,
     storeBlobs,
+    storeFiles,
+    hashFile,
+    readingFile,
+    smallOr,
+    fileContent,
     contentOfNewGraph,
     flushNewBlobs,
     readBlob,
@@ -39,11 +44,12 @@ import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as L
-import Data.Foldable qualified as Foldable
 import Error.SystemFailure (systemReason)
 import Error.UserError
 import Foreign.C.Error (throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
+import GHC.IO.Exception (IOException (ioe_filename))
+import Models.FileData
 import Models.NID
 import MyPrelude hiding (from, openFile)
 import System.Directory
@@ -51,6 +57,7 @@ import System.Directory
     doesFileExist,
     listDirectory,
     removeDirectory,
+    removeDirectoryRecursive,
     removeFile,
     renameFile,
   )
@@ -106,7 +113,7 @@ contentOfNewGraph graphDir file = withBinaryFile file ReadMode \h -> do
   -- before any of it is copied, which takes long and may fill the disk
   hFileSize h >>= refuseTooLarge
   L.hGetContents h >>= inlineOr \bytes ->
-    writeBlob graphDir syncToDrive bytes \temporary digest -> do
+    fmap fileContent . writeBlob graphDir syncToDrive bytes $ \temporary digest -> do
       let path = blobPath graphDir digest
       createDirectoryIfMissing True (takeDirectory path)
       renameFile temporary path
@@ -119,9 +126,16 @@ refuseTooLarge size =
       <> " node (blob-too-large)"
 
 inlineOr :: (LByteString -> IO Content) -> LByteString -> IO Content
-inlineOr store bytes
-  | L.null (L.drop 1024 bytes) = pure (inlineContent (toStrict bytes))
-  | otherwise = store bytes
+inlineOr store = fmap (either inlineContent id) . smallOr store
+
+-- | What travels in a change, or else what the action makes of a blob
+smallOr :: (LByteString -> IO a) -> LByteString -> IO (Either ByteString a)
+smallOr store bytes
+  | L.null (L.drop 1024 bytes) = pure (Left (toStrict bytes))
+  | otherwise = Right <$> store bytes
+
+fileContent :: FileData -> Content
+fileContent file = Content file.digest file.size Nothing
 
 -- | Get the blobs of a new graph, which were handed to the drive, onto stable
 -- storage, with their names
@@ -144,15 +158,45 @@ storeBlob graphDir = fmap runIdentity . storeBlobs graphDir . Identity
 -- all that are new are temporary files, which stay if the program is killed: so
 -- not too many at once.
 storeBlobs :: (Traversable t) => FilePath -> t LByteString -> IO (t Content)
-storeBlobs graphDir contents = do
+storeBlobs graphDir =
+  fmap (fmap fileContent) . storeTogether graphDir . fmap (\bytes store -> store bytes)
+
+-- | 'storeBlobs' for those of the files that are blobs, each of which is then
+-- given as the blob file. If a file can't be read, this gives the reason, and
+-- the others are stored.
+storeFiles :: FilePath -> [FilePath] -> IO [Either IOException (Either ByteString FileData)]
+storeFiles graphDir files =
+  storeTogether graphDir [\store -> readingFile file (smallOr store) | file <- files]
+
+-- | What 'storeFiles' would give for a file, without storing it
+hashFile :: FilePath -> IO (Either IOException (Either ByteString FileData))
+hashFile file =
+  readingFile file . smallOr $
+    fmap (uncurry (FileData file)) . hashPieces (\size _ -> refuseTooLarge size)
+
+-- | Give the action the content of the file, which is read as the action uses
+-- it, or the reason why it can't be read. An error about another file fails.
+readingFile :: FilePath -> (LByteString -> IO a) -> IO (Either IOException a)
+readingFile file action =
+  (Right <$> withBinaryFile file ReadMode (L.hGetContents >=> action)) `catch` \e ->
+    if ioe_filename e == Just file then pure (Left e) else throwIO e
+
+-- | Run each action with what stores a blob, and have all blobs in place when
+-- this returns ('storeBlobs')
+storeTogether ::
+  (Traversable t) => FilePath -> t ((LByteString -> IO FileData) -> IO a) -> IO (t a)
+storeTogether graphDir actions = do
   temporaries <- newIORef []
+  digests <- newIORef []
   flip onException (readIORef temporaries >>= traverse_ (removeIfThere . fst)) do
-    stored <- pooledForConcurrentlyN 8 contents \bytes ->
-      writeBlob graphDir syncToDrive bytes \temporary digest -> do
+    results <- pooledForConcurrentlyN 8 actions \action -> action \bytes -> do
+      stored <- writeBlob graphDir syncToDrive bytes \temporary digest -> do
         isStored <- blobIsIntact graphDir digest
         if isStored
           then removeFile temporary
           else atomicModifyIORef' temporaries \others -> ((temporary, blobPath graphDir digest) : others, ())
+      atomicModifyIORef' digests \others -> (stored.digest : others, ())
+      pure stored
     new <- readIORef temporaries
     syncTogether (map fst new)
     for_ new \(temporary, path) -> do
@@ -160,42 +204,28 @@ storeBlobs graphDir contents = do
       renameFile temporary path
     -- also for a file or directory that was there: whoever made it may have been
     -- killed before this
-    let directories =
-          ordNub
-            [ takeDirectory (blobPath graphDir digest)
-            | Content digest _ _ <- Foldable.toList stored
-            ]
+    directories <- ordNub . map (takeDirectory . blobPath graphDir) <$> readIORef digests
     syncTogether (directories <> [blobsDirectory graphDir | not (null directories)])
-    pure stored
+    pure results
 
 -- | Write a blob to a temporary file, reading the content as it is written, and
 -- flush that. The last action, given the file and its hash, moves it to its
 -- place.
 writeBlob ::
-  FilePath -> (Fd -> IO ()) -> LByteString -> (FilePath -> ByteString -> IO ()) -> IO Content
+  FilePath -> (Fd -> IO ()) -> LByteString -> (FilePath -> ByteString -> IO ()) -> IO FileData
 writeBlob graphDir flush bytes place =
   bracketOnError create undo \(temporary, h) -> do
-    hashing <- beginHashing
-    size <- writeChunks h hashing 0 (L.toChunks bytes)
-    digest <- endHashing hashing
+    -- (a file can have grown since its size was read)
+    (digest, size) <- hashPieces (\size piece -> refuseTooLarge size >> hPut h piece) bytes
     fd <- handleToFd h
     flip finally (closeFd fd) do
       setFdMode fd 0o644
       flush fd
     place temporary digest
-    pure (Content digest size Nothing)
+    pure (FileData (blobPath graphDir digest) digest size)
   where
     create = openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
     undo (temporary, h) = hClose h `finally` removeIfThere temporary
-    writeChunks h hashing size = \case
-      [] -> pure size
-      chunk : chunks -> do
-        let size' = size + fromIntegral (length chunk)
-        -- (a file can have grown since its size was read)
-        refuseTooLarge size'
-        hPut h chunk
-        hashPiece hashing chunk
-        size' `seq` writeChunks h hashing size' chunks
 
 removeIfThere :: FilePath -> IO ()
 removeIfThere path =
@@ -451,6 +481,25 @@ spec_logBlobs = do
     names <- listDirectory (blobsDirectory dir)
     filter ((/= 2) . length) names `shouldBe` []
     storeBlobs dir [] `shouldReturn` []
+  it "stores the files that can be read, and says why another can't be" $ inGraph \dir -> do
+    let named name = dir </> name
+    writeFile (named "large") large
+    writeFile (named "small") ("small" :: ByteString)
+    writeFile (named "secret") large
+    setFileMode (named "secret") 0
+    let files = map named ["large", "missing", "small", "secret"]
+        shown = map (first ioe_filename)
+        given path = [Right (Right (FileData path digest 3000)), Left (Just (named "missing")), Right (Left "small"), Left (Just (named "secret"))]
+    hashed <- traverse hashFile files
+    shown hashed `shouldBe` given (named "large")
+    listDirectory (blobsDirectory dir) `shouldReturn` []
+    stored <- storeFiles dir files
+    shown stored `shouldBe` given (blobPath dir digest)
+    readBlob dir digest `shouldReturn` Just large
+    -- that the graph can't be written is no fault of the file
+    removeDirectoryRecursive (blobsDirectory dir)
+    storeFiles dir [named "large"] `shouldThrow` \e ->
+      ioe_filename e /= Just (named "large")
   it "gives no file its name before all of them are flushed" $ inGraph \dir -> do
     -- while the second is written, what is there under temporary names becomes
     -- files that can't be opened, and so not flushed either
