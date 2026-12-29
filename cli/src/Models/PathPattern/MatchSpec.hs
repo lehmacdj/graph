@@ -21,7 +21,6 @@ import Models.PathPattern.Compile (compilePath)
 import Models.PathPattern.Match
 import Models.PathPattern.TestCorpus
 import MyPrelude
-import System.Mem (getAllocationCounter)
 import Utils.Testing
 import Utils.Testing.TextLabels ()
 
@@ -448,15 +447,6 @@ spec_stepEdges = describe "stepEdges" do
 
 graphOfNode :: Node KnownLabel () -> Lookup
 graphOfNode n = Lookup {node = const (Just n), named = setFromList . toList . map textLabel . textOfTyped}
-
--- | Bytes this thread allocates while running an action. Unlike time, this
--- does not depend on the load of the machine.
-allocatedBy :: IO a -> IO Int64
-allocatedBy action = do
-  before <- getAllocationCounter
-  _ <- action
-  after <- getAllocationCounter
-  pure (before - after)
 
 -- | One route of this many steps from the current node: one component.
 chainPattern :: Int -> PatternPath

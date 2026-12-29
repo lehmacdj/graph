@@ -38,7 +38,6 @@ import Models.Node
 import Models.Path (TypedLabel' (..))
 import Models.Path.TH (path)
 import MyPrelude
-import System.Mem (getAllocationCounter)
 import System.Random (StdGen, mkStdGen)
 import Utils.Testing
 
@@ -120,15 +119,6 @@ graphState = do
 -- | The edges that aren't the one to the origin in the hierarchy
 withoutSystem :: Set (Connect LabelRef) -> Set (Connect LabelRef)
 withoutSystem = setFromList . filter ((`elem` [la, lb]) . (.transition)) . toList
-
--- | Bytes this thread allocates while running an action. Unlike time, this
--- does not depend on the load of the machine.
-allocatedBy :: IO a -> IO Int64
-allocatedBy action = do
-  before <- getAllocationCounter
-  _ <- action
-  after <- getAllocationCounter
-  pure (before - after)
 
 -- * Against the graph in memory
 

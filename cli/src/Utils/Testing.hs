@@ -17,6 +17,7 @@ module Utils.Testing
     goldenTest,
     goldenTestShow,
     shouldBeMultiline,
+    allocatedBy,
   )
 where
 
@@ -29,6 +30,7 @@ import Models.NID
 import Models.NID as X (smallNID)
 import Models.Node (Node, emptyNode)
 import MyPrelude hiding (assert)
+import System.Mem (getAllocationCounter)
 import Test.Tasty.Golden (goldenVsStringDiff)
 import Test.Tasty.Hspec (testSpec)
 import Utils.Parsing.Common
@@ -179,3 +181,12 @@ instance (Show a) => Show (NewlineBeforeShow a) where
 shouldBeMultiline :: (HasCallStack, Eq a, Show a) => a -> a -> Expectation
 shouldBeMultiline actual expected = do
   NewlineBeforeShow actual `shouldBe` NewlineBeforeShow expected
+
+-- | Bytes this thread allocates while running an action. Unlike time, this
+-- does not depend on the load of the machine.
+allocatedBy :: IO a -> IO Int64
+allocatedBy action = do
+  before <- getAllocationCounter
+  _ <- action
+  after <- getAllocationCounter
+  pure (before - after)

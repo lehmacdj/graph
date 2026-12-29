@@ -22,7 +22,6 @@ import MyPrelude hiding (aside, at)
 import System.Mem
   ( disableAllocationLimit,
     enableAllocationLimit,
-    getAllocationCounter,
     setAllocationCounter,
   )
 import Test.QuickCheck.Gen (unGen)
@@ -732,15 +731,6 @@ spec_walkFamilies = describe "steps that follow edges other routes create" do
       p -> [p]
 
 -- * Cost
-
--- | Bytes this thread allocates while running an action. Unlike time, this
--- does not depend on the load of the machine.
-allocatedBy :: IO a -> IO Int64
-allocatedBy action = do
-  before <- getAllocationCounter
-  _ <- action
-  afterwards <- getAllocationCounter
-  pure (before - afterwards)
 
 -- | What walking a family of this many routes allocates: the path is
 -- compiled and the graph forced before the count starts, and everything
