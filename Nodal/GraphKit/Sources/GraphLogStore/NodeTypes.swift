@@ -18,14 +18,13 @@ extension LogStore {
 
 extension LabelReader {
     func types(of nodes: Set<NodeID>) throws -> [NodeID: [MediaType]] {
-        let list = String(decoding: try JSONEncoder().encode(nodes.map(\.text)), as: UTF8.self)
         let rows = try tables.db.rows(
             """
             SELECT DISTINCT m.o, k.l, t.l FROM json_each(?1) wanted
               CROSS JOIN edge m ON m.o = wanted.value AND m.l = ?2
               CROSS JOIN edge t ON t.o = m.s
               CROSS JOIN edge k ON k.o = t.s AND k.s = ?3
-            """, [list, SystemNodes.member, SystemNodes.mimeTypes])
+            """, [LogTables.list(nodes), SystemNodes.member, SystemNodes.mimeTypes])
         var texts: [NodeID: String?] = [:]
         func text(_ label: NodeID) throws -> String? {
             if let known = texts[label] { return known }

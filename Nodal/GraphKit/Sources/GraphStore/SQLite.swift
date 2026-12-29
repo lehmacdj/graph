@@ -78,6 +78,9 @@ package final class SQLiteConnection {
         sqlite3_close_v2(handle)
     }
 
+    /// Statements with parameters or results run so far (counted work, for tests).
+    package private(set) var statementsRun = 0
+
     /// The user isn't shown the statement, so the system's log keeps it. It has no values
     /// of the graph, which are parameters.
     private func error(_ rc: Int32, _ context: String) -> GraphStoreError {
@@ -108,6 +111,7 @@ package final class SQLiteConnection {
         _ row: (SQLRow) throws -> Void
     ) throws {
         let statement = try prepared(sql)
+        statementsRun += 1
         defer {
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)

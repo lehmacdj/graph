@@ -416,21 +416,12 @@ extension LogStore {
     public func view(of node: NodeID) throws -> NodeView {
         try read {
             let reader = labelReader
-            var labels: [NodeID: GraphLabel] = [:]
-            func label(_ id: NodeID) throws -> GraphLabel {
-                if let known = labels[id] { return known }
-                let label = try reader.label(id)
-                labels[id] = label
-                return label
-            }
+            let (outgoing, incoming) = (try tables.edges(.source, node), try tables.edges(.sink, node))
+            let labels = try reader.labels(Set(outgoing.map(\.label)).union(incoming.map(\.label)))
             return NodeView(
                 node: node,
-                outgoing: Set(try tables.edges(.source, node).map {
-                    NodeView.Edge(label: try label($0.label), node: $0.sink)
-                }),
-                incoming: Set(try tables.edges(.sink, node).map {
-                    NodeView.Edge(label: try label($0.label), node: $0.source)
-                }),
+                outgoing: Set(outgoing.map { NodeView.Edge(label: labels[$0.label]!, node: $0.sink) }),
+                incoming: Set(incoming.map { NodeView.Edge(label: labels[$0.label]!, node: $0.source) }),
                 versions: try tables.dataVersions(node),
                 conflict: try conflict(of: node),
                 nameConflicts: try reader.sinks(of: node, SystemNodes.name)

@@ -395,17 +395,38 @@ struct LogTables {
             FROM data JOIN change ON change.n = data.change
             WHERE data.n = ? ORDER BY hlc_wall, hlc_counter, id, idx
             """, [node]
-        ).map { row in
-            let hash = row[2].blob.flatMap(ContentHash.init(bytes:))
-            return DataVersion(
-                tag: Self.tag(row),
-                content: hash.map {
-                    .content(hash: $0, size: row.uint(3), inline: row[4].blob)
-                } ?? .deleted,
-                timestamp: HLC(
-                    wall: row.int(5), counter: UInt32(truncatingIfNeeded: row.uint(6))),
-                device: DeviceID(uncheckedBytes: row.blob(7)))
-        }
+        ).map(Self.dataVersion)
+    }
+
+    /// Those of each of these nodes that has any, in no order. The nodes are named as they were
+    /// asked for: what a damaged index has in the place of an id may be none.
+    func dataVersions(of nodes: Set<NodeID>) throws -> [NodeID: [DataVersion]] {
+        var versions: [NodeID: [DataVersion]] = [:]
+        versions.reserveCapacity(nodes.count)
+        try db.forEach(
+            """
+            SELECT change, idx, hash, size, inline, hlc_wall, hlc_counter, device, wanted.value
+            FROM json_each(?) wanted CROSS JOIN data ON data.n = wanted.value
+              JOIN change ON change.n = data.change
+            """, [Self.list(nodes)]
+        ) { versions[NodeID($0.text(8))!, default: []].append(Self.dataVersion($0)) }
+        return versions
+    }
+
+    private static func dataVersion(_ row: SQLRow) -> DataVersion {
+        let hash = row[2].blob.flatMap(ContentHash.init(bytes:))
+        return DataVersion(
+            tag: tag(row),
+            content: hash.map {
+                .content(hash: $0, size: row.uint(3), inline: row[4].blob)
+            } ?? .deleted,
+            timestamp: HLC(wall: row.int(5), counter: UInt32(truncatingIfNeeded: row.uint(6))),
+            device: DeviceID(uncheckedBytes: row.blob(7)))
+    }
+
+    /// For `json_each`.
+    static func list(_ nodes: Set<NodeID>) throws -> String {
+        String(decoding: try JSONEncoder().encode(nodes.map(\.text)), as: UTF8.self)
     }
 
     /// Whether a current version, of any node, promises that this blob is in the bucket.

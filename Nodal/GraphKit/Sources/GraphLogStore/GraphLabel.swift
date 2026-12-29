@@ -151,7 +151,9 @@ struct LabelReader {
     /// The text in NFC. `precomposedStringWithCanonicalMapping` is wrong for
     /// some Hangul and Kannada and many characters above U+FFFF.
     static func normalized(_ text: String) -> String {
-        text.applyingTransform(StringTransform("Any-NFC"), reverse: false)!
+        // The transform takes far longer than all else that is done with a short text.
+        if text.utf8.allSatisfy({ $0 < 0x80 }) { return text }
+        return text.applyingTransform(StringTransform("Any-NFC"), reverse: false)!
     }
 
     /// The hash of the data that a plain label with this text has.
@@ -193,12 +195,30 @@ struct LabelReader {
         return LabelsFound(plain: plain, indexed: indexed.sorted { $0.text < $1.text })
     }
 
-    func label(_ node: NodeID) throws -> GraphLabel {
-        if try isPlain(node) {
-            return GraphLabel(
-                id: node, kind: .plain(try texts(node)),
-                isNameInConflict: try isInConflict(node))
+    /// Each of these as `label` gives it. All plain ones together take two reads: a node can have
+    /// a label of its own for each of a hundred thousand edges.
+    func labels(_ nodes: Set<NodeID>) throws -> [NodeID: GraphLabel] {
+        let plain = Set(try self.nodes(
+            """
+            SELECT value FROM json_each(?1) WHERE EXISTS
+              (SELECT 1 FROM edge WHERE s = ?2 AND l = value AND o = value)
+            """, [LogTables.list(nodes), SystemNodes.plainLabels]))
+        let versions = try tables.dataVersions(of: plain)
+        var labels: [NodeID: GraphLabel] = [:]
+        labels.reserveCapacity(nodes.count)
+        for node in nodes {
+            labels[node] = plain.contains(node)
+                ? plainLabel(node, versions[node] ?? []) : try label(node)
         }
+        return labels
+    }
+
+    private func plainLabel(_ node: NodeID, _ versions: [DataVersion]) -> GraphLabel {
+        GraphLabel(id: node, kind: .plain(texts(versions)), isNameInConflict: isInConflict(versions))
+    }
+
+    func label(_ node: NodeID) throws -> GraphLabel {
+        if try isPlain(node) { return plainLabel(node, try tables.dataVersions(node)) }
         let names = try sinks(of: node, SystemNodes.name)
         // Also the keys of what was merged into it.
         var keys = try keys(of: node)
@@ -208,23 +228,23 @@ struct LabelReader {
         return GraphLabel(
             id: node,
             kind: .other(
-                names: try names.reduce(into: []) { $0.formUnion(try texts($1)) },
-                keys: try keys.reduce(into: []) { $0.formUnion(try texts($1)) }),
-            isNameInConflict: try names.contains(where: isInConflict))
+                names: try names.reduce(into: []) { $0.formUnion(texts(try tables.dataVersions($1))) },
+                keys: try keys.reduce(into: []) { $0.formUnion(texts(try tables.dataVersions($1))) }),
+            isNameInConflict: try names.contains { isInConflict(try tables.dataVersions($0)) })
     }
 
-    func isInConflict(_ node: NodeID) throws -> Bool {
-        if case .conflict = NodeData(try tables.dataVersions(node)) { true } else { false }
+    private func isInConflict(_ versions: [DataVersion]) -> Bool {
+        if case .conflict = NodeData(versions) { true } else { false }
     }
 
     /// The bytes of the longest text that a label is shown by. A label's data can be a
     /// file of any size.
     private static let longestShownText = 64 * 1_024
 
-    /// The texts in the current versions of the node's data.
-    private func texts(_ node: NodeID) throws -> Set<GraphLabel.Text> {
+    /// The texts in the current versions of a node's data.
+    private func texts(_ versions: [DataVersion]) -> Set<GraphLabel.Text> {
         var result: Set<GraphLabel.Text> = []
-        for version in try tables.dataVersions(node) {
+        for version in versions {
             guard case .content(let hash, let size, let inline) =
                 blobs.withLengthOfFile(version.content)
             else { continue }

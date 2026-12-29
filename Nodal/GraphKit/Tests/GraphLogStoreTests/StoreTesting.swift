@@ -107,6 +107,13 @@ extension LogStore {
         #expect(try maintenance() == nil, sourceLocation: location)
     }
 
+    /// How many statements reading the node takes.
+    func statementsOfView(of node: NodeID) throws -> Int {
+        let before = db.statementsRun
+        _ = try view(of: node)
+        return db.statementsRun - before
+    }
+
     func run(_ sql: String) throws { try db.execute(sql) }
 
     func lacksNumbers() throws -> Bool { try tables.lacksNumbers() }

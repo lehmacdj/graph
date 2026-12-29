@@ -412,6 +412,45 @@ import Testing
         }
     }
 
+    /// Whatever the label is, a view says the same of it as `label` does.
+    @Test func labelsOfAView() async throws {
+        let twins = try await twins("twin")
+        let long = String(repeating: "x", count: 2_000)
+        try await store.edit { graph in
+            for text in ["a", "caf\u{e9}", long, "in conflict", "no text"] {
+                try graph.insertEdge(from: node(1), .text(text), to: node(2))
+            }
+            for label in twins + [SystemNodes.favorites, node(1)] {
+                try graph.insertEdge(from: node(2), .node(label), to: node(1))
+            }
+        }
+        let (conflict, none) = (try await plainLabels("in conflict")[0], try await plainLabels("no text")[0])
+        try await store.write {
+            try $0.setData(.inline(Data("b".utf8)), of: conflict, replacing: SeenVersions(tags: []))
+            try $0.setData(.deleted, of: none)
+        }
+        try FileManager.default.removeItem(
+            at: store.blobs.url(for: ContentHash(of: Data(long.utf8))))
+        let view = try await store.view(of: node(1))
+        let labels = Set(view.outgoing.union(view.incoming).map(\.label))
+        #expect(labels.count == 9)
+        #expect(labels.filter(\.isNameInConflict).map(\.id) == [conflict])
+        for label in labels { #expect(try await store.label(label.id) == label) }
+    }
+
+    /// A node can have as many labels as edges.
+    @Test func aViewReadsItsPlainLabelsTogether() async throws {
+        try await store.edit { graph in
+            for (source, count) in [(1, 2), (2, 200)] {
+                for n in 1...count {
+                    try graph.insertEdge(from: node(source), .text("\(source) \(n)"), to: node(3))
+                }
+            }
+        }
+        let few = try await store.statementsOfView(of: node(1))
+        #expect(try await store.statementsOfView(of: node(2)) == few)
+    }
+
     /// The user saw the edge before the label's text arrived, and removes it after that,
     /// or the other way round.
     @Test(arguments: [false, true]) func removalWhileATextArrives(arrives: Bool) async throws {
