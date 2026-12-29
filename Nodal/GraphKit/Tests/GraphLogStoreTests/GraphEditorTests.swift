@@ -324,7 +324,7 @@ import Testing
             try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
         }
         let keep = try await plainLabels("keep")[0]
-        try await store.damageData(of: keep, Data("drop".utf8))
+        try await store.damageData(ContentHash(of: Data("keep".utf8)), Data("drop".utf8))
         let label = try await store.label(keep)
         #expect(label.shownText == nil)
         #expect(label.missingText == nil)
@@ -625,6 +625,30 @@ import Testing
     }
 
     /// The node must not lose its data because a deletion is the oldest version.
+    /// Whoever keeps a version of a conflict hears that it is damaged, and nothing changes.
+    @Test func damagedVersionsAreNotKept() async throws {
+        let texts = ["right", "other"]
+        try await store.receive(
+            try texts.map { try operation([.setData(node(1), .inline(Data($0.utf8)), replaces: [])]) })
+        let right = ContentHash(of: Data("right".utf8))
+        try await store.damageData(right, Data("wrong".utf8))
+        let before = try await store.dataVersions(of: node(1))
+        let damaged = try #require(before.first { $0.content.hash == right }).content
+        let seen = SeenVersions(tags: before.map(\.tag))
+        await #expect(throws: LogStoreError.inlineDataDamaged(right)) {
+            try await store.edit { try $0.setData(damaged, of: node(1), replacing: seen) }
+        }
+        await #expect(throws: LogStoreError.inlineDataDamaged(right)) {
+            try await store.edit { try $0.split(node(1), replacing: seen) }
+        }
+        #expect(try await store.dataVersions(of: node(1)) == before)
+        // the other one can be kept
+        try await store.edit {
+            try $0.setData(.inline(Data("other".utf8)), of: node(1), replacing: seen)
+        }
+        #expect(try await store.dataVersions(of: node(1)).count == 1)
+    }
+
     @Test func splitKeepsNoDeletion() async throws {
         let texts = ["one", "two"].map { DataContent.inline(Data($0.utf8)) }
         try await store.receive([
@@ -907,10 +931,10 @@ import Testing
 }
 
 extension LogStore {
-    /// Gives the database other bytes for the node's data, and leaves their hash.
-    fileprivate func damageData(of node: NodeID, _ bytes: Data) async throws {
+    /// Gives the database other bytes for the data with this hash.
+    func damageData(_ hash: ContentHash, _ bytes: Data) async throws {
         try await transaction(by: .engine) {
-            try db.run("UPDATE data SET inline = ? WHERE n = ?", [bytes, node])
+            try db.run("UPDATE data SET inline = ? WHERE hash = ?", [bytes, hash])
         }
     }
 }

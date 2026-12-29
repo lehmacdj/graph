@@ -85,6 +85,15 @@ public enum NodeData: Hashable, Sendable {
     }
 }
 
+extension ContentHash {
+    /// The bytes that the database has for data with this hash, which are never used without this
+    /// check: damaged ones could be taken for the data, and be saved as a new version of it.
+    public func checked(_ inline: Data) throws -> Data {
+        guard ContentHash(of: inline) == self else { throw LogStoreError.inlineDataDamaged(self) }
+        return inline
+    }
+}
+
 extension DataContent {
     /// Nil for a deletion.
     public var hash: ContentHash? {

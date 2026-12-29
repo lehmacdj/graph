@@ -46,6 +46,14 @@ import Testing
         await #expect(throws: LogStoreError.blobMissing(hash)) { try await copy(1) }
     }
 
+    @Test func damagedDataInTheDatabase() async throws {
+        let hash = try await set(Data("right".utf8), 1)
+        try await store.damageData(hash, Data("wrong".utf8))
+        await #expect(throws: LogStoreError.inlineDataDamaged(hash)) { try await copy(1) }
+        try await store.damageData(hash, Data("right".utf8))
+        #expect(try await copy(1) != nil)
+    }
+
     @Test func namesHaveTheExtensionOfTheType() async throws {
         let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
         let texts: [(Data, extension: String)] = [

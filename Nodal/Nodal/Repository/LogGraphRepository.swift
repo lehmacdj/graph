@@ -212,7 +212,13 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         of version: DataConflict.Version, downloading: Bool, _ tell: (Loading<LocalData>) -> Void
     ) async {
         guard case .content(let hash, _, let inline) = version.content else { return tell(.loaded(LocalData(Data()))) }
-        if let inline { return tell(.loaded(LocalData(inline))) }
+        if let inline {
+            do {
+                return tell(.loaded(LocalData(try hash.checked(inline))))
+            } catch {
+                return tell(.failed(error))
+            }
+        }
         if await !isIntact(hash) {
             if !downloading { return tell(.idle) }
             download: for await state in downloads.follow(hash) {
@@ -342,7 +348,11 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         case .content(let hash, _, let inline?):
             // where a file would be: it only tells this data from other data
             let url = store.blobs.url(for: hash)
-            return (.availableLocally(url), .content(LocalData(inline), url: url))
+            do {
+                return (.availableLocally(url), .content(LocalData(try hash.checked(inline)), url: url))
+            } catch {
+                return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
+            }
         case .content(let hash, let size, nil):
             let url = store.blobs.url(for: hash)
             if await isIntact(hash, watch) {

@@ -31,6 +31,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case blobMissing(ContentHash)
     /// The file of a blob doesn't hold what its name says.
     case blobDamaged(ContentHash)
+    /// The bytes that the tables have for the data aren't what its hash says.
+    case inlineDataDamaged(ContentHash)
     /// The graph is only on this device.
     case notSynced
     /// This device was retired from the graph.
@@ -89,6 +91,9 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
             "The data \(hash.hex) isn't on this device (blob-missing)"
         case .blobDamaged(let hash):
             "The file of the data \(hash.hex) is damaged (blob-damaged)"
+        case .inlineDataDamaged(let hash):
+            "The data \(hash.hex) is damaged in the graph's database. Rebuilding the graph gets it "
+                + "from the graph's log, if that is intact (inline-data-damaged)"
         case .notSynced:
             "The graph isn't synced with a bucket. ge sync add syncs it (not-synced)"
         case .retiredDevice:

@@ -12,10 +12,11 @@ import UniformTypeIdentifiers
 extension LogStore {
     /// Copies the node's data to a file in the directory, which is made if it isn't there. The
     /// file is named by the node, with the extension of its type. Data that isn't here throws
-    /// `blobMissing`.
+    /// `blobMissing`, and data that is damaged in the database `inlineDataDamaged`.
     /// - Returns: nil if the node has no data, or data in conflict.
     public nonisolated func copyData(of node: NodeID, to directory: URL) async throws -> URL? {
-        guard case .content(let hash, _, let inline) = try await data(of: node) else { return nil }
+        guard case .content(let hash, _, let stored) = try await data(of: node) else { return nil }
+        let inline = try stored.map(hash.checked)
         if inline == nil, try !blobs.isIntact(hash) { throw LogStoreError.blobMissing(hash) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let content = try inline ?? Data(contentsOf: blobs.url(for: hash), options: .alwaysMapped)

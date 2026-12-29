@@ -232,7 +232,7 @@ struct LabelReader {
                 result.insert(.notShown(hash))
                 continue
             }
-            if let inline, ContentHash(of: inline) != hash {
+            if let inline, (try? hash.checked(inline)) == nil {
                 result.insert(.notShown(hash))
                 continue
             }

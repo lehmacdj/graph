@@ -169,6 +169,8 @@ public struct GraphEditor {
         {
             throw GraphEditError.versionGone(node)
         }
+        // of a version that the user keeps
+        if case .content(let hash, _, let inline?) = content { _ = try hash.checked(inline) }
         try change.setData(reader.blobs.withLengthOfFile(content), of: node, replacing: seen)
     }
 
