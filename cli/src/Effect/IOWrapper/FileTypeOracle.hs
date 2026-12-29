@@ -176,7 +176,6 @@ getFileExtensionIO source = liftIO . withEarlyReturnIO $ do
     [] -> returnEarly @(Maybe Text) Nothing
 
 -- | Get both mimetype and extension with fallback logic
--- Ported from Python's get_mimetype_and_extension function
 -- Returns Nothing if the file doesn't exist or we fail to determine the type
 getFileTypeInfoIO :: Either ByteString FilePath -> IO (Maybe FileTypeInfo)
 getFileTypeInfoIO source = liftIO . withEarlyReturnIO $ do
