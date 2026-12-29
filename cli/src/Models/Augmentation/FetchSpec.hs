@@ -58,10 +58,11 @@ data Reading
   | TextOf NID
   deriving stock (Eq, Ord, Show)
 
--- | List the node with its tags, in a graph whose labels are nodes (though
+-- | List nodes with their tags, in a graph whose labels are nodes (though
 -- texts stand for them here): the tags, and everything that was read for it
-listingOfFile :: Graph Text () -> Either String (Map NID (Set Text), [Reading])
-listingOfFile g =
+listingOf ::
+  Set NID -> Graph Text () -> Either String (Map NID (Set Text), [Reading])
+listingOf nodes g =
   fmap (bimap (map (.augmentation.tags)) sort)
     . runFetch g
     . runStateLocal []
@@ -79,7 +80,7 @@ listingOfFile g =
           op@(GetLabelInfos ns) -> noting (map TextOf (toList ns)) *> passthrough env op
           op -> passthrough env op
       )
-    $ getNodesWith fetchTags (singletonSet file)
+    $ getNodesWith fetchTags nodes
   where
     noting :: (State [Reading] :> r) => [Reading] -> Eff r ()
     noting = modify . (<>)
@@ -87,7 +88,7 @@ listingOfFile g =
 spec_listingReads :: Spec
 spec_listingReads = describe "listing a node" do
   let listed =
-        listingOfFile . graphWithEdges $
+        listingOf (singletonSet file) . graphWithEdges $
           [ Edge tagsNID "foo" (smallNID 2),
             Edge (smallNID 2) "" file,
             Edge tagsNID "of another node" (smallNID 3),
@@ -110,6 +111,17 @@ spec_listingReads = describe "listing a node" do
               EdgesOf file In (Just (singletonSet (labelRef member')))
             ]
         )
+  it "reads the tags once for many nodes, and each of their names once" do
+    let nodes = map smallNID [10 .. 29]
+        tagged =
+          listingOf (setFromList nodes) . graphWithEdges $
+            [Edge tagsNID "foo" (smallNID 2), Edge tagsNID "bar" (smallNID 3)]
+              <> [Edge (smallNID t) "" n | n <- nodes, t <- [2, 3]]
+        times reading = length . filter (== reading) . snd <$> tagged
+    fmap fst tagged
+      `shouldBe` Right (mapFromList [(n, setFromList ["bar", "foo"]) | n <- nodes])
+    times (EdgesOf tagsNID Out Nothing) `shouldBe` Right 1
+    for_ ["foo", "bar"] \name -> times (TextOf (textNID name)) `shouldBe` Right 1
 
 spec_fetchAugmentations :: Spec
 spec_fetchAugmentations = describe "fetching augmentations" do
