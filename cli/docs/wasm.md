@@ -4,8 +4,6 @@
 that JavaScript calls: path parsing, syntax feedback and completion without
 a graph. It is for the browser extension. This doc is for building the
 module, changing code it compiles, and integrating it into the extension.
-Why things are as they are (the blocker traces, the alternatives tried, the
-history) is in [archive/wasm-plan.md](archive/wasm-plan.md).
 
 ## What is in the module
 
@@ -14,6 +12,13 @@ where are its problems) and `complete` (completion at the cursor,
 without a graph). They are built from `Models.Path.Parse`,
 `Utils.Parsing.Problems` and `Models.Completion`, and the modules those
 import: about 45 local modules, listed in `wasm/graph-wasm.cabal`.
+
+The exports are a narrow typed API over the parsers and the completion
+core that the command language runs itself: `parsePath` is the path parser
+of the command parser (`pPath`) run alone, and the REPL's completion is an
+adapter over `Models.Completion`. They are not the command language, and
+not a second implementation of parts of it, so there is one implementation
+to keep right.
 
 Native-only, deliberately: the REPL (`haskeline`), the node-file storage
 (`DAL.*`), HTTP, running processes (the external editor), image display,
@@ -115,7 +120,8 @@ can interpret them by calling JavaScript and run the same graph logic.
 
 Install ghc-wasm-meta's 9.10 flavour (`FLAVOUR=9.10 setup.sh`, into
 `~/.ghc-wasm` or `$GHC_WASM_DIR`, or put `wasm32-wasi-ghc` on `PATH`). You
-also need python3, curl and node. Then:
+also need python3, curl and node (GHC runs the compile-time splices in
+it and `build.sh` the post-linker, so `--no-test` needs it too). Then:
 
 ```
 cli/wasm/build.sh            # build into wasm/dist/web/, run node tests
@@ -183,6 +189,14 @@ downloads it, checks its SHA-256 and builds it once into `dist/pcre/`:
 - `dist/pcre.project`, which `cabal.project` imports, points `pcre-light`
   at them.
 
+PCRE stays because a `regex:` step of the path language is a PCRE regex
+([path-language.md](path-language.md)), so another engine would change
+what paths match. Tried on 2026-10-17: the `pcre2` package does not build
+for WASI (its JIT, `mmap`); `regex-tdfa` has no lookaround,
+backreferences, `(*UTF8)` or `(?m)`, and is multiline by default;
+`regex-pcre-builtin` is the same engine with its C bundled, but
+`MyPrelude.Regex` would have to be rewritten for it.
+
 The `.so` is needed because GHC loads PCRE to run the `[re|…|]` splices at
 compile time. Without it the loader fails (`loadArchive: unsupported on
 wasm`) and **GHC hangs instead of exiting**. If a build hangs compiling a
@@ -206,9 +220,13 @@ module in the closure must not reach:
   them, so the command language as a whole is not wasm-clean.
 - `Utils.Testing.TempGraph` (temporary graphs on disk). Co-located tests
   may stay: the test libraries build for wasm and the linker drops unused
-  test code, so `Utils.Testing` is fine. The generated `src/Spec.hs`
-  (tasty-discover, a native preprocessor) must stay out; nothing imports
-  it, so `sync-cabal.py` never lists it.
+  test code, so `Utils.Testing` is fine. So no CPP gates the tests: it
+  would put `#if` around the imports, test bodies and export-list entries
+  of every module with tests, ormolu has limited support for CPP and may
+  leave such regions unformatted, and only a wasm build would compile
+  the side without the tests. The generated
+  `src/Spec.hs` (tasty-discover, a native preprocessor) must stay out;
+  nothing imports it, so `sync-cabal.py` never lists it.
 
 The toolchain sets these rules too:
 
@@ -265,7 +283,7 @@ follows as readable as it was.
 
 ## Future work
 
-- **Graph access from the extension** (item 9 in the archive). The
+- **Graph access from the extension.** The
   intended design is hybrid: parsing, syntax feedback and the completion
   core run in wasm; graph reads and writes go through the same effects as
   native `ge`, interpreted in wasm by calling JavaScript, which asks a
@@ -278,8 +296,17 @@ follows as readable as it was.
   graph is `completionsWith` over lookups that ask the host, or
   `completionTransitions` over a JS-backed `GraphMetadataReading`. Later,
   the planned SQLite and operation log storage could become an in-browser
-  store (SQLite on OPFS) behind the same effects, with no host.
-- **Extension integration** (item 10): load the module with a browser WASI
+  store (SQLite on OPFS) behind the same effects, with no host. It can
+  wait, because the extension may assume that a native `ge` is installed.
+  An interpreter in wasm that catches exceptions can use neither
+  `Error.Interrupt` (`fromExceptionVia`, `isInterrupt`), which imports
+  haskeline for its Ctrl-C exception, nor `Error.Catching`
+  (`embedCatchingErrors`), which is built on it and knows the exceptions
+  of the native libraries; it needs a variant without them. Handing those
+  helpers a predicate from the REPL instead was rejected: haskeline throws
+  Ctrl-C at the thread that runs the command, wherever it is in it, so the
+  predicate would have to reach every interpreter that catches exceptions.
+- **Extension integration:** load the module with a browser WASI
   shim and expose parse, complete and, later, queries to the UI.
 - An emoji is not a label character (labels are `isAlphaNum` plus
   `-._'`), so a label with one is quoted. By design for now.
