@@ -120,24 +120,32 @@ import Testing
         try await base.expectNoNotices([other, new])
     }
 
-    /// As the refusal of a rebuild says: joining again brings back a change that can't be read
-    /// here if the bucket has it, and a repair never replaces what this device holds.
-    @Test(arguments: ["received", "sent", "unsent"])
-    func whatBringsBackADamagedChange(kind: String) async throws {
-        let device = try await base.device(), other = try await base.device()
-        try await (kind == "received" ? other : device).addNode()
-        if kind != "unsent" {
-            for one in [other, device] { _ = try await one.engine.completeCycle() }
+    /// What the refusal of a rebuild names for a retired device: it rejoins, and then a repair
+    /// sends what only it has.
+    @Test func retiredDeviceWithADamagedLog() async throws {
+        let device = try await base.device()
+        try await device.addNode()
+        _ = try await device.engine.completeCycle()
+        let old = try await device.store.deviceID()
+        try await device.store.run(
+            """
+            UPDATE change SET bytes = zeroblob(length);
+            UPDATE device SET (retired_ms, retired_by) = (1, device) WHERE device = x'\(old.hex)'
+            """)
+        try await device.addNode()
+        await #expect(throws: LogStoreError.self) { try await device.store.rebuildFromLog() }
+        await #expect(throws: LogStoreError.retiredDevice) {
+            try await device.store.requestRepair()
         }
-        let ids = try await device.store.changeIDs()
-        #expect(ids.count == 1)
-        #expect(try await device.store.unsentIDs() == (kind == "unsent" ? ids : []))
-        try await device.store.run("UPDATE change SET state = 4, bytes = zeroblob(length)")
+
+        try await device.store.requestRejoin(of: old)
+        _ = try await device.engine.completeCycle()
+        #expect(try await device.store.deviceID() != old)
         _ = try await base.repair(device)
-        #expect(try await device.store.count("change WHERE bytes = zeroblob(length)") == 1)
         let new = try await base.device()
         _ = try await new.engine.completeCycle()
-        #expect(try await new.store.changeIDs() == (kind == "unsent" ? [] : ids))
+        #expect(try await new.store.changeIDs() == device.store.changeIDs())
+        #expect(try await new.store.changeIDs().count == 2)
     }
 
     /// Without the notice, nobody would look for the device that can't send the change. A

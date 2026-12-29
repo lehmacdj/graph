@@ -83,6 +83,13 @@ import Testing
             undo: "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID",
             "schema-damaged"),
         Damage(
+            "a missing index of the tables", "DROP INDEX edge_slo",
+            undo: "CREATE INDEX edge_slo ON edge (s, l, o)", "schema-damaged"),
+        Damage(
+            "a missing index of the log", "DROP INDEX change_open",
+            undo: "CREATE INDEX change_open ON change (state) WHERE state IN (1, 2)",
+            "schema-damaged"),
+        Damage(
             "no clock", "UPDATE meta SET key = 'x' WHERE key = 'hlc_wall'",
             undo: "UPDATE meta SET key = 'hlc_wall' WHERE key = 'x'", "invalid-row"),
         Damage(
@@ -161,14 +168,12 @@ import Testing
         try await store.write { try $0.addNode(node(9)) }
     }
 
-    /// Tables of others don't stop it unless SQLite's check finds damage in them, nor does an
-    /// index of ours that is gone.
+    /// Tables of others don't stop it unless SQLite's check finds damage in them.
     @Test func whatDoesNotMatter() async throws {
         let store = try await store()
         try await store.run(
             """
-            CREATE TABLE other (a UNIQUE); CREATE INDEX of_other ON other (a); DROP INDEX edge_slo;
-            ANALYZE
+            CREATE TABLE other (a UNIQUE); CREATE INDEX of_other ON other (a); ANALYZE
             """)
         try await store.expectRebuilds()
     }
@@ -393,7 +398,6 @@ import Testing
                 try await store.rebuildFromLog()
             } throws: {
                 "\($0)".hasSuffix("(database-damaged)")
-                    && "\($0)".contains("which waits or is invalid, can't be read here") == isUnreadable
             }
             #expect(try await store.maintenance() == nil)
         }()
@@ -415,57 +419,37 @@ import Testing
     /// The edits that only this device has are never given up without a word.
     @Test func saysHowTheEditsAreKept() {
         func text(
-            _ mode: LogStore.Mode?, isUnfinished: Bool, unsent: Int?, isLogDamaged: Bool = true,
-            unreadable: [RebuildRefusal.Unreadable] = []
+            _ mode: LogStore.Mode?, isUnfinished: Bool, unsent: Int?, hasLog: Bool = false
         ) -> String {
             let refusal = RebuildRefusal(
-                directory: "/g", isUnfinished: isUnfinished, isDamage: true,
-                isLogDamaged: isLogDamaged, mode: mode, unsent: unsent, unreadable: unreadable)
-            #expect("\(refusal)".contains("Keep the directory /g. "))
+                directory: "/g", isUnfinished: isUnfinished, isDamage: true, hasLog: hasLog,
+                mode: mode, unsent: unsent)
+            #expect("\(refusal)".contains(
+                hasLog
+                    ? "Keep the directory /g: the newest edits are most likely still in it. "
+                    : "Keep the directory /g. "))
             return "\(refusal)"
         }
-        let local = text(.local, isUnfinished: false, unsent: 3)
-        #expect(local.contains("Nothing repairs a damaged log, so only a backup can take its"))
-        #expect(!text(.local, isUnfinished: false, unsent: 3, isLogDamaged: false).contains("log,"))
+        for hasLog in [false, true] {
+            let local = text(.local, isUnfinished: false, unsent: 3, hasLog: hasLog)
+            #expect(local.contains("a backup lacks what was edited since it was made"))
+        }
         let synced = text(.synced, isUnfinished: false, unsent: 3)
         #expect(synced.contains("`ge sync repair /g` sends what only this device has"))
         #expect(synced.contains("`ge sync add /g` comes first"))
+        #expect(synced.contains("is retired, `ge sync rejoin /g`"))
         let stuck = text(.synced, isUnfinished: true, unsent: 3)
-        #expect(stuck.contains("3 changes aren't uploaded"))
-        #expect(stuck.contains("no command can send it from there now"))
+        #expect(stuck.contains("3 changes aren't uploaded, and no command can send them"))
         #expect(!stuck.contains("ge sync repair"))
         #expect(!text(.synced, isUnfinished: true, unsent: 0).contains("no command"))
         #expect(text(.synced, isUnfinished: true, unsent: nil).contains("may not be uploaded"))
-        let both = text(
-            .synced, isUnfinished: false, unsent: 1, isLogDamaged: false,
-            unreadable: [.init(change: "a", isSent: true), .init(change: "b", isSent: false)])
-        #expect(both.contains("The change a, which waits or is invalid, can't be read here. The bucket"))
-        #expect(both.contains("The change b, which waits or is invalid, can't be read here, and may not"))
     }
 
-    /// The indexes that say which changes aren't sent, and which are still to be applied, are
-    /// made again from the log. With such damage, the engine would never send some of them, and
-    /// a rebuild that goes on would leave some out.
+    /// An index of the log and its table disagree, and nothing says which of the two is right.
     @Test(arguments: ["change_not_sent", "change_open"], [false, true])
     func wrongIndexOfTheLog(index: String, isGoingOn: Bool) async throws {
         let store = try await store()
-        let whole = try await store.state()
         if isGoingOn { try await rewind(store) }
-        let found = index == "change_open"
-            ? "SELECT n FROM change WHERE state IN (1, 2) ORDER BY n"
-            : "SELECT n FROM change WHERE not_sent = 1 ORDER BY n"
-        let all = try await store.rows(found)
-        #expect(!all.isEmpty)
-        try await hide(index, in: store)
-        #expect(try await store.rows(found).isEmpty)
-        try await store.expectWhole(whole)
-        let after = try await store.rows(found)
-        // The one in state 1 is applied then.
-        #expect(after == (index == "change_open" && isGoingOn ? Array(all.dropFirst()) : all))
-    }
-
-    /// Takes all rows out of one of these indexes.
-    private func hide(_ index: String, in store: LogStore) async throws {
         try await store.run("CREATE TABLE old AS SELECT n, state, not_sent FROM change")
         try await store.run(
             index == "change_open"
@@ -474,28 +458,94 @@ import Testing
             UPDATE change SET (state, not_sent) =
               (SELECT state, not_sent FROM old WHERE old.n = change.n)
             """))
-        try await store.run("DROP TABLE old")
-        #expect(try await store.rows("PRAGMA integrity_check") != [[.text("ok")]])
+        try await store.expectDamaged("most likely still in it")
     }
 
-    /// The count comes from the log, not from the index that is damaged, and isn't claimed if
-    /// the log itself is.
-    @Test(arguments: [false, true]) func countsWhatIsNotSent(isTableDamaged: Bool) async throws {
+    /// Damage gives an applied change the state of one that waits for an update.
+    @Test(arguments: ["index", "no index", "neither"])
+    func appliedChangeThatSeemsToWait(what: String) async throws {
         let store = try await store()
-        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
-        try await interrupt(store)
-        try await hide("change_not_sent", in: store)
-        try await store.run(
-            isTableDamaged
-                ? store.unchecked(
-                    "change", index: "change_not_sent",
-                    "UPDATE change SET not_sent = NULL WHERE n = 2")
-                : "UPDATE change SET bytes = zeroblob(length) WHERE n = 2")
+        let whole = try await store.state()
+        let flip = "UPDATE change SET state = 2 WHERE n = 2"
+        switch what {
+        case "index":
+            try await store.run(store.unchecked("change", index: "change_open", flip))
+            try await store.expectDamaged("most likely still in it")
+        case "no index":
+            try await store.run("DROP INDEX change_open; \(flip)")
+            await #expect {
+                try await store.rebuildFromLog()
+            } throws: { "\($0)".hasSuffix("(schema-damaged)") }
+        default:
+            // It is one that this program knows, so it is applied like any other.
+            try await store.run(flip)
+            try await store.expectWhole(whole)
+        }
+    }
+
+    /// One whose bytes don't give its id may have been applied.
+    @Test func damagedChangeThatWaits() async throws {
+        let store = try await store()
+        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE state = 2")
         await #expect {
             try await store.rebuildFromLog()
         } throws: {
-            "\($0)".contains(
-                isTableDamaged ? "Changes may not be uploaded" : ". 5 changes aren't uploaded.")
+            "\($0)".hasSuffix("(damaged-change)") && !"\($0)".contains("most likely")
+        }
+    }
+
+    /// What the refusal of an interrupted rebuild says of the changes that aren't uploaded, for
+    /// damage besides a change that can't be read. All six are not sent at first.
+    static let unsent = [
+        ("", "5 changes aren't uploaded"),
+        ("UPDATE change SET not_sent = 0", "Every change is uploaded"),
+        // Only the index still names it, which SQLite's check doesn't report.
+        ("UPDATE change SET not_sent = 0 WHERE n > 1;"
+            + "UNCHECKED UPDATE change SET not_sent = 0", "1 change isn't uploaded"),
+        ("UNCHECKED UPDATE change SET not_sent = NULL WHERE n = 1", "Changes may not be uploaded"),
+        ("DROP INDEX change_not_sent", "Changes may not be uploaded"),
+    ]
+
+    @Test(arguments: unsent) func countsWhatIsNotSent(damage: String, text: String) async throws {
+        let store = try await store()
+        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
+        try await interrupt(store)
+        let parts = damage.components(separatedBy: "UNCHECKED ")
+        if !parts[0].isEmpty { try await store.run(parts[0]) }
+        if parts.count > 1 {
+            try await store.run(store.unchecked("change", index: "change_not_sent", parts[1]))
+        }
+        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = 2")
+        await #expect { try await store.rebuildFromLog() } throws: { "\($0)".contains(text) }
+    }
+
+    /// The newest change is gone from the table, and only the index of the ids has it.
+    @Test func lostRow() async throws {
+        let store = try await store()
+        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
+        try await interrupt(store)
+        try await store.run(
+            """
+            UPDATE change SET state = 0, not_sent = 0, length = NULL, bytes = NULL WHERE n > 5
+            """)
+        // The table without its UNIQUE knows no such index.
+        try await store.run(
+            """
+            PRAGMA writable_schema = ON;
+            CREATE TEMP TABLE kept AS SELECT * FROM sqlite_schema WHERE tbl_name = 'change';
+            DELETE FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'change';
+            UPDATE sqlite_schema SET sql = replace(sql, 'id BLOB UNIQUE', 'id BLOB') WHERE name = 'change';
+            PRAGMA writable_schema = RESET;
+            DELETE FROM change WHERE n = 5;
+            PRAGMA writable_schema = ON;
+            DELETE FROM sqlite_schema WHERE name = 'change';
+            INSERT INTO sqlite_schema SELECT * FROM kept ORDER BY type = 'index';
+            PRAGMA writable_schema = RESET; DROP TABLE kept
+            """)
+        await #expect {
+            try await store.rebuildFromLog()
+        } throws: {
+            "\($0)".contains("Changes may not be uploaded") && !"\($0)".contains("most likely")
         }
     }
 
@@ -585,6 +635,19 @@ extension LogStore {
     }
 
     fileprivate func savepoint(_ sql: String) throws { try db.savepoint { try db.run(sql) } }
+
+    /// SQLite's check finds it, and the graph stays as it is.
+    fileprivate func expectDamaged(
+        _ text: String, _ location: SourceLocation = #_sourceLocation
+    ) async throws {
+        let before = try state(), changes = try rows("SELECT * FROM change NOT INDEXED")
+        await #expect(sourceLocation: location) {
+            try await rebuildFromLog()
+        } throws: { "\($0)".hasSuffix("(database-damaged)") && "\($0)".contains(text) }
+        #expect(try state() == before, sourceLocation: location)
+        #expect(
+            try rows("SELECT * FROM change NOT INDEXED") == changes, sourceLocation: location)
+    }
 
     fileprivate func expectWhole(
         _ whole: [String], _ location: SourceLocation = #_sourceLocation
