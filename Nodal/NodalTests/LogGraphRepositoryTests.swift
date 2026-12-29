@@ -467,6 +467,29 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         }
     }
 
+    /// Whatever ends the app, and on every other device, an action is there whole or not at all.
+    @MainActor @Test func anActionIsOneChange() async throws {
+        try await insertEdge(from: .origin, to: a, via: "folder")
+        try await insertEdge(from: a, to: b, via: "child")
+        for text in ["one", "two"] { try await write(text, a) }
+        let shown = try await conflict(await recorder(a), 2)
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the child") { vm.state.loaded?.links.map(\.destinationNid) == [b] }
+        let link = try #require(vm.state.loaded?.links.first)
+        func expectOneChange(_ name: Comment, _ action: () async throws -> Void) async throws {
+            let before = try await store.syncStatus().changes
+            try await action()
+            #expect(try await store.syncStatus().changes == before + 1, name)
+        }
+        try await expectOneChange("a new tag") { try await link.addTag("t") }
+        try await expectOneChange("a new list") { try await link.toggleFavorite() }
+        try await expectOneChange("removing the tag") { try await link.removeTag("t", evenIfLost: false) }
+        try await expectOneChange("Keep both") { try await repository.keepAll(in: shown) }
+        try await expectOneChange("deleting a node") { try await vm.forceRemove() }
+    }
+
     /// The app asks only about the last way to a node, and then nothing has changed yet.
     @MainActor @Test func removingLinksAndTags() async throws {
         try await insertEdge(from: .origin, to: a, via: "folder")

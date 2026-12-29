@@ -61,6 +61,7 @@ gap = "Only selected commands are counted."
 [[rule]]
 section = "mapping-commands-to-changes"
 text = "one user action in the app"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#anActionIsOneChange"]
 ge = "-"
 
 [[rule]]
