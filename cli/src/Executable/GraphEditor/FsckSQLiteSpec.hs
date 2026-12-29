@@ -92,16 +92,36 @@ spec_fsckSQLite = do
         ("That keeps every change that the log holds" `isInfixOf` out) `shouldBe` (helps == Rebuilding)
         (rebuildCommand path `isInfixOf` out) `shouldBe` (helps == Rebuilding)
         contentsOf dir `shouldReturn` before
+      synced = "UPDATE meta SET value = 'synced' WHERE key = 'mode';"
+      -- given what the entry says besides
+      entryIn more dir home = do
+        graph <- select dir "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id'"
+        entryOf (concat [t | [SQLText t] <- graph]) more dir home
+      entryOf graph more dir home = do
+        let service = home </> "Library/Application Support/graph-syncd"
+        createDirectoryIfMissing True service
+        writeFile (service </> "config.json") . encodeUtf8 $
+          "{\"graphs\": [{\"directory\": "
+            <> tshow dir
+            <> ", \"region\": \"auto\", \"graph\": \""
+            <> graph
+            <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"p\""
+            <> more
+            <> "}]}"
+        pure [("HOME", home)]
       -- that the cure works and loses no change, or that a rebuild leaves the same
       -- damage, if there is a program to try it with
-      tryRebuild helps texts dir =
+      tryRebuild = tryRebuildWith (const (pure []))
+      tryRebuildWith prepareHome helps texts dir =
         lookupEnv "GRAPH_SYNCD_FOR_TESTS" >>= traverse_ \program -> withSystemTempDirectory "ge-rebuild" \home -> do
-          let log' = select dir "SELECT n, id, not_sent, length, bytes FROM change ORDER BY n"
+          let log' = select dir "SELECT n, id, not_sent, length, bytes FROM change WHERE state <> 0 ORDER BY n"
           before <- if helps == Rebuilding then log' else pure []
+          _ <- prepareHome home
+          let config = home </> "Library/Application Support/graph-syncd/config.json"
           for_ ["keys.json", "credentials.json"] \name -> writeFile (home </> name) ("{}" :: ByteString)
           (code, _, err) <-
             geWith [("GRAPH_SYNCD", program)] "sync" $
-              ["rebuild", dir, "--no-launchctl", "--config", home </> "config.json"]
+              ["rebuild", dir, "--no-launchctl", "--config", config]
                 <> ["--keys-file", home </> "keys.json", "--credentials-file", home </> "credentials.json"]
           (codeAfter, out, _) <- fsck dir
           (helps, code, codeAfter, err, out) `shouldSatisfy` \_ -> case helps of
@@ -259,20 +279,20 @@ spec_fsckSQLite = do
       "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2; UPDATE change SET hlc_wall = 5 WHERE n = 3"
       ["more than those tables is damaged. What helps against that is said below", backup]
     lost "a change that is cut off" "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2" ["(damaged-change)", skipsTables]
-    lost "a change that is gone" "DELETE FROM change WHERE n = 2" ["the numbers of the log's changes", "names a previous one that the log doesn't have", "names a change that the log doesn't have", "(log-incomplete)"]
+    lost "a change that is gone" "DELETE FROM change WHERE n = 2" ["the log lacks changes that were in it", "names a previous one that the log doesn't have", "names a change that the log doesn't have", "(log-incomplete)"]
     lost "a graph without a clock" "DELETE FROM meta WHERE key = 'hlc_wall'; DELETE FROM node WHERE n = '000000000001'" ["lacks a valid hlc_wall", "(tables-differ: node)"]
     lost "a state that there isn't" "UPDATE change SET state = 9 WHERE n = 2" ["(invalid-row)"]
     lost "a graph without a mode" "DELETE FROM meta WHERE key = 'mode'" ["lacks a valid mode", "(invalid-row)", "If the graph is synced"]
     lost "a graph without a device" "DELETE FROM meta WHERE key = 'device_id'" ["device_id", "(invalid-row)"]
     lost "an index that is gone" "DROP INDEX edge_slo" ["edge_slo", "(schema-damaged)"]
     lost "a table that is gone" "DROP TABLE edge" ["edge", "(schema-damaged)"]
-    lost "a segment with a change that isn't there" "INSERT INTO segment_change VALUES (1, 99)" ["(invalid-row)"]
+    lost "a change in a segment that isn't there" "INSERT INTO segment_change VALUES (1, 2)" ["a change is in a segment that isn't there", "(invalid-row)"]
     lost
       "a change with the number 0"
       "UPDATE change SET n = 0 WHERE n = 1; UPDATE change SET previous = 0 WHERE previous = 1;\
       \ UPDATE node SET change = 0 WHERE change = 1; UPDATE edge SET change = 0 WHERE change = 1;\
       \ UPDATE data SET change = 0 WHERE change = 1; UPDATE change SET hlc_wall = 5 WHERE n = 3"
-      ["the numbers of the log's changes aren't those from 1 on"]
+      ["the table change is invalid"]
     for_
       [ ("a unique index that no graph has", "UNIQUE INDEX one ON node (change) WHERE change = 2", "index \"one\""),
         ("a trigger", "TRIGGER t AFTER INSERT ON node BEGIN SELECT RAISE(ABORT, 'no'); END", "trigger \"t\"")
@@ -339,8 +359,8 @@ spec_fsckSQLite = do
     -- (a rebuild would make fsck content, and drop what the lost change did)
     it "a row of a change after the last" $ inGraph \dir -> do
       sql dir "INSERT INTO node VALUES (99, 0, '000000000001')"
-      isDamaged NoRebuild ["names a change that the log doesn't have, so the log may have lost its last changes"] dir
-    it "a change that another one names, and that the log doesn't know" $ inGraph \dir -> do
+      isDamaged NoRebuild ["the table node names a change that the log doesn't have"] dir
+    it "a change that another one names, and that the log doesn't know, which was never there" $ inGraph \dir -> do
       let (ghost, _) = received 17 [AddNode n1 Nothing Nothing]
       opened dir \g -> do
         n <- arrived g 1 [RemoveNode n1 [TagOf ghost 3]]
@@ -349,7 +369,8 @@ spec_fsckSQLite = do
       (code, _, err) <- fsck dir
       (code, err) `shouldBe` (0, "")
       sql dir "DELETE FROM change WHERE n = 7"
-      isDamaged NoRebuild ["the change 6 of the log names the change " <> hashHex ghost, "(log-incomplete)", "the table tombstone names a change"] dir
+      isDamaged Rebuilding ["the change 6 of the log names the change " <> hashHex ghost, "(log-incomplete)", "the table tombstone names a change"] dir
+      tryRebuild Rebuilding [] dir
     it "the file of a change that isn't applied yet" $ inGraph \dir -> do
       let other = big "another text"
       opened dir \g -> do
@@ -435,6 +456,68 @@ spec_fsckSQLite = do
         (code, out) `shouldSatisfy` ((== 1) . fst)
         saysAll ["(database-damaged)"] out
 
+  -- fsck and a rebuild go by the same
+  describe "finds what the log has lost:" do
+    let place = "INSERT INTO sync_state VALUES ('remote', '{\"endpoint\":\"https://e\",\"bucket\":\"b\",\"prefix\":\"p\"}');"
+        -- a change of another device, which nothing names but what follows
+        given = "UPDATE sqlite_sequence SET seq = 9 WHERE name = 'change';"
+        inSegment = given <> "INSERT INTO segment VALUES (1, zeroblob(16), 1, 1, zeroblob(16)); INSERT INTO segment_change VALUES (1, 9);"
+        inTables = "INSERT INTO node VALUES (9, 0, '000000000009');"
+        begun = "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); DELETE FROM edge; DELETE FROM node; DELETE FROM data; DELETE FROM node_time; UPDATE change SET state = 1;"
+        paused = ", \"pausedSince\": \"2027-01-15T08:00:00Z\""
+        lacks = "the log lacks changes that were in it"
+        inSegments = "the table segment_change names a change that the log doesn't have"
+        notNow = "a rebuild refuses now, since the changes that the log has lost are in the bucket, which can't be read now: "
+        finds title statements entry helps texts = it title $ inGraph \dir' -> do
+          dir <- canonicalizePath dir'
+          () <- sql dir statements
+          isDamagedWith (entry dir) helps texts dir
+          tryRebuildWith (entry dir) helps texts dir
+        local _ _ = pure []
+    finds "one that nothing names" given local Rebuilding [lacks]
+    finds "one that a segment names" (synced <> place <> inSegment) (entryIn "") Rebuilding [lacks, inSegments]
+    finds "one that a segment and the tables name" (synced <> place <> inSegment <> inTables) (entryIn "") Rebuilding [lacks, inSegments]
+    finds "one that only the tables name" (synced <> place <> given <> inTables) (entryIn "") NoRebuild [lacks]
+    finds "this device's last one" (synced <> place <> "DELETE FROM change WHERE n = 5") (entryIn "") NoRebuild [lacks]
+    finds "one that a segment names, of a local graph" inSegment local NoRebuild [lacks, inSegments]
+    finds "one that a segment names, of a paused graph" (synced <> place <> inSegment) (entryIn paused) NoRebuild [lacks, notNow, "`ge sync resume "]
+    finds "one that a segment names, of a graph without an entry" (synced <> place <> inSegment) local NoRebuild [lacks, notNow, "`ge sync add "]
+    finds "one that a segment names, of a graph whose entry names another place" (synced <> inSegment) (entryIn "") NoRebuild [lacks, notNow, "names another place"]
+    finds
+      "one that a segment names, of a retired device"
+      (synced <> place <> inSegment <> "INSERT INTO device (device, count, read_to, retired_ms, retired_by) SELECT value, 1, 0, 4, value FROM meta WHERE key = 'device_id'")
+      (entryIn "")
+      NoRebuild
+      [lacks, "`ge sync rejoin "]
+    for_ ["DELETE FROM change WHERE n = 5", "DELETE FROM change WHERE n = 3", inSegment] \loss ->
+      finds ("in a rebuild that has begun, whatever it is: " <> unpack loss) (begun <> loss) local Rebuilding ["(log-incomplete)", "it can go on"]
+    finds "a part of a large one" "INSERT INTO change_part VALUES (9, 0, x'00')" local Rebuilding ["a part of a large change is there without its change"]
+    finds "the last numbers" "DELETE FROM sqlite_sequence" local Rebuilding ["sqlite_sequence has for the table change is below"]
+    finds
+      "the last number of a segment"
+      (synced <> place <> "INSERT INTO segment VALUES (4, zeroblob(16), 1, 1, zeroblob(16)); UPDATE sqlite_sequence SET seq = 3 WHERE name = 'segment'")
+      (entryIn "")
+      Rebuilding
+      ["sqlite_sequence has for the table segment is below"]
+    it "nothing where a rebuild gave it up already" $ inGraph \dir -> do
+      sql dir (given <> "INSERT INTO meta VALUES ('given_up', 4)")
+      (code, _, err) <- fsck dir
+      (code, err) `shouldBe` (0, "")
+    it "in an older graph what something names, and no damage in the definition" $ inGraph \dir -> do
+      sql
+        dir
+        "PRAGMA writable_schema = ON; UPDATE sqlite_schema SET sql = replace(sql, ' AUTOINCREMENT', '');\
+        \ DELETE FROM sqlite_schema WHERE name = 'sqlite_sequence'; PRAGMA writable_schema = RESET; VACUUM"
+      select dir "SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%AUTOINCREMENT%' OR name = 'sqlite_sequence'" `shouldReturn` [[SQLInteger 0]]
+      (code, _, err) <- fsck dir
+      (code, err) `shouldBe` (0, "")
+      sql dir "DELETE FROM node WHERE change = 2"
+      isDamaged Rebuilding ["(tables-differ: node)"] dir
+      tryRebuild Rebuilding [] dir
+      sql dir "DELETE FROM change WHERE n = 5"
+      isDamaged NoRebuild ["the previous change that the table meta names isn't in the log"] dir
+      tryRebuild NoRebuild ["the previous change that the table meta names isn't in the log"] dir
+
   describe "loses sight of the last changes," do
     -- as after a crash, SQLite drops what follows the first invalid frame of a
     -- WAL that nobody has open
@@ -459,25 +542,8 @@ spec_fsckSQLite = do
     it "if the first frame of the WAL was changed" $ crashed (flipped 1000) `shouldReturn` sees 5
 
   describe "names only what isn't refused:" do
-    let synced = "UPDATE meta SET value = 'synced' WHERE key = 'mode';"
-        damagedChange = "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2;"
+    let damagedChange = "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2;"
         repairCommand dir = "`ge sync repair " <> pack dir <> "`"
-        -- given what the entry says besides
-        entryIn more dir home = do
-          graph <- select dir "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id'"
-          entryOf (concat [t | [SQLText t] <- graph]) more dir home
-        entryOf graph more dir home = do
-          let service = home </> "Library/Application Support/graph-syncd"
-          createDirectoryIfMissing True service
-          writeFile (service </> "config.json") . encodeUtf8 $
-            "{\"graphs\": [{\"directory\": "
-              <> tshow dir
-              <> ", \"region\": \"auto\", \"graph\": \""
-              <> graph
-              <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"p\""
-              <> more
-              <> "}]}"
-          pure [("HOME", home)]
         -- run this while SQLite doesn't know this index of the changes
         without name statements dir = do
           [[SQLInteger page, SQLText definition]] <- select dir ("SELECT rootpage, sql FROM sqlite_schema WHERE name = '" <> name <> "'")
