@@ -381,6 +381,11 @@ spec_transactions = do
           pure [(q.start, q.isReadable) | q <- quoted]
     quoteOf euros `shouldReturn` [(Just (replicate 24 '€' <> "…"), True)]
     quoteOf ("a\n" <> euros) `shouldReturn` [(Just "a…", True)]
+    -- a file with the line ends of Windows, a tab, and what would clear a terminal
+    quoteOf "one\r\ntwo\r\n" `shouldReturn` [(Just "one…", True)]
+    quoteOf "a\tb" `shouldReturn` [(Just "a b", True)]
+    quoteOf "\ESC[2Ja" `shouldReturn` [(Just "\65533[2Ja", True)]
+    quoteOf "a\0b" `shouldReturn` [(Nothing, True)]
     for_ ["\255", take 1 euros] \notText ->
       quoteOf (euros <> notText) `shouldReturn` [(Nothing, True)]
     writeFile (blobPath g.directory (contentHash (euros <> take 1 euros))) ("wrong" :: ByteString)

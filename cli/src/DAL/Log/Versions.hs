@@ -155,17 +155,21 @@ contentsInConflict conn n =
     _ -> 0
 
 -- | The start of the first line of a text, given that or its first KiB, which can
--- end inside of a character
+-- end inside of a character. Of characters that would change more on a terminal
+-- than their own place, only a substitute is shown. Data with U+0000 is no text.
 startOf :: ByteString -> Maybe Text
 startOf bytes
-  | all isPrint firstLine =
-      Just if shown == text then text else shown <> "…"
-  | otherwise = Nothing
+  | '\0' `elem` text = Nothing
+  | otherwise = Just (T.map printable shown <> if shown == text then "" else "…")
   where
     (decoded, _, _) = decodeUtf8Chunk bytes
     text = strictBuilderToText decoded
     firstLine = T.takeWhile (/= '\n') text
-    shown = take 24 firstLine
+    shown = take 24 (fromMaybe firstLine (stripSuffix "\r" firstLine))
+    printable = \case
+      '\t' -> ' '
+      c | isPrint c -> c
+      _ -> '\65533'
 
 -- | What the user calls a device: its name, which the sync engine learned, with
 -- the first digits of its id where two have that name, or names that only look
