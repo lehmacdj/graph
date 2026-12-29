@@ -18,7 +18,8 @@ extension World {
     static let besideDamage: Set = [
         "damage", "requests", "outages", "crash", "between", "copy", "restore", "gone", "repair",
         "merge", "same", "move", "edges", "pause", "parallel", "stopped", "joining", "many",
-        "retire", "loss", "status", "ends", "files", "trace",
+        "retire", "loss", "status", "ends", "files", "first", "rebuild",
+        "trace",
     ]
 
     // MARK: What was edited
@@ -178,6 +179,8 @@ extension World {
              "UPDATE change SET not_sent = 0 WHERE n = K"),
             ("not_sent from 0 to 1", "n", "change WHERE not_sent = 0 AND state <> 0",
              "UPDATE change SET not_sent = 1 WHERE n = K"),
+            ("not_sent from 1 to 2", "n", "change WHERE not_sent = 1",
+             "UPDATE change SET not_sent = 2 WHERE n = K"),
             ("a state from applied to pending", "n", "change WHERE state = 3",
              "UPDATE change SET state = 1 WHERE n = K"),
             ("a state from applied to waiting", "n", "change WHERE state = 3",
@@ -346,6 +349,7 @@ extension World {
         try await all { d in
             // Another device can have retired it since its last cycle.
             for _ in 0..<3 { try await self.pass(d, .now) }
+            guard self.isPresent(d) else { return }
             for _ in 0..<6 where try await self.open(d).syncState().isRetired {
                 try await self.ask(d, .rejoin)
                 try await self.pass(d, .now)
@@ -363,12 +367,34 @@ extension World {
                 try await self.pass(d, .now)
             }
         }
+        let here = startsLocal ? try await leaveOutStopped(old) : old
+        // Every copy can be stopped by its damage.
+        if here.isEmpty { return leftBehind }
         guard let new = try await addDevice() else {
             throw Impossible(what: "a new device can't join at the end")
         }
         for _ in 0..<3 { try await pass(new, .now) }
         try await all { try await self.pass($0, .now) }
-        return try await compare(old, new)
+        return try await compare(here, new)
+    }
+
+    /// Only one copy of a graph may go on, and the others say that they don't.
+    private func leaveOutStopped(_ devices: [Device]) async throws -> [Device] {
+        if claims.count > 1 { leftBehind.append("\(claims.count) copies went on") }
+        var here: [Device] = []
+        for d in devices {
+            var takesPart = false
+            try await tolerate(d) { takesPart = try await self.takesPart(d) }
+            if takesPart {
+                here.append(d)
+                continue
+            }
+            count("devices that take no part: \(says(d) ?? "without a word")")
+            if says(d) == nil, isPresent(d) {
+                leftBehind.append("\(d.name) takes no part without a word after: \(d.damage)")
+            }
+        }
+        return here
     }
 
     private func compare(_ old: [Device], _ new: Device) async throws -> [String] {
@@ -475,7 +501,7 @@ extension World {
     /// What a user can see at the end
     private func says(_ d: Device) -> String? {
         if let error = thrown[d.name] { return "fails, \(error)" }
-        return stops[d.name].map {
+        return (stops[d.name] ?? refusals[d.name]).map {
             String($0.replacing(#/[0-9a-f]{6,}/#, with: "…").prefix(110))
         }
     }

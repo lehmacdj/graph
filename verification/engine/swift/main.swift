@@ -343,6 +343,8 @@ final class World: @unchecked Sendable {
     var damages = 0, thrown: [String: String] = [:], stepping: Device?
     /// Damaged devices that were erased, since nothing seemed unsent, with what their logs held
     var erased: [(Device, Set<String>)] = []
+    /// Why a device couldn't be added, or join, the last time
+    var refusals: [String: String] = [:]
     /// Failures that damage doesn't excuse
     var leftBehind: [String] = []
     /// Each edit of a user by the id of its change
@@ -709,6 +711,7 @@ final class World: @unchecked Sendable {
         } catch {
             note("\(d.name) can't be set up: \(error)")
             let text = "\(error)"
+            refusals[d.name] = text
             count("setup refused: " + (text.contains("lost") ? "lost connection"
                 : String(text.split(separator: "(").last?.prefix { $0 != ")" } ?? "?")))
             return false
@@ -1551,7 +1554,10 @@ final class World: @unchecked Sendable {
         if startsLocal, d.add == nil, !d.hasJoined, try await store.historyProgress() == nil {
             d.hasJoined = true
             let lacking = sentBefore.subtracting(removed).subtracting(try await facts(d))
-            if !lacking.isEmpty { early.append("\(d.name) had joined without \(list(lacking))") }
+            // A damaged device can only seem to have sent them.
+            if !lacking.isEmpty, damages == 0 {
+                early.append("\(d.name) had joined without \(list(lacking))")
+            }
         }
         let left = try await store.unsentChanges().count
         if left == 0, try await takesPart(d) {
