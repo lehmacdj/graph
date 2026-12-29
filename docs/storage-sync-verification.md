@@ -132,7 +132,7 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 **Retry policies.** With only success and 412, reevaluating the read after 412 suffices (`retry-412`). With ambiguous outcomes, both of these preserve all committed facts and terminate in the model.
 
 - Keep the original condition with the original body. A changed object gives a 412 when the condition is evaluated. This can cost another round trip (`retry-same`, `retry-replay`).
-- The [engine choice](storage-sync-next/choices-made-by-agents.md#conditional-write-failures) is to reread. With an unchanged ETag and the write still allowed, retry the original proposal. On a change, process what came back before using its ETag. This can require changing the body or stopping altogether. For example, rebuild a retirement from the new head, stop a live write if retired, or add an id to the directory now present (`retry-checked`, `retry-union`).
+- The [engine choice](storage-sync-next/object-storage.md#conditional-writes) is to reread. With an unchanged ETag and the write still allowed, retry the original proposal. On a change, process what came back before using its ETag. This can require changing the body or stopping altogether. For example, rebuild a retirement from the new head, stop a live write if retired, or add an id to the directory now present (`retry-checked`, `retry-union`).
 
 **Proved in Lean.** [Status.lean](../verification/lean/Status.lean) considers the head and retirement bit of a readable status. A read is sufficient for **every** modeled proposal to preserve the current facts exactly when it covers at least the current head and already reflects any current retirement. A retirement preserves a stale low head, and a live announcement can lose a retirement. The proposals are an announcement, a retirement, and a restore that raises a head, sets a lost retirement again, or both. For arbitrarily many successful conditional writes made from matching reads, the head never falls and a retirement stays set, assuming equal ETags for this object imply equal values of both fields. This includes a successful PUT whose response never arrives.
 
@@ -144,11 +144,11 @@ Whole engines of the design with positions also ran with [blobs](storage-sync-ne
 
 - **A change without its blob.** A copy of a database can send a change of the original without having its file. The original then finds the change in the bucket and never sends the file, in 160 to 362 runs. If a device also checks the files of its own changes when it finds them there already, none fail.
 - **Files that the bucket lost.** If only the device that asked for the repair [sends them again](storage-sync-next/blobs.md#blobs-the-remote-lacks), 2,437 runs end without one. If every device does so now and then, none do.
-- **Eviction** is [left for later](storage-sync-next/blobs.md#collection-and-eviction). It needs a [question to the bucket](storage-sync-next/choices-made-by-agents.md#evict-checks-bucket) first. Without it, 2,098 runs with losses end with a blob that nobody holds.
+- **Eviction** is [left for later](storage-sync-next/blobs.md#collection-and-eviction). It needs a [question to the bucket](storage-sync-next/blobs.md#collection-and-eviction) first. Without it, 2,098 runs with losses end with a blob that nobody holds.
 
 ## Leaving a bucket, exports and lost changes
 
-Before a device leaves its bucket in a merge, it [looks at it once more](storage-sync-next/choices-made-by-agents.md#look-before-leaving). Without that, 206 of 566 merges of synced graphs with unsent changes lacked edits in the target, and so did 99 of 566 with announced changes that the device had never read. With it, none did. Two agents ran this with the same engines. The counts are the second agent's, and the scripts aren't in the repository. Files, keys and real listings aren't modelled.
+Before a device leaves its bucket in a merge, it [looks at it once more](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph). Without that, 206 of 566 merges of synced graphs with unsent changes lacked edits in the target, and so did 99 of 566 with announced changes that the device had never read. With it, none did. Two agents ran this with the same engines. The counts are the second agent's, and the scripts aren't in the repository. Files, keys and real listings aren't modelled.
 
 ## Changes named by their hashes
 
@@ -189,7 +189,7 @@ It notices when a change or a status names a change that it can't find. Sometime
 
 ### Recreating a missing status
 
-A device writes its status again at once if it is missing or junk. The new count [goes on](storage-sync-next/choices-made-by-agents.md#count-after-lost-status) from the last position among the segments of its log that it has read, or from the count that it last knew if that is higher. With the daily listing, no run fails, whatever the new count is. The count decides how many changes wait for that listing. These are the runs out of 20,000, without any daily listing, in which some device misses a change at the end, counting only logs that still have a writer:
+A device writes its status again at once if it is missing or junk. The new count [goes on](storage-sync-next/discovery-and-upload.md#upload) from the last position among the segments of its log that it has read, or from the count that it last knew if that is higher. With the daily listing, no run fails, whatever the new count is. The count decides how many changes wait for that listing. These are the runs out of 20,000, without any daily listing, in which some device misses a change at the end, counting only logs that still have a writer:
 
 | The bucket loses | New count from 0 | From the end of the log | From the higher of both |
 |---|---|---|---|
@@ -210,7 +210,7 @@ If the lost status had retired the device, and the device never read that, nothi
 
 **What a join holds, proved in Lean.** A listing isn't one moment: it comes in pages while others upload. [Join.lean](../verification/lean/Join.lean) proves that a device which has read every segment of a listing holds every change that the bucket had when that listing began, whatever is uploaded meanwhile and however often the device stopped before (`joined_holds_v1`). That assumes that the bucket loses nothing and that each segment can be read.
 
-A later program may [replace small segments by a larger one](storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open), and version-1 readers list again when a listed segment is gone. **That isn't enough:** the new segment can appear under a name that the listing has already passed, and an old one can be deleted before the listing comes to it. No listed segment is gone then, and the device says that it has joined without those changes, until its next complete listing. It is enough if a listing that [took too long](storage-sync-next/choices-made-by-agents.md#listing-age-limit) isn't used, and the program deletes an old segment only when the new one has been there for longer than a listing may take (`joined_holds`). Waiting for exactly as long isn't enough (`waiting_must_be_longer`), so without a limit no waiting time would be. The proof measures both times with one clock.
+A later program may [replace small segments by a larger one](storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open), and version-1 readers list again when a listed segment is gone. **That isn't enough:** the new segment can appear under a name that the listing has already passed, and an old one can be deleted before the listing comes to it. No listed segment is gone then, and the device says that it has joined without those changes, until its next complete listing. It is enough if a listing that [took too long](storage-sync-next/discovery-and-upload.md#discovery) isn't used, and the program deletes an old segment only when the new one has been there for longer than a listing may take (`joined_holds`). Waiting for exactly as long isn't enough (`waiting_must_be_longer`), so without a limit no waiting time would be. The proof measures both times with one clock.
 
 **Reading a log to its count.** A discovery reads every listed segment, [also one that ends above the count](storage-sync-next/discovery-and-upload.md#discovery). If it skipped those, it could pass a change that it doesn't have, however long the later program waits before it deletes a segment: the reader knows an older count, or that program has merged what a refused upload left above the count (`count_hides_a_change`). A daily listing finds such a change, and the next discovery does if the count has risen. If the reader reads all that it lists, it holds every announced change up to the count (`read_to_covers`). The replacing segment has to end where the last one that it replaces does, or later. The runs show the same with a program that waits, failed downloads, and no daily listing:
 
@@ -637,7 +637,7 @@ Only `GraphKit` implements encryption, statuses, the directory and key codes. `g
 
 ## Collecting blobs later
 
-[BlobFence.tla](../verification/tla/BlobFence.tla) asks whether [the version-1 writer rule](storage-sync-next/choices-made-by-agents.md#blob-collection-fence) leaves room for `ge blob gc`. P replaces the only version that uses a blob and later deletes the blob. Q copies it to another node by its hash.
+[BlobFence.tla](../verification/tla/BlobFence.tla) asks whether [the version-1 writer rule](storage-sync-next/blobs.md#collection-and-eviction) leaves room for `ge blob gc`. P replaces the only version that uses a blob and later deletes the blob. Q copies it to another node by its hash.
 
 | What P waits for | Result |
 |---|---|

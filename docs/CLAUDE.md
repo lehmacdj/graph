@@ -3,7 +3,7 @@
 ## Which file is right
 
 - The specification is `storage-sync-next.md` (how to read it, and the list of chapters) with its chapters in `storage-sync-next/`. It is the only place for rules and their reasons. Read only the chapters that a task needs.
-- `storage-sync-next/choices-made-by-agents.md` lists what agents chose, and `storage-sync-next/open-questions.md` what the owner still has to answer.
+- `storage-sync-next/open-questions.md` lists what the owner still has to answer. `python3 docs/check-docs.py --choices` lists what agents chose, with the places in the chapters.
 - `storage-sync-verification.md` holds the evidence and what is left to check. It states no rules.
 
 ## Changing the specification
@@ -14,18 +14,18 @@
 - Keep paragraphs short, so that diffs are easy to check. Use descriptive names, not letter-and-number codes.
 - A marker (`[OPEN: name]`, `[AGENT CHOICE: name]`, `(permanent)`) covers only the sentence or bullet that it ends, so put decided and undecided claims in separate ones. A `(permanent)` claim that depends on an open question needs its `[OPEN: name]` marker too.
 - Before every commit that touches these docs, run both and fix what they report:
-  - `python3 docs/check-docs.py` checks markers against entries, change notes, and links with their anchors.
+  - `python3 docs/check-docs.py` checks the markers, the entries of open questions, change notes, and links with their anchors.
   - `python3 verification/check_rules.py` checks that the sentences quoted in `verification/rules/` are still in the chapters. If you changed one, update the quotation and tell the session "graph formalization" which rule changed, so that it looks at the evidence again.
 
 ## Choices agents may make
 
 - Agents may decide what can change at any time, and rules of internal correctness once a second agent has checked them. The owner decides it instead if
-  - it is permanent, or changing it later would rewrite stored data or read it differently,
+  - it is permanent, or changing it later would rewrite stored data or read it differently (an ordinary edge or data version that a command writes doesn't by itself count),
   - devices must agree on it, or the migration of the owner's graph would write it,
   - it can lose edits or files,
   - it changes what a user sees or does in a way that they would care about, or
   - it replaces a decision of the owner's, the owner wants to think about it, or there is no clear recommendation.
-- Mark each choice, also one of internal correctness, in the chapter where it applies, and list it in `choices-made-by-agents.md` with its alternatives and the reason. Never present it as the owner's decision. Treat a rule without a marker as decided, and change what it says only after asking the owner. The missing marker doesn't prove that the owner said it: look in the history and the transcripts for that.
+- Mark each choice with `[AGENT CHOICE: name]` in the chapter where it applies, also one of internal correctness. Give the reason there, and the rejected alternative that somebody might suggest again. There is no other list. Never present it as the owner's decision, however old it is. Treat a rule without a marker as decided, and change what it says only after asking the owner. The missing marker doesn't prove that the owner said it: look in the history and the transcripts for that.
 
 ## Asking the owner
 

@@ -14,7 +14,7 @@ let targetGraph = GraphID(uncheckedBytes: Data(repeating: 9, count: 16))
 extension LogStore {
     /// Changes with files that aren't sent. While such a change waits for its file,
     /// later ones go on, and other devices can say of it "missing or not sent yet"
-    /// (choices-made-by-agents.md, files-beside-changes).
+    /// (files-beside-changes in docs/storage-sync-next/discovery-and-upload.md).
     func unsentWithFiles() throws -> Set<Data> {
         Set(
             try db.rows("SELECT n, id FROM change WHERE not_sent = 1")

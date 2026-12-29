@@ -6,4 +6,4 @@ A new entry is a heading `### its-name` (one word, the same as in its markers) w
 
 - **Before real data syncs:** no format change, but devices could disagree, or data could be lost.
 - **Before the owner's graph is migrated:** the migration writes the answer into history.
-- **Can change at any time:** for the owner only where it changes what they see or a decision of theirs, or where they want to think about it. Agents may decide the rest (see [Choices made by agents](choices-made-by-agents.md)).
+- **Can change at any time:** for the owner only where it changes what they see or a decision of theirs, or where they want to think about it. Agents may decide [the rest](../CLAUDE.md#choices-agents-may-make).

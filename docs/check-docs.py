@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """Check the storage and sync docs. Run before committing any change to them.
 
-    python3 docs/check-docs.py
+    python3 docs/check-docs.py              checks the files, and counts
+    python3 docs/check-docs.py --choices    lists the choices made by agents
 
 Checks that:
-- each open question and each agent choice has exactly one entry, with the
-  fields every entry needs;
-- every [OPEN: slug] and [AGENT CHOICE: slug] marker has an entry, and every
-  entry has at least one marker in the text;
-- the text has no dated change notes or old decision codes;
+- each open question has exactly one entry, with the fields every entry needs;
+- every [OPEN: name] marker has an entry, and every entry has at least one
+  marker in the text;
+- markers are well formed, no name is used for both an open question and an
+  agent choice, and no two names are so alike that one looks misspelled;
+- the text has no wording of change notes, such as "used to say", and no old
+  decision codes;
 - every relative link resolves, including its #section anchor.
 
 Prints the counts of open questions per group and of agent choices. Exits
 with status 1 if anything fails.
 """
 import collections
+import difflib
 import glob
 import os
 import re
@@ -27,8 +31,11 @@ SPEC = ['storage-sync-next.md', 'storage-sync-next/*.md']
 LINKED = SPEC + ['storage-sync-verification.md', 'CLAUDE.md']
 
 OPEN_FIELDS = ['Question', 'The text assumes', 'Details']
-CHOICE_FIELDS = ['Chosen', 'Instead of', 'Why', 'To change it later']
-MARKER = re.compile(r'\[(OPEN|AGENT CHOICE): ([^\]]+)\]')
+NAMES = r'[a-z0-9]+(?:-[a-z0-9]+)*'
+MARKER = re.compile(r'\[(OPEN|AGENT CHOICE): (%s(?:, %s)*)\]' % (NAMES, NAMES))
+# What is left of a line without its markers has none of these
+MALFORMED = re.compile(r'\[\s*OPEN\b|\[\s*(?i:open|agent|choice)\s*:|\bAGENTS?[\s-]*CHOICE|'
+                       r'\[\s*(?i:agents?[\s-]*choices?)\s*:')
 # Change notes and decision codes belong in the commit messages.
 LEFTOVER = re.compile(r'\b(Refined|Reconciled)\b|used to say'
                       r'|\b(D|T|CQ|OQ|GQ)\d{1,2}\b')
@@ -81,41 +88,39 @@ def rel(path):
     return os.path.relpath(path, DOCS)
 
 
-# The specification: the text, and the two lists, each in its own file.
+# The specification: the text, and the list of open questions.
 spec_files = expand(SPEC)
 if not spec_files:
     sys.exit('no specification found')
-LISTS = {'open-questions.md': 'opens', 'choices-made-by-agents.md': 'choices'}
-body, opens, choices = [], [], []
+body, opens = [], []
 for path in spec_files:
-    part = {'opens': opens, 'choices': choices}.get(
-        LISTS.get(os.path.basename(path)), body)
+    part = opens if os.path.basename(path) == 'open-questions.md' else body
     for n, line in lines_outside_code(open(path).read()):
         part.append((rel(path), n, line))
-if not opens or not choices:
-    error('the open questions or the agent choices file is missing')
+if not opens:
+    error('the file of open questions is missing')
 
 
-def entries(lines, level, fields):
-    """Parse entries headed by `level` hashes; return {slug: (where, group)}."""
+def entries(lines):
+    """Parse the open questions; return {slug: (where, group)}."""
     found = collections.OrderedDict()
     group, slug = None, None
     have = set()
 
     def finish():
         if slug is not None:
-            missing = [f for f in fields if f not in have]
+            missing = [f for f in OPEN_FIELDS if f not in have]
             if missing:
                 error('%s: entry %s lacks %s' % (found[slug][0], slug,
                                                   ', '.join(missing)))
 
     for path, n, line in lines:
-        if level == 3 and line.startswith('## '):
+        if line.startswith('## '):
             finish()
             slug = None
             group = line[3:].strip()
             continue
-        m = re.match(r'^%s ([^#\s]\S*)\s*$' % ('#' * level), line)
+        m = re.match(r'^### ([^#\s]\S*)\s*$', line)
         if m:
             finish()
             slug, have = m.group(1).strip('`'), set()
@@ -132,34 +137,45 @@ def entries(lines, level, fields):
     return found
 
 
-open_entries = entries(opens, 3, OPEN_FIELDS)
-choice_entries = entries(choices, 2, CHOICE_FIELDS)
-for s in set(open_entries) & set(choice_entries):
-    error('%s is both an open question and an agent choice' % s)
-
+open_entries = entries(opens)
 marked = {'OPEN': collections.defaultdict(list),
           'AGENT CHOICE': collections.defaultdict(list)}
 for path, n, line in body:
     # Markers and codes inside `inline code` are examples, not markers.
     line = re.sub(r'`[^`]*`', '``', line)
     for m in MARKER.finditer(line):
-        for s in m.group(2).split(','):
-            marked[m.group(1)][s.strip()].append('%s:%d' % (path, n))
+        for s in m.group(2).split(', '):
+            marked[m.group(1)][s].append('%s:%d' % (path, n))
+    if MALFORMED.search(MARKER.sub('', line)):
+        error('%s:%d: malformed marker' % (path, n))
     for m in LEFTOVER.finditer(line):
         error('%s:%d: change note or decision code %r in the text'
               % (path, n, m.group(0)))
-for path, n, line in opens + choices:
+for path, n, line in opens:
     for m in MARKER.finditer(line):
-        error('%s:%d: marker inside the lists' % (path, n))
+        error('%s:%d: marker inside the open questions' % (path, n))
 
-for kind, found in (('OPEN', open_entries), ('AGENT CHOICE', choice_entries)):
-    for s, where in marked[kind].items():
-        if s not in found:
-            error('%s: [%s: %s] has no entry' % (where[0], kind, s))
-    for s, (where, _) in found.items():
-        if s not in marked[kind]:
-            error('%s: entry %s has no [%s] marker in the text'
-                  % (where, s, kind))
+for s, where in marked['OPEN'].items():
+    if s not in open_entries:
+        error('%s: [OPEN: %s] has no entry' % (where[0], s))
+    if s in marked['AGENT CHOICE']:
+        error('%s: %s is also an agent choice, at %s'
+              % (where[0], s, marked['AGENT CHOICE'][s][0]))
+for s, (where, _) in open_entries.items():
+    if s not in marked['OPEN']:
+        error('%s: entry %s has no [OPEN] marker in the text' % (where, s))
+
+names = sorted(set(marked['OPEN']) | set(marked['AGENT CHOICE']))
+for i, s in enumerate(names):
+    for other in difflib.get_close_matches(s, names[i + 1:], 5, 0.88):
+        error('%s and %s are nearly the same name: is one misspelled?'
+              % (s, other))
+
+if sys.argv[1:] == ['--choices']:
+    for s, where in sorted(marked['AGENT CHOICE'].items()):
+        print('%s\n    %s' % (s, '\n    '.join(dict.fromkeys(where))))
+elif sys.argv[1:]:
+    sys.exit(__doc__)
 
 # Links.
 anchor_cache = {}
@@ -188,7 +204,7 @@ groups = collections.Counter(g for _, g in open_entries.values())
 print('open questions: %d' % len(open_entries))
 for g, c in groups.items():
     print('  %3d  %s' % (c, g))
-print('agent choices: %d' % len(choice_entries))
+print('agent choices: %d' % len(marked['AGENT CHOICE']))
 print('links checked: %d' % nlinks)
 for e in errors:
     print('ERROR ' + e)
