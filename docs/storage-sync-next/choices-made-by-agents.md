@@ -969,6 +969,15 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **To change it later:** Change the command. Nothing is stored.
 - **Details:** [Types that no longer fit](imports-types-and-migration.md#types-that-no-longer-fit)
 
+## fsck-of-sqlite-graphs
+
+- **Chosen:** `fsck` copies the database in one short read and checks the copy. It reads and hashes every file of data each time. It fails with `check-incomplete` if it found no damage but could not check a main part, for example while the graph is being rebuilt.
+- **Instead of:** (a) Checking the database in place, which keeps one long read open while other programs write. (b) Hashing the files only with an option. Nothing else notices a damaged file, and nobody would think of the option. (c) Ending without an error when something could not be checked, which reads like "no damage".
+- **Why:** A check that says "no damage" must have looked. The user starts it by hand, and nothing waits for it.
+- **Limit:** It takes long with large collections of files, and needs room for a copy of the database. After a crash, SQLite drops what follows a damaged place in its `-wal` file, and `fsck` then sees a sound, older state.
+- **To change it later:** Change the command. Nothing is stored.
+- **Details:** [Commands and configuration](commands-and-configuration.md)
+
 ## credentials-per-bucket
 
 - **Chosen:** A device stores credentials for each bucket. `set-credentials` takes the bucket from the configured graphs if there is only one, and the commands that go to a new bucket ask for its credentials.

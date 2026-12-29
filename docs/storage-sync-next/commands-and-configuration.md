@@ -5,7 +5,7 @@
 - A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. `ge <dir>` opens either.
 - `ge --new --sqlite <dir>` creates an empty local graph, with its graph id and device id, in a missing or empty directory, or one that holds only what an interrupted creation left (see Local database: Schema). Where a finished graph is, it opens that graph and changes nothing. If two programs create a graph in one place at once, the first one's graph is never changed. The other opens it or fails with `graph-exists` or `target-exists`. `--new` doesn't go with `--dry-run`, since a graph would have to be made first. It writes operations from its first command. `--sqlite` without `--new` is refused.
 - `ge --import-node-files <src.g> <dir>` imports a node-file graph (see Imports, types and migration).
-- `fsck` and `fix` look for damage between node files. That cannot happen in a SQLite graph, and on one they say so.
+- `fsck` on a SQLite graph checks the database, its log, the tables against the log, and the files of data. It changes nothing, names what helps against the damage it finds, and says what it could not check. Damage makes it fail, and so does a main part that it could not check (`check-incomplete`). Files that a synced graph hasn't downloaded are only listed. It can't notice a mistake in `ge`'s own merge rules, a last change that vanished without a trace, or a wrong sync state. [AGENT CHOICE: fsck-of-sqlite-graphs] `fix` is for damage between node files: on a SQLite graph it repairs nothing and says so.
 
 ## How `ge` behaves
 
