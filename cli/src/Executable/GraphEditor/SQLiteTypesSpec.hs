@@ -364,6 +364,35 @@ spec_typesOfData = do
       (_, dry, _) <- geWith [] dir ["--dry-run", "-e", line]
       decodeUtf8 dry `shouldSatisfy` (decodeUtf8 (changed a "text/uri-list" "text/plain") `isInfixOf`)
       ge dir line `shouldReturn` (0, changed a "text/uri-list" "text/plain", "")
+  it "knows what the node of a URL that the line has imported holds by then" $
+    servingHttp "words" \port -> do
+      let pdf = "%PDF-1.4\n1 0 obj\n" :: ByteString
+          url = "http://127.0.0.1:" <> show port <> "/data"
+          document = show nilNID <> "/files/doc.pdf"
+          changing' = "at " <> url <> " {sd " <> document <> "} ; "
+          child = "at " <> url <> " {mk child ; at child {sd " <> document <> "}} ; "
+          withDocument line test = inGraph \scratch dir -> do
+            let files = scratch </> "files"
+            createDirectoryIfMissing True files
+            writeFile (files </> "doc.pdf") pdf
+            done (":import " <> files) dir
+            done "text x some words" dir
+            [(x, ["text/plain"])] <- typed dir "some words"
+            (code, _, err) <- ge dir line
+            (line, code) `shouldBe` (line, 0)
+            test dir x (decodeUtf8 err :: Text)
+      for_
+        [ changing' <> "at x {sd " <> url <> "}",
+          changing' <> "at x {swd " <> url <> "}",
+          "mk q/" <> url <> " ; " <> changing' <> "at x {sd " <> url <> "}",
+          child <> "at x {sd " <> url <> " /child}"
+        ]
+        \line -> withDocument line \dir x err -> do
+          found <- lookup x <$> typed dir pdf
+          (line, found, err) `shouldBe` (line, Just ["application/pdf"], "")
+      -- and what a command puts under a type
+      withDocument (changing' <> "tag " <> show mimeTypesNID <> "/image/png " <> url) \_ _ err ->
+        err `shouldSatisfy` ("is application/pdf, which its new type image/png" `T.isInfixOf`)
   it "warns of files that are damaged or can't be read" $ inGraph \_ dir -> do
     let old = png <> replicate 2000 97
         fileOf content = blobPath dir (contentHash content)

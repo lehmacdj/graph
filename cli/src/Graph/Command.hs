@@ -474,10 +474,30 @@ prefetchUrl ::
   Eff effs ()
 prefetchUrl uri = do
   known <- get @ImportedUrls
-  reusable <- case lookup uri known.nodes of
+  hasNode <- isImported uri
+  unless (hasNode || member uri known.fetched) $ void (fetchingFirst uri)
+
+-- | Whether this command line has imported the URL, and that node still exists
+isImported ::
+  ( Members [ProviderList_ GraphEditing Access, RawGraph, Echo, Warn UserError] effs,
+    Members [State ImportedUrls, FreshNID, GetTime, IOE, Error UserError] effs
+  ) =>
+  HttpUrl ->
+  Eff effs Bool
+isImported uri =
+  gets @ImportedUrls (lookup uri . (.nodes)) >>= \case
     Just nid -> readingGraph (isJust <$> getNodeMetadata @LabelRef nid)
     Nothing -> pure False
-  unless (reusable || member uri known.fetched) $ void (fetchingFirst uri)
+
+-- | What was fetched from the path's URLs that the command is yet to import.
+-- What the node of another one was imported with may not be its data any more.
+fetchedForImport ::
+  (CommandEffects effs, State ImportedUrls :> effs) => ParsedPath -> Eff effs (Map HttpUrl Imported)
+fetchedForImport p = do
+  prefetchingUrls (urlsIn p)
+  yetToImport <- filterM (fmap not . isImported) (urlsIn p)
+  known <- get @ImportedUrls
+  pure $ mapFromList [(uri, new) | uri <- yetToImport, Just new <- [lookup uri known.fetched]]
 
 -- | Fetch a URL before the transaction that imports it, for this whole command
 -- line
@@ -1522,14 +1542,13 @@ filesToType c = do
     filesOfMk nid p =
       [n | (_, [Literal l, Absolute n]) <- typeNamesIn nid p, l == memberLabel]
     atPath p = do
-      prefetchingUrls (urlsIn p)
-      fetched <- gets \(urls :: ImportedUrls) -> urls.fetched
+      fetched <- fetchedForImport p
       case p of
         Directive _ (HttpResource uri)
           | Just new <- lookup uri fetched ->
               pure [FileToType (Just (Left uri)) new.evidence]
         _
-          | any (`member` fetched) (urlsIn p) -> pure [FileToType Nothing Nothing]
+          | not (null fetched) -> pure [FileToType Nothing Nothing]
           | otherwise -> do
               nid <- currentLocation
               readingGraph (expandDirectives p >>= Paths.queryTargets nid) >>= atNodes . toList
@@ -2362,14 +2381,13 @@ contentsAtPath p0 =
   getGraphStore >>= \case
     NodeFiles -> pure mempty
     SQLiteStore _ -> do
-      prefetchingUrls (urlsIn p0)
-      fetched <- gets \(urls :: ImportedUrls) -> urls.fetched
+      fetched <- fetchedForImport p0
       case p0 of
         Directive _ (HttpResource uri)
           | Just new <- lookup uri fetched ->
               pure (singletonMap new.digest (Here new.content))
         _
-          | any (`member` fetched) (urlsIn p0) -> pure mempty
+          | not (null fetched) -> pure mempty
           | otherwise -> do
               nid <- currentLocation
               readingGraph do
