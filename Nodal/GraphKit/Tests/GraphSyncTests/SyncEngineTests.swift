@@ -698,7 +698,8 @@ extension LogStore {
         let (first, second) = (try device.copy(), try device.copy())
         isLost.change { $0 = false }
         await device.engine.wake(.now)
-        while try await !problems().isEmpty, .now < end {
+        // The first file that comes ends the problem, and the others may take longer.
+        while try await problems().count + store.wants().count > 0, .now < end {
             try await Task.sleep(for: .milliseconds(5))
         }
         #expect(try await problems() == [])
