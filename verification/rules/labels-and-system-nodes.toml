@@ -492,6 +492,7 @@ gap = "The golden runs on node files only."
 section = "naming-system-nodes-in-ge"
 text = "Where `ge` takes only an id and not a path, as in `!{@…}`, a directive is a parse error."
 app = "-"
+ge = ["cli/src/Models/Path/Parse.hs#pPath"]
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"

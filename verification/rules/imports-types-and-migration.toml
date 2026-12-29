@@ -569,6 +569,9 @@ text = "If the content isn't on the device either, the program shows the data as
 section = "reading-types"
 text = "the program shows what the content is"
 gap = "No image there contradicts its stated type."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#namesHaveTheExtensionOfTheType",
+]
 
 [[rule]]
 section = "reading-types"
@@ -722,6 +725,10 @@ app = "-"
 section = "what-uses-types"
 text = "but not the blob's path"
 ge = "-"
+app = [
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataInTheDatabaseAndInAFile",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#copiesAreNotTheGraphsFile",
+]
 
 [[rule]]
 section = "importing-node-files"
@@ -1251,3 +1258,6 @@ app = "-"
 section = "node-file-graphs-until-the-migration"
 text = "a missing child has no time rather than one that never loads"
 ge = "-"
+app = [
+  "Nodal/NodalTests/Tests.swift#aNodeWithAMissingChildFileIsShown",
+]

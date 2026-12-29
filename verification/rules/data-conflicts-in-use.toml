@@ -141,6 +141,7 @@ app = [
 section = "naming-and-showing-a-version"
 text = "A version that another one replaced doesn't count, also if it had the same content."
 gap = "No list of a conflict has a replaced version with the same content."
+formal = ["merge.json#content-written-again"]
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -261,6 +262,10 @@ section = "ge"
 text = "Saving data that has not changed writes nothing."
 app = "-"
 gap = "No test saves the same data on a node without a conflict and then looks at the log."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#stores no type that it finds only to show the data",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+]
 
 [[rule]]
 section = "ge"

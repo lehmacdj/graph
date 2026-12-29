@@ -188,6 +188,15 @@ app = "-"
 [[rule]]
 section = "how-ge-behaves"
 text = "nothing opens it any more but `ge backup`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph that the app removes from this device, also to read it",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph that the app removes, without the mark that says so",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesAGraphThatIsBeingRemoved",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#opensNoGraphThatIsBeingRemoved",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#runsNoEngineOnAGraphThatIsRemoved",
+]
 
 [[rule]]
 section = "how-ge-behaves"
@@ -578,6 +587,9 @@ section = "ge-sync"
 text = "If the step to the new place was done while it asked, it changes nothing and fails with `configuration-changed`."
 ge = "-"
 gap = "addAsksAgain has other changes during the question."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#addComesTooLate",
+]
 
 [[rule]]
 section = "ge-sync"
@@ -670,6 +682,9 @@ gap = "That both places are shown is checked for the graph's own place only."
 section = "ge-sync"
 text = "for an entry whose directory holds no graph, the `ge sync join` to run again"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#entryComesFirst",
+]
 
 [[rule]]
 section = "ge-sync"
@@ -851,6 +866,9 @@ section = "sync-configuration"
 text = "It is required, so an entry without it can't be read"
 ge = "-"
 gap = "Entries do not have the graph id yet."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#sharedEntries",
+]
 
 [[rule]]
 section = "sync-configuration"
@@ -882,16 +900,27 @@ app = [
 section = "sync-configuration"
 text = "One that can't be read, for example because a field is missing, doesn't affect the others."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#unreadableEntries",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#entryThatCantBeRead",
+]
 
 [[rule]]
 section = "sync-configuration"
 text = "`ge sync status` shows it as a problem of its directory, whose text names `ge sync add` (`unreadable-entry`)"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#entryThatCantBeRead",
+]
 
 [[rule]]
 section = "sync-configuration"
 text = "A program that rewrites the file keeps it as it is, after the readable ones, until `add`, `join` or `join --merge` replaces it, or a `resume` that ends a merge."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#unreadableEntries",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#replacesAnEntryThatCantBeRead",
+]
 
 [[rule]]
 section = "sync-configuration"
@@ -946,6 +975,10 @@ app = [
 section = "sync-configuration"
 text = "A command asks its questions, those for credentials included, before it takes the lock"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addLooksAgainAfterItsQuestion",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addAsksAgain",
+]
 
 [[rule]]
 section = "sync-configuration"

@@ -177,6 +177,9 @@ gap = "The listener does not establish the exact ordering relative to commit."
 section = "writing-a-change"
 text = "The engine also scans when it starts."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopsAndStartsAgain",
+]
 
 [[rule]]
 section = "applying-a-change"
@@ -478,6 +481,9 @@ ge = "-"
 section = "long-transactions"
 text = "in a directory that no other process opens until the graph is complete"
 app = "-"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#leaves alone what appears at the target during the import",
+]
 
 [[rule]]
 section = "long-transactions"
@@ -597,11 +603,19 @@ app = [
 section = "waiting-writers"
 text = "before it applies a large change"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#readersSeeTheGraphBefore",
+]
+gap = "The test looks after the actions, not before them."
 
 [[rule]]
 section = "waiting-writers"
 text = "before it marks what has to be sent again or looked at"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced",
+]
+gap = "Only the end of a listing is tested."
 
 [[rule]]
 section = "waiting-writers"
@@ -792,10 +806,18 @@ ge = [
 [[rule]]
 section = "waiting-writers"
 text = "The kernel releases a lock if its holder crashes, which is why they are files."
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#serviceIsKilled",
+]
+gap = "Only sync.lock is tested."
 
 [[rule]]
 section = "waiting-writers"
 text = "so every connection opens the files itself."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#editsThatWaitSaySo",
+]
 
 [[rule]]
 section = "waiting-writers"

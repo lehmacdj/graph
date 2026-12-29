@@ -281,6 +281,10 @@ gap = "The step to a new place is checked, and not a new device id before its st
 section = "durability"
 text = "it flushes a changed configuration file before it commits anything that relies on it"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#entryIsFlushedFirst",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#fileThatCanNotBeFlushed",
+]
 
 [[rule]]
 section = "schema"

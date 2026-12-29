@@ -220,6 +220,10 @@ ge = "-"
 section = "unknown-operations-wait"
 text = "The device never needs the full history to catch up."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#afterAnUpgrade",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#removalBeforeAnAddThatWaits",
+]
 
 [[rule]]
 section = "unknown-operations-wait"

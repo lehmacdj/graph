@@ -146,6 +146,9 @@ section = "one-engine-per-database"
 text = "If the entry has an origin, the graph then goes to its new place before the engine starts"
 ge = "-"
 gap = "The older move protocol records the destination in the database."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+]
 
 [[rule]]
 section = "one-engine-per-database"
