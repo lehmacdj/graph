@@ -61,7 +61,7 @@ private func nodeFileGraphWithAMissingChild() async throws -> (
     return (repository, parent, missing, directory)
 }
 
-/// The first value of `updates(computeValue:)`, or what it throws, within 10 seconds.
+/// The first value of `updates(computeValue:)`, or what it throws, within ``longestWait``.
 private func firstValue<T: Sendable>(
     _ repository: FilesystemGraphRepository,
     _ computeValue: @escaping ComputeValueClosure<T>
@@ -72,7 +72,7 @@ private func firstValue<T: Sendable>(
             return nil
         }
         group.addTask {
-            try await Task.sleep(for: .seconds(10))
+            try await Task.sleep(for: longestWait)
             throw TimedOut(description: "timed out waiting for a value")
         }
         defer { group.cancelAll() }
@@ -131,10 +131,6 @@ private func firstValue<T: Sendable>(
     let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
     let subscription = Task { await vm.subscribe() }
     defer { subscription.cancel() }
-    let deadline = ContinuousClock.now + .seconds(10)
-    while vm.state.loaded == nil {
-        guard ContinuousClock.now < deadline else { throw TimedOut(description: "the node never loaded") }
-        try await Task.sleep(for: .milliseconds(20))
-    }
+    try await eventually("the node") { vm.state.loaded != nil }
     #expect(Set(try #require(vm.state.loaded).links.map(\.destinationNid)) == [missing, present])
 }

@@ -9,6 +9,11 @@ import Foundation
 @testable import Nodal
 import UIKit
 
+/// How long a test waits for something before it counts as hanging. Tests run side by side, and dozens of
+/// them create graphs, whose flushes to the disk block the threads that all tasks share: on a busy disk
+/// nothing else runs for more than 10 seconds.
+let longestWait = Duration.seconds(60)
+
 struct TimedOut: Error, CustomStringConvertible {
     let description: String
 }
@@ -46,7 +51,7 @@ final class Recorder<T: Sendable>: Sendable {
     /// The next value (from now on) that satisfies `predicate`.
     func value(
         _ description: String,
-        timeout: Duration = .seconds(10),
+        timeout: Duration = longestWait,
         where predicate: @escaping @Sendable (T) -> Bool
     ) async throws -> T {
         try await withThrowingTaskGroup(of: T?.self) { [stream] group in
@@ -85,7 +90,7 @@ func makeWindow(size: CGSize? = nil) async throws -> UIWindow {
 
 /// Waits until `condition` holds, checking every 20 ms.
 nonisolated(nonsending) func eventually(
-    _ description: String, timeout: Duration = .seconds(10),
+    _ description: String, timeout: Duration = longestWait,
     _ condition: nonisolated(nonsending) () async throws -> Bool
 ) async throws {
     let deadline = ContinuousClock.now + timeout
