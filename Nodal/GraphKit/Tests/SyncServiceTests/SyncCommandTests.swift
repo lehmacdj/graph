@@ -1766,6 +1766,15 @@ func eventually(
         #expect(text.contains("(upgrade-needed)"), "\(text)")
     }
 
+    @Test func statusDuringALongWrite() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let line = "  a large change is being written\n"
+        #expect(try await !mac.run(["status", "g"]).text.contains(line))
+        await store.announceLongWrite()
+        #expect(try await mac.run(["status", "g"]).text.contains(line))
+    }
+
     // MARK: Retiring and rejoining
 
     /// Two Macs that sync a graph `g`, while their services run.

@@ -839,6 +839,7 @@ ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changesThatW
 [[rule]]
 section = "waiting-writers"
 text = "whether a long write is running"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusDuringALongWrite"]
 
 [[rule]]
 section = "tombstones"

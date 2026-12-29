@@ -1483,6 +1483,13 @@ import Testing
         #expect(try await tiny.count("change") == 0)
     }
 
+    @Test func latestNotices() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        for n in 1...51 { try await store.addNotice(.fileMissing, "\(n)") }
+        try await store.addNotice(.fileMissing, "20")
+        #expect(try await store.notices() == (2...51).map { "file missing: \($0)" })
+    }
+
     /// A difference of a few seconds isn't worth a write, unless the warning comes or goes
     /// with it.
     @Test func clockOffsets() async throws {

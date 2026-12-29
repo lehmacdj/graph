@@ -647,6 +647,7 @@ app = [
 [[rule]]
 section = "sync-state"
 text = "The engine adds each notice once and keeps the latest 50."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#latestNotices"]
 ge = "-"
 
 [[rule]]
