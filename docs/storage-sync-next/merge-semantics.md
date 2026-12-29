@@ -66,7 +66,7 @@ Deleting a node is one change. It writes:
 - a remove-edge for every live incident edge, in both directions;
 - a remove-edge for every live edge that the node labels;
 - a remove-node for its live node tags;
-- if any of its current versions has a hash, a set-data with a `null` hash that replaces the versions the writer saw. A node without data, or with only deletions, gets none.
+- if any of its current versions has a hash, a set-data with a `null` hash that replaces the versions the writer saw. A node without data, or with only deletions, gets none. The record would stay for good, and the node would be no easier to find.
 
 If another device concurrently adds an edge to or from the node, or one that the node labels, the edge survives, and the node with it. If another device concurrently sets its data, the node still exists. If it had data before, both the edit and the deletion are current versions, and the node is in conflict. If it had none, the edit stands alone. In a conflict, the user chooses between the edit and the deletion. Data that was edited in conflicting ways points to a larger divergence than an edge that survives a removal, so it is never resolved silently.
 
@@ -110,10 +110,10 @@ Every node has a creation time and a modification time. Both are functions of th
 
 - **Creation time:** the earliest time given by any add-node of the node. An add-node gives its own time field, clamped to its operation's timestamp, when it has one. Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none.
 - **Modification time:** the latest of two kinds of time. The first is the timestamp of every operation without the import flag that has an action which touches the node. The second is every creation time (key 5) in the node's add-node actions, clamped in the same way. The date of an imported file (key 6) doesn't count.
-- **What touches a node:** an add-node, remove-node or set-data touches the node it names. An add-edge or remove-edge touches the edge's source and sink, but not its label. An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
+- **What touches a node:** an add-node, remove-node or set-data touches the node it names. An add-edge or remove-edge touches the edge's source and sink, but not its label. A common label would otherwise always look changed. An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
 - **Clamping** compares with the change's timestamp.
 - A time that nothing gives is unknown. In particular, imported nodes without a date get no time from the import, and neither do imported edges and data.
-- The creation time is also unknown while no applied add-node names the node, for example until the operation that created it arrives. The origin of a new graph has none.
+- The creation time is also unknown while no applied add-node names the node, for example until the operation that created it arrives. The time of the first change that mentions the node would be wrong, and would change later. The origin of a new graph has none.
 - Times are kept for every node that any applied operation touched, whether or not the node exists now. If they were dropped with the node, the times of a node that reappears would depend on the order in which changes arrived.
 
 The original creation of every node must stay in the history, so that creation times remain part of it.

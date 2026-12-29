@@ -162,7 +162,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** A database doesn't remember the device ids that it used to have. The device list shows an old id like any other silent device, and the user retires it by hand.
 - **Instead of:** Marking an old id as "formerly this device", and offering to retire it. If a copy still uses the id, the offer would retire the copy. Only the user knows which case it is. Or retiring it automatically, which has the same fault.
-- **Why:** It needs no rule. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery.
+- **Why:** It needs no rule. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery, and until the user retires it, no blob that went out of use after its last sync is collected (see Blobs: Collection and eviction).
 - **To change it later:** Add the mark. Only the display and one local key change.
 - **Details:** [Rejoining](retiring-pausing-and-rejoining.md#rejoining), [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
 
@@ -610,7 +610,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## segment-cap
 
 - **Chosen:** A segment with more than one change is at most 4 MiB, framing included. That also holds for segments that a later program merges.
-- **Instead of:** 16 MiB for merged segments, which saves some requests, but adds a second limit, and such segments would have to be streamed.
+- **Instead of:** 16 MiB for merged segments, which saves only merge uploads (an estimated 1,573 a year against 6,785, both free on R2), while a device that catches up on a week needs about twice the requests (104 against 54), and which adds a second limit, and such segments would have to be streamed.
 - **Why:** The owner decided that writers keep a segment of several changes within 4 MiB. One limit for all writers is the simplest.
 - **Checked:** Only arithmetic. That the owner's rule covers merged segments is an agent's reading.
 - **To change it later:** Change the engine. Readers accept segments of up to 4 GiB.
@@ -700,7 +700,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## hierarchy-texts
 
 - **Chosen:** Programs write the text of a hierarchy label only if it has none, and never give an id another text. A writer that needs a label for such a text treats the hierarchy's label like any other plain label, and uses the smallest id. If the user has renamed an indexed system label, it is shown by its first key and not by the program's own text.
-- **Instead of:** Always using the hierarchy's own label for its text, which is an exception to the rule for twins. Or always showing the program's text, so that a renamed label is listed as `description@…` although typing `note` finds it.
+- **Instead of:** Always using the hierarchy's own label for its text, which is an exception to the rule for twins. Or always showing the program's text, so that a renamed label is listed as `description@…` although typing `note` finds it. Or setting the program's text again whenever a program opens the graph. That undoes a user's rename, and two programs with different texts for one id would each write theirs, a data conflict that nobody asked for.
 - **Why:** The hierarchy is written first, so there is no other label with these texts at that point. One can arise later, if a user edits another label's text or a new version adds a text that is in use. Twins are read as one, also as keys of the index, so nothing goes wrong then.
 - **Checked:** Two agents, by reasoning over the rules for twins, the index and repair. One agent, by reading, for a renamed label. The implementation session reports that both programs no longer have the exception.
 - **To change it later:** Change the programs. Nothing stored changes.

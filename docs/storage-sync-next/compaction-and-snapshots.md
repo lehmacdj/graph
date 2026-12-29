@@ -2,8 +2,8 @@
 
 Compaction would merge small segments, so that devices list and fetch fewer objects. A snapshot would let a device start from a state instead of reading the whole log.
 
-- **Version 1 merges no segments.** A later version adds merging.
-- **Version 1 has no snapshots.** A joining device reads every segment.
+- **Version 1 merges no segments.** A later version adds merging. For a simulated year of 124,000 changes in 72,926 uploads, a joining device needs about 17 minutes of requests with 6 at once and 7 minutes with 16, at an assumed 85 ms for each and without the transfer. With merged segments beside the small ones it would be 8 and 7 seconds.
+- **Version 1 has no snapshots.** A joining device reads every segment. Applying that year of changes took 69 to 110 seconds on an M1 Max with one segment for each change, and 13 seconds with large segments. An iPhone wasn't measured: if it needs more than about a minute for this alone, the question goes back to the owner.
 - **Version 1 deletes nothing in the bucket.** So a loss can only come from outside, and one repair on each device and backup is enough. A later program that deletes merged segments gives this up: one round then isn't always enough.
 
 ## What the format keeps open

@@ -85,7 +85,7 @@ Concurrent changes can leave a node that a user can't walk to:
 - One device deletes a node while another edits its data, or adds an edge out of it. The node still exists, but the deletion removed the edges that led to it.
 - Two devices each move a node under the other one. Each node then has an edge only from the other (see Commands that rearrange facts).
 
-Nothing repairs this, and no notice is stored.
+Nothing repairs this, and no notice is stored. A notice stored with the deletion would miss the nodes that only a new edge keeps. Garbage collection finds them all, and also the nodes that were moved under each other.
 
 ## Garbage collection
 

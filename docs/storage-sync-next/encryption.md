@@ -1,6 +1,6 @@
 # Encryption
 
-Everything in object storage is encrypted and authenticated on the device, with a key the provider never sees. That covers segments, blobs, statuses and the directory. There is no unencrypted mode: tests use a fixed test key.
+Everything in object storage is encrypted and authenticated on the device, with a key the provider never sees. That covers segments, blobs, statuses and the directory. Encrypting only the blobs would leave the hash and size of every content in the clear, and short texts such as labels could be found by hashing guesses. There is no unencrypted mode: tests use a fixed test key.
 
 The local database with its log, the blob files and backups of them are not encrypted by the protocol. The operating system's file protection covers them.
 
@@ -9,7 +9,7 @@ The local database with its log, the blob files and backups of them are not encr
 Format version 1 encrypts with ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag). It derives keys and names with HKDF (RFC 5869) and HMAC (RFC 2104), both with SHA-256. **(permanent)** These, with SHA-256 for the key code's check, are the only cryptographic functions of the encryption layer.
 
 - In Swift they all come from CryptoKit (`ChaChaPoly`, `HKDF<SHA256>`, `HMAC<SHA256>`, `SHA256`), and random bytes come from `SecRandomCopyBytes`. This is a requirement: the app's encryption is then limited to the operating system's, which needs no export documentation in App Store Connect.
-- SHA-256 is also the content hash that names data and blobs, so the entire protocol uses one hash function and needs no vendored C hash library in Swift or separate hash package in Haskell.
+- SHA-256 is also the content hash that names data and blobs, so the entire protocol uses one hash function and needs no vendored C hash library in Swift or separate hash package in Haskell. On Apple Silicon, CryptoKit's SHA-256 also measured faster on one thread than the vendored BLAKE3 (about 3.2 against 2.3 GB/s).
 - The Haskell implementation uses `crypton` (`Crypto.Cipher.ChaChaPoly1305`, `Crypto.KDF.HKDF`, `Crypto.MAC.HMAC`) only for the shared test vectors, since the CLI never talks to object storage. The encryption layer adds no Swift dependency.
 
 Below, `‖` is concatenation. `hkdf(ikm, salt, info, n)` is HKDF-SHA256 (extract with `salt`, then expand with `info` to `n` bytes). `hmac(k, x)` is HMAC-SHA256 (32 bytes). Every `info` string is ASCII and part of this specification.
@@ -18,7 +18,7 @@ Below, `‖` is concatenation. `hkdf(ikm, salt, info, n)` is HKDF-SHA256 (extrac
 
 A **graph key** is 32 bytes from the system's cryptographic random source. Each synced graph has one fixed graph key for its life, never shared with another graph. There is no passphrase: the provider holds all the ciphertext and could guess one offline, and CryptoKit has no Argon2.
 
-Version 1 has no in-place key rotation and stores no key records or supersession records in object storage. To replace a graph's key (after a lost device or total key loss), move to a new synced graph `G_new` and merge the existing log into it with `ge sync join --merge` (see A lost or stolen device, and Lost keys). Keeping the 16-byte key id in every envelope header and `<graph id>.<key id>` in the Keychain avoids re-wrapping existing envelopes if a later version adds rotation, though because version 1 treats a foreign key id as junk—which triggers repairs of the directory, statuses and blobs—any future rotation would need new path components or a flag day before writing under a new key.
+Version 1 has no in-place key rotation and stores no key records or supersession records in object storage. Rotation in place was designed and dropped for its complexity: it needs those records, a rule for which key wins, and rules for concurrent keys, rollbacks and merged segments. To replace a graph's key (after a lost device or total key loss), move to a new synced graph `G_new` and merge the existing log into it with `ge sync join --merge` (see A lost or stolen device, and Lost keys). Keeping the 16-byte key id in every envelope header and `<graph id>.<key id>` in the Keychain avoids re-wrapping existing envelopes if a later version adds rotation, though because version 1 treats a foreign key id as junk—which triggers repairs of the directory, statuses and blobs—any future rotation would need new path components or a flag day before writing under a new key.
 
 From the graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**:
 

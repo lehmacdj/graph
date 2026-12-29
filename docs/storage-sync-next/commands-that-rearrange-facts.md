@@ -84,7 +84,7 @@ If at least one of them is named, the merge goes ahead. If `a` also led to nodes
 - **Without `--keep`,** at most one of the nodes may have data. An empty file is data like any other here, so that it isn't dropped without a word. If the survivor is not that node, `mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it. It replaces the survivor's current versions, such as an old deletion. It reads no blob. If the survivor is a system node, which can't have its data written, `mg` refuses with `system-node-data`, and the user first moves or deletes the other node's data. If several nodes have data, `mg` changes nothing, names them, and suggests a `--keep`.
 - **Twins** have the same data, so there is nothing to choose, and `mg` refuses `--keep`. Nothing is written to the survivor's data.
 - For each merged-away node with data, it writes a deletion that replaces its current versions.
-- If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. The user first resolves the conflict.
+- If the data of any of the nodes is in conflict, `mg` fails with `data-conflict`, with or without `--keep`. `--keep` names a node and not a version, so it could discard an edit that nobody has seen. The user first resolves the conflict.
 - Edges that give a file its types and extensions move like any other edge. With `--keep`, the warning also names the types of the discarded data that stay on the survivor and that the kept data's node didn't have. [AGENT CHOICE: mg-discarded-types]
 
 ### `mg` on labels

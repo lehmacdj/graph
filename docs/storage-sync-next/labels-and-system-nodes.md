@@ -138,7 +138,7 @@ Searches that walk backwards from a node, such as the one that finds its tags, d
 
 ### Naming system nodes in `ge`
 
-`ge` has two directives for system nodes: `%system-nodes` stands for the root of the hierarchy, and `%origin` for the origin. Each means the same as the node's id written with `@`, in every path and in both kinds of graphs. Where `ge` takes only an id and not a path, as in `!{@…}`, a directive is a parse error. Any other system node is an ordinary path from the root: `mk %system-nodes/labels/author/@S` indexes `S`. The names are the edges of the hierarchy itself, so the parser needs no table of them, and the paths follow the hierarchy if it changes. `#t` stays as the shorthand for a tag node. A system node can also always be written by its id. These documents write `@labels` and the like for the node, which `ge` doesn't read.
+`ge` has two directives for system nodes: `%system-nodes` stands for the root of the hierarchy, and `%origin` for the origin. Each means the same as the node's id written with `@`, in every path and in both kinds of graphs. Where `ge` takes only an id and not a path, as in `!{@…}`, a directive is a parse error. Any other system node is an ordinary path from the root: `mk %system-nodes/labels/author/@S` indexes `S`. The names are the edges of the hierarchy itself, so the parser needs no table of them, and the paths follow the hierarchy if it changes. `#t` stays as the shorthand for a tag node. A system node can also always be written by its id. These documents write `@labels` and the like for the node, which `ge` doesn't read: a name after `@` can be the start of an id.
 
 ## Membership, tags, descriptions and lists
 
@@ -189,7 +189,7 @@ When `mk` or `tag` creates a plain label, it prints `created 1 plain label` inst
 
 ## Label texts on a device
 
-Every device stores the text of every label, apart from texts that are long enough to be blobs. A text may have any length, and none is refused for its length. Writers include a text of at most 1 KiB inline in its set-data. A longer text is a blob, and is stored, encrypted and fetched like any node data (see Operations and Blobs). No separate table of label texts is kept.
+Every device stores the text of every label, apart from texts that are long enough to be blobs. A text may have any length, and none is refused for its length. Writers include a text of at most 1 KiB inline in its set-data. A longer text is a blob, and is stored, encrypted and fetched like any node data (see Operations and Blobs). No separate table of label texts is kept: resolving the texts of 3,000 children takes 0.1 to 10 ms.
 
 **Nothing waits for a label text by default.** Long texts are fetched when they are shown, and nothing pins them automatically. Pinning everything makes them available offline. A program that shows a label whose text is a missing blob wants the blob as a client does, shows the label by its id, and goes on. If no engine runs, the want stays for the next one. During maintenance, the program only notes that the text is missing.
 
@@ -209,7 +209,7 @@ Applying the downloaded operations of all devices in timestamp order would make 
 
 **Data that is not valid label text.** Label texts are ordinary data, so a label or name node may hold something else, for example after `swd`. Data that is not valid UTF-8, or not in NFC, counts as no text. The label is shown as one whose text is missing (`*@N` in `ge`, the node id in the app), but without the note and without the cloud symbol. No typed text matches it, because the hash of a typed text is always that of its NFC bytes. A text over 64 KiB is shown in the same way, and programs don't read it to show a node, since a label's data can be a file of any size. Typed text still finds it, by its hash. [AGENT CHOICE: long-label-texts]
 
-Data writes neither refuse such data nor normalize it. `vi` drops the final newline that an editor such as vim adds, but only for data of the type `text/noeol`, which labels have (see Imports, types and migration: Text without a final newline). Otherwise the first edit in such an editor would leave a label that no typed text finds.
+Data writes neither refuse such data nor normalize it: every data write would have to check whether its node is a label, and would still miss a node that becomes a label later. `vi` drops the final newline that an editor such as vim adds, but only for data of the type `text/noeol`, which labels have (see Imports, types and migration: Text without a final newline). Otherwise the first edit in such an editor would leave a label that no typed text finds.
 
 Two programs may normalize a text differently if one of them doesn't know some of its characters yet. This is accepted: until that program is upgraded, it can show the label by its id, or make a second one, and nothing is lost. [AGENT CHOICE: nfc-unassigned-code-points] For characters that both know, they must agree, which the [shared vectors](../storage-sync-vectors/README.md#label-text-vectors) check.
 
