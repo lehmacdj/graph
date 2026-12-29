@@ -314,9 +314,19 @@ spec_backup = do
         service = dir </> "Library/Application Support/graph-syncd"
     createDirectoryIfMissing True service
     writeFile (service </> "config.json") . encodeUtf8 . pack $
-      "{\"graphs\": [{\"directory\": \"" <> graph <> "\", \"region\": \"auto\", " <> drop 1 (place 'b' "q" & initEx)
-        <> ", \"origin\": {\"kind\": \"merge\", \"key\": \"" <> replicate 32 'c' <> "\", \"device\": \"" <> replicate 32 'd'
-        <> "\", \"from\": " <> place 'a' "p" <> ", \"to\": " <> place 'b' "q" <> "}}]}"
+      "{\"graphs\": [{\"directory\": \""
+        <> graph
+        <> "\", \"region\": \"auto\", "
+        <> drop 1 (place 'b' "q" & initEx)
+        <> ", \"origin\": {\"kind\": \"merge\", \"key\": \""
+        <> replicate 32 'c'
+        <> "\", \"device\": \""
+        <> replicate 32 'd'
+        <> "\", \"from\": "
+        <> place 'a' "p"
+        <> ", \"to\": "
+        <> place 'b' "q"
+        <> "}}]}"
     (0, waiting, "") <- backupAt [("HOME", dir)] graph (dir </> "waiting")
     says "move-pending" waiting
     waiting `shouldSatisfy` ("let this end: a merge of this graph, aaaa" `isInfixOf`)

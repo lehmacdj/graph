@@ -57,9 +57,10 @@ spec_printedCommand = do
     for_ ["a b", "it's", "a`b`1", "a\n1\r\t\ESC\DEL", "\x85\&1 caf\233 `", "$x \"y\" !z \\n`"] \word -> do
       let quoted = shellWord word
       quoted `shouldSatisfy` all (`notElem` ("`\n\r" :: String))
-      for_ ["bash", "zsh"] \shell -> findExecutable shell >>= traverse_ \program ->
-        readProcessStdout_ (proc program ["-c", unpack ("printf %s " <> quoted)])
-          `shouldReturn` fromStrict (encodeUtf8 word)
+      for_ ["bash", "zsh"] \shell ->
+        findExecutable shell >>= traverse_ \program ->
+          readProcessStdout_ (proc program ["-c", unpack ("printf %s " <> quoted)])
+            `shouldReturn` fromStrict (encodeUtf8 word)
   it "escapes a backtick in a label of a command for ge" do
     geCommand "mk \"a`12`b\"" `shouldBe` "`mk \"a\\96\\49\\50\\96b\"`"
     geCommand "ls regex:\"a`\"" `shouldBe` "ls regex:\"a`\""

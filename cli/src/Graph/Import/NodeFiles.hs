@@ -180,7 +180,7 @@ refuse importing source problems = do
     ]
       <> problems
       <> [ "Nothing was written, and nothing in the graph was changed. Once all of this is \
-                \settled in it, this imports it: "
+           \settled in it, this imports it: "
              <> importing source
          ]
 
