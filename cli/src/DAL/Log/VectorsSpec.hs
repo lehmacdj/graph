@@ -504,15 +504,14 @@ receive conn (name, outcome, bytes) = do
     (_, verdict) -> assertFailure ("expected " <> unpack outcome <> ", got " <> show verdict)
 
 -- | The number of the change with this id. One that isn't known yet gets a row
--- that only names it.
+-- that only names it, by a plain INSERT, since an upsert would use up a number.
 numberOf :: Connection -> ByteString -> IO Int64
 numberOf conn name =
-  query
-    conn
-    "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)\
-    \ ON CONFLICT (id) DO UPDATE SET id = id RETURNING n"
-    [SQLBlob name]
-    >>= \case
+  query conn "SELECT n FROM change WHERE id = ?" [SQLBlob name] >>= \case
+    [] -> query conn "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0) RETURNING n" [SQLBlob name] >>= one
+    rows -> one rows
+  where
+    one = \case
       [[SQLInteger n]] -> pure n
       rows -> fail (show rows)
 

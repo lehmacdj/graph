@@ -509,6 +509,13 @@ spec_fsckSQLite = do
       sql dir (given <> "INSERT INTO meta VALUES ('given_up', 4)")
       (code, _, err) <- fsck dir
       (code, err) `shouldBe` (0, "")
+    it "nothing after an edit that follows, and that names what it did itself" $ inGraph \dir -> do
+      sql dir (given <> "INSERT INTO meta VALUES ('given_up', 4)")
+      opened dir \g -> withTransaction g Writing id \tx ->
+        for_ ["first", "second"] (Store.setBytes tx n1)
+      select dir "SELECT max(n), count(*) FROM change" `shouldReturn` [[SQLInteger 10, SQLInteger 6]]
+      (code, _, err) <- fsck dir
+      (code, err) `shouldBe` (0, "")
     it "in an older graph what something names, and no damage in the definition" $ inGraph \dir -> do
       sql
         dir
