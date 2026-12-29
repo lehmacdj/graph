@@ -783,3 +783,38 @@ app = [
 ]
 ge = "-"
 gap = "Only rejoining is tried."
+
+[[rule]]
+section = "retiring-this-device"
+text = "Without `--force`, retiring is refused while the bucket is known to lack a change that this device holds (`sync_state.missing_changes`), also if the user dismissed that notice."
+formal = ["engine/swift/main.swift#ask"]
+gap = "Not built yet. The random runs with damage and retiring fail until it is. They don't dismiss notices."
+
+[[rule]]
+section = "retiring-this-device"
+text = "If a repair is asked for or under way, the command waits for it first and looks at `missing_changes` after it."
+gap = "Not built yet."
+
+[[rule]]
+section = "retiring-this-device"
+text = "The command says how many such changes there are and that this device may hold the only copy, and names `ge sync repair`."
+gap = "Not built yet."
+
+[[rule]]
+section = "retiring-this-device"
+text = "in a transaction that checks this again, `missing_changes` included"
+gap = "Not built yet."
+
+[[rule]]
+section = "retiring-this-device"
+text = "It doesn't refuse because of changes that the bucket is known to lack."
+gap = "Not built yet. The case that only it helps is a change whose stored bytes are damaged."
+
+[[rule]]
+section = "retiring-this-device"
+text = "The command also counts the changes that the bucket is known to lack and that this device holds."
+gap = "Not built yet."
+
+[[rule]]
+section = "retiring-this-device"
+text = "Since they are marked as sent, a rejoin alone doesn't send them: they need `ge sync repair` after it."
