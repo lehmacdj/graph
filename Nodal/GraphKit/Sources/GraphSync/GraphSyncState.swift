@@ -14,7 +14,8 @@ public struct GraphSyncState: Sendable, Equatable {
     /// When this device last wrote its status into the bucket, after everything it had sent
     /// by then. Nil if it never has.
     public var lastSynced: Date?
-    /// How far a new device has read the history. Until that is done, the graph is incomplete.
+    /// How far this device has read the history, if it is new or reads it again. Until that is
+    /// done, the graph is incomplete.
     public var history: HistoryProgress?
     /// Whether the graph is being made again from its log, or that was interrupted. Until it is done,
     /// the graph is incomplete, also one that isn't synced.

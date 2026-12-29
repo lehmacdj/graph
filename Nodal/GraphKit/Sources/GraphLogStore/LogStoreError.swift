@@ -28,6 +28,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case foreignDefinition(String)
     /// Why a graph wasn't rebuilt, and what helps.
     case rebuildRefused(because: String, RebuildRefusal)
+    /// The log has lost changes that the bucket has, and no engine reads that now.
+    case lostChangesUnreachable(because: String)
     /// A newer program wrote a change that a rebuild has to apply.
     case rebuildNeedsUpgrade(ChangeID)
     case notEnoughSpace(change: Int64, needed: Int64, available: Int64)
@@ -93,6 +95,10 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "because of it. Whoever made it has to remove it (schema-damaged)"
         case .rebuildRefused(let reason, let refusal):
             "\(refusal). The reason: \(reason)"
+        case .lostChangesUnreachable(let reason):
+            "The graph wasn't rebuilt, and is as it was before. Damage took changes out of its log "
+                + "that a rebuild gets from the bucket again, which can't be read now: \(reason). "
+                + "Rebuild the graph again after that (log-incomplete)"
         case .changedWhileRead(let change):
             "The change \(change.hex) wasn't applied, since a second reading of it gave other "
                 + "bytes. If this comes again, the disk may be failing (changed-while-read)"

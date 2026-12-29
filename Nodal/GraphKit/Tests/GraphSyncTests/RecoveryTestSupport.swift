@@ -20,6 +20,8 @@ extension LogStore {
             try db.rows("SELECT n, id FROM change WHERE not_sent = 1")
                 .filter { try !readForUpload($0.int(0)).1.isEmpty }.map { $0.blob(1) })
     }
+
+    func lacksNumbers() throws -> Bool { try tables.lacksNumbers() }
 }
 
 /// Two buckets, a clock, and the keys of both graphs.
@@ -127,6 +129,8 @@ struct World: Sendable {
             #expect(try await store.unsentIDs() == [], sourceLocation: location)
             #expect(try await store.notices() == [], sourceLocation: location)
             #expect(try await store.missingIDs() == [], sourceLocation: location)
+            // No program deletes a change, or leaves a number out.
+            #expect(try await !store.lacksNumbers(), sourceLocation: location)
             #expect(try await store.syncState().remote == remote.remote, sourceLocation: location)
             #expect(try await store.changeIDs().isSuperset(of: changes), sourceLocation: location)
             let report = try await machine.look()

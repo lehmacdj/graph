@@ -162,16 +162,31 @@ public struct GraphRecovery: Sendable {
     /// - Parameter onBegin: called once nothing else syncs or changes the graph.
     /// - Returns: see `LogStore.rebuildFromLog`.
     @discardableResult
-    public func rebuild(onBegin: @Sendable () -> Void = {}) async throws -> [String] {
-        var lost: [String] = []
-        try await checkMaintenance(besides: .rebuilding)
+    public func rebuild(onBegin: @Sendable () -> Void = {}) async throws -> Bool {
+        var hasLost = false
+        let state = try await checkMaintenance(besides: .rebuilding)
+        // Before the entry has the mark of this rebuild.
+        let obstacle = Self.obstacle(store.directory, state, try await entry.read())
         try await withGraph(for: .rebuild) {
             try await checkMaintenance(besides: .rebuilding)
             try Task.checkCancellation()
             onBegin()
-            lost = try await store.rebuildFromLog()
+            hasLost = try await store.rebuildFromLog(obstacle: obstacle)
         }
-        return lost
+        return hasLost
+    }
+
+    /// Why no engine would read the bucket for the graph, as far as the entry says it. `ge fsck`
+    /// goes by the same (DAL/Log/Check.hs).
+    private static func obstacle(
+        _ directory: URL, _ state: SyncState, _ entry: ConfiguredGraph?
+    ) -> (any Error)? {
+        guard let entry else { return RecoveryError.notConfigured(directory) }
+        if let stop = entry.stops(of: directory).first { return stop }
+        if let origin = entry.origin {
+            return RecoveryError.movePending(directory, origin, isStopped: false)
+        }
+        return RemoteHasChanged(directory, state, configured: entry.place)
     }
 
     /// Runs a local step while no engine and no other recovery has the graph. The step has

@@ -11,7 +11,7 @@ enum LogSchema {
     static let sql = """
         CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
         CREATE TABLE change (
-          n INTEGER PRIMARY KEY,
+          n INTEGER PRIMARY KEY AUTOINCREMENT,
           id BLOB UNIQUE,
           state INTEGER NOT NULL,
           not_sent INTEGER NOT NULL,
@@ -58,7 +58,7 @@ enum LogSchema {
         CREATE INDEX data_n ON data (n, hash);
         CREATE INDEX data_hash ON data (hash);
         CREATE TABLE segment (
-          n INTEGER PRIMARY KEY,
+          n INTEGER PRIMARY KEY AUTOINCREMENT,
           device BLOB NOT NULL,
           first INTEGER NOT NULL, last INTEGER NOT NULL,
           tag BLOB NOT NULL,
@@ -126,7 +126,7 @@ enum SyncStateKey {
     static let rejoinRequested = "rejoin_requested"
     /// The device whose retired status the engine is writing.
     static let retiring = "retiring"
-    /// How many segments the history has that a new device reads.
+    /// How many segments the history has that this device reads.
     static let joiningTotal = "joining_total"
     static let lastListing = "listed_ms"
     /// See `UnusableObjects`.
@@ -151,6 +151,8 @@ enum SyncStateKey {
 public enum NoticeKind: String, Sendable {
     /// The bucket lacks changes that something names.
     case changesMissing = "changes missing"
+    /// A rebuild found that damage took changes out of the log.
+    case changesLost = "changes lost"
     /// Neither this device nor the bucket has files that changes name.
     case fileMissing = "file missing"
     case upgradeNeeded = "upgrade needed"

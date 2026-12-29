@@ -18,6 +18,7 @@ import Testing
             let rows = try await store.rows("SELECT n, hex(id) FROM change ORDER BY n")
             #expect(Array(rows.prefix(known.count)) == known, step, sourceLocation: location)
             known = rows
+            #expect(try await !store.lacksNumbers(), step, sourceLocation: location)
         }
 
         try await store.write { try $0.insertEdge(edge(1, 2, 3)) }

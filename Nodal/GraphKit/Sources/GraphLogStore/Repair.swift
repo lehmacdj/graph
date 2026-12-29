@@ -381,8 +381,8 @@ extension LogTables {
               read_to = 0, seen_ms = NULL, retire_requested_ms = NULL, retire_error = NULL
             """)
         for key in [
-            SyncStateKey.lastListing, SyncStateKey.repairUnread, SyncStateKey.missingChanges,
-            SyncStateKey.missingDismissed, SyncStateKey.repairReport,
+            SyncStateKey.lastListing, SyncStateKey.joiningTotal, SyncStateKey.repairUnread,
+            SyncStateKey.missingChanges, SyncStateKey.missingDismissed, SyncStateKey.repairReport,
             SyncStateKey.unusableObjects, SyncStateKey.rejoinRequested, SyncStateKey.retiring,
         ] { try dropSyncState(key) }
         for kind in [

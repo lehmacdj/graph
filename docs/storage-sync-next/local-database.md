@@ -62,12 +62,16 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 --   wrote, under whatever device id; absent when it wrote none),
 -- maintenance ('joining' | 'rebuilding' | 'migrating' | 'removing'; the row is absent
 --   when there is none: programs delete it, and never write NULL),
+-- given_up (integer: how many rows of change were missing at the last
+--   rebuild; absent for none),
 -- pin_all (INTEGER 0/1: keep every blob downloaded for offline use; a
 --   setting of this device, which clients write)
 
 CREATE TABLE change (               -- the log (see The log), and every
                                     --   change that something names
-  n INTEGER PRIMARY KEY,            -- the change's number in this database
+  n INTEGER PRIMARY KEY AUTOINCREMENT,
+                                    -- the change's number in this database,
+                                    --   which no other change gets later
   id BLOB UNIQUE,                   -- 16 bytes; NULL only inside the
                                     --   transaction that writes the change
   state INTEGER NOT NULL,           -- 0 only named, 1 to be applied,
@@ -134,7 +138,8 @@ CREATE INDEX data_n ON data (n, hash);
 CREATE INDEX data_hash ON data (hash);
 
 CREATE TABLE segment (              -- the listed segments that this device
-  n INTEGER PRIMARY KEY,            --   has read
+                                    --   has read
+  n INTEGER PRIMARY KEY AUTOINCREMENT,
   device BLOB NOT NULL,             -- whose log it is in
   first INTEGER NOT NULL, last INTEGER NOT NULL,
   tag BLOB NOT NULL,                -- the 16-byte tag prefix of its name
@@ -180,6 +185,7 @@ Notes on the tables:
 
 - **Changes and their numbers.** `n` stands for the change in every other table, so a tag is `(change, idx)` and takes a few bytes. A program translates between numbers and ids only where tags enter or leave the database: when it encodes or decodes a change. A transaction that writes a change first inserts its row, with `id` NULL and `state` 3, and uses the number in the tables. At commit it fills in that one row, so a large import rewrites nothing. A received change's id is computed before its transaction.
 - **Rows that are only named** (state 0) stand for changes that this device doesn't hold but that a removal, a replaces list, a `previous` field or a status names. When the change arrives, it fills in the row. No program deletes a row of `change` or gives its number to another change.
+- **Lost changes.** Damage can take rows out of `change`. The highest number that `sqlite_sequence` holds for it says how many rows there have to be, also if the newest is gone. If the number of missing rows isn't `given_up`, the log has lost changes since the last rebuild. [AGENT CHOICE: lost-changes] A list of the lost numbers instead would tell programs nothing more that they need. `AUTOINCREMENT` also keeps an edit from getting the number of a lost change, which a segment may still name, so that it would count as sent. So programs write into `change` with a plain `INSERT` only: with `OR IGNORE`, or as an upsert, one can use up a number without a row, which looks like a loss. In a graph whose definition of `change` doesn't say `AUTOINCREMENT`, as older programs made it, nobody compares these numbers. [AGENT CHOICE: lost-changes]
 - **Columns that a change doesn't fill.** `previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4, since the program can't read or trust them. There is one exception: an invalid change (state 4) has its `device` if its key 1 is 16 bytes, so that a device knows an invalid change of its own.
 - **Edges and nodes.** `edge` and `node` hold live tags. The set of triples is `SELECT DISTINCT s, l, o FROM edge`. The indexes serve a node's outgoing edges, the edges with a label (its uses, or those to one sink), and a node's incoming edges. Whether a node exists also depends on whether it is the label of a live edge and on its data versions (see Merge semantics: Node existence).
 - **Data.** `data` has one row per current version, keyed by its tag. Reading a node's versions is one probe of `data_n`, and one of `change` for the time and device of each. `data_hash` finds nodes by content, including labels by the hash of their text. A deletion that is a node's only current version keeps its row. [AGENT CHOICE: lone-deletion-versions]
@@ -212,14 +218,14 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `notices` | TEXT: see below |
 | `rejoin_requested` | INTEGER: the time in ms at which a client that asked this device to rejoin last said that it waits [AGENT CHOICE: requests-expire] |
 | `retiring` | TEXT: the id, in lowercase hex, of the device whose retired status the engine is writing, from right before the write until its outcome is known [AGENT CHOICE: requests-expire] |
-| `joining_total` | INTEGER: the number of segments in the listing that a joining device reads from, written after each such listing. The rows of `segment` say how many are read. The engine deletes the key when the join ends [AGENT CHOICE: joining-total] |
+| `joining_total` | INTEGER: the number of segments in the listing that a device reads the history from, when it joins or after a rebuild that gave up changes. It is written after each such listing. The rows of `segment` say how many are read. The engine deletes the key when the join ends, or that reading [AGENT CHOICE: joining-total] |
 | `unusable_objects` | TEXT: the names of the objects that the last complete listing found and that can't be read or need an update, as a JSON object, at most 1,000 of each kind. The report before a graph leaves a bucket counts them, also if their notices were dismissed. Each complete listing replaces the key [AGENT CHOICE: look-before-leaving] |
 | `key_id` | TEXT: the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item (see Encryption) [AGENT CHOICE: local-key-lookup] |
 | `first_sync_pending` | INTEGER 1: set by `ge sync add` until the engine creates `devices/v1/directory` or confirms it already created it, or until the graph is merged; forces the engine through the [first-sync check](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged) after a crash [AGENT CHOICE: first-sync-pending] |
 
 **Notices** are one-off diagnostics that `last_error` would lose at the next clean pass. There is one per line: `<kind>: <readable text with the raw code>`.
 
-- The kinds are `changes missing`, `file missing`, `upgrade needed`, `invalid change`, `invalid segment`, `invalid device status`, `upload blocked`, `retired`, `retirement lost`, `repair again`, `applied after update` and `key needed`. Other chapters describe further notices without naming their kinds.
+- The kinds are `changes missing`, `file missing`, `upgrade needed`, `invalid change`, `invalid segment`, `invalid device status`, `changes lost`, `upload blocked`, `retired`, `retirement lost`, `repair again`, `applied after update` and `key needed`. Other chapters describe further notices without naming their kinds.
 - The engine adds each notice once and keeps the latest 50.
 - It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.
 

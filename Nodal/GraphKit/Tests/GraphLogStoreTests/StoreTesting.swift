@@ -109,6 +109,8 @@ extension LogStore {
 
     func run(_ sql: String) throws { try db.execute(sql) }
 
+    func lacksNumbers() throws -> Bool { try tables.lacksNumbers() }
+
     func column(_ sql: String) throws -> [SQLValue] { try db.rows(sql).map { $0[0] } }
 
     func rows(_ sql: String) throws -> [[SQLValue]] { try db.rows(sql).map(\.values) }

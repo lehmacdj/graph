@@ -178,7 +178,7 @@ import Testing
         try await store.expectRebuilds()
     }
 
-    /// No program gives a change such a number, so the log lacks the one with the next.
+    /// No program gives a change such a number.
     @Test(arguments: [0, -7, .min, .max]) func anyNumber(number: Int64) async throws {
         let store = try await store()
         let whole = try await store.state()
@@ -189,7 +189,7 @@ import Testing
                 .joined())
         await #expect {
             try await store.rebuildFromLog()
-        } throws: { "\($0)".hasSuffix("(log-incomplete)") }
+        } throws: { "\($0)".hasSuffix("(invalid-row)") }
         #expect(try await store.state() == whole)
     }
 
@@ -508,18 +508,18 @@ import Testing
         #expect(try await everything(store) == before)
     }
 
-    /// The tables are damaged themselves, so they are emptied, and their last trace of a change
-    /// that the log has lost goes into the result.
+    /// The tables are damaged themselves, so nobody goes by what they still say.
     @Test(arguments: [false, true]) func lostChangeOfDamagedTables(isNamed: Bool) async throws {
         let store = try await store()
+        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
         let last = try operation([.addNode(node(20), created: nil)])
         try await store.receive([last], at: 9)
         try await store.run(isNamed
             ? "UPDATE change SET state = 0, length = NULL, bytes = NULL WHERE n = 10"
             : "DELETE FROM change WHERE n = 10")
         try await store.run(store.unchecked("edge", index: "edge_slo", "DELETE FROM edge WHERE change = 1"))
-        #expect(try await store.rebuildFromLog() == [isNamed ? id(last).hex : "number 10"])
-        #expect(try await store.rebuildFromLog() == [])
+        #expect(try await store.rebuildFromLog())
+        #expect(try await !store.rebuildFromLog())
     }
 
     /// In a local graph, no listing of the bucket drops the notice.
@@ -535,7 +535,8 @@ import Testing
         let other = try scratch.store("other")
         try await other.receive([newer])
         let notice = try await other.notices()
-        try await other.run("DELETE FROM change")
+        try await other.run(
+            "DELETE FROM change; DELETE FROM segment_change; DELETE FROM sqlite_sequence")
         try await other.receive([known], at: 2)
         try await other.run("UPDATE change SET state = 2, device = NULL")
         #expect(try await other.notices() == notice && notice.count == 1)

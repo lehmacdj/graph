@@ -131,8 +131,8 @@ extension LogStore {
         try tables.setUnusableObjects(unusable)
         if try tables.maintenance() == .joining {
             try tables.setMaintenance(nil)
-            try tables.dropSyncState(SyncStateKey.joiningTotal)
         }
+        try tables.dropSyncState(SyncStateKey.joiningTotal)
         if !needsUpgrade, try !tables.hasChangesThatWaitForAnUpdate() {
             try tables.dropNotices(.upgradeNeeded)
         }

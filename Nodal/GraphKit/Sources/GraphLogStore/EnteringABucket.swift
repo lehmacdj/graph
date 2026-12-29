@@ -93,7 +93,8 @@ extension LogTables {
     }
 }
 
-/// How far a new device has read the graph's history.
+/// How far a new device has read the graph's history, or one that reads it again for the changes
+/// that its log has lost.
 public struct HistoryProgress: Sendable, Equatable, CustomStringConvertible {
     /// How many segments it has read.
     public var read: Int
@@ -111,11 +112,11 @@ public struct HistoryProgress: Sendable, Equatable, CustomStringConvertible {
 }
 
 extension LogStore {
-    /// Nil if this isn't a new device that still reads the history. `changes()`
-    /// yields whenever this has changed.
+    /// Nil unless this device still reads the history. `changes()` yields whenever this has
+    /// changed.
     public func historyProgress() throws -> HistoryProgress? {
         try read {
-            guard try tables.maintenance() == .joining else { return nil }
+            guard try tables.isReadingHistory() else { return nil }
             let read = try tables.readSegments()
             // More can have come since that listing.
             let total = try tables.syncState(SyncStateKey.joiningTotal)?.int64
@@ -124,11 +125,10 @@ extension LogStore {
         }
     }
 
-    /// Records for `historyProgress` how many segments there are, if this is a new
-    /// device that still reads the history. For the moment after a listing.
+    /// Records for `historyProgress` how many segments there are. For the moment after a listing.
     public func recordJoiningTotal() async throws {
         let total: Int64? = try read {
-            guard try tables.maintenance() == .joining else { return nil }
+            guard try tables.isReadingHistory() else { return nil }
             let unread = try db.row("SELECT count(*) FROM temp.listed WHERE state <> 1")!.int(0)
             let total = Int64(try tables.readSegments()) + unread
             return try tables.syncState(SyncStateKey.joiningTotal)?.int64 == total ? nil : total
@@ -142,6 +142,10 @@ extension LogStore {
 }
 
 extension LogTables {
+    fileprivate func isReadingHistory() throws -> Bool {
+        try maintenance() == .joining || isReadingAgain()
+    }
+
     fileprivate func readSegments() throws -> Int {
         Int(try db.row("SELECT count(*) FROM main.segment")!.int(0))
     }

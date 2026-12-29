@@ -910,25 +910,20 @@ public struct GraphActions: Sendable {
     public func rebuild() async throws {
         let recovery = recovery
         let hasBegun = Mutex(false)
-        let found = Mutex<[String]>([])
+        let hasLost = Mutex(false)
         try await interruptible(hasBegun.withLock { $0 }
             ? "The rebuild had begun. If it isn't done, the graph can't be changed until the sync "
                 + "service or \(shellCommand("ge sync rebuild", shellQuoted(path))) finishes it"
             : "Nothing was changed"
         ) {
-            let lost = try await recovery.rebuild {
+            let found = try await recovery.rebuild {
                 hasBegun.withLock { $0 = true }
                 self.progress("Rebuilding \(path) from its log")
             }
-            found.withLock { $0 = lost }
+            hasLost.withLock { $0 = found }
         }
         say("Rebuilt \(path)")
-        let lost = found.withLock { $0 }
-        if !lost.isEmpty {
-            say("Its log had lost changes that only the damaged tables still named, so what they did "
-                + "is gone from the graph: \(lost.prefix(10).joined(separator: ", "))"
-                + "\(lost.count > 10 ? " and \(lost.count - 10) more" : "") (log-incomplete)")
-        }
+        if hasLost.withLock({ $0 }) { say("But \(LogStore.lostChanges)") }
         show(try context.configuration.load().graph(directory: path)?.graph
             .stops(of: store.directory) ?? [])
     }
