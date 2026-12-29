@@ -41,6 +41,7 @@ import System.Environment (getEnvironment)
 import System.FileCoordination
 import System.FilePath
 import System.FilePath.Glob
+import System.IO.Unsafe (unsafePerformIO)
 import System.Posix.Signals
   ( sigHUP,
     sigINT,
@@ -202,11 +203,12 @@ renderGoldenTest GoldenTest {..} =
     ]
 
 -- | Runs `ge` with the input and produces a new `GoldenTest` containing the
--- actual output produced by running it.
+-- actual output produced by running it, with what the graph of node files
+-- then holds, or why that can't be said (as of a damaged one).
 --
 -- @ge@ reads and rewrites the history file of the REPL in the user's data
 -- directory on every run, so the run gets a data directory of its own.
-runGraphEditor :: GoldenTest -> IO GoldenTest
+runGraphEditor :: GoldenTest -> IO (GoldenTest, Either SomeException Contents)
 runGraphEditor test = runGraphEditorOn pure test \graph ran -> do
   graphDump <- toStrict . builderToLazy <$> dumpGraph graph
   dataDump <- for test.baseGraph \_ -> do
@@ -215,7 +217,35 @@ runGraphEditor test = runGraphEditorOn pure test \graph ran -> do
     concat <$> for files \file -> do
       bytes <- B.readFile (graph </> file)
       pure . encodeUtf8 $ pack file <> ": " <> tshow bytes <> "\n"
-  pure ran {graphDump, dataDump}
+  contents <- tryAny (nodeFilesContents graph)
+  pure (ran {graphDump, dataDump}, contents)
+
+-- | 'runGraphEditor' for the golden test in this file, made once for the tests
+-- that look at it, by the one that asks first: the test of the golden file
+-- itself, and the one that compares a SQLite graph with it
+-- ('Executable.GraphEditor.SQLiteGraphSpec.test_goldensOnSQLite'). The runs
+-- stay in memory, which is about as much as the golden files hold.
+nodeFilesRun :: FilePath -> GoldenTest -> IO (GoldenTest, Either SomeException Contents)
+nodeFilesRun path = madeOnce nodeFilesRuns path . runGraphEditor
+
+nodeFilesRuns :: Once FilePath (GoldenTest, Either SomeException Contents)
+nodeFilesRuns = unsafePerformIO (newMVar mempty)
+{-# NOINLINE nodeFilesRuns #-}
+
+-- | What 'madeOnce' has made, or failed to make, for each key
+type Once key a = MVar (Map key (MVar (Maybe (Either SomeException a))))
+
+-- | What this makes for the key, made by whoever asks first, while the others
+-- wait for it. A failure is everybody's. One that was stopped from outside is
+-- made again.
+madeOnce :: (Ord key) => Once key a -> key -> IO a -> IO a
+madeOnce all' key make = do
+  one <- modifyMVar all' \made -> case lookup key made of
+    Just one -> pure (made, one)
+    Nothing -> newMVar Nothing <&> \one -> (insertMap key one made, one)
+  either E.throwIO pure =<< modifyMVar one \case
+    Just made -> pure (Just made, made)
+    Nothing -> tryAny make <&> \made -> (Just made, made)
 
 -- | Run @ge@ on the test's graph of node files, or on what the first argument
 -- makes of it, and look at the graph with what it printed.
@@ -1451,7 +1481,7 @@ mkGoldenTest path =
   let testName = takeBaseName path
    in goldenVsStringDiff testName (\ref new -> ["diff", "-u", ref, new]) path do
         (B.readFile path <&> parseGoldenTest) >>= \case
-          Right golden -> runGraphEditor golden <&> renderGoldenTest
+          Right golden -> nodeFilesRun path golden <&> renderGoldenTest . fst
           Left err ->
             error $ path <> ": this golden test is malformed:\n" <> err
 

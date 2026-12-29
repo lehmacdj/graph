@@ -3265,8 +3265,9 @@ mkSQLiteGoldenTest path = testCase (takeBaseName path) do
   golden <-
     either (assertFailure . ((path <> ": ") <>)) pure . parseGoldenTest
       =<< B.readFile path
-  expected <- runGraphEditorOn pure golden \dir ran ->
-    comparable ran <$> nodeFilesContents dir
+  expected <- do
+    (ran, contents) <- nodeFilesRun path golden
+    comparable ran <$> either throwIO pure contents
   withSystemTempDirectory "sqlite-golden" \scratch -> do
     let graph = scratch </> "graph"
         toSQLite nodeFiles = sqliteGraphFromNodeFiles nodeFiles graph $> graph
