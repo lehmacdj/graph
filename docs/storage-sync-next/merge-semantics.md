@@ -4,7 +4,7 @@
 
 The state of a graph is a function of its set of changes, whatever order they were applied in. Each action's effect is independent of that order, including relative to changes that causally follow it.
 
-An action needn't have the same effect when it is applied twice. Every device applies a change once: its state changes in the same transaction, and a rebuild empties the tables first. [AGENT CHOICE: idempotence-requirement]
+An action needn't have the same effect when it is applied twice. Every device applies a change once: its state changes in the same transaction, and a rebuild empties the tables first. [AGENT CHOICE: idempotence-requirement] Requiring it would forbid pruning tombstones (see Writing and applying changes: Tombstones). [AGENT CHOICE: idempotence-requirement]
 
 **Unions.** The operations of two graphs may be put together. The union of two logs is a log, and its state is what the two histories give as concurrent edits:
 
@@ -70,7 +70,7 @@ Deleting a node is one change. It writes:
 
 If another device concurrently adds an edge to or from the node, or one that the node labels, the edge survives, and the node with it. If another device concurrently sets its data, the node still exists. If it had data before, both the edit and the deletion are current versions, and the node is in conflict. If it had none, the edit stands alone. In a conflict, the user chooses between the edit and the deletion. Data that was edited in conflicting ways points to a larger divergence than an edge that survives a removal, so it is never resolved silently.
 
-**What the device hadn't received stays.** A deletion removes only what its device had applied. Changes arrive in any order, so a device can show a node whose adding change isn't there yet, for example because one download failed and the next one worked, or because that change waits for the upload of its file. If the user deletes the node then, it comes back when the missing change arrives, with what that change added. Other devices show the same. Nothing is lost, and the node can be deleted again. [AGENT CHOICE: deleting-before-all-arrived]
+**What the device hadn't received stays.** A deletion removes only what its device had applied. Changes arrive in any order, so a device can show a node whose adding change isn't there yet, for example because one download failed and the next one worked, or because that change waits for the upload of its file. If the user deletes the node then, it comes back when the missing change arrives, with what that change added. Other devices show the same. Nothing is lost, and the node can be deleted again. [AGENT CHOICE: deleting-before-all-arrived] The same rule keeps edits that the user hadn't seen, which matters more. Holding back the later segments of a log while an earlier one can't be fetched would let one object hide every later edit of that device. [AGENT CHOICE: deleting-before-all-arrived]
 
 Data conflicts in use says how nodes that survive a deletion are shown, and Labels and system nodes says what deleting a label node does.
 
@@ -102,7 +102,7 @@ Conflicting data is shown with every version and never resolved silently.
 
 A conflict is never represented as an automatic split into several nodes. Splitting is an explicit command. Data conflicts in use says how versions are named, shown, resolved and split.
 
-**Lone deletions are kept.** A node whose only current versions are deletions keeps them in the local tables. No device drops them on its own. [AGENT CHOICE: lone-deletion-versions]
+**Lone deletions are kept.** A node whose only current versions are deletions keeps them in the local tables. No device drops them on its own. [AGENT CHOICE: lone-deletion-versions] A device that dropped one could no longer name it in the replaces list of its next version, and a device that still held it would then show a conflict that the first one doesn't. So dropping them can't be a local step. [AGENT CHOICE: lone-deletion-versions]
 
 ## Node times
 

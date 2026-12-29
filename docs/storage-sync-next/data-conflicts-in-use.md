@@ -59,7 +59,7 @@ The quoted text is the start of the first line, if the content is UTF-8 text on 
 
 Saving data that has not changed writes nothing. The exception is saving one version of a conflict with `vi ^v`: it resolves the conflict even if the content is the same. Leaving the editor without saving writes nothing and resolves nothing. `ge` must therefore be able to tell whether the editor saved the file, even if its content is the same. If `vi` starts without a version on a node whose data is in conflict, it fails before it starts the editor. It never shows several versions in one file with conflict markers.
 
-**Markers.** `ls` marks each target whose data is in conflict with `(data in conflict)` at the end of its line, after its tags. [AGENT CHOICE: listing-markers] `cd` to such a node warns once: `the data of @1 is in conflict between 2 versions; vi lists them`.
+**Markers.** `ls` marks each target whose data is in conflict with `(data in conflict)` at the end of its line, after its tags. [AGENT CHOICE: listing-markers] Only the wording and the place are the agents' choice: that `ls` marks it is the owner's decision. `cd` to such a node warns once: `the data of @1 is in conflict between 2 versions; vi lists them`.
 
 **A dry run** says which versions it would replace: `would set the data of @1 (12 bytes), replacing 2 versions`.
 
@@ -74,7 +74,7 @@ A node screen shows a conflict in place of the data, under the heading "Conflict
 - **Keep this version**, on each row. For a deletion it is called **Delete the data**. [AGENT CHOICE: app-conflict-screen]
 - **Keep both**, or **Keep all** if there are more than two, when at least two contents are not deletions. This is `split`, with the oldest content that is not a deletion kept. [AGENT CHOICE: app-conflict-screen]
 
-A child whose data is in conflict has a badge on its row. [AGENT CHOICE: app-conflict-screen] If a label's name is in conflict, it also has a badge, and its screen shows the versions of the name node with the same actions. [AGENT CHOICE: app-conflict-screen]
+A child whose data is in conflict has a badge on its row. [AGENT CHOICE: app-conflict-screen] If a label's name is in conflict, it also has a badge, and its screen shows the versions of the name node with the same actions. [AGENT CHOICE: app-conflict-screen] The app has no screen that lists every conflict, as no command lists them. [AGENT CHOICE: app-conflict-screen]
 
 Keeping a version replaces exactly the versions that the screen showed. If another version arrived after the screen was drawn, it stays, and the screen then shows it. Nothing that the user didn't see is dropped. Deleting a node whose data is in conflict goes ahead, as `rmnf` does. Once the app can edit data, it uses the same rule: a write replaces the versions that the app showed. The node's screen refreshes when a version arrives or is replaced.
 
