@@ -3270,6 +3270,24 @@ spec_unreachedNodes = do
       <$> ge dir ["-e", "gc"]
         `shouldReturn` (0, ["1 node that nothing leads to:", tshow (n 2)] <> indexed, "")
     printed <$> ge dir ["-e", "rmnf @000000000002; rmnf @000000000008; gc"] `shouldReturn` (0, "no nodes to list\n", "")
+  it "lists a stub that another device used" $ inGraph \dir -> do
+    (code, _, _) <- printed <$> ge dir ["-e", "mg @000000000002 @000000000003"]
+    code `shouldBe` 0
+    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      Store.insertEdge tx (Edge (n 3) memberLabelNID (n 1))
+      Store.removeNodeTags tx (n 3)
+    listed
+      <$> ge dir ["-e", "gc"]
+        `shouldReturn` ( 0,
+                         [ "1 node that nothing leads to:",
+                           tshow (n 2),
+                           "2 nodes that nothing leads to, deleted or merged but still in use:",
+                           tshow (n 3),
+                           tshow (n 9)
+                         ]
+                           <> indexed,
+                         ""
+                       )
   it "refuses a graph of node files" $ withSystemTempDirectory "ge-files" \scratch -> do
     (code, _, err) <- printed <$> ge (scratch </> "g") ["--new", "-e", "gc"]
     code `shouldBe` 1

@@ -473,4 +473,5 @@ gap = "Only the first group has such a node."
 [[rule]]
 section = "garbage-collection"
 text = "It includes stubs that have reappeared."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a stub that another device used"]
 app = "-"

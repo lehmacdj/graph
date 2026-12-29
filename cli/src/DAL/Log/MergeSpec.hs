@@ -30,6 +30,14 @@ spec_merge = do
       -- so nothing is left of b but the stub
       reading g (`isReappeared` b) `shouldReturn` False
 
+  it "finds nothing new on a stub in a deletion of its data or a node tag" $ inGraph \g -> do
+    writing g \tx -> setData tx b (inlineContent "b")
+    merge g [a, b]
+    map (.content) <$> reading g (`dataVersions` b) `shouldReturn` [Deleted]
+    reading g (`isReappeared` b) `shouldReturn` False
+    writing g \tx -> addNode tx b Nothing
+    reading g (`isReappeared` b) `shouldReturn` False
+
   it "makes a system node the survivor, and refuses two" $ inGraph \g -> do
     writing g \tx -> insertEdge tx (Edge nilNID l a)
     (.survivor) <$> planned g [a, mergedIntoNID] `shouldReturn` mergedIntoNID

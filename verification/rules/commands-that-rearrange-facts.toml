@@ -626,6 +626,9 @@ gap = "New data, two redirects and a cycle are not tried."
 [[rule]]
 section = "stubs"
 text = "A node tag alone doesn't count, for example from a creation that arrives after the merge, and neither does a deletion of its data."
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#finds nothing new on a stub in a deletion of its data or a node tag",
+]
 
 [[rule]]
 section = "stubs"
