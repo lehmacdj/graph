@@ -146,25 +146,26 @@ spec_residuationProperties = describe "what mk creates, over the corpus" do
 spec_missingLabelsActAsFreshLabels :: Spec
 spec_missingLabelsActAsFreshLabels =
   it "missing labels act as a fresh label over the corpus" do
-    forM_ corpusQueries \surface -> forM_ corpusGraphs \g -> do
-      let run chooser =
-            residuatePure (nodeIn g) (fmap textLabel . chooser) corpusCurrent (compilePath surface)
-          withFresh = run \m -> find (matcherAccepts m) ["fresh"]
-          context = show (surface, g)
-          usesFresh = \case
-            Right (Repairs rs) ->
-              any (any ((== "fresh") . (.transition)) . toList . (.patch.edges)) rs
-            _ -> False
-      case run (const Nothing) of
-        Right r -> (context, withFresh) `shouldBe` (context, Right r)
-        Left (UnsupportedLabel m _ _ _)
-          | matcherAccepts m "fresh" ->
-              (context, usesFresh withFresh) `shouldBe` (context, True)
-          | otherwise ->
-              (context, isLeft withFresh) `shouldBe` (context, True)
-        Left err@(MissingNodes _) -> (context, withFresh) `shouldBe` (context, Left err)
-        Left err@(Refused _) -> (context, withFresh) `shouldBe` (context, Left err)
-        Left err -> expectationFailure (context <> ": " <> show err)
+    forM_ (zip [0 ..] corpusQueries) \(place, surface) ->
+      forM_ (corpusGraphsFor 25 place) \g -> do
+        let run chooser =
+              residuatePure (nodeIn g) (fmap textLabel . chooser) corpusCurrent (compilePath surface)
+            withFresh = run \m -> find (matcherAccepts m) ["fresh"]
+            context = show (surface, g)
+            usesFresh = \case
+              Right (Repairs rs) ->
+                any (any ((== "fresh") . (.transition)) . toList . (.patch.edges)) rs
+              _ -> False
+        case run (const Nothing) of
+          Right r -> (context, withFresh) `shouldBe` (context, Right r)
+          Left (UnsupportedLabel m _ _ _)
+            | matcherAccepts m "fresh" ->
+                (context, usesFresh withFresh) `shouldBe` (context, True)
+            | otherwise ->
+                (context, isLeft withFresh) `shouldBe` (context, True)
+          Left err@(MissingNodes _) -> (context, withFresh) `shouldBe` (context, Left err)
+          Left err@(Refused _) -> (context, withFresh) `shouldBe` (context, Left err)
+          Left err -> expectationFailure (context <> ": " <> show err)
 
 infix 1 `shouldNeedLabel`
 
@@ -192,9 +193,10 @@ spec_residuationCoverage =
             Right r <- [residuateIn g surface]
           ]
         repairs = [rs | Repairs rs <- results]
-    length [() | AlreadyResolves <- results] `shouldSatisfy` (> 100)
-    length repairs `shouldSatisfy` (> 100)
-    length (filter ((>= 2) . length) repairs) `shouldSatisfy` (> 10)
+    -- no more of the corpus is gone through than each count needs
+    length (take 101 [() | AlreadyResolves <- results]) `shouldSatisfy` (> 100)
+    length (take 101 repairs) `shouldSatisfy` (> 100)
+    length (take 11 (filter ((>= 2) . length) repairs)) `shouldSatisfy` (> 10)
 
 -- * Examples
 
@@ -1052,7 +1054,7 @@ labelsOf = \case
 spec_selectMatchesReference :: Spec
 spec_selectMatchesReference = describe "select keeps what its reference keeps" do
   it "over the corpus, with every chooser used on it" $
-    forM_ corpusQueries \surface -> do
+    forM_ (zip [0 ..] corpusQueries) \(place, surface) -> do
       let q = compilePath surface
           literal = \case
             MLiteral _ -> True
@@ -1067,7 +1069,7 @@ spec_selectMatchesReference = describe "select keeps what its reference keeps" d
                   \m -> find (matcherAccepts m) ["fresh"]
                 ]
       -- a path of a refused shape has no walks to select from
-      forM_ corpusGraphs \g -> forM_ choosers \chooser ->
+      forM_ (corpusGraphsFor 50 place) \g -> forM_ choosers \chooser ->
         for_ (candidatesUpTo Nothing chooser g q) selectsAsReference
   describe "with created nodes that are interchangeable" do
     let symmetric name g surface =

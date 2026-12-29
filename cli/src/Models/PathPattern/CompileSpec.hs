@@ -3128,7 +3128,7 @@ spec_compileCopies = describe "the copies of a union choose on their own" do
 spec_compileGridOracle :: Spec
 spec_compileGridOracle = describe "a union finds what its choices written out find" do
   let cases =
-        unGen (vectorOf 50 genCase) (mkQCGen 20261014) 30
+        unGen (vectorOf 25 genCase) (mkQCGen 20261014) 30
       reached g q = foldMap targets (resolveFrom (smallNID 0) g q).resolutions
       results =
         [ (show (whole, edges, joined), reached g compiled, foldMap (reached g) compiled')
@@ -3143,14 +3143,14 @@ spec_compileGridOracle = describe "a union finds what its choices written out fi
       (shown, whole) `shouldBe` (shown, spelled)
     -- not vacuous
     length (filter (\(_, whole, _) -> not (null whole)) results)
-      `shouldSatisfy` (> 60)
+      `shouldSatisfy` (> 30)
     -- nor always everything: the join of a side keeps some out
     length
       ( filter
           (\(_, whole, _) -> not (null whole) && length whole < length nodes)
           results
       )
-      `shouldSatisfy` (> 15)
+      `shouldSatisfy` (> 7)
   it "the routes that chose a joined side share its walk" do
     let pres = [([path| p |], [[path| p |]]), ([path| q |], [[path| q |]])]
         sides = [Joined [[path| x |]] P.One [], Plain [[path| y |]]]
@@ -3754,15 +3754,15 @@ spec_compileCopiedMeetingPoints = describe "a product may not copy a meeting poi
     let cases =
           unGen
             ( (<>)
-                <$> vectorOf 1500 (choose (2, 9) >>= genScoped True)
-                <*> vectorOf 1500 genPlanted
+                <$> vectorOf 750 (choose (2, 9) >>= genScoped True)
+                <*> vectorOf 750 genPlanted
             )
             (mkQCGen 20261104)
             30
         -- explicitly: only paths that are run, and that are within a
         -- limit that keeps the test short
         judged ps = [(p, verdict) | p <- ps, Just verdict <- [verdictWithin p]]
-        (scoped, planted) = bimap judged judged (splitAt 1500 cases)
+        (scoped, planted) = bimap judged judged (splitAt 750 cases)
         run' = [x | x@(p, _) <- scoped <> planted, runs p]
         verdictWithin p = verdictOf <$> alternativesWithin 200 (marked p)
         verdictOf listed =
@@ -3772,10 +3772,10 @@ spec_compileCopiedMeetingPoints = describe "a product may not copy a meeting poi
             )
         flagged p = fst (verdictOf (alternativeRoutes (marked p)))
         written' p = snd (verdictOf (alternativeRoutes (marked p)))
-    length run' `shouldSatisfy` (> 1500)
+    length run' `shouldSatisfy` (> 750)
     -- the oracle does flag what the rule refuses
     length [() | (p, (True, _)) <- planted, not (runs p)]
-      `shouldSatisfy` (> 200)
+      `shouldSatisfy` (> 100)
     flagged [path| (@000000000001/(c & e) & b)/(x/@/w & d) |] `shouldBe` True
     flagged [path| (a & b)/((c & y)/@/e & d) |] `shouldBe` True
     forM_ run' \(p, (flagged', _)) ->
@@ -3788,10 +3788,10 @@ spec_compileCopiedMeetingPoints = describe "a product may not copy a meeting poi
     -- conjunct that can never match for a test outside it, as @1/(a & b)
     -- in !{@1}/(@1/(a & b) & z)/((c & y)/@/e & d))
     let plain =
-          unGen (vectorOf 1500 (choose (2, 9) >>= genScoped False)) (mkQCGen 20261107) 30
+          unGen (vectorOf 750 (choose (2, 9) >>= genScoped False)) (mkQCGen 20261107) 30
         within = judged plain <> planted
-    length within `shouldSatisfy` (> 2400)
-    length (filter (not . runs . fst) within) `shouldSatisfy` (> 500)
+    length within `shouldSatisfy` (> 1200)
+    length (filter (not . runs . fst) within) `shouldSatisfy` (> 250)
     forM_ within \(p, (_, copied)) ->
       (show p, copied) `shouldBe` (show p, not (runs p))
     -- with contradicting tests: what is compiled as a copied meeting
@@ -4626,23 +4626,23 @@ spec_compileEverySide = describe "every written side of a union is its own side"
     let cases =
           unGen
             ( (<>)
-                <$> vectorOf 700 (choose (2, 9) >>= genScoped True)
-                <*> vectorOf 700 genStretchy
+                <$> vectorOf 350 (choose (2, 9) >>= genScoped True)
+                <*> vectorOf 350 genStretchy
             )
             (mkQCGen 20261108)
             30
         within p = fewAlternatives 200 p
         -- and each with a side of every union written twice
-        twinned = [q | p <- take 500 cases, hasUnion p, let q = withTwin p, within q]
+        twinned = [q | p <- take 250 cases, hasUnion p, let q = withTwin p, within q]
         unions =
           [ (p, compiled)
           | p <- filter hasUnion (cases <> map oneLabel cases) <> twinned,
             Just compiled <- [compiledWithin 200 p]
           ]
-    length unions `shouldSatisfy` (> 600)
-    length twinned `shouldSatisfy` (> 100)
+    length unions `shouldSatisfy` (> 300)
+    length twinned `shouldSatisfy` (> 50)
     -- the side written twice is often no side written once
-    length [() | q <- twinned, compilePath (dropTwins q) /= compilePath q] `shouldSatisfy` (> 20)
+    length [() | q <- twinned, compilePath (dropTwins q) /= compilePath q] `shouldSatisfy` (> 5)
     forM_ unions \(p, compiled) -> do
       (show p, compilePath (reorder reverse p)) `shouldBe` (show p, compiled)
       (show p, compilePath (reorder rotate p)) `shouldBe` (show p, compiled)

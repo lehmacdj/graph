@@ -7,6 +7,7 @@ module Models.PathPattern.TestCorpus
     corpusEquivalences,
     corpusLargeEquivalences,
     corpusGraphs,
+    corpusGraphsFor,
     corpusCurrent,
     corpusNode,
     fewAlternatives,
@@ -322,6 +323,13 @@ corpusGraphs =
     withNodes :: [Int] -> Graph Text ()
     withNodes =
       foldl' (\g n -> insertNode (emptyNode (smallNID n)) g) emptyGraph
+
+-- | So many in a hundred of the corpus graphs, other ones for each place
+-- in 'corpusQueries': for a test that takes too long with every query on
+-- every graph. A smaller share is part of a larger one.
+corpusGraphsFor :: Int -> Int -> [Graph Text ()]
+corpusGraphsFor share place =
+  [g | (i, g) <- zip [place * 37 ..] corpusGraphs, (i * 7919) `mod` 100 < share]
 
 -- | The nodes of a graph for a command at the corpus's current node, which
 -- exists whether the graph has it or not: @mk@ creates no node that it is

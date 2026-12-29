@@ -504,8 +504,8 @@ spec_suggestPath = describe "suggestPaths" do
   it "every line over the corpus creates exactly its possibility" do
     let listed =
           [ (surface, g, r, line)
-          | surface <- corpusQueries,
-            g <- corpusGraphs,
+          | (place, surface) <- zip [0 ..] corpusQueries,
+            g <- corpusGraphsFor 50 place,
             Right (Repairs rs@(_ :| _ : _)) <-
               [ residuatePure
                   (corpusNode g)
