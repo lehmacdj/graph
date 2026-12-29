@@ -1383,9 +1383,8 @@ class Rehearsal:
 class Differences:
     """Compares the listings of the node files with those of the new graph.
 
-    What docs/storage-sync-next/imports-types-and-migration.md ("Importing node
-    files") says will differ is worked out from the old listings, so all else
-    is unexplained.
+    What the rules of the import (verification/import/rules.py) change is worked
+    out from the old listings, so all else is unexplained.
     """
 
     def __init__(self, rehearsal, old, new):

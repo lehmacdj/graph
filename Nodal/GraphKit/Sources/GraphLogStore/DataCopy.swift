@@ -7,8 +7,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Copies of data for other programs. They never get the graph's own file, since one that saves
-/// over it destroys the data (docs/storage-sync-next/imports-types-and-migration.md, What uses
-/// types).
+/// over it destroys the data.
 extension LogStore {
     /// Copies the node's data to a file in the directory, which is made if it isn't there. The
     /// file is named by the node, with the extension of its type. Data that isn't here throws

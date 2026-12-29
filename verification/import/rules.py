@@ -1,6 +1,6 @@
-"""What an import of a graph of node files has to give, worked out from
-docs/storage-sync-next/imports-types-and-migration.md and the chapters that
-it links to, and not from the importer.
+"""What an import of a graph of node files has to give. These are the rules,
+written apart from the importer's code. The reasons are in
+docs/storage-sync-next/imports-types-and-migration.md, "Importing node files".
 
 System nodes and nodes of the source are named by their ids, and the others
 by what they are: ("label", text), ("domain", text), ("kind", "image") and

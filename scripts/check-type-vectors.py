@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check docs/storage-sync-vectors/types.json with a detection of its own.
 
-It finds the type of each content by docs/storage-sync-next/imports-types-and-migration.md,
-"How a type is found", apart from the code of ge and of the generator of the vectors.
+It is written apart from the code of ge and from the generator of the vectors. The reasons for
+the rules are in docs/storage-sync-next/imports-types-and-migration.md, "How a type is found".
 """
 
 import json

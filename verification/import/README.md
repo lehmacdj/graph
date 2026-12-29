@@ -1,6 +1,6 @@
 # Checking the import of node files
 
-`check.py` makes random graphs of node files, imports each with `ge`, and compares the result and the messages with a second implementation of the rules in [Importing node files](../../docs/storage-sync-next/imports-types-and-migration.md#importing-node-files). That one is written from the text, without the importer's code, so that a misreading in one shows as a difference.
+`check.py` makes random graphs of node files, imports each with `ge`, and compares the result and the messages with a second implementation of the import's rules. That one is written without the importer's code, so that a mistake in one shows as a difference. [Importing node files](../../docs/storage-sync-next/imports-types-and-migration.md#importing-node-files) has the reasons for the rules.
 
     export GE=/path/to/ge       # or --ge /path/to/ge as the first argument
     ./check.py 0 3000           # seeds 0 to 2999, with 3 processes: 10 minutes

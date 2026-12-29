@@ -1542,9 +1542,7 @@ filesToType c = do
 
 -- | Run a command that may put these files under a type. A name of a type in its
 -- path is that of the type that an import would use, which is made if only the
--- programs' table has it. Warns of a new type that contradicts the data
--- (docs/storage-sync-next/imports-types-and-migration.md, "Media types and file
--- extensions" and "Another type").
+-- programs' table has it. Warns of a new type that contradicts the data.
 typingFiles ::
   ( CommandEffects effs,
     Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs
