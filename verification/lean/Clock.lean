@@ -1,7 +1,8 @@
 import Lean.Data.Json
 -- The hybrid logical clock of docs/storage-sync-next/identifiers-and-clocks.md:
 -- first its rules, then what they guarantee. The definitions of the first part
--- belong to the specification: the chapter doesn't repeat them.
+-- belong to the specification: the chapter doesn't repeat them, and what it
+-- marks as (permanent) is permanent here too.
 --
 -- The program at the end runs the rules on test vectors.
 namespace Clock
@@ -476,7 +477,7 @@ theorem receive_is_stamp {now : Int} {state remote : Ts}
       decide_true, decide_false, List.filterMap, x, y, List.foldr, if_true,
       if_false]
 
--- `now + maxDrift` may stop at the maxWall wall time instead of overflowing.
+-- `now + maxDrift` may stop at `maxWall` instead of overflowing.
 theorem far_ahead_saturates {now : Int} {t : Ts} (inRange : InRange t) :
     t.wall > min (now + maxDrift) maxWall ↔ FarAhead now t := by
   unfold InRange at inRange

@@ -34,8 +34,8 @@ formal = [
 ]
 
 [[rule]]
-section = "adds-removals-and-tombstones"
-text = "An add-edge, add-node or set-data action creates a fact under the action's own tag."
+section = "lean/Graph.lean"
+text = "∃ a, c.actions[t.index]? = some a ∧ a.creates = some f"
 formal = [
   "merge.json#edge",
   "merge.json#node",
@@ -45,7 +45,7 @@ formal = [
 
 [[rule]]
 section = "adds-removals-and-tombstones"
-text = "It is killed wherever it is, whether it belongs to an edge, a node or a data version, and whatever node or edge the listing action names."
+text = "A listed tag is **killed** wherever it is, whatever node or edge the listing action names."
 formal = [
   "merge.json#tag-of-another-edge",
   "merge.json#tag-of-a-node",
@@ -55,8 +55,8 @@ formal = [
 ]
 
 [[rule]]
-section = "adds-removals-and-tombstones"
-text = "A fact is **live** while its action has been applied and its tag has not been killed."
+section = "lean/Graph.lean"
+text = "Created cs t f ∧ ¬Killed cs t"
 formal = [
   "lean/Graph.lean#receiveAll_holds",
   "merge.json#own-tag-removed",
@@ -128,13 +128,13 @@ ge = [
 ]
 
 [[rule]]
-section = "node-existence"
-text = "it is the origin;"
+section = "lean/Graph.lean"
+text = "n = origin ∨ ∃ t f, Live cs t f ∧ f.keeps n"
 formal = ["merge.json#edge-removed"]
 
 [[rule]]
-section = "node-existence"
-text = "it has a live node tag;"
+section = "lean/Graph.lean"
+text = "| .node m => m == n"
 formal = [
   "merge.json#node",
   "merge.json#node-removed",
@@ -142,8 +142,8 @@ formal = [
 ]
 
 [[rule]]
-section = "node-existence"
-text = "it is the source or sink of a live edge;"
+section = "lean/Graph.lean"
+text = "| .edge s l o => s == n || l == n || o == n"
 formal = [
   "merge.json#edge",
   "merge.json#deleted-node-with-a-new-edge",
@@ -151,15 +151,15 @@ formal = [
 
 [[rule]]
 section = "node-existence"
-text = "it is the label of a live edge;"
+text = "That includes the label of a live edge"
 formal = [
   "merge.json#edge",
   "merge.json#deleted-label",
 ]
 
 [[rule]]
-section = "node-existence"
-text = "it has a current data version with a hash."
+section = "lean/Graph.lean"
+text = "| .data m (.bytes _ _) => m == n"
 formal = [
   "merge.json#data",
   "merge.json#deletion",
@@ -269,8 +269,8 @@ text = "A node whose only current versions are deletions keeps them in the local
 formal = ["merge.json#deletion"]
 
 [[rule]]
-section = "node-times"
-text = "An add-node gives its own time field, clamped to its operation's timestamp, when it has one."
+section = "lean/Graph.lean"
+text = "| .addNode m (some t) => if m = n then [clamp t c] else []"
 formal = [
   "merge.json#created-given",
   "merge.json#created-clamped",
@@ -279,16 +279,16 @@ formal = [
 ]
 
 [[rule]]
-section = "node-times"
-text = "Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none."
+section = "lean/Graph.lean"
+text = "| .addNode m none => if m = n ∧ ¬c.isImport then [c.time] else []"
 formal = [
   "merge.json#created-first",
   "merge.json#import-without-times",
 ]
 
 [[rule]]
-section = "node-times"
-text = "The first is the timestamp of every operation without the import flag that has an action which touches the node."
+section = "lean/Graph.lean"
+text = "(if ¬c.isImport ∧ c.actions.any (·.touches n) then [c.time] else [])"
 formal = [
   "merge.json#edit-after-an-import",
   "merge.json#import-with-times",
@@ -304,12 +304,12 @@ formal = [
 
 [[rule]]
 section = "node-times"
-text = "An add-edge or remove-edge touches the edge's source and sink, but not its label."
+text = "An edge touches its source and sink, but not its label."
 formal = ["merge.json#label-not-touched"]
 
 [[rule]]
 section = "node-times"
-text = "An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node."
+text = "An action touches its nodes whatever happens to the tags it adds or lists."
 formal = [
   "merge.json#killed-add-counts",
   "merge.json#replaces-another-node",

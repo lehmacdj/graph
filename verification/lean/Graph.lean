@@ -2,14 +2,15 @@ import Lean.Data.Json
 /-!
 The state of a graph, and how a device computes it.
 
-The rules are those of docs/storage-sync-next: Merge semantics, and The steps
-and Tombstones in Writing and applying changes. The first part says what a set
-of changes amounts to, without any order. The second part is the procedure
-that a device follows, change by change, with its tables and tombstones. The
-theorems say that it computes just that, whatever arrives in whatever order
-and however often. The program at the end runs the procedure on test vectors,
-so that the definitions here can be compared with the other models and the
-stores.
+The first part belongs to the specification: it says what a set of changes
+amounts to, without any order, and docs/storage-sync-next/merge-semantics.md
+doesn't repeat it. What the chapter marks as (permanent) is permanent here too.
+The second part is the procedure that a device follows,
+change by change, with its tables and tombstones (The steps and Tombstones in
+Writing and applying changes). The theorems say that it computes just that,
+whatever arrives in whatever order and however often. The program at the end
+runs the procedure on test vectors, so that the definitions here can be
+compared with the other models and the stores.
 
 Left out: the clock of the device, the order in which versions are listed,
 labels and their twins, bytes without an id (which have no effect), and which
@@ -57,13 +58,11 @@ structure Change where
   isImport : Bool
   actions : List Action
 
-/-- The tags that an action lists. It kills them wherever they are. -/
 def Action.kills : Action → List Tag
   | .removeEdge _ _ _ tags | .removeNode _ tags | .setData _ _ tags => tags
   | _ => []
 
-/-- What an action creates under its own tag -/
-def Action.fact : Action → Option Fact
+def Action.creates : Action → Option Fact
   | .addEdge s l o => some (.edge s l o)
   | .addNode n _ => some (.node n)
   | .setData n c _ => some (.data n c)
@@ -85,13 +84,11 @@ A set is given as a list, and only membership counts. -/
 
 def Created (cs : List Change) (t : Tag) (f : Fact) : Prop :=
   ∃ c ∈ cs, c.id = t.change ∧
-    ∃ a, c.actions[t.index]? = some a ∧ a.fact = some f
+    ∃ a, c.actions[t.index]? = some a ∧ a.creates = some f
 
 def Killed (cs : List Change) (t : Tag) : Prop :=
   ∃ c ∈ cs, ∃ a ∈ c.actions, t ∈ a.kills
 
-/-- A fact is live while its action has been applied and nothing kills it. No
-time is in that, so what exists doesn't depend on the clock. -/
 def Live (cs : List Change) (t : Tag) (f : Fact) : Prop :=
   Created cs t f ∧ ¬Killed cs t
 
@@ -102,21 +99,19 @@ def Stamp.ge (a b : Stamp) : Bool := b.le a
 
 def clamp (t : Stamp) (c : Change) : Stamp := if t.le c.time then t else c.time
 
-/-- The creation times that a change gives for a node -/
 def Change.creations (c : Change) (n : Node) : List Stamp :=
   c.actions.flatMap fun
     | .addNode m (some t) => if m = n then [clamp t c] else []
     | .addNode m none => if m = n ∧ ¬c.isImport then [c.time] else []
     | _ => []
 
-/-- The modification times that a change gives for a node -/
 def Change.modifications (c : Change) (n : Node) : List Stamp :=
   (if ¬c.isImport ∧ c.actions.any (·.touches n) then [c.time] else []) ++
     c.actions.flatMap fun
       | .addNode m (some t) => if m = n then [clamp t c] else []
       | _ => []
 
-/-- The best of the times that p holds for, or none if there are none -/
+/-- The earliest or the latest of the times that p holds for -/
 def IsBest (better : Stamp → Stamp → Bool) (p : Stamp → Prop) :
     Option Stamp → Prop
   | none => ∀ t, ¬p t
@@ -127,6 +122,36 @@ def IsCreated (cs : List Change) (n : Node) : Option Stamp → Prop :=
 
 def IsModified (cs : List Change) (n : Node) : Option Stamp → Prop :=
   IsBest Stamp.ge fun t => ∃ c ∈ cs, t ∈ c.modifications n
+
+def origin : Node := "000000000000"
+
+def Fact.keeps (n : Node) : Fact → Bool
+  | .edge s l o => s == n || l == n || o == n
+  | .node m => m == n
+  | .data m (.bytes _ _) => m == n
+  | .data _ .deletion => false
+
+def Exists (cs : List Change) (n : Node) : Prop :=
+  n = origin ∨ ∃ t f, Live cs t f ∧ f.keeps n
+
+/-- What tells contents apart -/
+def Content.hash : Content → Option String
+  | .deletion => none
+  | .bytes hash _ => some hash
+
+def HasContent (cs : List Change) (n : Node) (h : Option String) : Prop :=
+  ∃ t c, Live cs t (.data n c) ∧ c.hash = h
+
+inductive Value
+  | noData
+  | content (hash : String)
+  | conflict
+  deriving DecidableEq
+
+def IsValue (cs : List Change) (n : Node) : Value → Prop
+  | .noData => ∀ h, HasContent cs n h → h = none
+  | .content hash => ∀ h, HasContent cs n h ↔ h = some hash
+  | .conflict => ∃ h i, h ≠ i ∧ HasContent cs n h ∧ HasContent cs n i
 
 /-! ## What a device does -/
 
@@ -148,7 +173,7 @@ def Store.act (s : Store) (id : String) (index : Nat) (a : Action) : Store :=
     a.kills.filter fun t => t.change ∉ s.done ∧ t.change ≠ id
   { s with
     tombstones
-    rows := match a.fact with
+    rows := match a.creates with
       | some f => if ⟨id, index⟩ ∈ tombstones then rows
           else (⟨id, index⟩, f) :: rows
       | none => rows }
@@ -228,7 +253,7 @@ structure Midway (s s' : Store) (id : String) (acts : List Action) :
     Prop where
   rows : ∀ t f, (t, f) ∈ s'.rows ↔
     ((t, f) ∈ s.rows ∨ (t.change = id ∧ t ∉ s.tombstones ∧
-      ∃ a, acts[t.index]? = some a ∧ a.fact = some f)) ∧
+      ∃ a, acts[t.index]? = some a ∧ a.creates = some f)) ∧
     ¬∃ a ∈ acts, t ∈ a.kills
   tombstones : ∀ t, t ∈ s'.tombstones ↔ t ∈ s.tombstones ∨
     ((∃ a ∈ acts, t ∈ a.kills) ∧ t.change ∉ s.done ∧ t.change ≠ id)
@@ -251,9 +276,9 @@ theorem Midway.act {s s' : Store} {id : String} {acts : List Action}
       exact Nat.lt_irrefl _ (valid _ (hb ▸ ht) rfl)
   refine ⟨?_, ?_, h.done, h.created, h.modified⟩
   · intro t f
-    have next : (∃ b, (acts ++ [a])[t.index]? = some b ∧ b.fact = some f) ↔
-        (∃ b, acts[t.index]? = some b ∧ b.fact = some f) ∨
-          (t.index = acts.length ∧ a.fact = some f) := by
+    have next : (∃ b, (acts ++ [a])[t.index]? = some b ∧ b.creates = some f) ↔
+        (∃ b, acts[t.index]? = some b ∧ b.creates = some f) ∨
+          (t.index = acts.length ∧ a.creates = some f) := by
       rcases Nat.lt_trichotomy t.index acts.length with lt | eq | gt
       · simp [List.getElem?_append_left lt]
         omega
@@ -272,7 +297,7 @@ theorem Midway.act {s s' : Store} {id : String} {acts : List Action}
         ↔ ⟨id, acts.length⟩ ∈ s.tombstones := by
       simp [Store.act, h.tombstones]
     rw [next, kills]
-    cases fact : a.fact with
+    cases fact : a.creates with
     | none =>
       simp only [Store.act, fact, List.mem_filter, h.rows]
       grind
@@ -405,7 +430,7 @@ theorem Holds.apply {s : Store} {cs : List Change} {done : String → Prop}
   have other : ∀ d ∈ cs, d.id ≠ c.id := fun d hd e => new (e ▸ known d hd)
   have created : ∀ t f, Created (c :: cs) t f ↔ Created cs t f ∨
       (t.change = c.id ∧ ∃ a, c.actions[t.index]? = some a ∧
-        a.fact = some f) := by
+        a.creates = some f) := by
     intro t f
     simp only [Created, List.mem_cons, exists_eq_or_imp]
     grind
@@ -546,45 +571,7 @@ example : Consistent [
     rcases hc with rfl | rfl <;> rcases hd with rfl | rfl <;> simp_all
   · simp
 
-/-! ## Reading a graph
-
-Which nodes exist and what data they have is read from the live facts, so it is
-the same wherever these are. -/
-
-def origin : Node := "000000000000"
-
-/-- Whether a live fact makes the node exist. A deletion doesn't. -/
-def Fact.keeps (n : Node) : Fact → Bool
-  | .edge s l o => s == n || l == n || o == n
-  | .node m => m == n
-  | .data m (.bytes _ _) => m == n
-  | .data _ .deletion => false
-
-def Exists (cs : List Change) (n : Node) : Prop :=
-  n = origin ∨ ∃ t f, Live cs t f ∧ f.keeps n
-
-/-- What tells contents apart: the hash alone, or none for a deletion -/
-def Content.hash : Content → Option String
-  | .deletion => none
-  | .bytes hash _ => some hash
-
-/-- One of the contents of the node. Equal contents of several versions are
-one. -/
-def HasContent (cs : List Change) (n : Node) (h : Option String) : Prop :=
-  ∃ t c, Live cs t (.data n c) ∧ c.hash = h
-
-/-- What a node's data is read as -/
-inductive Value
-  | noData
-  | content (hash : String)
-  | conflict
-  deriving DecidableEq
-
-/-- The table of Node data in Merge semantics -/
-def IsValue (cs : List Change) (n : Node) : Value → Prop
-  | .noData => ∀ h, HasContent cs n h → h = none
-  | .content hash => ∀ h, HasContent cs n h ↔ h = some hash
-  | .conflict => ∃ h i, h ≠ i ∧ HasContent cs n h ∧ HasContent cs n i
+/-! ## Reading a graph -/
 
 def Store.exists (s : Store) (n : Node) : Bool :=
   n == origin || s.rows.any (·.2.keeps n)

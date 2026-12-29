@@ -20,12 +20,7 @@ The [Lean proofs](../storage-sync-verification.md#merge-semantics) check that th
 
 ## Adds, removals and tombstones
 
-Edges, node tags and data versions follow one rule, over one space of tags **(permanent)**:
-
-- An add-edge, add-node or set-data action creates a fact under the action's own tag.
-- A tag is **killed** when any applied action lists it: in a removal's removed tags, or in a set-data's replaces list. It is killed wherever it is, whether it belongs to an edge, a node or a data version, and whatever node or edge the listing action names.
-- A fact is **live** while its action has been applied and its tag has not been killed.
-- A set-data kills the tags it lists, and adds its version unless that version's own tag has been killed. It can't list its own tag (see Operations: Tags and lists of tags).
+Edges, node tags and data versions follow one rule, over one space of tags **(permanent)**. A **fact** is one of these, under the tag of the action that creates it. It is **live** as `Live` in [Graph.lean](../../verification/lean/Graph.lean) says: its action has been applied, and no applied action lists its tag, whichever came first. A listed tag is **killed** wherever it is, whatever node or edge the listing action names.
 
 **Removals before adds.** Operations from different devices may arrive in any order, so a tag may be killed before the action that creates it arrives. A tag that is killed before its change is applied is recorded as a **tombstone**, and a fact whose tag has a tombstone is not made live when it arrives. A tag of a change that has been applied needs none, since a change is applied only once. The killed tags form a set that only grows, so replaces lists need no merging. Once a change is applied, its tombstones go (see Writing and applying changes: Tombstones).
 
@@ -45,13 +40,7 @@ Renaming or moving an edge removes the tags seen and adds a new edge. Concurrent
 
 ## Node existence
 
-A node exists if any of these holds **(permanent)**:
-
-- it is the origin;
-- it has a live node tag;
-- it is the source or sink of a live edge;
-- it is the label of a live edge;
-- it has a current data version with a hash.
+A node exists if it is the origin or a live fact keeps it (`Exists` and `Fact.keeps` in Graph.lean) **(permanent)**. That includes the label of a live edge, but not a node that has nothing but deletions of its data **(permanent)**.
 
 Node tags follow the same add-wins rule as edges. A remove-node kills the node tags that its writer saw.
 
@@ -80,13 +69,7 @@ Data conflicts in use says how nodes that survive a deletion are shown, and Labe
 
 **A deletion is a version.** It stays current until something replaces it. If it only killed the versions it saw, an edit written concurrently would arrive alone and win silently.
 
-**Equal contents are one value.** A content is a hash or the deletion. A node's value is read from the distinct contents of its current versions:
-
-| Distinct contents | The node's value |
-|---|---|
-| none, or only the deletion | no data |
-| one hash and no deletion | that content |
-| two or more (hashes, or a hash and the deletion) | in conflict between those contents |
+**Equal contents are one value.** A node's value is read from the distinct contents of its current versions (`IsValue` in Graph.lean). A content is a hash or the deletion, and two different contents are a **conflict**.
 
 So two devices that concurrently write the same content, or that both delete, make no conflict. The register still keeps both tags, and the next write replaces both. This is a rule for reading, not part of the format. A replaces list names tags and not contents, because naming contents would also kill a version with that content that the writer never saw.
 
@@ -108,11 +91,12 @@ A conflict is never represented as an automatic split into several nodes. Splitt
 
 Every node has a creation time and a modification time. Both are functions of the valid operations applied, so they are the same on every device that has applied the same operations. They don't depend on which facts are still live. The local tables cache them. Edges have no times of their own. Their operation's timestamp is enough. The graph itself holds no date tree.
 
-- **Creation time:** the earliest time given by any add-node of the node. An add-node gives its own time field, clamped to its operation's timestamp, when it has one. Otherwise it gives its operation's timestamp, unless the operation has the import flag, in which case it gives none.
-- **Modification time:** the latest of two kinds of time. The first is the timestamp of every operation without the import flag that has an action which touches the node. The second is every creation time (key 5) in the node's add-node actions, clamped in the same way. The date of an imported file (key 6) doesn't count.
-- **What touches a node:** an add-node, remove-node or set-data touches the node it names. An add-edge or remove-edge touches the edge's source and sink, but not its label. A common label would otherwise always look changed. An action touches these nodes whatever happens to the tags it adds or lists, and it touches no other node.
-- **Clamping** compares with the change's timestamp.
-- A time that nothing gives is unknown. In particular, imported nodes without a date get no time from the import, and neither do imported edges and data.
+They are defined by `IsCreated` and `IsModified` in Graph.lean, for changes that are valid:
+
+- The date of an imported file (key 6) doesn't count.
+- An edge touches its source and sink, but not its label. A common label would otherwise always look changed.
+- An action touches its nodes whatever happens to the tags it adds or lists.
+- An import gives only the times that it states. So an imported node without a date has no time from it, and a time that nothing gives is unknown.
 - The creation time is also unknown while no applied add-node names the node, for example until the operation that created it arrives. The time of the first change that mentions the node would be wrong, and would change later. The origin of a new graph has none.
 - Times are kept for every node that any applied operation touched, whether or not the node exists now. If they were dropped with the node, the times of a node that reappears would depend on the order in which changes arrived.
 
