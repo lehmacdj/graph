@@ -113,8 +113,11 @@ class Answers:
                      if re.match("Question|The graph|Ready|\\d+ of", line)), 0)
         shown = [line for line in lines[head:] if not re.match(
             r"  (Enter|\w) +\S|  \(|> ", line)]
-        # a title, two cases, what helps against them, and here a repair
-        if len(shown) > 4 + ("  Repair: " in text and "`mv " in text) and \
+        # a title, two cases, what helps against them, a repair, and with
+        # copies of missing files three of these and how many more there are
+        most = 9 if " may be the missing " in text else 4 + (
+            "  Repair: " in text and "`brctl " in text)
+        if len(shown) > most and \
                 not re.match("Ready|Question .* small", lines[head]):
             self.problems.append("LONG question: " + text)
         if self.asked > 5000:
@@ -224,6 +227,8 @@ def check_settled(spec, want, folder):
                       spec.style)
     start = time.time() * 1000
     code, said = converse(folder, answers, "settled")
+    if len(spec.nodes) > 10000:
+        print("exit %d after %.0f s" % (code, time.time() - start / 1000))
     yield from answers.problems
     if code:
         # Where nothing helps but another look, the check ends the input
@@ -258,8 +263,8 @@ def check_settled(spec, want, folder):
         yield "REBUILT %s: %s" % (sorted(rebuilt), said)
     made = settle.Made(out, known)
     found = ["PLACES: %s" % made.places] if len(made.places) > 1 else []
-    ways = []
-    for way in made.ways():
+
+    def judged(way):
         now, unused = settle.settle(
             was, answers.keeps, (made.places or ["none"])[0], way)
         x = rules.Expected(now, True, settled=True)
@@ -275,10 +280,8 @@ def check_settled(spec, want, folder):
                 x.adds[n] = collections.Counter([*known, times[0][0]])
         wrong = result.compare(x, got) + ["MADE for nothing: " + t
                                           for t in unused]
-        ways.append((len(wrong), wrong, x))
-        if not wrong:
-            break
-    _, wrong, x = min(ways, key=lambda w: w[0])
+        return len(wrong), wrong, x
+    _, wrong, x = made.best(judged)
     if wrong:
         found.append("SETTLED %s: %d differences, such as %s" % (
             answers.plan, len(wrong), "; ".join(sorted(wrong)[:4])))
@@ -298,6 +301,8 @@ def check_report(want, said):
             if int(n) != len(files) or shown < min(len(files), most):
                 yield "OTHER files %s: %s" % (files, said)
         rest = re.sub(part, "", rest, flags=re.M)
+    # What a repair says of a node names all files with its id
+    rest = re.sub(r"^  rebuild .*\n", "", rest, flags=re.M)
     yield from check_skipped(want, rest)
     # The cases are below their titles
     text = "\n".join(line for line in said.splitlines()
@@ -649,17 +654,11 @@ def check_big(size=50000):
         spec.write(folder + "/s.g")
         print("%d nodes, %d edges, %d data files" % (
             len(spec.nodes), len(spec.edges), len(spec.data)), flush=True)
-        want = rules.Expected(source.Source(folder + "/s.g"), True)
-        start = time.time()
-        code, _, said = run_import(
-            folder, *["--cut-future-times"][:len(want.future)])
-        print("exit %d after %.0f s" % (code, time.time() - start))
-        if code or want.refusals:
-            print(said[:2000], want.refusals[:5])
-            return 1
-        got = result.Result(folder + "/out", known_ids(want))
-        found = result.compare(want, got)
-        print("%d differences" % len(found), *found[:10], sep="\n")
+        spec.style = 0      # keeps what the new graph has no place for
+        found = list(check_settled(spec, rules.Expected(
+            source.Source(folder + "/s.g"), True), folder))
+        print("%d differences" % len(found), *(
+            f[:2000] for f in found[:10]), sep="\n")
         return len(found)
 
 

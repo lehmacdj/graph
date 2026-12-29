@@ -87,7 +87,9 @@ class Source:
         if not m or not os.path.isfile(full):
             return False
         original = os.path.join(self.path, m[1] + m[2])
-        if not os.path.isfile(original):
+        # Its exact name, as the disk may not tell capitals apart
+        if m[1] + m[2] not in os.listdir(self.path) or \
+                not os.path.isfile(original):
             self.copies[name] = "only"
             return True
         try:

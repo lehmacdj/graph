@@ -399,6 +399,8 @@ class Expected:
                     cases.append(Case(in_use, (node_part(s), tuple(
                         d for d in self.days[s] if not exists(d)))))
                 else:
+                    # Asked about before it is known whether this edge stays
+                    self.as_date |= {o} & system
                     self.moved.append(e)
                     cases.append(edge_case(in_use, e, *(
                         tuple(self.days[n]) for n in (s, o)
@@ -482,8 +484,8 @@ class Expected:
         kinds = {o for s, t, o in self.kept
                  if s == MIME and t and t not in SYSTEM_LABELS}
         members = self.tags | self.lists | {
-            o for s, t, o in self.kept if t not in SYSTEM_LABELS and (
-                s in kinds or s == EXTENSIONS and t)}
+            o for s, t, o in self.kept if t and t not in SYSTEM_LABELS and (
+                s in kinds or s == EXTENSIONS)}
         became = {}
         for s, t, o in self.kept:
             if s == URLS:

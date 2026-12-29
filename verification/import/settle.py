@@ -4,6 +4,7 @@ no place") and not from the importer."""
 import collections
 import copy
 import itertools
+import math
 import os
 import re
 import sqlite3
@@ -35,13 +36,28 @@ class Made:
         return {o for os_ in self.by_label.values() for o in os_} | set(
             self.places)
 
-    def ways(self):
-        """What each new node may be: several can have the same label"""
-        labels = sorted(self.by_label)
-        for order in itertools.islice(itertools.product(*(
-                itertools.permutations(sorted(self.by_label[t]))
-                for t in labels)), 200):
-            yield {t: list(ids) for t, ids in zip(labels, order)}
+    def best(self, judge):
+        """What judge gives for what each new node may be, where it has the
+        lowest number: several nodes can have the same label. Many of those are
+        tried one label after the other."""
+        orders = {t: [list(ids) for ids in itertools.permutations(sorted(n))]
+                  for t, n in sorted(self.by_label.items())}
+        if math.prod(map(len, orders.values())) <= 200:
+            steps = [[dict(zip(orders, way))
+                      for way in itertools.product(*orders.values())]]
+        else:
+            steps = [[{t: way} for way in ways] for t, ways in orders.items()
+                     if len(ways) > 1]
+        way, best = {t: ways[0] for t, ways in orders.items()}, None
+        for step in steps:
+            for change in step:
+                now = judge(way | change)
+                if best is None or now[0] < best[0]:
+                    best, found = now, change
+                if not best[0]:
+                    return best
+            way |= found
+        return best
 
 
 def name(n, dates):
@@ -129,16 +145,23 @@ def settle(source, keeps, place, ways):
         new.edges -= edges
         for s, t, o in edges if n in kept else ():
             # An edge out of import-urls is no import, but what it leads to
-            # may well be there
+            # may well be there, and import-urls itself is
             new.edges.add((instead.get(s, s), t, instead[o] if o in instead
-                           and (o in x.left_out or n != URLS) else o))
+                           and o in x.left_out else o))
         if n in new.data and n in x.gone:
             if n in kept:
                 move_data(n, instead[n])
             else:
                 del new.data[n]
+    # The edge to the place of the new nodes is a use of the origin too
+    while instead and (found := in_doubt())[1]:
+        new.edges -= {e for e in found[0].chain_edges if e[2] in found[1]}
     if URLS in uses:
-        new.edges |= harmless
+        again = copy.copy(new)
+        again.edges = new.edges | harmless
+        # not if a URL or an edge that is kept is another use
+        if URLS not in rules.Expected(again, True, settled=False).as_date:
+            new.edges |= harmless
 
     for n in sorted(rules.OF_NODE_FILES & rules.FIXED_DATA & set(new.data)):
         move_data(n, make("data of " + n))
