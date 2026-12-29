@@ -18,6 +18,7 @@ import DAL.SQLite.Database
     SQLData (..),
     closeDatabase,
     execute,
+    executeScript,
     openConnection,
     openDatabaseReadOnly,
     query,
@@ -78,6 +79,8 @@ changesGivingTables dir = withSystemTempDirectory "log-replay" \scratch -> do
   bracket (openDatabaseReadOnly dir) closeDatabase \conn ->
     execute conn "VACUUM INTO ?" [SQLText (pack copy)]
   bracket (openConnection copy) closeDatabase \conn -> do
+    -- each statement below is a transaction, and nobody needs this copy on disk
+    executeScript conn "PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY"
     let contents =
           for tables \table -> (table,) <$> query conn ("SELECT * FROM " <> table) []
         tables = ["edge", "node", "node_time", "tombstone", "data"]
