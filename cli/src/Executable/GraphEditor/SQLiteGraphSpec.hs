@@ -528,8 +528,13 @@ spec_sqliteGraph = againIfGeIsKilled do
   onMacOS . it "says all of a long summary that waits to be read when a signal arrives" $ inScratch \scratch -> do
     -- more than a pipe holds
     let (source, dir) = (scratch </> "s.g", scratch </> "g")
-    _ <- geNew ["--new", source, "-e", intercalate "; " ["mk a" <> show i | i <- [1 .. 20 :: Int]]]
-    (_, ids, _) <- geNew [source, "-e", "at * nid"]
+    let succeeding arguments =
+          geNew arguments >>= \(code, out, err) ->
+            if code == 0
+              then pure out
+              else fail (show arguments <> " ended with " <> show code <> ": " <> unpack (decodeUtf8 (out <> err)))
+    _ <- succeeding ["--new", source, "-e", intercalate "; " ["mk a" <> show i | i <- [1 .. 20 :: Int]]]
+    ids <- succeeding [source, "-e", "at * nid"]
     let datas = [source </> unpack (drop 1 w) <> ".data" | w <- words (decodeUtf8 ids), "@" `isPrefixOf` w]
     length datas `shouldBe` 20
     for_ datas (`writeFile` "text")
