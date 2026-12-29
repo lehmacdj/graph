@@ -2026,7 +2026,8 @@ command that runs long:
   `nohup`) stays ignored. Where `ge` leads its session (a terminal or a
   program started it directly, not through a shell) and the terminal
   takes no output, what is queued for it is discarded, and the
-  terminal is left discarding output (its `FLUSHO` flag set).
+  terminal is left discarding output (its `FLUSHO` flag set, which Linux
+  ignores).
 - Either way, damage that the line had read past by then is still
   warned of (section 7).
 - **TAB completion gives up by itself** after about half a second

@@ -13,6 +13,12 @@
 -- module or not, and ended. A program that a shell starts does not lead its
 -- session and is not affected.)
 --
+-- Linux has no such wait for a pseudo-terminal (`pty_close`), and ends the
+-- one for a serial line after 30 seconds (`closing_wait`). It also ignores
+-- the flag that has a terminal drop what is written to it (FLUSHO, see
+-- termios(3)), so there 'discardTerminalOutput' discards only what is queued,
+-- which is enough.
+--
 -- Nothing tells a terminal that is a moment late from one that will never
 -- take the output: the system only says how much is queued. So whoever
 -- wants the terminal to show the last output must wait for it
@@ -102,7 +108,7 @@ discardOutputOf fd@(Fd raw) = do
 
 spec_discardOutputOf :: Spec
 spec_discardOutputOf =
-  it "has a terminal drop what is queued for it and what is written to it afterwards" do
+  onMacOS . it "has a terminal drop what is queued for it and what is written to it afterwards" $ do
     -- a thread that is still writing when the queue is discarded fills it
     -- again otherwise, and a process that leads its session cannot end
     (reader, terminal) <- openPseudoTerminal
