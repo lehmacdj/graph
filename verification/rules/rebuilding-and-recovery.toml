@@ -587,6 +587,9 @@ gap = "The local case is unchecked."
 section = "the-place-of-a-graph"
 text = "If no engine runs, `ge` compares the two itself."
 app = "-"
+ge = [
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
+]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -924,6 +927,10 @@ ge = "-"
 section = "the-place-of-a-graph"
 text = "If a backup has taken the old path, the origin goes with the next start there."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#anotherDatabaseWhileItWaits",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unfinishedJoinWhileItWaits",
+]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -946,6 +953,12 @@ app = [
 [[rule]]
 section = "the-place-of-a-graph"
 text = "They read this from the entry: `ge sync status` and the app always, and `ge` at its start only when no engine runs."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+]
+ge = [
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
+]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -1172,6 +1185,9 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#otherDevicesOfThe
 [[rule]]
 section = "merging-graphs"
 text = "Where only their changes name them, the target's devices label them by their short ids."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#otherDevicesOfTheSource",
+]
 
 [[rule]]
 section = "merging-graphs"
@@ -1438,6 +1454,10 @@ gap = "Only the other device's label is asserted."
 section = "moving-a-graph"
 text = "the command says so at once instead of waiting"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#mergesWithoutALook",
+]
+gap = "How soon isn't measured."
 
 [[rule]]
 section = "moving-a-graph"
@@ -2135,6 +2155,9 @@ section = "running-a-recovery"
 text = "That of a move or a merge is the one write of the configuration entry that requests it"
 ge = "-"
 gap = "Older Swift tests expect the request in SQLite."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 
 [[rule]]
 section = "running-a-recovery"

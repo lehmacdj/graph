@@ -655,6 +655,9 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevic
 [[rule]]
 section = "device-names"
 text = "A device with no `device` row, because no status has been read, is labelled by its short id alone."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#otherDevicesOfTheSource",
+]
 
 [[rule]]
 section = "device-names"

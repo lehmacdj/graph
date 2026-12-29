@@ -597,6 +597,10 @@ gap = "The codec bounds blob reads without bounding engine memory or segment buf
 section = "sealing-and-opening-in-pieces"
 text = "over 4 MiB when it is sealed"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#refusedLargeChange",
+]
+gap = "The exact limit isn't tested."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -1270,6 +1274,9 @@ ge = "-"
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "A merge writes the key id into the entry's origin"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+]
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1756,6 +1763,9 @@ gap = "A copy, not a backup."
 section = "a-lost-or-stolen-device"
 text = "One that is put back in its old place doesn't sync"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#olderBackupAfterwards",
+]
 
 [[rule]]
 section = "a-lost-or-stolen-device"

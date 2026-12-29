@@ -128,16 +128,26 @@ gap = "The test checks a lower bound, not the precise cutoff."
 section = "discovery"
 text = "20 in a row to store what was downloaded, the engine ends this discovery"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SegmentGroupsTests.swift#nothingMoreCanBeStored",
+]
 
 [[rule]]
 section = "discovery"
 text = "What has arrived begins to be stored within about a second, also while other downloads stall"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SegmentGroupsTests.swift#stalledDownloads",
+]
+gap = "The second isn't measured."
 
 [[rule]]
 section = "discovery"
 text = "before the engine stops for a pause or at the end of its time in the background"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SegmentGroupsTests.swift#stalledDownloads",
+]
 
 [[rule]]
 section = "discovery"

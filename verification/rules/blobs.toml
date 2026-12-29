@@ -215,6 +215,9 @@ gap = "The swap preserves small data but the source read path and other commands
 [[rule]]
 section = "inline-content-and-references"
 text = "Writers refer to a hash only if they hold its blob or if the hash is current."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#keepsNoVersionThatIsGone",
+]
 
 [[rule]]
 section = "uploading"
@@ -537,6 +540,10 @@ app = [
 [[rule]]
 section = "wants-and-pins"
 text = "Every row has at least one bit set."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
+]
 
 [[rule]]
 section = "wants-and-pins"
@@ -564,6 +571,11 @@ gap = "The exact wanted_at value is unchecked."
 [[rule]]
 section = "wants-and-pins"
 text = "sets `attempts` to 0. It then posts the notification."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater",
+]
+gap = "The notification isn't checked."
+ge = ["cli/src/DAL/Log/Wants.hs#keeps the pins of a blob"]
 
 [[rule]]
 section = "wants-and-pins"

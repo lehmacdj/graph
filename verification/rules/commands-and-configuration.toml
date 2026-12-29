@@ -252,14 +252,14 @@ app = "-"
 [[rule]]
 section = "how-ge-behaves"
 text = 'The warning says how many changes wait to be sent, also if there are none (above 100,000 it says "at least 100000")'
-ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#has the shared cases"]
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 
 [[rule]]
 section = "how-ge-behaves"
 text = "If the device is retired, it says so instead, and names `ge sync rejoin <dir>`, except for the cases of `move-pending` and `remote-changed` below, which come first. If the graph is paused, it says since when"
 ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#has the shared cases",
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
 ]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
@@ -284,7 +284,7 @@ gap = "Tests only show the error that an engine recorded."
 section = "how-ge-behaves"
 text = "it says that syncing isn't set up for it on this device, and names `ge sync add <dir>`"
 ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#has the shared cases",
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
 ]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
@@ -301,7 +301,7 @@ app = "-"
 section = "how-ge-behaves"
 text = "This device's clock differs from the object storage's by more than half of `maxDrift`."
 ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#has the shared cases",
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",
 ]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
@@ -310,7 +310,7 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 section = "how-ge-behaves"
 text = "There are notices, each with `ge sync dismiss <dir>` as the way to dismiss them"
 ge = [
-  "cli/src/DAL/Log/SyncWarningsSpec.hs#has the shared cases",
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",
 ]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
@@ -1174,7 +1174,7 @@ ge = "-"
 [[rule]]
 section = "settings-in-the-app"
 text = "They use the same cases, codes and words, which shared test cases check."
-ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#has the shared cases"]
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
 
 [[rule]]
