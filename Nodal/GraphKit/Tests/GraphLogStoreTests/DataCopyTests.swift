@@ -64,6 +64,17 @@ import Testing
             _ = try await set(data, index)
             #expect(try await copy(index)?.pathExtension == name)
         }
+        // Of a large text only the start is read, which can end in a character or a URL.
+        let large: [(Data, extension: String)] = [
+            (Data(repeating: 65, count: 70_000) + [0xff], "txt"),
+            (Data(String(repeating: "€", count: 30_000).utf8), "txt"),
+            (Data(String(repeating: "https://example.com/\r\n", count: 5_000).utf8), "uri"),
+            (Data(repeating: 65, count: 70_000 - 5_000) + Data(repeating: 0xff, count: 5_000), "data"),
+        ]
+        for (index, (data, name)) in large.enumerated() {
+            _ = try await set(data, 10 + index)
+            #expect(try await copy(10 + index)?.pathExtension == name)
+        }
         // a stated type counts unless the data is an image
         let (longest, tooLong) = (String(repeating: "1", count: 20), String(repeating: "0", count: 21))
         try await store.edit { graph in

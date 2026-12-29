@@ -52,8 +52,16 @@ extension LogStore {
             .flatMap { UTType($0 as String) }
     }
 
+    /// Goes by the first 64 KiB, since a text can have any size.
     private static func fileExtension(ofText content: Data) -> String? {
-        String(data: content, encoding: .utf8).flatMap(MediaType.init(ofText:))
+        let start = content.prefix(65_536)
+        let isCut = start.count < content.count
+        // The cut can go through a character of up to four bytes, and through a URL.
+        guard var text = (0...(isCut ? 3 : 0)).lazy
+            .compactMap({ String(data: start.dropLast($0), encoding: .utf8) }).first
+        else { return nil }
+        if isCut, let end = text.unicodeScalars.lastIndex(of: "\n") { text = String(text[..<end]) }
+        return MediaType(ofText: text)
             .flatMap { FileType.byMediaType[$0]?.extensions.first }
     }
 }
