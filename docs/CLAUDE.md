@@ -9,6 +9,7 @@
 
 ## Changing the specification
 
+- Docs are for the why, and for invariants that can't be gleaned from the code. What somebody can find out from the code and its tests doesn't belong here. An invariant that two programs or later versions must keep, such as what is stored, does.
 - Check claims about what is built against the code and its tests.
 - Changing a rule marked `(permanent)`, or the bytes in the shared vectors (except `writer-tags.json`), takes a new format version, which only the owner decides.
 - State only the current rule, with the reason and the rejected alternatives that somebody might suggest again. How it changed goes into the commit message, not into notes ("Refined …", "this used to say …").
