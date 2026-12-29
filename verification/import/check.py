@@ -361,7 +361,9 @@ def check_reading(want, got, folder, said):
     lists = {o for _, t, o in src.edges if t in rules.LISTS}
     for s, t, o in src.edges:
         if s in lists - {rules.URLS, rules.TAGS} - want.left_out and (
-                o in want.nodes and t not in rules.SYSTEM_LABELS
+                # (of what stays but is left out as a date, the end says it)
+                o in want.nodes - want.left_out
+                and t not in rules.SYSTEM_LABELS
                 and (s, o) not in listed):
             yield "LIST @%s lost @%s" % (s, o)
     yield from compare("new", ((

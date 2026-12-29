@@ -477,11 +477,13 @@ class Expected:
         self.system()
         self.tags = {o for s, _, o in self.kept if s == TAGS}
         self.lists = {o for _, t, o in self.kept if t in LISTS}
-        # An edge without a text names no type
-        kinds = {o for s, t, o in self.kept if s == MIME and t}
+        # An edge without a text names no type or extension, and neither does
+        # one that gets a system label
+        kinds = {o for s, t, o in self.kept
+                 if s == MIME and t and t not in SYSTEM_LABELS}
         members = self.tags | self.lists | {
-            o for s, t, o in self.kept
-            if s in kinds or s == EXTENSIONS and t}     # "" is no extension
+            o for s, t, o in self.kept if t not in SYSTEM_LABELS and (
+                s in kinds or s == EXTENSIONS and t)}
         became = {}
         for s, t, o in self.kept:
             if s == URLS:
