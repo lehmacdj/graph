@@ -79,6 +79,10 @@ import Testing
             "another column", "ALTER TABLE tombstone ADD COLUMN more INTEGER",
             undo: "ALTER TABLE tombstone DROP COLUMN more", "schema-damaged"),
         Damage(
+            "a missing table", "DROP TABLE sync_state",
+            undo: "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID",
+            "schema-damaged"),
+        Damage(
             "no clock", "UPDATE meta SET key = 'x' WHERE key = 'hlc_wall'",
             undo: "UPDATE meta SET key = 'hlc_wall' WHERE key = 'x'", "invalid-row"),
         Damage(
@@ -157,7 +161,8 @@ import Testing
         try await store.write { try $0.addNode(node(9)) }
     }
 
-    /// Tables of others don't stop it, nor does an index of ours that is gone.
+    /// Tables of others don't stop it unless SQLite's check finds damage in them, nor does an
+    /// index of ours that is gone.
     @Test func whatDoesNotMatter() async throws {
         let store = try await store()
         try await store.run(
@@ -214,24 +219,19 @@ import Testing
         #expect(try await store.maintenance() == nil)
     }
 
-    /// An index of the tables that lacks a row is cured by emptying them, also when a rebuild
-    /// goes on whose next change removes that row.
+    /// An index of the tables that has as many rows as its table, but another one, is cured by
+    /// emptying them, also when a rebuild goes on whose next change removes that row. SQLite
+    /// refuses the removal then.
     @Test(arguments: [false, true]) func wrongIndex(isGoingOn: Bool) async throws {
         let store = try scratch.store("g")
         try await store.write { try $0.insertEdge(edge(1, 2, 3)) }
+        let index = try await store.column("SELECT idx FROM edge")[0].int64!
         try await store.write { try $0.removeEdge(edge(1, 2, 3)) }
         let whole = try await store.state()
-        let index = try await store.rows(
-            "SELECT rootpage, sql FROM sqlite_schema WHERE name = 'edge_slo'")[0]
         try await store.run(
             """
-            PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'edge_slo';
-            PRAGMA writable_schema = RESET;
-            INSERT INTO edge VALUES (1, 0, '\(node(1))', '\(node(2))', '\(node(3))');
-            PRAGMA writable_schema = ON;
-            INSERT INTO sqlite_schema
-            VALUES ('index', 'edge_slo', 'edge', \(index[0].int64!), '\(index[1].text!)');
-            PRAGMA writable_schema = RESET
+            INSERT INTO edge VALUES (1, \(index), '\(node(9))', '\(node(2))', '\(node(3))');
+            \(store.unchecked("edge", index: "edge_slo", "UPDATE edge SET s = '\(node(1))'"))
             """)
         if isGoingOn {
             try await store.run(
@@ -240,11 +240,192 @@ import Testing
                 INSERT INTO meta VALUES ('maintenance', 'rebuilding')
                 """)
         }
-        #expect(try await store.rows("PRAGMA integrity_check") != [[.text("ok")]])
-        try await store.rebuildFromLog()
-        #expect(try await store.state() == whole)
-        #expect(try await store.maintenance() == nil)
-        #expect(try await store.rows("PRAGMA integrity_check") == [[.text("ok")]])
+        #expect(try await store.rows("PRAGMA quick_check") == [[.text("ok")]])
+        await #expect(throws: GraphStoreError.self) {
+            try await store.savepoint("DELETE FROM edge WHERE change = 1")
+        }
+        try await store.expectWhole(whole)
+    }
+
+    /// SQLite takes these rows for damage, which emptying the tables cures.
+    @Test(arguments: ["NULL", "x'00ff'"], [false, true])
+    func impossibleValue(value: String, isGoingOn: Bool) async throws {
+        let store = try await store()
+        let whole = try await store.state()
+        if isGoingOn { try await rewind(store) }
+        try await store.run(store.unchecked("edge", "UPDATE edge SET s = \(value) WHERE change = 1"))
+        #expect(try await store.rows("PRAGMA quick_check") != [[.text("ok")]])
+        try await store.expectWhole(whole)
+    }
+
+    /// As after a kill before the last change of this device was applied.
+    private func rewind(_ store: LogStore) async throws {
+        try await store.run(
+            """
+            INSERT INTO meta VALUES ('maintenance', 'rebuilding');
+            DELETE FROM data WHERE change = 4; UPDATE change SET state = 1 WHERE n = 4
+            """)
+    }
+
+    /// Random damage in the pages of the tables that a rebuild empties, and of their indexes: at
+    /// each run other bytes, or a way to any other page of the database, the log's included. The
+    /// rebuild makes the right tables, or it refuses and leaves the file as it is.
+    @Test func randomDamage() async throws {
+        let (template, wholes) = try await {
+            var files: [Data] = [], wholes: [[String]] = []
+            for isGoingOn in [false, true] {
+                let store = try await store("template-\(isGoingOn)")
+                // Enough for ways in the trees.
+                for part in 0..<4 {
+                    try await store.write { change in
+                        for n in 0..<150 {
+                            try change.insertEdge(edge(100 + n, part, 200 + n))
+                            try change.setData(
+                                .inline(Data("\(part) \(n)".utf8)), of: node(100 + n))
+                        }
+                    }
+                }
+                wholes.append(try await store.state())
+                if isGoingOn { try await rewind(store) }
+                _ = try await store.rows("PRAGMA wal_checkpoint(TRUNCATE)")
+                files.append(try Data(contentsOf: store.directory.appending(path: "graph.sqlite3")))
+            }
+            return (files, wholes)
+        }()
+        let roots = try await scratch.roots(in: "template-false", [
+            "edge", "node", "node_time", "tombstone", "data", "edge_slo", "edge_los", "edge_ols",
+            "node_n", "data_n", "data_hash",
+        ])
+        let directory = scratch.root.appending(path: "damaged")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let path = directory.appending(path: "graph.sqlite3")
+        var finished = 0
+        let runs = 120
+        for seed in 0..<runs {
+            var random = SeededRandom(state: UInt64(seed))
+            let isGoingOn = seed % 4 == 0
+            var file = DatabasePages(bytes: template[isGoingOn ? 1 : 0])
+            let pages = roots.flatMap { file.tree(from: $0) }
+            let inner = pages.filter { file.isInner($0) }
+            #expect(inner.count > 3)
+            if seed % 3 == 0 {
+                file.setLastWay(
+                    of: inner.randomElement(using: &random)!,
+                    to: Int.random(in: 1...file.count, using: &random))
+            } else {
+                let place = (pages.randomElement(using: &random)! - 1) * file.size
+                    + Int.random(in: 0..<file.size - 40, using: &random)
+                for offset in 0..<Int.random(in: 1...40, using: &random) {
+                    file.bytes[place + offset] = .random(in: 0...255, using: &random)
+                }
+            }
+            for name in ["graph.sqlite3-wal", "graph.sqlite3-shm"] {
+                try? FileManager.default.removeItem(at: directory.appending(path: name))
+            }
+            try file.bytes.write(to: path)
+            let isFinished = try await {
+                let store = try LogStore(at: directory, options: scratch.options)
+                do {
+                    try await store.rebuildFromLog()
+                } catch LogStoreError.rebuildRefused(let because, let refusal) {
+                    #expect(because.hasSuffix("(database-damaged)"), "seed \(seed): \(because)")
+                    #expect(refusal.isUnfinished == isGoingOn)
+                    return false
+                }
+                #expect(try await store.state() == wholes[isGoingOn ? 1 : 0], "seed \(seed)")
+                #expect(try await store.maintenance() == nil)
+                #expect(try await store.rows("PRAGMA integrity_check") == [[.text("ok")]])
+                return true
+            }()
+            finished += isFinished ? 1 : 0
+            if !isFinished {
+                // Closing it has written into the file whatever was saved.
+                #expect(try Data(contentsOf: path) == file.bytes, "seed \(seed)")
+            }
+        }
+        #expect(finished > runs / 2 && finished < runs)
+    }
+
+    /// Bytes of an invalid change that give no id, or that can't be read, excuse nothing else:
+    /// a page of the log in the list of free ones would be written over.
+    @Test(arguments: [false, true]) func unreadableChangeExcusesNothingElse(
+        isUnreadable: Bool
+    ) async throws {
+        let (directory, root) = try await {
+            let store = try await store()
+            // Bytes of the invalid change, over several pages
+            try await store.run(
+                """
+                UPDATE change SET bytes = CAST(zeroblob(20000) AS BLOB), length = 20000 WHERE state = 4;
+                CREATE TABLE other (a); INSERT INTO other VALUES (zeroblob(100000)); DROP TABLE other
+                """)
+            _ = try await store.rows("PRAGMA wal_checkpoint(TRUNCATE)")
+            return (store.directory, try await store.column(
+                "SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_change_1'"
+            )[0].int64!)
+        }()
+        let path = directory.appending(path: "graph.sqlite3")
+        var file = DatabasePages(bytes: try Data(contentsOf: path))
+        if isUnreadable {
+            let page = try #require((2...file.count).first { page in
+                let start = (page - 1) * file.size
+                return file.bytes[start..<start + 4] != Data(count: 4)
+                    && file.bytes[start + 4..<start + file.size].allSatisfy { $0 == 0 }
+            })
+            file.set([0x7f, 0xff, 0xff, 0xff], at: (page - 1) * file.size)
+        }
+        try file.bytes.write(to: path)
+        let sound = scratch.root.appending(path: "sound")
+        try FileManager.default.copyItem(at: directory, to: sound)
+        // By itself it stops nothing.
+        try await LogStore(at: sound, options: scratch.options).rebuildFromLog()
+
+        // The first page that the list names is one of the log now.
+        let trunk = file.number(at: 32)
+        file.set(
+            withUnsafeBytes(of: UInt32(root).bigEndian) { Array($0) },
+            at: (trunk - 1) * file.size + 8)
+        try file.bytes.write(to: path)
+        let before = file.bytes
+        try await {
+            let store = try LogStore(at: directory, options: scratch.options)
+            await #expect {
+                try await store.rebuildFromLog()
+            } throws: {
+                "\($0)".hasSuffix("(database-damaged)")
+            }
+            #expect(try await store.maintenance() == nil)
+        }()
+        #expect(try Data(contentsOf: path) == before)
+    }
+
+    /// Whatever stops it, the user learns in which state the graph is.
+    @Test func saysThatItIsUnfinished() async throws {
+        let store = try await store()
+        try await interrupt(store)
+        try await store.run("DELETE FROM meta WHERE key = 'mode'")
+        await #expect {
+            try await store.rebuildFromLog()
+        } throws: {
+            $0 is LogStoreError && "\($0)".hasPrefix("This graph is only partly rebuilt")
+        }
+    }
+
+    /// The edits that only this device has are never given up without a word.
+    @Test func saysHowTheEditsAreKept() {
+        func text(_ mode: LogStore.Mode?, isUnfinished: Bool, unsent: Int?) -> String {
+            "\(RebuildRefusal(directory: "/g", isUnfinished: isUnfinished, isDamage: true, mode: mode, unsent: unsent))"
+        }
+        #expect(text(.local, isUnfinished: false, unsent: 3).contains("only a backup can take its"))
+        let synced = text(.synced, isUnfinished: false, unsent: 3)
+        #expect(synced.contains("`ge sync repair /g` sends what only this device has"))
+        #expect(synced.contains("once the directory /g is moved away as a whole. Keep that one"))
+        let stuck = text(.synced, isUnfinished: true, unsent: 3)
+        #expect(stuck.contains("3 changes aren't uploaded"))
+        #expect(stuck.contains("no command can send it from there now, so keep the directory"))
+        #expect(!stuck.contains("ge sync repair"))
+        #expect(!text(.synced, isUnfinished: true, unsent: 0).contains("no command"))
+        #expect(text(.synced, isUnfinished: true, unsent: nil).contains("no command can send it"))
     }
 
     /// Damaged pages that applying would meet only after the tables are empty: those that are
@@ -292,6 +473,96 @@ import Testing
         }
         #expect(try await everything(store) == before)
         #expect(try await store.maintenance() == (isGoingOn ? .rebuilding : nil))
+    }
+}
+
+extension LogStore {
+    /// SQL that runs this one while SQLite knows neither what the columns of the table must hold
+    /// nor this index.
+    fileprivate nonisolated func unchecked(
+        _ table: String, index: String? = nil, _ sql: String
+    ) -> String {
+        """
+        CREATE TEMP TABLE kept AS SELECT * FROM sqlite_schema WHERE name IN ('\(table)', '\(index ?? "")');
+        PRAGMA writable_schema = ON;
+        UPDATE sqlite_schema SET sql = replace(replace(sql, 'STRICT, ', ''), ' NOT NULL', '')
+        WHERE name = '\(table)';
+        DELETE FROM sqlite_schema WHERE name = '\(index ?? "")';
+        PRAGMA writable_schema = RESET;
+        \(sql);
+        PRAGMA writable_schema = ON;
+        UPDATE sqlite_schema SET sql = (SELECT sql FROM kept WHERE name = '\(table)')
+        WHERE name = '\(table)';
+        INSERT INTO sqlite_schema SELECT * FROM kept WHERE name <> '\(table)';
+        PRAGMA writable_schema = RESET; DROP TABLE kept
+        """
+    }
+
+    fileprivate func savepoint(_ sql: String) throws { try db.savepoint { try db.run(sql) } }
+
+    fileprivate func expectWhole(
+        _ whole: [String], _ location: SourceLocation = #_sourceLocation
+    ) async throws {
+        try await rebuildFromLog()
+        #expect(try state() == whole, sourceLocation: location)
+        #expect(try maintenance() == nil, sourceLocation: location)
+        #expect(try rows("PRAGMA integrity_check") == [[.text("ok")]], sourceLocation: location)
+    }
+}
+
+extension Scratch {
+    fileprivate func roots(in graph: String, _ names: [String]) async throws -> [Int] {
+        let store = try LogStore(at: root.appending(path: graph), options: options)
+        let rows = try await store.rows("SELECT name, rootpage FROM sqlite_schema")
+        return names.map { name in
+            Int(rows.first { $0[0].text == name }![1].int64!)
+        }
+    }
+}
+
+/// The file of a database, whose pages count from 1.
+private struct DatabasePages {
+    var bytes: Data
+
+    var size: Int { Int(bytes[16]) << 8 | Int(bytes[17]) }
+    var count: Int { bytes.count / size }
+
+    func number(at place: Int, length: Int = 4) -> Int {
+        bytes[place..<place + length].reduce(0) { $0 << 8 | Int($1) }
+    }
+
+    mutating func set(_ new: [UInt8], at place: Int) {
+        bytes.replaceSubrange(place..<place + new.count, with: new)
+    }
+
+    /// Whether it is a page of a B-tree with ways to others.
+    func isInner(_ page: Int) -> Bool { [2, 5].contains(bytes[(page - 1) * size]) }
+
+    /// The page with this number and all below it.
+    func tree(from page: Int) -> [Int] {
+        let start = (page - 1) * size
+        guard isInner(page) else { return [page] }
+        let cells = (0..<number(at: start + 3, length: 2)).map {
+            number(at: start + number(at: start + 12 + 2 * $0, length: 2))
+        }
+        return [page] + (cells + [number(at: start + 8)]).flatMap(tree)
+    }
+
+    mutating func setLastWay(of page: Int, to other: Int) {
+        set(withUnsafeBytes(of: UInt32(other).bigEndian) { Array($0) }, at: (page - 1) * size + 8)
+    }
+}
+
+/// SplitMix64: the same numbers in each run
+private struct SeededRandom: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9e37_79b9_7f4a_7c15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
+        return z ^ (z >> 31)
     }
 }
 

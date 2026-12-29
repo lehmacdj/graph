@@ -157,14 +157,17 @@ import Testing
     @Test(arguments: [false, true]) func otherErrorsStopIt(meanwhile: Bool) async throws {
         let (store, _) = try await store(with: "DROP TABLE change_part", meanwhile: meanwhile)
         try await store.receive([try operation([.addNode(node(4), created: nil)])], at: 4)
-        await #expect(throws: GraphStoreError.self) { try await store.rebuildFromLog() }
+        await store.expectRefusal(
+            .damagedDatabase("the table \"change_part\" is missing", code: "schema-damaged"))
         #expect(try await store.maintenance() == nil)
         #expect(try await store.states() == [4, 4, 4, 3])
         #expect(try await store.count("node") == 1)
     }
 
-    /// SQLite can't read the bytes of the change, in its row or in one of its parts. It would
-    /// refuse to write anything if the transaction that empties the tables read them.
+    /// SQLite can't read the bytes of the change. It would refuse to write anything if the
+    /// transaction that empties the tables read them. If they are in several parts, its check
+    /// stops there, so nobody knows whether it would find something else, and the rebuild
+    /// refuses.
     @Test(arguments: [100_000, 20_000]) func corruptPage(itemCap: Int) async throws {
         let large = try operation((0..<2_000).map { .addNode(node($0), created: nil) })
         // Closed before its file is read and written here, which only SQLite may do until then
@@ -196,9 +199,15 @@ import Testing
             guard case GraphStoreError.sqlite(let code, _, _) = $0 else { return false }
             return code & 0xff == 11 /* SQLITE_CORRUPT */
         }
-        try await store.rebuildFromLog()
-        #expect(try await store.states() == [4, 3])
-        #expect(try await store.nodeExists(node(4)))
+        if itemCap < large.count {
+            await store.expectRefusal(.damagedDatabase(
+                "SQLite's check found: database disk image is malformed", code: "database-damaged"))
+            #expect(try await store.states() == [4, 4])
+        } else {
+            try await store.rebuildFromLog()
+            #expect(try await store.states() == [4, 3])
+            #expect(try await store.nodeExists(node(4)))
+        }
         #expect(try await store.maintenance() == nil)
     }
 

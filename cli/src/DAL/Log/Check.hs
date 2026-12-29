@@ -64,8 +64,9 @@ data Cure
     MakeDirectory
   | -- | that too, once what is in its place has been moved away
     ReplaceDirectory
-  | -- | dropping an index or a trigger that another program made
-    DropForeign
+  | -- | nothing of ours: another program made an index or a trigger. Whether a
+    -- rebuild refuses because of it
+    Foreign Bool
   | -- | It is no damage, but something that couldn't be checked.
     Unchecked
   deriving stock (Eq, Ord, Show)
@@ -113,7 +114,11 @@ shortened most t = if T.compareLength t most == GT then T.take most t <> "…" e
 -- | Do a part of the check, named as in "… can't be read". If the database can't
 -- be read in it, that is damage, and the other parts go on.
 part :: Report -> Text -> IO a -> IO (Maybe a)
-part report what action = do
+part report = partCuredBy report Replace
+
+-- | The same, given what helps if the database can't be read in this part
+partCuredBy :: Report -> Cure -> Text -> IO a -> IO (Maybe a)
+partCuredBy report cure what action = do
   report.trial.onPart what
   (Just <$> action)
     `catches` [ Handler \(e :: SQLError) ->
@@ -126,7 +131,7 @@ part report what action = do
               ]
   where
     unreadable why = do
-      foundOne report Replace "database-damaged" (what <> " can't be read: " <> why)
+      foundOne report cure "database-damaged" (what <> " can't be read: " <> why)
       Nothing <$ notChecked report "check-incomplete" ("the rest of " <> what)
 
 isDamage :: SQLError -> Bool
@@ -209,12 +214,17 @@ data Outcome = Outcome
     mode :: Maybe Mode,
     -- | whether a rebuild can read all that it has to, and isn't refused
     canRebuild :: Bool,
+    -- | whether a newer program wrote what a rebuild has to read
+    needsNewer :: Bool,
+    maintenance :: Maybe Text,
+    -- | how many changes aren't uploaded, if that can be read
+    unsent :: Maybe Int,
     -- | why @ge sync repair@ would be refused, if it would
     noRepair :: Maybe Text
   }
 
 noOutcome :: Outcome
-noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, noRepair = Just "its database can't be read"}
+noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, needsNewer = False, maintenance = Nothing, unsent = Nothing, noRepair = Just "its database can't be read"}
 
 -- | What helps against these problems, for the graph in this directory. A command is
 -- named only if it isn't refused. The files come first: ge backup, which is named
@@ -237,9 +247,9 @@ advice dir outcome problems =
            <> " makes the directory again. After that, the files that were in it have to come from a backup"
        | helps ReplaceDirectory
        ]
-    <> [ "What no graph has was made by another program than those of the graph, and can stop edits and"
-           <> " a rebuild. The commands above that drop it change nothing else in the graph. Then run fsck again"
-       | helps DropForeign
+    <> [ "What no graph has was made by another program. Whoever made it has to remove it there. Then run"
+           <> " fsck again"
+       | helps (Foreign True) || helps (Foreign False)
        ]
     <> [ "A file that is missing or damaged here can be copied from a backup of the graph, to the"
            <> " same place in blobs/"
@@ -257,11 +267,11 @@ advice dir outcome problems =
                <> shellCommand ("ge sync rebuild " <> shellWord dir)
                <> ". It needs the sync service of the Nodal app, also for a graph that isn't synced"
            else
-             "The tables could be made again from the log, but not now: more of the database is damaged or"
-               <> " can't be read, or the graph is being changed"
+             "The tables could be made again from the log, but a rebuild refuses now, since " <> refusal
        | helps Rebuild
        ]
-    <> [ "Nothing repairs a damaged log or database file in place. Keep the graph's directory. "
+    <> [ "Nothing repairs in place a damaged log, or anything else that a rebuild doesn't make again."
+           <> " Keep the graph's directory. "
            <> case outcome.mode of
              Just Synced -> joinAgain
              Just Local -> useBackup
@@ -270,15 +280,29 @@ advice dir outcome problems =
        ]
   where
     helps cure = cure `elem` map fst problems
-    useBackup = "Use a backup if you have one; what was edited since it was made is missing from it"
+    refusal
+      | helps Replace = "more than those tables is damaged. What helps against that is said below"
+      | helps (Foreign True) = "the database has what no graph has. It can run once that is removed"
+      | outcome.needsNewer = "a newer program wrote some changes. Update the Nodal app and ge, and run fsck again"
+      | Just what <- outcome.maintenance, what /= "rebuilding" = "the graph is being changed (" <> what <> "). Run fsck again when that is done"
+      | otherwise = "not all of the log could be read, as said above. Run fsck again when it can be"
+    useBackup = "Only a backup can take its place; what was edited since it was made is missing from it"
     joinAgain =
-      sendUnsent <> ". Then move the directory away as a whole and join the graph again with ge sync join"
+      sendUnsent <> ". Then move the directory away as a whole and join the graph again with ge sync join. Keep the old one"
     sendUnsent = case outcome.noRepair of
       Nothing ->
         "While the sync service runs, "
           <> shellCommand ("ge sync repair " <> shellWord dir)
           <> " sends what only this device has, as far as it can be read"
-      Just why -> "What only this device has could be sent by ge sync repair, but not now, since " <> why
+      -- (the sync service goes on with a rebuild before it sends anything)
+      Just why -> case outcome.unsent of
+        Just 0 -> "Every change is uploaded"
+        unsent ->
+          maybe "What isn't uploaded" (\n -> counted n "change" <> (if n == 1 then " isn't uploaded. What it says" else " aren't uploaded. What they say")) unsent
+            <> " is only in this directory"
+            <> if outcome.maintenance == Just "rebuilding"
+              then ", and no command can send it from there, since the rebuild can't go on"
+              else ". ge sync repair could send it, but not now, since " <> why
 
 -- | What a rebuild promises
 keepsTheLog :: Maybe Mode -> Text
@@ -322,16 +346,20 @@ copyForCheck report checkThere source scratch = do
 -- scratch directory and the copy in it
 checkCopy :: Report -> FilePath -> FilePath -> Connection -> IO Outcome
 checkCopy report source scratch copy = do
-  _ <- part report "SQLite's own check" (checkDatabase report copy)
+  isCured <- fromMaybe False <$> part report "SQLite's own check" (checkDatabase report scratch copy)
+  -- for the tables that a rebuild empties
+  let partOfTables = partCuredBy report (if isCured then Rebuild else Replace)
   try (handle (throwIO . databaseFailure) (checkGraph source copy)) >>= \case
     Left (e :: UserError) -> noOutcome <$ notChecked report "check-incomplete" ("what the database holds: " <> tshow e)
     Right () -> withReplay scratch \replay -> do
-      _ <- part report "the schema of the database" (checkSchema report source copy)
+      _ <- part report "the schema of the database" (checkSchema report copy)
       (mode, maintenance, isRetired, graph) <- fromMaybe (Nothing, Nothing, False, Nothing) <$> part report "the table meta" (stateOf copy)
       let isRebuilding = maintenance == Just "rebuilding"
-      _ <- part report "the tables beside the log" (checkRows report copy isRebuilding)
+      _ <- part report "the tables beside the log" (checkRows report copy)
+      -- (what damaged tables name says nothing of the log)
+      unless isCured . void $ part report "what the tables name" (checkNamed report copy isRebuilding)
       logged <- part report "the log" (checkLog report copy replay isRebuilding)
-      isDamaged <- any ((`elem` [Replace, DropForeign]) . fst) . keys <$> readIORef report.problems
+      isDamaged <- any ((`elem` [Replace, Foreign True]) . fst) . keys <$> readIORef report.problems
       entry <- configured source
       let readsAll = maybe False (\l -> l.unusable == 0 && l.newer == 0) logged
           canRebuild = readsAll && not isDamaged && (isNothing maintenance || isRebuilding)
@@ -353,13 +381,14 @@ checkCopy report source scratch copy = do
         | otherwise -> void $ part report "what the log gives" do
             replayLog copy replay
             for_ comparedTables \table ->
-              part report ("the table " <> table.name) (compareTable report replay table)
+              partOfTables ("the table " <> table.name) (compareTable report replay table)
             differs <- any (("tables-differ: " `isPrefixOf`) . snd) . keys <$> readIORef report.problems
             for_ logged \l ->
               when (differs && l.needlesslyWaiting > 0) . report.say $
                 (if l.needlesslyWaiting == 1 then "1 change that this ge can read waits" else tshow l.needlesslyWaiting <> " changes that this ge can read wait")
                   <> " for an update of the sync service, without effect until then, also after a rebuild"
       unless (maybe False (\l -> l.unread == 0 && l.newer == 0) logged) $ notChecked report "check-incomplete" "files that only the changes name which can't be read"
+      unsent <- part report "how many changes aren't uploaded" (query copy "SELECT count(*) FROM change WHERE not_sent = 1" [])
       files <- fromMaybe 0 <$> part report "the names of files" (checkFiles report source mode replay)
       pure
         Outcome
@@ -367,6 +396,9 @@ checkCopy report source scratch copy = do
             files,
             mode,
             canRebuild,
+            needsNewer = maybe False ((> 0) . (.newer)) logged,
+            maintenance,
+            unsent = headMay [fromIntegral count | [SQLInteger count] <- fold unsent],
             noRepair =
               if
                 | isNothing mode || isNothing graph -> Just "its mode, its graph id or its device id can't be read"
@@ -376,8 +408,12 @@ checkCopy report source scratch copy = do
                     if
                       | Just e.place.graph /= graph ->
                           Just "the sync service is set up for another graph in this directory"
-                      | isJust e.pausedSince || isJust e.origin || not (null e.recoveries) ->
-                          Just "its syncing is paused, or a move or a merge isn't finished"
+                      | isJust e.origin || not (null e.recoveries) -> Just "a move or a merge of it isn't finished"
+                      | isJust e.pausedSince ->
+                          Just $
+                            "its syncing is paused. "
+                              <> shellCommand ("ge sync resume " <> shellWord (pack source))
+                              <> " starts it again. Then run fsck again"
                       | otherwise -> Nothing
                 | otherwise -> Just "the graph isn't set up to sync on this device"
           }
@@ -407,31 +443,37 @@ stateOf copy = do
 maintenances :: Text
 maintenances = "'joining', 'rebuilding', 'migrating', 'removing'"
 
--- | SQLite's own check, of its pages and of what it knows of the rows and indexes
-checkDatabase :: Report -> Connection -> IO ()
-checkDatabase report copy = do
+-- | SQLite's own check, of its pages and of what it knows of the rows and indexes.
+-- Whether it finds damage that emptying the tables cures which a rebuild makes again.
+-- This is tried on the copy, in this directory, as the rebuild does it.
+checkDatabase :: Report -> FilePath -> Connection -> IO Bool
+checkDatabase report scratch copy = do
   damage <- damageOf most copy
+  isCured <-
+    if null damage
+      then pure False
+      else handle (\(_ :: SQLError) -> pure False) $
+        bracket (openConnection (scratch </> databaseFileName)) closeDatabase \conn -> do
+          executeScript conn $
+            "BEGIN IMMEDIATE; " <> concat ["DELETE FROM " <> table.name <> "; " | table <- comparedTables]
+          null <$> damageOf 1 conn
   for_ damage \problem ->
     foundOne
       report
-      (if any (`isSuffixOf` problem) curedIndexes then Rebuild else Replace)
+      (if isCured then Rebuild else Replace)
       "database-damaged"
       ("SQLite's check of the database found: " <> shortened 300 (intercalate ", " (T.lines problem)))
   when (length damage >= most) $
     report.say "SQLite's check stopped there, and there may be more"
+  pure isCured
   where
     most = 20
-    -- the indexes that are emptied with the tables that a rebuild makes again. (It
-    -- says "row 3 missing from index edge_slo" and "wrong # of entries in index
-    -- edge_slo".)
-    curedIndexes =
-      [" index " <> index | index <- ["edge_slo", "edge_los", "edge_ols", "node_n", "data_n", "data_hash"]]
 
 -- | Compare the tables and indexes with those that every graph has. SQLite's check
 -- doesn't miss one that is gone. One that is too much, such as a unique index or a
 -- trigger, can stop edits, and the sync service refuses to rebuild the tables with it.
-checkSchema :: Report -> FilePath -> Connection -> IO ()
-checkSchema report source copy = do
+checkSchema :: Report -> Connection -> IO ()
+checkSchema report copy = do
   expected <- bracket (openConnection ":memory:") closeDatabase \conn -> do
     executeScript conn schema
     query conn "SELECT name, CAST(sql AS BLOB) FROM sqlite_schema WHERE sql IS NOT NULL" []
@@ -451,47 +493,33 @@ checkSchema report source copy = do
         \ AND name NOT IN ("
           <> intercalate ", " (map (const "?") names)
           <> ")"
-      -- SQLite drops nothing with a name like its own, and other names could need more
-      -- quoting than the shell's
-      canDrop = "type IN ('index', 'trigger') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT GLOB '*[^A-Za-z0-9_]*' AND octet_length(name) BETWEEN 1 AND 100"
-  for_ [(DropForeign, canDrop), (Replace, "NOT (" <> canDrop <> ")")] \(cure, condition) -> do
+      ofRebuild =
+        "type IN ('index', 'trigger') AND tbl_name COLLATE NOCASE IN ('meta', 'change', 'change_part', 'edge', 'node',\
+        \ 'node_time', 'tombstone', 'data', 'sync_state')"
+  for_ [(True, ofRebuild), (False, "NOT (" <> ofRebuild <> ")")] \(isRefused, condition) -> do
     count <- query copy ("SELECT count(*)" <> others <> " AND " <> condition) (map SQLText names)
     examples <- query copy ("SELECT type, " <> cell "name" <> others <> " AND " <> condition <> " LIMIT " <> tshow mostDescribed) (map SQLText names)
     unless (null examples) $
       found
         report
-        cure
+        (Foreign isRefused)
         "schema-damaged"
         (sum [fromIntegral n | [SQLInteger n] <- count])
         [ "the database has something that no graph has: "
             <> unwords (map shownCell row)
-            <> if cure == DropForeign then ". " <> dropping row <> " drops it" else ""
+            <> (if isRefused then ". A rebuild refuses because of it" else "")
         | row <- examples
         ]
   where
-    -- given its type and name
-    dropping row =
-      let statement = "DROP " <> unwords [if t == "index" then "INDEX" else "TRIGGER" | SQLText t <- row] <> unwords [" \"" <> decodeLatin1 name <> "\"" | SQLBlob name <- row]
-       in shellCommand ("sqlite3 " <> shellWord (pack (source </> databaseFileName)) <> " " <> shellWord statement)
     inWords = \case
       SQLBlob sql -> Just (words (decodeLatin1 sql))
       _ -> Nothing
 
 -- | Check what other tables than those that the log gives have, as far as
--- docs/storage-sync-next/local-database.md says what it must be, given whether a
--- rebuild is going on
-checkRows :: Report -> Connection -> Bool -> IO ()
-checkRows report copy isRebuilding = do
-  when isRebuilding $ look Rebuild (map ofPending ["edge", "node", "data"])
-  look Replace checks
+-- docs/storage-sync-next/local-database.md says what it must be
+checkRows :: Report -> Connection -> IO ()
+checkRows report copy = checkConditions report copy Replace checks
   where
-    look cure conditions =
-      for_ conditions \(code, what, condition) ->
-        query copy ("SELECT count(*) FROM " <> condition) [] >>= \case
-          [[SQLInteger 0]] -> pure ()
-          rows ->
-            foundOne report cure code $
-              what <> ": " <> intercalate ", " [counted (fromIntegral count) "time" | [SQLInteger count] <- rows]
     metaRow key valid =
       ( "invalid-row",
         "the table meta lacks a valid " <> key,
@@ -499,20 +527,6 @@ checkRows report copy isRebuilding = do
       )
     invalid table condition =
       ("invalid-row", "a row of the table " <> table <> " is invalid", table <> " WHERE " <> condition)
-    -- a rebuild would drop these
-    ofLostChange table states =
-      ( "log-incomplete",
-        "the table " <> table <> " names a change that the log doesn't have, so the log may have lost its last changes",
-        table <> " t LEFT JOIN change c ON c.n = t.change WHERE c.n IS NULL" <> states
-      )
-    ofUnapplied = " OR c.state IN (0, 2)"
-    -- a change is applied whole or not at all, and never twice. A rebuild that meets
-    -- this empties the tables again
-    ofPending table =
-      ( "invalid-row",
-        "the table " <> table <> " has something of a change that is still to be applied",
-        table <> " t JOIN change c ON c.n = t.change WHERE c.state = 1"
-      )
     checks :: [(Text, Text, Text)]
     checks =
       [ metaRow "graph_id" "typeof(value) = 'blob' AND octet_length(value) = 16",
@@ -540,10 +554,6 @@ checkRows report copy isRebuilding = do
           "a change names a previous one that the log doesn't have, which may have lost its last changes",
           "change c LEFT JOIN change p ON p.n = c.previous WHERE c.previous IS NOT NULL AND p.n IS NULL"
         ),
-        ofLostChange "edge" ofUnapplied,
-        ofLostChange "node" ofUnapplied,
-        ofLostChange "data" ofUnapplied,
-        ofLostChange "tombstone" "",
         invalid "change" "state = 4 AND octet_length(device) <> 16",
         ( "invalid-row",
           "a part of a large change is there without its change",
@@ -565,6 +575,38 @@ checkRows report copy isRebuilding = do
           "octet_length(device) <> 16 OR (retired_ms IS NULL) <> (retired_by IS NULL) OR octet_length(retired_by) <> 16",
         invalid "blob_want" "octet_length(hash) <> 32 OR pinned NOT BETWEEN 1 AND 7 OR attempts < 0"
       ]
+
+-- | Check what changes the tables name that the log gives, given whether a rebuild is
+-- going on
+checkNamed :: Report -> Connection -> Bool -> IO ()
+checkNamed report copy isRebuilding = do
+  when isRebuilding $ checkConditions report copy Rebuild (map ofPending ["edge", "node", "data"])
+  checkConditions report copy Replace $
+    ofLostChange "" "tombstone" : map (ofLostChange " OR c.state IN (0, 2)") ["edge", "node", "data"]
+  where
+    -- a rebuild would drop these
+    ofLostChange states table =
+      ( "log-incomplete",
+        "the table " <> table <> " names a change that the log doesn't have, so the log may have lost its last changes",
+        table <> " t LEFT JOIN change c ON c.n = t.change WHERE c.n IS NULL" <> states
+      )
+    -- a change is applied whole or not at all, and never twice. A rebuild that meets
+    -- this empties the tables again
+    ofPending table =
+      ( "invalid-row",
+        "the table " <> table <> " has something of a change that is still to be applied",
+        table <> " t JOIN change c ON c.n = t.change WHERE c.state = 1"
+      )
+
+-- | Look for rows that must not be, given their code, what they are, and where to look
+checkConditions :: Report -> Connection -> Cure -> [(Text, Text, Text)] -> IO ()
+checkConditions report copy cure conditions =
+  for_ conditions \(code, what, condition) ->
+    query copy ("SELECT count(*) FROM " <> condition) [] >>= \case
+      [[SQLInteger 0]] -> pure ()
+      rows ->
+        foundOne report cure code $
+          what <> ": " <> intercalate ", " [counted (fromIntegral count) "time" | [SQLInteger count] <- rows]
 
 -- * The log
 

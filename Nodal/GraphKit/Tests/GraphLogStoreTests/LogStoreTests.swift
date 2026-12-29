@@ -2163,10 +2163,7 @@ import Testing
             INSERT INTO meta VALUES ('maintenance', 'rebuilding')
             """)
         let before = try await store.state()
-        let reason = "\(LogStoreError.rebuildNeedsUpgrade(id(newer)))"
-        await #expect(throws: LogStoreError.rebuildUnfinished(because: reason)) {
-            try await store.rebuildFromLog()
-        }
+        await store.expectRefusal(.rebuildNeedsUpgrade(id(newer)), isUnfinished: true)
         #expect(try await store.maintenance() == .rebuilding)
         #expect(try await store.state() == before)
     }
@@ -2178,7 +2175,11 @@ import Testing
         let before = try await store.state()
         func refuses(_ error: LogStoreError, _ damage: String) async throws {
             try await store.run("CREATE TEMP TABLE saved AS SELECT * FROM change; \(damage)")
-            await #expect(throws: error) { try await store.rebuildFromLog() }
+            if case .damagedChange = error {
+                await store.expectRefusal(error)
+            } else {
+                await #expect(throws: error) { try await store.rebuildFromLog() }
+            }
             #expect(try await store.maintenance() == nil)
             #expect(try await store.count("node") == 3)
             try await store.run(
@@ -2232,10 +2233,13 @@ import Testing
         try await store.write { for n in 1...20 { try $0.addNode(node(n)) } }
         let before = try await store.state().count
         calls.withLock { $0 = 0 }
-        await #expect(
-            throws: isDamaged
-                ? LogStoreError.damagedChange(id(newer).hex) : .rebuildNeedsUpgrade(id(newer))
-        ) { try await store.rebuildFromLog() }
+        if isDamaged {
+            await store.expectRefusal(.damagedChange(id(newer).hex))
+        } else {
+            await #expect(throws: LogStoreError.rebuildNeedsUpgrade(id(newer))) {
+                try await store.rebuildFromLog()
+            }
+        }
         #expect(calls.withLock { $0 } > 0)
         #expect(try await store.maintenance() == nil)
         #expect(try await store.count("node") == 21)

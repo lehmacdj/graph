@@ -226,6 +226,16 @@ spec_fsckSQLite = do
       out `shouldNotSatisfy` ("tables-differ" `isInfixOf`)
       isDamaged Rebuilding ["index edge_slo", "(database-damaged)"] dir
       tryRebuild Rebuilding [] dir
+    for_ [("NULL", "no value"), ("x'00ff'", "bytes")] \(value, title) ->
+      rebuilt
+        ("an edge from " <> title <> ", which SQLite's own check finds")
+        ( "PRAGMA writable_schema = ON; UPDATE sqlite_schema SET sql = replace(replace(sql, 'STRICT, ', ''), 's TEXT NOT NULL', 's TEXT')\
+          \ WHERE name = 'edge'; PRAGMA writable_schema = RESET; UPDATE edge SET s = "
+            <> value
+            <> " WHERE change = 2; PRAGMA writable_schema = ON; UPDATE sqlite_schema SET sql = replace(replace(sql,\
+               \ 's TEXT', 's TEXT NOT NULL'), 'WITHOUT', 'STRICT, WITHOUT') WHERE name = 'edge'; PRAGMA writable_schema = RESET"
+        )
+        ["SQLite's check of the database found: ", "(database-damaged)", "The tables can be made again from the log"]
     it "many, of which it names a few" $ inGraph \dir -> do
       sql
         dir
@@ -239,11 +249,15 @@ spec_fsckSQLite = do
   describe "finds damage that no rebuild cures:" do
     let lost title statements = damagedBy title statements NoRebuild
         skipsTables = "could not check whether the tables have what the log gives"
-        backup = "Use a backup if you have one; what was edited since it was made is missing from it"
+        backup = "Keep the graph's directory. Only a backup can take its place; what was edited since it was made is missing from it"
     lost
       "a change with another byte"
       "UPDATE change SET bytes = CAST(substr(bytes, 1, 20) || x'ff' || substr(bytes, 22) AS BLOB) WHERE n = 2"
       ["the change ", " in the log is damaged", "(damaged-change)", skipsTables, backup]
+    lost
+      "a change, and the row of another, which a rebuild would write again"
+      "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2; UPDATE change SET hlc_wall = 5 WHERE n = 3"
+      ["a rebuild refuses now, since more than those tables is damaged. What helps against that is said below", backup]
     lost "a change that is cut off" "UPDATE change SET bytes = substr(bytes, 1, 30) WHERE n = 2" ["(damaged-change)", skipsTables]
     lost "a change that is gone" "DELETE FROM change WHERE n = 2" ["the numbers of the log's changes", "names a previous one that the log doesn't have", "names a change that the log doesn't have", "(log-incomplete)"]
     lost "a graph without a clock" "DELETE FROM meta WHERE key = 'hlc_wall'; DELETE FROM node WHERE n = '000000000001'" ["lacks a valid hlc_wall", "(tables-differ: node)"]
@@ -260,27 +274,29 @@ spec_fsckSQLite = do
       \ UPDATE data SET change = 0 WHERE change = 1; UPDATE change SET hlc_wall = 5 WHERE n = 3"
       ["the numbers of the log's changes aren't those from 1 on"]
     for_
-      [ ("a unique index that no graph has", "UNIQUE INDEX one ON node (change) WHERE change = 2", "index \"one\"", "INDEX \"one\""),
-        ("a trigger", "TRIGGER t AFTER INSERT ON node BEGIN SELECT RAISE(ABORT, 'no'); END", "trigger \"t\"", "TRIGGER \"t\"")
+      [ ("a unique index that no graph has", "UNIQUE INDEX one ON node (change) WHERE change = 2", "index \"one\""),
+        ("a trigger", "TRIGGER t AFTER INSERT ON node BEGIN SELECT RAISE(ABORT, 'no'); END", "trigger \"t\"")
       ]
-      \(title, definition, shown, dropped) -> for_ [False, True] \isInterrupted ->
+      \(title, definition, shown) -> for_ [False, True] \isInterrupted ->
         it (title <> ", which has to go before a rebuild" <> (if isInterrupted then " can go on" else "")) $ inGraph \dir' -> do
           dir <- canonicalizePath dir'
           sql dir "DELETE FROM node WHERE change = 2"
           when isInterrupted $
             sql dir "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); DELETE FROM edge; DELETE FROM node; DELETE FROM data; DELETE FROM node_time; UPDATE change SET state = 1"
           () <- sql dir ("CREATE " <> definition)
-          let drop' = "DROP " <> dropped
-              command = "sqlite3 " <> pack dir <> "/graph.sqlite3 " <> quoted drop'
-              texts = ["the database has something that no graph has: " <> shown <> ". `" <> command <> "` drops it (schema-damaged)", "Then run fsck again"]
+          let texts =
+                [ "the database has something that no graph has: " <> shown <> ". A rebuild refuses because of it (schema-damaged)",
+                  "Whoever made it has to remove it there. Then run fsck again"
+                ]
           isDamaged NoRebuild texts dir
           (_, out, _) <- fsck dir
-          out `shouldNotSatisfy` ("Nothing repairs" `isInfixOf`)
+          for_ ["Nothing repairs", "sqlite3", "DROP"] \t -> out `shouldNotSatisfy` (t `isInfixOf`)
           let database = lookup databaseFileName <$> contentsOf dir
           before <- database
           tryRebuild NoRebuild texts dir
           database `shouldReturn` before
-          runProcess_ (shell (unpack command))
+          -- as whoever made it does
+          sql dir ("DROP " <> T.replace "\"" "" shown)
           (_, after, _) <- fsck dir
           after `shouldSatisfy` (rebuildCommand dir `isInfixOf`)
           tryRebuild Rebuilding [] dir
@@ -462,7 +478,7 @@ spec_fsckSQLite = do
       sql dir (synced <> damagedChange)
       isDamagedWith (entryIn "" dir) NoRebuild ["While the sync service runs, " <> repairCommand dir] dir
     refused "no repair of one that has no entry" "" (\_ _ -> pure []) "the graph isn't set up"
-    refused "no repair of one that is paused" "" (entryIn ", \"pausedSince\": \"2027-01-15T08:00:00Z\"") "its syncing is paused"
+    refused "no repair of one that is paused" "" (entryIn ", \"pausedSince\": \"2027-01-15T08:00:00Z\"") "its syncing is paused. `ge sync resume "
     refused "no repair of one whose entry is for another graph" "" (entryOf (pack (replicate 32 'a')) "") "the sync service is set up for another graph"
     for_ ["mode", "device_id", "graph_id"] \key ->
       refused ("no repair of one without its " <> unpack key) ("DELETE FROM meta WHERE key = '" <> key <> "'") (entryIn "") "its mode, its graph id or its device id"
@@ -476,6 +492,16 @@ spec_fsckSQLite = do
       sql dir ("INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> damagedChange)
       isDamaged NoRebuild ["(graph-in-maintenance: rebuilding)", "(damaged-change)"] dir
       tryRebuild NoRebuild ["(damaged-change)"] dir
+    it "that nothing sends the edits of a synced graph whose rebuild can't go on" $ inGraph \dir' -> do
+      dir <- canonicalizePath dir'
+      sql dir (synced <> "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1; UPDATE change SET not_sent = 0 WHERE n < 4;" <> damagedChange)
+      isDamagedWith
+        (entryIn "" dir)
+        NoRebuild
+        ["Keep the graph's directory. 2 changes aren't uploaded. What they say is only in this directory, and no command can send it from there, since the rebuild can't go on. Then "]
+        dir
+      (_, out, _) <- fsck dir
+      out `shouldNotSatisfy` (repairCommand dir `isInfixOf`)
     it "a rebuild that meets what it applied already, and begins again" $ inGraph \dir -> do
       sql dir "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1 WHERE n = 2"
       isDamaged Rebuilding ["the table node has something of a change that is still to be applied"] dir

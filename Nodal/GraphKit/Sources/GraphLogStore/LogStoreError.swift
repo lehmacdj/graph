@@ -22,8 +22,10 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     /// Something in the database besides the changes would stop a rebuild halfway. The code
     /// is the one that `ge`'s fsck gives it.
     case damagedDatabase(String, code: String)
-    /// The graph is in the middle of a rebuild, which can't go on for this reason.
-    case rebuildUnfinished(because: String)
+    /// Another program made this index or trigger in a table of the graph.
+    case foreignDefinition(String)
+    /// Why a graph wasn't rebuilt, and what helps.
+    case rebuildRefused(because: String, RebuildRefusal)
     /// A newer program wrote a change that a rebuild has to apply.
     case rebuildNeedsUpgrade(ChangeID)
     case notEnoughSpace(change: Int64, needed: Int64, available: Int64)
@@ -74,12 +76,12 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
             "The database is damaged: the change \(change) in its log can't be read "
                 + "(damaged-change)"
         case .damagedDatabase(let what, let code):
-            "The database is damaged: \(what). The command fsck of ge lists all damage and what helps "
-                + "against it (\(code))"
-        case .rebuildUnfinished(let reason):
-            "This graph is only partly rebuilt from its log. It can be read, but is incomplete, "
-                + "and can't be changed until a rebuild succeeds. That failed now, and the command "
-                + "fsck of ge says more: \(reason)"
+            "The database is damaged: \(what) (\(code))"
+        case .foreignDefinition(let what):
+            "The database has something that no graph has, the \(what), and a rebuild refuses "
+                + "because of it. Whoever made it has to remove it (schema-damaged)"
+        case .rebuildRefused(let reason, let refusal):
+            "\(refusal). The reason: \(reason)"
         case .changedWhileRead(let change):
             "The change \(change.hex) wasn't applied, since a second reading of it gave other "
                 + "bytes. If this comes again, the disk may be failing (changed-while-read)"

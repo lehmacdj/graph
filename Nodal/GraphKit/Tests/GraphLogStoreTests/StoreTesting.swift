@@ -141,6 +141,21 @@ extension LogStore {
         }
     }
 
+    /// Expects that a rebuild refuses for this reason.
+    func expectRefusal(
+        _ reason: LogStoreError, isUnfinished: Bool = false,
+        _ location: SourceLocation = #_sourceLocation
+    ) async {
+        await #expect(sourceLocation: location) {
+            try await rebuildFromLog()
+        } throws: {
+            guard case LogStoreError.rebuildRefused(let because, let refusal) = $0 else {
+                return false
+            }
+            return because == "\(reason)" && refusal.isUnfinished == isUnfinished
+        }
+    }
+
     func states() throws -> [Int64] {
         try column("SELECT state FROM change ORDER BY n").map { $0.int64! }
     }

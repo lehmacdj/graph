@@ -12,30 +12,63 @@ extension LogStore {
     /// it halfway, also when it goes on with one that another program began. For a synced
     /// graph, the caller holds the engine lock.
     public func rebuildFromLog() async throws {
+        let wasUnfinished = (try? maintenance()) == .rebuilding
         do {
             try await makeTablesAgain()
-        } catch let error as LogStoreError where (try? maintenance()) == .rebuilding {
-            throw LogStoreError.rebuildUnfinished(because: "\(error)")
+        } catch where error is LogStoreError || error is GraphStoreError {
+            var error = error
+            if case GraphStoreError.sqlite(let code, let message, _) = error,
+                code & 0xff == 11 /* SQLITE_CORRUPT */
+            {
+                error = LogStoreError.damagedDatabase(
+                    "SQLite can't read it: \(message)", code: "database-damaged")
+            }
+            let isUnfinished = ((try? maintenance()) ?? (wasUnfinished ? .rebuilding : nil))
+                == .rebuilding
+            let isDamage =
+                switch error {
+                case LogStoreError.damagedDatabase, LogStoreError.damagedChange: true
+                default: false
+                }
+            let isForeign = if case LogStoreError.foreignDefinition = error { true } else { false }
+            guard isUnfinished || isDamage || isForeign else { throw error }
+            throw LogStoreError.rebuildRefused(
+                because: "\(error)",
+                RebuildRefusal(
+                    directory: directory.path, isUnfinished: isUnfinished,
+                    isDamage: isDamage, mode: try? mode(),
+                    unsent: (try? unsentChanges())?.count))
         }
     }
+
+    /// The tables that a rebuild empties.
+    private static let emptied = ["edge", "node", "node_time", "tombstone", "data"]
 
     private func makeTablesAgain() async throws {
         // Reading a long log takes a while, so it doesn't hold up writers.
         let checked = try read {
-            let pages = try checkPages()
-            let checked = try checkLog(after: CheckedLog(hasWrongIndex: pages.hasWrongIndex))
-            // What is wrong with a change says more.
-            if let error = pages.error { throw error }
-            return checked
+            let found = try damage()
+            let hasUnreadable = try !found.isEmpty && hasUnreadableSpareChange()
+            let isDamaged = try !damage(in: found, besidesUnreadable: hasUnreadable).isEmpty
+            return try checkLog(
+                after: CheckedLog(isDamaged: isDamaged, hasUnreadable: hasUnreadable))
         }
         try await transaction(by: .rebuild) {
             let checked = try checkLog(after: checked)
             if try canGoOn(checked) { return }
             announceLongWrite()
-            try tables.setMaintenance(.rebuilding)
-            for table in ["edge", "node", "node_time", "tombstone", "data"] {
-                try db.run("DELETE FROM \(table)")
+            for table in Self.emptied { try db.run("DELETE FROM \(table)") }
+            // Before anything else is written. If a damaged page led to one of the log, that
+            // one is free now too, which this finds, and nothing of it is saved.
+            if checked.isDamaged,
+                let found = try damage(
+                    in: damage(), besidesUnreadable: checked.hasUnreadable
+                ).first
+            {
+                throw LogStoreError.damagedDatabase(
+                    "SQLite's check found: \(found.prefix(300))", code: "database-damaged")
             }
+            try tables.setMaintenance(.rebuilding)
             try db.run(
                 "UPDATE change SET state = ? WHERE state = ?",
                 [ChangeState.pending.rawValue, ChangeState.applied.rawValue])
@@ -78,10 +111,10 @@ extension LogStore {
 
     /// Whether an interrupted rebuild can go on where it stopped. A change is applied whole or
     /// not at all, so if the tables have something of one that is still to be applied, they are
-    /// damaged, and it begins again. So it does if one of their indexes is wrong, which could
-    /// refuse a removal.
+    /// damaged, and it begins again. So it does if SQLite's check found something, which
+    /// emptying the tables can cure.
     private func canGoOn(_ checked: CheckedLog) throws -> Bool {
-        guard !checked.hasWrongIndex, try tables.maintenance() == .rebuilding else { return false }
+        guard !checked.isDamaged, try tables.maintenance() == .rebuilding else { return false }
         return try db.row(
             """
             SELECT 1 FROM change c WHERE state = 1 AND state IN (1, 2) AND (
@@ -91,9 +124,9 @@ extension LogStore {
             """) == nil
     }
 
-    /// Checks what applying relies on besides the changes: that the tables have no index,
-    /// trigger or other definition that isn't ours, which could refuse a row, and that the
-    /// clock and the notices can be read.
+    /// Checks what applying relies on besides the changes: that the tables are there and have
+    /// no index, trigger or other definition that isn't ours, which could refuse a row, and
+    /// that the clock and the notices can be read.
     private func checkTables() throws {
         let expected = try SQLiteConnection(path: ":memory:", create: true)
         try expected.execute(LogSchema.sql)
@@ -106,19 +139,26 @@ extension LogStore {
                 """
             ).map { row in
                 (
-                    "\(row.text(0)) \(row.text(1))",
+                    "\(row.text(0)) \(String(reflecting: row.text(1)))",
                     row.text(2).split(whereSeparator: \.isWhitespace)
                 )
             }
         }
         let own = Dictionary(
             uniqueKeysWithValues: try definitions(expected).map { ($0.what, $0.sql) })
-        for (what, sql) in try definitions(db) where own[what] != sql {
+        let actual = try definitions(db)
+        for (what, sql) in actual where own[what] != sql {
+            throw own[what] == nil
+                ? LogStoreError.foreignDefinition(what)
+                : .damagedDatabase(
+                    "the \(what) isn't as every graph has it", code: "schema-damaged")
+        }
+        // Without an index, applying only takes longer.
+        if let missing = Set(own.keys).subtracting(actual.map(\.what)).sorted()
+            .first(where: { $0.hasPrefix("table ") })
+        {
             throw LogStoreError.damagedDatabase(
-                own[what] == nil
-                    ? "it has something that no graph has, the \(what)"
-                    : "the \(what) isn't as every graph has it",
-                code: "schema-damaged")
+                "the \(missing) is missing", code: "schema-damaged")
         }
         do {
             _ = try tables.clock()
@@ -135,42 +175,68 @@ extension LogStore {
         "sync_state",
     ].map { "'\($0)'" }.joined(separator: ", ")
 
-    /// Has SQLite check the pages of the database, and the indexes by which changes are found.
-    /// This reads all of the file, so it isn't for a write transaction, and no write of a
-    /// program damages these.
-    /// - Returns: why the tables can't be made again, and whether an index that emptying them
-    ///   cures has other rows than its table.
-    private func checkPages() throws -> (error: LogStoreError?, hasWrongIndex: Bool) {
-        var hasWrongIndex = false
-        for check in ["quick_check", "integrity_check(change)"] {
-            // As in "wrong # of entries in index edge_slo".
-            let problems = try db.rows("PRAGMA \(check)").map { $0.text(0) }.filter { $0 != "ok" }
-            let others = problems.filter { problem in
-                !["edge_slo", "edge_los", "edge_ols", "node_n", "data_n", "data_hash"]
-                    .contains { problem.hasSuffix(" index \($0)") }
-            }
-            hasWrongIndex = hasWrongIndex || others.count < problems.count
-            guard let found = others.first else { continue }
-            // Bytes that aren't needed may be unreadable, and hide what else it would find.
-            let spare = try db.rows(
-                "SELECT n FROM change WHERE state IN (?, ?)",
-                [ChangeState.waiting.rawValue, ChangeState.invalid.rawValue])
-            for change in spare.map({ $0.int(0) }) {
-                do { _ = try readChange(change) } catch LogStoreError.damagedChange {
-                    return (nil, hasWrongIndex)
-                }
-            }
-            let what = found.split(separator: "\n").joined(separator: ", ").prefix(300)
-            return (
-                .damagedDatabase("SQLite's check found: \(what)", code: "database-damaged"),
-                hasWrongIndex
-            )
+    /// What SQLite's check finds in the database: its pages, the rows, and the indexes. It
+    /// reads all of the file, tables of others included, so a sound database is checked only
+    /// outside of a write transaction. No write of a program can damage these.
+    private func damage() throws -> [Substring] {
+        do {
+            return try db.rows("PRAGMA integrity_check(\(Self.mostDamage))").map { $0.text(0) }
+                .flatMap { $0.split(separator: "\n") }
+                .filter { $0 != "ok" && !$0.hasPrefix("*** ") }
+        } catch GraphStoreError.sqlite(let code, let message, _)
+            where code & 0xff == 11 /* SQLITE_CORRUPT */
+        {
+            // The check itself can't go on.
+            return [message[...]]
         }
-        return (nil, hasWrongIndex)
+    }
+
+    /// SQLite's check stops after so many problems.
+    private static let mostDamage = 100_000
+
+    /// What of the damage found counts.
+    /// - Parameter besidesUnreadable: whether to leave out what bytes of a change that can't be
+    ///   read cause by themselves: an overflow list that breaks off in the table of the changes,
+    ///   and the pages after that, which nothing uses. The same is said of a broken way to other
+    ///   changes, but they are all read. A page that is used twice, and any text that isn't
+    ///   known here, counts. So does a change whose bytes are in several parts and can't be
+    ///   read, since SQLite's check breaks off there.
+    private func damage(in lines: [Substring], besidesUnreadable: Bool) throws -> [Substring] {
+        guard besidesUnreadable, lines.count < Self.mostDamage else { return lines }
+        let tree = try db.row("SELECT rootpage FROM sqlite_schema WHERE name = 'change'")
+            .map { "\($0.int(0))" }
+        return lines.filter { line in
+            if line.wholeMatch(of: #/Page \d+: never used/#) != nil { return false }
+            let list = line.wholeMatch(
+                of: #/Tree (\d+) page \d+ cell \d+: (invalid page number|overflow list length is) .*/#)
+            return list.map { String($0.1) != tree } ?? true
+        }
+    }
+
+    /// Whether SQLite can't read the row of a change that waits or is invalid. Its bytes aren't
+    /// needed.
+    private func hasUnreadableSpareChange() throws -> Bool {
+        let spare = try db.rows(
+            "SELECT n FROM change WHERE state IN (?, ?)",
+            [ChangeState.waiting.rawValue, ChangeState.invalid.rawValue])
+        return try spare.contains { row in
+            do {
+                _ = try tables.bytes(of: row.int(0))
+                return false
+            } catch GraphStoreError.sqlite(let code, _, _) where code & 0xff == 11 {
+                return true
+            } catch is LogStoreError {
+                return false
+            }
+        }
     }
 
     private struct CheckedLog {
-        let hasWrongIndex: Bool
+        /// Whether SQLite's check found something that could stop the rebuild, unless emptying
+        /// the tables cures it.
+        let isDamaged: Bool
+        /// Whether it can find something that doesn't (see `damage`).
+        let hasUnreadable: Bool
         /// The size that each change counts for when the space is checked.
         var sizes: [Int64: Int64] = [:]
         /// The changes in state 4 whose bytes can't be read or don't give their ids.
