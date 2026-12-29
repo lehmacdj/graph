@@ -1,5 +1,5 @@
 -- | Paths that choose one possibility of an ambiguous construction
--- (docs/path-route-ir.md section 5).
+-- (docs/commands.md 4.3).
 --
 -- The possibilities of a path differ in the alternative they are of and
 -- in the node taken wherever steps had edges to several nodes to follow
@@ -61,7 +61,8 @@ data Rewrite = Pin NID | Exclude (Set NID)
 -- already had. Each line then costs two compilations of a path without
 -- @+@ and one walk of it, within the given limit: the one of the command
 -- the line is shown for, which is the limit of the line when it is typed
--- as the command with its path replaced.
+-- as the command with its path replaced. Its size is not
+-- estimated ('checkExpansion'); that is done of the path as typed only.
 --
 -- The walk is what makes a shown line right. What is written after a
 -- step does more than choose: a step with @/\@N@ creates its edge to @N@

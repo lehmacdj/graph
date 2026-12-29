@@ -1,7 +1,7 @@
--- | The laws of what @mk@ creates (docs/path-route-ir.md section 5), on
--- random paths and graphs that @mk@ builds (the paths whose shape it
--- refuses are filtered out, and counted) and on paths built so that steps
--- follow edges that other routes create; and what building costs.
+-- | The laws of what @mk@ creates, on random paths and graphs that @mk@
+-- builds (the paths whose shape it refuses are filtered out, and counted) and
+-- on paths built so that steps follow edges that other routes create; and what
+-- building costs.
 module Models.PathPattern.WalkSpec where
 
 import Control.Exception qualified as E

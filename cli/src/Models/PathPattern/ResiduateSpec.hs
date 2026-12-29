@@ -142,7 +142,7 @@ spec_residuationProperties = describe "what mk creates, over the corpus" do
             (context, applyPatch r.patch g') `shouldBe` (context, g')
 
 -- | Without labels, mk does what it would do with a fresh label, or errors
--- iff a possibility would use that label (docs/path-route-ir.md section 5).
+-- iff a possibility would use that label (docs/commands.md 4.1, rule 8).
 spec_missingLabelsActAsFreshLabels :: Spec
 spec_missingLabelsActAsFreshLabels =
   it "missing labels act as a fresh label over the corpus" do

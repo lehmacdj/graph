@@ -1,6 +1,6 @@
 -- | The lines that 'suggestPaths' gives are right: running @mk@ with a
 -- line creates exactly the possibility the line stands beside
--- (docs/path-route-ir.md section 5, Suggested paths).
+-- (docs/commands.md 4.3).
 module Models.PathPattern.SuggestSpec where
 
 import Models.Graph (Graph)

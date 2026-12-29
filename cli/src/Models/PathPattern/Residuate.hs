@@ -1,4 +1,4 @@
--- | What @mk@ creates so that a path resolves (docs/path-route-ir.md section 5).
+-- | What @mk@ creates so that a path resolves (docs/commands.md 4.1 to 4.5).
 --
 -- A path whose shape "Models.PathPattern.Admit" refuses is not built,
 -- whatever the graph holds ('Refused'). For every other path, each
@@ -202,6 +202,9 @@ chooseRepair = \case
   Repairs rs -> Ambiguous rs
 
 -- | Supplies a label for an edge that must be created but is not a literal.
+-- Commands give none ('noLabels'). The plan ('planOf') doesn't count a step
+-- labelled so as a supplier, so a step that could follow its edge may be taken
+-- before it.
 type LabelChooser m = Matcher -> m (Maybe KnownLabel)
 
 noLabels :: (Applicative m) => LabelChooser m
@@ -459,7 +462,7 @@ shapeWithin small large =
     && Map.isSubmapOfBy (<=) small.edgeKinds large.edgeKinds
 
 -- | The possibilities among the walks, the one that creates least first
--- (docs/path-route-ir.md section 5, Selection). 'selectReference' states the
+-- (docs/commands.md 4.2, what is listed). 'selectReference' states the
 -- rule; this gives the same possibilities in the same order, without a
 -- search for every two walks:
 --

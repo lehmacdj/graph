@@ -1,5 +1,5 @@
 -- | Which paths @mk@ builds, and in which order it builds what is left
--- (docs/path-route-ir.md section 5).
+-- (docs/commands.md 4.8).
 --
 -- Nothing here looks at the graph. A path is refused ('Refusal') for its
 -- shape alone: its size as written ('expansionEstimate'), or what its
@@ -106,7 +106,7 @@ expansionLimit = 256
 -- conjunct next to it had a copy of its own, also where the compiler
 -- shares it. So @(a ++ b)/(c & d & e & f & g)@ counts more than
 -- @a/(c & d & e & f & g) ++ b/(c & d & e & f & g)@, which compiles to
--- the same.
+-- the same. No path is known for which it counts low; no test checks that.
 expansionEstimate :: P.Path -> Int
 expansionEstimate = estimate (const False)
 
