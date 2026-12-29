@@ -88,8 +88,8 @@ data Command
     Back Int
   | -- | Execute a list of commands sequentially
     Seq (TwoElemList Command)
-  | -- | preview, ls
-    Preview ParsedPath
+  | -- | preview, ls [--created] [--modified]
+    Preview TimesListed ParsedPath
   | -- | resolve [--mode query|raw]: describe what the path resolves to, for
     -- debugging
     Resolve ResolveMode ParsedPath
@@ -112,6 +112,11 @@ data DataSource
 -- | Whether @mg@ asks before it merges nodes with very many edges, or was told
 -- not to (@--yes@). Only a SQLite graph asks.
 data LargeMerge = AskIfLarge | DontAsk
+  deriving (Eq, Show, Ord, Generic)
+
+-- | Which times of a node @ls@ shows: when it was last changed (also with
+-- @--modified@), when it was created (@--created@), or both (with both options)
+data TimesListed = ModificationTime | CreationTime | BothTimes
   deriving (Eq, Show, Ord, Generic)
 
 -- | Whether @gc@ also lists the nodes that a tag leads to (@--tagged@)

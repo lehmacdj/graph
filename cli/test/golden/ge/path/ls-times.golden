@@ -1,0 +1,57 @@
+==========graph==========
+0 -a-> 1
+0 -b-> 2
+0 -c-> 3
+@S00KkOYoVpFu -1969-> 11
+11 -03-> 12
+12 -14-> 13
+13 -"10:00:00.000000000000"-> 1
+13 -"10:00:00.000000000000"-> 2
+13 -"12:30:00.000000000000"-> 1
+==========input==========
+ls
+ls --modified
+ls --created
+ls --created --modified
+preview --modified --created a
+ls --created --created
+==========stdout==========
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m[0;33m1969-03-14 12:30[0m
+[0m[0;1mb[0m[0m [0;34m@000000000002[0m [0m[0m[0;33m1969-03-14 10:00[0m
+[0m[0;1mc[0m[0m [0;34m@000000000003[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m[0;33m1969-03-14 12:30[0m
+[0m[0;1mb[0m[0m [0;34m@000000000002[0m [0m[0m[0;33m1969-03-14 10:00[0m
+[0m[0;1mc[0m[0m [0;34m@000000000003[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m[0;33m1969-03-14 10:00[0m
+[0m[0;1mb[0m[0m [0;34m@000000000002[0m [0m[0m[0;33m1969-03-14 10:00[0m
+[0m[0;1mc[0m[0m [0;34m@000000000003[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m[0;33m1969-03-14 10:00[0m  [0;33m1969-03-14 12:30[0m
+[0m[0;1mb[0m[0m [0;34m@000000000002[0m [0m[0m[0;33m1969-03-14 10:00[0m  [0;33m1969-03-14 10:00[0m
+[0m[0;1mc[0m[0m [0;34m@000000000003[0m [0m[0m
+g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m[0;33m1969-03-14 10:00[0m  [0;33m1969-03-14 12:30[0m
+g> <interactive>:1:14:
+  |
+1 | ls --created --created
+  |              ^
+ls takes --created at most once
+
+g> Goodbye!
+==========stderr==========
+==========graph-dump==========
+@000000000000{out=[@000000000001 via "a", @000000000002 via "b", @000000000003 via "c"], in=[@0daCJjMrQel8 via "origin"]}
+@000000000001{out=[], in=[@00000000000D via "10:00:00.000000000000", @00000000000D via "12:30:00.000000000000", @000000000000 via "a"]}
+@000000000002{out=[], in=[@00000000000D via "10:00:00.000000000000", @000000000000 via "b"]}
+@000000000003{out=[], in=[@000000000000 via "c"]}
+@00000000000B{out=[@00000000000C via "03"], in=[@S00KkOYoVpFu via "1969"]}
+@00000000000C{out=[@00000000000D via "14"], in=[@00000000000B via "03"]}
+@00000000000D{out=[@000000000001 via "10:00:00.000000000000", @000000000002 via "10:00:00.000000000000", @000000000001 via "12:30:00.000000000000"], in=[@00000000000C via "14"]}
+@0daCJjMrQel8{out=[@zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@S00KkOYoVpFu{out=[@00000000000B via "1969"], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========

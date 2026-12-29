@@ -12,22 +12,21 @@ import Models.Path.TH
 import Models.PathPattern.Match (ConcreteHop (..), ConcreteRoute (..), selectedRoutes)
 import MyPrelude
 
+-- | When a node was created and last changed, as far as that is known
 data Timestamps = Timestamps
-  { timestamps :: Set UTCTime,
-    -- | whether they are all of the node's times, or only when it was created
-    -- and when it was last changed
-    areAll :: Bool
+  { created :: Maybe UTCTime,
+    modified :: Maybe UTCTime,
+    -- | how many times the tree of dates has for the node; none in a graph
+    -- without one
+    inTree :: Int
   }
   deriving (Eq, Show, Ord, Generic)
 
 instance ShowableAugmentation Timestamps where
-  augmentationProperties (Timestamps ts _) = case fromNullable ts of
-    Nothing -> []
-    Just ts' ->
-      [ ( Just "timestamp",
-          pack $ formatTime defaultTimeLocale "%Y-%m-%d %H:%M" (maximum ts')
-        )
-      ]
+  augmentationProperties ts =
+    [ (Just "timestamp", pack $ formatTime defaultTimeLocale "%Y-%m-%d %H:%M" t)
+    | t <- toList ts.modified
+    ]
 
 fetchTimestamps ::
   (LabelledReading r) =>
@@ -37,10 +36,11 @@ fetchTimestamps nid =
   labelsAreNodes >>= \case
     True -> do
       times <- getNodeTimes nid
-      pure $ Timestamps (setFromList (catMaybes [times.created, times.modified])) False
+      pure $ Timestamps times.created times.modified 0
     False -> timestampsInTree nid
 
--- | The times at which the node is in the tree of dates
+-- | The times at which the node is in the tree of dates: the earliest is when it
+-- was created, as an import reads it too, and the latest when it was last changed
 timestampsInTree :: (LabelledReading r) => NID -> Eff r Timestamps
 timestampsInTree nid = do
   mp <-
@@ -62,6 +62,6 @@ timestampsInTree nid = do
           . map (unpack . labelAsTyped . (.label))
           . (.hops)
       )
-    & setFromList
-    & (`Timestamps` True)
+    & (setFromList :: [UTCTime] -> Set UTCTime)
+    & (\times -> Timestamps (minimumMay times) (maximumMay times) (length times))
     & pure

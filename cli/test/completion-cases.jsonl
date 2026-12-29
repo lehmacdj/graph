@@ -112,3 +112,8 @@
 {"before":"ls bb & @7/","after":"","becomes":"ls bb & @7/","offers":[]}
 {"before":"ls bb & (@7 | x","after":"","becomes":"ls bb & (@7 | x","offers":["x"]}
 {"before":"ls bb & %all(x","after":"","becomes":"ls bb & %all(x","offers":["x"]}
+{"before":"ls --c","after":"","becomes":"ls --created ","offers":["--created"]}
+{"before":"ls --created --m","after":"","becomes":"ls --created --modified ","offers":["--modified"]}
+{"before":"ls --modified --c","after":"","becomes":"ls --modified --created ","offers":["--created"]}
+{"before":"ls --created --modified --c","after":"","becomes":"ls --created --modified --c","offers":[]}
+{"before":"ls --created x/c","after":"","becomes":"ls --created x/cat","offers":["cat"]}

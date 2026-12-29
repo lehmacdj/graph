@@ -58,7 +58,7 @@ not undone (section 6).
 
 | command | path arguments | `+` is | what the path is for |
 |---|---|---|---|
-| `ls [p]`, `preview [p]` | `p`, default `*` | `\|` | lists the targets (2.1) |
+| `ls [--created] [--modified] [p]`, `preview …` | `p`, default `*` | `\|` | lists the targets (2.1) |
 | `resolve [--mode query\|raw] p` | `p` | `\|` | describes what `p` resolves to, for debugging (2.8) |
 | `cd p` | `p` | `\|` | moves to the one target (2.2) |
 | `mk [--max-repairs N] p` | `p` | `++` | creates what is missing for the path to hold (4) |
@@ -278,6 +278,16 @@ Two lines can show the same labels and target when the walk went
 through different nodes on the way; and a walk that is not the first
 is not shown, however it went. With a union, the first walk of every
 alternative is listed.
+
+The time is when the node was last changed. `ls --created` shows when it was created instead, and `ls --created --modified` shows both, in either order of the options with the creation time first. `ls --modified` is the same as `ls`. A node without a known time shows none; where only one of both is known, the other is a `-`:
+
+```text
+$ ls --created --modified
+a @1 2025-03-14 10:00  5 mins ago
+b @2 -                 now
+```
+
+A graph of node files keeps the times in its tree of dates: the earliest that a node has there is when it was created, and the latest when it was last changed. Beside a time of the last hour, `ls` says there how many more the tree has for the node, as in `5 mins ago [+2]`.
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 1 -c-> 9, 2 -c-> 9, 0 -b-> 9

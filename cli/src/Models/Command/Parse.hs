@@ -64,9 +64,6 @@ pMaxRepairs name = do
     name <> " takes --max-repairs at most once"
   pure given
   where
-    -- the error is shown at the option or its value, not after it
-    failAt offset =
-      parseError . FancyError offset . singletonSet . ErrorFail . unpack
     repairsLimit value
       | value == "unlimited" = Right UnlimitedRepairs
       | not (null value) && all isDigit value =
@@ -86,6 +83,12 @@ pMaxRepairs name = do
           "Unknown value "
             <> value
             <> " for --max-repairs; it accepts a positive number or unlimited"
+
+-- | Fail with the error shown at this place: at an option or its value, not after
+-- it
+failAt :: Int -> Text -> Parser a
+failAt offset =
+  parseError . FancyError offset . singletonSet . ErrorFail . unpack
 
 -- | @mg p1 p2 …@: at least one path; @--keep@ before at most one of them
 -- marks the node whose data is kept, and @--yes@ before them all asks nothing.
@@ -256,7 +259,25 @@ pBack :: Parser Command
 pBack = Back <$> number
 
 pPreview :: Parser Command
-pPreview = Preview <$> option Wild path
+pPreview = Preview <$> pTimesListed <*> option Wild path
+
+-- | @--created@ and @--modified@ before the path of @ls@, in either order: the
+-- times to show.
+pTimesListed :: Parser TimesListed
+pTimesListed = do
+  listed <-
+    (created *> ((modified $> BothTimes) <|> pure CreationTime))
+      <|> (modified *> ((created $> BothTimes) <|> pure ModificationTime))
+      <|> pure ModificationTime
+  -- without this a second one would be read as a label
+  offset <- getOffset
+  twice <- optional (commandFrom ["--created", "--modified"])
+  for_ twice \name ->
+    failAt offset ("ls takes " <> name <> " at most once")
+  pure listed
+  where
+    created = optionNamed "--created"
+    modified = optionNamed "--modified"
 
 -- | @resolve [--mode query|raw] p@
 pResolve :: Parser Command
@@ -535,7 +556,16 @@ test_parseCommand =
       parseFails "rm a b",
       parseFails "mv a b c",
       parseFails "ls foo~bar",
-      "ls a " `parsesTo` Preview (Literal "a"),
+      "ls a " `parsesTo` Preview ModificationTime (Literal "a"),
+      "ls --created" `parsesTo` Preview CreationTime Wild,
+      "ls --modified a" `parsesTo` Preview ModificationTime (Literal "a"),
+      "ls --created --modified a" `parsesTo` Preview BothTimes (Literal "a"),
+      "preview --modified --created; nid"
+        `parsesTo` Seq (twoElemList (Preview BothTimes Wild) NodeId []),
+      "ls \"--created\"" `parsesTo` Preview ModificationTime (Literal "--created"),
+      "ls --created --created a" `failsWith` "ls takes --created at most once",
+      "ls --created --modified --modified" `failsWith` "ls takes --modified at most once",
+      parseFails "ls a --created",
       "resolve a/b"
         `parsesTo` Resolve ResolveAsQuery (Literal "a" :/ Literal "b"),
       "resolve --mode query a"

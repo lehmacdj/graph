@@ -2826,7 +2826,7 @@ runCommand' open = \case
     when (null listed) $ say "no nodes to list"
     for_ listed \(heading, chosen) -> do
       say $ tshow (length chosen) <> (if length chosen == 1 then " node" else " nodes") <> " that " <> heading <> ":"
-      for_ chosen \n -> say . listing $ \tz now -> "  " <> docNodeListing tz now [] n
+      for_ chosen \n -> say . listing $ \tz now -> "  " <> docNodeListing ModificationTime tz now [] n
   CheckTypes -> do
     (tree, files) <- readingGraph . withoutDualizing $ do
       unlessM labelsAreNodes
@@ -3027,7 +3027,7 @@ runCommand' open = \case
             ResolveRaw -> p'
       readingGraph (describeResolvedPath q <$> resolveQuery nid q)
     say description
-  Preview p -> do
+  Preview listed p -> do
     nid <- currentLocation
     -- read in a transaction (with the import of the URLs in the path, as
     -- one operation: 'inOneOperationWithUrls'), and listed once it has ended, so
@@ -3054,7 +3054,7 @@ runCommand' open = \case
               <> PP.softline
               <> "led to nonexistent node "
               <> PP.pretty (tshow lnid)
-      (ts, _, Just n) -> say . listing $ \tz now -> docNodeListing tz now ts n
+      (ts, _, Just n) -> say . listing $ \tz now -> docNodeListing listed tz now ts n
     let textOfLabels n = "the text of " <> tshow n <> if n == 1 then " label" else " labels"
         toFetch = filter (not . null) (map textsToFetch (toList withoutText))
     unless (null toFetch) do

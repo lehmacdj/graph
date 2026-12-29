@@ -88,6 +88,9 @@ runningGe variables process =
 big :: ByteString -> ByteString
 big text = text <> replicate 1100 46
 
+withoutColors :: Text -> Text
+withoutColors = [Regex.regex|\x1b\[[0-9;]*m|] . Regex.match .~ ""
+
 fetched :: ByteString
 fetched = big "fetched"
 
@@ -840,6 +843,22 @@ spec_sqliteGraph = againIfGeIsKilled do
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
       withLogGraph "ge test" (pure ()) dir (\g -> withTransaction g Reading id (Store.allNodes . connection))
         `shouldReturn` graph
+  it "lists when nodes were last changed, and with --created when they were created" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          listed options = do
+            (code, out, err) <- geWith [("TZ", "UTC")] dir ["-e", "ls " <> options]
+            pure (code, map (snd . T.breakOnEnd " @") . lines $ withoutColors (decodeUtf8 out), err)
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        Store.addNode tx (smallNID 1) (Just (Hlc 984564000000 0))
+        for_ [("a", 1), ("b", 2)] \(label, i) -> link tx nilNID label (smallNID i)
+      let modified = ["000000000001 now", "000000000002 now"]
+          old = "000000000001 2001-03-14 10:00"
+      for_ ["", "--modified"] \options -> listed options `shouldReturn` (0, modified, "")
+      listed "--created" `shouldReturn` (0, [old, "000000000002 now"], "")
+      listed "--created --modified"
+        `shouldReturn` (0, [old <> "  now", "000000000002 now" <> replicate 15 ' ' <> "now"], "")
   it "keeps the creation time of a node that an :import uses again" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -1856,7 +1875,6 @@ spec_labelsInCommands = do
       listed dir line = do
         (_, out, _) <- ge dir line
         pure . map (T.takeWhile (/= ' ')) . lines . withoutColors $ decodeUtf8 out
-      withoutColors = [Regex.regex|\x1b\[[0-9;]*m|] . Regex.match .~ ""
       -- a graph in which the origin has an edge labelled by the plain label
       -- "author" to @1, and one by a node with that name to @2
       withAuthors action = withSystemTempDirectory "ge-labels" \scratch -> do
@@ -3086,7 +3104,6 @@ spec_factsOfOtherDevices = do
               row
             [[SQLInteger n]] <- query t.database "SELECT max(n) FROM change" []
             applyStored t.database n
-      withoutColors = map ([Regex.regex|\x1b\[[0-9;]*m|] . Regex.match .~ "")
   it "numbers the targets of dd in node id order, the same on two devices" $
     inGraph \one -> inGraph \two -> do
       let numbered dir = do
@@ -3120,14 +3137,14 @@ spec_factsOfOtherDevices = do
     _ <- ls dir ("rmnf " <> show key)
     receive dir [AddEdge (Edge labelsNID key semantic)]
     ls dir "ls a/author" `shouldReturn` []
-    withoutColors <$> ls dir "ls a/*" >>= (`shouldSatisfy` all (("a/*" <> tshow semantic) `isPrefixOf`))
+    map withoutColors <$> ls dir "ls a/*" >>= (`shouldSatisfy` all (("a/*" <> tshow semantic) `isPrefixOf`))
     _ <- ls dir "mk a/author"
     length <$> changing dir (\tx -> Store.edgesOf (connection tx) Store.AsLabel semantic) `shouldReturn` 1
   it "reads the system label of a newer program like any other that isn't plain" $ inGraph \dir -> do
     let (cites, later) = (smallNID 50, smallNID 51)
         (citesText, laterText) = (smallNID 60, smallNID 61)
         systemEdgesNID = systemNodeNamed "system-edges"
-        shown line = map (T.takeWhile (/= ' ')) . withoutColors <$> ls dir line
+        shown line = map (T.takeWhile (/= ' ') . withoutColors) <$> ls dir line
     receive dir $
       concat
         [ [AddEdge (Edge plainLabelsNID p p), SetData p (inlineContent text) [], AddEdge (Edge systemEdgesNID p l)]

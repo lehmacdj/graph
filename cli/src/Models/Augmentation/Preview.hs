@@ -4,12 +4,14 @@ import Models.Augmentation.Bundled
 import Models.Augmentation.Standing
 import Models.Augmentation.Tags
 import Models.Augmentation.Timestamps
+import Models.Command (TimesListed (..))
 import Models.NID
 import Models.Node
 import Models.Path (TypedLabel, TypedLabel' (..))
 import Models.Path.Parse (renderTypedLabel)
 import MyPrelude hiding (group)
 import Utils.Prettyprinter
+import Utils.Testing hiding (node)
 
 type PreviewAugmentation = Bundled [Tags, Timestamps, Standing] -- , FileType]
 
@@ -59,6 +61,7 @@ docNid :: NID -> Doc Style
 docNid nid = annotate NIDStyle $ "@" <> pretty (nidRepresentation nid)
 
 docNodeListing ::
+  TimesListed ->
   TimeZone ->
   UTCTime ->
   -- | transitions leading up to this node (route 0, see 'selectedRoutes')
@@ -66,35 +69,72 @@ docNodeListing ::
   -- | Node metadata + augmentations to doc
   Node l PreviewAugmentation ->
   Doc Style
-docNodeListing timeZone currentTime transitions node =
+docNodeListing listed timeZone currentTime transitions node =
   group $
     sepNonEmpty
       ( [ transitionsToNid,
-          sepNonEmpty [tags, timestamp]
+          sepNonEmpty [tags, times]
         ]
           <> map pretty (standingMarkers (lookupA @Standing node.augmentation))
       )
   where
     transitionsToNid = docTransitionsToNid transitions node.nid
-    timestamp = docTimestamp timeZone currentTime (lookupA @Timestamps node.augmentation)
+    times = docTimes listed timeZone currentTime (lookupA @Timestamps node.augmentation)
     tags = docTags node.augmentation.tags
 
-docTimestamp :: TimeZone -> UTCTime -> Timestamps -> Doc Style
-docTimestamp timeZone currentTime (Timestamps timestamps areAll) =
-  case maximum <$> fromNullable timestamps of
-    Nothing -> mempty
-    Just t ->
-      annotate Time $
-        pretty (formatMaybeRelativeTimestamp timeZone currentTime t)
-          <> badge t
+docTimes :: TimesListed -> TimeZone -> UTCTime -> Timestamps -> Doc Style
+docTimes listed timeZone currentTime times = case listed of
+  ModificationTime -> foldMap modified times.modified
+  CreationTime -> foldMap time times.created
+  BothTimes
+    | isNothing times.created && isNothing times.modified -> mempty
+    | otherwise ->
+        -- as wide as a date and time, the longest that a time gets, so that the
+        -- second time is always as far from the first
+        fill 16 (maybe unknown time times.created)
+          <> "  "
+          <> maybe unknown modified times.modified
   where
+    time = annotate Time . text
+    text = pretty . formatMaybeRelativeTimestamp timeZone currentTime
+    -- so that the other time isn't taken for this one
+    unknown = annotate Time "-"
+    modified t = annotate Time (text t <> badge t)
     -- Show edit count badge only for recent entries; older entries
     -- are already implicitly assumed to have been modified before.
     badge t
-      | not areAll = if length timestamps > 1 then "\8226" else mempty
-      | length timestamps > 1 && diffUTCTime currentTime t < 3600 =
-          " [+" <> pretty (length timestamps - 1) <> "]"
+      | times.inTree > 1 && diffUTCTime currentTime t < 3600 =
+          " [+" <> pretty (times.inTree - 1) <> "]"
       | otherwise = mempty
+
+spec_docTimes :: Spec
+spec_docTimes = do
+  it "shows the modification time, without saying whether it is another" $
+    [shown ModificationTime t | t <- [old, new, same, unknown]]
+      `shouldBe` ["5 mins ago", "now", "now", ""]
+  it "shows the creation time instead" $
+    [shown CreationTime t | t <- [old, new, same, unknown]]
+      `shouldBe` ["2024-01-24 20:00", "", "now", ""]
+  it "shows both, the creation time first, at the same distance" $
+    [shown BothTimes t | t <- [old, new, same, unknown]]
+      `shouldBe` [ "2024-01-24 20:00  5 mins ago",
+                   "-                 now",
+                   "now               now",
+                   ""
+                 ]
+  it "says how many more times the tree of dates has beside a recent change" $
+    [shown l (Timestamps (ago 172800) (ago 300) 3) | l <- [ModificationTime, CreationTime, BothTimes]]
+      `shouldBe` [ "5 mins ago [+2]",
+                   "2024-01-24 20:00",
+                   "2024-01-24 20:00  5 mins ago [+2]"
+                 ]
+  where
+    old = Timestamps (ago 172800) (ago 300) 0
+    new = Timestamps Nothing (ago 0) 0
+    same = Timestamps (ago 0) (ago 0) 0
+    unknown = Timestamps Nothing Nothing 0
+    ago seconds = Just (addUTCTime (negate seconds) referenceDate)
+    shown listed = tshow . docTimes listed utc referenceDate
 
 docTag :: Text -> Doc Style
 docTag t = annotate TagEmphasized ("#" <> docTransition (ByText t))

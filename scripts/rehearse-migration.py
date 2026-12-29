@@ -615,7 +615,7 @@ class Link:
         self.tags = frozenset(nfc(unquoted(t)) for t in TAG.findall(rest))
         rest = TAG.sub(' ', rest)
         self.marks = tuple(MARKS.findall(rest))
-        time_text = ' '.join(re.sub(r'•|\[\+\d+\]', ' ', MARKS.sub(' ', rest)).split())
+        time_text = ' '.join(re.sub(r'\[\+\d+\]', ' ', MARKS.sub(' ', rest)).split())
         self.time = 'recent' if RECENT.fullmatch(time_text) else time_text
 
     def shown(self):
