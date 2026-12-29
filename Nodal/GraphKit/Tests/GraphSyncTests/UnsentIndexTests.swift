@@ -284,7 +284,7 @@ extension LogStore {
         #expect(try await b.store.changeIDs().isSuperset(of: edits))
 
         await #expect {
-            try await a.perform(.retireThis(isForced: true))
+            try await a.perform(.retireThis(isForced: false))
         } throws: { isSaid("\($0)") }
         #expect(try await !a.store.syncState().isRetired)
 
@@ -298,6 +298,17 @@ extension LogStore {
         }
         #expect(try await a.store.syncState().repair == nil)
         #expect(try await a.store.unsentIndexSQL() == LogSchema.unsentIndex)
+    }
+
+    /// Nothing can be checked then.
+    @Test func forcedWhileSomethingElseHasItsName() async throws {
+        let (a, _, _) = try await edited(World())
+        try await a.store.replaceUnsentIndex("CREATE VIEW change_not_sent AS SELECT 1")
+        let outcome = try await a.perform(.retireThis(isForced: true))
+        #expect(try await a.store.syncState().isRetired)
+        let text = "\(outcome)"
+        #expect(text.contains("3 changes are not sent") && text.contains("(sqlite-error 1: "), "\(text)")
+        #expect(text.contains("some changes may stay unsent") && text.contains("everything else was"))
     }
 
     /// By them, SQLite takes the index for larger than the table, and doesn't choose it.

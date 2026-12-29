@@ -32,6 +32,8 @@ public actor DeviceRequest {
         public var isRepairing = false
         /// Whether no complete listing has confirmed the rest.
         public var isForced = false
+        /// Why it couldn't be checked which changes aren't sent.
+        public var marksError: String?
         /// Where it has sent everything else.
         public var remote: SyncRemote?
     }
@@ -49,12 +51,14 @@ public actor DeviceRequest {
                 let (missing, isForced) = (left.missing, left.isForced)
                 let unsent = DeviceRequest.unsent(left.unsent, left.files)
                 let isWhole = unsent == nil && missing == 0 && !left.isRepairing
+                    && left.marksError == nil
                 return [
                     "This device is retired, and no longer syncs",
                     unsent.map {
                         "\($0) not sent, and lost if this device is erased before it "
                             + "rejoins"
                     },
+                    left.marksError,
                     missing > 0
                         ? "The bucket lacks \(missing == 1 ? "1 change" : "\(missing) changes") that "
                             + "this device holds, maybe as the only one. A rejoin alone doesn't send "
@@ -129,6 +133,7 @@ public actor DeviceRequest {
     private let source: SyncState
     private var hasAsked = false
     private var awaitsListing = false
+    private var marksError: String?
 
     private init(
         _ kind: Kind, _ store: LogStore, _ entry: any GraphEntry, _ source: SyncState
@@ -158,8 +163,7 @@ public actor DeviceRequest {
                 store.directory, request.source, configured: entry.place) { throw change }
         }
         if case .retireThis(let isForced) = kind {
-            // Whoever erases the device then goes by what is said to be sent.
-            try await store.mendUnsentMarks()
+            try await request.mendUnsentMarks(isForced: isForced)
             if !isForced {
                 // A forced one that was interrupted wouldn't wait for the changes.
                 try await store.endRetirement(of: request.source.device, error: nil)
@@ -167,6 +171,16 @@ public actor DeviceRequest {
         }
         try await request.ask()
         return request
+    }
+
+    /// Whoever erases the device then goes by what is said to be sent. A forced retirement has to
+    /// work without that too.
+    private func mendUnsentMarks(isForced: Bool) async throws {
+        do {
+            try await store.mendUnsentMarks()
+        } catch let error as LogStoreError where isForced {
+            marksError = error.description
+        }
     }
 
     private func ask() async throws {
@@ -250,7 +264,7 @@ public actor DeviceRequest {
                 unsent: try await store.exactUnsentCount(),
                 missing: try await store.missingChangesHeld(),
                 files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
-                isForced: isForced, remote: state.remote))
+                isForced: isForced, marksError: marksError, remote: state.remote))
         case .rejoin:
             return state.device == source.device ? nil : .rejoined(as: state.device)
         }
