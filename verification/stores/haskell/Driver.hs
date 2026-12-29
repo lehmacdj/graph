@@ -13,13 +13,18 @@ module Main (main) where
 import Control.Monad
 import DAL.Log.Operation
 import DAL.Log.ReplaySpec (applyStored)
-import DAL.SQLite.Database (SQLData (..), execute, query)
+import DAL.SQLite.Database
+  ( SQLData (..),
+    closeDatabase,
+    execute,
+    executeScript,
+    openConnection,
+    query,
+  )
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase, convertToBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
-import Data.Text qualified as T
-import Database.SQLite3 qualified as Direct
 import System.Environment (getArgs)
 
 main :: IO ()
@@ -42,8 +47,8 @@ name = \case
 
 replay :: FilePath -> IO ()
 replay path = do
-  conn <- Direct.open (T.pack path)
-  Direct.exec conn "BEGIN IMMEDIATE"
+  conn <- openConnection path
+  executeScript conn "BEGIN IMMEDIATE"
   forM_ ["edge", "node", "node_time", "tombstone", "data"] \table ->
     execute conn ("DELETE FROM " <> table) []
   applied <- query conn "SELECT n FROM change WHERE state = 3 ORDER BY id" []
@@ -51,5 +56,5 @@ replay path = do
   forM_ applied \case
     [SQLInteger n] -> applyStored conn n
     row -> fail (show row)
-  Direct.exec conn "COMMIT"
-  Direct.close conn
+  executeScript conn "COMMIT"
+  closeDatabase conn

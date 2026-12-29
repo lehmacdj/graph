@@ -477,12 +477,20 @@ def receive_run(swift, program, seed, scratch, seen):
                     seen["waited for an upgrade"] += 1
             db.commit()
             db.close()
-            swift(seed, now=now, rebuild=True)
-            store.rebuild(now, ask(g.order))
+            drivers.haskell_replay(file)
+            store.state = g.State()
+            for name, r in store.log.items():
+                if r.state == g.APPLIED:
+                    store.state.apply(name, g.classify(r.data)[2])
             problems = compare_store(file, store, segments)
             assert not problems, ("without some changes", problems)
-            swift(seed, now=now, upgraded=True)
-            store.retry(now, ask(g.order), g.WAITING)
+            if rng.random() < 0.5:
+                swift(seed, now=now, upgraded=True)
+                store.retry(now, ask(g.order), g.WAITING)
+            else:
+                swift(seed, now=now, rebuild=True)
+                store.rebuild(now, ask(g.order))
+                seen["rebuilds"] += 1
         elif shared and what < 0.9:
             # ge's changes, by the real clock
             command = ge_command(rng, NODES)

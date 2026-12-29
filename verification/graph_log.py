@@ -466,7 +466,8 @@ class Store:
     def rebuild(self, now, order):
         self.state = State()
         for name, r in self.log.items():
-            if r.state == APPLIED:
+            if r.state == APPLIED or r.state in (WAITING, INVALID) and \
+                    classify(r.data)[0] == "valid":
                 self.log[name] = r._replace(state=PENDING)
         self.retry(now, order)
 
