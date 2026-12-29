@@ -2,7 +2,7 @@
 
 **The owner decided none of these** and can come back to any of them. Agents may choose what can change at any time, and settle rules of internal correctness. An agent's choice is never recorded as the owner's, and it doesn't become the owner's because time has passed. Anything the owner has said they want to think about, or that has no recommendation, stays open.
 
-An ordinary edge or data version that a command writes does not by itself rule out a choice. A choice is ruled out, and the item goes to the owner, usually in an earlier group, if changing it later would mean rewriting stored data or reading it differently, if devices must agree on it, if it could lose data, if it would be written by the migration, or if it would replace a decision of the owner's. These six choices depend on reading the condition that way: `mg-discarded-types`, `types-after-data-changes`, `split-without-conflict`, `split-and-deletions`, `version-order` and `type-detection-on-two-platforms`.
+An ordinary edge or data version that a command writes does not by itself rule out a choice. A choice is ruled out, and the item goes to the owner, usually in an earlier group, if changing it later would mean rewriting stored data or reading it differently, if devices must agree on it, if it could lose data, if it would be written by the migration, or if it would replace a decision of the owner's. These six choices depend on reading the condition that way: `mg-discarded-types`, `types-and-extensions-together`, `split-without-conflict`, `split-and-deletions`, `version-order` and `type-detection-on-two-platforms`.
 
 ## lone-deletion-versions
 
@@ -197,7 +197,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## import-edge-cases
 
-- **Chosen:** The import of node files stops if a file's type or data can't be read. It warns about data files without a node file, and leaves them out. For Markdown, any label of an edge into a file counts as its name. The import adds member edges for tags and lists that lead to a node only by named edges, as the owner decided, but not for edges with a system label, out of `import-urls` or out of `tags`: the description of a tag isn't tagged by it, and `ge` counted it only because it couldn't tell the labels apart. It names the edges that so stop counting. An added member edge counts as no type, and `sequence-ids` gets none as a tag.
+- **Chosen:** The import of node files stops if a file's type or data can't be read, or if iCloud has only a placeholder of a file here. It warns about data files without a node file, and leaves them out. For Markdown, any label of an edge into a file counts as its name. The import adds member edges for tags that lead to a node only by named edges, as the owner decided. Agents applied this to favorites and worse lists too, but not to edges with a system label, out of `import-urls` or out of `tags`: the description of a tag isn't tagged by it, and `ge` counted it only because it couldn't tell the labels apart. It names the edges that so stop counting. An added member edge counts as no type, and `sequence-ids` gets none as a tag.
 - **Instead of:** (a) Leaving out a type or data that can't be read, which nobody would notice later. (b) Making nodes for data files that have none. They would be reached by nothing, and show up only in `gc`.
 - **Why:** The old graph stays as it is, so stopping costs only another run, and nothing that is left out is gone.
 - **Checked:** The owner's graph has 8 data files without a node file, and no type nodes (counts of 2026-12-27).
@@ -290,7 +290,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## first-sync-pending
 
-- **Chosen:** `ge sync add` sets `sync_state.first_sync_pending` in its local transaction. The engine clears it only when it has created the directory with `If-None-Match: *`, or finds one that is its own create. Otherwise it stops with `graph-already-exists`. If `add` can't look into the bucket, it goes on, and this check stops the graph later.
+- **Chosen:** `ge sync add` sets `sync_state.first_sync_pending` in its local transaction. The engine clears it only when it has created the directory with `If-None-Match: *`, or finds one that is its own create. Otherwise it stops with `graph-already-exists`. The new directory lists only this device's id. If `add` can't look into the bucket, it goes on, and this check stops the graph later.
 - **Instead of:** A flag in memory, which disappears on restart. Creating the directory inside `ge sync add`, which needs the network and still leaves a crash window. Or refusing `add` without a network: the check is needed for races in any case, and the merge accepts a graph that it has stopped.
 - **Why:** The owner decided that a graph which is already there is refused, and that an interrupted first sync goes on if the directory lists its device, also among others. The flag makes the engine keep to both after a crash.
 - **Checked:** The race for the create, in [a model](../storage-sync-verification.md#who-created-the-directory). A second model visits every state with the new id that `add` draws (`verification/test_first_sync.py`), without a failure.
@@ -587,7 +587,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## segment-cap
 
 - **Chosen:** A segment with more than one change is at most 4 MiB, framing included. That also holds for segments that a later program merges.
-- **Instead of:** 16 MiB for merged segments, which saves only merge uploads (an estimated 1,573 a year against 6,785, both free on R2), while a device that catches up on a week needs about twice the requests (104 against 54), and which adds a second limit, and such segments would have to be streamed.
+- **Instead of:** 16 MiB for merged segments, with 64 instead of 16 merged at a time. That saves only merge uploads (an estimated 1,573 a year against 6,785, both free on R2). A device that catches up on a week needs about twice the requests (104 against 54). It is also a second limit, and such segments would have to be streamed.
 - **Why:** The owner decided that writers keep a segment of several changes within 4 MiB. One limit for all writers is the simplest.
 - **Checked:** Only arithmetic. That the owner's rule covers merged segments is an agent's reading.
 - **To change it later:** Change the engine. Readers accept segments of up to 4 GiB.
@@ -668,7 +668,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## labels-without-types
 
-- **Chosen:** Plain labels, the nodes that hold a label's name, and system nodes get no type edge. Labels and names count as `text/noeol` without one, since programs can see that a node is a label.
+- **Chosen:** Plain labels, the nodes that hold a label's name, and system nodes get no type edge. Labels and names count as `text/noeol` without one, since programs can see that a node is a label. An import never takes a label for a file, even if the user gave the label a type.
 - **Instead of:** Typing them as `text/plain` like other small texts. That is more than 100,000 further edges, and the list of texts would be mostly labels. An import could also take a label for a file with the same text.
 - **Why:** The owner said "except perhaps plain labels", and on 2026-12-25 that labels use the type `text/noeol`, which leaves open whether it is stored. Names and system nodes are left out for the same reason.
 - **To change it later:** Write the types. The labels that the migration made would then show as modified, which no list of files shows.
@@ -736,7 +736,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 ## validity-details
 
-- **Chosen:** Some details of what is valid. A CBOR tag may hold any well-formed content, so no rule on bignums is needed. An empty list in the directory is valid. A status or directory object of more than 1 MiB is junk, so that nobody with only the bucket's credential can make every device load gigabytes. For a segment, a status and the directory, every format version other than 1 is an unknown one, also 0 and very large numbers, and the object is never overwritten. A tag of the same change must name an earlier action than the one that lists it. A segment without changes is valid.
+- **Chosen:** Some details of what is valid. A CBOR tag may hold any well-formed content, so no rule on bignums is needed. An empty list in the directory is valid. A status or directory object of more than 1 MiB is junk, so that nobody with only the bucket's credential can make every device load gigabytes. For a segment, a status and the directory, every format version other than 1 is an unknown one, also 0 and very large numbers, and the object is never overwritten. A tag of the same change must name an earlier action than the one that lists it. A segment without changes is valid. Which keys of an action are known depends on its kind, and an action whose kind is broken waits for an update if it also has an unknown key.
 - **Instead of:** Accepting any index, with which a change could kill a fact that it adds later, or name one that never exists. Refusing empty segments, or not checking the ranges, which leaves programs to differ. Calling a very large version invalid, so that a program could overwrite what a newer one wrote.
 - **Sizes:** A change may take 4 GiB minus 60 bytes, not the whole 4 GiB of a segment, since one that fits only at a low position couldn't be sent again by a repair. A writer checks the size of a status and the directory before it uploads them, since a reader treats a longer one as missing. Astra found both on 2026-12-25 and tested the first with a change of that size.
 - **Why:** Both programs must agree on what is valid. No writer needs what these rules forbid.
@@ -1029,3 +1029,102 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Version 1 adds none. Astra showed on 2026-12-25 that a large unknown element leaves no room for a retirement.
 - **To change it later:** Change the text, as long as readers of version 1 can still handle what is written.
 - **Details:** [The status object](devices-and-the-directory.md#the-status-object)
+
+## nothing-sent-before-the-mark
+
+- **Chosen:** After a request for a repair, a merge, a move or a switch to synced, the engine uploads nothing, writes no status of its own and reports no losses until it has marked what the bucket lacks. A graph that goes to a new place forgets the old bucket's records, and marks every change as not sent.
+- **Instead of:** Going on as usual while the repair reads the bucket.
+- **Why:** The device doesn't know yet which changes the bucket holds. Its status could name some that aren't there, and other devices would report losses that aren't any.
+- **Checked:** In a model, 2,426 of 20,000 runs reported such losses without the waiting, and none with it.
+- **To change it later:** Change the engine. Nothing in the format changes.
+- **Details:** [The repair](rebuilding-and-recovery.md#the-repair)
+
+## repair-details
+
+- **Chosen:** The owner decided that one command repairs the bucket. Agents chose its name `ge sync repair`, that it also puts back lost files, that the changes go into the repairing device's own log, that it writes the status even if nothing was missing, and that a merge, a move and a switch to synced use it.
+- **Instead of:** Steps of their own for a merge, a move and a switch, which do the same work. A status only if something was missing, with which other devices couldn't notice a later loss.
+- **Why:** One procedure sends whatever a bucket lacks, whatever the reason.
+- **Checked:** In two models without deleting, 0 of 60,000 and 0 of 20,000 runs lacked an edit that any device held, after one repair on each device and backup.
+- **To change it later:** Change the programs. Nothing in the format changes.
+- **Details:** [The repair](rebuilding-and-recovery.md#the-repair)
+
+## details-of-hash-names
+
+- **Chosen:** The owner decided that changes are named by a hash of their content. Agents worked out the rest: which bytes the hash covers, and that an id has 16; the 8 random bytes and the previous change's id in each change; the last ids in a status; the elements of a segment; that changes apply in any order; a complete listing once a day; that an upload starts again after a refused status; and that a change without an id is skipped alone.
+- **Instead of:** (a) Calling a whole segment invalid because of one change over the item cap. The others in it are sound. (b) No daily listing. In a model, 922 of 20,000 runs failed without it.
+- **Why:** The random bytes keep equal edits apart, and the previous and last ids let devices notice a loss. The rest follows from names that don't depend on a place in a log.
+- **Checked:** In the models of two agents, 0 of 80,000 and 0 of 100,000 runs failed.
+- **To change it later:** What is stored in the bucket is frozen with the format since 2026-12-26, so it needs a new format version. The owner froze it without being asked about each of these points. The daily listing and the new start of an upload are only the engine's.
+- **Details:** [The id of a change](operations.md#the-id-of-a-change), [Segments](object-storage.md#segments)
+
+## storing-large-changes
+
+- **Chosen:** A fetched segment larger than 4 MiB opens into a cache file, and nothing of it reaches the database until it is whole and checked. A large change is stored in rows of at most the item cap.
+- **Instead of:** Writing to the database while the segment arrives, which an interrupted fetch would leave there. One row for the whole change, which has to fit in memory.
+- **Why:** The owner decided that a large change travels alone in one segment of up to 4 GiB, as a stream. These two rules store it in the same way.
+- **To change it later:** Change the programs. Readers join rows of any size, and nothing in the bucket changes.
+- **Details:** [Segments](object-storage.md#segments), [Schema](local-database.md#schema)
+
+## single-key-details
+
+- **Chosen:** The owner decided that a graph has one key for good. Agents worked out that kinds 3 and 4 stay reserved, that headers and Keychain accounts still name the key by a 16-byte id, that an object with another key id is junk, and that the format check also lists the graph's root.
+- **Instead of:** Numbering the kinds anew without the two. Leaving out the key id, so that a later version with several keys would have to wrap every object again.
+- **Why:** It leaves room for a later version with several keys. The listing of the root finds a directory such as `keys/` that such a version adds.
+- **To change it later:** The kinds and the header are frozen with the format since 2026-12-26, so they need a new format version. The format check is only the engine's.
+- **Details:** [Graph keys](encryption.md#graph-keys), [Object kinds](encryption.md#object-kinds)
+
+## key-replacement-steps
+
+- **Chosen:** The order of the steps after a device is lost, and of those that replace a graph's key by moving to a new graph.
+- **Instead of:** Leaving the order to the user. Before the lost device is out of the Apple account, it still receives the new graph's key. A device that goes on with the old graph writes more under the old key.
+- **Why:** The owner decided that a key is replaced by a merge into a new graph. The order follows from what iCloud Keychain and the merge do.
+- **To change it later:** Change the text. No program depends on it.
+- **Details:** [A lost or stolen device](encryption.md#a-lost-or-stolen-device)
+
+## editing-during-recoveries
+
+- **Chosen:** The user can go on editing during a repair and a merge.
+- **Instead of:** Holding back writes until it is done, which can take long and needs the network.
+- **Why:** An edit made meanwhile is one more change that isn't sent yet.
+- **To change it later:** Change the programs. Nothing in the format changes.
+- **Details:** [Merging graphs](rebuilding-and-recovery.md#merging-graphs)
+
+## rebuild-checks
+
+- **Chosen:** Before a rebuild empties the tables, it also refuses if a change is damaged or if the disk has too little space.
+- **Instead of:** Checking only whether the program can read every change, as the owner decided. The rebuild would then stop halfway, with a graph that can't be used.
+- **Why:** The same reason as the owner's: after a refusal, the graph stays usable.
+- **To change it later:** Change the programs. Nothing is stored.
+- **Details:** [Rebuilding](rebuilding-and-recovery.md#rebuilding)
+
+## keep-needs-data
+
+- **Chosen:** `mg` refuses `--keep` on a node that has no data, or only a deletion.
+- **Instead of:** Taking it as a wish for no data, which would discard the data of the other nodes.
+- **Why:** It is more likely a slip, and a refusal loses nothing.
+- **To change it later:** Change the command. Nothing is stored.
+- **Details:** [Data in `mg`](commands-that-rearrange-facts.md#data-in-mg)
+
+## domain-in-lowercase
+
+- **Chosen:** The node of a domain has the domain in lowercase as its label. The rest of an imported URL is stored as the user typed it.
+- **Instead of:** The domain as typed, so that one domain could get several nodes.
+- **Why:** The owner decided that URLs are stored exactly as typed. A domain means the same in any case, so the URL still leads to the same place.
+- **To change it later:** Change the import. Domains that are stored already stay in lowercase.
+- **Details:** [Where imported URLs are stored](imports-types-and-migration.md#where-imported-urls-are-stored)
+
+## member-label-description
+
+- **Chosen:** The wording of the member label's description, and the fixed id of the node that holds it.
+- **Instead of:** Another wording. The owner decided only that the label is named `.` and has a description.
+- **Why:** It says what such an edge means, in one line.
+- **To change it later:** Change the wording for new graphs, in `shared/system-nodes.json`. The id stays, since graphs hold it.
+- **Details:** [System labels](labels-and-system-nodes.md#system-labels)
+
+## directives-in-node-file-graphs
+
+- **Chosen:** `%system-nodes` and `%origin` work in graphs of node files too.
+- **Instead of:** Only in SQLite graphs, with an error in the others.
+- **Why:** Both kinds of graphs have these two nodes, so the parser needs no exception.
+- **To change it later:** Change the parser. Nothing is stored.
+- **Details:** [Naming system nodes in `ge`](labels-and-system-nodes.md#naming-system-nodes-in-ge)

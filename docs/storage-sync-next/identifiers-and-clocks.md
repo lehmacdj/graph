@@ -28,7 +28,7 @@ The other system nodes, including all the system labels, have random ids that we
 
 Every other new node gets a random id, plain label nodes included. No command creates a node with an id that the user chose or that was derived from text.
 
-**Change id (permanent):** 16 bytes, computed from the change's bytes (see Operations: The id of a change). A change is the same change wherever it is, whoever sends it. A device keeps the ids of the changes that it has applied, and skips a change that is among them.
+**Change id (permanent):** 16 bytes, computed from the change's bytes (see Operations: The id of a change). [AGENT CHOICE: details-of-hash-names] A change is the same change wherever it is, whoever sends it. A device keeps the ids of the changes that it has applied, and skips a change that is among them.
 
 **Tag (permanent):** `(change id, index)`, where `index` is the position of an action in its change's action array, counted from 0. A tag identifies the fact that an add action or a set-data action creates: an add of an edge, an add of a node, or a data version. So a removal can only name facts that its writer saw. Locally, a small integer stands for the change id (see Local database: Schema).
 

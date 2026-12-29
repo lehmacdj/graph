@@ -18,11 +18,11 @@ Below, `‖` is concatenation. `hkdf(ikm, salt, info, n)` is HKDF-SHA256 (extrac
 
 A **graph key** is 32 bytes from the system's cryptographic random source. Each synced graph has one fixed graph key for its life, never shared with another graph. There is no passphrase: the provider holds all the ciphertext and could guess one offline, and CryptoKit has no Argon2.
 
-Version 1 has no in-place key rotation and stores no key records or supersession records in object storage. Rotation in place was designed and dropped for its complexity: it needs those records, a rule for which key wins, and rules for concurrent keys, rollbacks and merged segments. To replace a graph's key (after a lost device or total key loss), move to a new synced graph `G_new` and merge the existing log into it with `ge sync join --merge` (see A lost or stolen device, and Lost keys). Keeping the 16-byte key id in every envelope header and `<graph id>.<key id>` in the Keychain avoids re-wrapping existing envelopes if a later version adds rotation, though because version 1 treats a foreign key id as junk—which triggers repairs of the directory, statuses and blobs—any future rotation would need new path components or a flag day before writing under a new key.
+Version 1 has no in-place key rotation and stores no key records or supersession records in object storage. Rotation in place was designed and dropped for its complexity: it needs those records, a rule for which key wins, and rules for concurrent keys, rollbacks and merged segments. To replace a graph's key (after a lost device or total key loss), move to a new synced graph `G_new` and merge the existing log into it with `ge sync join --merge` (see A lost or stolen device, and Lost keys). Keeping the 16-byte key id in every envelope header and `<graph id>.<key id>` in the Keychain avoids re-wrapping existing envelopes if a later version adds rotation, though because version 1 treats a foreign key id as junk—which triggers repairs of the directory, statuses and blobs—any future rotation would need new path components or a flag day before writing under a new key. [AGENT CHOICE: single-key-details]
 
 From the graph key `K` of the graph with id `G` (16 bytes) come **(permanent)**:
 
-- its **key id**, `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)`, which names the key in headers, the Keychain and messages, and reveals nothing about it;
+- its **key id**, `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)`, which names the key in headers, the Keychain and messages, and reveals nothing about it [AGENT CHOICE: single-key-details];
 - its **encryption key**, `E = hkdf(K, G, "io.github.lehmacdj.graph v1 object encryption", 32)`;
 - its **name key**, `N = hkdf(K, G, "io.github.lehmacdj.graph v1 object names", 32)`.
 
@@ -38,7 +38,7 @@ Every graph has one 32-byte **name key** `N`, derived directly from `(K, G)` as 
 
 ## Object kinds
 
-Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 reserved for snapshots, 8 reserved (unused in version 1). Kinds 3 and 4 are left reserved in case a later version adds key and supersession records. Objects defined later take numbers from 10 on, since 9 is reserved too.
+Every object is an envelope of one kind, which its name implies. The kind numbers 1 to 8 are **(permanent)**: 1 segment, 2 blob, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device status, 6 device directory, 7 reserved for snapshots, 8 reserved (unused in version 1). Kinds 3 and 4 are left reserved in case a later version adds key and supersession records. [AGENT CHOICE: single-key-details] Objects defined later take numbers from 10 on, since 9 is reserved too.
 
 Every envelope has a 32-byte **salt**, taken from the random source and chosen anew for each write, whatever its kind.
 
@@ -72,7 +72,7 @@ A reader opens an envelope against the kind that its name implies, and checks in
 1. The magic is right, and the length is at least `53 + 8 + 16`. Otherwise the object is **junk**. A status or the directory is at most 1 MiB (1,048,576 bytes) long **(permanent)**, which leaves room for about 60,000 devices, and a longer one is junk too, and isn't fetched. A writer checks the sealed size before it uploads one. If it is over the limit, it uploads nothing, leaves the object in the bucket as it is, and reports `object-too-large`. [AGENT CHOICE: validity-details]
 2. The envelope version is `1`. Otherwise it is junk, not a sign that an upgrade is needed. A newer envelope has its own path component. The byte is part of the header that every chunk authenticates, but it is looked at before any chunk is opened. So anyone with a credential could otherwise raise that report. The format check finds newer formats (see Discovery and upload).
 3. The kind is the one the name implies. Otherwise it is junk.
-4. The header's key id equals the graph's key id. Otherwise the object is **junk**, except for the directory, where the engine stops (see Devices and the directory: The directory). [AGENT CHOICE: directory-of-another-key]
+4. The header's key id equals the graph's key id. Otherwise the object is **junk**, except for the directory, where the engine stops (see Devices and the directory: The directory). [AGENT CHOICE: directory-of-another-key, single-key-details]
 5. The chunk count and `P` follow from the length. Every chunk opens. The chunk whose nonce ends in `1` is the last, and the object ends right after it. `L + 8 ≤ P`, `P = padmé(L + 8)`, and the padding is zero. Otherwise it is junk.
 6. The name agrees with the opened content, using the graph's name key `N`. For a segment, the name's tag prefix is the first 16 bytes of the content tag. For a blob, the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag. For a status, the plaintext names its device and graph id (see Devices and the directory). For the directory, the plaintext names its graph id (see Devices and the directory). Otherwise it is junk. For a status or the directory, the format version is read first. If it is a uint other than `1`, the ids aren't checked, since a later version may have moved them. The object isn't junk, and the engine reports that an upgrade is needed (see Devices and the directory).
 
@@ -116,7 +116,7 @@ A device that doesn't hold `K` can't repair. After total key loss, recover into 
 
 While `sync_state.first_sync_pending` is set, the engine makes the first-sync check before any discovery, directory write, status write or upload. [AGENT CHOICE: first-sync-pending]
 
-1. List `<prefix>/<graph id hex>/` (one request). If the listing is empty, create `devices/v1/directory` sealed with `K`, with `If-None-Match: *`. It lists only this device's id. A successful response confirms the create.
+1. List `<prefix>/<graph id hex>/` (one request). If the listing is empty, create `devices/v1/directory` sealed with `K`, with `If-None-Match: *`. It lists only this device's id. [AGENT CHOICE: first-sync-pending] A successful response confirms the create.
 2. If the listing was nonempty or the create met a 412, fetch `devices/v1/directory`. After an ambiguous failure, back off and read it again. [AGENT CHOICE: conditional-write-failures] If the read after an ambiguous failure finds no directory, start with the prefix listing again before retrying the conditional create. [AGENT CHOICE: first-sync-pending] A [failed request before commit](../storage-sync-verification.md#who-created-the-directory) can leave the prefix empty.
 3. **An existing directory is this device's own create** if it opens under `K` and lists this device's id, alone or among others. That tells a crash or a lost response apart from a graph that was already there: the id was drawn when this database was added, so no other copy of the graph has it. [AGENT CHOICE: new-id-when-added] So the creator goes on too if its confirmation was lost and another device joined before it looked again.
 4. Once the create is confirmed, clear `first_sync_pending`, in a flushed transaction, since a power loss that brought the flag back could stop the real creator later, if the directory is gone by then. [AGENT CHOICE: first-sync-pending] The device then syncs like any other, and its repair sends the log.
@@ -142,7 +142,7 @@ A merge uploads the source graph's changes from this device's plaintext log, sea
 **Key items.** Each graph key is one generic password item in the data protection keychain (`kSecUseDataProtectionKeychain`):
 
 - **Access group:** `YJTZ9H869C.io.github.lehmacdj.graph`, which Nodal (iOS and Mac Catalyst) and `graph-syncd.app` share.
-- **Service and account:** service `io.github.lehmacdj.graph.key`, account `<graph id hex>.<key id hex>`.
+- **Service and account:** service `io.github.lehmacdj.graph.key`, account `<graph id hex>.<key id hex>`. [AGENT CHOICE: single-key-details]
 - **Data:** the 32 key bytes.
 - **Attributes:** `kSecAttrSynchronizable` and `kSecAttrAccessibleAfterFirstUnlock` (a synchronizable item cannot be `ThisDeviceOnly`). Engines started at login or in a background refresh can then read it, and iCloud Keychain carries it to the owner's other devices.
 
@@ -168,12 +168,12 @@ The CLI never reads or writes keys. No key is ever written in the clear to `grap
 
 ## A lost or stolen device
 
-The order of these steps matters:
+The order of these steps matters [AGENT CHOICE: key-replacement-steps]:
 
 1. **Revoke that device's bucket credential at the provider.** On R2 or S3, delete its token. On Azure, delete its stored access policy. This stops the device from reading, writing or deleting anything in the bucket, including changes that the other devices would accept. On Azure, also end the leases that it may have left, which would lock objects for the other devices (`infra/buckets azure unlock`).
 2. **Take it out of iCloud Keychain.** Remove it from the Apple account (Find My, or the account's device list), or erase it remotely. Until then iCloud Keychain delivers keys of new graphs to it too.
 3. **Retire its device id** (`ge sync retire <dir> <device>`, or the sync page).
-4. **Replace the graph's key by moving to a new graph** (since version 1 has no in-place rotation). Skipping this step leaves the graph on the compromised key: revoking the lost device's credential stops it from reaching the bucket directly, but every future change uploaded under the old key remains readable to the holder of the lost device if the bucket's contents are ever leaked or obtained from the provider. To replace the key without losing edits or letting devices recreate the old prefix under the compromised key, follow this order:
+4. **Replace the graph's key by moving to a new graph** (since version 1 has no in-place rotation). Skipping this step leaves the graph on the compromised key: revoking the lost device's credential stops it from reaching the bucket directly, but every future change uploaded under the old key remains readable to the holder of the lost device if the bucket's contents are ever leaked or obtained from the provider. To replace the key without losing edits or letting devices recreate the old prefix under the compromised key, follow this order [AGENT CHOICE: key-replacement-steps]:
    1. Choose a Mac that will do the merge, and turn on `ge sync all-files` there. Let every other remaining device finish uploading, then pause each of them (`ge sync pause`) and stop editing on it.
    2. Let that Mac go on syncing until it has read everything and holds every file, replaced versions included, **before** the merge, because after the merge its database reads only the new graph.
    3. Create a new empty synced graph `G_new` in a temporary directory (which generates a fresh key `K_new`) and run `ge sync join --merge <old dir> <G_new>` on that Mac.

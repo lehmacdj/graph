@@ -79,7 +79,7 @@ Reading a fresh ETag alone [can undo a retirement](../storage-sync-verification.
 
 ## Segments
 
-A **segment** holds changes, whoever wrote them. Its plaintext is a deterministically encoded CBOR array of exactly six elements **(permanent)**:
+A **segment** holds changes, whoever wrote them. Its plaintext is a deterministically encoded CBOR array of exactly six elements **(permanent)** [AGENT CHOICE: details-of-hash-names]:
 
 ```
 [ 1 (format version), graph id (bytes16), device (bytes16),
@@ -97,7 +97,7 @@ Writers keep the whole plaintext of every segment with more than one change with
 
 **Large segments.** A segment larger than 4 MiB is sealed chunk by chunk (see Encryption: Sealing and opening in pieces) and uploaded in one request. Its envelope stays below R2's limit for one request, as a blob's does, and below Azure's. In version 1 an interrupted upload is sent again whole. A later program may upload it in parts (multipart uploads in S3 and R2, Put Block in Azure) with no format change, since readers see one object. That needs requests for each provider, the cleanup of unfinished uploads, and the same sealed bytes when an upload resumes.
 
-**Fetching.** A reader fetches a segment with one `GET`, or with ranged `GET`s so that an interrupted fetch resumes (see Encryption: Sealing and opening in pieces). It opens a segment larger than 4 MiB into a temporary file in the engine's cache. Nothing of a segment reaches the database until it has opened whole and passed the checks below. An abandoned fetch leaves only a cache file.
+**Fetching.** A reader fetches a segment with one `GET`, or with ranged `GET`s so that an interrupted fetch resumes (see Encryption: Sealing and opening in pieces). It opens a segment larger than 4 MiB into a temporary file in the engine's cache. [AGENT CHOICE: storing-large-changes] Nothing of a segment reaches the database until it has opened whole and passed the checks below. [AGENT CHOICE: storing-large-changes] An abandoned fetch leaves only a cache file.
 
 ### How readers check a segment
 
@@ -115,7 +115,7 @@ Before taking anything from a segment, a reader opens the envelope (see Encrypti
 The outcomes are:
 
 - **Invalid.** A reader takes nothing from a segment that fails a check, and the engine adds an `invalid segment` notice. It counts as a listed segment that holds nothing, so its changes count as missing (see Discovery and upload: What the bucket lacks). The notice names the object, and says: if other devices report it too, delete it in the bucket, and then run `ge sync repair` on every device. If only this device reports it, the downloads were probably damaged, and nothing should be deleted. Deleting and repairing brings its changes back, because a repair goes by the names in the listing, and a device that read the segment before it was damaged doesn't fetch it again.
-- **A change without an id** (see Operations: The id of a change) is skipped alone, and the segment's other changes apply. The engine adds an `invalid change` notice that names the object. A program that merges segments leaves such a segment alone.
+- **A change without an id** (see Operations: The id of a change) is skipped alone, and the segment's other changes apply. [AGENT CHOICE: details-of-hash-names] The engine adds an `invalid change` notice that names the object. A program that merges segments leaves such a segment alone.
 - **An unknown or invalid change** with an id is kept (see Unknown and invalid operations).
 - **Unknown format version.** From a segment that opens, but whose format version is unknown, a reader takes nothing, and the engine reports that an upgrade is needed. An unknown envelope version is junk instead.
 

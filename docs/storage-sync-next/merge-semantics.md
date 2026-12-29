@@ -66,7 +66,7 @@ Deleting a node is one change. It writes:
 - a remove-edge for every live incident edge, in both directions;
 - a remove-edge for every live edge that the node labels;
 - a remove-node for its live node tags;
-- if any of its current versions has a hash, a set-data with a `null` hash that replaces the versions the writer saw. A node without data, or with only deletions, gets none. The record would stay for good, and the node would be no easier to find.
+- if any of its current versions has a hash, a set-data with a `null` hash that replaces the versions the writer saw. A node without data, or with only deletions, gets none. A deletion written there would stay for good, and the node would be no easier to find.
 
 If another device concurrently adds an edge to or from the node, or one that the node labels, the edge survives, and the node with it. If another device concurrently sets its data, the node still exists. If it had data before, both the edit and the deletion are current versions, and the node is in conflict. If it had none, the edit stands alone. In a conflict, the user chooses between the edit and the deletion. Data that was edited in conflicting ways points to a larger divergence than an edge that survives a removal, so it is never resolved silently.
 

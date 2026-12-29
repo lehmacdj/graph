@@ -12,7 +12,7 @@ The first row that fits decides:
 | version 1, and anything else is wrong | it is invalid, and applies as nothing |
 | version 1, and nothing is wrong | it is valid |
 
-A change that has both an unknown kind or key and a known field that breaks a rule waits for an upgrade. Anything unknown waits first, and validity is judged only by a program that understands the whole change. This also holds when the broken field is the kind of an action that has an unknown key.
+A change that has both an unknown kind or key and a known field that breaks a rule waits for an upgrade. Anything unknown waits first, and validity is judged only by a program that understands the whole change. This also holds when the broken field is the kind of an action that has an unknown key. [AGENT CHOICE: validity-details]
 
 Whatever the outcome, only this change is affected. No other change waits for it, those of the same device included.
 

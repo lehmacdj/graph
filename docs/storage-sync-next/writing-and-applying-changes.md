@@ -21,7 +21,7 @@ The commit is flushed to disk before the command reports success (see Local data
 
 Only the engine applies received changes and retries those that wait. Clients never do.
 
-**Changes apply in any order,** each whole and in one transaction. Nothing waits for an earlier change of the same device, so a removal may arrive before the add it removes, and the tables are the same in the end.
+**Changes apply in any order,** each whole and in one transaction. Nothing waits for an earlier change of the same device, so a removal may arrive before the add it removes, and the tables are the same in the end. [AGENT CHOICE: details-of-hash-names]
 
 ### Receiving
 

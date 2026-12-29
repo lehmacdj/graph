@@ -17,7 +17,7 @@ A failed download is tried again at the next discovery. After about 20 failures 
 
 ### The complete listing
 
-Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions. It fetches and applies every segment that it hasn't read, in any order. The listing is complete once it has read them all, and the engine then records `sync_state.listed_ms`. A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up. One that can't be fetched at all does, since the changes that seem to be missing could be in it. The engine then reports no losses, and `last_error` names the object and the error.
+Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions. [AGENT CHOICE: details-of-hash-names] It fetches and applies every segment that it hasn't read, in any order. The listing is complete once it has read them all, and the engine then records `sync_state.listed_ms`. A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up. One that can't be fetched at all does, since the changes that seem to be missing could be in it. The engine then reports no losses, and `last_error` names the object and the error.
 
 This is needed because a refused upload leaves its segment behind. A reader that goes by positions can miss it. It also finds a log whose status is gone. A year of edits on four devices takes about 75 requests.
 
@@ -36,7 +36,7 @@ The engine records the missing changes in `sync_state.missing_changes`. The user
 
 **A newer format.** While a listed segment has a format version that the engine doesn't know, or there is a newer format directory under `ops/`, any change may be in it. The engine then reports no change as missing, and the `upgrade needed` notice says that the program must be updated before it can tell whether something is missing.
 
-**During a repair,** nothing is reported until the repair has marked what the bucket lacks (see Rebuilding and recovery: The repair).
+**During a repair,** nothing is reported until the repair has marked what the bucket lacks (see Rebuilding and recovery: The repair). [AGENT CHOICE: nothing-sent-before-the-mark]
 
 **Not every loss is noticed by every device.** A joining device can miss one if no status names the change yet. The devices that hold it notice. Nobody can know about a change that no database holds and nothing names.
 
@@ -52,7 +52,7 @@ Requests on R2 stay within the free tier. With three always-on Macs and a phone,
 
 ### The occasional format check
 
-With each complete listing, the engine also lists the graph root `<prefix>/<graph id hex>/`, `ops/`, `blobs/` and `devices/`, each with delimiter `/`, and `devices/v1/` (see Devices and the directory: The directory). If it finds an unknown top-level directory (such as a future `keys/`) or a format directory newer than the engine knows, other devices run a newer version, and the engine reports that an upgrade is needed. Only a newer format directory under `ops/` stops the reports of losses, since only that can hold changes. It ignores `snapshots/` and `merged/`, since what a later program puts there holds nothing that isn't in the log. An upgrade notice is dropped when a later format check finds no newer format, the engine has skipped no segment of an unknown format version, no status and no directory has an unknown version, and no change waits for an upgrade (see Local database: Sync state).
+With each complete listing, the engine also lists the graph root `<prefix>/<graph id hex>/`, `ops/`, `blobs/` and `devices/`, each with delimiter `/`, and `devices/v1/` (see Devices and the directory: The directory). [AGENT CHOICE: single-key-details] If it finds an unknown top-level directory (such as a future `keys/`) or a format directory newer than the engine knows, other devices run a newer version, and the engine reports that an upgrade is needed. Only a newer format directory under `ops/` stops the reports of losses, since only that can hold changes. It ignores `snapshots/` and `merged/`, since what a later program puts there holds nothing that isn't in the log. An upgrade notice is dropped when a later format check finds no newer format, the engine has skipped no segment of an unknown format version, no status and no directory has an unknown version, and no change waits for an upgrade (see Local database: Sync state).
 
 ## Upload
 
@@ -63,7 +63,7 @@ Changes are committed locally at once, and only uploads are batched. The engine 
 - the changes not yet sent exceed 4 MiB, without those that are held back or wait for a file (a change whose file is done may wait for one of the times above);
 - the app goes to the background, or the service is asked to stop.
 
-Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair). They also wait while the engine lacks the graph's key, while the first-sync check is pending [AGENT CHOICE: first-sync-pending], and while the database is migrated. These times are policy.
+Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair). [AGENT CHOICE: nothing-sent-before-the-mark] They also wait while the engine lacks the graph's key, while the first-sync check is pending [AGENT CHOICE: first-sync-pending], and while the database is migrated. These times are policy.
 
 **The steps:**
 
@@ -75,7 +75,7 @@ Uploads wait while a repair is asked for and hasn't yet marked what the bucket l
 
 In a long upload, the engine may write the status after any segment, so that a large backlog becomes visible bit by bit. This is policy. On iOS, a background upload must include the status write too. Otherwise what it uploads may stay invisible for up to a day.
 
-**After a crash, a refusal or an unknown outcome,** the changes are still marked as not sent. The engine reads the status and starts again from step 1, at the next free positions. The segments that it had uploaded stay as duplicates, which is harmless: readers skip the changes that they have. The changes keep their bytes and ids.
+**After a crash, a refusal or an unknown outcome,** the changes are still marked as not sent. The engine reads the status and starts again from step 1, at the next free positions. [AGENT CHOICE: details-of-hash-names] The segments that it had uploaded stay as duplicates, which is harmless: readers skip the changes that they have. The changes keep their bytes and ids.
 
 - If the status is **retired**, the device stops syncing (see Retiring, pausing and rejoining: A retired device).
 - If it is **missing** or **junk**, the engine first lists its own whole log and reads what it hasn't read, since a copy of this database may have written there. It then writes a new status, whose count goes on from the last position of the listed segments that it has read, or from the count that it last knew for its own log, whichever is higher. With neither, it starts from 0. A name alone doesn't count, nor does a segment that is invalid or of an unknown format version, since anyone with a credential can put junk under any name. While a listed segment can't be fetched, the device writes no status and tries again. The new status takes over the last ids that the `device` table holds for this device, so that a known loss isn't forgotten. Positions that are lost with the end of a log stay unused. So other devices that had read the old positions don't miss new ones. `read_to` of the own log moves to the new count with it. [AGENT CHOICE: count-after-lost-status]
@@ -90,7 +90,7 @@ A sync that has to end, such as the app's refresh in the background, goes on as 
 Besides announcing changes, a device writes its status:
 
 - when it joins, or takes a new device id, after its directory entry, with `If-None-Match: *`;
-- at the end of every repair, even if nothing was missing;
+- at the end of every repair, even if nothing was missing; [AGENT CHOICE: repair-details]
 - when its engine starts, if the plaintext of the status it reads differs from what it would write;
 - when its name changes;
 - otherwise at most once an hour while its engine runs, if its last ids changed, so that "last synced" stays fresh and other devices can notice a loss of what this one holds;
@@ -98,4 +98,4 @@ Besides announcing changes, a device writes its status:
 
 A salt is new at every write, so a write that changes nothing would still change the ETag and make every reader fetch the status again. The engine therefore compares plaintexts, and writes nothing when nothing would change, except at the end of a repair.
 
-The engine never writes its status while it lacks the graph's key, after it has been retired, or while `sync_state.repair` is 1, since it doesn't know then which of its changes the bucket holds. It keeps the ETag of its status, as last read or written, in memory.
+The engine never writes its status while it lacks the graph's key, after it has been retired, or while `sync_state.repair` is 1 [AGENT CHOICE: nothing-sent-before-the-mark], since it doesn't know then which of its changes the bucket holds. It keeps the ETag of its status, as last read or written, in memory.
