@@ -14,8 +14,9 @@ public struct GraphLabel: Hashable, Sendable {
         case invalid
         /// The data is a blob that isn't on this device.
         case notOnDevice(ContentHash)
-        /// The data is so long that it isn't read to show it.
-        case tooLong(ContentHash)
+        /// The data is so long that it isn't read to show it, or the database has bytes that don't
+        /// give its hash. No download helps.
+        case notShown(ContentHash)
     }
 
     public enum Kind: Hashable, Sendable {
@@ -93,7 +94,7 @@ public struct GraphLabel: Hashable, Sendable {
         for text in texts {
             switch text {
             case .known(let text): hashes.insert(LabelReader.hash(of: text))
-            case .notOnDevice(let hash), .tooLong(let hash): hashes.insert(hash)
+            case .notOnDevice(let hash), .notShown(let hash): hashes.insert(hash)
             case .invalid: return .node(id)
             }
         }
@@ -228,7 +229,11 @@ struct LabelReader {
                 blobs.withLengthOfFile(version.content)
             else { continue }
             guard size <= Self.longestShownText else {
-                result.insert(.tooLong(hash))
+                result.insert(.notShown(hash))
+                continue
+            }
+            if let inline, ContentHash(of: inline) != hash {
+                result.insert(.notShown(hash))
                 continue
             }
             guard let bytes = try? inline ?? blobs.read(hash) else {

@@ -317,6 +317,25 @@ import Testing
         #expect(try await outgoing(node(1)) == ["*@\(label) \(node(3))"])
     }
 
+    /// A label never gets a text that its hash doesn't confirm, so that it isn't taken for a twin
+    /// of the label that has it.
+    @Test func damagedTextsInTheDatabase() async throws {
+        for text in ["keep", "drop"] {
+            try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
+        }
+        let keep = try await plainLabels("keep")[0]
+        try await store.damageData(of: keep, Data("drop".utf8))
+        let label = try await store.label(keep)
+        #expect(label.shownText == nil)
+        #expect(label.missingText == nil)
+        #expect(label.identity == .plain(text: "keep"))
+        #expect(try await outgoing(node(1)) == ["drop \(node(2))", "*@\(keep) \(node(2))"])
+        try await store.edit {
+            try $0.removeEdge(from: node(1), .plain(text: "drop"), to: node(2))
+        }
+        #expect(try await outgoing(node(1)) == ["*@\(keep) \(node(2))"])
+    }
+
     /// The label is shown by its id, and all else goes by the hash of its text.
     @Test func textsThatAreNotRead() async throws {
         let texts = [65_536, 65_537].map { String(repeating: "x", count: $0) }
@@ -884,5 +903,14 @@ import Testing
         try await other.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(3)) }
         await changes.next()
         #expect(try await store.view(of: node(1)).outgoing.count == 2)
+    }
+}
+
+extension LogStore {
+    /// Gives the database other bytes for the node's data, and leaves their hash.
+    fileprivate func damageData(of node: NodeID, _ bytes: Data) async throws {
+        try await transaction(by: .engine) {
+            try db.run("UPDATE data SET inline = ? WHERE n = ?", [bytes, node])
+        }
     }
 }
