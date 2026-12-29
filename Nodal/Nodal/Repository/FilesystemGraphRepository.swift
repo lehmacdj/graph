@@ -41,39 +41,25 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
 
     private func initSystemNodes() async throws {
         for node in SystemNodes.allCases {
-            _ = try await createNode(with: node.nid)
+            try await createNode(with: node.nid)
         }
     }
 
     // MARK: GraphRepository
 
-    private func createNode(with nid: NID) async throws -> Bool {
+    /// Does nothing if there is one already.
+    private func createNode(with nid: NID) async throws {
         let newMeta = Node(id: nid, outgoing: [:], incoming: [:])
         let data: Data = try JSONEncoder().encode(newMeta)
         let metaPath = basePath.appending(metaPathFor: nid)
         do {
             try data.write(to: metaPath, options: .withoutOverwriting)
-            return true
         } catch {
             let nsError = error as NSError
-            if nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteFileExistsError {
-                return false
-            } else {
+            guard nsError.domain == NSCocoaErrorDomain && nsError.code == NSFileWriteFileExistsError else {
                 throw error
             }
         }
-    }
-
-    struct NodeAlreadyExists: Error {
-        let nid: NID
-    }
-
-    func createNewNode() async throws -> NID {
-        let nid = NID.random()
-        guard try await createNode(with: nid) else {
-            throw NodeAlreadyExists(nid: nid)
-        }
-        return nid
     }
 
     func updates<T: Sendable>(computeValue: @escaping ComputeValueClosure<T>) -> sending any AsyncSequence<T, Error> {
@@ -81,10 +67,6 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     func deleteNode(withId id: NID) async {
-        logError("unimplemented")
-    }
-
-    func insertEdge(from: NID, to: NID, via transition: String) async {
         logError("unimplemented")
     }
 

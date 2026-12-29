@@ -290,10 +290,6 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         try await graphRepository.removeTag(tag, from: destinationNid, evenIfLost: evenIfLost)
     }
 
-    // MARK: unimplemented for now
-
-    func updateTransitionName(to newName: String) {}
-
     // MARK: special interop for GraphRepositoryNodeVM
 
     func configureForSection(_ section: NodeSection) {

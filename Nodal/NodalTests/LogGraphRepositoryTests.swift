@@ -78,6 +78,13 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
     private func node(_ nid: NID) -> NodeID { NodeID(nid.representation)! }
 
+    /// In the repository's own store. The text finds or creates the label as a typed one does.
+    private func insertEdge(from: NID, to: NID, via transition: String) async throws {
+        try await store.edit { [from = node(from), to = node(to)] in
+            try $0.insertEdge(from: from, .text(transition), to: to)
+        }
+    }
+
     private func recorder(_ nid: NID) async -> Recorder<Node<NoAugmentation>> {
         await Recorder(repository) { try $0.fetch(nid: nid, dataNeed: .dataNotNeeded).withoutAugmentation() }
     }
@@ -89,7 +96,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     @Test func followsChangesOfThisStoreAndOthers() async throws {
         let recorder = await recorder(a)
         _ = try await recorder.value("no edges") { $0.outgoing.isEmpty }
-        try await repository.insertEdge(from: a, to: b, via: "link")
+        try await insertEdge(from: a, to: b, via: "link")
         let node = try await recorder.value("the edge") { $0.outgoing.count == 1 }
         #expect(outgoingTexts(node) == ["link": [b]])
         #expect(node.facts?.neighborsModified[b] != nil)
@@ -121,7 +128,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         let second = await recorder(a)
         for recorder in [first, second] { _ = try await recorder.value("no edges") { $0.outgoing.isEmpty } }
 
-        try await repository.insertEdge(from: a, to: b, via: "link")
+        try await insertEdge(from: a, to: b, via: "link")
         _ = try await first.value("the edge") { $0.outgoing.count == 1 }
         let third = await recorder(a)
         _ = try await third.value("the edge, first") { $0.outgoing.count == 1 }
@@ -133,7 +140,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
     /// Each row on the screen watches the node of all tags, which takes long to read.
     @Test func aWatchedNodeIsNotReadForEachWatcher() async throws {
-        try await repository.insertEdge(from: a, to: b, via: "link")
+        try await insertEdge(from: a, to: b, via: "link")
         let first = await recorder(a)
         _ = try await first.value("the edge") { $0.outgoing.count == 1 }
         try await Task.sleep(for: .milliseconds(200))
@@ -148,7 +155,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
     /// The app has the commit if it was built in the repository, and its version otherwise.
     @Test func changesNameTheBuild() async throws {
-        try await repository.insertEdge(from: a, to: b, via: "link")
+        try await insertEdge(from: a, to: b, via: "link")
         let newest = try await store.unsentChanges().newest
         let bytes = try #require(try await store.change(store.changeID(newest)))
         let program = try #require(LogOperation.decode(bytes).valid).program
@@ -158,7 +165,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
     /// The text of a label is another node's data.
     @Test func followsTheTextsOfLabels() async throws {
-        try await repository.insertEdge(from: a, to: b, via: "old")
+        try await insertEdge(from: a, to: b, via: "old")
         let recorder = await recorder(a)
         _ = try await recorder.value("the old text") { outgoingTexts($0) == ["old": [b]] }
         let label = try await store.view(of: node(a)).outgoing.first!.label.id
@@ -322,7 +329,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     }
 
     @Test func keepingAllVersions() async throws {
-        try await repository.insertEdge(from: b, to: a, via: "child")
+        try await insertEdge(from: b, to: a, via: "child")
         for text in ["one", nil, "two"] { try await write(text, a) }
         let shown = try await conflict(await recorder(a), 3)
         try await repository.keepAll(in: shown)
@@ -419,14 +426,14 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         defer { subscription.cancel() }
         try await eventually("the stub") { vm.state.loaded?.links.count == 1 }
         #expect(vm.state.loaded?.isReappearedStub == false)
-        try await repository.insertEdge(from: a, to: b, via: "new")
+        try await insertEdge(from: a, to: b, via: "new")
         try await eventually("the mark") { vm.state.loaded?.isReappearedStub == true }
         vm.sortOrder = vm.sortOrder.next
         #expect(vm.state.loaded?.isReappearedStub == true)
     }
 
     @MainActor @Test func tagsAndLists() async throws {
-        try await repository.insertEdge(from: a, to: b, via: "child")
+        try await insertEdge(from: a, to: b, via: "child")
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
         let subscription = Task { await vm.subscribe() }
         defer { subscription.cancel() }
@@ -447,8 +454,8 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
         // an edge that isn't a membership doesn't put a node in the list
         let list = try #require(vm.state.loaded?.links.first { $0.transition.text == "favorites" })
-        try await repository.insertEdge(from: list.destinationNid, to: a, via: "note")
-        try await repository.insertEdge(from: a, to: a, via: "self")
+        try await insertEdge(from: list.destinationNid, to: a, via: "note")
+        try await insertEdge(from: a, to: a, via: "self")
         try await eventually("the other links") {
             vm.state.loaded?.links.contains { $0.destinationNid == a } == true
         }
@@ -462,8 +469,8 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
     /// The app asks only about the last way to a node, and then nothing has changed yet.
     @MainActor @Test func removingLinksAndTags() async throws {
-        try await repository.insertEdge(from: .origin, to: a, via: "folder")
-        try await repository.insertEdge(from: a, to: b, via: "child")
+        try await insertEdge(from: .origin, to: a, via: "folder")
+        try await insertEdge(from: a, to: b, via: "child")
         try await repository.addTag("t", to: b)
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
         let subscription = Task { await vm.subscribe() }
@@ -491,7 +498,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
     /// Makes `nid` a tag node with this name, and puts the node into it.
     private func addTag(_ name: String, consistingOf nid: NID, to tagged: NID) async throws {
-        try await repository.insertEdge(from: .tags, to: nid, via: name)
+        try await insertEdge(from: .tags, to: nid, via: name)
         try await store.edit { [from = node(nid), to = node(tagged)] in
             try $0.insertEdge(from: from, .node(SystemNodes.member), to: to)
         }
@@ -503,8 +510,8 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         try await addTag("t", consistingOf: t, to: a)
         try await addTag("t", consistingOf: sameName, to: a)
         try await addTag("z", consistingOf: other, to: a)
-        try await repository.insertEdge(from: .tags, to: other, via: "t")
-        try await repository.insertEdge(from: other, to: a, via: "note")
+        try await insertEdge(from: .tags, to: other, via: "t")
+        try await insertEdge(from: other, to: a, via: "note")
         // a member of something that isn't a tag
         try await store.edit { [from = node(b), to = node(a)] in
             try $0.insertEdge(from: from, .node(SystemNodes.member), to: to)
@@ -527,7 +534,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     /// A row can be swiped open while another device removes its tag.
     @MainActor @Test func theRowOfATagRemovesOnlyThatTag() async throws {
         let (first, second) = (NID(fake: 1), NID(fake: 2))
-        try await repository.insertEdge(from: .origin, to: b, via: "elsewhere")
+        try await insertEdge(from: .origin, to: b, via: "elsewhere")
         try await addTag("t", consistingOf: first, to: a)
         try await addTag("t", consistingOf: second, to: a)
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
@@ -583,7 +590,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     /// Taking a child out keeps the list node, which is used the next time.
     @MainActor @Test(arguments: ChildList.allCases)
     func aListNodeIsUsedAgain(_ list: ChildList) async throws {
-        try await repository.insertEdge(from: a, to: b, via: "child")
+        try await insertEdge(from: a, to: b, via: "child")
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
         let subscription = Task { await vm.subscribe() }
         defer { subscription.cancel() }
@@ -686,7 +693,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         let data = Data(repeating: 1, count: 2_000)
         let url = try await setBlob(data)
         try FileManager.default.removeItem(at: url)
-        try await repository.insertEdge(from: a, to: b, via: "child")
+        try await insertEdge(from: a, to: b, via: "child")
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
         let subscription = Task { await vm.subscribe() }
         defer { subscription.cancel() }
@@ -724,7 +731,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
             $0.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
         }
         _ = try await setBlob(picture)
-        try await repository.insertEdge(from: b, to: a, via: "row")
+        try await insertEdge(from: b, to: a, via: "row")
         let link = GraphRepositoryTransitionVM(
             graphRepository: repository, sourceNid: b, transition: NodeTransition(transition: "row", nid: a),
             timestamp: .loaded(nil), configuredForSection: .other
@@ -737,7 +744,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         try await eventually("the image") { image != nil && link.facts != nil }
         let (first, time) = (image, link.facts?.neighborsModified[b])
 
-        try await repository.insertEdge(from: b, to: .random(), via: "elsewhere")
+        try await insertEdge(from: b, to: .random(), via: "elsewhere")
         try await eventually("the neighbor's time") { link.facts?.neighborsModified[b] != time }
         try await Task.sleep(for: .milliseconds(300))
         #expect(image === first)
@@ -756,11 +763,12 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     }
 
     @MainActor @Test func aRefusedDeletionIsReported() async throws {
-        let created = try await repository.createNewNode()
+        let node = try await store.edit { try $0.createNode() }
+        let created = try #require(NID(representation: node.text))
         try execute("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
         let vm = GraphRepositoryNodeVM(nid: created, graphRepository: repository)
         await #expect(throws: GraphStoreError.inMaintenance(.rebuilding)) { try await vm.forceRemove() }
-        #expect(try await store.nodes().contains(node(created)))
+        #expect(try await store.nodes().contains(node))
     }
 
     /// `String`'s `<` finds these equal.

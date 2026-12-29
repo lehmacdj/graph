@@ -48,7 +48,6 @@ class MockTransitionVM: TransitionVM {
     func addTag(_ tag: String) async throws {}
     func fetchThumbnail() {}
     func dataFile() async throws -> URL { URL(filePath: destinationNid.dataPath) }
-    func updateTransitionName(to newName: String) {}
     let canRemoveLinks = true
     func removeLink(evenIfLost: Bool) async throws {}
     func removeTag(_ tag: EdgeLabel, evenIfLost: Bool) async throws {}

@@ -89,10 +89,6 @@ import Foundation
         underlying.fetchThumbnail()
     }
 
-    func updateTransitionName(to newName: String) {
-        underlying.updateTransitionName(to: newName)
-    }
-
     var canRemoveLinks: Bool { underlying.canRemoveLinks }
 
     func removeLink(evenIfLost: Bool) async throws {

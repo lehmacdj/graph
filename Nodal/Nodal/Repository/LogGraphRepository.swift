@@ -92,21 +92,12 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     // MARK: GraphRepository
 
-    func createNewNode() async throws -> NID {
-        try await store.edit { try $0.createNode() }.nid
-    }
-
     func updates<T: Sendable>(computeValue: @escaping ComputeValueClosure<T>) -> sending any AsyncSequence<T, Error> {
         DependencyTrackingUpdates<T>(source: self, computeValue: computeValue)
     }
 
     func deleteNode(withId id: NID) async throws {
         try await store.edit { try $0.deleteNode(id.node) }
-    }
-
-    /// The text finds or creates the label as a typed one does.
-    func insertEdge(from: NID, to: NID, via transition: String) async throws {
-        try await store.edit { try $0.insertEdge(from: from.node, .text(transition), to: to.node) }
     }
 
     nonisolated var canRemoveLinks: Bool { true }

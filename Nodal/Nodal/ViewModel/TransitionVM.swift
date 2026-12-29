@@ -88,8 +88,6 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     func fetchThumbnail()
 
-    func updateTransitionName(to newName: String)
-
     /// See ``GraphRepository/canRemoveLinks``.
     var canRemoveLinks: Bool { get }
 

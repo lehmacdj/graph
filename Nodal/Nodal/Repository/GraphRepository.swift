@@ -41,9 +41,6 @@ protocol DependencyManager {
 typealias ComputeValueClosure<T> = @Sendable (DependencyManager) throws -> T
 
 protocol GraphRepository: Actor {
-    /// Create a new node with a random NID returning the newly generated NID.
-    func createNewNode() async throws -> NID
-
     /// Acquire a stream of updates for a value computed by computeValue.
     ///
     /// `computeValue` is repeatedly called to discover dependencies.
@@ -55,8 +52,6 @@ protocol GraphRepository: Actor {
     func updates<T: Sendable>(computeValue: @escaping ComputeValueClosure<T>) -> sending any AsyncSequence<T, Error>
 
     func deleteNode(withId id: NID) async throws
-
-    func insertEdge(from: NID, to: NID, via transition: String) async throws
 
     /// Whether links and tags can be taken away in this kind of graph.
     nonisolated var canRemoveLinks: Bool { get }

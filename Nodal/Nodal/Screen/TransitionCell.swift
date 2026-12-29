@@ -8,29 +8,6 @@
 import GraphLogStore
 import SwiftUI
 
-struct LabelEditor: View {
-    @State var label: String
-    @Binding var displayed: Bool
-    let action: (String) -> ()
-
-    var body: some View {
-        HStack {
-            TextField("Label", text: $label)
-            Button("Cancel", role: .cancel) {
-                displayed = false
-            }
-            // without applying this button style the button takes over the entire row via List's behavior
-            .buttonStyle(BorderlessButtonStyle())
-            Button("Confirm") {
-                action(label)
-                displayed = false
-            }
-            // without applying this button style the button takes over the entire row via List's behavior
-            .buttonStyle(BorderlessButtonStyle())
-        }
-    }
-}
-
 extension View {
     /// While `isPresented`, asks for the name of a tag and adds it with `addTag`.
     func addTagAlert(

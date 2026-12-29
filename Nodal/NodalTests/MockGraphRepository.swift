@@ -79,9 +79,7 @@ actor MockGraphRepository: GraphRepository {
 
     // MARK: unused by these tests
 
-    func createNewNode() async throws -> NID { NID(fake: 0) }
     func deleteNode(withId id: NID) async throws {}
-    func insertEdge(from: NID, to: NID, via transition: String) async throws {}
     nonisolated var canRemoveLinks: Bool { false }
     func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws {}
     func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {}
