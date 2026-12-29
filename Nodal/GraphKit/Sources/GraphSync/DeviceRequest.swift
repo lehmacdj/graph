@@ -38,17 +38,21 @@ public actor DeviceRequest {
         public var remote: SyncRemote?
     }
 
-    public enum Outcome: Sendable, Equatable, CustomStringConvertible {
+    public enum Outcome: Sendable, Equatable {
         case retired(label: String)
         case retiredThis(Left)
         case rejoined(as: DeviceID)
 
-        public var description: String {
+        /// - Parameter directory: that of the graph.
+        public func text(of directory: URL) -> String {
             switch self {
             case .retired(let label):
                 return "The device \(label) is retired. It stops syncing when it next connects"
             case .retiredThis(let left):
                 let (missing, isForced) = (left.missing, left.isForced)
+                let word = shellQuoted(directory.path)
+                let rejoin = shellCommand("ge sync rejoin", word)
+                let repair = shellCommand("ge sync repair", word)
                 let unsent = DeviceRequest.unsent(left.unsent, left.files)
                 let isWhole = unsent == nil && missing == 0 && !left.isRepairing
                     && left.marksError == nil
@@ -62,7 +66,7 @@ public actor DeviceRequest {
                     missing > 0
                         ? "The bucket lacks \(missing == 1 ? "1 change" : "\(missing) changes") that "
                             + "this device holds, maybe as the only one. A rejoin alone doesn't send "
-                            + "that: run ge sync repair after it, before this device is erased"
+                            + "that: before this device is erased, run \(rejoin), and then \(repair)"
                         : nil,
                     left.isRepairing
                         ? "The repair of the bucket hasn't ended, and goes on after a rejoin. Until "

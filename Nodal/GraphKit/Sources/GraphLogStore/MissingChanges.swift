@@ -180,7 +180,7 @@ extension LogStore {
 
     /// Writes the notice anew, or drops it if nothing is missing that the user
     /// hasn't dismissed.
-    private func setNotice(of missing: MissingChanges) throws {
+    func setNotice(of missing: MissingChanges) throws {
         let dismissed = try tables.ranges(SyncStateKey.missingDismissed)
         let isNew = !missing.changes.subtracting(dismissed).isEmpty
         try tables.setNotices(.changesMissing, isNew ? [try text(missing)] : [])
@@ -197,12 +197,16 @@ extension LogStore {
     }
 
     private func text(_ missing: MissingChanges) throws -> String {
-        let repair = shellCommand("ge sync repair", shellQuoted(directory.path))
+        let word = shellQuoted(directory.path)
+        let repair = shellCommand("ge sync repair", word)
+        // A retired device refuses a repair.
+        let run = try tables.isRetired(tables.deviceID())
+            ? "After \(shellCommand("ge sync rejoin", word)), run" : "Run"
         let changes = missing.count == 1 ? "1 change" : "\(missing.count) changes"
         var text = "The bucket lacks \(changes) (\(try writers(of: missing))); this device holds "
             + "\(missing.held) of them. "
         if missing.held > 0 {
-            text += "Run \(repair) on this device, then on every other device and on backups"
+            text += "\(run) \(repair) on this device, then on every other device and on backups"
         } else {
             text += "Run ge sync repair on every other device and on backups"
         }

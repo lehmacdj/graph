@@ -204,7 +204,8 @@ struct Statuses: Sendable {
         try await statuses.write(before)
         try await b.addFile(9)
 
-        #expect("\(try await a.perform(.retire(id)))".contains("is retired"))
+        let outcome = try await a.perform(.retire(id))
+        #expect(outcome.text(of: a.store.directory).contains("is retired"))
         let after = try #require(try await statuses.read(id))
         #expect(after.retired?.by == (try await a.id()))
         before.retired = after.retired
@@ -455,8 +456,8 @@ struct Statuses: Sendable {
         let unsent = try await a.store.unsentIDs()
         let outcome = try await a.perform(.retireThis(isForced: true))
         #expect(outcome == .retiredThis(unsent: 1, isForced: true))
-        #expect("\(outcome)".contains("1 change is not sent, and lost if this device is erased"))
-        #expect("\(outcome)".contains(
+        #expect(outcome.text(of: a.store.directory).contains("1 change is not sent, and lost if this device is erased"))
+        #expect(outcome.text(of: a.store.directory).contains(
             "As far as this device knows, everything else was sent to \(testRemote); --force didn't "
                 + "check that."))
         #expect(try await a.store.unsentIDs() == unsent)
@@ -527,10 +528,22 @@ struct Statuses: Sendable {
         try await a.cycle()
         let outcome = try await a.perform(.retireThis(isForced: true))
         #expect(outcome == .retiredThis(unsent: 0, missing: 1, isForced: true))
-        #expect("\(outcome)".contains("The bucket lacks 1 change that this device holds"))
-        #expect("\(outcome)".contains("A rejoin alone doesn't send that: run ge sync repair"))
-        #expect("\(outcome)".contains("everything else was sent to \(testRemote); --force didn't"))
+        #expect(outcome.text(of: a.store.directory).contains("The bucket lacks 1 change that this device holds"))
+        let word = shellQuoted(a.store.directory.path)
+        let commands = ["rejoin", "repair"].map { "`ge sync \($0) \(word)`" }
+        #expect(outcome.text(of: a.store.directory).contains(
+            "run \(commands[0]), and then \(commands[1]). "))
+        let notices = try await a.store.notices()
+        #expect(notices.contains {
+            $0.contains("its 0 changes that weren't sent are kept here until it rejoins. The bucket also "
+                + "lacks 1 change that this device holds: after \(commands[0]), run \(commands[1])")
+        }, "\(notices)")
+        #expect(notices.contains {
+            $0.contains("After \(commands[0]), run \(commands[1]) on this device")
+        }, "\(notices)")
+        #expect(outcome.text(of: a.store.directory).contains("everything else was sent to \(testRemote); --force didn't"))
         try await a.perform(.rejoin)
+        #expect(try await a.store.notices().contains { $0.contains(". Run \(commands[1]) on this") })
         try await a.cycle()
         try await b.cycle()
         #expect(try await b.store.changeIDs() != a.store.changeIDs())
@@ -1487,7 +1500,7 @@ struct Statuses: Sendable {
         let engine = Task { await device.engine.run() }
         let old = try await b.id()
         let retired = try await DeviceRequest.begin(.retire(old), a.store, entry: a).run()
-        #expect("\(retired)".contains("is retired"))
+        #expect(retired.text(of: a.store.directory).contains("is retired"))
         world.old.before { _, _ in throw InMemoryObjectStore.Fault(.put).error }
         try await a.addNode()
         await device.engine.wake(.now)

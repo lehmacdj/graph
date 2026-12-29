@@ -306,7 +306,7 @@ extension LogStore {
         try await a.store.replaceUnsentIndex("CREATE VIEW change_not_sent AS SELECT 1")
         let outcome = try await a.perform(.retireThis(isForced: true))
         #expect(try await a.store.syncState().isRetired)
-        let text = "\(outcome)"
+        let text = outcome.text(of: a.store.directory)
         #expect(text.contains("3 changes are not sent") && text.contains("(sqlite-error 1: "), "\(text)")
         #expect(text.contains("some changes may stay unsent") && text.contains("everything else was"))
     }

@@ -2084,6 +2084,13 @@ func eventually(
         let text = try await mac.run(["status", "g"]).text
         #expect(text.contains(", the bucket lacks 1 change that it holds\n"), "\(text)")
         #expect(!text.contains("everything is sent") && !text.contains("not sent"), "\(text)")
+
+        let id = try await store.deviceID()
+        var own = try #require(try await store.devices().first { $0.device == id })
+        own.retired = .init(wall: 1, by: id)
+        try await store.record(own)
+        let retired = try await mac.run(["status", "g"]).text
+        #expect(retired.contains("(after `ge sync rejoin "), "\(retired)")
     }
 
     /// The engine may be writing the status at the interruption.

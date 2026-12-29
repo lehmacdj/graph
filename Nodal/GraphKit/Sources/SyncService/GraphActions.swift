@@ -665,7 +665,7 @@ public struct GraphActions: Sendable {
                     }
                     if isNews { self.progress("\(now)") }
                 }
-                return ("\(outcome)", Task.isCancelled)
+                return (outcome.text(of: store.directory), Task.isCancelled)
             } catch where Task.isCancelled && !(error is CancellationError) {
                 // Such as that the engine may be writing just now.
                 return (describe(error), true)

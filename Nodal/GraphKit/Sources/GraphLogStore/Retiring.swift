@@ -298,6 +298,7 @@ extension LogStore {
                 "UPDATE device SET retire_requested_ms = NULL, retire_error = NULL WHERE device = ?",
                 [try tables.deviceID()])
             try tables.takeNewID()
+            try setNotice(of: recordedMissingChanges())
             return true
         }
         announceChange()

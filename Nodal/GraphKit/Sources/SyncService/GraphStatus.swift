@@ -114,7 +114,10 @@ public enum GraphStatus {
                 ? "the bucket lacked no change on \(date)"
                 : "the bucket lacked \(count(status.missing.count, "change")) on \(date), and this "
                     + "device holds \(shownNumber(status.missing.held)) of them"
-                    + (word.map { " (\(shellCommand("ge sync repair", $0)) sends those)" } ?? ""))
+                    + (word.map {
+                        " (" + (state.isRetired ? "after \(shellCommand("ge sync rejoin", $0)), " : "")
+                            + "\(shellCommand("ge sync repair", $0)) sends those)"
+                    } ?? ""))
         }
         if let offset = status.clockOffset {
             let seconds = offset.magnitude / 1_000
