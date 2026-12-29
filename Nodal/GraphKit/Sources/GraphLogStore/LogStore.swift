@@ -744,7 +744,7 @@ public actor LogStore {
     /// The changes in one state after another, in the order of their numbers. The
     /// second condition lets it use an index.
     static let changeToSettle = """
-        SELECT n, length FROM change WHERE state = ? AND state IN (1, 2) AND n > ?
+        SELECT n, length FROM change WHERE state = ? AND state IN (1, 2) AND n >= ?
         ORDER BY n LIMIT 1
         """
 
@@ -752,20 +752,21 @@ public actor LogStore {
     /// the others. The engine can be stopped between two transactions.
     func settleChanges(in state: ChangeState, by writer: Writer) async -> SettledChanges {
         var all = SettledChanges()
-        var last: Int64? = 0
-        while let first = last {
+        // Damage can give a change any number.
+        var from: Int64? = .min
+        while let first = from {
             do {
                 let isShared = try maintenance() == nil
                 let (settled, next) = try await transaction(by: writer, letsEditsGo: isShared) {
                     try settleBatch(
-                        of: state, after: first, upTo: Self.batchLimit(isShared: isShared))
+                        of: state, from: first, upTo: Self.batchLimit(isShared: isShared))
                 }
                 all.devices.formUnion(settled.devices)
                 all.errors += settled.errors
-                last = next
+                from = next
                 if !settled.devices.isEmpty { announceChange() }
                 // A rebuild goes on, since nobody can write until it is done.
-                if last != nil, writer == .engine { try Task.checkCancellation() }
+                if from != nil, writer == .engine { try Task.checkCancellation() }
             } catch {
                 all.errors.append(error)
                 all.isComplete = false
@@ -776,30 +777,31 @@ public actor LogStore {
     }
 
     /// Settles as many changes as a transaction may hold.
-    /// - Returns: also the last of them, or nil if there are no more.
+    /// - Returns: also the number to go on from, or nil if there are no more.
     private func settleBatch(
-        of state: ChangeState, after first: Int64, upTo limit: (count: Int, size: Int)
-    ) throws -> (SettledChanges, last: Int64?) {
+        of state: ChangeState, from first: Int64, upTo limit: (count: Int, size: Int)
+    ) throws -> (SettledChanges, next: Int64?) {
         var settled = SettledChanges()
-        var (last, size, count) = (first, 0, 0)
-        while let row = try db.row(Self.changeToSettle, [state.rawValue, last]) {
+        var (next, size, count) = (Optional(first), 0, 0)
+        while let from = next, let row = try db.row(Self.changeToSettle, [state.rawValue, from]) {
             // A large change gets a transaction of its own.
             if count == limit.count || size > 0 && size + Int(row.int(1)) > limit.size {
-                return (settled, last)
+                return (settled, from)
             }
-            last = row.int(0)
+            let change = row.int(0)
+            next = change == .max ? nil : change + 1
             size += Int(row.int(1))
             count += 1
             do {
                 try db.savepoint {
-                    let (bytes, verdict) = try readChange(last)
-                    try settle(last, bytes, verdict, was: state)
+                    let (bytes, verdict) = try readChange(change)
+                    try settle(change, bytes, verdict, was: state)
                     if case .valid(_, let header) = verdict { settled.devices.insert(header.device) }
                 }
             } catch LogStoreError.notEnoughSpace where state == .waiting && db.isInTransaction {
                 // It waits only for space now, like any other that this program knows.
-                guard case .valid(_, let header) = try readChange(last).1 else { continue }
-                try tables.setState(.pending, of: last, header)
+                guard case .valid(_, let header) = try readChange(change).1 else { continue }
+                try tables.setState(.pending, of: change, header)
                 settled.devices.insert(header.device)
             } catch {
                 guard db.isInTransaction else { throw error }

@@ -2163,7 +2163,8 @@ import Testing
             INSERT INTO meta VALUES ('maintenance', 'rebuilding')
             """)
         let before = try await store.state()
-        await #expect(throws: LogStoreError.rebuildNeedsUpgrade(id(newer))) {
+        let reason = "\(LogStoreError.rebuildNeedsUpgrade(id(newer)))"
+        await #expect(throws: LogStoreError.rebuildUnfinished(because: reason)) {
             try await store.rebuildFromLog()
         }
         #expect(try await store.maintenance() == .rebuilding)
