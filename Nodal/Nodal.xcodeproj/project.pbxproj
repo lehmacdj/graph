@@ -6,20 +6,6 @@
 	objectVersion = 70;
 	objects = {
 
-/* Begin PBXAggregateTarget section */
-		037869C22A5655FB00FEE005 /* Periphery */ = {
-			isa = PBXAggregateTarget;
-			buildConfigurationList = 037869C32A5655FB00FEE005 /* Build configuration list for PBXAggregateTarget "Periphery" */;
-			buildPhases = (
-				037869C62A56560E00FEE005 /* ShellScript */,
-			);
-			dependencies = (
-			);
-			name = Periphery;
-			productName = Periphery;
-		};
-/* End PBXAggregateTarget section */
-
 /* Begin PBXBuildFile section */
 		0300B6C42D275D8700316337 /* ImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0300B6C32D275D8400316337 /* ImageView.swift */; };
 		0300B6CA2D27756000316337 /* GraphRepository+DataNeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0300B6C92D27755E00316337 /* GraphRepository+DataNeed.swift */; };
@@ -738,9 +724,6 @@
 						CreatedOnToolsVersion = 12.5.1;
 						TestTargetID = 031367DE2713FCF200E69F83;
 					};
-					037869C22A5655FB00FEE005 = {
-						CreatedOnToolsVersion = 14.3.1;
-					};
 					03F3837130889A4900DBCBA9 = {
 						CreatedOnToolsVersion = 27.0;
 					};
@@ -770,7 +753,6 @@
 				031367DE2713FCF200E69F83 /* Nodal */,
 				031367F12713FCF400E69F83 /* NodalTests */,
 				031367FC2713FCF400E69F83 /* NodalUITests */,
-				037869C22A5655FB00FEE005 /* Periphery */,
 				03F3837130889A4900DBCBA9 /* graph-syncd */,
 			);
 		};
@@ -804,24 +786,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		037869C62A56560E00FEE005 /* ShellScript */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "/opt/homebrew/bin/periphery scan --format xcode\n";
-		};
 		03F38392308A00000000C101 /* Write commit */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1279,22 +1243,6 @@
 			};
 			name = Release;
 		};
-		037869C42A5655FB00FEE005 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-			};
-			name = Debug;
-		};
-		037869C52A5655FB00FEE005 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-			};
-			name = Release;
-		};
 		03F3837630889A4900DBCBA9 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -1385,15 +1333,6 @@
 			buildConfigurations = (
 				0313680D2713FCF400E69F83 /* Debug */,
 				0313680E2713FCF400E69F83 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		037869C32A5655FB00FEE005 /* Build configuration list for PBXAggregateTarget "Periphery" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				037869C42A5655FB00FEE005 /* Debug */,
-				037869C52A5655FB00FEE005 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
