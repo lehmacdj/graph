@@ -636,6 +636,19 @@ spec_sqliteGraph = againIfGeIsKilled do
                             `isInfixOf`
                         )
       ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", "")
+  it "lists the edges that a node labels among those that rmnf would delete" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      createLogGraph dir
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        ensureSystemNodes tx
+        Store.insertEdge tx (Edge (smallNID 1) (smallNID 2) (smallNID 3))
+      ge dir ["-e", "rmnf --dry-run @000000000002"]
+        `shouldReturn` ( 0,
+                         "would delete node @000000000002\n\
+                         \would delete edge @000000000001 -\"*@000000000002\"-> @000000000003\n",
+                         ""
+                       )
   let -- whether another program can begin to write the graph's database
       -- within a second
       canWrite dir = withLogGraph "ge test" (pure ()) dir \g -> do

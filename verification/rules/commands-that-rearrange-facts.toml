@@ -857,7 +857,9 @@ app = "-"
 section = "rmnf"
 text = "With `--dry-run`, it lists what it would delete, including the edges a node labels."
 app = "-"
-gap = "The tests of a dry run have no `rmnf`."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists the edges that a node labels among those that rmnf would delete",
+]
 
 [[rule]]
 section = "rmnf"
