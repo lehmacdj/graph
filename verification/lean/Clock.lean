@@ -1,7 +1,7 @@
 -- Hybrid logical clocks, as in identifiers-and-clocks.md: no change waits, and
 -- a device leaves out times that are far ahead of its own clock. Walls are
--- signed milliseconds, with the actual 32-bit counter. Walls are unbounded
--- here. A result that no longer fits SQLite needs a separate policy.
+-- signed milliseconds, with the actual 32-bit counter. First they have no
+-- limits. The section on the range of wall times adds these.
 namespace Clock
 
 structure Ts where
@@ -99,52 +99,90 @@ structure Run where
   earlier : ∀ i, ∀ j ∈ inputs i, j < i
   step : ∀ i, ts i = stamp (now i) ((inputs i).map ts)
 
-def value (t : Ts) : Int := t.wall * 4294967296 + t.counter
-
-theorem value_bump (t : Ts) (h : Valid t) :
-    Valid (bump t) ∧ value (bump t) = value t + 1 := by
-  unfold bump Valid value B at *
-  split <;> simp only <;> omega
-
-theorem stamp_bound (r : Run) (i : Nat) (l : List Nat)
-    (h : ∀ j ∈ l, j < i ∧ Valid (r.ts j) ∧
-      ∃ k, k ≤ j ∧ value (r.ts j) ≤ r.now k * 4294967296 + j) :
-    Valid (stamp (r.now i) (l.map r.ts)) ∧ ∃ k, k ≤ i ∧
-      value (stamp (r.now i) (l.map r.ts)) ≤ r.now k * 4294967296 + i := by
+theorem stamp_valid (now : Int) (l : List Ts) : Valid (stamp now l) := by
   induction l with
-  | nil =>
-    refine ⟨by simp [stamp, Valid], i, Nat.le_refl i, ?_⟩
-    simp only [List.map, stamp, value]
-    omega
-  | cons a rest ih =>
-    have tail := ih fun j m => h j (List.mem_cons_of_mem a m)
-    obtain ⟨less, valid, k, kLe, bound⟩ := h a List.mem_cons_self
-    have next := value_bump _ valid
-    simp only [List.map, stamp]
+  | nil => simp [stamp, Valid]
+  | cons t rest ih =>
+    unfold stamp
+    split
+    · exact ih
+    · unfold later
+      split
+      · exact ih
+      · unfold bump Valid B
+        split <;> simp only <;> omega
+
+-- No counter was full before step `j`.
+def Room (r : Run) (j : Nat) : Prop := ∀ i, i < j → (r.ts i).counter + 1 < B
+
+theorem stamp_counter {now : Int} {l : List Ts} {n : Nat}
+    (h : ∀ t ∈ l, t.counter < n) : (stamp now l).counter ≤ n := by
+  induction l with
+  | nil => simp [stamp]
+  | cons t rest ih =>
+    have tail := ih fun u m => h u (List.mem_cons_of_mem t m)
+    have head := h t List.mem_cons_self
+    unfold stamp
     split
     · exact tail
     · unfold later
       split
       · exact tail
-      · exact ⟨next.1, k, by omega, by omega⟩
+      · unfold bump
+        split <;> simp only <;> omega
 
-theorem ts_bound (r : Run) (i : Nat) :
-    Valid (r.ts i) ∧
-      ∃ k, k ≤ i ∧ value (r.ts i) ≤ r.now k * 4294967296 + i := by
+theorem counter_le (r : Run) (i : Nat) : (r.ts i).counter ≤ i := by
   induction i using Nat.strongRecOn with
   | ind i ih =>
     rw [r.step i]
-    exact stamp_bound r i _ fun j m =>
-      ⟨r.earlier i j m, ih j (r.earlier i j m)⟩
+    refine stamp_counter fun t m => ?_
+    obtain ⟨j, inInputs, rfl⟩ := List.mem_map.mp m
+    have less := r.earlier i j inInputs
+    have := ih j less
+    omega
 
--- With fewer than 2^32 steps, no time is later than a clock that was read.
-theorem wall_was_read (r : Run) {i : Nat} (few : i < B) :
-    ∃ k, k ≤ i ∧ (r.ts i).wall ≤ r.now k := by
-  obtain ⟨_, k, le, bound⟩ := ts_bound r i
-  refine ⟨k, le, ?_⟩
-  unfold value at bound
-  unfold B at few
+-- It takes 2^32 steps to fill one.
+theorem few_steps (r : Run) {j : Nat} (few : j < B) : Room r j := by
+  intro i less
+  have := counter_le r i
   omega
+
+theorem stamp_wall {now : Int} {l : List Ts}
+    (room : ∀ t ∈ l, t.counter + 1 < B) :
+    (stamp now l).wall = now ∨ ∃ t ∈ l, (stamp now l).wall = t.wall := by
+  induction l with
+  | nil => exact .inl rfl
+  | cons t rest ih =>
+    have tail := ih fun u m => room u (List.mem_cons_of_mem t m)
+    have tail : (stamp now rest).wall = now ∨
+        ∃ u ∈ t :: rest, (stamp now rest).wall = u.wall :=
+      tail.imp id fun ⟨u, m, e⟩ => ⟨u, List.mem_cons_of_mem t m, e⟩
+    unfold stamp
+    split
+    · exact tail
+    · unfold later
+      split
+      · exact tail
+      · refine .inr ⟨t, List.mem_cons_self, ?_⟩
+        unfold bump
+        rw [if_pos (room t List.mem_cons_self)]
+
+-- Unless a counter was full, no time is later than a clock that was read.
+theorem wall_was_read (r : Run) {i : Nat} (room : Room r i) :
+    ∃ k, k ≤ i ∧ (r.ts i).wall ≤ r.now k := by
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    have source := stamp_wall (now := r.now i) (l := (r.inputs i).map r.ts)
+      fun t m => by
+        obtain ⟨j, inInputs, rfl⟩ := List.mem_map.mp m
+        exact room j (r.earlier i j inInputs)
+    rw [← r.step i] at source
+    rcases source with here | ⟨t, m, e⟩
+    · exact ⟨i, Nat.le_refl i, by omega⟩
+    · obtain ⟨j, inInputs, rfl⟩ := List.mem_map.mp m
+      have less := r.earlier i j inInputs
+      obtain ⟨k, le, read⟩ := ih j less fun a b => room a (by omega)
+      exact ⟨k, by omega, by omega⟩
 
 -- No clock shows a time more than maxDrift before one that any clock showed.
 def Steady (r : Run) : Prop :=
@@ -160,11 +198,12 @@ theorem causes_earlier {r : Run} {i j : Nat} (h : Causes r i j) : i < j := by
   | chain _ _ a b => omega
 
 theorem causes_before {r : Run} (steady : Steady r) {i j : Nat}
-    (h : Causes r i j) (few : j < B) : Before (r.ts i) (r.ts j) := by
+    (h : Causes r i j) (room : Room r j) : Before (r.ts i) (r.ts j) := by
   induction h with
   | @input i j m =>
     have less := r.earlier j i m
-    obtain ⟨k, le, read⟩ := wall_was_read r (i := i) (by omega)
+    obtain ⟨k, le, read⟩ :=
+      wall_was_read r (i := i) fun a b => room a (by omega)
     have := steady k j (by omega)
     rw [r.step j]
     refine stamp_later (List.mem_map_of_mem m) ?_
@@ -172,16 +211,25 @@ theorem causes_before {r : Run} (steady : Steady r) {i j : Nat}
     omega
   | chain _ b ihA ihB =>
     have := causes_earlier b
-    have x := ihA (by omega)
-    have y := ihB few
+    have x := ihA fun a less => room a (by omega)
+    have y := ihB room
     unfold Before at *
     omega
 
--- A cut holds each change whose timestamp isn't after its limit.
-theorem cut_closed {r : Run} (steady : Steady r) {i j : Nat} {limit : Ts}
-    (h : Causes r i j) (few : j < B) (held : ¬ Before limit (r.ts j)) :
-    ¬ Before limit (r.ts i) := by
-  have := causes_before steady h few
+-- A cut of a device's history: those of the changes that it has applied whose
+-- timestamp isn't after the limit. A change has one timestamp, so it is in a
+-- cut or not, whatever times its add-node actions carry.
+def Cut (r : Run) (applied : Nat → Prop) (limit : Ts) (i : Nat) : Prop :=
+  applied i ∧ ¬ Before limit (r.ts i)
+
+-- It holds no effect without its cause, unless the cause hasn't arrived.
+theorem cut_closed {r : Run} (steady : Steady r) {applied : Nat → Prop}
+    {limit : Ts} {i j : Nat} (h : Causes r i j) (room : Room r j)
+    (arrived : applied i) (held : Cut r applied limit j) :
+    Cut r applied limit i := by
+  refine ⟨arrived, ?_⟩
+  have := causes_before steady h room
+  have := held.2
   unfold Before at *
   omega
 
@@ -210,5 +258,141 @@ theorem apart_and_set_back_fails :
     Before (stamp (-50000) [stamp (-50000) [⟨0, 0⟩, stamp 50000 []]])
       (stamp 50000 []) := by
   decide
+
+-- What a wrong clock does to others: nobody dates a change later than a minute
+-- and a millisecond after its own clock, whatever arrives.
+theorem stamp_near (now : Int) (l : List Ts) :
+    now ≤ (stamp now l).wall ∧ (stamp now l).wall ≤ now + maxDrift + 1 := by
+  induction l with
+  | nil => simp only [stamp, maxDrift]; omega
+  | cons t rest ih =>
+    unfold stamp
+    split
+    · exact ih
+    · rename_i near
+      unfold later
+      split
+      · exact ih
+      · rename_i notBefore
+        have grows := before_bump t
+        unfold FarAhead at near
+        unfold Before at *
+        refine ⟨by omega, ?_⟩
+        unfold bump
+        split <;> simp only <;> omega
+
+-- That millisecond is needed: the limit applies to the times that go in.
+theorem past_the_limit :
+    stamp 0 [⟨maxDrift, B - 1⟩] = ⟨maxDrift + 1, 0⟩ := by
+  decide
+
+-- After a wrong clock is corrected, a timestamp can occur twice.
+theorem time_can_repeat :
+    stamp 0 [stamp (maxDrift + 1) [stamp 0 []]] = stamp 0 [] := by
+  decide
+
+-- The range of wall times, which are signed 64-bit integers
+
+abbrev least : Int := -9223372036854775808
+abbrev greatest : Int := 9223372036854775807
+
+def InRange (t : Ts) : Prop := least ≤ t.wall ∧ t.wall ≤ greatest
+
+instance (t : Ts) : Decidable (InRange t) := by
+  unfold InRange
+  infer_instance
+
+-- An edit is refused (`clock-at-its-end`) if the time can't grow any more.
+def edit (now : Int) (state : Ts) : Option Ts :=
+  if FarAhead now state ∨ now > state.wall then some ⟨now, 0⟩
+  else if InRange (bump state) then some (bump state) else none
+
+-- Receiving leaves out what would leave the range.
+def receive (now : Int) (state remote : Ts) : Ts :=
+  stamp now ([state, remote].filter fun t => InRange (bump t))
+
+theorem edit_is_stamp {now : Int} {state t : Ts}
+    (done : edit now state = some t) : t = stamp now [state] := by
+  rw [local_event]
+  unfold edit at done
+  split at done
+  · rename_i h; rw [if_pos h]; exact (Option.some.inj done).symm
+  · rename_i h
+    rw [if_neg h]
+    split at done
+    · exact (Option.some.inj done).symm
+    · cases done
+
+theorem edit_refused {now : Int} {state : Ts} (valid : Valid state)
+    (inRange : InRange state) :
+    edit now state = none ↔ state = ⟨greatest, B - 1⟩ ∧
+      now ≤ greatest ∧ greatest ≤ now + maxDrift := by
+  obtain ⟨wall, counter⟩ := state
+  simp only [Valid, B] at valid
+  simp only [InRange, least, greatest] at inRange
+  unfold edit
+  split
+  · rename_i early
+    simp only [FarAhead, maxDrift] at early
+    simp only [reduceCtorEq, false_iff, Ts.mk.injEq, greatest, maxDrift, B]
+    omega
+  · rename_i early
+    simp only [FarAhead, maxDrift] at early
+    split
+    · rename_i fits
+      simp only [InRange, bump, least, greatest, B] at fits
+      simp only [reduceCtorEq, false_iff, Ts.mk.injEq, greatest, maxDrift, B]
+      split at fits <;> simp only at fits <;> omega
+    · rename_i fits
+      simp only [InRange, bump, least, greatest, B] at fits
+      simp only [true_iff, Ts.mk.injEq, greatest, maxDrift, B]
+      split at fits <;> simp only at fits <;> omega
+
+theorem stamp_in_range {now : Int} {l : List Ts}
+    (clock : InRange ⟨now, 0⟩) (h : ∀ t ∈ l, InRange (bump t)) :
+    InRange (stamp now l) := by
+  induction l with
+  | nil => exact clock
+  | cons t rest ih =>
+    have tail := ih fun u m => h u (List.mem_cons_of_mem t m)
+    unfold stamp
+    split
+    · exact tail
+    · unfold later
+      split
+      · exact tail
+      · exact h t List.mem_cons_self
+
+theorem edit_in_range {now : Int} {state t : Ts} (clock : InRange ⟨now, 0⟩)
+    (done : edit now state = some t) : InRange t := by
+  unfold edit at done
+  split at done
+  · cases done; exact clock
+  · split at done
+    · rename_i h; cases done; exact h
+    · cases done
+
+theorem receive_in_range {now : Int} (state remote : Ts)
+    (clock : InRange ⟨now, 0⟩) : InRange (receive now state remote) :=
+  stamp_in_range clock fun _ m => by simpa using (List.mem_filter.mp m).2
+
+-- Before the last millisecond, the limits change nothing.
+theorem receive_is_stamp {now : Int} {state remote : Ts}
+    (a : InRange state) (b : InRange remote)
+    (early : state.wall < greatest ∧ remote.wall < greatest) :
+    receive now state remote = stamp now [state, remote] := by
+  have fits : ∀ t : Ts, InRange t → t.wall < greatest → InRange (bump t) := by
+    intro t h less
+    unfold InRange bump at *
+    split <;> simp only <;> omega
+  unfold receive
+  simp [List.filter, fits state a early.1, fits remote b early.2]
+
+-- `now + maxDrift` may stop at the greatest wall time instead of overflowing.
+theorem far_ahead_saturates {now : Int} {t : Ts} (inRange : InRange t) :
+    t.wall > min (now + maxDrift) greatest ↔ FarAhead now t := by
+  unfold InRange at inRange
+  simp only [FarAhead]
+  omega
 
 end Clock

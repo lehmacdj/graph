@@ -256,6 +256,7 @@ text = "Arithmetic on wall times, such as adding `maxDrift`, must not overflow."
 formal = [
   "cbor-and-clocks.json#local-largest-at-the-limit",
   "cbor-and-clocks.json#receive-largest-state-smallest-remote",
+  "lean/Clock.lean#far_ahead_saturates",
 ]
 
 [[rule]]
@@ -351,7 +352,10 @@ formal = [
 [[rule]]
 section = "the-hybrid-logical-clock"
 text = "the edit is refused (`clock-at-its-end`)"
-formal = ["cbor-and-clocks.json#local-end-clock-at-the-end"]
+formal = [
+  "cbor-and-clocks.json#local-end-clock-at-the-end",
+  "lean/Clock.lean#edit_refused",
+]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockAtItsEnd"]
 gap = "The printed error code is not compared."
 
@@ -395,13 +399,17 @@ formal = [
   "cbor-and-clocks.json#receive-end-remote",
   "cbor-and-clocks.json#receive-end-state",
   "cbor-and-clocks.json#receive-end-both",
+  "lean/Clock.lean#receive_in_range",
 ]
 ge = "-"
 
 [[rule]]
 section = "the-hybrid-logical-clock"
 text = "The limit applies to the times that go in, not to the result."
-formal = ["cbor-and-clocks.json#receive-remote-at-the-limit-full"]
+formal = [
+  "cbor-and-clocks.json#receive-remote-at-the-limit-full",
+  "lean/Clock.lean#past_the_limit",
+]
 ge = "-"
 
 [[rule]]
@@ -452,7 +460,7 @@ formal = [
   "lean/Clock.lean#causes_before",
   "lean/Clock.lean#half_is_enough",
 ]
-gap = "Lean assumes fewer than 2^32 steps and unbounded wall arithmetic."
+gap = "Lean's runs have no limits of wall times, which matter only in the last millisecond."
 
 [[rule]]
 section = "what-the-clock-is-for"
@@ -472,16 +480,17 @@ app = "-"
 [[rule]]
 section = "what-the-clock-is-for"
 text = "A cut at a time `T` holds those of the changes that the device has applied whose timestamp is at or before `T`."
+formal = ["lean/Clock.lean#Cut"]
 
 [[rule]]
 section = "what-the-clock-is-for"
 text = "It never holds part of a change."
+formal = ["lean/Clock.lean#Cut"]
 
 [[rule]]
 section = "what-the-clock-is-for"
 text = "it never holds an effect without its cause, unless the cause hasn't arrived"
 formal = ["lean/Clock.lean#cut_closed"]
-gap = "Lean assumes fewer than 2^32 steps and models timestamp inclusion only."
 
 [[rule]]
 section = "what-the-clock-is-for"
@@ -519,7 +528,10 @@ formal = ["cbor-and-clocks.json#local-ten-years-ahead"]
 [[rule]]
 section = "drift"
 text = "Other devices don't take the wrong year over."
-formal = ["cbor-and-clocks.json#receive-remote-ten-years-ahead"]
+formal = [
+  "cbor-and-clocks.json#receive-remote-ten-years-ahead",
+  "lean/Clock.lean#stamp_near",
+]
 ge = "-"
 
 [[rule]]
