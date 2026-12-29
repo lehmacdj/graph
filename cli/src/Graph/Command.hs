@@ -73,6 +73,7 @@ import Models.Connect
 import Models.ContentType (Evidence (..), Shown (..))
 import Models.Damage
 import Models.Edge
+import Models.FileData
 import Models.FileTypes (knownType)
 import Models.History
 import Models.Label
@@ -1516,14 +1517,14 @@ filesToType c = do
               readingGraph (expandDirectives p >>= Paths.queryTargets nid) >>= atNodes . toList
     atNodes ns = do
       contents <- readingGraph (traverse contentsHere ns)
-      let one (n, found) = (n,) <$> single (map bytesHere (toList found))
+      let one (n, found) = (n,) <$> single (map ifHere (toList found))
           -- a node without data counts as an empty file
           single = \case
-            [] -> Just ""
+            [] -> Just (Left "")
             [content] -> content
             _ -> Nothing
           known = mapMaybe one (zip ns contents)
-      shown <- examineContents [([], Left content) | (_, content) <- known]
+      shown <- examineContents [([], (.path) <$> content) | (_, content) <- known]
       let evidences = mapFromList (zip (map fst known) shown) :: Map NID (Maybe Evidence)
       pure [FileToType (Just (Right n)) (join (lookup n evidences)) | n <- ns]
 
@@ -2063,7 +2064,7 @@ data Listing = Listing
     withoutText :: Set KnownLabel,
     -- | the labels with a name in conflict, as they are listed, each with the
     -- node of the name and its contents
-    nameConflicts :: [(Text, NID, [DataContent])]
+    nameConflicts :: [(Text, NID, [QuotedContent])]
   }
 
 -- | What @ls@ lists of a path at a node: the nodes that the path met that
@@ -2101,7 +2102,7 @@ listingOf waits nid p = do
           OtherLabel {disputed} <- [l.augmentation],
           n <- toList disputed
         ]
-  nameConflicts <- for disputedNames \(l, n) -> (l,n,) <$> getDataContents n
+  nameConflicts <- for disputedNames \(l, n) -> (l,n,) <$> getQuotedContents n
   pure
     Listing
       { nonexistent = mp.nonexistentNodes,
@@ -2171,14 +2172,15 @@ editingCopyOfData g n version = do
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  (original, seen, contents, tree, types, isLabel) <- readingGraph . withoutDualizing $ do
+  (original, seen, contents, versions, tree, types, isLabel) <- readingGraph . withoutDualizing $ do
     tree <- typeTree
     original <- case version of
       Nothing -> getRawData n
       Just v -> contentOf n v >>= readContent n
-    (original,,,,,)
+    contents <- getDataContents n
+    (original,,contents,,,,)
       <$> getSeenVersions n
-      <*> getDataContents n
+      <*> (if length contents > 1 then getQuotedContents n else pure [])
       <*> pure tree
       <*> typesOf tree n
       <*> holdsTextOfLabel n
@@ -2194,7 +2196,7 @@ editingCopyOfData g n version = do
       . unpack
       . intercalate "\n"
       $ ("saving replaces these versions of the data of " <> tshow n <> ":")
-        : listContents now contents
+        : listContents now versions
   withSystemTempDirectory "ge-vi" \dir -> do
     -- an editor shows text, so a type of text goes first
     let extension = fromMaybe "data" (extensionToEdit tree found)
@@ -2231,7 +2233,7 @@ editingCopyOfData g n version = do
                   keepEdit edited >>= warn
             either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
         setEdited edited = do
-          known <- examined (toList edited <> (guard (not (null types)) *> toList original))
+          known <- examined (map Left (toList edited <> (guard (not (null types)) *> toList original)))
           -- (a node that had data keeps the types it had)
           let firstEvidence = do
                 guard (all (isNothing . (.hash)) contents)
@@ -2326,7 +2328,7 @@ data TypeCheck = Misfit | DataAbsent | InConflict
   deriving stock (Eq)
 
 -- | Contents by their hashes
-type Contents = Map ByteString ContentHere
+type Contents = Map ByteString (ContentHere (Either ByteString FileData))
 
 -- | The contents of the one node that the path of @sd@ or @swd@ reaches, read
 -- before its transaction, which may not read blobs. Nothing is known of them if
@@ -2346,9 +2348,8 @@ contentsAtPath p0 =
       fetched <- gets \(urls :: ImportedUrls) -> urls.fetched
       case p0 of
         Directive _ (HttpResource uri)
-          | Just new <- lookup uri fetched,
-            Left content <- new.content ->
-              pure (singletonMap new.digest (Here content))
+          | Just new <- lookup uri fetched ->
+              pure (singletonMap new.digest (Here new.content))
         _
           | any (`member` fetched) (urlsIn p0) -> pure mempty
           | otherwise -> do
@@ -2378,7 +2379,8 @@ contentOf n version =
     True -> do
       contents <- getDataContents n
       now <- currentLocalTime
-      either throwError (pure . (.hash)) $ contentNamed now n contents version
+      either (\refused -> getQuotedContents n >>= throwError . refused) (pure . (.hash)) $
+        contentNamed now n contents version
     False -> do
       size <- getRawDataSize n
       if version == DeletedVersion && isNothing size
@@ -2827,7 +2829,9 @@ runCommand' open = \case
         Right Nothing -> pure (Just InConflict)
         Right (Just [NotHere]) -> pure (Just DataAbsent)
         Right (Just [Here content]) -> do
-          misfit <- (>>= misfitTypes tree n types) <$> examineContent [] content
+          misfit <-
+            (>>= misfitTypes tree n types) . join . headMay
+              <$> examineContents [([], (.path) <$> content)]
           traverse_ (traverse_ (echo . unpack) . describeMisfit tree) misfit
           pure (misfit $> Misfit)
         -- these don't stop the check of the others
@@ -2897,7 +2901,7 @@ runCommand' open = \case
     -- before the contents are read
     checkingWritable
     old <- contentsToCompare nid
-    let knowing new = maybe (pure mempty) (examined . mapMaybe bytesHere . toList . (<> new)) old
+    let knowing new = maybe (pure mempty) (examined . mapMaybe ifHere . toList . (<> new)) old
     case source of
       VersionOfData version -> do
         known <- knowing mempty
@@ -2932,7 +2936,7 @@ runCommand' open = \case
     checkingWritable
     own <- readingGraph (readableContents nid)
     others <- contentsAtPath p0
-    known <- examined (mapMaybe bytesHere (toList (own <> others)))
+    known <- examined (mapMaybe ifHere (toList (own <> others)))
     inOneOperation (urlsIn p0) do
       p <- expandForOne p0
       editing do

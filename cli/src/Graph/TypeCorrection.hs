@@ -31,6 +31,7 @@ import Graph.Versions (DataContent (..))
 import Models.Connect
 import Models.ContentType (Evidence)
 import Models.Edge
+import Models.FileData
 import Models.FileTypes (knownType)
 import Models.Label
 import Models.MimeType
@@ -46,11 +47,11 @@ type Examined = Map ByteString Evidence
 
 -- | Ask that before the transaction: 'correctingTypes' looks up the contents that
 -- the node really has then.
-examined :: (FileTypeOracle :> r) => [ByteString] -> Eff r Examined
+examined :: (FileTypeOracle :> r) => [Either ByteString FileData] -> Eff r Examined
 examined contents = do
   -- without names, since only the content counts
-  found <- examineContents (map (([],) . Left) contents)
-  pure $ mapFromList [(contentHash content, e) | (content, Just e) <- zip contents found]
+  found <- examineContents (map (([],) . fmap (.path)) contents)
+  pure $ mapFromList [(either contentHash (.digest) content, e) | (content, Just e) <- zip contents found]
 
 -- | Run what sets the data of these nodes, in a transaction, and correct the
 -- types that fitted the old data and that the new data contradicts. If the data

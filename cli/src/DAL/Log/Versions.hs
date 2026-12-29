@@ -6,23 +6,32 @@ module DAL.Log.Versions
     nodeBytes,
     bytesOf,
     dataContents,
+    quotedContents,
     versionContent,
     contentsHere,
     contentsInConflict,
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), hashHex)
+import DAL.Log.Blobs (BlobNotDownloaded (..), hashHex, tryStreamBlob)
 import DAL.Log.Database
 import DAL.Log.Labels (toNFC)
 import DAL.Log.Operation (Content (..))
 import DAL.Log.Store
 import DAL.SQLite.Database
+import Data.ByteString qualified as B
 import Data.Char (isPrint)
 import Data.Text qualified as T
+import Data.Text.Encoding
+  ( decodeUtf8Chunk,
+    startUtf8State,
+    strictBuilderToText,
+    validateUtf8More,
+  )
 import Data.Time (getTimeZone, getZonedTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Graph.Versions
+import Models.FileData
 import Models.NID
 import MyPrelude
 
@@ -47,7 +56,7 @@ nodeContent tx n =
     HasData content -> withLengthOfFile tx content
     Conflict _ -> do
       now <- zonedTimeToLocalTime <$> getZonedTime
-      throwIO . conflictError now n =<< dataContents tx n
+      throwIO . conflictError now n =<< quotedContents tx n
 
 -- | The content of the node's data with this hash (or the deletion), which is
 -- a current version of it, and its bytes if it is on this device
@@ -72,7 +81,6 @@ dataContents tx n = do
         written = posixSecondsToUTCTime (fromIntegral wall / 1000)
     zone <- getTimeZone written
     content <- versionContent tx n (contentDigest v.content)
-    here <- contentHere tx n content
     label <- deviceLabel conn v.device
     pure
       DataContent
@@ -80,24 +88,62 @@ dataContents tx n = do
           size = case content of
             Content _ size _ -> fromIntegral size
             Deleted -> 0,
-          start = bytesHere here >>= startOf,
-          isReadable = case here of
-            Damaged _ -> False
-            NotReadable _ -> False
-            _ -> True,
           device = label,
           writtenAt = utcToLocalTime zone written
         }
   where
     conn = connection tx
 
--- | The bytes of each content that isn't a deletion, by its hash, if they are on
--- this device
-contentsHere :: Transaction -> NID -> IO (Map ByteString ContentHere)
+-- | 'dataContents' for a list of them, which reads each that is on this device
+quotedContents :: Transaction -> NID -> IO [QuotedContent]
+quotedContents tx n =
+  dataContents tx n >>= traverse \c -> do
+    here <- versionContent tx n c.hash >>= contentHere starts tx n
+    pure
+      QuotedContent
+        { content = c,
+          start = join (ifHere here),
+          isReadable = case here of
+            Damaged _ -> False
+            NotReadable _ -> False
+            _ -> True
+        }
+  where
+    starts =
+      ContentReader
+        { ofBytes = \bytes -> guard (B.isValidUtf8 bytes) *> startOf bytes,
+          ofBlob = \dir digest -> do
+            seen <- newIORef (Just ("", startUtf8State))
+            found <- tryStreamBlob dir digest \piece ->
+              modifyIORef' seen (>>= addPiece piece)
+            end <- readIORef seen
+            pure (fmap (\_ -> startIfText end) <$> found)
+        }
+    -- the first KiB, as long as all may be UTF-8
+    addPiece piece (begun, state) = do
+      state' <- snd (validateUtf8More state piece)
+      let begun' = if length begun < 1024 then take 1024 (begun <> piece) else begun
+      begun' `seq` Just (begun', state')
+    startIfText end = do
+      (begun, state) <- end
+      guard (state == startUtf8State)
+      startOf begun
+
+-- | Each content that isn't a deletion, by its hash, if it is on this device: the
+-- bytes, or the file of a blob, which is only read to see that it is intact
+contentsHere ::
+  Transaction -> NID -> IO (Map ByteString (ContentHere (Either ByteString FileData)))
 contentsHere tx n = do
   versions <- dataVersions (connection tx) n
   mapFromList <$> for (ordNub (mapMaybe (contentDigest . (.content)) versions)) \digest ->
-    (digest,) <$> (versionContent tx n (Just digest) >>= contentHere tx n)
+    (digest,) <$> (versionContent tx n (Just digest) >>= contentHere bytesOrFile tx n)
+  where
+    bytesOrFile =
+      ContentReader
+        { ofBytes = Left,
+          ofBlob = \dir digest ->
+            fmap (fmap Right) <$> tryStreamBlob dir digest (\_ -> pure ())
+        }
 
 -- | How many different contents the node's data is in conflict between, 0 if it
 -- is not in conflict
@@ -108,16 +154,18 @@ contentsInConflict conn n =
       length . asSet . setFromList $ map (contentDigest . (.content)) versions
     _ -> 0
 
--- | The start of the first line of a text
+-- | The start of the first line of a text, given that or its first KiB, which can
+-- end inside of a character
 startOf :: ByteString -> Maybe Text
-startOf bytes = case eitherDecodeUtf8 bytes of
-  Right text
-    | all isPrint firstLine ->
-        Just if shown == text then text else shown <> "…"
-    where
-      firstLine = T.takeWhile (/= '\n') text
-      shown = take 24 firstLine
-  _ -> Nothing
+startOf bytes
+  | all isPrint firstLine =
+      Just if shown == text then text else shown <> "…"
+  | otherwise = Nothing
+  where
+    (decoded, _, _) = decodeUtf8Chunk bytes
+    text = strictBuilderToText decoded
+    firstLine = T.takeWhile (/= '\n') text
+    shown = take 24 firstLine
 
 -- | What the user calls a device: its name, which the sync engine learned, with
 -- the first digits of its id where two have that name, or names that only look

@@ -1415,7 +1415,7 @@ spec_importUnreadable = againIfGeIsKilled do
 
 spec_importLarge :: Spec
 spec_importLarge = againIfGeIsKilled do
-  for_ [("node files", []), ("SQLite", ["--sqlite"])] \(kind, creating) ->
+  for_ [("node files", []), ("SQLite", ["--sqlite"])] \(kind :: String, creating) ->
     it ("imports files that are larger than its memory, on a graph of " <> kind) $
       withSystemTempDirectory "import" \scratch' -> do
         scratch <- canonicalizePath scratch'
@@ -1424,7 +1424,8 @@ spec_importLarge = againIfGeIsKilled do
             size = 64 * 1024 * 1024
             names = ["a", "b", "c"]
             -- the heap may have fewer bytes than one of the files
-            ge arguments = runGeWith [("GHCRTS", "-M48m")] graph (arguments <> ["-e", ":i " <> files]) ""
+            ge arguments = runGeWith [("GHCRTS", "-M48m")] graph arguments ""
+            importing arguments = ge (arguments <> ["-e", ":i " <> files])
         (0, _, _) <- runGe graph (["--new", "-e", "nid"] <> creating) ""
         createDirectory files
         for_ names \name -> do
@@ -1436,14 +1437,19 @@ spec_importLarge = againIfGeIsKilled do
               sizes <- for paths (fmap fileSize . getFileStatus)
               large <- traverse B.readFile [p | (p, s) <- zip paths sizes, s == fromIntegral size]
               pure (sort (map (B.takeWhile (/= 0)) large))
-        (dryCode, _, _) <- ge ["--dry-run"]
+        (dryCode, _, _) <- importing ["--dry-run"]
         dryCode `shouldBe` 0
         storedData `shouldReturn` []
         -- the second time, all of it is there
         for_ [(), ()] \() -> do
-          (code, _, err) <- ge []
+          (code, _, err) <- importing []
           (code, err) `shouldBe` (0, "")
           storedData `shouldReturn` ["a", "b", "c"]
+        -- these compare the types of the data, which reads it
+        when (kind == "SQLite") do
+          let file name = show nilNID <> "/files/" <> name
+          (code, _, err) <- ge ["-e", "at files/a {swd " <> file "b" <> "; sd " <> file "c" <> "; split}"]
+          (code, err) `shouldBe` (0, "")
 
 spec_readGeProcess :: Spec
 spec_readGeProcess = do

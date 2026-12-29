@@ -4,8 +4,9 @@
 module Graph.Versions
   ( DataContent (..),
     SeenVersions (..),
+    QuotedContent (..),
     ContentHere (..),
-    bytesHere,
+    ifHere,
     versionName,
     contentNamed,
     listContents,
@@ -32,13 +33,20 @@ data DataContent = DataContent
   { -- | its SHA-256 hash, or none for a deletion
     hash :: Maybe ByteString,
     size :: Int,
-    -- | the start of its first line, if it is text on this device
-    start :: Maybe Text,
-    -- | not if it is on this device, but damaged or in a file that can't be read
-    isReadable :: Bool,
     device :: Text,
     -- | in the user's local time, by the offset from UTC of that moment
     writtenAt :: LocalTime
+  }
+  deriving stock (Eq, Show, Generic)
+
+-- | One of the contents as a list shows it, for which it has to be read to its
+-- end
+data QuotedContent = QuotedContent
+  { content :: DataContent,
+    -- | the start of its first line, if it is text on this device
+    start :: Maybe Text,
+    -- | not if it is on this device, but damaged or in a file that can't be read
+    isReadable :: Bool
   }
   deriving stock (Eq, Show, Generic)
 
@@ -49,17 +57,17 @@ newtype SeenVersions = SeenVersions [(Int64, Int64)]
   deriving stock (Eq, Show, Generic)
 
 -- | What this device has of a content
-data ContentHere
-  = Here ByteString
+data ContentHere a
+  = Here a
   | NotHere
   | -- | its file doesn't hold it, which counts as absent, or can't be read, with
     -- what to tell the user
     Damaged UserError
   | NotReadable UserError
 
-bytesHere :: ContentHere -> Maybe ByteString
-bytesHere = \case
-  Here bytes -> Just bytes
+ifHere :: ContentHere a -> Maybe a
+ifHere = \case
+  Here found -> Just found
   _ -> Nothing
 
 hex :: DataContent -> Maybe Text
@@ -76,8 +84,13 @@ versionName contents c = case hex c of
         enough = fromMaybe (length digits) (find tellsApart [6 .. length digits])
      in "^" <> take enough digits
 
--- | The content that the user named
-contentNamed :: LocalTime -> NID -> [DataContent] -> VersionName -> Either UserError DataContent
+-- | The content that the user named, or what the error is, which lists them
+contentNamed ::
+  LocalTime ->
+  NID ->
+  [DataContent] ->
+  VersionName ->
+  Either ([QuotedContent] -> UserError) DataContent
 contentNamed now n contents name = case filter isNamed contents of
   [c] -> Right c
   [] -> refuse "none" "no-such-version"
@@ -89,8 +102,8 @@ contentNamed now n contents name = case filter isNamed contents of
     typed = case name of
       DeletedVersion -> "^deleted"
       VersionPrefix prefix -> "^" <> prefix
-    refuse howMany code =
-      Left . OtherError . intercalate "\n" $
+    refuse howMany code = Left \quoted ->
+      OtherError . intercalate "\n" $
         ( howMany
             <> " of the versions of the data of "
             <> tshow n
@@ -101,11 +114,11 @@ contentNamed now n contents name = case filter isNamed contents of
             <> ")"
             <> if null contents then "; it has no data" else ":"
         )
-          : listContents now contents
+          : listContents now quoted
 
 -- | A line for each of the contents
-listContents :: LocalTime -> [DataContent] -> [Text]
-listContents now contents =
+listContents :: LocalTime -> [QuotedContent] -> [Text]
+listContents now quotedContents =
   [ T.stripEnd ("  " <> intercalate "  " (zipWith (`T.justifyLeft` ' ') widths row))
   | row <- rows
   ]
@@ -115,10 +128,12 @@ listContents now contents =
           if isNothing c.hash then "no data" else renderSize c.size,
           c.device,
           timeOf now contents c,
-          if c.isReadable then maybe "" quoted c.start else "can't be read"
+          if q.isReadable then maybe "" quoted q.start else "can't be read"
         ]
-      | c <- contents
+      | q <- quotedContents,
+        let c = q.content
       ]
+    contents = map (.content) quotedContents
     widths = [maximumOr0 [length (cell i row) | row <- rows] | i <- [0 .. 4]]
     maximumOr0 = foldr max 0
     cell i row = fromMaybe "" (index row i)
@@ -152,7 +167,7 @@ renderSize bytes
       [] -> tshow bytes <> " bytes"
 
 -- | Why a command that needs the data of the node did nothing
-conflictError :: LocalTime -> NID -> [DataContent] -> UserError
+conflictError :: LocalTime -> NID -> [QuotedContent] -> UserError
 conflictError now n contents =
   OtherError . intercalate "\n" $
     [ "the data of "
@@ -174,7 +189,7 @@ conflictError now n contents =
 
 -- | What a listing says of a label, as the user sees it, whose name is in
 -- conflict: the data of this node
-nameConflictNote :: LocalTime -> Text -> NID -> [DataContent] -> Text
+nameConflictNote :: LocalTime -> Text -> NID -> [QuotedContent] -> Text
 nameConflictNote now label n contents =
   intercalate "\n" $
     [ "the name of the label "
@@ -188,22 +203,26 @@ nameConflictNote now label n contents =
 
 -- | How to name one of the contents that has data, and that can be kept if there
 -- is one
-anExample :: [DataContent] -> Text
+anExample :: [QuotedContent] -> Text
 anExample contents =
-  maybe "^deleted" (versionName contents) (find (.isReadable) written <|> headMay written)
+  maybe "^deleted" (versionName (map (.content) contents) . (.content)) $
+    find (.isReadable) written <|> headMay written
   where
-    written = filter (isJust . (.hash)) contents
+    written = filter (isJust . (.content.hash)) contents
 
 spec_versions :: Spec
 spec_versions = do
   let time = parseTimeOrError True defaultTimeLocale "%Y-%m-%d %H:%M:%S" :: String -> LocalTime
       now = time "2026-12-01 00:00:00"
-      content h at = DataContent (Just h) 1234 (Just "text") True "iPhone" (time at)
+      content h at = DataContent (Just h) 1234 "iPhone" (time at)
+      quoted c = QuotedContent c ("text" <$ c.hash) True
       a = content "\x3f\xa2\xc1\x11" "2026-10-28 14:03:01"
       b = content "\x9b\x07\xe2\x11" "2026-10-28 14:05:00"
       almostA = content "\x3f\xa2\xc1\x12" "2025-10-28 14:03:01"
-      deleted = DataContent Nothing 0 Nothing True "Mac (this device)" (time "2026-10-28 14:03:59")
-      named contents = first show . fmap (versionName contents) . contentNamed now (smallNID 1) contents
+      deleted = DataContent Nothing 0 "Mac (this device)" (time "2026-10-28 14:03:59")
+      named contents =
+        bimap (\refuse -> show (refuse (map quoted contents))) (versionName contents)
+          . contentNamed now (smallNID 1) contents
   it "names a content by as many digits as it needs" do
     map (versionName [a, b, deleted]) [a, b, deleted]
       `shouldBe` ["^3fa2c1", "^9b07e2", "^deleted"]
@@ -214,7 +233,7 @@ spec_versions = do
     named [a, almostA] (VersionPrefix "3f") `shouldSatisfy` either (isInfixOf "(ambiguous-version)") (const False)
     named [a, b] DeletedVersion `shouldSatisfy` either (isInfixOf "(no-such-version)") (const False)
   it "lists the contents in columns" $
-    lines (tshow (conflictError now (smallNID 1) [a, deleted, b, almostA {hash = Just "x"}]))
+    lines (tshow (conflictError now (smallNID 1) (map quoted [a, deleted, b, almostA {hash = Just "x"}])))
       `shouldBe` [ "the data of @000000000001 is in conflict between 4 versions (data-conflict):",
                    "  ^3fa2c1   1.2 KB   iPhone             Oct 28 14:03:01    \"text\"",
                    "  ^deleted  no data  Mac (this device)  Oct 28 14:03:59",
@@ -223,8 +242,7 @@ spec_versions = do
                    "open one with `vi ^3fa2c1`, keep one with `sd ^3fa2c1`, or give each its own node with `split`"
                  ]
   it "says which contents can't be read, and doesn't suggest them" do
-    let damaged = a {start = Nothing, isReadable = False}
-        shown = lines (tshow (conflictError now (smallNID 1) [damaged, b]))
+    let shown = lines (tshow (conflictError now (smallNID 1) [QuotedContent a Nothing False, quoted b]))
     take 1 (drop 1 shown) `shouldBe` ["  ^3fa2c1  1.2 KB  iPhone  Oct 28 14:03  can't be read"]
     drop 3 shown `shouldBe` ["open one with `vi ^9b07e2`, keep one with `sd ^9b07e2`, or give each its own node with `split`"]
   it "writes sizes with a unit" $

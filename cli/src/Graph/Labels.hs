@@ -9,11 +9,12 @@ module Graph.Labels where
 
 import Error.UserError
 import Graph.GraphMetadataEditing
-import Graph.Versions (ContentHere, DataContent, SeenVersions)
+import Graph.Versions (ContentHere, DataContent, QuotedContent, SeenVersions)
 import Models.Augmentation.Fetcher
 import Models.Augmentation.Standing
 import Models.Connect
 import Models.Edge
+import Models.FileData
 import Models.FileDates
 import Models.Label
 import Models.NID
@@ -62,15 +63,18 @@ data Labels :: Effect where
   -- | The different contents of the node's data, the earliest first: several if
   -- it is in conflict. None in other graphs, which don't have versions of data.
   GetDataContents :: NID -> Labels m [DataContent]
+  -- | The same, to list them for the user: only this reads the data, which can
+  -- take long
+  GetQuotedContents :: NID -> Labels m [QuotedContent]
   -- | The writes that the node's data is from
   GetSeenVersions :: NID -> Labels m SeenVersions
   -- | One of the contents of the node's data, which its hash names (none is the
   -- deletion)
   ReadContent :: NID -> Maybe ByteString -> Labels m (Maybe ByteString)
-  -- | The bytes of each of the contents of the node's data that isn't a
-  -- deletion, by its hash, if they are on this device: this asks for no
-  -- download. Nothing in other graphs.
-  ContentsHere :: NID -> Labels m (Map ByteString ContentHere)
+  -- | Each of the contents of the node's data that isn't a deletion, by its
+  -- hash, if it is on this device, a large one as the graph's file: this asks
+  -- for no download. Nothing in other graphs.
+  ContentsHere :: NID -> Labels m (Map ByteString (ContentHere (Either ByteString FileData)))
   -- | Make one of the contents of the first node the data of the second, which
   -- settles a conflict there
   CopyContent :: NID -> Maybe ByteString -> NID -> Labels m ()

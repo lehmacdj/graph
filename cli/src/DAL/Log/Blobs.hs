@@ -15,6 +15,7 @@ module DAL.Log.Blobs
     flushNewBlobs,
     readBlob,
     tryReadBlob,
+    tryStreamBlob,
     blobLength,
     blobIsIntact,
     listBlobs,
@@ -235,12 +236,7 @@ removeIfThere path =
 -- that doesn't counts as absent.
 blobIsIntact :: FilePath -> ByteString -> IO Bool
 blobIsIntact graphDir digest =
-  fmap (fromMaybe False) . ifPresent path $ withBinaryFile path ReadMode \h -> do
-    hashing <- beginHashing
-    L.hGetContents h >>= traverse_ (hashPiece hashing) . L.toChunks
-    Just . (== digest) <$> endHashing hashing
-  where
-    path = blobPath graphDir digest
+  tryStreamBlob graphDir digest (\_ -> pure ()) >>= either throwIO (pure . isJust)
 
 -- | The hashes of the blobs that the graph in this directory has files for, and
 -- the directories that can't be read, each with the reason. Other files, such as
@@ -326,6 +322,18 @@ tryReadBlob graphDir digest =
   tryIfPresent path $ withBinaryFile path ReadMode \h -> do
     bytes <- hGetContents h
     pure (justIfTrue (contentHash bytes == digest) bytes)
+  where
+    path = blobPath graphDir digest
+
+-- | 'tryReadBlob' for a content of any size, whose pieces the action gets as they
+-- are read, before it is known whether the blob is intact. If it is, this gives
+-- its file.
+tryStreamBlob ::
+  FilePath -> ByteString -> (ByteString -> IO ()) -> IO (Either UserError (Maybe FileData))
+tryStreamBlob graphDir digest each =
+  tryIfPresent path $ withBinaryFile path ReadMode \h -> do
+    (actual, size) <- L.hGetContents h >>= hashPieces (const each)
+    pure (justIfTrue (actual == digest) (FileData path digest size))
   where
     path = blobPath graphDir digest
 

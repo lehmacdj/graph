@@ -29,7 +29,7 @@ module DAL.Log.Labels
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), blobMissing)
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobMissing, tryReadBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.Log.Store
@@ -192,7 +192,7 @@ labelInfos tx ns =
           -- which only reading it tells
           | size > longestShownText, content == stored -> pure (Just (NotRead digest TooLong))
           | otherwise ->
-              contentHere tx node content >>= \case
+              contentHere (ContentReader id tryReadBlob) tx node content >>= \case
                 Here bytes -> pure (Just (toText digest bytes))
                 NotHere -> lost digest (blobMissing (graphDirectory tx) (BlobNotDownloaded node digest))
                 Damaged e -> lost digest e

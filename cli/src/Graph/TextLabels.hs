@@ -57,6 +57,7 @@ textLabels = labels . metadata
       GetUnreached -> error "gc is only for graphs whose labels are nodes"
       GetStanding _ -> pure (Standing 0 False)
       GetDataContents _ -> pure []
+      GetQuotedContents _ -> pure []
       GetSeenVersions _ -> pure (SeenVersions [])
       ReadContent _ _ -> noVersions
       ContentsHere _ -> pure mempty

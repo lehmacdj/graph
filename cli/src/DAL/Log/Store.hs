@@ -26,6 +26,7 @@ module DAL.Log.Store
     contentDigest,
     nodeTimes,
     contentBytes,
+    ContentReader (..),
     contentHere,
     bestFirst,
     withLengthOfFile,
@@ -349,15 +350,25 @@ contentBytes tx content = tryContentBytes tx content >>= either throwIO pure
 -- | 'contentBytes', giving the error of a file that can't be read
 -- ('tryReadBlob'), or of bytes in the database that aren't the content
 tryContentBytes :: Transaction -> Content -> IO (Either UserError (Maybe ByteString))
-tryContentBytes tx = \case
+tryContentBytes = tryContent ContentReader {ofBytes = id, ofBlob = tryReadBlob}
+
+-- | What to make of a content that is on this device
+data ContentReader a = ContentReader
+  { ofBytes :: ByteString -> a,
+    -- | given the graph's directory and the hash, as for 'tryReadBlob'
+    ofBlob :: FilePath -> ByteString -> IO (Either UserError (Maybe a))
+  }
+
+tryContent :: ContentReader a -> Transaction -> Content -> IO (Either UserError (Maybe a))
+tryContent reader tx = \case
   Deleted -> pure (Right Nothing)
   Content digest _ (Just bytes)
-    | contentHash bytes == digest -> pure (Right (Just bytes))
+    | contentHash bytes == digest -> pure (Right (Just (reader.ofBytes bytes)))
     | otherwise -> pure (Left (inlineDataDamaged tx digest))
   Content digest _ Nothing ->
     pendingBlob tx digest >>= \case
-      Just bytes -> pure (Right (Just bytes))
-      Nothing -> tryReadBlob (graphDirectory tx) digest
+      Just bytes -> pure (Right (Just (reader.ofBytes bytes)))
+      Nothing -> reader.ofBlob (graphDirectory tx) digest
 
 inlineDataDamaged :: Transaction -> ByteString -> UserError
 inlineDataDamaged tx digest =
@@ -370,11 +381,11 @@ inlineDataDamaged tx digest =
 
 -- | What this device has of a content of the node's data. An error that isn't
 -- about the file still fails ('tryReadBlob').
-contentHere :: Transaction -> NID -> Content -> IO ContentHere
-contentHere tx n content =
-  tryContentBytes tx content >>= \case
+contentHere :: ContentReader a -> Transaction -> NID -> Content -> IO (ContentHere a)
+contentHere reader tx n content =
+  tryContent reader tx content >>= \case
     Left e -> pure (NotReadable (OtherError ("the data of " <> tshow n <> ": " <> tshow e)))
-    Right (Just bytes) -> pure (Here bytes)
+    Right (Just found) -> pure (Here found)
     Right Nothing -> case content of
       Content digest _ Nothing -> do
         isThere <- isJust <$> blobLength dir digest

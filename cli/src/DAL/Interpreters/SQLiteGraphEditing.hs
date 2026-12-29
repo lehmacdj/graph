@@ -134,6 +134,7 @@ runGraphEditingSQLite g access action = do
               GetStanding n ->
                 db $ Standing <$> Versions.contentsInConflict conn n <*> Merge.isReappeared conn n
               GetDataContents n -> db (Versions.dataContents tx n)
+              GetQuotedContents n -> db (Versions.quotedContents tx n)
               GetSeenVersions n -> db do
                 versions <- Store.dataVersions conn n
                 pure (SeenVersions [(change, i) | Tag change i <- map (.tag) versions])

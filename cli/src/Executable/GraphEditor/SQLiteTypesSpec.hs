@@ -13,8 +13,9 @@ import Data.Text qualified as T
 import Executable.GraphEditor.SQLiteGraphSpec (geWith, link, servingHttp)
 import Graph.SystemNodes (fileExtensionsNID, memberLabelNID, mimeTypesNID)
 import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID, plainLabelsNID)
-import Graph.Versions (bytesHere)
+import Graph.Versions (ifHere)
 import Models.Edge
+import Models.FileData
 import Models.NID
 import MyPrelude hiding (from, link)
 import System.Directory
@@ -73,7 +74,9 @@ spec_typesOfData = do
       contentsIn :: FilePath -> IO [(NID, ByteString)]
       contentsIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
         ids <- toList <$> Store.allNodes (connection tx)
-        concat <$> for ids \n -> map (n,) . mapMaybe bytesHere . toList <$> contentsHere tx n
+        concat <$> for ids \n -> do
+          found <- mapMaybe ifHere . toList <$> contentsHere tx n
+          map (n,) <$> traverse (either pure (readFile . (.path))) found
   it "gives data its type when a node gets its first data" $ inGraph \_ dir -> do
     done "text a hello" dir
     done "text b **b** and [l](t)" dir

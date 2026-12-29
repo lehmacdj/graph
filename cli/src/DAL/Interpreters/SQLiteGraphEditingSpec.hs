@@ -28,6 +28,7 @@ import Graph.PathPattern.ForOne (expandedForOne)
 import Graph.SystemNodes (memberLabelNID, tagsNID)
 import Graph.SystemNodes.Shared (hierarchyLabels, labelsNID, plainLabelsNID)
 import Graph.Types (withTypeTree)
+import Graph.Versions
 import Models.Connect
 import Models.Edge
 import Models.FileDates
@@ -362,6 +363,28 @@ spec_transactions = do
       swapRawData n1 n2
     runOnSQLite g (traverse getRawData [n1, n2, n3])
       `shouldReturn` [Just "two", Just big, Just big]
+  it "tells the contents of data apart without reading blobs" $ withGraph \g -> do
+    let size = 20 * 1000 * 1000
+        big = Char8.replicate size 'b'
+        digest = contentHash big
+    runOnSQLite g (writeRawData n1 big)
+    allocated <- allocatedBy do
+      contents <- runOnSQLite g (getDataContents n1)
+      [(c.hash, c.size) | c <- contents] `shouldBe` [(Just digest, size)]
+    allocated `shouldSatisfy` (< 5 * 1000 * 1000)
+  it "quotes the start of a large text, which it reads to its end" $ withGraph \g -> do
+    let -- characters of three bytes, which pieces of any even size cut
+        euros = encodeUtf8 (replicate 100000 '€' :: Text)
+        quoteOf bytes = do
+          runOnSQLite g (writeRawData n1 bytes)
+          quoted <- runOnSQLite g (getQuotedContents n1)
+          pure [(q.start, q.isReadable) | q <- quoted]
+    quoteOf euros `shouldReturn` [(Just (replicate 24 '€' <> "…"), True)]
+    quoteOf ("a\n" <> euros) `shouldReturn` [(Just "a…", True)]
+    for_ ["\255", take 1 euros] \notText ->
+      quoteOf (euros <> notText) `shouldReturn` [(Nothing, True)]
+    writeFile (blobPath g.directory (contentHash (euros <> take 1 euros))) ("wrong" :: ByteString)
+    map (.isReadable) <$> runOnSQLite g (getQuotedContents n1) `shouldReturn` [False]
   it "says that a node's data is damaged when its blob doesn't hold it" $ withGraph \g -> do
     let big = Char8.replicate 2000 'b'
         digest = contentHash big
