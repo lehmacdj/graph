@@ -8,6 +8,7 @@ text = "A URL import is part of the change of the command that names it, so a co
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL in the operation of the command that has it",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports the URL of sd and swd in their one operation",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL of at in the operation of each target, and nothing for one that fails",
 ]
 app = "-"
 
@@ -55,9 +56,9 @@ formal = [
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores a URL by its domain, and refuses one with a user name",
   "cli/src/Graph/Import/NodeFiles/Plan.hs#splits URLs, and refuses labels that aren't URLs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL in the operation of the command that has it",
 ]
 app = "-"
-gap = "The port is unchecked for `ge`."
 
 [[rule]]
 section = "where-imported-urls-are-stored"
@@ -72,9 +73,9 @@ section = "where-imported-urls-are-stored"
 text = "exactly as the user typed it but for the normalization to NFC, with the query string and the fragment"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL and labels its edge exactly as it was typed, in both stores",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores the fragment of a URL, and its text in NFC, but fetches it as typed",
 ]
 app = "-"
-gap = "No URL there has a fragment or text that NFC changes."
 
 [[rule]]
 section = "where-imported-urls-are-stored"
@@ -110,7 +111,6 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives what :import creates the dates of the files, and finds it by any twin",
 ]
 app = "-"
-gap = "The creation time of a folder isn't checked, nor the rounding to milliseconds."
 
 [[rule]]
 section = "directory-imports"
@@ -280,7 +280,7 @@ ge = [
 section = "who-writes-types"
 text = "**Labels, nodes that hold a label's name and system nodes get no type edge.**"
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd or swd",
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives data its type when a node gets its first data",
 ]
 app = [
@@ -292,10 +292,9 @@ gap = "The app's test has no plain label."
 section = "who-writes-types"
 text = "A node that gets its first data from `sd` or `swd` stays without a type"
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives none to what holds a label's name, or by sd or swd",
 ]
 app = "-"
-gap = "`swd` is untried."
 
 [[rule]]
 section = "how-a-type-is-found"
@@ -384,9 +383,9 @@ app = [
 [[rule]]
 section = "reading-types"
 text = "What the content is counts more than the stated type"
-gap = "No image there contradicts its stated type."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#namesHaveTheExtensionOfTheType",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#aRowKeepsItsImage",
 ]
 
 [[rule]]
@@ -395,8 +394,8 @@ text = "Opening a node in the app downloads its data only up to 20 MB, on every 
 ge = "-"
 app = [
   "Nodal/NodalTests/EmbeddedServiceTests.swift#largeDataWaitsForTheUser",
+  "Nodal/NodalTests/EmbeddedServiceTests.swift#openingANodeDownloadsUpTo20MB",
 ]
-gap = "The test sets a limit of its own, so nothing checks the 20 MB."
 
 [[rule]]
 section = "reading-types"
@@ -404,8 +403,8 @@ text = "**Other programs never get a blob's path,** only a copy, since a program
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#copiesAreNotTheGraphsFile",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataInTheDatabaseAndInAFile",
 ]
-gap = "Nothing checks that every place of the app that gives data to another program uses such a copy."
 
 [[rule]]
 section = "when-a-file-changes"
@@ -453,9 +452,9 @@ section = "when-a-file-changes"
 text = "The app recognizes only text, so it corrects only a bookmark that became a note."
 ge = "-"
 app = [
-  "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataInTheDatabaseAndInAFile",
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#copiesAreNotTheGraphsFile",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#firstDataGetsItsType",
 ]
+gap = "The test shows that another type stays. The type of a bookmark that became a note stays too: `GraphEditor.write` corrects nothing, and the app has no way yet to change a text."
 
 [[rule]]
 section = "importing-node-files"

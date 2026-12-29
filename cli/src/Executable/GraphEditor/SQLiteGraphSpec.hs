@@ -27,7 +27,7 @@ import Data.List qualified as List
 import Data.Text qualified as T
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Executable.GraphEditor.GoldenSpec
-import Graph.SystemNodes (fileHashesNID, importUrlsNID, memberLabelNID, tagsNID)
+import Graph.SystemNodes (fileExtensionsNID, fileHashesNID, importUrlsNID, memberLabelNID, mimeTypesNID, tagsNID)
 import Graph.SystemNodes.Shared
   ( hierarchyLabels,
     labelsNID,
@@ -803,6 +803,23 @@ spec_sqliteGraph = againIfGeIsKilled do
         (command, code, decodeUtf8 out)
           `shouldSatisfy` \(_, c, o) -> c == 0 && ("would set the data" :: Text) `isInfixOf` o
       listDirectory (dir </> "blobs") `shouldReturn` []
+  it "stores the fragment of a URL, and its text in NFC, but fetches it as typed" $
+    inScratch \scratch -> do
+      asked <- newIORef []
+      let answering request = do
+            modifyIORef' asked (<> take 1 (drop 1 (words (decodeUtf8 (B.takeWhile (/= 13) request)))))
+            pure "fetched"
+          dir = scratch </> "g"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      servingHttpWith answering \port ->
+        for_ ["a#b/c", "e\x301"] \rest -> do
+          (code, _, err) <- ge dir ["-e", "mk x/http://127.0.0.1:" <> show port <> "/" <> rest]
+          (rest, code, err) `shouldBe` (rest, 0, "")
+      -- a server gets no fragment
+      readIORef asked `shouldReturn` ["/a", "/e%CC%81"]
+      contents <- sqliteContents dir
+      let labels = [e.transition | e <- toList contents.edges]
+      filter (`notElem` labels) ["a#b/c", "\xe9"] `shouldBe` []
   it "fetches a URL and labels its edge exactly as it was typed, in both stores" $
     inScratch \scratch -> do
       asked <- newIORef []
@@ -907,6 +924,8 @@ spec_sqliteGraph = againIfGeIsKilled do
       writeFile (files </> "sub" </> "a.txt") ("one" :: ByteString)
       -- (macOS moves the creation date back too)
       setModificationTime (files </> "sub" </> "a.txt") (posixSecondsToUTCTime 1.5)
+      for_ [1.2345, -1.2345] $ setModificationTime (files </> "sub") . posixSecondsToUTCTime
+      folderCreated <- creationDate (files </> "sub")
       created <- creationDate (files </> "sub" </> "a.txt")
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
       withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
@@ -923,8 +942,11 @@ spec_sqliteGraph = againIfGeIsKilled do
         [[SQLInteger latest]] <- query conn "SELECT max(n) FROM change" []
         actions <- maybe [] operationActions <$> storedOperation conn latest
         [modified | AddNode n' _ modified <- actions, n' == n] `shouldBe` [Just 1500]
-        -- the folders have one too
+        -- the folders have one too, rounded down, also before 1970
         length [() | AddNode _ _ (Just _) <- actions] `shouldBe` 3
+        [folder] <- pure [n' | AddNode n' _ (Just (-1235)) <- actions]
+        for_ folderCreated \_ ->
+          (>>= (.created)) <$> Store.nodeTimes conn folder `shouldReturn` Just (Hlc 1234 0)
         -- twins that come first, as another device makes them
         for_ (zip [1 ..] ["sub", "a.txt"]) \(i, text) -> do
           Store.insertEdge tx (Edge plainLabelsNID (smallNID i) (smallNID i))
@@ -949,6 +971,26 @@ spec_sqliteGraph = againIfGeIsKilled do
       listed "--created" `shouldReturn` (0, [old, "000000000002 now"], "")
       listed "--created --modified"
         `shouldReturn` (0, [old <> "  now", "000000000002 now" <> replicate 15 ' ' <> "now"], "")
+  it "imports what it can read of a directory and names the rest, and fails without the directory" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+          (secret, locked) = (files </> "secret", files </> "locked")
+          contains part = ((part :: Text) `isInfixOf`) . decodeUtf8
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      createDirectoryIfMissing True locked
+      for_ [(files </> "a", "one"), (secret, "two"), (locked </> "b", "three")] \(file, content) ->
+        writeFile file (content :: ByteString)
+      flip finally (setFileMode locked 0o755) do
+        for_ [secret, locked] (`setFileMode` 0o000)
+        (code, _, err) <- ge dir ["-e", ":import " <> files]
+        code `shouldBe` 0
+        for_ ["(unreadable-files)", "- secret: ", "- locked: "] \part -> err `shouldSatisfy` contains part
+      map snd <$> dataIn dir `shouldReturn` ["one"]
+      graph <- sqliteContents dir
+      (code, _, err) <- ge dir ["-e", ":import " <> scratch </> "nowhere"]
+      (code, contains "(unreadable-directory)" err) `shouldBe` (1, True)
+      sqliteContents dir `shouldReturn` graph
   it "keeps the creation time of a node that an :import uses again" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -1601,6 +1643,28 @@ spec_changesOfCommands = do
       code'' `shouldBe` 0
       out `shouldSatisfy` contains "would add the edge"
       operationCount dir `shouldReturn` count
+  it "imports a URL of at in the operation of each target, and nothing for one that fails" $
+    inScratch \scratch -> servingHttp "fetched" \port ->
+      -- the target without x fails, first or last
+      for_ [(1, [2]), (2, [])] \(withX :: Int, expected) -> do
+        let dir = scratch </> show withX
+            url = "http://127.0.0.1:" <> show port <> "/data"
+        createLogGraph dir
+        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+          ensureSystemNodes tx
+          for_ [(0, "p", 1), (0, "p", 2), (withX, "x", 3)] \(s, l, o) ->
+            link tx (smallNID s) l (smallNID o)
+        before <- operationCount dir
+        (code, _, _) <- ge dir ["-e", "at p tag " <> url <> " x"]
+        code `shouldBe` 1
+        operationCount dir `shouldReturn` (if null expected then before else oneMore before)
+        imports <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+          let conn = connection tx
+          [[SQLInteger changes]] <- operationCount' conn
+          for [1 .. changes] \n -> do
+            actions <- maybe [] operationActions <$> storedOperation conn n
+            pure [n | AddEdge e <- actions, e.source == systemNodeNamed "https"]
+        concat imports `shouldBe` expected
   it "keeps the import of a URL on node files when its command fails" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
       let dir = scratch </> "g"
@@ -2124,6 +2188,25 @@ spec_labelsInCommands = do
           (line, code) `shouldBe` (line, 1)
           after <- state'
           (line, after) `shouldBe` (line, before)
+      -- there it is a name like any other
+      ge dir "mk %system-nodes/labels/a" >>= \(code, _, _) -> code `shouldBe` 0
+      (contents, _) <- state'
+      [labels] <- pure [e.sink | e <- toList contents.edges, e.transition == "labels"]
+      labels `shouldNotBe` labelsNID
+      length [() | e <- toList contents.edges, e.source == labels, e.transition == "a"] `shouldBe` 1
+  it "writes no types in node files" $
+    withSystemTempDirectory "ge-files" \scratch -> servingHttp "fetched" \port -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+      _ <- geWith [] dir ["--new", "-e", "mk a; mk b"]
+      createDirectory files
+      writeFile (files </> "a.txt") ("one" :: ByteString)
+      for_ ["text c hello", "at a desc hello", "at b vi", ":import " <> files, "mk d/http://127.0.0.1:" <> show port <> "/e.txt"] \line -> do
+        (code, _, err) <- geWith [("EDITOR", "sh -c 'echo new > $0'"), ("VISUAL", "")] dir ["-e", line]
+        (line, code, err) `shouldBe` (line, 0, "")
+      contents <- nodeFilesContents dir
+      sort (toList contents.nodeData) `shouldBe` ["fetched", "hello", "hello", "new\n", "one"]
+      [e | e <- toList contents.edges, e.source `elem` [mimeTypesNID, fileExtensionsNID]] `shouldBe` []
   it "labels an edge with the first of several twins, not the hierarchy's own" $
     withAuthors \dir _ -> do
       withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do

@@ -89,12 +89,14 @@ spec_typesOfData = do
     -- one of each type
     contents <- contentsIn dir
     length (filter ((== "plain") . snd) contents) `shouldBe` 1
-  it "gives none to what holds a label's name, or by sd" $ inGraph \_ dir -> do
+  it "gives none to what holds a label's name, or by sd or swd" $ inGraph \_ dir -> do
     changing dir \tx -> link tx nilNID "l" (smallNID 5)
     done "at @000000000005 text name a-name" dir
     map snd <$> typed dir "a-name" `shouldReturn` [[]]
     done "text a hello\nmk b; at b sd ~b/a" dir
     sort . map snd <$> typed dir "hello" `shouldReturn` [[], ["text/plain"]]
+    done "mk c; at c swd ~c/a" dir
+    map snd <$> typed dir "hello" `shouldReturn` [[], []]
     for_ (lookup "description" hierarchyLabels) \own -> do
       (code, _, err) <- vi dir "echo note > $0" ("at " <> show own <> " vi")
       (code, err) `shouldBe` (0, "")
@@ -120,6 +122,18 @@ spec_typesOfData = do
     [(picture, _)] <- typed dir jpeg
     from jpegType "." `shouldBe` [picture]
     length (from plain ".") `shouldBe` 0
+  it "looks for a type under every twin of its top-level type, and makes it under the first" $ inGraph \_ dir -> do
+    let (first', second', plain) = (smallNID 7, smallNID 8, smallNID 9)
+    changing dir \tx -> do
+      for_ [second', first'] $ link tx mimeTypesNID "text"
+      link tx second' "plain" plain
+    done "text a hello\ntext b **b** and [l](t)" dir
+    edges <- textEdgesIn dir
+    [(e.source, e.sink == plain) | e <- edges, e.transition == "plain", e.source /= plainLabelsNID]
+      `shouldBe` [(second', True)]
+    [e.source | e <- edges, e.transition == "markdown", e.source `notElem` [plainLabelsNID, fileExtensionsNID]]
+      `shouldBe` [first']
+    map snd <$> typed dir "hello" `shouldReturn` [["text/plain"]]
   it "uses a variant that the user made for an extension" $ inGraph \scratch dir -> do
     let files = scratch </> "files"
         path root rest = show root <> rest

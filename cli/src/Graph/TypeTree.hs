@@ -446,6 +446,8 @@ spec_typeTree = do
     usualExtension (snd (made emptyTree (MimeType "image" "jpeg"))) (n 101) `shouldBe` Just "jpg"
     usualExtension (treeOf [Edge fileExtensionsNID (Named e) (n 1) | e <- ["zz", "b c", "a/b", "yy"]]) (n 1)
       `shouldBe` Just "yy"
+    let withLength k = usualExtension (treeOf [Edge fileExtensionsNID (Named (replicate k 'a')) (n 1)]) (n 1)
+    map (isJust . withLength) [20, 21] `shouldBe` [True, False]
   where
     n = smallNID
     edgesOfJpeg =
