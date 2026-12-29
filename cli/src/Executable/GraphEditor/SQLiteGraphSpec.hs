@@ -346,7 +346,8 @@ spec_sqliteGraph = againIfGeIsKilled do
       refuses ["--new", "--sqlite", dir, "-e", "nid"]
     listDirectory drive `shouldReturn` ["empty"]
     listDirectory (drive </> "empty") `shouldReturn` []
-  it "makes no SQLite graph on a network drive" $ inScratch \scratch -> do
+  -- (elsewhere ge can't tell, see 'isOnLocalDisk')
+  onMacOS . it "makes no SQLite graph on a network drive" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
         graph = scratch </> "g.sqlite"
         -- no network drive, but macOS says the same of it (see 'isOnLocalDisk')
