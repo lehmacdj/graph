@@ -54,37 +54,6 @@ public struct GraphActions: Sendable {
         guard ["y", "yes"].contains(answer) else { throw ServiceError.declined }
     }
 
-    /// Runs what an interruption by the user only cuts short.
-    /// - Parameter rest: a sentence about what goes on then.
-    private func interruptible<T: Sendable>(
-        _ rest: @autoclosure () -> String, _ body: @escaping @Sendable () async throws -> T
-    ) async throws -> T {
-        let task = Task { try await body() }
-        // The system lets go of a handler later, and the result can be a lock.
-        let current = Mutex(Optional(task))
-        // SIGHUP: its terminal was closed. SIGPIPE: nobody reads its output any more.
-        // An app cancels the task of the action instead.
-        let signals = !context.handlesSignals ? nil
-            : SignalHandlers([SIGINT, SIGTERM, SIGHUP, SIGPIPE]) { _ in
-                current.withLock { $0?.cancel() }
-            }
-        defer {
-            withExtendedLifetime(signals) {}
-            current.withLock { $0 = nil }
-        }
-        do {
-            return try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                task.cancel()
-            }
-        } catch where task.isCancelled {
-            // The user has to know this all the same.
-            if let error = error as? RecoveryError, case .stillPaused = error { throw error }
-            throw ServiceError.interrupted(rest())
-        }
-    }
-
     /// The change can have waited long for another program's, and the user can have ended it.
     private func changeConfiguration<T>(
         _ body: (inout ServiceConfiguration) async throws -> T
@@ -105,7 +74,7 @@ public struct GraphActions: Sendable {
         progress: @escaping @Sendable (SyncState) async throws -> String?
     ) async throws -> Bool {
         let name = shellQuoted(path)
-        let end = try await interruptible(
+        let end = try await context.interruptible(
             "\(work) goes on when the sync service runs, and "
                 + "\(shellCommand("ge sync status", name)) shows how far it is"
         ) { () -> EngineWait<Void> in
@@ -163,7 +132,7 @@ public struct GraphActions: Sendable {
         for remote: RemoteOptions, accessKeyID: String?, secret: String
     ) async throws {
         progress("Trying the credentials")
-        try await interruptible("Nothing was changed") { [context] in
+        try await context.interruptible("Nothing was changed") { [context] in
             try await context.saveAcceptedCredentials(
                 for: remote, accessKeyID: accessKeyID, secret: secret)
         }
@@ -337,7 +306,7 @@ public struct GraphActions: Sendable {
         } catch {
             problem = describe(error)
         }
-        let added = try await interruptible("Nothing was changed") { [store, bucket] in
+        let added = try await context.interruptible("Nothing was changed") { [store, bucket] in
             try await setup.add(store, to: bucket)
         }
         guard case .switched(let couldNotLook) = added else {
@@ -397,7 +366,7 @@ public struct GraphActions: Sendable {
             _ = try GraphKey(code: code)
             try requireCredentials(remote)
             progress("Looking which key the graph has")
-            try await interruptible("Nothing was changed") { [context] in
+            try await context.interruptible("Nothing was changed") { [context] in
                 let bucket = try context.openBucket(remote)
                 _ = try await SyncSetup(remote: remote.remote, keys: context.keys)
                     .find(state.graph, in: bucket, code: code)
@@ -520,7 +489,7 @@ public struct GraphActions: Sendable {
         let entry = context.configuration.entry(directory: path)
         let recovery = recovery
         while true {
-            let plan = try await interruptible("Nothing was changed") {
+            let plan = try await context.interruptible("Nothing was changed") {
                 try await plan(recovery)
             }
             let text = question(try await store.syncState())
@@ -544,7 +513,7 @@ public struct GraphActions: Sendable {
     /// The look at the bucket that the graph leaves, which the user sees.
     private func look(configured: GraphPlace?) async throws -> LeavingReport {
         say("Looking whether the old bucket has something that this device lacks")
-        return try await interruptible(
+        return try await context.interruptible(
             "Nothing was changed, and the graph syncs as before. The sync service still ends the "
                 + "repair of the old bucket that this began with"
         ) {
@@ -594,7 +563,7 @@ public struct GraphActions: Sendable {
         _ plan: GraphRecovery.Plan, after report: LeavingReport?
     ) async throws {
         // An interruption ends the wait for the lock, and otherwise comes too late.
-        let isInterrupted = try await interruptible(
+        let isInterrupted = try await context.interruptible(
             "Nothing was changed, and the graph syncs as before"
         ) {
             try await recovery.carryOut(plan, after: report)
@@ -649,7 +618,7 @@ public struct GraphActions: Sendable {
     private func ask(_ kind: DeviceRequest.Kind) async throws {
         let entry = context.configuration.entry(directory: path)
         let shown = Mutex<(waiting: DeviceRequest.Waiting, time: ContinuousClock.Instant)?>(nil)
-        let end = try await interruptible("The request was taken back, and nothing was done") {
+        let end = try await context.interruptible("The request was taken back, and nothing was done") {
             () -> (text: String, isInterrupted: Bool) in
             do {
                 let request = try await DeviceRequest.begin(kind, store, entry: entry)
@@ -702,7 +671,7 @@ public struct GraphActions: Sendable {
         if let date = try await recovery.pause() {
             say("Syncing \(path) is paused already, since \(date.shown)")
         }
-        try await interruptible("The graph stays paused") { try await recovery.waitForPause() }
+        try await context.interruptible("The graph stays paused") { try await recovery.waitForPause() }
         say("Syncing \(path) is paused. What you change waits here until "
             + shellCommand("ge sync resume", shellQuoted(path)))
     }
@@ -713,7 +682,7 @@ public struct GraphActions: Sendable {
             throw try await lacksEntry(configuration)
         }
         let recovery = recovery
-        let before = try await interruptible(
+        let before = try await context.interruptible(
             "What stopped the graph stays until \(shellCommand("ge sync resume", shellQuoted(path))) is run again"
         ) { try await recovery.resume() }
         say(before?.isStopped == true
@@ -737,7 +706,7 @@ public struct GraphActions: Sendable {
             "\(shownNumber(total.files)) \(total.files == 1 ? "file" : "files") "
                 + "(\(shownSize(total.bytes)))"
         }
-        let files = try await interruptible("Nothing was changed") { [store] in
+        let files = try await context.interruptible("Nothing was changed") { [store] in
             try await store.filesToDownload()
         }
         var lines: [String] = []
@@ -857,7 +826,7 @@ public struct GraphActions: Sendable {
     private func otherGraphs(than graph: GraphID, at remote: RemoteOptions) async throws -> String? {
         try requireCredentials(remote)
         progress("Looking which graphs are in \(remote.remote)")
-        let found = try await interruptible("Nothing was changed") { [context] in
+        let found = try await context.interruptible("Nothing was changed") { [context] in
             try await GraphJoin(from: remote, context).graphs()
         }
         if found.isEmpty || found.contains(graph) { return nil }
@@ -911,16 +880,21 @@ public struct GraphActions: Sendable {
         let recovery = recovery
         let hasBegun = Mutex(false)
         let hasLost = Mutex(false)
-        try await interruptible(hasBegun.withLock { $0 }
+        try await context.interruptible(hasBegun.withLock { $0 }
             ? "The rebuild had begun. If it isn't done, the graph can't be changed until the sync "
                 + "service or \(shellCommand("ge sync rebuild", shellQuoted(path))) finishes it"
             : "Nothing was changed"
         ) {
-            let found = try await recovery.rebuild {
-                hasBegun.withLock { $0 = true }
-                self.progress("Rebuilding \(path) from its log")
+            do {
+                let found = try await recovery.rebuild {
+                    hasBegun.withLock { $0 = true }
+                    self.progress("Rebuilding \(path) from its log")
+                }
+                hasLost.withLock { $0 = found }
+            } catch {
+                throw LogStoreError.refusedRebuild(
+                    of: path, isSynced: (try? await store.mode()) == .synced, because: error)
             }
-            hasLost.withLock { $0 = found }
         }
         say("Rebuilt \(path)")
         if hasLost.withLock({ $0 }) { say("But \(LogStore.lostChanges)") }

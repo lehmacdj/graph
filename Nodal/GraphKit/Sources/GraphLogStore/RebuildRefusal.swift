@@ -1,6 +1,7 @@
+import Foundation
 import GraphStore
 
-/// How a rebuild leaves the graph that it can't finish, and how the edits in it can be kept.
+/// How a rebuild leaves the graph that it can't finish, and how what is in it can be kept.
 public struct RebuildRefusal: Equatable, Sendable, CustomStringConvertible {
     let directory: String
     /// Whether the tables are empty or incomplete already.
@@ -8,12 +9,11 @@ public struct RebuildRefusal: Equatable, Sendable, CustomStringConvertible {
     /// Whether nothing but another copy of the graph helps, as opposed to an update of the
     /// program, say, or free space.
     let isDamage: Bool
-    /// What the directory seems to have still, if that can be said.
-    let holds: String?
-    /// Nil if it can't be read.
-    let mode: LogStore.Mode?
-    /// How many changes aren't uploaded. Nil if that isn't certain.
-    let unsent: Int?
+    /// Whether the log has lost a change, of which the tables may still have something.
+    let hasLostChanges: Bool
+    let isSynced: Bool
+    /// Whether the engine can read the database, so that a repair of the bucket can send something.
+    let canSync: Bool
 
     public var description: String {
         let state = isUnfinished
@@ -22,34 +22,51 @@ public struct RebuildRefusal: Equatable, Sendable, CustomStringConvertible {
             : "The graph wasn't rebuilt, and is as it was before"
         let keep = "\(state). Keep the directory \(directory)"
         if !isDamage { return keep }
-        return keep + (holds.map { ": \($0). " } ?? ". ") + help
+        let command = shellCommand(
+            "ge sync rebuild", shellQuoted(directory), "--into", shellQuoted("\(directory)-rebuilt"))
+        return keep + (hasLostChanges ? ": it may still show what its log has lost. " : ". ")
+            + "Nothing repairs the damage in place, and a backup lacks what was edited since it was "
+            + "made. \(command) \(Self.newGraph)" + (isSynced ? ". \(syncing)" : "")
     }
 
-    private var help: String {
-        let backup = "Nothing repairs the damage in place, and a backup lacks what was edited since "
-            + "it was made"
-        let join = "this device can receive the graph again with ge sync join, once that directory "
-            + "is moved away as a whole. Keep it there too"
-        let lacks = ", since a new join lacks what isn't uploaded"
-        func command(_ name: String) -> String { shellCommand(name, shellQuoted(directory)) }
-        switch mode {
-        case .local?: return backup
-        case nil: return "\(backup). If the graph is synced, \(join)\(lacks)"
-        // The engine finishes a rebuild before anything else, so it sends nothing.
-        case .synced? where isUnfinished:
-            if unsent == 0 { return "Every change is uploaded, so \(join)" }
-            let edits = switch unsent {
-            case 1?: "1 change isn't uploaded"
-            case let count?: "\(count) changes aren't uploaded"
-            case nil: "Changes may not be uploaded"
-            }
-            return "\(edits), and no command can send \(unsent == 1 ? "it" : "them") from there "
-                + "now. The rest is in the bucket: \(join)\(lacks)"
-        case .synced?:
-            return "\(command("ge sync repair")) sends what only this device has, as far as it finds "
-                + "it and can read it, while the sync service runs. If the graph isn't set up to "
-                + "sync on this device, \(command("ge sync add")) comes first, and if this device "
-                + "is retired, \(command("ge sync rejoin")). After that, \(join)\(lacks)"
+    /// What the command does for any graph, also where no engine can run.
+    package static let newGraph =
+        "makes a new graph of all that can still be read, and says how to go on, also if that is "
+        + "nothing"
+
+    private var syncing: String {
+        (canSync
+            ? "If the sync service still syncs this graph, "
+                + "\(shellCommand("ge sync repair", shellQuoted(directory))) is shorter: it sends "
+                + "what only this device has, as far as it finds it and can read it. " : "")
+            + "The graph can also be joined again beside it, under another name, but that lacks what "
+            + "isn't uploaded"
+    }
+}
+
+extension LogStoreError {
+    /// For a rebuild of a graph that can't be opened, or fails before it begins, since pages of its
+    /// database are damaged, or tables or settings are gone. Other errors stay as they are.
+    package static func refusedRebuild(
+        of directory: String, isSynced: Bool = false, because error: any Error
+    ) -> any Error {
+        let reason: any Error
+        switch error {
+        case GraphStoreError.sqlite(let code, _, _)
+            where [1 /* SQLITE_ERROR */, 11 /* SQLITE_CORRUPT */, 26 /* SQLITE_NOTADB */]
+            .contains(code & 0xff):
+            reason = error
+        case GraphStoreError.missingMetadata(let key): reason = missingSetting(key)
+        default: return error
         }
+        return rebuildRefused(
+            because: "\(reason)",
+            RebuildRefusal(
+                directory: directory, isUnfinished: false, isDamage: true, hasLostChanges: false,
+                isSynced: isSynced, canSync: false))
+    }
+
+    static func missingSetting(_ key: String) -> LogStoreError {
+        .damagedDatabase("its setting \(key) is missing or isn't valid", code: "invalid-row")
     }
 }

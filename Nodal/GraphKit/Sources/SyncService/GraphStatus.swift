@@ -175,7 +175,7 @@ public enum GraphStatus {
         return "retired \(shownDate(milliseconds: retired.wall)) from \(device.retiredBy ?? "?")"
     }
 
-    private static func count(_ number: Int, _ what: String) -> String {
+    static func count(_ number: Int, _ what: String) -> String {
         "\(shownNumber(number)) \(what)\(number == 1 ? "" : "s")"
     }
 }

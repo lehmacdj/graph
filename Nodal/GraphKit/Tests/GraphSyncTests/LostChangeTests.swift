@@ -139,7 +139,7 @@ import Testing
         } throws: {
             let text = "\($0)"
             let repair = text.firstRange(of: "`ge sync repair ")?.lowerBound ?? text.endIndex
-            return text.hasSuffix("(log-incomplete)") && text[repair...].contains("ge sync join")
+            return text.hasSuffix("(log-incomplete)") && text[repair...].contains("joined again")
         }
         if !isEditedFirst { try await a.addNode() }
         #expect(try await a.store.syncState().newestChange == number + 1)

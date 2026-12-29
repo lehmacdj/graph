@@ -444,6 +444,18 @@ extension LogStore {
             "`ge sync join --merge '/graphs/my notes' 0a1b --endpoint https://e --bucket b --prefix p` "
                 + "merges it", of: directory)
             == "“Merge into another graph” in the sync settings (graph id 0a1b) merges it")
+        // The app has no action for it.
+        let refused = app(LogStoreError.rebuildRefused(
+            because: "x (damaged-change)",
+            RebuildRefusal(
+                directory: "/graphs/my notes", isUnfinished: false, isDamage: true,
+                hasLostChanges: false, isSynced: true, canSync: true)))
+        #expect(refused.contains(
+            "In a terminal, ge makes a new graph of all that can still be read, and says how to go on, "
+                + "also if that is nothing, by its command sync rebuild --into. If the sync service still syncs this "
+                + "graph, “Repair the bucket” in the sync settings is shorter"), "\(refused)")
+        #expect(SyncAdvice.ofNewGraph(hasTerminal: false)
+            == "This app can't make a new graph of what can still be read yet, so don't delete this one")
         let command = "`ge sync resume '/graphs/my notes'` does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }

@@ -3,6 +3,7 @@ import Foundation
 import GraphLogStore
 import GraphStore
 import GraphSync
+import Synchronization
 
 /// What a command touches outside its arguments, so that tests can redirect it.
 public struct ServiceContext: Sendable {
@@ -151,4 +152,37 @@ extension ServiceContext {
     var buffer = [CChar](repeating: 0, count: 256)
     guard gethostname(&buffer, buffer.count - 1) == 0 else { return "" }
     return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+}
+
+extension ServiceContext {
+    /// Runs what an interruption by the user only cuts short.
+    /// - Parameter rest: a sentence about what goes on then.
+    func interruptible<T: Sendable>(
+        _ rest: @autoclosure () -> String, _ body: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let task = Task { try await body() }
+        // The system lets go of a handler later, and the result can be a lock.
+        let current = Mutex(Optional(task))
+        // SIGHUP: its terminal was closed. SIGPIPE: nobody reads its output any more.
+        // An app cancels the task of the action instead.
+        let signals = !handlesSignals ? nil
+            : SignalHandlers([SIGINT, SIGTERM, SIGHUP, SIGPIPE]) { _ in
+                current.withLock { $0?.cancel() }
+            }
+        defer {
+            withExtendedLifetime(signals) {}
+            current.withLock { $0 = nil }
+        }
+        do {
+            return try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        } catch where task.isCancelled {
+            // The user has to know this all the same.
+            if let error = error as? RecoveryError, case .stillPaused = error { throw error }
+            throw ServiceError.interrupted(rest())
+        }
+    }
 }

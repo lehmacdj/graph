@@ -36,54 +36,27 @@ extension LogStore {
                 }
             let isForeign = if case LogStoreError.foreignDefinition = error { true } else { false }
             guard isUnfinished || isDamage || isForeign else { throw error }
-            let holds: String? =
-                switch error {
-                case LogStoreError.damagedChange: nil
-                case LogStoreError.damagedDatabase(_, code: "log-incomplete"):
-                    "it may still show what its log has lost"
-                default:
-                    (try? read { try hasRowsOfLog() }) == true
-                        ? "the newest edits are most likely still in it" : nil
-                }
+            let code = if case LogStoreError.damagedDatabase(_, let code) = error { code } else { "" }
+            let isSynced = (try? mode()) == .synced
             throw LogStoreError.rebuildRefused(
                 because: "\(error)",
                 RebuildRefusal(
                     directory: directory.path, isUnfinished: isUnfinished, isDamage: isDamage,
-                    holds: holds, mode: try? mode(), unsent: try? read { try countUnsent() }))
+                    hasLostChanges: code == "log-incomplete", isSynced: isSynced,
+                    // The engine finishes a rebuild before anything else, needs all of its tables,
+                    // and can stop at whatever SQLite's check finds.
+                    canSync: isSynced && !isUnfinished && (try? hasAllTables()) == true
+                        && (try? damage() == nil) == true))
         }
     }
 
-    /// How many changes aren't uploaded, for whoever could give them up by it. SQLite's check
-    /// doesn't report a row that only the index names, so either of the two counts.
-    /// - Returns: nil if the check finds anything in the log, if that has lost changes, or if the
-    ///   bucket may lack some that were sent: a repair hasn't ended, or a listing showed it.
-    private func countUnsent() throws -> Int? {
-        guard try isSound("integrity_check(change)"), try tables.repairStage() == nil,
-            try recordedMissingChanges().held == 0, try !tables.lacksNumbers()
-        else { return nil }
-        return Int(
-            try db.row(
-                """
-                SELECT count(*) FROM (
-                  SELECT n FROM change NOT INDEXED WHERE not_sent <> 0
-                  UNION SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)
-                """)!.int(0))
-    }
-
-    /// Whether the rows of the log seem to be there, whatever its indexes say besides.
-    private func hasRowsOfLog() throws -> Bool {
-        guard try isSound("quick_check(change)"), try isSound("quick_check(change_part)") else {
-            return false
-        }
-        return try db.row(
+    private func hasAllTables() throws -> Bool {
+        try db.row(
             """
-            SELECT (SELECT count(*) FROM change NOT INDEXED)
-              >= (SELECT count(*) FROM change INDEXED BY sqlite_autoindex_change_1)
-            """)!.int(0) == 1
-    }
-
-    private func isSound(_ check: String) throws -> Bool {
-        try db.rows("PRAGMA \(check)").map { $0.text(0) } == ["ok"]
+            SELECT count(*) = 13 FROM sqlite_schema WHERE type = 'table' AND name IN (
+              'meta', 'change', 'change_part', 'edge', 'node', 'node_time', 'tombstone', 'data',
+              'segment', 'segment_change', 'device', 'blob_want', 'sync_state')
+            """)?.int(0) == 1
     }
 
     /// The tables that a rebuild empties.
@@ -224,8 +197,7 @@ extension LogStore {
         do {
             _ = try tables.clock()
         } catch GraphStoreError.missingMetadata(let key) {
-            throw LogStoreError.damagedDatabase(
-                "its setting \(key) is missing or isn't valid", code: "invalid-row")
+            throw LogStoreError.missingSetting(key)
         }
         _ = try tables.notices()
     }

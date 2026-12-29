@@ -20,6 +20,19 @@ extension SyncAdvice {
         ("all-files", "Keep all files on this device"),
     ]
 
+    /// What the app says of a rebuild into a new graph, for which it has no action yet. Whoever has
+    /// no terminal can only keep the graph.
+    static func ofNewGraph(hasTerminal: Bool) -> String {
+        hasTerminal
+            ? "In a terminal, ge \(RebuildRefusal.newGraph), by its command sync rebuild --into"
+            : "This app can't make a new graph of what can still be read yet, so don't delete this one"
+    }
+    #if os(iOS)
+    private static let hasTerminal = false
+    #else
+    private static let hasTerminal = true
+    #endif
+
     /// A text of the engine or of an action, which names commands of `ge` and paths, for this
     /// user. The app calls a graph by its name.
     public func adapted(_ text: String, of directory: URL) -> String {
@@ -28,6 +41,8 @@ extension SyncAdvice {
         func replace(_ pattern: String, _ template: String) {
             text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
+        replace("`ge sync rebuild [^`]* --into [^`]*` \(RebuildRefusal.newGraph)",
+            Self.ofNewGraph(hasTerminal: Self.hasTerminal))
         replace("`(ge [^`]*)`", "$1")
         // The system shows one directory with and without /private.
         let short = directory.resolvingSymlinksInPath().path

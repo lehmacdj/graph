@@ -23,7 +23,8 @@ public struct Invocation: Sendable, Equatable {
         case dismiss(directory: String)
         /// With the remote of another bucket, moves the graph there.
         case repair(directory: String, remote: RemoteOptions? = nil, isAgreed: Bool = false)
-        case rebuild(directory: String)
+        /// `into`: makes a new graph there instead, for one that can't be rebuilt in place.
+        case rebuild(directory: String, into: String? = nil)
         /// Without a device, retires this one. Only that can be forced, and only another
         /// one needs an agreement.
         case retire(directory: String, device: String?, isForced: Bool, isAgreed: Bool)
@@ -104,6 +105,9 @@ public struct Invocation: Sendable, Equatable {
                   the remote options of another bucket move the graph there
           rebuild <dir>
                   compute the graph in <dir> again from its log, without the network
+          rebuild <dir> --into <new dir>
+                  make a new graph of what can be read of a damaged one, which stays as
+                  it is
           retire <dir> [--force]
                   take this device out of the graph, once everything is sent, or with
                   --force without waiting for that
@@ -150,7 +154,7 @@ public struct Invocation: Sendable, Equatable {
         "status": Spec(optionalPositionals: ["<dir>"]),
         "dismiss": Spec(positionals: ["<dir>"]),
         "repair": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
-        "rebuild": Spec(positionals: ["<dir>"]),
+        "rebuild": Spec(positionals: ["<dir>"], options: ["--into"]),
         "retire": Spec(
             positionals: ["<dir>"], optionalPositionals: ["<device>"], flags: ["--force", "--yes"]),
         "rejoin": Spec(positionals: ["<dir>"]),
@@ -261,7 +265,7 @@ public struct Invocation: Sendable, Equatable {
             parsed = .repair(
                 directory: positionals[0], remote: try remoteOptions(options, command),
                 isAgreed: flags.contains("--yes"))
-        case "rebuild": parsed = .rebuild(directory: positionals[0])
+        case "rebuild": parsed = .rebuild(directory: positionals[0], into: options["--into"])
         case "retire":
             let device = positionals.dropFirst().first
             if device != nil, flags.contains("--force") {

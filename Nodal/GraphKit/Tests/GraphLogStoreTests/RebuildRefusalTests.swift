@@ -347,34 +347,34 @@ import Testing
         }
     }
 
-    /// The edits that only this device has are never given up without a word.
+    /// The edits that only this device has are never given up without a word, and a way that can't
+    /// work now isn't named.
     @Test func saysHowTheEditsAreKept() {
         func text(
-            _ mode: LogStore.Mode?, isUnfinished: Bool, unsent: Int?, hasLog: Bool = false
+            isUnfinished: Bool, hasLostChanges: Bool = false, isSynced: Bool, canSync: Bool = false
         ) -> String {
-            let refusal = RebuildRefusal(
-                directory: "/g", isUnfinished: isUnfinished, isDamage: true,
-                holds: hasLog ? "the newest edits are most likely still in it" : nil, mode: mode,
-                unsent: unsent)
-            #expect("\(refusal)".contains(
-                hasLog
-                    ? "Keep the directory /g: the newest edits are most likely still in it. "
-                    : "Keep the directory /g. "))
-            return "\(refusal)"
+            RebuildRefusal(
+                directory: "/g h", isUnfinished: isUnfinished, isDamage: true,
+                hasLostChanges: hasLostChanges, isSynced: isSynced, canSync: canSync
+            ).description
         }
-        for hasLog in [false, true] {
-            let local = text(.local, isUnfinished: false, unsent: 3, hasLog: hasLog)
-            #expect(local.contains("a backup lacks what was edited since it was made"))
-        }
-        let synced = text(.synced, isUnfinished: false, unsent: 3)
-        #expect(synced.contains("`ge sync repair /g` sends what only this device has"))
-        #expect(synced.contains("`ge sync add /g` comes first"))
-        #expect(synced.contains("is retired, `ge sync rejoin /g`"))
-        let stuck = text(.synced, isUnfinished: true, unsent: 3)
-        #expect(stuck.contains("3 changes aren't uploaded, and no command can send them"))
-        #expect(!stuck.contains("ge sync repair"))
-        #expect(!text(.synced, isUnfinished: true, unsent: 0).contains("no command"))
-        #expect(text(.synced, isUnfinished: true, unsent: nil).contains("may not be uploaded"))
+        let rest = "Nothing repairs the damage in place, and a backup lacks what was edited since it "
+            + "was made. `ge sync rebuild '/g h' --into '/g h-rebuilt'` makes a new graph of all that "
+            + "can still be read, and says how to go on, also if that is nothing"
+        let state = "The graph wasn't rebuilt, and is as it was before. Keep the directory /g h"
+        #expect(text(isUnfinished: false, isSynced: false) == "\(state). \(rest)")
+        #expect(text(isUnfinished: false, hasLostChanges: true, isSynced: false)
+            == "\(state): it may still show what its log has lost. \(rest)")
+        let join = "The graph can also be joined again beside it, under another name, but that lacks "
+            + "what isn't uploaded"
+        #expect(text(isUnfinished: false, isSynced: true) == "\(state). \(rest). \(join)")
+        #expect(text(isUnfinished: false, isSynced: true, canSync: true)
+            == "\(state). \(rest). If the sync service "
+            + "still syncs this graph, `ge sync repair '/g h'` is shorter: it sends what only this "
+            + "device has, as far as it finds it and can read it. \(join)")
+        #expect(text(isUnfinished: true, isSynced: true) == "This graph is only partly rebuilt from "
+            + "its log. It can be read, but is incomplete, and can't be changed until a rebuild "
+            + "succeeds. That failed now. Keep the directory /g h. \(rest). \(join)")
     }
 
     /// An index of the log and its table disagree, and nothing says which of the two is right.
@@ -390,7 +390,7 @@ import Testing
             UPDATE change SET (state, not_sent) =
               (SELECT state, not_sent FROM old WHERE old.n = change.n)
             """))
-        try await store.expectDamaged("most likely still in it")
+        try await store.expectDamaged(" --into ")
     }
 
     /// Damage gives an applied change the state of one that waits for an update.
@@ -402,7 +402,7 @@ import Testing
         switch what {
         case "index":
             try await store.run(store.unchecked("change", index: "change_open", flip))
-            try await store.expectDamaged("most likely still in it")
+            try await store.expectDamaged(" --into ")
         case "no index":
             try await store.run("DROP INDEX change_open; \(flip)")
             await #expect {
@@ -422,40 +422,8 @@ import Testing
         await #expect {
             try await store.rebuildFromLog()
         } throws: {
-            "\($0)".hasSuffix("(damaged-change)") && !"\($0)".contains("most likely")
+            "\($0)".hasSuffix("(damaged-change)")
         }
-    }
-
-    /// What the refusal of an interrupted rebuild says of the changes that aren't uploaded, for
-    /// damage besides a change that can't be read. All six are not sent at first.
-    static let unsent = [
-        ("", "5 changes aren't uploaded"),
-        ("UPDATE change SET not_sent = 0", "Every change is uploaded"),
-        // Only the index still names it, which SQLite's check doesn't report.
-        ("UPDATE change SET not_sent = 0 WHERE n > 1;"
-            + "UNCHECKED UPDATE change SET not_sent = 0", "1 change isn't uploaded"),
-        ("UNCHECKED UPDATE change SET not_sent = NULL WHERE n = 1", "Changes may not be uploaded"),
-        ("DROP INDEX change_not_sent", "Changes may not be uploaded"),
-        // The bucket may have lost what was sent.
-        ("UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('repair', 1)",
-            "Changes may not be uploaded"),
-        ("UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('missing_changes', '[[2,3]]')",
-            "Changes may not be uploaded"),
-        ("UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('missing_changes', '[[7,7]]')",
-            "Every change is uploaded"),
-    ]
-
-    @Test(arguments: unsent) func countsWhatIsNotSent(damage: String, text: String) async throws {
-        let store = try await store()
-        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
-        try await interrupt(store)
-        let parts = damage.components(separatedBy: "UNCHECKED ")
-        if !parts[0].isEmpty { try await store.run(parts[0]) }
-        if parts.count > 1 {
-            try await store.run(store.unchecked("change", index: "change_not_sent", parts[1]))
-        }
-        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = 2")
-        await #expect { try await store.rebuildFromLog() } throws: { "\($0)".contains(text) }
     }
 
     /// The newest change is gone from the table, and only the index of the ids has it.
@@ -484,7 +452,7 @@ import Testing
         await #expect {
             try await store.rebuildFromLog()
         } throws: {
-            "\($0)".contains("Changes may not be uploaded") && !"\($0)".contains("most likely")
+            "\($0)".contains(" --into ") && !"\($0)".contains("ge sync repair")
         }
     }
 
@@ -656,7 +624,7 @@ extension LogStore {
 }
 
 extension Scratch {
-    fileprivate func roots(in graph: String, _ names: [String]) async throws -> [Int] {
+    func roots(in graph: String, _ names: [String]) async throws -> [Int] {
         let store = try LogStore(at: root.appending(path: graph), options: options)
         let rows = try await store.rows("SELECT name, rootpage FROM sqlite_schema")
         return names.map { name in

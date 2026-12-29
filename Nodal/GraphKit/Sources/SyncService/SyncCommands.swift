@@ -29,7 +29,14 @@ struct SyncCommands {
         case .dismiss(let directory): try await actions(directory).dismissNotices()
         case .repair(let directory, let remote, let isAgreed):
             try await actions(directory).repair(remote, isAgreed: isAgreed)
-        case .rebuild(let directory): try await actions(directory).rebuild()
+        case .rebuild(let directory, into: nil):
+            do {
+                try await actions(directory).rebuild()
+            } catch {
+                throw LogStoreError.refusedRebuild(of: path(directory), because: error)
+            }
+        case .rebuild(let directory, let target?):
+            return try await GraphRebuild(context: context).rebuild(path(directory), into: path(target))
         case .pause(let directory): try await actions(directory).pause()
         case .resume(let directory): try await actions(directory).resume()
         case .retire(let directory, let device?, _, let isAgreed):
