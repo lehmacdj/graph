@@ -16,7 +16,10 @@ public struct SyncStatus: Sendable, Equatable {
     public var returnedFiles = 0
     /// Until it has ended, the bucket can lack changes and files that nothing else counts.
     public var repair: RepairStage?
-    public var isEverythingSent: Bool { unsent == 0 && returnedFiles == 0 && repair == nil }
+    /// Whether this device knows of nothing that the bucket lacks and it holds.
+    public var isEverythingSent: Bool {
+        unsent == 0 && returnedFiles == 0 && repair == nil && missing.held == 0
+    }
     /// How many received changes aren't applied yet, for lack of space or since their bytes are
     /// damaged, as the errors say, or since that goes on now.
     public var pending = 0

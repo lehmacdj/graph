@@ -90,9 +90,7 @@ public enum GraphStatus {
                     + "\(count(status.segmentsRead, "segment")) so far"
                 : "repair: sending what the bucket lacks")
         }
-        if isWhole, !status.isEverythingSent {
-            lines.append("not sent: \(unsent(status))")
-        }
+        if isWhole, let unsent = unsent(status) { lines.append("not sent: \(unsent)") }
         if status.pending > 0 {
             let verb = status.pending == 1 ? "isn't" : "aren't"
             lines.append("\(count(status.pending, "change")) \(verb) applied yet"
@@ -131,7 +129,9 @@ public enum GraphStatus {
         return lines
     }
 
-    private static func unsent(_ status: SyncStatus) -> String {
+    /// Nil if nothing is marked as not sent, and no repair goes on.
+    private static func unsent(_ status: SyncStatus) -> String? {
+        if status.unsent == 0, status.returnedFiles == 0, status.repair == nil { return nil }
         let atMost = status.unsent == LogStore.mostUnsentCounted ? "at least " : ""
         let changes = atMost + count(status.unsent, "change")
             + (status.unsentWithFiles == 0
@@ -153,7 +153,11 @@ public enum GraphStatus {
         let state = !device.isOwn ? device.isBehind ? ", behind" : ""
             : status.isEverythingSent ? ", everything is sent"
             : status.repair != nil ? ", the repair of the bucket hasn't ended"
-            : ", \(unsent(status)) not sent"
+            : ", " + [
+                unsent(status).map { "\($0) not sent" },
+                status.missing.held == 0
+                    ? nil : "the bucket lacks \(count(status.missing.held, "change")) that it holds",
+            ].compactMap(\.self).joined(separator: ", and ")
         return "\(label): synced \(ago)\(state)" + (-seen.timeIntervalSinceNow > silence ? ", inactive" : "")
     }
 

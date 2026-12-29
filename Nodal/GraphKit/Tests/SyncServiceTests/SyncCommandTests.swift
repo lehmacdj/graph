@@ -2074,6 +2074,18 @@ func eventually(
         }
     }
 
+    /// Also after the user has dismissed the notice of it.
+    @Test func statusWhileTheBucketLacksAChange() async throws {
+        let (mac, store) = try await synced(patience: .seconds(1))
+        var missing = MissingChanges()
+        (missing.changes, missing.count) = (RangeSet(1..<2), 1)
+        try await store.recordListing(missing: missing, needsUpgrade: false)
+        _ = try await store.dismissNotices()
+        let text = try await mac.run(["status", "g"]).text
+        #expect(text.contains(", the bucket lacks 1 change that it holds\n"), "\(text)")
+        #expect(!text.contains("everything is sent") && !text.contains("not sent"), "\(text)")
+    }
+
     /// The engine may be writing the status at the interruption.
     @Test func interruptedDuringTheWrite() async throws {
         try await withBusyEngine { mac, store, lock in
