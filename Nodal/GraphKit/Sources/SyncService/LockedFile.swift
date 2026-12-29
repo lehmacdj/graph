@@ -182,5 +182,10 @@ private final class LocalFileLock: Sendable {
         }
     }
 
-    deinit { if fd >= 0 { close(fd) } }
+    deinit {
+        guard fd >= 0 else { return }
+        // Closing alone may leave it to a process that is just being started.
+        flock(fd, LOCK_UN)
+        close(fd)
+    }
 }

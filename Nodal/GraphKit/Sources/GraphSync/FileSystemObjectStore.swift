@@ -91,7 +91,11 @@ public struct FileSystemObjectStore: ObjectStore {
         let url = directory.appending(path: ".lock")
         let fd = open(url.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
         guard fd >= 0 else { throw fileSystemError(url) }
-        defer { close(fd) }  // lets the lock go
+        defer {
+            // Closing alone may leave it to a process that is just being started.
+            flock(fd, LOCK_UN)
+            close(fd)
+        }
         while flock(fd, LOCK_EX) != 0 {
             guard errno == EINTR else { throw fileSystemError(url) }
         }
