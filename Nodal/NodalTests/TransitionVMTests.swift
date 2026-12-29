@@ -100,6 +100,19 @@ private var isLoadingThumbnail: (Loading<ThumbnailValue>) -> Bool {
     }
 }
 
+/// No cloud, which would promise that a tap downloads the data.
+@MainActor
+@Test func damagedDataIsNoCloudFile() async {
+    let repository = MockGraphRepository(
+        localData: .unavailable(URL(filePath: "/file"), DataProblem("damaged")))
+    let vm = makeVM(repository)
+    let row = Task { await vm.subscribe() }
+    defer { row.cancel() }
+    await waitUntil("the problem") {
+        if case .loaded(.thumbnail(.failed)) = vm.thumbnail { true } else { false }
+    }
+}
+
 /// Tapping a not-yet-downloaded cell shows its spinner right away.
 @MainActor
 @Test func tappingCloudFileShowsLoadingAndRequestsDownload() async {

@@ -175,7 +175,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
                 case .data(.offered(_, let size)):
                     thumbnail = .loaded(.largeCloudFile(size: size))
                     hasData = true
-                case .data(.unavailable(_, let problem)):
+                case .data(.unavailable(_, let problem)), .dataIfLocal(.unavailable(_, let problem)):
                     thumbnail = .loaded(.thumbnail(.failed(problem)))
                     hasData = true
                 case .dataIfLocal(.remoteDataExists):

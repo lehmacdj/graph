@@ -351,7 +351,8 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             do {
                 return (.availableLocally(url), .content(LocalData(try hash.checked(inline)), url: url))
             } catch {
-                return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
+                // no download helps: it is here, and damaged
+                return (.availableLocally(url), .unavailable(url: url, DataProblem(describe(error))))
             }
         case .content(let hash, let size, nil):
             let url = store.blobs.url(for: hash)

@@ -206,6 +206,13 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
             if case .unavailable(_, let problem) = $0 { Self.isDamage(problem) } else { false }
         }
         await #expect { try await repository.dataFile(of: a) } throws: { Self.isDamage($0) }
+        // a row says so too, and offers no download
+        let row = await Recorder(repository) { [a] in
+            try $0.fetch(nid: a, untypedDataNeed: .wantDataIfLocal).data
+        }
+        _ = try await row.value("a message in a row") {
+            if case .dataIfLocal(.unavailable(_, let problem)) = $0 { Self.isDamage(problem) } else { false }
+        }
 
         // the versions of a conflict too
         try await write("other", a)

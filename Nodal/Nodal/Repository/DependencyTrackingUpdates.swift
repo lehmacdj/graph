@@ -308,11 +308,16 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
             case (.wantDataIfLocal, .noData):
                 return mostRecentValue.withAugmentation(.dataIfLocal(.noData))
             case (.wantDataIfLocal, .availableLocally(let url)):
-                guard case .content(let data, _) = update(for: url) else {
+                switch update(for: url) {
+                case .content(let data, _):
+                    return mostRecentValue.withAugmentation(
+                        .dataIfLocal(.localData(DataWithURL(data: data, url: url))))
+                case .unavailable(_, let problem):
+                    return mostRecentValue.withAugmentation(.dataIfLocal(.unavailable(url, problem)))
+                case .pending, .offered, nil:
                     // reading local data is quick
                     throw IncompleteValueReason.needData
                 }
-                return mostRecentValue.withAugmentation(.dataIfLocal(.localData(DataWithURL(data: data, url: url))))
             case (.wantDataIfLocal, .availableRemotely(let url)):
                 return mostRecentValue.withAugmentation(.dataIfLocal(.remoteDataExists(url)))
             case (.needDataEvenIfRemote, .noData):

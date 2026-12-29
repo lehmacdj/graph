@@ -648,6 +648,30 @@ import Testing
         #expect(try await store.dataVersions(of: node(1)).count == 1)
     }
 
+    /// Two devices can have set the same data, and the database can have wrong bytes for one.
+    @Test func anIntactVersionIsUsed() async throws {
+        let right = Data("right".utf8)
+        let hash = ContentHash(of: right)
+        try await store.receive([
+            try operation([.setData(node(1), .inline(right), replaces: [])])
+        ])
+        try await store.damageData(hash, Data("wrong".utf8))
+        let damaged = try await store.dataVersions(of: node(1))[0].content
+        #expect(try await store.data(of: node(1)) == .content(hash: hash, size: 5, inline: Data("wrong".utf8)))
+        try await store.receive([
+            try operation(wall: 1_760_000_000_001, [.setData(node(1), .inline(right), replaces: [])])
+        ])
+        #expect(try await store.dataVersions(of: node(1)).map(\.content) == [damaged, .inline(right)])
+        #expect(try await store.data(of: node(1)) == .content(hash: hash, size: 5, inline: right))
+        // also in a conflict
+        try await store.receive([
+            try operation(
+                wall: 1_760_000_000_002, [.setData(node(1), .inline(Data("other".utf8)), replaces: [])])
+        ])
+        let conflict = try #require(try await store.view(of: node(1)).conflict)
+        #expect(conflict.contents.map(\.content) == [.inline(right), .inline(Data("other".utf8))])
+    }
+
     /// The node must not lose its data because a deletion is the oldest version.
     @Test func splitKeepsNoDeletion() async throws {
         let texts = ["one", "two"].map { DataContent.inline(Data($0.utf8)) }

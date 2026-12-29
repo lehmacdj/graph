@@ -88,6 +88,8 @@ enum LocalDataValue: Equatable {
     case noData
     case localData(DataWithURL)
     case remoteDataExists(URL)
+    /// It is on this device, but can't be shown.
+    case unavailable(URL, DataProblem)
 
     /// For @dynamicMemberLookup syntactic sugar
     var data: Self { self }

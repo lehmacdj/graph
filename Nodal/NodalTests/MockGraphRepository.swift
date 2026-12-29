@@ -139,6 +139,7 @@ private extension LocalDataValue {
         switch self {
         case .noData: .noData
         case .localData(let dataWithURL): .availableLocally(dataWithURL.url)
+        case .unavailable(let url, _): .availableLocally(url)
         case .remoteDataExists(let url): .availableRemotely(url)
         }
     }

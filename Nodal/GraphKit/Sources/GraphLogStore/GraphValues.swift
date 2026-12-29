@@ -42,15 +42,24 @@ public struct DataVersion: Hashable, Sendable {
     static func contents(of versions: [DataVersion]) -> [DataVersion] {
         var seen: Set<ContentHash?> = []
         return versions.filter { seen.insert($0.content.hash).inserted }.map { first in
-            // Only one of two versions with the same content may carry it.
-            let carrier = versions.first {
-                guard case .content(let hash, _, .some) = $0.content else { return false }
-                return hash == first.content.hash
-            }
             var version = first
-            version.content = (carrier ?? first).content
+            version.content = best(of: versions.filter { $0.content.hash == first.content.hash })!
             return version
         }
+    }
+
+    /// The content to use of versions with the same one, nil if there are none. Only one of them may
+    /// carry the bytes, and those of one may be damaged and those of another intact. Damaged ones
+    /// come before a file, which may be missing: a rebuild brings back the bytes, unless a version
+    /// without them replaced theirs.
+    static func best(of versions: [DataVersion]) -> DataContent? {
+        let contents = versions.map(\.content)
+        guard contents.count > 1 else { return contents.first }
+        let carriers = contents.compactMap { content in
+            if case .content(let hash, _, let inline?) = content { (content, hash, inline) } else { nil }
+        }
+        return carriers.first { (try? $0.1.checked($0.2)) != nil }?.0 ?? carriers.first?.0
+            ?? contents.first
     }
 }
 
@@ -71,13 +80,11 @@ public enum NodeData: Hashable, Sendable {
     case conflict([DataVersion])
 
     init(_ versions: [DataVersion]) {
-        // Only one of two versions with the same content may carry it.
-        let first = versions.first {
-            if case .content(_, _, .some) = $0.content { true } else { false }
-        } ?? versions.first
         if Set(versions.map(\.content.hash)).count > 1 {
             self = .conflict(versions)
-        } else if case .content(let hash, let size, let inline)? = first?.content {
+        } else if case .content(let hash, let size, let inline)? =
+            DataVersion.best(of: versions)
+        {
             self = .content(hash: hash, size: size, inline: inline)
         } else {
             self = .none
