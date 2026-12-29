@@ -697,6 +697,10 @@ gap = "No test of ge types a text with several indexed labels."
 section = "typing-labels"
 text = "A label whose text is not on the device is offered as `*@id`."
 app = "-"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#offers the other labels at a node with one whose text can't be read",
+]
+gap = "The test has a text that can't be read, not a missing one."
 
 [[rule]]
 section = "typing-labels"

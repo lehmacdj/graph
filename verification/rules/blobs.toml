@@ -192,7 +192,19 @@ app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#damagedVersionsAreNotKept",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataThatIsDamagedInTheDatabase",
 ]
-gap = "In ge, reading is tried, not copying or keeping."
+gap = "In ge, reading and copying are tried, not keeping."
+
+[[rule]]
+section = "inline-content-and-references"
+text = "If several current versions have the same content, clients use one whose inline bytes are intact."
+ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#reads and copies a good version of a content when another one is damaged"]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#anIntactVersionIsUsed"]
+
+[[rule]]
+section = "inline-content-and-references"
+text = "If all of them are damaged, a blob file with the hash isn't used instead: it may be missing, and a copy that has only the hash would replace bytes that a rebuild brings back."
+ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#doesn't take a file for damaged data, since the file may be missing"]
+gap = "In the app, no test has a version without inline bytes beside a damaged one."
 
 [[rule]]
 section = "inline-content-and-references"
