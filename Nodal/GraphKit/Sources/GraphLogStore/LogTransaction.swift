@@ -31,6 +31,7 @@ public final class LogTransaction {
     /// Called if the change is larger than `LogStore.Options.warningSize`.
     private let warnOfSize: () -> Void
     private let warningSize: Int
+    private let maximumWrittenSize: Int
     /// The size of the encoded actions so far.
     private var encodedSize = 0
 
@@ -51,6 +52,7 @@ public final class LogTransaction {
         self.isImport = isImport
         self.becameLarge = becameLarge
         warningSize = options.warningSize
+        maximumWrittenSize = options.maximumWrittenSize
         warnOfSize = { options.onNotice(.changeIsLarge) }
     }
 
@@ -100,7 +102,7 @@ public final class LogTransaction {
         try tables.checkTags(of: action, in: applier?.change)
         let parts = try action.divided().map { ($0, try $0.encoded()) }
         let size = parts.reduce(encodedSize) { $0 + $1.1.encoding.count }
-        guard size <= LogOperation.maximumWrittenSize else {
+        guard size <= maximumWrittenSize else {
             throw OperationLimitError.changeTooLarge(size: size)
         }
         encodedSize = size
@@ -134,7 +136,7 @@ public final class LogTransaction {
             actionCount: actionCount)
         let around = header.encodedAroundActions
         let length = around.before.count + around.count.count + encodedSize + around.after.count
-        guard length <= LogOperation.maximumWrittenSize else {
+        guard length <= maximumWrittenSize else {
             throw OperationLimitError.changeTooLarge(size: length)
         }
         if length > warningSize { warnOfSize() }

@@ -1438,6 +1438,36 @@ import Testing
         #expect(notices.withLock { $0 } == 1)
     }
 
+    /// By the actions, as soon as they are too large, and by the whole size at the end.
+    @Test func refusesTooLargeChanges() async throws {
+        #expect(scratch.options.maximumWrittenSize == 536_870_912)
+        func store(_ name: String, limit: Int) throws -> LogStore {
+            var options = scratch.options
+            options.maximumWrittenSize = limit
+            return try LogStore.create(at: scratch.root.appending(path: name), options: options)
+        }
+        let whole = try store("a", limit: .max)
+        try await whole.write { try $0.addNode(node(1)) }
+        let size = Int(try await whole.syncStatus().logSize)
+        try await store("b", limit: size).write { try $0.addNode(node(1)) }
+
+        let tooSmall = try store("c", limit: size - 1)
+        let before = try await tooSmall.state()
+        await #expect {
+            try await tooSmall.write { try $0.addNode(node(1)) }
+        } throws: {
+            "\($0)".hasPrefix("This change takes \(size) bytes")
+                && "\($0)".hasSuffix("(change-too-large)")
+        }
+        #expect(try await tooSmall.state() == before)
+
+        let tiny = try store("d", limit: 10)
+        try await tiny.write { change in
+            #expect(throws: OperationLimitError.self) { try change.addNode(node(1)) }
+        }
+        #expect(try await tiny.count("change") == 0)
+    }
+
     /// A difference of a few seconds isn't worth a write, unless the warning comes or goes
     /// with it.
     @Test func clockOffsets() async throws {

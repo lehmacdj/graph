@@ -49,6 +49,7 @@ public actor LogStore {
         /// Tests make operations large with less.
         var itemCap = ItemReader.itemCap
         var warningSize = LogOperation.warningSize
+        var maximumWrittenSize = LogOperation.maximumWrittenSize
         /// Tests stop a program between two transactions with this.
         var didCommit: @Sendable () throws -> Void = {}
         /// What a write does between two tries to begin.
