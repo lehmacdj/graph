@@ -9,6 +9,8 @@ import GraphSync
 struct Edit {
     var device: String, bytes: String
     var added: Set<Int>, removed: Set<Int>
+    /// Whether its device was undamaged then, so that it removed what the user saw
+    var isFromWhole: Bool
 }
 
 /// Damage of a device's database, by a disk or by another program. A change that the log still
@@ -18,7 +20,7 @@ extension World {
     static let besideDamage: Set = [
         "damage", "requests", "outages", "crash", "between", "copy", "restore", "gone", "repair",
         "merge", "same", "move", "edges", "pause", "parallel", "stopped", "joining", "many",
-        "retire", "loss", "status", "ends", "files", "first", "rebuild",
+        "retire", "loss", "status", "ends", "files", "first", "rebuild", "lost",
         "trace",
     ]
 
@@ -40,7 +42,8 @@ extension World {
             return
         }
         made[changes[0][0]] = Edit(
-            device: d.name, bytes: changes[0][1], added: new, removed: lastRemoved)
+            device: d.name, bytes: changes[0][1], added: new, removed: lastRemoved,
+            isFromWhole: d.damage.isEmpty)
         if !d.damage.isEmpty { d.owes.insert(changes[0][0]) }
     }
 
@@ -49,12 +52,14 @@ extension World {
             .flatMap { Int64($0[0]) }
     }
 
-    /// The edits whose changes are in the log as they were written, read without an index
+    /// The edits whose changes are in the log as they were written, read without an index. A row
+    /// without a length only stands for a change that another names.
     func held(_ d: Device) -> Set<String> {
         var held: Set<String> = []
         // From both ends, in case that something in between can't be read
         for order in ["", " ORDER BY n DESC"] {
-            for row in select(d, "SELECT hex(id), hex(bytes) FROM change NOT INDEXED" + order) {
+            for row in select(d, "SELECT hex(id), hex(bytes) FROM change NOT INDEXED"
+                + " WHERE length IS NOT NULL" + order) {
                 if let edit = made[row[0]], edit.bytes == row[1] { held.insert(row[0]) }
             }
         }
@@ -69,7 +74,7 @@ extension World {
     }
 
     /// The rows up to the first that can't be read
-    private func select(_ d: Device, _ sql: String) -> [[String]] {
+    func select(_ d: Device, _ sql: String) -> [[String]] {
         var db: OpaquePointer?, query: OpaquePointer?, rows: [[String]] = []
         defer {
             sqlite3_finalize(query)
@@ -116,14 +121,14 @@ extension World {
         return false
     }
 
-    private func checkpoint(_ d: Device) {
+    func checkpoint(_ d: Device) {
         if let db = try? connection(d) {
             sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
             sqlite3_close(db)
         }
     }
 
-    private func isDamaged(_ d: Device, _ what: String) {
+    func isDamaged(_ d: Device, _ what: String) {
         damages += 1
         d.damage.append(what)
         d.owes = held(d)
@@ -144,14 +149,14 @@ extension World {
 
     /// With DAMAGE in the environment, only rows and indexes are damaged whose name begins so.
     private static let only = ProcessInfo.processInfo.environment["DAMAGE"]
-    private func isWanted(_ what: String) -> Bool { what.hasPrefix(World.only ?? "") }
+    private func isWanted(_ what: String) -> Bool { what.hasPrefix(wanted ?? World.only ?? "") }
 
     /// The key of a random row
     private func pick(_ d: Device, _ key: String, _ from: String) -> String? {
         select(d, "SELECT \(key) FROM \(from) ORDER BY 1").randomElement(using: &random)?[0]
     }
 
-    private func change(_ d: Device, _ sql: String) throws {
+    func change(_ d: Device, _ sql: String) throws {
         let db = try connection(d)
         defer { sqlite3_close(db) }
         try run("PRAGMA writable_schema = ON; " + sql, on: db)
@@ -159,7 +164,7 @@ extension World {
 
     private static let facts = ["edge", "node", "data"]
 
-    private func damageRow(_ d: Device) throws {
+    func damageRow(_ d: Device) throws {
         let table = World.facts.randomElement(using: &random)!
         let column = table == "edge" ? "o" : "n"
         let otherByte = """
@@ -226,7 +231,7 @@ extension World {
     }
 
     /// A row that changes while one of its table's indexes doesn't
-    private func damageIndex(_ d: Device) throws {
+    func damageIndex(_ d: Device) throws {
         let key = "change || ' AND idx = ' || idx"
         let kinds: [(String, String, String, String)] = [
             ("change_not_sent", "n", "change WHERE not_sent = 1",
@@ -366,6 +371,10 @@ extension World {
                 self.early.append("\(d.name) stays retired")
             }
         }
+        if faults.contains("lost") {
+            // What a user does whom fsck tells that the log has lost changes
+            try await all { if !$0.damage.isEmpty, self.isPresent($0) { try await self.endRebuild($0) } }
+        }
         try await all { try await self.repair($0) }
         for round in 0..<6 {
             clock += round % 2 == 0 ? 86_400_000 : 100_000
@@ -383,6 +392,10 @@ extension World {
         }
         for _ in 0..<3 { try await pass(new, .now) }
         try await all { try await self.pass($0, .now) }
+        if faults.contains("lost") {
+            try await all { if $0.isMended { try await self.rebuildAgain($0) } }
+            for d in here where isPresent(d) && (d.damage.isEmpty || d.isMended) { checkNumbers(d) }
+        }
         return try await compare(here, new)
     }
 
@@ -408,7 +421,7 @@ extension World {
     private func compare(_ old: [Device], _ new: Device) async throws -> [String] {
         var bad = leftBehind
         let sent = Set(
-            select(new, "SELECT hex(id) FROM change WHERE bytes IS NOT NULL").map { $0[0] })
+            select(new, "SELECT hex(id) FROM change WHERE length IS NOT NULL").map { $0[0] })
         func edits(_ ids: Set<String>) -> String {
             ids.map { "\($0.prefix(8))" }.sorted().joined(separator: ", ")
         }
@@ -430,6 +443,14 @@ extension World {
                 if let says { count("whole devices that say something: \(says)") }
                 continue
             }
+            if faults.contains("lost") {
+                let taken = Set(select(d, "SELECT hex(id) FROM change WHERE not_sent = 0").map { $0[0] })
+                let wrong = taken.intersection(unsent)
+                if !wrong.isEmpty {
+                    bad.append("\(d.name) takes \(edits(wrong)) for sent after: \(d.damage)")
+                }
+            }
+            if d.isMended { bad += wrongAfterRebuild(d, sent: sent, shown: shown) }
             let what = d.damage.count == 1 ? d.damage[0] : "several"
             let gone = d.owes.subtracting(held).subtracting(sent)
             if !gone.isEmpty { bad.append("\(d.name) lost \(edits(gone)) after: \(d.damage)") }
@@ -458,7 +479,8 @@ extension World {
         let removals = made.filter { sent.contains($0.key) }.map(\.value)
         let isWhole = Dictionary(uniqueKeysWithValues: old.map { ($0.name, $0.damage.isEmpty) })
         let removedForAll = removals.reduce(into: Set<Int>()) { $0.formUnion($1.removed) }
-        let removedByWhole = removals.filter { isWhole[$0.device] == true }
+        let removedByWhole = removals
+            .filter { isWhole[$0.device] == true || faults.contains("lost") && $0.isFromWhole }
             .reduce(into: Set<Int>()) { $0.formUnion($1.removed) }
         let view = try await facts(new)
         let gone = added.subtracting(removedForAll).subtracting(mayBeLost).subtracting(view)

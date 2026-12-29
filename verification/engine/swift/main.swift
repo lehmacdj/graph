@@ -65,6 +65,8 @@
 //             log still holds must reach the others, or the device must say something.
 //             What else goes wrong without a word is counted, not a failure.
 //             DAMAGE="a state" in the environment damages only such rows or indexes.
+//   lost      with damage, and instead of its kinds: the log of a device loses changes before
+//             and during rebuilds that are killed after any of their transactions.
 //   joining   devices that come later join as with ge sync join, and can't be
 //             written until they have read everything. With restore, a backup is
 //             often one that was made before that, also while a move waits.
@@ -254,6 +256,12 @@ final class Device {
     var owes: Set<String> = []
     /// The database's file at some time before
     var olderFile: Data?
+    /// Whether its last rebuild ended, after which nothing was damaged (LostChanges.swift)
+    var isMended = false
+    /// Whether its log lost a change since a rebuild last gave some up
+    var namedLoss = false
+    /// Whether it was used after a rebuild that was refused, when lost numbers are given again
+    var wasRefused = false
     /// A file that is elsewhere, or there but can't be read
     var hidden: (hash: ContentHash, file: URL, away: URL?)?
 
@@ -340,6 +348,8 @@ final class World: @unchecked Sendable {
     var edges: [LogEdge: Int] = [:]
     var names = 0
     /// What was damaged and how that ended (Damage.swift)
+    /// The kind of damage that is wanted, and whether the next edit is large (LostChanges.swift)
+    var wanted: String?, makesLarge = false
     var damages = 0, thrown: [String: String] = [:], stepping: Device?
     /// Damaged devices that were erased, since nothing seemed unsent, with what their logs held
     var erased: [(Device, Set<String>)] = []
@@ -590,7 +600,8 @@ final class World: @unchecked Sendable {
     }
 
     func canWrite(_ d: Device) async throws -> Bool {
-        guard startsLocal || joins || faults.contains("rebuild") else { return true }
+        guard startsLocal || joins || !faults.isDisjoint(with: ["rebuild", "lost"])
+        else { return true }
         guard isPresent(d) else { return false }
         return try await open(d).syncState().maintenance == nil
     }
@@ -1336,7 +1347,7 @@ final class World: @unchecked Sendable {
         for d in devices where d.isBusy && d.asked != nil { try await checkRepair(d) }
         if faults.contains("damage"), !isCalm, depth == 1, random.chance(0.004),
             let d = devices.first(where: { $0.isBusy }) {
-            try damage(d)
+            if !faults.contains("lost") { try damage(d) }
         }
         if let left = crashIn, depth == 1 {
             crashIn = left - 1
@@ -1401,6 +1412,7 @@ final class World: @unchecked Sendable {
     func edit(_ d: Device) async throws {
         let last = isPresent(d) ? newestChange(d) : ""
         if faults.contains("damage") { try await record(d) } else { try await makeEdit(d) }
+        if faults.contains("lost"), isPresent(d) { checkNumber(d) }
         if faults.contains("clocks"), isPresent(d), newestChange(d) != last { checkTime(d) }
         if faults.contains("drift"), isPresent(d), newestChange(d) != last { checkOrder(d) }
     }
@@ -1477,7 +1489,19 @@ final class World: @unchecked Sendable {
             note("\(d.name) adds edge \(fact)")
             count("edges")
         default:
-            nodes[try await store.write { try $0.createNode() }] = fact
+            // A change that needs several parts, and that a rebuild applies by itself
+            let isLarge = makesLarge
+            nodes[try await store.write { change in
+                let node = try change.createNode()
+                let other = isLarge ? try change.createNode() : node
+                for i in 0..<(isLarge ? 4_100 : 0) {
+                    let text = Data("\(node) \(i)".utf8) + Data(count: 1_000)
+                    try change.setData(
+                        .content(hash: ContentHash(of: text), size: UInt64(text.count), inline: text),
+                        of: other)
+                }
+                return node
+            }] = fact
             if faults.contains("trace") {
                 note("change " + newestChange(d))
             }
@@ -1996,7 +2020,9 @@ final class World: @unchecked Sendable {
         let d = devices.filter { !$0.isBusy }.randomElement(using: &random)!
         if faults.contains("damage") {
             stepping = d
-            if try await damageBetween(d) { return }
+            if faults.contains("lost") {
+                if random.chance(0.08) { return try await loseAndRebuild(d) }
+            } else if try await damageBetween(d) { return }
         }
         if faults.contains("many"), random.chance(0.08) {
             for _ in 0..<Int.random(in: 5...40, using: &random) {
@@ -2367,13 +2393,14 @@ let known: Set = [
     "back", "older", "empty", "loss", "ends", "files", "repair", "first", "keys", "merge",
     "retire", "pause", "edges", "same", "move", "clocks", "rebuild", "drift", "hidden", "merged",
     "many", "parallel", "stopped", "unstored", "joining", "threads", "kills", "damage",
-    "trace",
+    "trace", "lost",
 ]
 let wrong = [
     faults.isSubset(of: known) ? nil : "unknown: \(faults.subtracting(known).sorted())",
     faults.contains("first") && !faults.isDisjoint(with: ["merge", "move"])
         ? "first can't be combined with merge or move" : nil,
     faults.contains("keys") && !faults.contains("first") ? "keys needs first" : nil,
+    faults.contains("lost") && !faults.contains("damage") ? "lost needs damage" : nil,
     faults.contains("same") && !faults.contains("merge") ? "same needs merge" : nil,
     faults.contains("damage") && !faults.isSubset(of: World.besideDamage)
         ? "damage can only be combined with \(World.besideDamage.sorted())" : nil,
