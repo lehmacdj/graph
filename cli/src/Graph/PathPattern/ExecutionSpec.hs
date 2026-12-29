@@ -8,6 +8,7 @@ import Graph.GraphMetadataEditing
 import Graph.Labels (Labels (..), getLabelInfos)
 import Graph.PathPattern.Execution
 import Graph.TextLabels
+import Models.Edge (Edge' (..))
 import Models.Graph (Graph)
 import Models.Label (LabelRef, textLabelRef)
 import Models.NID
@@ -56,6 +57,12 @@ countingReads = interpose @GraphMetadataEditing \_ -> \case
   InsertEdge e -> insertEdge e
   DeleteEdge e -> deleteEdge e
   ListNodes -> listNodes @LabelRef
+
+-- | Note every label that is asked about.
+notingLabels :: (Labels :> r, State (Set NID) :> r) => Eff r a -> Eff r a
+notingLabels = interpose \env -> \case
+  GetLabelInfos ns -> modify (<> ns) >> getLabelInfos ns
+  operation -> passthrough env operation
 
 -- | Run @mk@ at node 1 of a graph in memory: its outcome, the graph
 -- afterwards, and how many times each node was read from the graph.
@@ -109,6 +116,22 @@ spec_constructPathReads = describe "mk reads nothing twice to plan" do
     let g = graphWithEdges [edge' 1 "a" 2, edge' 2 "b" 3]
         counts = reads g [path| a/b/c & a/d |]
     counts `shouldBe` mapFromList [(smallNID 1, 2), (smallNID 2, 2), (smallNID 3, 1)]
+  it "and asks only for what is known of the labels that its steps take" do
+    -- at a node with many edges, as the node of all tags has
+    let g = graphWithEdges [edge' 1 (tshow n) n | n <- [10 .. 99 :: Int]]
+        asked =
+          runPureEff
+            . evalStateLocal @(Graph Text ()) g
+            . runInMemoryGraphMetadataEditing @Text
+            . textLabelsEx
+            . execStateLocal @(Set NID) mempty
+            . notingLabels
+            . evalStateLocal @StdGen (mkStdGen 0)
+            . runFreshNIDRandom
+            . runErrorNoCallStack @UserError
+            . ignoreWarnings @UserError
+            $ constructPath Nothing (smallNID 1) (smallNID 1) plainlyTyped [path| "10"/new |]
+    asked `shouldBe` setFromList (map textNID ["10", "new"])
 
 -- | The reads of the graph that a query takes, in their order: the edges of a
 -- node in a direction, with these labels or with any
@@ -159,10 +182,6 @@ spec_queryLabels = describe "a query asks for what is known of" do
           . runStateLocal @(Set NID) mempty
           . notingLabels
           $ queryTargets (smallNID 1) p
-      notingLabels :: (Labels :> r, State (Set NID) :> r) => Eff r a -> Eff r a
-      notingLabels = interpose \env -> \case
-        GetLabelInfos ns -> modify (<> ns) >> getLabelInfos ns
-        operation -> passthrough env operation
       asksFor p ends labels =
         askedBy p `shouldBe` (setFromList (map smallNID ends), setFromList (map textNID labels))
   it "the label that it takes from the current node, or a node by its id" do
@@ -174,6 +193,36 @@ spec_queryLabels = describe "a query asks for what is known of" do
   it "every label where a step takes any" do
     asksFor [path| "10"/* |] [1, 11] ["10", "a", "b"]
     asksFor [path| regex:"^1.$" |] [10 .. 19] (map tshow [10 .. 99 :: Int])
+
+-- | Walks up and down through a node multiply: n nodes with an edge to one node
+-- have n * n walks there and back. What needs only where the walks end, or
+-- their last edges, must not go through them.
+spec_walksThroughAHub :: Spec
+spec_walksThroughAHub = describe "allocation grows about as the nodes around a hub" do
+  let around n =
+        graphWithEdges . concat $
+          [[edge' 1 "a" i, edge' i "b" 2, edge' i "c" 3] | i <- [4 .. n + 3]]
+      p = [path| a/b/~b/c |]
+      atHub n =
+        first (first show)
+          . runPureEff
+          . runStateLocal @(Graph Text ()) (around n)
+          . runInMemoryGraphMetadataEditing @Text
+          . textLabelsEx
+          . runErrorNoCallStack @UserError
+      grows :: (Int -> IO ()) -> IO ()
+      grows run = do
+        lesser <- allocatedBy (run 50)
+        greater <- allocatedBy (run 400)
+        fromIntegral greater / fromIntegral lesser `shouldSatisfy` (< (20 :: Double))
+  it "for the targets of a path" $ grows \n ->
+    fst (atHub n (queryTargets (smallNID 1) p))
+      `shouldBe` Right (singletonSet (smallNID 3))
+  it "for the edges that rm deletes" $ grows \n -> do
+    let (deleted, rest) = atHub n (removeSelectedEdges (smallNID 1) p)
+    fmap (\es -> (length es, ordNub (map (.sink) es))) deleted
+      `shouldBe` Right (n, [smallNID 3])
+    rest `shouldNotBe` around n
 
 -- | Completion finds all labels of a path with one search, where a query for each
 -- would find the same.
