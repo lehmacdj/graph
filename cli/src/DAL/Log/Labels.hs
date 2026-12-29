@@ -176,7 +176,7 @@ labelInfos tx ns =
       (setFromList . catMaybes <$!!>)
         . traverse (textOf node)
         . NE.groupAllWith contentDigest
-        $ inlineFirst (map (.content) versions)
+        $ bestFirst (map (.content) versions)
     -- of versions with the same content, one may have its text here, and
     -- another not
     textOf node (stored :| others) =

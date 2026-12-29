@@ -34,6 +34,8 @@ data DataContent = DataContent
     size :: Int,
     -- | the start of its first line, if it is text on this device
     start :: Maybe Text,
+    -- | not if it is on this device, but damaged or in a file that can't be read
+    isReadable :: Bool,
     device :: Text,
     -- | in the user's local time, by the offset from UTC of that moment
     writtenAt :: LocalTime
@@ -113,7 +115,7 @@ listContents now contents =
           if isNothing c.hash then "no data" else renderSize c.size,
           c.device,
           timeOf now contents c,
-          maybe "" quoted c.start
+          if c.isReadable then maybe "" quoted c.start else "can't be read"
         ]
       | c <- contents
       ]
@@ -184,20 +186,23 @@ nameConflictNote now label n contents =
       <> listContents now contents
       <> ["keep one with " <> geCommand ("at " <> tshow n <> " {sd " <> anExample contents <> "}")]
 
--- | How to name one of the contents that has data
+-- | How to name one of the contents that has data, and that can be kept if there
+-- is one
 anExample :: [DataContent] -> Text
 anExample contents =
-  maybe "^deleted" (versionName contents) (find (isJust . (.hash)) contents)
+  maybe "^deleted" (versionName contents) (find (.isReadable) written <|> headMay written)
+  where
+    written = filter (isJust . (.hash)) contents
 
 spec_versions :: Spec
 spec_versions = do
   let time = parseTimeOrError True defaultTimeLocale "%Y-%m-%d %H:%M:%S" :: String -> LocalTime
       now = time "2026-12-01 00:00:00"
-      content h at = DataContent (Just h) 1234 (Just "text") "iPhone" (time at)
+      content h at = DataContent (Just h) 1234 (Just "text") True "iPhone" (time at)
       a = content "\x3f\xa2\xc1\x11" "2026-10-28 14:03:01"
       b = content "\x9b\x07\xe2\x11" "2026-10-28 14:05:00"
       almostA = content "\x3f\xa2\xc1\x12" "2025-10-28 14:03:01"
-      deleted = DataContent Nothing 0 Nothing "Mac (this device)" (time "2026-10-28 14:03:59")
+      deleted = DataContent Nothing 0 Nothing True "Mac (this device)" (time "2026-10-28 14:03:59")
       named contents = first show . fmap (versionName contents) . contentNamed now (smallNID 1) contents
   it "names a content by as many digits as it needs" do
     map (versionName [a, b, deleted]) [a, b, deleted]
@@ -217,6 +222,11 @@ spec_versions = do
                    "  ^78       1.2 KB   iPhone             Oct 28 2025 14:03  \"text\"",
                    "open one with `vi ^3fa2c1`, keep one with `sd ^3fa2c1`, or give each its own node with `split`"
                  ]
+  it "says which contents can't be read, and doesn't suggest them" do
+    let damaged = a {start = Nothing, isReadable = False}
+        shown = lines (tshow (conflictError now (smallNID 1) [damaged, b]))
+    take 1 (drop 1 shown) `shouldBe` ["  ^3fa2c1  1.2 KB  iPhone  Oct 28 14:03  can't be read"]
+    drop 3 shown `shouldBe` ["open one with `vi ^9b07e2`, keep one with `sd ^9b07e2`, or give each its own node with `split`"]
   it "writes sizes with a unit" $
     map renderSize [0, 1, 999, 1000, 999950, 5000000]
       `shouldBe` ["0 bytes", "1 byte", "999 bytes", "1.0 KB", "1.0 MB", "5.0 MB"]

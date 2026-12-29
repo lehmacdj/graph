@@ -2894,6 +2894,31 @@ spec_versionsInCommands = do
     (code, _, err) <- printed <$> geWith (editor script) dir ["-e", "at a {vi " <> unpack v1 <> "}"]
     (code, err) `shouldSatisfy` \(c, e) -> c == 0 && "it is now in conflict between 2 versions" `isInfixOf` e
     versionsIn dir `shouldReturn` [one, inlineContent "mine"]
+  it "keeps and gives away no content that is damaged, and says which one is" $ withVersions [one, two] \dir -> do
+    withLogGraph "ge test" (pure ()) dir \g ->
+      execute g.database "UPDATE data SET inline = ? WHERE inline = ?" $
+        map SQLBlob ["eno", "one"]
+    before <- versionsIn dir
+    for_ ["at a split", "at a {sd " <> unpack v1 <> "}"] \line -> do
+      (code, _, err) <- printed <$> ge dir ["-e", line]
+      (code, err) `shouldSatisfy` \(c, e) -> c == 1 && "(inline-data-damaged " `isInfixOf` e
+    versionsIn dir `shouldReturn` before
+    (_, _, err) <- printed <$> ge dir ["-e", "at a cat"]
+    for_ ["can't be read", "keep one with `sd " <> v2 <> "`"] \part ->
+      err `shouldSatisfy` isInfixOf part
+    (code, _, _) <- ge dir ["-e", "at a {sd " <> unpack v2 <> "}"]
+    code `shouldBe` 0
+    versionsIn dir `shouldReturn` [two]
+  it "merges nothing into a node whose data is damaged" $ withVersions [one] \dir -> do
+    let bytesAre old new = withLogGraph "ge test" (pure ()) dir \g ->
+          execute g.database "UPDATE data SET inline = ? WHERE inline = ?" $
+            map SQLBlob [new, old]
+    bytesAre "one" "eno"
+    before <- versionsIn dir
+    (code, _, err) <- printed <$> ge dir ["-e", "mg --yes --keep a a/x"]
+    (code, err) `shouldSatisfy` \(c, e) -> c == 1 && "(inline-data-damaged " `isInfixOf` e
+    versionsIn dir `shouldReturn` before
+    bytesAre "eno" "one"
   it "gives each content its own node with split" $ withVersions [one, two] \dir -> do
     (code, out, err) <- printed <$> ge dir ["-e", "at a split"]
     (code, err) `shouldBe` (0, "")

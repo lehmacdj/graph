@@ -27,7 +27,7 @@ module DAL.Log.Store
     nodeTimes,
     contentBytes,
     contentHere,
-    inlineFirst,
+    bestFirst,
     withLengthOfFile,
 
     -- * Rows
@@ -298,15 +298,25 @@ valueOf :: [DataVersion] -> NodeData
 valueOf versions
   | length (asSet (setFromList (map (contentDigest . (.content)) versions))) > 1 =
       Conflict versions
-  | otherwise = case inlineFirst (map (.content) versions) of
+  | otherwise = case bestFirst (map (.content) versions) of
       content@Content {} : _ -> HasData content
       _ -> NoData
 
--- | One version of a content may have it inline and another not
-inlineFirst :: [Content] -> [Content]
-inlineFirst = sortOn \case
-  Content _ _ (Just _) -> False
-  _ -> True
+-- | One version of a content may have it inline and another not, and the bytes of
+-- one may be damaged ('tryContentBytes'). Damaged ones come before a file, which
+-- may be missing: a rebuild brings back the bytes, unless a version without them
+-- replaced theirs.
+bestFirst :: [Content] -> [Content]
+bestFirst = \case
+  contents@(_ : _ : _) -> sortOn rank contents
+  -- (nothing to choose, so nothing to hash)
+  contents -> contents
+  where
+    rank = \case
+      Content digest _ (Just bytes)
+        | contentHash bytes == digest -> 0 :: Int
+        | otherwise -> 1
+      _ -> 2
 
 contentDigest :: Content -> Maybe ByteString
 contentDigest = \case
@@ -341,17 +351,20 @@ tryContentBytes tx = \case
   Deleted -> pure (Right Nothing)
   Content digest _ (Just bytes)
     | contentHash bytes == digest -> pure (Right (Just bytes))
-    | otherwise ->
-        pure . Left . OtherError $
-          "the graph's database has other bytes than their hash says; "
-            <> shellCommand ("ge " <> shellWord (pack (graphDirectory tx)) <> " -e fsck")
-            <> " checks the graph, and says what helps (inline-data-damaged "
-            <> hashHex digest
-            <> ")"
+    | otherwise -> pure (Left (inlineDataDamaged tx digest))
   Content digest _ Nothing ->
     pendingBlob tx digest >>= \case
       Just bytes -> pure (Right (Just bytes))
       Nothing -> tryReadBlob (graphDirectory tx) digest
+
+inlineDataDamaged :: Transaction -> ByteString -> UserError
+inlineDataDamaged tx digest =
+  OtherError $
+    "the graph's database has other bytes than their hash says; "
+      <> shellCommand ("ge " <> shellWord (pack (graphDirectory tx)) <> " -e fsck")
+      <> " checks the graph, and says what helps (inline-data-damaged "
+      <> hashHex digest
+      <> ")"
 
 -- | What this device has of a content of the node's data. An error that isn't
 -- about the file still fails ('tryReadBlob').
@@ -384,6 +397,11 @@ withLengthOfFile tx = \case
 act :: Transaction -> Action Tag -> IO ()
 act tx whole = do
   checkTags (connection tx) whole
+  case whole of
+    -- of another node or version, whose data is damaged
+    SetData _ (Content digest _ (Just bytes)) _
+      | contentHash bytes /= digest -> throwIO (inlineDataDamaged tx digest)
+    _ -> pure ()
   record tx whole >>= traverse_ \(tag, hlc, action) ->
     applyAction (connection tx) (isImporting tx) tag hlc action
 

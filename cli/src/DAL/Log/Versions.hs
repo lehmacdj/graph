@@ -57,7 +57,7 @@ versionContent tx n digest =
     >>= withLengthOfFile tx
       . fromMaybe Deleted
       . find ((== digest) . contentDigest)
-      . inlineFirst
+      . bestFirst
       . map (.content)
 
 -- | The different contents of the node's data, the earliest first. Data that is
@@ -81,6 +81,10 @@ dataContents tx n = do
             Content _ size _ -> fromIntegral size
             Deleted -> 0,
           start = bytesHere here >>= startOf,
+          isReadable = case here of
+            Damaged _ -> False
+            NotReadable _ -> False
+            _ -> True,
           device = label,
           writtenAt = utcToLocalTime zone written
         }

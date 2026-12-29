@@ -84,6 +84,7 @@ An import of a generated graph of 25,000 nodes, 75,000 edges and 12,000 files of
 - `^3fa2c1` is the version whose hash begins with these digits, and `^deleted` the one that has no data. `cat ^v` prints a version, `si ^v` shows it as an image, `vi ^v` edits it, and `sd ^v` keeps it and drops the others, which it names.
 - Before `vi ^v` starts the editor, it lists the versions that saving will replace, since one can have arrived after you last listed them. Saving settles the conflict, also if the text stays as it was. Leaving the editor without saving changes nothing. What another device wrote while the editor was open stays, in conflict with what was saved.
 - `split` gives each content but one a new node with copies of the node's edges. The node keeps the oldest content, or that of `split ^v`. Data that is not in conflict is copied to one new node. A plain label can't be split (`split-plain-label`).
+- A version that can't be read, because its bytes in the database or its file are damaged, is listed with `can't be read`. No command keeps or copies damaged bytes of the database (`inline-data-damaged`): `fsck` says what helps. If another version has the same content undamaged in the database, that one is used.
 - A graph of node files refuses all versions but `^deleted`, and `split` (`no-versions-on-node-files`).
 
 ## Unreached nodes

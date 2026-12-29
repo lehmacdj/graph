@@ -4,8 +4,8 @@ import DAL.Interpreters.SQLiteGraphEditing
 import DAL.Log.Blobs (blobPath, hashHex, readBlob)
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
-import DAL.Log.Operation (contentHash)
-import DAL.Log.Store (nidValue)
+import DAL.Log.Operation (Action (..), Content (..), contentHash)
+import DAL.Log.Store (act, ensureNode, nidValue)
 import DAL.RawGraph
 import DAL.SQLite.Database (Connection (..), SQLData (..), execute, query)
 import Data.ByteString.Char8 qualified as Char8
@@ -392,6 +392,27 @@ spec_transactions = do
     refusedWith g (getRawData n1) ("inline-data-damaged " <> hashHex digest)
     bytesAre "right"
     runOnSQLite g (getRawData n1) `shouldReturn` Just "right"
+  it "reads and copies a good version of a content when another one is damaged" $ withGraph \g -> do
+    let digest = contentHash "right"
+        addVersion inline = withTransaction g Writing id \tx -> do
+          ensureNode tx n1
+          act tx (SetData n1 (Content digest 5 inline) [])
+    addVersion (Just "right")
+    execute g.database "UPDATE data SET inline = ? WHERE n = ?" [SQLBlob "wrong", nidValue n1]
+    addVersion (Just "right")
+    runOnSQLite g (touchNode @LabelRef n2 >> copyRawData n1 n2)
+    runOnSQLite g (traverse getRawData [n1, n2]) `shouldReturn` [Just "right", Just "right"]
+  it "doesn't take a file for damaged data, since the file may be missing" $ withGraph \g -> do
+    let digest = contentHash "right"
+    withTransaction g Writing id \tx -> do
+      ensureNode tx n1
+      act tx (SetData n1 (Content digest 5 (Just "right")) [])
+    execute g.database "UPDATE data SET inline = ? WHERE n = ?" [SQLBlob "wrong", nidValue n1]
+    execute
+      g.database
+      "INSERT INTO data SELECT change, idx + 1, n, hash, size, NULL FROM data WHERE n = ?"
+      [nidValue n1]
+    refusedWith g (touchNode @LabelRef n2 >> copyRawData n1 n2) ("inline-data-damaged " <> hashHex digest)
   it "imports a folder in work that grows linearly" do
     -- the first import, and one that finds everything there
     let folder size =
