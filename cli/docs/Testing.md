@@ -45,7 +45,7 @@ The input is fed to the REPL. To run one command line as `ge -e` does (which is 
 
 ### Examples in the documents
 
-[`docs/check-examples.py`](check-examples.py) runs the `ge` blocks of `path-language.md` and `commands.md` with the `ge` that was built last, and lists each command that prints something else than the document says. Run it outside a sandbox after a change to a message or to what a path finds; `--fill` writes the new output into the document, for you to review. The top of the script has the notation.
+[`docs/check-examples.py`](check-examples.py) runs the `ge` blocks of `path-language.md` and `commands.md` with the `ge` that was built last, and lists each command that prints something else than the document says. GitHub runs it after the tests on macOS. Run it yourself, outside a sandbox, after a change to a message or to what a path finds; `--fill` writes the new output into the document, for you to review. The top of the script has the notation.
 
 ### Random command lines
 

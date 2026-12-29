@@ -58,6 +58,11 @@ jobs:
         run: |
           if [[ $RUNNER_OS == Linux ]]; then export TMPDIR=/dev/shm; fi
           stack build --test --fast --pedantic
+      # One system is enough: the golden tests compare what ge prints on both.
+      - name: Check the examples in the documents
+        if: runner.os == 'macOS'
+        working-directory: cli
+        run: python3 docs/check-examples.py docs/commands.md docs/path-language.md
 
   hlint:
     name: HLint
