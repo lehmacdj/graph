@@ -138,7 +138,10 @@ labelsOfUnknownText tx n =
       withoutData <-
         query
           (connection tx)
-          "SELECT DISTINCT l FROM edge WHERE (s = ?1 OR o = ?1)\
+          -- (several times faster for a node with many edges than one with OR)
+          "SELECT l FROM edge WHERE s = ?1\
+          \ AND NOT EXISTS (SELECT 1 FROM data d WHERE d.n = edge.l)\
+          \ UNION SELECT l FROM edge WHERE o = ?1\
           \ AND NOT EXISTS (SELECT 1 FROM data d WHERE d.n = edge.l)"
           [nidValue n]
       -- (a damaged row beside what a command reads doesn't stop it)

@@ -2565,6 +2565,8 @@ spec_labelsInCommands = do
         "mk more"
           `says` "2 labels on the edges of @000000000000 have no known texts (label-text-unknown).\
                  \ If one of them turns out to be \"more\", mk has made a second edge with that text\n"
+        (_, _, dry) <- geWith [] dir ["--dry-run", "-e", "mk dry"]
+        decodeUtf8 dry `shouldSatisfy` (" to be \"dry\", mk would make a second edge with that text\n" `T.isSuffixOf`)
       -- nor in a graph that was synced before
       setMode "local"
       "mk again" `says` ""

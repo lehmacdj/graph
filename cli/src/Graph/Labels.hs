@@ -45,6 +45,9 @@ data Labels :: Effect where
   -- the times and the hashes itself, for 'GetNodeTimes' and
   -- 'NodesWithContent', which know nothing in other graphs.
   LabelsAreNodes :: Labels m Bool
+  -- | Whether nothing is written, and what would be is said instead. Not known
+  -- of other graphs than SQLite ones.
+  IsDryRun :: Labels m Bool
   GetNodeTimes :: NID -> Labels m NodeTimes
   -- | Add a new node, with the dates of the file or folder that it is imported
   -- from. Only of a graph whose labels are nodes.

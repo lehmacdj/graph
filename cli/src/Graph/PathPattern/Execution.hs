@@ -874,7 +874,8 @@ construct construction maxRepairs prompt cur asTyped p = do
 -- (docs/storage-sync-next/labels-and-system-nodes.md, "Label texts on a device")
 unknownTextNotes ::
   (GraphMetadataReading :> r, Labels :> r) => Construction -> Residual -> Eff r [Text]
-unknownTextNotes construction r =
+unknownTextNotes construction r = do
+  makes <- bool " has made" " would make" <$> isDryRun
   fmap catMaybes . for (mapToList created) $ \((n, direction), texts) -> do
     unknown <- labelsOfUnknownText n
     there <-
@@ -897,7 +898,8 @@ unknownTextNotes construction r =
         <> intercalate " or " (map tshow (toList texts))
         <> ", "
         <> construction.name
-        <> " has made a second edge with that text"
+        <> makes
+        <> " a second edge with that text"
   where
     created =
       Map.fromListWith (<>) $

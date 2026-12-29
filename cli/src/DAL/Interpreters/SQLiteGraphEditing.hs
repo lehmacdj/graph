@@ -123,6 +123,7 @@ runGraphEditingSQLite g access action = do
                 pure (labelRef n)
               CreatedPlainLabels -> readIORef created
               LabelsAreNodes -> pure True
+              IsDryRun -> pure (isJust g.dryRun)
               GetNodeTimes n -> db $ maybe (NodeTimes Nothing Nothing) toTimes <$> Store.nodeTimes conn n
               AddImportedNode n dates ->
                 db $ Store.addImportedNode tx n (ofTime <$> dates.created) (ofTime <$> dates.modified)

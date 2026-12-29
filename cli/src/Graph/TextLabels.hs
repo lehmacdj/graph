@@ -49,6 +49,7 @@ textLabels = labels . metadata
       PlainLabelFor t -> pure (textLabelRef t)
       CreatedPlainLabels -> pure 0
       LabelsAreNodes -> pure False
+      IsDryRun -> pure False
       GetNodeTimes _ -> pure (NodeTimes Nothing Nothing)
       AddImportedNode _ _ -> error "node files don't keep the times of nodes"
       NodesWithContent _ -> pure mempty
