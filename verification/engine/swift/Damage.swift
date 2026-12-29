@@ -353,9 +353,10 @@ extension World {
                 }
             }
         }
+        // A request to retire another device can still wait for its engine.
+        for _ in 0..<3 { try await all { try await self.pass($0, .now) } }
         try await all { d in
-            // Another device can have retired it since its last cycle.
-            for _ in 0..<3 { try await self.pass(d, .now) }
+            try await self.pass(d, .now)
             guard self.isPresent(d) else { return }
             for _ in 0..<6 where try await self.open(d).syncState().isRetired {
                 try await self.ask(d, .rejoin)
