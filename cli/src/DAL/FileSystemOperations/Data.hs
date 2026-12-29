@@ -126,7 +126,7 @@ copyForNodeData_ nid extension file created = do
 fileChanged :: FileData -> UserError
 fileChanged file =
   OtherError $
-    pack file.path
+    pack (map printableChar file.path)
       <> " changed while it was imported, so nothing was; import it again (source-changed)"
 
 moveToNodeData_ ::

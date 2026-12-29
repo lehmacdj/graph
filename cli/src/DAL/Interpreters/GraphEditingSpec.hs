@@ -588,7 +588,7 @@ spec_runGraphEditingTransactionally = do
             dataOf dir `shouldReturn` expected
   describe "the data of a file" do
     let ofFile dir content = do
-          let path = dir </> "source"
+          let path = dir </> "so\ESCurce"
           B.writeFile path content
           pure (FileData path (contentHash content) (fromIntegral (length content)))
     it "is copied to a node without data, and replaces other data" $
@@ -614,7 +614,7 @@ spec_runGraphEditingTransactionally = do
         before <- directoryContents dir
         result <- runOnDiskEither dir (touchNode @Text n1 >> writeDataOfFile n1 new)
         either show (const "") result
-          `shouldBe` new.path
+          `shouldBe` map printableChar new.path
           <> " changed while it was imported, so nothing was; import it again (source-changed)"
         directoryContents dir `shouldReturn` before
     it "isn't written if a sync changes a node file during the copy" $

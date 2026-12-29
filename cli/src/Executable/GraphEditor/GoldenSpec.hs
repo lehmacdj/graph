@@ -1393,6 +1393,17 @@ spec_importUnreadable = againIfGeIsKilled do
         (_, listed, _) <- ge graph "ls tree/* | tree/deep/*"
         map (headEx . words) (lines (uncoloured listed))
           `shouldMatchList` ["tree/deep", "tree/ok.txt", "tree/deep/y"]
+  it "sends no control characters of file names to the terminal" $
+    withEmptyTempGraph \graph ->
+      withSystemTempDirectory "import" \scratch -> do
+        writeBaseGraph graph "0 -a-> 1\n"
+        tree <- (</> "tr\ESCee") <$> canonicalizePath scratch
+        createDirectory tree
+        B.writeFile (tree </> "b\ESC[31ma\nd\t.txt") "text"
+        (_, _, err) <- unreadable [tree </> "b\ESC[31ma\nd\t.txt"] $ ge graph (":i " <> tree)
+        length (lines err) `shouldBe` 2
+        err `shouldContain` "\n- b\65533[31ma\65533d .txt: there is no permission"
+        filter (`elem` ("\ESC\t" :: String)) err `shouldBe` ""
   it "reads a ~ at the start of the path as the home directory" $
     withEmptyTempGraph \graph ->
       withSystemTempDirectory "home" \home -> do

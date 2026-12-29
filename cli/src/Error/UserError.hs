@@ -359,7 +359,7 @@ instance Show UserError where
       ++ " could not be read (unreadable-directory): "
       ++ fileFailure "read" e
   show (UnreadablePartsSkipped dir skipped) =
-    intercalate "\n" $
+    intercalate "\n" . map (map printableChar) $
       [ "warning: "
           ++ (if length skipped == 1 then "a part" else "parts")
           ++ " of "
