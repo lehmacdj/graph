@@ -288,7 +288,7 @@ import Testing
             #expect(opened == [])
             action.reply(true)
             #expect(try await end(settings) == .done, "\(action.lines)")
-            #expect(opened == [source.directory])
+            try await eventually("opening it again") { opened == [source.directory] }
             #expect(settings.details.loaded?.state.graph == id)
             // the action stays on the screen
             settings.use(try LogStore(at: source.directory, options: .app))
@@ -296,7 +296,8 @@ import Testing
         }
     }
 
-    /// The merge is done after the action has ended, or while another program asked for it.
+    /// The merge is done after the action has ended, or while another program asked for it. The screen
+    /// of the settings needn't be shown.
     @Test func opensAgainOnceTheGraphIsAnother() async throws {
         let target = try await graph("target"), source = try await graph("source")
         let first = await settings(target)
@@ -306,21 +307,19 @@ import Testing
             try await eventually("the first sync") { try await !target.syncState().isFirstSyncPending }
         }
         var opened: [URL] = []
-        let settings = await settings(source) { opened.append($0) }
+        let settings = SyncSettings(store: source, context: context) { opened.append($0) }
+        try await eventually("the first state") { settings.status.state != nil }
         var agreeing = context
         agreeing.confirm = { _ in true }
         try await GraphActions(source, agreeing).merge(into: try await target.graphID(), remote: remote)
-        await settings.load().value
         #expect(opened == [])
         // the next engine does it
         try await whileSyncing {
             try await eventually("the merge") { try await source.graphID() == target.graphID() }
+            try await eventually("opening it again") { opened == [source.directory] }
         }
-        #expect(opened == [])
-        await settings.load().value
-        #expect(opened == [source.directory])
         settings.use(try LogStore(at: source.directory, options: .app))
-        await settings.load().value
+        try await eventually("the state of what was opened") { settings.status.state != nil }
         #expect(opened == [source.directory])
     }
 

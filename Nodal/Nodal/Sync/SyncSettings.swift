@@ -51,8 +51,6 @@ final class SyncSettings: Identifiable {
 
     /// Called when the graph has become another one, so that it has to be opened again.
     @ObservationIgnored private let onNewGraph: @MainActor (URL) -> Void
-    /// The graph that `store` was when it was read first.
-    @ObservationIgnored private var graph: GraphID?
     @ObservationIgnored private let startService: @MainActor () async -> String?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var mustLoadAgain = false
@@ -66,16 +64,21 @@ final class SyncSettings: Identifiable {
         self.context = context
         self.onNewGraph = onNewGraph
         self.startService = startService
-        status = GraphSyncStatus(store: store, configuration: context.configuration)
+        status = Self.status(of: store, context, onNewGraph)
+    }
+
+    private static func status(
+        of store: LogStore, _ context: ServiceContext, _ onNewGraph: @escaping @MainActor (URL) -> Void
+    ) -> GraphSyncStatus {
+        GraphSyncStatus(store: store, configuration: context.configuration) { onNewGraph(store.directory) }
     }
 
     /// Goes on with the graph as it was opened again.
     func use(_ store: LogStore) {
         if store === self.store { return }
         self.store = store
-        graph = nil
         let isInBackground = status.isInBackground
-        status = GraphSyncStatus(store: store, configuration: context.configuration)
+        status = Self.status(of: store, context, onNewGraph)
         status.isInBackground = isInBackground
         load()
     }
@@ -110,11 +113,7 @@ final class SyncSettings: Identifiable {
             repeat {
                 mustLoadAgain = false
                 do {
-                    let new = try await Self.read(store, context)
-                    details = .loaded(new)
-                    // a merge, also one by another program
-                    if let graph, graph != new.state.graph { onNewGraph(store.directory) }
-                    graph = new.state.graph
+                    details = .loaded(try await Self.read(store, context))
                 } catch {
                     details = .failed(error)
                 }

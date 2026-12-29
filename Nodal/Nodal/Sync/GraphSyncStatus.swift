@@ -24,11 +24,20 @@ final class GraphSyncStatus {
     /// changed.
     private(set) var revision = 0
 
+    /// The graph that the store was when it was read last.
+    @ObservationIgnored private var graph: GraphID?
+    @ObservationIgnored private let onNewGraph: @MainActor () -> Void
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private let news: AsyncStream<Void>.Continuation
 
-    /// - Parameter patience: how long an engine may take to start before the state says that none runs.
-    init(store: LogStore, configuration: ConfigurationFile, patience: Duration = .seconds(3)) {
+    /// - Parameters:
+    ///   - patience: how long an engine may take to start before the state says that none runs.
+    ///   - onNewGraph: called when the graph has become another one, by a merge of whichever program.
+    init(
+        store: LogStore, configuration: ConfigurationFile, patience: Duration = .seconds(3),
+        onNewGraph: @escaping @MainActor () -> Void = {}
+    ) {
+        self.onNewGraph = onNewGraph
         // whatever comes while the state is read is one reason to read it again
         let (news, new) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         self.news = new
@@ -56,10 +65,12 @@ final class GraphSyncStatus {
                         var state = try await read()
                         // the engine of an app in the background stops
                         if self?.isInBackground == true { continue }
+                        self?.follow(state.graph)
                         if state.awaitsEngine, self?.state?.awaitsEngine != true {
                             try await Task.sleep(for: patience)
                             state = try await read()
                             if self?.isInBackground == true { continue }
+                            self?.follow(state.graph)
                         }
                         if state.isRunning {
                             engine?.cancel()
@@ -88,6 +99,12 @@ final class GraphSyncStatus {
 
     deinit {
         for task in tasks { task.cancel() }
+    }
+
+    private func follow(_ new: GraphID?) {
+        let old = graph
+        graph = new
+        if let old, old != new { onNewGraph() }
     }
 
     private func show(_ result: Result<GraphSyncState, any Error>) {

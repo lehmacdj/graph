@@ -5,6 +5,8 @@ import GraphStore
 /// How far a graph is synced, in short, for whoever shows it all the time. It is cheap
 /// enough to read again after every change; `LogStore.syncStatus` has the rest.
 public struct GraphSyncState: Sendable, Equatable {
+    /// Nil if only the configuration was read. A merge changes it.
+    public var graph: GraphID?
     /// False for a graph that only this device has.
     public var isSynced = true
     /// Whether an engine syncs it, in whatever program.
@@ -64,6 +66,7 @@ public struct GraphSyncState: Sendable, Equatable {
     ) async throws {
         self.init(entry, unreadableEntry: unreadableEntry)
         let state = try await store.syncState()
+        graph = state.graph
         isSynced = state.mode == .synced
         if let entry, entry.origin == nil {
             remoteHasChanged = RemoteHasChanged(store.directory, state, configured: entry.place)
