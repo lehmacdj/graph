@@ -52,8 +52,8 @@ data Labels :: Effect where
   -- | The nodes that have the data with this SHA-256 hash
   NodesWithContent :: ByteString -> Labels m (Set NID)
   -- | The labels of the node's edges, in either direction, of which not even a
-  -- hash of a text is known. This may mean that the operation that creates the
-  -- label hasn't arrived.
+  -- hash of a text is known, because the operation that creates the label may
+  -- not have arrived. None in a graph that isn't synced.
   LabelsOfUnknownText :: NID -> Labels m (Set LabelRef)
   -- | The edges that the node labels
   GetLabelUses :: NID -> Labels m (Set (Edge LabelRef))

@@ -883,13 +883,17 @@ unknownTextNotes construction r =
         connects node = case direction of
           Out -> node.outgoing
           In -> node.incoming
+        (count, known, whichText)
+          | length labels == 1 = ("1 label", " has no known text", "its text")
+          | otherwise = (tshow (length labels) <> " labels", " have no known texts", "one of them")
     pure . justIfTrue (not (null labels)) $
-      "the texts of "
-        <> tshow (length labels)
-        <> (if length labels == 1 then " label" else " labels")
-        <> " at "
+      count
+        <> " on the edges of "
         <> tshow n
-        <> " aren't known (label-text-unknown). If one turns out to be "
+        <> known
+        <> " (label-text-unknown). If "
+        <> whichText
+        <> " turns out to be "
         <> intercalate " or " (map tshow (toList texts))
         <> ", "
         <> construction.name

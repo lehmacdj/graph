@@ -2538,25 +2538,36 @@ spec_labelsInCommands = do
         (line,) <$> listed dir line `shouldReturn` (line, ["no"])
       listed dir "ls *" >>= (`shouldContain` ["*" <> tshow unknown])
       listed dir ("ls *" <> show unknown) `shouldReturn` ["*" <> tshow unknown]
-      -- a new edge gets a label of its own
-      (code, _, note) <- ge dir "mk word"
-      (code, decodeUtf8 note)
-        `shouldBe` ( 0,
-                     "the texts of 1 label at "
-                       <> tshow nilNID
-                       <> " aren't known (label-text-unknown). If one turns out to be"
-                       <> " \"word\", mk has made a second edge with that text\n" ::
-                       Text
-                   )
-      listed dir "ls word" `shouldReturn` ["word"]
-      -- what is there is no second one, and other nodes and the other direction
-      -- have no such labels
-      for_ ["mk word", "mk author/word", "d ; mk back"] \line ->
-        (line,) . (^. _3) <$> ge dir line `shouldReturn` (line, "")
-      -- of edges to a node, those count that a step goes back along
-      for_ ["mk @000000000003/~back", "at @000000000003 {d ; mk dual}"] \line ->
-        (line,) . isInfixOf "(label-text-unknown)" . (^. _3)
-          <$> ge dir line `shouldReturn` (line, True)
+      let setMode mode =
+            withLogGraph "ge test" (pure ()) dir \g ->
+              execute g.database "UPDATE meta SET value = ? WHERE key = 'mode'" [SQLText mode]
+          line `says` note = do
+            (code, _, err) <- ge dir line
+            (line, code, decodeUtf8 err) `shouldBe` (line, 0, note :: Text)
+      -- a new edge gets a label of its own, without a note where no operation
+      -- can still arrive
+      "mk here" `says` ""
+      setMode "synced"
+      asEngine dir do
+        "mk word"
+          `says` "1 label on the edges of @000000000000 has no known text (label-text-unknown).\
+                 \ If its text turns out to be \"word\", mk has made a second edge with that text\n"
+        listed dir "ls word" `shouldReturn` ["word"]
+        -- what is there is no second one, and other nodes and the other direction
+        -- have no such labels
+        for_ ["mk word", "mk author/word", "d ; mk back"] (`says` "")
+        -- of edges to a node, those count that a step goes back along
+        for_ ["mk @000000000003/~back", "at @000000000003 {d ; mk dual}"] \line ->
+          (line,) . isInfixOf "(label-text-unknown)" . (^. _3)
+            <$> ge dir line `shouldReturn` (line, True)
+        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+          Store.insertEdge tx (Edge nilNID (smallNID 61) (smallNID 3))
+        "mk more"
+          `says` "2 labels on the edges of @000000000000 have no known texts (label-text-unknown).\
+                 \ If one of them turns out to be \"more\", mk has made a second edge with that text\n"
+      -- nor in a graph that was synced before
+      setMode "local"
+      "mk again" `says` ""
   it "skips labels without their texts in a regex, or waits for the texts" $
     withAuthors \dir _ -> do
       let long = replicate 1100 'x' :: String
