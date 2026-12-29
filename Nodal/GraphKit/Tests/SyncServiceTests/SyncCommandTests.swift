@@ -2061,6 +2061,49 @@ func eventually(
         }
     }
 
+    /// A device that can't be updated any more is a usual reason to retire it. The engine starts
+    /// with a bucket that a newer program has written to.
+    @Test(arguments: [["ops"], ["status"], ["directory"], ["ops", "status", "directory"]])
+    func retiresBesideANewerProgram(_ newer: [String]) async throws {
+        var devices: (Mac, LogStore, Mac, LogStore)?
+        try await pair { devices = ($0, $1, $2, $3) }
+        let (mac, one, other, two) = try #require(devices)
+        let id = try await one.deviceID(), graph = try await one.graphID()
+        let key = try #require(await mac.keys.items(of: graph).values.first)
+        let keys = GraphKeys(graph: graph, key: try #require(GraphKey(bytes: key)))
+        let bucket = FileSystemObjectStore(directory: mac.bucketURL.appending(path: "b"))
+        func put(_ path: String, _ content: Data) async throws {
+            _ = try await bucket.put("p/\(graph.hex)/\(path)", .data(content))
+        }
+        for part in newer {
+            if part == "ops" {
+                try await put("ops/v2/x", Data([1]))
+            } else {
+                let name = part == "status" ? ObjectName.status(.random()) : .directory
+                try await put(name.path, try keys.seal(Data([0x82, 0x02, 0xff]), as: name))
+            }
+        }
+
+        try await mac.whileServing {
+            let refused = try await mac.run(["retire", "g"])
+            #expect(refused.status == 1)
+            #expect(refused.text.contains(
+                "or use `ge sync retire \(mac.path("g")) --force`, which says what it couldn't check "
+                    + "(upgrade-needed)"), "\(refused.text)")
+            #expect(try await !one.syncState().isRetired)
+
+            let retired = try await mac.run(["retire", "g", "--force"])
+            #expect(retired.status == 0, "\(retired.text)")
+            #expect(retired.text.contains("--force didn't check that"), "\(retired.text)")
+            #expect(try await one.syncState().isRetired)
+        }
+        try await other.whileServing {
+            try await eventually {
+                try await two.devices().first { $0.device == id }?.retired?.by == id
+            }
+        }
+    }
+
     @Test func interruptedBeforeTheListing() async throws {
         try await withBusyEngine { mac, store, lock in
             defer { withExtendedLifetime(lock) {} }

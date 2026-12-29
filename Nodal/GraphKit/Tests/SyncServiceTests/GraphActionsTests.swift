@@ -395,6 +395,9 @@ extension LogStore {
         #expect(SyncAdvice.app.adapted(
             "Paused '/graphs/my notes' at /graphs/my notes; --force does it", of: directory)
             == "Paused “my notes” at “my notes”; “Retire without sending” does it")
+        #expect(app(LogStoreError.listingNeedsUpgrade(directory)).hasSuffix(
+            "Update this program and retire the device then, or use “Retire without sending”, which "
+                + "says what it couldn't check (upgrade-needed)"))
         #expect(SyncAdvice.app.adapted("It waits until ge sync resume '/graphs/my notes'", of: directory)
             == "It waits until you choose “Resume” in the sync settings")
         #expect(SyncAdvice.app.adapted(

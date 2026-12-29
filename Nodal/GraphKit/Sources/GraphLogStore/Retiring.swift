@@ -93,7 +93,7 @@ extension LogStore {
                 return .awaitsListing
             }
             guard try tables.unusableObjects().newer.isEmpty else {
-                throw LogStoreError.listingNeedsUpgrade
+                throw LogStoreError.listingNeedsUpgrade(directory)
             }
             return .isAsked
         }
