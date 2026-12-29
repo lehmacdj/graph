@@ -6,6 +6,7 @@ module System.Flock
     tryLock,
     waitForLock,
     unlock,
+    closeLocked,
 
     -- * Tests
     spec_waitForLock,
@@ -33,6 +34,7 @@ import System.Posix.IO
     OpenMode (ReadWrite),
     closeFd,
     defaultFileFlags,
+    dup,
     openFd,
   )
 import System.Posix.Types (Fd (..))
@@ -85,6 +87,12 @@ waitForLock lock fd = do
 unlock :: Fd -> IO ()
 unlock fd = void (c_flock fd lockUnlock)
 
+-- | Close the file and let go of its lock. Closing alone doesn't always do that:
+-- a process that is just being started has a copy of the descriptor for a
+-- moment.
+closeLocked :: Fd -> IO ()
+closeLocked fd = unlock fd `finally` closeFd fd
+
 foreign import capi unsafe "sys/file.h flock" c_flock :: Fd -> CInt -> IO CInt
 
 -- | A wait of @Flock.c@
@@ -130,6 +138,13 @@ spec_waitForLock = do
           unlock holder
           soon (wait waiter) `shouldReturn` Just ()
         tryLock Exclusive holder `shouldReturn` False
+  it "has no lock once it is closed, though there is a copy of the descriptor" $
+    withFile' \path -> opened path \other -> do
+      fd <- open path
+      tryLock Exclusive fd `shouldReturn` True
+      bracket (dup fd) closeFd \_ -> do
+        closeLocked fd
+        tryLock Exclusive other `shouldReturn` True
   it "says what flock failed with" $
     waitForLock Shared (-1) `shouldThrow` \(e :: IOException) -> "flock" `isInfixOf` show e
   -- An interruptible call of flock never ended here: it was interrupted, and

@@ -43,9 +43,8 @@ import System.Directory
 import System.Flock
 import System.Posix.Files (setFileMode)
 import System.Posix.IO
-  ( OpenFileFlags (creat),
+  ( OpenFileFlags (cloexec, creat),
     OpenMode (ReadWrite),
-    closeFd,
     defaultFileFlags,
     openFd,
   )
@@ -311,8 +310,8 @@ spec_logStore = do
       readIORef tries `shouldReturn` 2999
       readIORef delays `shouldReturn` [10000]
       readIORef told `shouldReturn` 1
-      let lockFile = openFd (longWriteLockFile g.directory) ReadWrite defaultFileFlags {creat = Just 0o644}
-      bracket lockFile closeFd \fd -> do
+      let lockFile = openFd (longWriteLockFile g.directory) ReadWrite defaultFileFlags {creat = Just 0o644, cloexec = True}
+      bracket lockFile closeLocked \fd -> do
         tryLock Exclusive fd `shouldReturn` True
         withAsync write \writer -> do
           takeMVar waits
@@ -328,7 +327,7 @@ spec_logStore = do
   it "says that it waits, so that the engine lets it write first" $ inGraph \g -> do
     let file = waitingEditLockFile g.directory
         write h = withChange h False \c -> addNode c n1 Nothing
-        someoneWaits = bracket (openFd file ReadWrite defaultFileFlags) closeFd \fd ->
+        someoneWaits = bracket (openFd file ReadWrite defaultFileFlags {cloexec = True}) closeLocked \fd ->
           not <$> tryLock Exclusive fd
     file `shouldBe` g.directory </> "waiting-edit.lock"
     withChange g False \c -> addNode c n2 Nothing
@@ -356,9 +355,9 @@ spec_logStore = do
   for_ [True, False] \isLocked ->
     it ("writes though it can't say that it waits: " <> if isLocked then "locked" else "read-only") $
       inGraph \g -> do
-        let open = openFd (waitingEditLockFile g.directory) ReadWrite defaultFileFlags {creat = Just 0o644}
+        let open = openFd (waitingEditLockFile g.directory) ReadWrite defaultFileFlags {creat = Just 0o644, cloexec = True}
             unannounced action
-              | isLocked = bracket open closeFd \fd -> do
+              | isLocked = bracket open closeLocked \fd -> do
                   tryLock Exclusive fd `shouldReturn` True
                   action
               | otherwise =

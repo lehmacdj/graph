@@ -30,7 +30,6 @@ import System.Flock
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly, ReadWrite),
-    closeFd,
     defaultFileFlags,
     openFd,
   )
@@ -137,7 +136,7 @@ engineLockFile dir = dir </> "sync.lock"
 
 withEngineLockFile :: FilePath -> a -> (Fd -> IO a) -> IO a
 withEngineLockFile dir absent action =
-  bracket open (traverse_ closeFd) (maybe (pure absent) action)
+  bracket open (traverse_ closeLocked) (maybe (pure absent) action)
   where
     open =
       (Just <$> openFd (engineLockFile dir) ReadOnly defaultFileFlags {cloexec = True})
@@ -148,19 +147,17 @@ withEngineLockFile dir absent action =
 -- an engine.
 engineRuns :: FilePath -> IO Bool
 engineRuns dir = withEngineLockFile dir False \fd ->
-  tryLock Shared fd >>= \case
-    True -> unlock fd $> False
-    False -> pure True
+  not <$> tryLock Shared fd
 
 untilEngineStops :: FilePath -> IO ()
 untilEngineStops dir = withEngineLockFile dir () \fd ->
-  waitForLock Shared fd >> unlock fd
+  waitForLock Shared fd
 
 -- | Hold the lock as an engine of the graph in this directory does, while the
 -- action runs
 asEngine :: FilePath -> IO a -> IO a
 asEngine dir action =
-  bracket open closeFd \fd -> do
+  bracket open closeLocked \fd -> do
     tryLock Exclusive fd `shouldReturn` True
     action
   where

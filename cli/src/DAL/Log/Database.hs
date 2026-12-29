@@ -86,7 +86,6 @@ import System.Posix.Files (deviceID, fileID, getFileStatus)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadOnly),
-    closeFd,
     defaultFileFlags,
     openFd,
   )
@@ -533,7 +532,7 @@ withTransaction g access committing action = withRunInIO \run -> do
         takeMVar g.lock
         flip finally (putMVar g.lock ()) do
           tx <- Transaction g access <$> newIORef nothingYet <*> newIORef Nothing
-          flip finally (readIORef tx.longWrite >>= traverse_ closeFd) do
+          flip finally (readIORef tx.longWrite >>= traverse_ closeLocked) do
             if access == Reading
               then executeScript conn "BEGIN"
               else beginWriting restore g
@@ -677,7 +676,7 @@ openLockFile isMade file =
     openFd file ReadOnly defaultFileFlags {creat = 0o644 <$ guard isMade, cloexec = True}
 
 withLockFile :: Bool -> FilePath -> (Maybe Fd -> IO a) -> IO a
-withLockFile isMade file = bracket (openLockFile isMade file) (traverse_ closeFd)
+withLockFile isMade file = bracket (openLockFile isMade file) (traverse_ closeLocked)
 
 ifPossible :: a -> IO a -> IO a
 ifPossible otherwise' action = action `catch` \(_ :: IOException) -> pure otherwise'

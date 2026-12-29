@@ -52,7 +52,6 @@ import System.Posix.Files (createLink, createSymbolicLink, fileMode, getFileStat
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
-    closeFd,
     defaultFileFlags,
     openFd,
   )
@@ -1353,7 +1352,7 @@ spec_sqliteGraph = againIfGeIsKilled do
         eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
         -- another program writes a large change
         executeScript g.database "BEGIN IMMEDIATE"
-        ended <- bracket (openFd (longWriteLockFile dir) ReadWrite defaultFileFlags {creat = Just 0o644}) closeFd \fd -> do
+        ended <- bracket (openFd (longWriteLockFile dir) ReadWrite defaultFileFlags {creat = Just 0o644, cloexec = True}) closeLocked \fd -> do
           when isLarge $ waitForLock Exclusive fd
           writeFile (scratch </> "go") ("" :: ByteString)
           eventuallyWithin 20 ((("waiting for " <> what) `isInfixOf`) <$> saidBy scratch)
