@@ -181,7 +181,9 @@ public final class EngineLock: Sendable {
             var rc: Int32
             repeat { rc = flock(fd, LOCK_SH) } while rc != 0 && errno == EINTR
             if rc != 0 { failure = .fileSystem(path: path, errno: errno) }
-            close(fd)  // lets the lock go
+            // (closing alone may leave it to a process that is just being started)
+            flock(fd, LOCK_UN)
+            close(fd)
         }
         let waiters = freeWaiters.withLock { $0.waiters.removeValue(forKey: path) } ?? [:]
         for waiter in waiters.values {

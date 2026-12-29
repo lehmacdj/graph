@@ -29,19 +29,26 @@ final class Announcement: Sendable {
         let file = open(kind.path(in: directory), O_RDONLY | O_CREAT | O_CLOEXEC, 0o644)
         guard file >= 0 else { return nil }
         guard Self.lock(file, kind == .longWrite ? LOCK_EX : LOCK_SH) else {
-            close(file)
+            Darwin.close(file)
             return nil
         }
         fd = file
     }
 
-    deinit { close(fd) }
+    deinit { Self.close(fd) }
+
+    /// Closing alone doesn't always let the lock go: a process that is just being started has a
+    /// copy of the descriptor for a moment.
+    private static func close(_ fd: Int32) {
+        flock(fd, LOCK_UN)
+        Darwin.close(fd)
+    }
 
     /// Whether somebody announces this now.
     static func isMade(_ kind: Kind, in directory: URL) -> Bool {
         let fd = open(kind.path(in: directory), O_RDONLY | O_CLOEXEC)
         guard fd >= 0 else { return false }
-        defer { close(fd) }
+        defer { Self.close(fd) }
         return !lock(fd, kind == .longWrite ? LOCK_SH : LOCK_EX) && errno == EWOULDBLOCK
     }
 
