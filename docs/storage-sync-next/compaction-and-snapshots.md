@@ -8,7 +8,7 @@ Compaction would merge small segments, so that devices list and fetch fewer obje
 
 ## What the format keeps open
 
-A later program can add both without a new format version, in directories that version-1 programs ignore:
+A later program can add both without a new format version, in directories that version-1 programs ignore. A version-1 program never needs anything from `merged/` or `snapshots/` to be complete **(permanent)**, since the programs in use go on ignoring both:
 
 - **Merged segments under `merged/`** hold the changes of many small ones, which stay where they are. A program that knows them joins fast. Version 1 ignores the directory and reads every segment under `ops/v1/` itself. So a fault in a program that merges can't hide an edit from a version-1 device, and can be corrected later. What they look like, and what their readers rely on, isn't fixed.
 - A **snapshot** is a cache, whose format version 1 doesn't fix. It would live under `snapshots/v1/`, which version-1 programs ignore, with envelope kind 7. The device that starts from one must still fetch the whole log afterwards, since every device keeps the full history.
