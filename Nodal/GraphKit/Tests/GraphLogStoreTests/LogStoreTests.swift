@@ -1884,7 +1884,7 @@ import Testing
         var options = scratch.options
         options.didCommit = { withUnsafeCurrentTask { $0?.cancel() } }
         let store = try LogStore(at: made.directory, options: options)
-        try await Task { try await store.rebuildFromLog() }.value
+        _ = try await Task { try await store.rebuildFromLog() }.value
         #expect(try await made.maintenance() == nil)
         #expect(try await made.count("change WHERE state = 3") == LogStore.batchCount + 1)
     }

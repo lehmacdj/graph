@@ -281,7 +281,11 @@ advice dir outcome problems =
        ]
     <> [ "Nothing repairs in place a damaged log, or anything else that a rebuild doesn't make again."
            <> " Keep the graph's directory"
-           <> (if outcome.hasLog && (Replace, "log-incomplete") `notElem` problems then ": the newest edits are most likely still in it. " else ". ")
+           <> ( if
+                  | (Replace, "log-incomplete") `elem` problems -> ": it may still show what its log has lost. "
+                  | outcome.hasLog -> ": the newest edits are most likely still in it. "
+                  | otherwise -> ". "
+              )
            <> case outcome.mode of
              Just Synced -> joinAgain
              Just Local -> useBackup
@@ -408,13 +412,18 @@ checkCopy report source scratch copy = do
       let quietly = handle (\(_ :: SQLError) -> pure Nothing)
           isOK check = (== [[SQLText "ok"]]) <$> query copy ("PRAGMA " <> check) []
           number statement = query copy statement [] <&> \rows -> headMay [fromIntegral n | [SQLInteger n] <- rows]
-      -- SQLite's check doesn't report a row that only the index names
+      -- SQLite's check doesn't report a row that only the index names. The bucket may
+      -- lack what was sent if a repair hasn't ended, or if a listing showed it
       unsent <-
         quietly $
           isOK "integrity_check(change)" >>= bool (pure Nothing) do
             number
-              "SELECT count(*) FROM (SELECT n FROM change NOT INDEXED WHERE not_sent <> 0\
-              \ UNION SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)"
+              "SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'repair')\
+              \ OR EXISTS (SELECT 1 FROM sync_state s, json_each(s.value) r JOIN change c\
+              \ ON c.n BETWEEN json_extract(r.value, '$[0]') AND json_extract(r.value, '$[1]')\
+              \ WHERE s.key = 'missing_changes' AND c.state <> 0) THEN NULL ELSE\
+              \ (SELECT count(*) FROM (SELECT n FROM change NOT INDEXED WHERE not_sent <> 0\
+              \ UNION SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)) END"
       hasRows <-
         quietly $
           (and <$> traverse isOK ["quick_check(change)", "quick_check(change_part)"]) >>= bool (pure Nothing) do
@@ -615,10 +624,11 @@ checkRows report copy = checkConditions report copy Replace checks
 checkNamed :: Report -> Connection -> Bool -> IO ()
 checkNamed report copy isRebuilding = do
   when isRebuilding $ checkConditions report copy Rebuild (map ofPending ["edge", "node", "data"])
-  checkConditions report copy Replace $
+  isEmptied <- member (Rebuild, "invalid-row") <$> readIORef report.problems
+  unless isEmptied . checkConditions report copy Replace $
     ofLostChange "" "tombstone" : map (ofLostChange " OR c.state = 0") ["edge", "node", "data"]
   where
-    -- a rebuild would drop these
+    -- a rebuild refuses because of these, unless it empties the tables anyway
     ofLostChange states table =
       ( "log-incomplete",
         "the table " <> table <> " names a change that the log doesn't have, so the log may have lost its last changes",

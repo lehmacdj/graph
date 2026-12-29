@@ -178,7 +178,7 @@ import Testing
         try await store.expectRebuilds()
     }
 
-    /// Every number applies, also below 1. The rebuild is stopped after each of its transactions.
+    /// No program gives a change such a number, so the log lacks the one with the next.
     @Test(arguments: [0, -7, .min, .max]) func anyNumber(number: Int64) async throws {
         let store = try await store()
         let whole = try await store.state()
@@ -187,26 +187,10 @@ import Testing
                 + ["edge", "node", "data", "tombstone"].map { "\($0) SET change" })
                 .map { "UPDATE \($0) = \(number) WHERE \($0.split(separator: " ").last!) = 2;" }
                 .joined())
+        await #expect {
+            try await store.rebuildFromLog()
+        } throws: { "\($0)".hasSuffix("(log-incomplete)") }
         #expect(try await store.state() == whole)
-        try await store.expectRebuilds()
-
-        try await interrupt(store)
-        try await interruptAgain(store)
-        try await store.rebuildFromLog()
-        #expect(try await store.state() == whole)
-        #expect(try await store.maintenance() == nil)
-    }
-
-    /// Stops it after the second transaction, which goes on and applies the changes.
-    private func interruptAgain(_ store: LogStore) async throws {
-        struct Stopped: Error {}
-        let commits = Counter()
-        var options = scratch.options
-        options.didCommit = { if commits.next() == 2 { throw Stopped() } }
-        let stopped = try LogStore(at: store.directory, options: options)
-        await #expect(throws: Stopped.self) { try await stopped.rebuildFromLog() }
-        #expect(try await store.count("change WHERE state = 1") == 0)
-        #expect(try await store.maintenance() == .rebuilding)
     }
 
     /// A change is never applied twice, so what is there of it already is damage, which emptying
@@ -369,8 +353,9 @@ import Testing
             _ mode: LogStore.Mode?, isUnfinished: Bool, unsent: Int?, hasLog: Bool = false
         ) -> String {
             let refusal = RebuildRefusal(
-                directory: "/g", isUnfinished: isUnfinished, isDamage: true, hasLog: hasLog,
-                mode: mode, unsent: unsent)
+                directory: "/g", isUnfinished: isUnfinished, isDamage: true,
+                holds: hasLog ? "the newest edits are most likely still in it" : nil, mode: mode,
+                unsent: unsent)
             #expect("\(refusal)".contains(
                 hasLog
                     ? "Keep the directory /g: the newest edits are most likely still in it. "
@@ -451,6 +436,13 @@ import Testing
             + "UNCHECKED UPDATE change SET not_sent = 0", "1 change isn't uploaded"),
         ("UNCHECKED UPDATE change SET not_sent = NULL WHERE n = 1", "Changes may not be uploaded"),
         ("DROP INDEX change_not_sent", "Changes may not be uploaded"),
+        // The bucket may have lost what was sent.
+        ("UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('repair', 1)",
+            "Changes may not be uploaded"),
+        ("UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('missing_changes', '[[2,3]]')",
+            "Changes may not be uploaded"),
+        ("UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('missing_changes', '[[7,7]]')",
+            "Every change is uploaded"),
     ]
 
     @Test(arguments: unsent) func countsWhatIsNotSent(damage: String, text: String) async throws {
@@ -494,6 +486,62 @@ import Testing
         } throws: {
             "\($0)".contains("Changes may not be uploaded") && !"\($0)".contains("most likely")
         }
+    }
+
+    /// The log has lost a change: its last own one, one in the middle, or one of another device
+    /// that only the tables still name. Its row can be there without what it did.
+    @Test(arguments: [5, 3, 10], [false, true]) func lostChange(n: Int, isNamed: Bool) async throws {
+        let store = try await store()
+        try await store.receive([try operation([.addNode(node(20), created: nil)])], at: 9)
+        #expect(try await store.count("change") == 10)
+        try await store.run(isNamed
+            ? "UPDATE change SET state = 0, not_sent = 0, length = NULL, bytes = NULL WHERE n = \(n)"
+            : "DELETE FROM change WHERE n = \(n)")
+        let before = try await everything(store)
+        await #expect {
+            try await store.rebuildFromLog()
+        } throws: {
+            "\($0)".hasSuffix("(log-incomplete)")
+                && "\($0)".contains("Keep the directory \(store.directory.path): it may still show")
+                && "\($0)".contains("a backup lacks")
+        }
+        #expect(try await everything(store) == before)
+    }
+
+    /// The tables are damaged themselves, so they are emptied, and their last trace of a change
+    /// that the log has lost goes into the result.
+    @Test(arguments: [false, true]) func lostChangeOfDamagedTables(isNamed: Bool) async throws {
+        let store = try await store()
+        let last = try operation([.addNode(node(20), created: nil)])
+        try await store.receive([last], at: 9)
+        try await store.run(isNamed
+            ? "UPDATE change SET state = 0, length = NULL, bytes = NULL WHERE n = 10"
+            : "DELETE FROM change WHERE n = 10")
+        try await store.run(store.unchecked("edge", index: "edge_slo", "DELETE FROM edge WHERE change = 1"))
+        #expect(try await store.rebuildFromLog() == [isNamed ? id(last).hex : "number 10"])
+        #expect(try await store.rebuildFromLog() == [])
+    }
+
+    /// In a local graph, no listing of the bucket drops the notice.
+    @Test func noticeOfChangesThatWaited() async throws {
+        let store = try scratch.store("g")
+        let known = try operation([.addNode(node(1), created: nil)]), newer = rawOperation([10: .null])
+        try await store.receive([known, newer])
+        try await store.run("UPDATE change SET state = 2, device = NULL WHERE n = 1")
+        try await store.rebuildFromLog()
+        #expect(try await store.states() == [3, 2])
+        #expect(try await store.notices().count == 1)
+
+        let other = try scratch.store("other")
+        try await other.receive([newer])
+        let notice = try await other.notices()
+        try await other.run("DELETE FROM change")
+        try await other.receive([known], at: 2)
+        try await other.run("UPDATE change SET state = 2, device = NULL")
+        #expect(try await other.notices() == notice && notice.count == 1)
+        try await other.rebuildFromLog()
+        #expect(try await other.states() == [3])
+        #expect(try await other.notices() == [])
     }
 
     /// Before the first thing that can take long under the lock, so that edits don't give up.
@@ -659,17 +707,5 @@ private struct SeededRandom: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
         z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
         return z ^ (z >> 31)
-    }
-}
-
-/// Counts from 1.
-private final class Counter: Sendable {
-    private let count = Mutex(0)
-
-    func next() -> Int {
-        count.withLock {
-            $0 += 1
-            return $0
-        }
     }
 }

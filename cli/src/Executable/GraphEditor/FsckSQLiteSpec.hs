@@ -539,6 +539,9 @@ spec_fsckSQLite = do
       unsent "Changes may not be uploaded" "UPDATE change SET not_sent = 0;" $
         without "change_not_sent" "UPDATE change SET not_sent = 1"
       unsent "Changes may not be uploaded" "DROP INDEX change_not_sent;" (const (pure ()))
+      -- the bucket may have lost what was sent
+      unsent "Changes may not be uploaded" "UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('repair', 1);" (const (pure ()))
+      unsent "Changes may not be uploaded" "UPDATE change SET not_sent = 0; INSERT INTO sync_state VALUES ('missing_changes', '[[2,3]]');" (const (pure ()))
     -- the damage, whether a rebuild cures it, and whether the changes seem to be there
     for_
       [ ("an index of what isn't uploaded that lacks changes", \dir -> sql dir "UPDATE change SET not_sent = 0" >> without "change_not_sent" "UPDATE change SET not_sent = 1" dir, NoRebuild, True),
@@ -548,6 +551,9 @@ spec_fsckSQLite = do
         ("a missing index of the tables", (`sql` "DROP INDEX edge_slo"), NoRebuild, True),
         ("a missing index of what isn't uploaded", (`sql` "DROP INDEX change_not_sent"), NoRebuild, True),
         ("a change that waits and is damaged", (`sql` "UPDATE change SET state = 2, previous = NULL, device = NULL, hlc_wall = NULL, hlc_counter = NULL, bytes = zeroblob(length) WHERE n = 5"), NoRebuild, False),
+        ("a lost change", (`sql` "DELETE FROM change WHERE n = 5"), NoRebuild, False),
+        ("a lost change in the middle", (`sql` "DELETE FROM change WHERE n = 3"), NoRebuild, False),
+        ("a lost change that is still named", (`sql` "UPDATE change SET state = 0, not_sent = 0, previous = NULL, device = NULL, hlc_wall = NULL, hlc_counter = NULL, length = NULL, bytes = NULL WHERE n = 5"), NoRebuild, False),
         ("a page of the index of the ids", \dir -> rootOf dir "sqlite_autoindex_change_1" >>= \page -> overwrite dir ((page - 1) * 4096) (B.replicate 4096 0x5a), NoRebuild, False)
       ]
       \(title, damage, helps, hasLog) -> it ("what a rebuild does with " <> title) $ inGraph \dir -> do

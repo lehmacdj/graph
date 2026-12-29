@@ -8,8 +8,8 @@ public struct RebuildRefusal: Equatable, Sendable, CustomStringConvertible {
     /// Whether nothing but another copy of the graph helps, as opposed to an update of the
     /// program, say, or free space.
     let isDamage: Bool
-    /// Whether the changes seem to be there, so that the damage is in what is beside them.
-    let hasLog: Bool
+    /// What the directory seems to have still, if that can be said.
+    let holds: String?
     /// Nil if it can't be read.
     let mode: LogStore.Mode?
     /// How many changes aren't uploaded. Nil if that isn't certain.
@@ -22,7 +22,7 @@ public struct RebuildRefusal: Equatable, Sendable, CustomStringConvertible {
             : "The graph wasn't rebuilt, and is as it was before"
         let keep = "\(state). Keep the directory \(directory)"
         if !isDamage { return keep }
-        return keep + (hasLog ? ": the newest edits are most likely still in it. " : ". ") + help
+        return keep + (holds.map { ": \($0). " } ?? ". ") + help
     }
 
     private var help: String {

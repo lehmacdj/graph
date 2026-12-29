@@ -11,10 +11,13 @@ extension LogStore {
     /// if the log can't give every change back, or if something in the database would stop
     /// it halfway, also when it goes on with one that another program began. For a synced
     /// graph, the caller holds the engine lock.
-    public func rebuildFromLog() async throws {
+    /// - Returns: the changes that the tables named and the log had lost already, if damage in
+    ///   the tables made it empty them all the same. Nothing names them any more.
+    @discardableResult
+    public func rebuildFromLog() async throws -> [String] {
         let wasUnfinished = (try? maintenance()) == .rebuilding
         do {
-            try await makeTablesAgain()
+            return try await makeTablesAgain()
         } catch where error is LogStoreError || error is GraphStoreError {
             var error = error
             if case GraphStoreError.sqlite(let code, let message, _) = error,
@@ -32,21 +35,31 @@ extension LogStore {
                 }
             let isForeign = if case LogStoreError.foreignDefinition = error { true } else { false }
             guard isUnfinished || isDamage || isForeign else { throw error }
-            let isUnread = if case LogStoreError.damagedChange = error { true } else { false }
+            let holds: String? =
+                switch error {
+                case LogStoreError.damagedChange: nil
+                case LogStoreError.damagedDatabase(_, code: "log-incomplete"):
+                    "it may still show what its log has lost"
+                default:
+                    (try? read { try hasRowsOfLog() }) == true
+                        ? "the newest edits are most likely still in it" : nil
+                }
             throw LogStoreError.rebuildRefused(
                 because: "\(error)",
                 RebuildRefusal(
                     directory: directory.path, isUnfinished: isUnfinished, isDamage: isDamage,
-                    hasLog: !isUnread && (try? read { try hasRowsOfLog() }) == true,
-                    mode: try? mode(), unsent: try? read { try countUnsent() }))
+                    holds: holds, mode: try? mode(), unsent: try? read { try countUnsent() }))
         }
     }
 
     /// How many changes aren't uploaded, for whoever could give them up by it. SQLite's check
     /// doesn't report a row that only the index names, so either of the two counts.
-    /// - Returns: nil if the check finds anything in the log.
+    /// - Returns: nil if the check finds anything in the log, or if the bucket may lack changes
+    ///   that were sent: a repair hasn't ended, or a listing showed it.
     private func countUnsent() throws -> Int? {
-        guard try isSound("integrity_check(change)") else { return nil }
+        guard try isSound("integrity_check(change)"), try tables.repairStage() == nil,
+            try recordedMissingChanges().held == 0
+        else { return nil }
         return Int(
             try db.row(
                 """
@@ -75,9 +88,12 @@ extension LogStore {
     /// The tables that a rebuild empties.
     private static let emptied = ["edge", "node", "node_time", "tombstone", "data"]
 
-    private func makeTablesAgain() async throws {
+    private func makeTablesAgain() async throws -> [String] {
         // Reading a long log takes a while, so it doesn't hold up writers.
-        let checked = try read { try checkLog(after: CheckedLog(isDamaged: damage() != nil)) }
+        let (checked, lost) = try read {
+            let checked = try checkLog(after: CheckedLog(isDamaged: damage() != nil))
+            return (checked, try lostChanges(checked))
+        }
         try await transaction(by: .rebuild) {
             // First, since reading the log again can take long too, on a busy disk.
             announceLongWrite()
@@ -97,8 +113,67 @@ extension LogStore {
             try judgeUnappliedChanges()
         }
         if let error = await settleChanges(in: .pending, by: .rebuild).errors.first { throw error }
-        try await transaction(by: .rebuild) { try tables.setMaintenance(nil) }
+        try await transaction(by: .rebuild) {
+            try tables.setMaintenance(nil)
+            // In a local graph, nothing else drops it.
+            if try !tables.hasChangesThatWaitForAnUpdate() {
+                try tables.dropNotices(.upgradeNeeded, about: Self.changesWait)
+            }
+        }
         announceChange()
+        return lost
+    }
+
+    /// Refuses if the log has lost changes: what the tables still say of them would go. No
+    /// program deletes a change, so this needs no second look under the lock.
+    /// - Returns: those that the tables name, if the tables are emptied anyway because they are
+    ///   damaged themselves.
+    private func lostChanges(_ checked: CheckedLog) throws -> [String] {
+        func refuse(_ what: String) -> LogStoreError {
+            .damagedDatabase("\(what), so the log has lost changes", code: "log-incomplete")
+        }
+        for (what, condition) in [
+            (
+                "the numbers of the log's changes aren't those from 1 on",
+                """
+                (SELECT min(n) AS first, max(n) AS last, count(*) AS count FROM change NOT INDEXED)
+                WHERE first <> 1 OR last <> count
+                """
+            ),
+            (
+                "the newest change of this device isn't in the log",
+                """
+                meta WHERE key = 'previous' AND (typeof(value) <> 'integer'
+                  OR NOT EXISTS (SELECT 1 FROM change WHERE n = value AND state <> 0))
+                """
+            ),
+            (
+                "a change names a previous one that isn't in the log",
+                """
+                change c WHERE previous IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM change WHERE n = c.previous)
+                """
+            ),
+        ] where try db.row("SELECT 1 FROM \(condition) LIMIT 1") != nil {
+            throw refuse(what)
+        }
+        let isEmptied = try checked.isDamaged
+            || tables.maintenance() == .rebuilding && !canGoOn(checked)
+        var lost: Set<Int64> = []
+        for table in ["edge", "node", "data", "tombstone"] {
+            // A removal can come before what it removes.
+            let state = table == "tombstone" ? "" : "AND state <> 0"
+            let named = """
+                SELECT DISTINCT change FROM \(table) t
+                WHERE NOT EXISTS (SELECT 1 FROM change WHERE n = t.change \(state))
+                """
+            if isEmptied {
+                lost.formUnion(((try? db.rows(named)) ?? []).compactMap { $0[0].int64 })
+            } else if try db.row("\(named) LIMIT 1") != nil {
+                throw refuse("the table \(table) names a change that isn't in the log")
+            }
+        }
+        return lost.sorted().map { (try? tables.id(of: $0).hex) ?? "number \($0)" }
     }
 
     /// Judges the changes in state 4 anew, since an older program's check may have

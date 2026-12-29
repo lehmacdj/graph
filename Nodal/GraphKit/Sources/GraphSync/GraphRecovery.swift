@@ -160,14 +160,18 @@ public struct GraphRecovery: Sendable {
     /// Computes the tables again from the log, or goes on with that. A graph that is
     /// paused stays so.
     /// - Parameter onBegin: called once nothing else syncs or changes the graph.
-    public func rebuild(onBegin: @Sendable () -> Void = {}) async throws {
+    /// - Returns: see `LogStore.rebuildFromLog`.
+    @discardableResult
+    public func rebuild(onBegin: @Sendable () -> Void = {}) async throws -> [String] {
+        var lost: [String] = []
         try await checkMaintenance(besides: .rebuilding)
         try await withGraph(for: .rebuild) {
             try await checkMaintenance(besides: .rebuilding)
             try Task.checkCancellation()
             onBegin()
-            try await store.rebuildFromLog()
+            lost = try await store.rebuildFromLog()
         }
+        return lost
     }
 
     /// Runs a local step while no engine and no other recovery has the graph. The step has
