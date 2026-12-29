@@ -2462,3 +2462,105 @@ app = [
 ]
 formal = ["test_recovery_marks.py#test_only_the_accepted_cases_occur"]
 ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Refuse with `log-incomplete` if the log has lost changes that can't come back from the bucket (see below)."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#refusal",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#unreachable",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "So it does if the log has lost a change since the tables were emptied."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#afterAnyTransaction",
+  "verification/engine/swift/LostChanges.swift#loseAndRebuild",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "So it goes on only if a segment that this device has read names each of them that something else still names, and if an engine can read the bucket for this graph."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#comesBack",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#refusal",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#unreachable",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "That is so in a local graph, on a retired device, and while the graph is paused or waits for a move or a merge."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#unreachable",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#paused",
+]
+ge = "-"
+gap = "No test has a graph that waits for a move or a merge."
+
+[[rule]]
+section = "rebuilding"
+text = "A rebuild that was interrupted has emptied them already, so it doesn't refuse for this."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#whileItIsInterrupted",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#afterAnyTransaction",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "the transaction of step 2 makes sure that nothing names the number of a lost change any more"
+app = [
+  "verification/engine/swift/LostChanges.swift#checkNumber",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#ofThePrevious",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#ofItsOwn",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "The changes then arrive under new numbers."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#comesBack",
+  "verification/engine/swift/LostChanges.swift#wrongAfterRebuild",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Until that listing is done, the graph doesn't count as synced, and this device isn't retired unless forced."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#comesBack",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "The transaction also adds a `changes lost` notice, which stays until the user dismisses it."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#whileItIsInterrupted",
+  "verification/engine/swift/LostChanges.swift#endRebuild",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "Then the graph lacks what the change did until another device repairs the bucket."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#isNotInTheBucket",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "`ge fsck` finds it, and a rebuild cures it, unless the tables also show something else that the lost change did."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#arrivesAgain",
+]
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#finds what the log has lost:",
+]
+gap = "The test of fsck has a lost change, but none that arrived again."

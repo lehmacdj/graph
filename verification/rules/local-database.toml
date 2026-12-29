@@ -782,3 +782,34 @@ ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
 ]
 app = "-"
+
+[[rule]]
+section = "schema"
+text = "If the number of missing rows isn't `given_up`, the log has lost changes since the last rebuild."
+app = [
+  "verification/engine/swift/LostChanges.swift#checkNumbers",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#lastNumbers",
+]
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#finds what the log has lost:",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#nothing where a rebuild gave it up already",
+]
+
+[[rule]]
+section = "schema"
+text = "`AUTOINCREMENT` also keeps an edit from getting the number of a lost change"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#refusal",
+  "verification/engine/swift/LostChanges.swift#checkNumber",
+]
+ge = "-"
+
+[[rule]]
+section = "schema"
+text = "In a graph whose definition of `change` doesn't say `AUTOINCREMENT`, as older programs made it, nobody compares these numbers."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#olderGraph",
+]
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#in an older graph what something names, and no damage in the definition",
+]
