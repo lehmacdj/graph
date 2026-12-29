@@ -79,7 +79,7 @@ check() {
     message=$(matches -acF 'near "%T": syntax error' "$file") || fail "$file $unread"
     archs=$(architectures "$file") || fail "$file $unread"
     for arch in $archs; do
-      found=$(symbols "$file" "$arch") || fail "$file $unread"
+      found=$(symbols "$file" "$arch" | matches -F sqlite3_) || fail "$file $unread"
       calls=$(foreign <<< "$found" | sort -u) || fail "$file $unread"
       [[ -z $calls ]] || fail "$file calls a SQLite that isn't ours:" \
         "$(head -3 <<< "$calls" | tr '\n' ',') Use CSQLite, not SQLite3, in Swift, and link" \
