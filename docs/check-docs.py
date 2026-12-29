@@ -8,9 +8,7 @@ Checks that:
   fields every entry needs;
 - every [OPEN: slug] and [AGENT CHOICE: slug] marker has an entry, and every
   entry has at least one marker in the text;
-- no slug listed as resolved in the decision log's index is still used;
 - the text has no dated change notes or old decision codes;
-- each section named by a "Rule:" pointer in the decision log is a heading of its chapter;
 - every relative link resolves, including its #section anchor.
 
 Prints the counts of open questions per group and of agent choices. Exits
@@ -25,16 +23,13 @@ import sys
 DOCS = os.path.dirname(os.path.abspath(__file__))
 # The specification: an entry page and a directory of chapter files.
 SPEC = ['storage-sync-next.md', 'storage-sync-next/*.md']
-LOG = 'storage-sync-decisions.md'
-# Files whose links are checked. The drafts are not updated, so their own
-# links are not checked; links into them are.
-LINKED = SPEC + [LOG, 'storage-sync-verification.md', 'CLAUDE.md']
+# Files whose links are checked.
+LINKED = SPEC + ['storage-sync-verification.md', 'CLAUDE.md']
 
 OPEN_FIELDS = ['Question', 'The text assumes', 'Details']
-CHOICE_FIELDS = ['Chosen', 'Instead of', 'Why', 'To change it later',
-                 'Details']
+CHOICE_FIELDS = ['Chosen', 'Instead of', 'Why', 'To change it later']
 MARKER = re.compile(r'\[(OPEN|AGENT CHOICE): ([^\]]+)\]')
-# Change notes and decision codes belong in the log and the commit messages.
+# Change notes and decision codes belong in the commit messages.
 LEFTOVER = re.compile(r'\b(Refined|Reconciled)\b|used to say'
                       r'|\b(D|T|CQ|OQ|GQ)\d{1,2}\b')
 
@@ -165,52 +160,6 @@ for kind, found in (('OPEN', open_entries), ('AGENT CHOICE', choice_entries)):
         if s not in marked[kind]:
             error('%s: entry %s has no [%s] marker in the text'
                   % (where, s, kind))
-
-# Slugs of answered questions, listed in the log's index.
-log = open(os.path.join(DOCS, LOG)).read()
-m = re.search(r'(?ms)^## Answered questions of the specification\n(.*?)(?=^#)',
-              log + '\n#')
-resolved = set(re.findall(r'(?m)^\| `([^`]+)` \|', m.group(1))) if m else set()
-if not m:
-    error('%s: no "Answered questions of the specification" section' % LOG)
-log_entries = log[:m.start()] if m else log
-scan = [(rel(p), open(p).read()) for p in spec_files] + [
-    ('CLAUDE.md', open(os.path.join(DOCS, 'CLAUDE.md')).read()),
-    (LOG, log_entries)]
-for path, text in scan:
-    for n, line in lines_outside_code(text):
-        for s in resolved:
-            # Slugs are named in code spans, markers and anchors; a bare
-            # word such as "exports" is ordinary text.
-            e = re.escape(s)
-            if re.search(r'`%s`|#%s\)|\[(OPEN|AGENT CHOICE):[^\]]*(?<![\w-])%s(?![\w-])'
-                         % (e, e, e), line):
-                error('%s:%d: answered question %s is still named'
-                      % (rel(path), n, s))
-
-# The log's rule pointers: "Rule: [Chapter](file): Section; Section; [Chapter]
-# (file): Section." Each section must be a heading of the chapter it follows.
-def headings(path):
-    return {re.sub(r'^#+ ', '', l).strip()
-            for _, l in lines_outside_code(open(path).read())
-            if re.match(r'^#{1,6} ', l)}
-
-
-for n, line in lines_outside_code(log_entries):
-    for rule in re.findall(r'Rule: (.*?)(?:\.(?:\s|$)|$)', line):
-        chapter = None
-        for part in rule.split('; '):
-            lm = re.match(r'\[[^\]]*\]\((storage-sync-next/[^)#]+)\)(?:: (.*))?$',
-                          part)
-            if lm:
-                chapter = os.path.join(DOCS, lm.group(1))
-                section = lm.group(2)
-            else:
-                section = part
-            if section and chapter and os.path.exists(chapter) \
-                    and section not in headings(chapter):
-                error('%s:%d: no section "%s" in %s'
-                      % (LOG, n, section, rel(chapter)))
 
 # Links.
 anchor_cache = {}

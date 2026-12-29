@@ -1,6 +1,6 @@
 # Choices made by agents
 
-**The owner decided none of these** and can come back to any of them. Agents may choose what can change at any time, and settle rules of internal correctness (the owner's permission is in the [decision log](../storage-sync-decisions.md#agent-choices)). An agent's choice is never recorded as the owner's, and it doesn't become the owner's because time has passed. Anything the owner has said they want to think about, or that has no recommendation, stays open.
+**The owner decided none of these** and can come back to any of them. Agents may choose what can change at any time, and settle rules of internal correctness. An agent's choice is never recorded as the owner's, and it doesn't become the owner's because time has passed. Anything the owner has said they want to think about, or that has no recommendation, stays open.
 
 An ordinary edge or data version that a command writes does not by itself rule out a choice. A choice is ruled out, and the item goes to the owner, usually in an earlier group, if changing it later would mean rewriting stored data or reading it differently, if devices must agree on it, if it could lose data, if it would be written by the migration, or if it would replace a decision of the owner's. These six choices depend on reading the condition that way: `mg-discarded-types`, `types-after-data-changes`, `split-without-conflict`, `split-and-deletions`, `version-order` and `type-detection-on-two-platforms`.
 
@@ -8,12 +8,11 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** A deletion that is a node's only current version stays in the local tables. No device drops it on its own. Deleting a node writes one only if the node had data (see Merge semantics: Deleting a node).
 - **Instead of:**
-  - *Let each device drop a lone deletion once every device has it.* This saves one small row for each node whose data was deleted. It isn't safe as a local step, although the draft calls it one. Devices drop at different times. Suppose B has dropped deletion `d` and A has not. B writes a new version `v`, and can no longer list `d` in its replaces list. A then holds `d` and `v` and shows a conflict, while B holds only `v`, and nothing makes them agree again.
+  - *Let each device drop a lone deletion once every device has it.* This saves one small row for each node whose data was deleted. It isn't safe as a local step. Devices drop at different times. Suppose B has dropped deletion `d` and A has not. B writes a new version `v`, and can no longer list `d` in its replaces list. A then holds `d` and `v` and shows a conflict, while B holds only `v`, and nothing makes them agree again.
   - *Remove them with ordinary operations.* A change could list the tags of lone deletions, once every device that isn't retired has them. Every device would then drop the same rows. But it adds operations to the history for good, to save small local rows.
   - *Let a deletion only kill versions and leave no row.* A concurrent edit would then win silently, against the decided rule that deleting against an edit is a conflict. So this isn't a real alternative.
-- **Why:** Keeping them needs no rule at all. Every device that has applied the same operations then has the same current versions. The cost is under 100 bytes a row, so 10,000 deleted nodes take under 1 MB (the draft's estimate).
+- **Why:** Keeping them needs no rule at all. Every device that has applied the same operations then has the same current versions. The cost is under 100 bytes a row, so 10,000 deleted nodes take under 1 MB (an estimate, not measured).
 - **To change it later:** Keeping the rows changes no stored operation, so a later program can still decide to remove them. The method with ordinary operations, above, needs no format change or migration. Version 1 already defines removals that kill data versions, and every device would apply them alike. Dropping rows locally would need a new rule that makes all devices agree first, so it should not be added as a local policy.
-- **Details:** [conflicts (opus), section 10, question 13](../storage-sync-drafts/conflicts-opus.md#10-open-questions-for-the-owner), [review question 8](../storage-sync-drafts/review-findings-questions.md#8-finding-nodes-that-survived-a-deletion)
 
 ## rebuild-local-graph
 
@@ -21,7 +20,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A separate `ge log rebuild` command, which separates local recovery from sync but adds another set of commands for recovery. Or no rebuild of local graphs in version 1, which needs less code. Their owner would then need a backup, or would have to sync a graph to repair its tables.
 - **Why:** A rebuild uses only the log, which every graph has. Running the command again is enough, so nothing has to run in the background.
 - **To change it later:** Change where the command is and how an interrupted rebuild goes on. The log and the tables it produces stay the same, so no migration is needed.
-- **Details:** [operation log question 7](../storage-sync-drafts/oplog-v2.md#7-graphs-without-a-remote-rebuilding-and-restoring-a-local-graph)
 
 ## directory-copies
 
@@ -47,7 +45,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** No warning, which gives no notice before the limit is reached. A confirmation with `--yes`, which needs a way to roll back, ask, and run the command again. A lower or higher size.
 - **Why:** The owner's whole graph is about 24 MB as a log, so no ordinary command comes near 64 MiB, and a change that does is worth knowing about. A warning needs no second run of the command.
 - **To change it later:** Change the writers. Stored operations and readers are not involved.
-- **Details:** [change hierarchy note, question 9.4](../storage-sync-drafts/change-hierarchy-2026-12.md#94-the-largest-change-a-writer-makes)
 
 ## change-size-measure
 
@@ -55,7 +52,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Measuring the effect on the database, or counting actions. Neither is known as the change grows, and neither matches what is uploaded and stored.
 - **Why:** The writer buffers encoded actions, so it knows this size at every step, and it is the size of the segment and of every device's copy.
 - **To change it later:** Change the writers. Readers accept any change of up to 4 GiB minus 60 bytes.
-- **Details:** [change hierarchy note, question 9.4](../storage-sync-drafts/change-hierarchy-2026-12.md#94-the-largest-change-a-writer-makes)
 
 ## large-change-threshold
 
@@ -63,7 +59,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A lower or higher size, such as 4 MiB, or 16 MiB as in the recommendation of `ios-large-changes`.
 - **Why:** An operation larger than the item cap is the one that is stored in chunk rows and decoded through the window, so one size marks both. It is about the size at which a group's second part used to start.
 - **To change it later:** Change the programs on a device together. It decides only batching, the lock and the check, never what a change does.
-- **Details:** [change hierarchy note, section 2](../storage-sync-drafts/change-hierarchy-2026-12.md#2-the-design-for-version-1)
 
 ## ios-large-changes
 
@@ -71,7 +66,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** The recommendation, which is to apply changes above 16 MiB only in the foreground or in a `BGProcessingTask`. It avoids repeated failures in short sessions, but needs a threshold, checks of the session and a rule for changes that failed before. The threshold is based on a guess, since iOS hasn't been measured.
 - **Why:** Repeating the transaction is already safe. The app in the foreground can apply a change that doesn't fit in a background session. Large changes are rare, so the simpler rule's extra work and battery use are acceptable. Meanwhile, other changes go on applying.
 - **To change it later:** Add a local rule to schedule large changes once iOS has been measured. Interrupted attempts leave nothing behind, so there is no state to migrate.
-- **Details:** [groups question 6](../storage-sync-drafts/groups-v2.md#6-large-groups-on-ios-old-question-8)
 
 ## long-write-lock
 
@@ -79,7 +73,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (1) Retrying `BEGIN IMMEDIATE` with no lock file. That is the simplest to build and to maintain. But a writer that waits can't tell a large change from a bug, and the status can't say that a large change is being written. (2) A `sync_state.applying` row with the device and size. It gives details, but covers only the engine's writes and stays after a crash until the engine starts again. (3) For the companions: leaving the WAL at its largest size after a long transaction, letting a large change fail partway when the disk fills, and reading through the engine's own connection, which blocks reads while a large change is applied.
 - **Why:** A large change is written and applied in one transaction, and is announced to the writers that wait for it, which rules out the simplest option. The lock file covers writers of all kinds and has no state that needs repair after a crash. The companions are local and cheap, and each removes a way in which a long transaction would hurt the device.
 - **To change it later:** Change how programs on a device coordinate, and upgrade these programs together. The companions are settings and checks of one device and can change with any release. The lock file holds no data, and nothing else depends on it, so this needs no database migration or format change.
-- **Details:** [groups question 4](../storage-sync-drafts/groups-v2.md#4-writers-blocked-by-a-long-write-wait-or-fail-old-questions-2-and-9)
 
 ## blocked-writers-wait
 
@@ -94,7 +87,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## tombstone-pruning
 
 - **Chosen:** A tombstone exists only for a tag whose change isn't applied yet. Applying the change deletes its tombstones.
-- **Instead of:** Keeping all tombstones, about 11,000 small rows a year on the draft's reference workload. That is correct too.
+- **Instead of:** Keeping all tombstones, about 11,000 small rows a year, around 0.5 MB, at 30 removals a day (an estimate). That is correct too.
 - **Why:** An applied change never applies again, so its tombstones do nothing. With an applied state on each change, the rule needs one condition and no cleanup job.
 - **Checked:** Two agents' models delete them this way, without a failure. In both, the condition is that the change was applied, not only received.
 - **To change it later:** Keep them, or prune them in another way. Tombstones are local. A rebuild makes them again.
@@ -106,7 +99,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Multipart uploads in version 1, which would accept larger files. They need different requests for each provider, a way to handle and delete unfinished parts, and rules for their ETags.
 - **Why:** One limit is much simpler, and the review says that none of the owner's files are near it. Local graphs need it too, since they can be synced later. The envelope of the largest blob is about 4.06 GiB: 4 GiB of content, 64 MiB of padding and about 1 MiB of chunk tags. This is below R2's limit of 5 GiB for one request, as given in the review. It is also below Azure's limit of 5,000 MiB for one Put Blob request (Microsoft's documentation, read on 2026-12-26).
 - **To change it later:** Add multipart uploads, or chunked data, and raise the writers' limit. With multipart uploads, the finished objects look the same to readers, so no existing blob changes. Chunked data is left out of version 1, and Blobs says what adding it later costs. Lowering the limit for another provider doesn't change existing blobs, but any above its limit can't be uploaded there.
-- **Details:** [review question 14](../storage-sync-drafts/review-findings-questions.md#14-blobs-above-the-providers-single-request-limit)
 
 ## join-before-key
 
@@ -114,7 +106,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Creating the store (or switching the graph, with `--merge`) and waiting with `key needed` until the key arrives. The user wouldn't have to retry. But a mistyped graph id, or iCloud Keychain being off, could leave an empty store that never syncs. A merge could leave a graph switched to a remote that it can't read.
 - **Why:** Nothing is left half done, and the command fails with the reason. Only the check is needed.
 - **To change it later:** Change the two commands to wait. Waiting for a key is something engines already do, and nothing about the choice is stored. No format change or migration.
-- **Details:** [encryption question 6](../storage-sync-drafts/encryption-v2.md#6-joining-before-the-key-has-arrived-old-question-5)
 
 ## key-code-prompt
 
@@ -122,7 +113,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** No prompt, only the code in settings. That is one screen and one message less. But the one copy that survives an iCloud Keychain reset depends on the owner finding it, and losing every key loses the content of every blob that no device holds.
 - **Why:** The loss can't be undone, the prompt is shown once, and it can be skipped.
 - **To change it later:** Change the screen or message. The key code format is permanent either way. No format change or migration.
-- **Details:** [encryption question 7](../storage-sync-drafts/encryption-v2.md#7-prompting-to-save-the-key-code-old-question-6)
 
 ## keychain-recheck
 
@@ -130,7 +120,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Reading the Keychain only at start and at each occasional format check. That reads the Keychain less often. But an engine without the graph's key does not run discovery, so a key that iCloud Keychain delivers could wait until the next start or format check.
 - **Why:** Reading the Keychain is local and makes no request, and a device that needs a key starts syncing soon after the key arrives.
 - **To change it later:** Change when the engine reads the Keychain. Nothing is stored and devices need not agree, so it needs no format change or migration.
-- **Details:** [decision log, Encryption](../storage-sync-decisions.md#encryption), [encryption, Keys on devices](../storage-sync-drafts/encryption-v2.md#keys-on-devices-new-paragraphs-in-sync-configuration)
 
 ## forget-keys-action
 
@@ -138,7 +127,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A "Forget this graph's keys on every device" action. It could clean up the key of a graph the owner no longer wants, including old graphs left behind after moving to a new graph to replace a key or after an aborted `ge sync add`. But it would be the one way to lose a graph's key everywhere with a click, and it would need warnings.
 - **Why:** Key items are tiny and cost nothing to keep, and avoiding a one-click irreversible key deletion outweighs tidying up leftover items in version 1.
 - **To change it later:** Add the action. It only deletes Keychain items, so it needs no format change or migration.
-- **Details:** [encryption question 9](../storage-sync-drafts/encryption-v2.md#9-a-forget-this-graphs-keys-on-every-device-action-old-question-7)
 
 ## conditional-write-failures
 
@@ -156,7 +144,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
   - A local-only retirement. That needs no bucket, but other devices would go on seeing the id as live, perhaps for good, and it would hold back a later blob collection.
 - **Why:** "Retired" always means that the status says so, on every device, and no new state is needed. `--force` still helps when the upload is blocked or too large but the bucket can be reached. To stop syncing offline, there is `ge sync pause`.
 - **To change it later:** Add the pending state, as a local schema change, and the rule that writes it before a rejoin. Statuses stay the same, so there is no format change or migration of stored data.
-- **Details:** [review question 12](../storage-sync-drafts/review-findings-questions.md#12-retire---force-when-the-bucket-cannot-be-reached), [response lost before or after commit](../storage-sync-verification.md#retrying-a-conditional-write)
+- **Details:** [response lost before or after commit](../storage-sync-verification.md#retrying-a-conditional-write)
 
 ## former-device-ids
 
@@ -164,7 +152,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Marking an old id as "formerly this device", and offering to retire it. If a copy still uses the id, the offer would retire the copy. Only the user knows which case it is. Or retiring it automatically, which has the same fault.
 - **Why:** It needs no rule. An old id shows the device's name, its short id and an old "last synced" date, which are enough to recognize it. An unused id costs one status read per discovery, and until the user retires it, no blob that went out of use after its last sync is collected (see Blobs: Collection and eviction).
 - **To change it later:** Add the mark. Only the display and one local key change.
-- **Details:** [Rejoining](retiring-pausing-and-rejoining.md#rejoining), [review question 16](../storage-sync-drafts/review-findings-questions.md#16-ids-a-device-used-to-hold)
+- **Details:** [Rejoining](retiring-pausing-and-rejoining.md#rejoining)
 
 ## typing-system-labels
 
@@ -172,7 +160,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** The names in the hierarchy as well, or instead. They would find a system label even without its entry, but with a second lookup rule for the same texts. With both, a removed entry would have no effect.
 - **Why:** The decided rule for a bare text already says "only through an index entry". Every program ensures the entries of the system labels that are meant to be typed, keyed by the same texts, so a second rule would add nothing. It is the simplest finished rule.
 - **To change it later:** Change only the lookup in the CLI. The edges store label ids, and the hierarchy and the entries both stay, so nothing stored needs to change.
-- **Details:** [label index, sections 4](../storage-sync-drafts/label-index-opus.md#4-lookup-and-display) and [5](../storage-sync-drafts/label-index-opus.md#5-decisions-this-changes) and [label types, question 4](../storage-sync-drafts/label-types-v2.md#4-open-questions-for-the-owner)
 
 ## mg-discarded-types
 
@@ -180,7 +167,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Leave the types of the discarded data behind: the survivor doesn't get a wrong type, but `mg` gets a rule for the type tree, the only one of its kind.
 - **Why:** It has no special case. Readers already show what the content is when it is on the device, and the user can remove a wrong type.
 - **To change it later:** Change only what `mg` writes from then on. These are ordinary edges, so the format stays. Wrong types from earlier merges stay until someone corrects them, as they do now, and need no migration.
-- **Details:** [types and extensions question 7](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
 ## types-and-extensions-together
 
@@ -208,7 +194,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Store a preferred mark as another edge: every program would make the same choice, but there would be one more thing to set, keep up to date and resolve.
 - **Why:** It stores nothing, and programs can show different kinds of data anyway.
 - **To change it later:** Change only how programs read types. A mark can be added later as ordinary edges. It needs no format change or migration, since a node without a mark uses this rule.
-- **Details:** [types and extensions question 8](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
 
 ## import-edge-cases
 
@@ -234,7 +219,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) A shared table with one name for each kind of file, to keep up to date in two programs. (b) A library that finds types in both programs, instead of `file` and `UTType`. (c) Rewriting stored types when a program names them differently, which makes many files look modified.
 - **Why:** The app imports no files yet, so a table would do nothing. The migration is done by `ge` alone, so the owner's files all get names from one program. Whether `UTType` and `file` name the owner's kinds alike hasn't been checked.
 - **To change it later:** Add a table before the app gets imports, if the names differ. Types that are stored by then can be merged by hand.
-- **Details:** [How a type is found](imports-types-and-migration.md#how-a-type-is-found), [types and extensions question 10](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+- **Details:** [How a type is found](imports-types-and-migration.md#how-a-type-is-found)
 
 ## split-without-conflict
 
@@ -242,7 +227,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Remove this use until unmerging is designed. `split` would need two contents, and there would be no way to undo a merge by hand. The owner decided that `split` works here, so only the owner can remove it. Make a new node without copies of the edges: fewer edges to remove, but the user must add those that belong to it.
 - **Why:** The decision says that `split` works without a conflict, as the undo of a merge, but not what it does. This gives it the same meaning as on a conflict, and loses nothing.
 - **To change it later:** Change only what the command writes from then on. Its writes are ordinary adds, so nodes that were already split stay valid, and nothing is migrated.
-- **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
 
 ## split-and-deletions
 
@@ -250,7 +234,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** If there is only one content, treat `split` as keeping it: no error, but it silently chooses the edit over the deletion. Let the node keep the deletion if it is the oldest or is named: this follows "keeps the oldest version" literally, but empties the node the user is at, and moves its content to another.
 - **Why:** A node for a deletion would be an empty copy. Refusing leaves the choice to the user and loses nothing.
 - **To change it later:** Change only the check in the command. It can be relaxed at any time. Nothing stored depends on it.
-- **Details:** [Opus, section 4.4](../storage-sync-drafts/conflicts-opus.md#44-split) and [Fable, section 4.6](../storage-sync-drafts/conflicts-fable.md#46-split-pv)
 
 ## version-names
 
@@ -258,7 +241,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Print 8 digits and require at least 4: printed names are less likely to become ambiguous, but they are longer, and there is a minimum to remember. Always print 6: simpler, but it could print a name that can't be typed back.
 - **Why:** The decided examples have 6 digits. Contents are compared only within one node, so a longer name or a minimum isn't needed. A prefix that becomes ambiguous fails and changes nothing.
 - **To change it later:** Change only what `ge` prints and accepts. Names are never stored. Longer names still work, and a minimum could break saved scripts that use shorter ones.
-- **Details:** [Opus, section 3](../storage-sync-drafts/conflicts-opus.md#3-what-readers-see) and [Fable, section 4.1](../storage-sync-drafts/conflicts-fable.md#41-referring-to-a-version-pv)
 
 ## version-order
 
@@ -266,7 +248,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Put imported versions first, or last: this treats unknown times alike, but needs the missing mark on their rows. Order by the content's hash if versions have the same time: the deletion then needs a rule of its own.
 - **Why:** Every device has these fields for every version, so the order is total and the same everywhere.
 - **To change it later:** Change only the sort, and the content that `split` keeps when none is named. The order isn't stored. Nodes that were already split stay as they are.
-- **Details:** [review question 18](../storage-sync-drafts/review-findings-questions.md#18-split-on-a-node-without-a-conflict-and-the-order-of-imported-versions)
 
 ## listing-markers
 
@@ -274,15 +255,13 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** Short marks such as `!data` and `!merged`: shorter lines, but users must learn them. A note that lists the ids of the labels: easier to find them, but long for many labels, and the listing already shows the ids.
 - **Why:** They are readable without an explanation. The owner decided that there are markers and notes, but not their text.
 - **To change it later:** Change only the output text. It is not stored. Scripts that read it would need changes.
-- **Details:** [Opus, section 4.5](../storage-sync-drafts/conflicts-opus.md#45-every-other-command), [Fable, section 4.8](../storage-sync-drafts/conflicts-fable.md#48-ls), and [Fable on labels, section 1.2](../storage-sync-drafts/labels-fable-v3.md#12-one-behaviour-while-the-text-is-unknown)
 
 ## app-conflict-screen
 
 - **Chosen:** The app shows the contents in a section of the node screen, "Conflicting versions", with Keep this version (or Delete the data) and Keep both or all. Nodes in conflict and labels with a name in conflict have badges.
 - **Instead of:** A list without previews: less to build, but the user must open each version. Another confirmation before each choice: fewer mistakes, but another step for a choice that is already explicit. A screen that lists every conflict: easier to find them, but the owner decided against such a list.
-- **Why:** Both conflict drafts have these rows, actions and badges. This uses the same actions as `ge` and adds no new idea.
+- **Why:** This uses the same actions as `ge` and adds no new idea.
 - **To change it later:** Change only the app's screens. The actions write the same changes as `ge`.
-- **Details:** [Opus, section 5](../storage-sync-drafts/conflicts-opus.md#5-the-app) and [Fable, section 5](../storage-sync-drafts/conflicts-fable.md#5-the-app)
 
 ## place-in-the-entry
 
@@ -297,10 +276,9 @@ An ordinary edge or data version that a command writes does not by itself rule o
 ## node-times-table
 
 - **Chosen:** `node_time (n, created_wall, created_counter, modified_wall, modified_counter)`, keyed by node id, every time column nullable for an unknown time, and no index on the times. Searches by date add their indexes when they are designed.
-- **Instead of:** (a) Times as columns of a table per node. There is no such table: a node's existence is derived from tags, edges and data. (b) Times cached per tag, as the date-tree drafts did, which was decided against. (c) Indexes on the times now, which cost space and writes on every change before any query uses them.
+- **Instead of:** (a) Times as columns of a table per node. There is no such table: a node's existence is derived from tags, edges and data. (b) Times cached per tag, which was decided against. (c) Indexes on the times now, which cost space and writes on every change before any query uses them.
 - **Why:** It is the smallest table for them, and it keeps a row for nodes that no longer exist, as the text requires.
 - **To change it later:** A local schema migration, or a rebuild, which recomputes the times from the changes.
-- **Details:** [compaction, what a snapshot holds](../storage-sync-drafts/compaction-v2.md#snapshots)
 
 ## local-key-lookup
 
@@ -308,7 +286,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) Storing the Keychain item under `<graph id hex>` alone. That needs no `sync_state.key_id`, but two copies racing `ge sync add` would write different keys under the same iCloud Keychain account and create a Keychain conflict, and adding rotation later would need a Keychain migration. (b) Falling back to the remote's header whenever the recorded Keychain item is absent. That could silently switch a database to a different key than the one it was initialized with. (c) Refusing `add` if there are several keys. Two copies that each stored a key and then stopped would leave a graph that can't be added anywhere, and no command could help.
 - **Why:** Storing `key_id` in `sync_state` keeps raw keys out of SQLite, avoids extra remote fetches on startup, prevents silent key switching, and verifying `hkdf(K, G)` stops a corrupted Keychain item from causing an engine to treat valid objects as junk and overwrite them.
 - **To change it later:** Local `sync_state` and Keychain lookup logic only; no bucket format changes.
-- **Details:** [Encryption: Finding the key](encryption.md#finding-the-key), [decision log, Encryption](../storage-sync-decisions.md#encryption).
+- **Details:** [Encryption: Finding the key](encryption.md#finding-the-key)
 
 ## first-sync-pending
 
@@ -317,7 +295,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The owner decided that a graph which is already there is refused, and that an interrupted first sync goes on if the directory lists its device, also among others. The flag makes the engine keep to both after a crash.
 - **Checked:** The race for the create, in [a model](../storage-sync-verification.md#who-created-the-directory). A second model visits every state with the new id that `add` draws (`verification/test_first_sync.py`), without a failure.
 - **To change it later:** Change local startup. The bucket's format doesn't change.
-- **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged), [decision log, Encryption](../storage-sync-decisions.md#encryption)
+- **Details:** [First sync](encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
 
 ## new-id-when-added
 
@@ -439,7 +417,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 
 - **Chosen:** On Azure, each device has a service SAS bound to a stored access policy of its own. The SAS is the secret, and the policy's name is the id. A SAS without a policy is refused.
 - **Instead of:** (a) An Entra ID service principal for each device, which has no limit of five devices, but needs a tenant, a client id and a secret that expires, and an engine that fetches tokens. (b) The account key, which gives every device full access to the whole account and can't be revoked for one device.
-- **Why:** It fits the credentials that the programs store already, and the devices that the decision log reckons with, at most three Macs and a phone, stay within five.
+- **Why:** It fits the credentials that the programs store already, and the owner's devices, at most three Macs and a phone, stay within five.
 - **To change it later:** Add service principals beside it. Neither the format nor stored data changes.
 - **Details:** [What a provider must offer](object-storage.md#what-a-provider-must-offer)
 
@@ -513,7 +491,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Version 1 never applies a change twice. Its state changes in the same transaction, and a rebuild empties the tables first.
 - **Checked:** The merge model was run again. Applying 20 operations a second time changed none of 300 histories with tombstones kept, and all 300 after covered ones were pruned. That no path applies an operation twice was only reasoned from the text.
 - **To change it later:** Change the text. Nothing stored changes.
-- **Details:** [State is a function of the operations](merge-semantics.md#state-is-a-function-of-the-operations), [decision log, 6.5](../storage-sync-decisions.md#blobs-and-evolution-batch-6)
+- **Details:** [State is a function of the operations](merge-semantics.md#state-is-a-function-of-the-operations)
 
 ## label-text-wait-spelling
 
@@ -549,7 +527,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The order is the one a reader expects, and is the same on every device. One note is enough, since the conflict is on the label and not on its edges.
 - **Checked:** The order and the note are built and tested in `ge`. The app's order wasn't looked at.
 - **To change it later:** Change the output.
-- **Details:** [conflicts (Opus), section 6](../storage-sync-drafts/conflicts-opus.md#6-labels)
 
 ## naming-a-stub
 
@@ -568,7 +545,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** Nothing is lost, only an extra node stays, and it needs no work.
 - **Checked:** The documentation of `ge`.
 - **To change it later:** Change `ge`.
-- **Details:** [URL imports: U2](../storage-sync-decisions.md#url-imports-and-file-hashes-from-34)
+- **Details:** [URL imports](imports-types-and-migration.md#url-imports)
 
 ## sd-output
 
@@ -614,7 +591,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The owner decided that writers keep a segment of several changes within 4 MiB. One limit for all writers is the simplest.
 - **Checked:** Only arithmetic. That the owner's rule covers merged segments is an agent's reading.
 - **To change it later:** Change the engine. Readers accept segments of up to 4 GiB.
-- **Details:** [Segments](object-storage.md#segments), [compaction question 6](../storage-sync-drafts/compaction-v2.md#6-fan-in-and-cap-old-question-3)
+- **Details:** [Segments](object-storage.md#segments)
 
 ## rollout
 
@@ -649,7 +626,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** (a) Keeping such a day as an ordinary node. It then no longer says which day it was, and links to `import-dates` and `file-hashes` need another rule. (b) Keeping it under `import-dates`, which the owner removes completely. (c) Dropping the links with a printed list, which is easy to miss.
 - **Why:** Refusing loses nothing and needs one check. The work is small: in the owner's graph, 30 links at 6 nodes. 25 of them are at 4 day or month nodes, and 5 only lead to `import-dates` or `file-hashes`. Every one of the owner's 22,266 URL links is a URL that can be split.
 - **Gives up:** The user has to tidy up before the import. Links from `sequence-ids` to these nodes (564) are dropped without asking, since they only hold the old number of a node that is gone.
-- **Checked:** Two agents. The [counts](../storage-sync-decisions.md#migration-and-node-file-graphs) are of 2026-12-23. `ge` never makes such links itself: the only one that it adds to these two nodes comes from `system-nodes`. The import is built in `ge`.
+- **Checked:** Two agents. The counts are of 2026-12-23. `ge` never makes such links itself: the only one that it adds to these two nodes comes from `system-nodes`. The import is built in `ge`.
 - **To change it later:** Change the import. Nothing is stored.
 - **Details:** [Importing node files](imports-types-and-migration.md#importing-node-files)
 
@@ -678,7 +655,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** It is the structure of tags again. That files are members of a type in two steps, such as `image/png`, comes with the owner's answer on types, and isn't an agent's choice.
 - **Checked:** The owner's graph has no edges under either node. An agent made and listed such a type with today's `ge`, on graphs of both kinds.
 - **To change it later:** Change the commands. Types set by hand until then can be moved with `mg`.
-- **Details:** [Media types and file extensions](imports-types-and-migration.md#media-types-and-file-extensions), [types and extensions question 1](../storage-sync-drafts/types-extensions.md#4-open-questions-for-the-owner)
+- **Details:** [Media types and file extensions](imports-types-and-migration.md#media-types-and-file-extensions)
 
 ## type-with-first-data
 
@@ -704,7 +681,6 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The hierarchy is written first, so there is no other label with these texts at that point. One can arise later, if a user edits another label's text or a new version adds a text that is in use. Twins are read as one, also as keys of the index, so nothing goes wrong then.
 - **Checked:** Two agents, by reasoning over the rules for twins, the index and repair. One agent, by reading, for a renamed label. The implementation session reports that both programs no longer have the exception.
 - **To change it later:** Change the programs. Nothing stored changes.
-- **Details:** [review question 11](../storage-sync-drafts/review-findings-questions.md#11-editing-the-hard-coded-plain-labels-of-the-hierarchy)
 
 ## schema-version-four
 
@@ -712,7 +688,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Instead of:** A migration from version 2, which would have to compute an id for each change and rewrite every removal. From version 3, it would have to add two fields to each change, which changes every id. Or using an old number again, with which an older program would open a database that it misreads.
 - **Why:** When this was chosen, the format wasn't frozen, and the owner makes no SQLite graphs before the switch, as the implementation session reports.
 - **To change it later:** Write a migration, as long as nobody has deleted the old databases.
-- **Details:** [Schema](local-database.md#schema), [The prototype is disposable](../storage-sync-decisions.md#foundations-of-the-format)
+- **Details:** [Schema](local-database.md#schema)
 
 ## copies-keep-their-id
 
@@ -730,7 +706,7 @@ An ordinary edge or data version that a command writes does not by itself rule o
 - **Why:** The user can't do more than run the repair everywhere. After that, the number in the status is enough.
 - **Checked:** One agent, by reading.
 - **To change it later:** Change the programs. Nothing in the format changes.
-- **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks), [decision log](../storage-sync-decisions.md#the-operation-log-as-the-definitive-copy)
+- **Details:** [What the bucket lacks](discovery-and-upload.md#what-the-bucket-lacks)
 
 ## listing-age-limit
 

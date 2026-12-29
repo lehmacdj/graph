@@ -1,6 +1,0 @@
-spec           300 runs; runs with violations: none
-  per spec run, on average: current data versions 10.6, deferred for drift 24.1, import operations 13.5, invalid operations 8.2, live edge tags 9.3, nodes in conflict 2.6, operations 166.8, tombstones 131.3
-drop-times     300 runs; runs with violations: converge: 300, function: 300
-skip-advance   300 runs; runs with violations: drift: 150, hlc-cause: 138
-cap-advance    300 runs; runs with violations: drift: 150, hlc-cause: 138
-applying again 300 runs; state changed with tombstones kept: 0; after pruning covered tombstones: 300

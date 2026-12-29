@@ -1,6 +1,6 @@
 # Open questions
 
-Sorted by when each must be answered, which follows what a wrong answer would cost later. Each group's heading says what that cost is. The independent check of this order is recorded in the [decision log](../storage-sync-decisions.md#how-open-questions-are-sorted). Entries marked "New" either came up while this document was written, or are known items that were narrowed, moved or given a place here. Their place is only a suggestion.
+Sorted by when each must be answered, which follows what a wrong answer would cost later. Each group's heading says what that cost is. Entries marked "New" either came up while this document was written, or are known items that were narrowed, moved or given a place here. Their place is only a suggestion.
 
 **The next conversation.** None is planned: no question is left.
 

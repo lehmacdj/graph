@@ -6,7 +6,7 @@ The local store is built: `ge` and Nodal can create and edit SQLite graphs with 
 
 ## How to read this document
 
-- **Text without a marker** is decided. The reasons are in the [decision log](storage-sync-decisions.md). New rules are written only in this specification. If this document contradicts a decision in Part 1 of the decision log that no later answer has changed, that is a mistake in this document.
+- **Text without a marker** is decided, and counts as the owner's decision. A rule has its reason with it where somebody might otherwise undo it or suggest a rejected alternative again. New rules are written only in this specification.
 - **`[OPEN: name]`** marks text that depends on a question the owner has not answered. The text usually follows the recommended answer so that the document reads as a whole, but nobody has decided it. Each question is listed in [Open questions](storage-sync-next/open-questions.md).
 - **`[AGENT CHOICE: name]`** marks something an agent chose. **The owner did not decide it** and can come back to it at any time. Only things that can change without a new format version or a migration are chosen this way. A few were chosen before the format was frozen and are frozen with it now; their entries say so. Each choice is listed in [Choices made by agents](storage-sync-next/choices-made-by-agents.md), with its alternatives. It stays an agent's choice until the owner decides otherwise.
 - **(permanent)** marks a rule that stored data or every reader depends on. Since the format is frozen, changing it takes a new format version. A rule can be both permanent and open.
@@ -19,13 +19,11 @@ The [verification tracker](storage-sync-verification.md) lists formal checks, co
 
 **What has been checked.** Two independent agents compared this document with its sources, and the differences they found are fixed or listed as open questions:
 
-- Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The drafts' specification text was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply.
+- Each rule they found in Part 1 of the decision log was compared with this document in writing, by one agent. The specification text of the design drafts was compared too, some of it less closely. So were the conflicts, `mg`, rename and move, labels, label types and date tree drafts, and the parts of the setup draft that still apply. The log and the drafts are in the history: `git show c19a5389:docs/storage-sync-decisions.md`, and `docs/storage-sync-drafts/` of the same commit.
 - What was still open when this document was written was compared with the open questions and agent choices, row by row, and that comparison was checked by a second agent. Each item is an open question or an agent choice here, or was answered or became moot.
 - Not done: comparing the text on naming changes by a hash, and on everything that follows from it, with its sources by a second agent. Its rules were checked in two models, not against the real bytes.
 - Not done: checking every new open question against its sources. Check a question's sources before asking it.
 - Nothing here was checked against provider documentation or SDK headers, and only a few facts were checked against the code.
-
-The design drafts must stay readable, because the open questions and agent choices link to them for their full options.
 
 ## Chapters
 

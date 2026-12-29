@@ -46,7 +46,7 @@ Two consequences are accepted. A later edit can show before the one that waits. 
 
 Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. The three permanent keys and the computation of the id stay the same in every version. For now, anything new in a change, a further detail included, comes with a new format version. The owner treats the protocol as unstable until they have used it for a while, and as its only user finds a new version cheap. Readers keep an unknown action kind or key in a version-1 change until an upgrade, as they do an unknown version, so no edit is lost if a program breaks this rule.
 
-The [decision on unknown fields](../storage-sync-decisions.md#blobs-and-evolution-batch-6) puts no writer restriction on what a new field may mean. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field. A way to add details without a new version will probably be wanted later, and a later format version can introduce it with its own marking.
+No rule restricts what a new field may mean to its writer. None is needed, because version-1 programs pass on changes byte for byte. Readers ignore no field. A way to add details without a new version will probably be wanted later, and a later format version can introduce it with its own marking.
 
 These are deliberately left for later:
 

@@ -22,14 +22,6 @@ regexTarget = "line"
 regexes = ['''keyAlphabet = "0123456789abcdefghjkmnpqrstvwxyz"''']
 
 [[allowlists]]
-description = "Prose about keys, followed by the name of a draft"
-targetRules = ["generic-api-key"]
-condition = "AND"
-regexTarget = "match"
-paths = ['''^docs/storage-sync-drafts/spec-audit\.md$''']
-regexes = ['''encryption-v2''']
-
-[[allowlists]]
 description = "Made-up keys in the examples that ge and the app share"
 targetRules = ["generic-api-key"]
 condition = "AND"

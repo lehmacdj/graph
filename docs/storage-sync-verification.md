@@ -4,7 +4,7 @@ The [specification](storage-sync-next.md) owns the rules. This tracker records e
 
 **Two designs.** Changes are now [named by their hashes](#changes-named-by-their-hashes). Earlier checks assumed a device id and a position in its log instead. The models of that design were removed. They are in the parents of the commits "Remove the checks of the old naming" and "Remove the models of whole engines with positions". Where a result below comes from them, the text says so. [Collecting blobs later](#collecting-blobs-later) still uses version vectors, and has to be checked again before the command is designed.
 
-Version 1 uses [one fixed key per graph](storage-sync-decisions.md#encryption). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
+Version 1 uses [one fixed key per graph](storage-sync-next/encryption.md#graph-keys). The earlier rotation and key-dependent deletion experiments are archived in revision `b60a616d` under `verification/` and in that revision's copy of this tracker.
 
 [Rules and what checks them](#rules-and-what-checks-them) · [Before building](#what-to-decide-before-building) · [Run the checks](#reproduce) · [Work queue](#work-queue) · [How to add evidence](#how-to-add-evidence)
 

@@ -17,7 +17,7 @@ This document doesn't fix the order of the work. Whoever builds it decides, with
 - **Both implementations read one file,** [`shared/system-nodes.json`](../../shared/README.md), which defines the system nodes, their ids and names, the hierarchy, and which system labels are indexed. How each build includes it is up to the implementation.
 - **No index on `change.previous`.** Finding the last ids needs the changes that no other names as its previous one. Measured on 2026-12-25 by the implementation session with 1,000,000 changes, that takes about a second with the index and without it, and 70 ms with 100,000.
 
-Choices that concern only the code are not in this document. The decided ones are in the decision log, under Label types in the code and, for node times as an effect, under Clocks and times. The rest of the label types design is in its draft.
+Choices that concern only the code are not in this document.
 
 ## Left for later
 
