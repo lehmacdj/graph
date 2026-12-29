@@ -460,6 +460,8 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#asksAboutAn
 [[rule]]
 section = "new-devices"
 text = "`ge sync status` and the app then say to run the join again, and name the entry's graph and bucket."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#entryComesFirst"]
+gap = "The app's words are not checked."
 ge = "-"
 
 [[rule]]
