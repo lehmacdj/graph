@@ -62,9 +62,6 @@ data GoldenTest = GoldenTest
     -- data, as a Haskell string literal); see 'writeBaseGraph' for the
     -- lines that damage the node files
     baseGraph :: Maybe ByteString,
-    -- | Relative path (from the root of the project) to a graph to use as a
-    -- template for the temporary graph that the test is run on.
-    template :: Maybe ByteString,
     -- | Whether the input is one command line given to @ge -e@ (the section
     -- is then headed @expression@) instead of the REPL's standard input
     oneShot :: Bool,
@@ -82,16 +79,9 @@ data GoldenTest = GoldenTest
   }
   deriving (Eq, Show)
 
-pathForTemplate :: ByteString -> FilePath
-pathForTemplate = ("../examples" </>) . unpack . decodeUtf8
-
--- | Whether the test is one-shot and its template
-pInputHeader :: Parser (Bool, Maybe ByteString)
-pInputHeader = (<?> "input header") $ do
-  oneShot <- (string "input" $> False) <|> (string "expression" $> True)
-  (oneShot,) <$> optional (string "@example:" *> takeTill isEqualsSign)
-  where
-    isEqualsSign = (== 61)
+pInputHeader :: Parser Bool
+pInputHeader =
+  (string "input" $> False) <|> (string "expression" $> True) <?> "input header"
 
 pSectionHeader :: Parser a -> Parser a
 pSectionHeader p =
@@ -133,8 +123,8 @@ pGoldenTest = (<?> "golden test") do
             "an input header"
             (void . lookAhead $ pSectionHeader pInputHeader)
       )
-  (oneShot, template) <- pSectionHeader pInputHeader <?> "input header"
-  GoldenTest baseGraph template oneShot
+  oneShot <- pSectionHeader pInputHeader <?> "input header"
+  GoldenTest baseGraph oneShot
     <$> body (if oneShot then "expression" else "input") "stdout"
     <*> (unterminated <$> body "stdout" "stderr")
     <*> ( unterminated
@@ -195,10 +185,7 @@ renderGoldenTest :: GoldenTest -> LByteString
 renderGoldenTest GoldenTest {..} =
   concat
     [ maybe "" ((sectionHeader "graph" <>) . fromStrict) baseGraph,
-      sectionHeader
-        ( (if oneShot then "expression" else "input")
-            <> maybe "" ("@example:" <>) template
-        ),
+      sectionHeader (if oneShot then "expression" else "input"),
       fromStrict input,
       sectionHeader "stdout",
       fromStrict (terminated stdOut),
@@ -233,7 +220,7 @@ runGraphEditor test = runGraphEditorOn pure test \graph ran -> do
 runGraphEditorOn ::
   (FilePath -> IO FilePath) -> GoldenTest -> (FilePath -> GoldenTest -> IO a) -> IO a
 runGraphEditorOn prepare test@GoldenTest {..} look =
-  againIfKilled . withTempGraph (pathForTemplate <$> template) $ \nodeFiles ->
+  againIfKilled . withEmptyTempGraph $ \nodeFiles ->
     withSystemTempDirectory "ge-data" $ \dataHome -> do
       for_ baseGraph (writeBaseGraph nodeFiles)
       tmpGraph <- prepare nodeFiles
@@ -527,7 +514,7 @@ runGeWith variables graph arguments toStdin =
 mkAdviceTest :: FilePath -> TestTree
 mkAdviceTest path = testCase (takeBaseName path) do
   golden <- either (assertFailure . ((path <> ": ") <>)) pure . parseGoldenTest =<< B.readFile path
-  for_ golden.baseGraph \graph -> againIfKilled $ withTempGraph Nothing \directory -> do
+  for_ golden.baseGraph \graph -> againIfKilled $ withEmptyTempGraph \directory -> do
     writeBaseGraph directory graph
     (fixed, fixOut, fixErr) <- runGe directory ["-e", "fix"] ""
     if fixed /= 0
@@ -566,7 +553,7 @@ spec_regexAnchors = againIfGeIsKilled do
       finds :: (HasCallStack) => String -> [Int] -> Spec
       finds path expected =
         it (path <> " finds " <> show expected) $
-          withTempGraph Nothing \directory -> do
+          withEmptyTempGraph \directory -> do
             writeBaseGraph directory graph
             (code, out, err) <- runGe directory ["-e", "ls " <> path] ""
             (code, err) `shouldBe` (0, "")
@@ -591,7 +578,7 @@ spec_regexAnchors = againIfGeIsKilled do
 spec_dryRun :: Spec
 spec_dryRun = againIfGeIsKilled do
   it "says what a change would delete, then what it would write, by file name" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       -- the origin -t-> each of sixty nodes -c-> a node of its own; deleting
       -- the sixty deletes their files and writes those of their neighbours.
       -- (No two of the ids differ only in the case of a letter: such file
@@ -630,7 +617,7 @@ spec_dryRun = againIfGeIsKilled do
       for_ [1 .. 5 :: Int] \_ -> dryRun `shouldReturn` (code, out, err)
       directoryAsItIs directory `shouldReturn` before
   it "says what opening the graph would add, and adds nothing" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       -- a graph that has none of the system nodes, and a command that reads
       writeBaseGraph directory "no system nodes\n0 -a-> 1\n"
       before <- directoryAsItIs directory
@@ -649,7 +636,7 @@ spec_dryRun = againIfGeIsKilled do
                             <> " @0daCJjMrQel8, "
                         )
   it "says what mk would create, and creates nothing" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       writeBaseGraph directory "0 -a-> 1\n"
       before <- directoryAsItIs directory
       (code, out, _) <- runGe directory ["--dry-run", "-e", "mk a/b"] ""
@@ -697,7 +684,7 @@ spec_oneDecision = againIfGeIsKilled do
         ]
       writesNothing damaged command =
         for_ [[], ["--dry-run"]] \mode ->
-          withTempGraph Nothing \directory -> do
+          withEmptyTempGraph \directory -> do
             writeBaseGraph directory damaged
             before <- directoryAsItIs directory
             (code, out, err) <- runGe directory (mode <> ["-e", command]) ""
@@ -739,7 +726,7 @@ spec_oneDecision = againIfGeIsKilled do
     -- on an undamaged graph; in a dry run every step finds the files as they
     -- were, so the commands there are ones whose steps don't build on each
     -- other
-    for_ [False, True] \dry -> withTempGraph Nothing \directory -> do
+    for_ [False, True] \dry -> withEmptyTempGraph \directory -> do
       writeBaseGraph directory graph
       let several =
             [ ("at (a + h) mk z", True),
@@ -776,7 +763,7 @@ spec_oneDecision = againIfGeIsKilled do
         ]
   for_ afterWriting \(command, expected) ->
     it (command <> " ends in a dry run as it does in the real run") $
-      for_ [False, True] \dry -> withTempGraph Nothing \directory -> do
+      for_ [False, True] \dry -> withEmptyTempGraph \directory -> do
         writeBaseGraph directory neighbour
         before <- directoryAsItIs directory
         (code, _, err) <-
@@ -833,7 +820,7 @@ spec_unusableNodeFiles = againIfGeIsKilled do
         -- it is there, and no command says that it isn't
         err `shouldNotContain` "there is no 000000000002.json"
   for_ forms \(name, make, why) -> describe ("a node file that is " <> name) do
-    let damaged test = withTempGraph Nothing \directory -> do
+    let damaged test = withEmptyTempGraph \directory -> do
           writeBaseGraph directory graph
           make directory n2
           before <- directoryAsItIs directory
@@ -864,7 +851,7 @@ spec_unusableNodeFiles = againIfGeIsKilled do
       doesPathExist (directory </> "elsewhere") `shouldReturn` False
   for_ forms \(name, make, why) ->
     it ("opens a graph whose origin is " <> name <> ", with a warning") $
-      withTempGraph Nothing \directory -> do
+      withEmptyTempGraph \directory -> do
         writeBaseGraph directory graph
         make directory nilNID
         (code, _, err) <- ge directory "nid"
@@ -876,7 +863,7 @@ spec_unusableNodeFiles = againIfGeIsKilled do
         err' `shouldContain` why
         err' `shouldNotContain` "there is no 000000000000.json"
   it "still uses a symbolic link to a node file as that node file" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       writeBaseGraph directory graph
       renameFile (metadataFile directory n2) (directory </> "elsewhere.json")
       createFileLink (directory </> "elsewhere.json") (metadataFile directory n2)
@@ -887,7 +874,7 @@ spec_removeDryRun :: Spec
 spec_removeDryRun = againIfGeIsKilled do
   let graph = "0 -a-> 1\n0 -b-> 2\n2 -c-> 1\n2 -d-> 2\n"
       -- what a command prints, and that it wrote nothing
-      dryRun command = withTempGraph Nothing \directory -> do
+      dryRun command = withEmptyTempGraph \directory -> do
         writeBaseGraph directory graph
         before <- directoryAsItIs directory
         result <- runGe directory ["-e", command] ""
@@ -932,7 +919,7 @@ spec_removeDryRun = againIfGeIsKilled do
 spec_keptFilesOfDeletedNode :: Spec
 spec_keptFilesOfDeletedNode = againIfGeIsKilled $
   it "lists the kept files that a dry run would delete with a node, and deletes them" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       writeBaseGraph directory "0 -a-> 1\n0 -b-> 2\n2 -c-> 1\n"
       let kept = map ((directory </>) . ("000000000002.json.unparsable" <>)) ["", "-2"]
       for_ kept (`B.writeFile` "{not json")
@@ -962,7 +949,7 @@ spec_writeFailures = againIfGeIsKilled do
         (code, out, err) <- runGe directory ["-e", command] ""
         pure (code, unpack (decodeUtf8 out), unpack (decodeUtf8 err))
   it "refuses a change that can't write a node file, and writes nothing" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       writeBaseGraph directory "0 -a-> 1\n"
       let file = metadataFile directory (smallNID 1)
       readOnly file do
@@ -982,7 +969,7 @@ spec_writeFailures = againIfGeIsKilled do
       (checked, _, _) <- ge directory "fsck"
       checked `shouldBe` 0
   it "refuses a change that can't create a node file, and writes nothing" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       writeBaseGraph directory "0 -a-> 1\n"
       readOnly directory do
         before <- directoryAsItIs directory
@@ -1005,7 +992,7 @@ spec_writeFailures = againIfGeIsKilled do
           _ -> expectationFailure ("said " <> err)
         directoryAsItIs directory `shouldReturn` before
   it "says that a node was deleted although its data could not be removed" $
-    withTempGraph Nothing \directory -> do
+    withEmptyTempGraph \directory -> do
       writeBaseGraph directory "0 -a-> 1\n0 -b-> 2\n"
       let data1 = legacyNodeDataFile directory (smallNID 1)
       createDirectory data1
@@ -1033,7 +1020,7 @@ spec_unreadableData = againIfGeIsKilled do
   let one = smallNID 1
       two = smallNID 2
       -- a graph with data at 1 and 2, or only at 2
-      withData ones test = withTempGraph Nothing \directory -> do
+      withData ones test = withEmptyTempGraph \directory -> do
         writeBaseGraph directory $
           "0 -a-> 1\n0 -b-> 2\n0 -c-> 3\n"
             <> (if ones then "1 data \"one\"\n" else "")
@@ -1284,7 +1271,7 @@ spec_importUnreadable = againIfGeIsKilled do
           (for_ (zip paths was) (uncurry setPermissions))
           action
   it "fails, saying readably why, when the directory can't be read" $
-    withTempGraph Nothing \graph ->
+    withEmptyTempGraph \graph ->
       withSystemTempDirectory "import" \scratch -> do
         writeBaseGraph graph "0 -a-> 1\n"
         -- what :i says has the whole path, as the system gives it
@@ -1303,7 +1290,7 @@ spec_importUnreadable = againIfGeIsKilled do
                      )
         directoryAsItIs graph `shouldReturn` before
   it "imports what it can read, and says readably what it skipped" $
-    withTempGraph Nothing \graph ->
+    withEmptyTempGraph \graph ->
       withSystemTempDirectory "import" \scratch -> do
         writeBaseGraph graph "0 -a-> 1\n"
         tree <- (</> "tree") <$> canonicalizePath scratch
@@ -1336,7 +1323,7 @@ spec_importUnreadable = againIfGeIsKilled do
         map (headEx . words) (lines (uncoloured listed))
           `shouldMatchList` ["tree/deep", "tree/ok.txt", "tree/deep/y"]
   it "reads a ~ at the start of the path as the home directory" $
-    withTempGraph Nothing \graph ->
+    withEmptyTempGraph \graph ->
       withSystemTempDirectory "home" \home -> do
         writeBaseGraph graph "0 -a-> 1\n"
         createDirectoryIfMissing True (home </> "tree")
@@ -1384,7 +1371,7 @@ spec_editor = againIfGeIsKilled do
   -- each run is given a minute: an editor that waits for input would
   -- otherwise hold the tests forever
   let editing editor = editingWith [("EDITOR", editor)]
-      editingWith variables command = withTempGraph Nothing \directory -> do
+      editingWith variables command = withEmptyTempGraph \directory -> do
         writeBaseGraph directory "0 -a-> 2\n"
         ran <-
           timeout 60000000 $
@@ -1475,7 +1462,6 @@ test_parseGoldenTest =
           @?= Right
             GoldenTest
               { baseGraph = Just "0 -a-> 1\n",
-                template = Nothing,
                 oneShot = False,
                 input = "rn a b\n",
                 stdOut = "out\n",
@@ -1484,15 +1470,6 @@ test_parseGoldenTest =
                 graphDump = "dump\n",
                 dataDump = Just "d\n"
               },
-      testCase "reads an example template" $
-        (.template)
-          <$> parseGoldenTest
-            ( "==========input@example:small==========\nls\n"
-                <> "==========stdout==========\n"
-                <> "==========stderr==========\n"
-                <> "==========graph-dump==========\n"
-            )
-            @?= Right (Just "small"),
       testCase "keeps a graph dump without a final newline" $
         (.graphDump)
           <$> parseGoldenTest (wellFormed <> "==========graph-dump==========\ndump")
@@ -1501,7 +1478,6 @@ test_parseGoldenTest =
         let golden =
               GoldenTest
                 { baseGraph = Nothing,
-                  template = Just "small",
                   oneShot = False,
                   input = "ls\n",
                   stdOut = "g> ok\n",
@@ -1515,7 +1491,6 @@ test_parseGoldenTest =
         let golden =
               GoldenTest
                 { baseGraph = Nothing,
-                  template = Nothing,
                   oneShot = False,
                   input = "ls\n",
                   stdOut = "g> ",
@@ -1537,7 +1512,6 @@ test_parseGoldenTest =
         renderGoldenTest
           GoldenTest
             { baseGraph = Nothing,
-              template = Nothing,
               oneShot = False,
               input = "ls\n",
               stdOut = "",
@@ -1554,7 +1528,6 @@ test_parseGoldenTest =
         let golden =
               GoldenTest
                 { baseGraph = Just "0 -a-> 1\n",
-                  template = Just "small",
                   oneShot = True,
                   input = "rm b\n",
                   stdOut = "",
@@ -1563,7 +1536,7 @@ test_parseGoldenTest =
                   graphDump = "",
                   dataDump = Nothing
                 }
-        "==========expression@example:small==========\nrm b\n"
+        "==========expression==========\nrm b\n"
           `isInfixOf` toStrict (renderGoldenTest golden)
           @? "the command is not in an expression section"
         parseGoldenTest (toStrict (renderGoldenTest golden)) @?= Right golden,

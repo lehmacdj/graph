@@ -77,7 +77,7 @@ goldenTestShow :: (Show a) => String -> a -> TestTree
 `test/golden/ge/**/*.golden` run `ge` on some input and compare its
 stdout, stderr and resulting graph (see
 `Executable.GraphEditor.GoldenSpec`). A test can start from an inline base
-graph instead of an `examples/` template:
+graph:
 
 ```
 ==========graph==========
