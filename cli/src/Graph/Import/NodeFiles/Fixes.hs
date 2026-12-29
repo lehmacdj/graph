@@ -54,6 +54,8 @@ data Contents = Contents
     changes :: [Change],
     -- | the node that leads to all that the fixes make, once there is one
     migrated :: Maybe NID,
+    -- | that one and those
+    made :: Set NID,
     -- | for the ids of new nodes
     random :: StdGen
   }
@@ -193,7 +195,7 @@ settle decided start =
       NoFileProgram -> c
       Forbidden n _ -> done (withoutData n c)
       TooLarge n -> done (withoutData n c)
-      LaterThanNow {} -> done c {latest = Nothing}
+      LaterThanNow {} -> accepted
       DatedSystemNode e _ _ -> done (withoutEdge e c)
       OtherCapitals n s _
         | decision == Keep,
@@ -226,13 +228,14 @@ settle decided start =
       | otherwise =
           foldl'
             (\c'' (x, n, use, decision) -> record x decision (guard (decision == Keep) *> (Right <$> lookup n new)) (settleData n use decision c''))
-            (foldl' (\c'' (n, e) -> withEdge (moved n e) c'') (foldl' (flip withoutEdge) c' listed) kept)
-            uses
+            (foldl' (flip withEdge) (foldl' (flip withoutEdge) c' (listed <> map fst times)) (map (uncurry moved) kept <> map snd times))
+            (uses <> alsoMade)
       where
         uses = [(x, n, use, decision) | (x@(UsedButLeftOut n _ use), decision) <- decided]
         listed = [e | (_, _, use, _) <- uses, e <- toList use.edges]
         kept = [(n, e) | (_, n, use, Keep) <- uses, e <- toList use.edges]
-        leftOut = (.leftOut) (fst (planOf c))
+        obstacles = fst (planOf c)
+        leftOut = obstacles.leftOut
         replaced n end = end == n || end `member` leftOut
         -- also the nodes that an edge that is kept leads to and that are left
         -- out themselves
@@ -240,10 +243,18 @@ settle decided start =
           setFromList [n | (_, n, _, Keep) <- uses]
             <> setFromList [e.sink | (_, e) <- kept, e.sink `member` leftOut] ::
             Set NID
+        -- these have no case of their own, and are said like the others
+        alsoMade =
+          [ (UsedButLeftOut n (join (lookup n leftOut)) use, n, use, Keep)
+          | n <- toList (toMake `difference` setFromList [m | (_, m, _, _) <- uses]),
+            let use = InUse False (setFromList [e | (_, e) <- kept, e.sink == n])
+          ]
+        -- a new node was created when the one that it stands for was
+        times = [(e, e {sink = m}) | e <- obstacles.timesOfLeftOut, Just m <- [lookup e.sink new]]
         (c', new) = foldl' make (c, mempty) (toList toMake)
-        make (c'', made) n =
+        make (c'', news) n =
           let (m, c''') = newNode ("from " <> nameOf n (join (lookup n leftOut))) c''
-           in (c''', Map.insert n m made)
+           in (c''', Map.insert n m news)
         newFor n = findWithDefault n n new
         moved n e
           -- its imported URLs stay
@@ -261,17 +272,17 @@ settle decided start =
       | otherwise = foldl' (\c'' n -> record (FixedIdInUse n) Keep (Right <$> lookup n new) c'') moved ids
       where
         ids = [n | (FixedIdInUse n, _) <- decided]
-        (made, new) = foldl' make (c, mempty) ids
+        (withNew, new) = foldl' make (c, mempty) ids
         make (c', news) n =
           let (m, c'') = newNode ("instead of " <> nidRepresentation n) c'
            in (moveData n m c'', Map.insert n m news)
         to end = findWithDefault end end new
         moved =
-          made
+          withNew
             { outgoing =
                 Map.fromListWith
                   (<>)
-                  [(to n, setFromList [Connect l.transition (to l.node) | l <- toList out]) | (n, out) <- mapToList made.outgoing]
+                  [(to n, setFromList [Connect l.transition (to l.node) | l <- toList out]) | (n, out) <- mapToList withNew.outgoing]
             }
 
 record :: Case -> Decision -> Maybe (Either Text NID) -> Contents -> Contents
@@ -306,7 +317,7 @@ newNode label c = case c.migrated of
     made@(n, _) = freshNode c
     freshNode c'
       | m `member` c'.outgoing || m `member` c'.strays || m `member` fixedNodes = freshNode c' {random}
-      | otherwise = (m, c' {random, outgoing = insertMap m mempty c'.outgoing})
+      | otherwise = (m, c' {random, made = insertSet m c'.made, outgoing = insertMap m mempty c'.outgoing})
       where
         (m, random) = uniform c'.random
 
@@ -345,6 +356,7 @@ spec_fixes = do
             settled = mempty,
             changes = [],
             migrated = Nothing,
+            made = mempty,
             random = mkStdGen 1
           }
       casesOf = concat . toList . casesIn
@@ -388,11 +400,23 @@ spec_fixes = do
   it "moves both ends of an edge between two nodes that are left out" do
     let old = contents (day <> [e 3 "x" 2, e 3 "self" 3]) []
         kept = settled old Keep
-    [new] <- pure (newOf kept)
-    [month] <- pure [l.node | Just place <- [kept.migrated], l <- toList (outOf place kept), l.node /= new]
+    [new, month] <- pure (newOf kept)
     added old kept
       `shouldMatchList` (at "from the day 2025-03-02" new kept <> drop 1 (at "from the month 2025-03" month kept) <> [Edge new "x" month, Edge new "self" new])
     casesOf kept `shouldBe` []
+  it "names every new node, and keeps when a day was created" do
+    let time = Edge (n 5) "10:20:30.000000000000" (n 3)
+        tree = [Edge importDatesNID "2020" (n 4), e 4 "05" 6, e 6 "06" 5, time]
+        old = contents (day <> tree <> [e 3 "next" 2]) [n 3]
+        kept = settled old Keep
+    -- the month has no other use than that the day leads to it
+    [(new, month)] <- pure [(a, b) | Change {new = Just (Right a), about = UsedButLeftOut d _ _} <- kept.changes, d == n 3, Change {new = Just (Right b), about = UsedButLeftOut m _ _} <- kept.changes, m == n 2]
+    kept.made `shouldBe` setFromList (toList kept.migrated <> [new, month])
+    filter (`elem` [time, time {sink = new}]) (edgesOf kept) `shouldBe` [time {sink = new}]
+    Map.lookup new (snd (planOf kept)).times `shouldBe` Just (setFromList [1588760430000])
+    casesOf kept `shouldBe` []
+    -- its time may be later than now, which then is a case of its own
+    [x | x@(LaterThanNow _ _) <- casesOf (settled old {latest = Just 0} Keep)] `shouldBe` [LaterThanNow new (setFromList [1588760430000])]
   it "keeps an edge to an index, which the new graph doesn't have" do
     let old = contents [e 7 "x" 7, Edge (n 7) "hashes" fileHashesNID, Edge fileHashesNID "y" (n 7)] []
         kept = settled old Keep

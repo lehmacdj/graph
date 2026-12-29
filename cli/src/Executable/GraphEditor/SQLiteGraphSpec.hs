@@ -61,6 +61,7 @@ import System.Posix.IO
   )
 import System.Posix.Signals qualified as Signals
 import System.Posix.Terminal (openPseudoTerminal)
+import System.Posix.Types (CPid, Fd)
 import System.Process.Typed
 import System.Random (getStdRandom, mkStdGen, uniform)
 import Utils.Testing hiding (edge, node)
@@ -305,31 +306,9 @@ spec_sqliteGraph = againIfGeIsKilled do
     _ <- geNew ["--new", source, "-e", "mk a"]
     writeFile (source </> "000000000000.data") ("text" :: ByteString)
     before <- state
-    environment <- getEnvironment
-    let -- what it says, given what is done once it waits at each question
-        importing' script actions = withSystemTempDirectory "ge-data" \dataHome ->
-          bracket openPseudoTerminal (\(ours, its) -> closeFd ours *> closeFd its) \(ours, its) -> do
-            input <- fdToHandle =<< dup its
-            let config =
-                  proc "bash" ["-c", "set -o pipefail; " <> script, copy, "ge", "--import-node-files", source, dir, "-e", "nid"]
-                    & setStdin (useHandleClose input)
-                    & setStdout createPipe
-                    & setEnv (geEnvironment dataHome environment)
-            withProcessTerm config \p -> do
-              Just pid <- getPid p
-              let untilPrompt said
-                    | "\n> " `B.isSuffixOf` said = pure said
-                    | otherwise =
-                        B.hGetSome (getStdout p) 4096 >>= \part ->
-                          if null part then pure said else untilPrompt (said <> part)
-                  answer = \case
-                    Left signal -> Signals.signalProcess signal pid
-                    Right text -> void (fdWrite ours text)
-              said <- timeout 60000000 (for actions \act -> untilPrompt "" <* answer act)
-              rest <- B.hGetContents (getStdout p)
-              code <- waitExitCode p
-              _ <- notKilled (if code == ExitFailure 137 then ExitFailure (-9) else code)
-              pure (code, concat (concat said) <> rest)
+    let importing' script =
+          importAtTerminal scratch script . map \act ours pid ->
+            either (`Signals.signalProcess` pid) (void . fdWrite ours) act
         withTee = "\"$@\" 2>&1 | tee \"$0\""
         gone (code, said) = do
           code `shouldNotBe` ExitSuccess
@@ -349,6 +328,43 @@ spec_sqliteGraph = againIfGeIsKilled do
     said `shouldSatisfy` ("all new nodes are under migrated-nodes, @" `B.isInfixOf`)
     state `shouldReturn` before
     ge dir ["-e", "at migrated-nodes/* cat"] `shouldReturn` (0, "text", "")
+  it "asks again if what a question was about differs after a new look" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        dataOf n = source </> n <> ".data"
+        write text = \ours _ -> void (fdWrite ours text)
+        enter = write "\n"
+        asked said = T.count "(system-node-data)" (decodeUtf8 said)
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    writeFile (dataOf "000000000000") ("text" :: ByteString)
+    -- another case comes up while it waits for the last answer
+    let change ours pid = writeFile (dataOf "pbYxBO6fzBQV") ("more" :: ByteString) *> enter ours pid
+    (code, said) <- importAtTerminal scratch "\"$@\" 2>&1" [enter, change, enter, enter, enter]
+    (code, asked said) `shouldBe` (ExitSuccess, 2)
+    said `shouldSatisfy` ("(source-changed)" `B.isInfixOf`)
+  it "names the nodes that a repair rebuilt, and files that it doesn't know" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        long = replicate 200 'x'
+        write text = \ours _ -> void (fdWrite ours text)
+    _ <- geNew ["--new", source, "-e", "mk a/b/c; mk " <> long <> "/@S00KkOYoVpFu"]
+    (_, found, _) <- geNew [source, "-e", "at a/b nid"]
+    let lost = takeWhile (/= '\n') (filter (/= '@') (unpack (decodeUtf8 found :: Text)))
+    removeFile (source </> lost <> ".json")
+    writeFile (source </> "notes.txt") ("" :: ByteString)
+    (code, said) <- importAtTerminal scratch "\"$@\" 2>&1" [write "r\n", write "a\n", write "\n", write "\n"]
+    code `shouldBe` ExitSuccess
+    decodeUtf8 said `shouldSatisfy` \text ->
+      all (`isInfixOf` text) ["- repair the damage: ", "1 node rebuilt", "@" <> pack lost, pack long, "1 file that ge doesn't know", "notes.txt" :: Text]
+  it "lists every repair of a damaged graph, and the nodes that nothing leads to after it" $ inScratch \scratch -> do
+    let source = scratch </> "s.g"
+        write text = \ours _ -> void (fdWrite ours text)
+    _ <- geNew ["--new", source, "-e", "mk a"]
+    writeFile (source </> "zzzzzzzzzzzz.json.unparsable") ("{" :: ByteString)
+    writeFile (source </> "yyyyyyyyyyyy.json") ("{" :: ByteString)
+    writeFile (source </> "yyyyyyyyyyyy.data") ("text" :: ByteString)
+    (code, said) <- importAtTerminal scratch "\"$@\" 2>&1" [write "a\n", write "r\n", write "\n"]
+    code `shouldBe` ExitSuccess
+    decodeUtf8 said `shouldSatisfy` \text ->
+      all (`isInfixOf` text) ["  leave out what is left of the deleted node @zzzzzzzzzzzz", "please look at:", "  @yyyyyyyyyyyy: nothing leads to it" :: Text]
   it "says what looks different after an import, and what a killed one left" $ inScratch \scratch -> do
     -- with a source whose path file(1) would take for an option
     let (source, dir) = (scratch </> "-s.g", scratch </> "g")
@@ -3453,3 +3469,30 @@ comparable ran contents =
 drawnIds :: [Text]
 drawnIds =
   map nidRepresentation . take 400 . List.unfoldr (Just . uniform) $ mkStdGen 0
+
+-- | Import `s.g` in the directory to `g` at a terminal, with a script for bash
+-- that runs the command in its arguments (its name is the path of a copy).
+-- Each action is done once the import waits for an answer, with the terminal
+-- and the process. What it said is returned.
+importAtTerminal :: FilePath -> String -> [Fd -> CPid -> IO ()] -> IO (ExitCode, ByteString)
+importAtTerminal scratch script actions = withSystemTempDirectory "ge-data" \dataHome -> do
+  environment <- getEnvironment
+  bracket openPseudoTerminal (\(ours, its) -> closeFd ours *> closeFd its) \(ours, its) -> do
+    input <- fdToHandle =<< dup its
+    let config =
+          proc "bash" ["-c", "set -o pipefail; " <> script, scratch </> "copy", "ge", "--import-node-files", scratch </> "s.g", scratch </> "g", "-e", "nid"]
+            & setStdin (useHandleClose input)
+            & setStdout createPipe
+            & setEnv (geEnvironment dataHome environment)
+    withProcessTerm config \p -> do
+      Just pid <- getPid p
+      let untilPrompt said
+            | "\n> " `B.isSuffixOf` said = pure said
+            | otherwise =
+                B.hGetSome (getStdout p) 4096 >>= \part ->
+                  if null part then pure said else untilPrompt (said <> part)
+      said <- timeout 60000000 (for actions \act -> untilPrompt "" <* act ours pid)
+      rest <- B.hGetContents (getStdout p)
+      code <- waitExitCode p
+      _ <- notKilled (if code == ExitFailure 137 then ExitFailure (-9) else code)
+      pure (code, concat (concat said) <> rest)

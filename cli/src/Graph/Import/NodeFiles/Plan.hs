@@ -21,7 +21,7 @@ import DAL.Log.Labels (toNFC)
 import Data.Aeson.Decoding.ByteString (bsToTokens)
 import Data.Aeson.Decoding.Tokens (TkArray (..), TkRecord (..), Tokens (..))
 import Data.Aeson.Key qualified as Key
-import Data.Char (isDigit, isHexDigit)
+import Data.Char (isAscii, isDigit, isHexDigit)
 import Data.List qualified as List
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -29,6 +29,7 @@ import Data.Text qualified as T
 import Data.Time.Calendar (fromGregorianValid)
 import Graph.Paths (excludedLargeSystemNodeNIDs)
 import Graph.SystemNodes
+import Graph.SystemNodes.Init (systemEdges)
 import Graph.SystemNodes.Shared (SystemNode (..), descriptionLabelNID, systemNodeNamed, systemNodes)
 import Graph.TypeTree
 import Models.Connect
@@ -91,6 +92,9 @@ data Obstacles = Obstacles
     leftOut :: Map NID (Maybe Text),
     -- | the days that have times and also stand for a date that doesn't exist
     noSuchDates :: Set (NID, Text),
+    -- | the edges of the tree of dates that give a node a time that is left
+    -- out itself
+    timesOfLeftOut :: [Edge Text],
     -- | the edges that make a system node with uses a date, with that date, and
     -- the nodes that have a time by it, and that time
     datedSystemNodes :: [(Edge Text, Text, [(NID, Text)])],
@@ -197,7 +201,7 @@ planImport graph withData
           isOther n c = Edge n c.transition c.node `notMember` dating
        in first (\others' -> others' {datedSystemNodes}) $
             planImport (Map.mapWithKey (filterSet . isOther) graph) withData
-  | otherwise = (Obstacles {inUse, leftOut = Map.fromSet (`lookup` dates) leftOut, noSuchDates, datedSystemNodes, withNul, namesInUse}, plan)
+  | otherwise = (Obstacles {inUse, leftOut = Map.fromSet (`lookup` dates) leftOut, noSuchDates, timesOfLeftOut = [e | (e, _) <- moments, e.sink `member` gone], datedSystemNodes, withNul, namesInUse}, plan)
   where
     allEdges = [Edge n c.transition c.node | (n, cs) <- mapToList graph, c <- toList cs]
     outOf n = [(c.transition, c.node) | c <- toList (findWithDefault mempty n graph)]
@@ -268,11 +272,17 @@ planImport graph withData
             <> [ (n, InUse False (singletonSet e))
                | e <- otherUses,
                  -- (unless these are used as dates themselves)
-                 e.source `member` leftOut || e.source `notElem` [systemNodeNID, sequenceIDsNID],
+                 e.source `member` leftOut || not (isOwn e),
                  let n = if e.source `member` leftOut then e.source else e.sink
                ]
             <> [(importUrlsNID, InUse False (singletonSet e)) | (e, Nothing) <- urlEdges]
         )
+    -- the edges that ge made itself: the names of the system nodes, and the
+    -- numbers that nodes had before they had ids. The user's own may come from
+    -- the same nodes.
+    isOwn e
+      | e.source == systemNodeNID = e `elem` systemEdges
+      | otherwise = e.source == sequenceIDsNID && not (null e.transition) && T.all (\c -> isAscii c && isDigit c) e.transition
     otherUses =
       [ e
       | e <- allEdges,
@@ -344,7 +354,7 @@ planImport graph withData
           timesLeftOut = Set.size (setFromList [(e.sink, t) | (e, t) <- moments, e.sink `member` gone]),
           linksInOne = length kept - length carriedOver - length urls,
           linksLeftOut =
-            length [() | e <- allEdges, e.source `elem` [systemNodeNID, sequenceIDsNID], e.sink `member` leftOut]
+            length [() | e <- allEdges, isOwn e, e.sink `member` leftOut]
         }
     usedDays = setFromList [e.source | (e, _) <- moments]
     usedMonths = leadingTo usedDays days
@@ -449,6 +459,12 @@ spec_planImport = do
     keys (Map.filter (.hasData) obstacles.inUse) `shouldBe` [n 2]
     lookup (n 2) obstacles.leftOut `shouldBe` Just (Just "2025-03")
     lookup (n 3) obstacles.leftOut `shouldBe` Just (Just "2025-03-02")
+  it "lists the user's edges out of system nodes, but not those of ge" do
+    let own = [Edge systemNodeNID "file-hashes" fileHashesNID, Edge systemNodeNID "import-dates" importDatesNID, Edge sequenceIDsNID "12" (n 3)]
+        users = [Edge systemNodeNID "my-day" (n 3), Edge systemNodeNID "file-hashes" (n 2), Edge sequenceIDsNID "x1" (n 2), Edge sequenceIDsNID "" (n 3)]
+    foldMap (.edges) (usesIn (dated <> own <> users)) `shouldBe` setFromList users
+    p <- planned (dated <> own)
+    p.linksLeftOut `shouldBe` 3
   it "lists an edge between two nodes that are left out at its source" do
     let e = Edge importDatesNID "03" (n 1)
         self = Edge (n 1) "self" (n 1)
@@ -517,14 +533,13 @@ spec_planImport = do
           Edge (n 4) "first" (n 9),
           Edge (n 4) "" (n 8),
           Edge importDatesNID "2025" (n 5),
-          Edge systemNodeNID "best year" (n 5),
           Edge sequenceIDsNID "7" (n 5),
           Edge systemNodeNID "import-dates" importDatesNID
         ]
     p.typed `shouldBe` setFromList [n 7, n 9]
     setFromList [(e.source, e.sink) | e <- toList p.edges, e.transition == SystemLabel memberLabelNID]
       `shouldBe` asSet (setFromList [(n 2, n 9), (n 3, n 9), (n 3, n 7), (n 4, n 8), (n 4, n 9)])
-    p.linksLeftOut `shouldBe` 3
+    p.linksLeftOut `shouldBe` 2
   it "adds one member edge where a tag or a list has only edges with labels of their own" do
     let given =
           [ Edge tagsNID "book" (n 1),

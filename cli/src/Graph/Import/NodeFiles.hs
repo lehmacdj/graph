@@ -38,6 +38,7 @@ import Graph.SystemNodes
 import Graph.SystemNodes.Shared (fixedNodes, kindOfNID, systemNodeNamed)
 import Graph.TypeTree
 import Models.Command (FixScope (..))
+import Models.Connect
 import Models.ContentType (Evidence)
 import Models.Damage
 import Models.Edge
@@ -77,8 +78,9 @@ importNodeFiles program cutFutureTimes source target = do
 -- | What the user has settled so far
 data Session = Session
   { answers :: Answers,
-    -- | the damage that is to be repaired
-    toRepair :: Set Damage
+    -- | the damage that is to be repaired, and how. The answer holds only for
+    -- exactly this.
+    toRepair :: Maybe (Set Damage, Maybe Repairs)
   }
 
 -- | These files of the source changed while it was imported
@@ -100,7 +102,7 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
       <> pack source
       <> " is a SQLite graph, not one of node files (not-node-files)"
   checkPlaces Import source target
-  session <- newIORef (Session noAnswers mempty)
+  session <- newIORef (Session noAnswers Nothing)
   isDone <- newIORef False
   -- the same for every reading, so that the answers fit
   random <- newStdGen
@@ -134,12 +136,13 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
             lookAgain
           Right (files, nodeFiles) -> do
             let damage = scanDamage files
+                mended = repairOf files
                 proceed = do
                   found <- unlessChanged checkUnchanged (contentsOf source noted (applyPlan (planFix AllDamage files) files) nodeFiles)
-                  settleAndBuild now noted checkUnchanged (not (null damage)) $
+                  settleAndBuild now noted checkUnchanged (guard (not (null damage)) *> mended) $
                     found {latest = justIfTrue (not cutFutureTimes) (floor (now * 1000)), random}
             toRepair <- (.toRepair) <$> readIORef session
-            if all (`member` toRepair) damage
+            if null damage || toRepair == Just (damage, mended)
               then proceed
               else do
                 checkUnchanged
@@ -149,11 +152,11 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
                     source
                     (map (pack . describeDamage) (toList damage))
                     (besideMissingNodeFiles source noted)
-                    (repairOf files)
+                    ((\r -> (r.inShort, r.all')) <$> mended)
                 if doRepair
-                  then modifyIORef' session (\s -> s {toRepair = damage}) *> proceed
+                  then modifyIORef' session (\s -> s {toRepair = Just (damage, mended)}) *> proceed
                   else lookAgain
-      settleAndBuild now noted checkUnchanged isRepaired found = do
+      settleAndBuild now noted checkUnchanged mended found = do
         shown <- shownTime now
         before <- (.answers) <$> readIORef session
         (outcome, answers) <- settleAll ask source shown found before
@@ -162,10 +165,11 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
           LookAgain -> lookAgain
           Settled settled -> do
             let plan = planWithNew now settled
-            for_ ask \ask' -> when (answers.asked > 0 || isRepaired) do
+            for_ ask \ask' -> when (answers.asked > 0 || isJust mended) do
               checkUnchanged
-              confirm ask' settled (length plan.nodes)
+              confirm ask' settled ((.inShort) <$> mended) (length plan.nodes)
             copies <- describeConflictCopies source noted
+            unknown <- unknownFiles source
             attributes <- unlessChanged checkUnchanged . for (mapToList settled.dataFiles) $ \(n, path) -> (n,) <$> userAttributes path
             sayErr $
               "importing "
@@ -193,9 +197,13 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
                     <> " and "
                     <> counted (length settled.dataFiles) "data value"
                 )
-                $ [Line Few what cases | (what, cases) <- changes]
+                $ foldMap (repairedLines settled) mended
+                  <> [Line Few what cases | (what, cases) <- changes]
                   <> [Line Few ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]
                   <> details plan typesGiven attributes settled.strays copies
+                  <> [ Line UpToThree (counted (length unknown) "file" <> " that ge doesn't know, not imported") (map shownName unknown)
+                     | not (null unknown)
+                     ]
   attempt `withException` \e ->
     whenM ((isInterrupt e &&) . not <$> readIORef isDone) $
       sayErr "\nnothing was imported, and nothing was changed"
@@ -231,24 +239,53 @@ readSource source noted
   where
     waiting = [name | (name, f) <- mapToList noted, isNodeFile name, f.kind == Waiting]
 
--- | What the repairs of `fix` do to these files, in short and in full, if they
--- leave no damage
-repairOf :: GraphFiles -> Maybe (Text, [Text])
+-- | What the repairs of `fix` do to the graph
+data Repairs = Repairs
+  { inShort :: Text,
+    all' :: [Text],
+    -- | the nodes whose files were lost or can't be read. They have only the
+    -- edges that other nodes record.
+    rebuilt :: [NID]
+  }
+  deriving stock (Eq)
+
+-- | The repairs of these files, if they leave no damage
+repairOf :: GraphFiles -> Maybe Repairs
 repairOf files = do
   guard (looksLikeGraph files && null plan.notRepaired)
   pure
-    ( intercalate ", " . catMaybes $
-        [ count [() | AddRecord _ _ <- plan.repairs] \n -> "add " <> counted n "edge" <> " to the other node",
-          count [() | Rebuild _ _ <- plan.repairs] \n -> "rebuild " <> counted n "node" <> " from the edges of others, without what only the lost file had",
-          count [() | CorrectId _ _ <- plan.repairs] \n -> "correct " <> counted n "id",
-          count [() | RemoveLeftOver _ _ <- plan.repairs] \n -> "leave out what is left of " <> counted n "deleted node"
-        ],
-      -- the others are about copies of the files
-      [pack (describeRepair files r) | r <- plan.repairs, case r of SetAside _ _ -> False; RemoveLeftOver _ _ -> False; _ -> True]
-    )
+    Repairs
+      { inShort =
+          intercalate ", " . catMaybes $
+            [ count [() | AddRecord _ _ <- plan.repairs] \n -> "add " <> counted n "edge" <> " to the other node",
+              count rebuilt \n -> "rebuild " <> counted n "node" <> " from the edges of others, without what only the lost file had",
+              count [() | CorrectId _ _ <- plan.repairs] \n -> "correct " <> counted n "id",
+              count [() | RemoveLeftOver _ _ <- plan.repairs] \n -> "leave out what is left of " <> counted n "deleted node"
+            ],
+        all' = mapMaybe described plan.repairs,
+        rebuilt
+      }
   where
     plan = planFix AllDamage files
+    rebuilt = [n | Rebuild n _ <- plan.repairs]
     count xs what = justIfTrue (not (null xs)) (what (length xs))
+    described = \case
+      -- the source keeps its files
+      SetAside _ _ -> Nothing
+      RemoveLeftOver n _ -> Just ("leave out what is left of the deleted node " <> tshow n)
+      r -> Just (pack (describeRepair files r))
+
+-- | What to say of the repairs at the end. The nodes that may have lost edges
+-- are for the user to look at.
+repairedLines :: Contents -> Repairs -> [Line]
+repairedLines settled repairs =
+  [ Line ToSee (counted (length repairs.rebuilt) "node" <> " rebuilt, without the edges that only the lost file had (damaged-graph)") (map shownNode repairs.rebuilt)
+  | not (null repairs.rebuilt)
+  ]
+    <> [Line OnlyInFile ("repairs of the damage: " <> repairs.inShort) repairs.all']
+  where
+    shownNode n = tshow n <> (if n `member` ledTo then "" else ": nothing leads to it")
+    ledTo = setFromList [c.node | out <- toList settled.outgoing, c <- toList out] :: Set NID
 
 -- | What the import has of an undamaged source, before anything is settled
 contentsOf :: FilePath -> SourceFiles -> GraphFiles -> Map NID ByteString -> IO Contents
@@ -275,6 +312,7 @@ contentsOf source noted files nodeFiles = do
         settled = mempty,
         changes = [],
         migrated = Nothing,
+        made = mempty,
         random
       }
   where
@@ -287,9 +325,7 @@ planWithNew :: POSIXTime -> Contents -> Plan
 planWithNew now settled = plan {times = Map.unionWith (<>) plan.times made}
   where
     (_, plan) = planOf settled
-    made =
-      Map.fromSet (const (singletonSet (floor (now * 1000)))) . Map.keysSet $
-        mapFromList [(n, ()) | n <- toList settled.migrated <> [n | Change {new = Just (Right n)} <- settled.changes], n `member` plan.nodes]
+    made = Map.fromSet (const (singletonSet (floor (now * 1000)))) (settled.made `intersection` plan.nodes)
 
 -- | Make the graph in this directory. Returns the types that it gave files.
 build :: (Stage -> IO ()) -> Text -> FilePath -> Plan -> Contents -> IO (Map NID (NID, Maybe Text))
@@ -320,7 +356,7 @@ build reached program new plan settled = do
     checkTimes tx =
       query (connection tx) "SELECT hlc_wall FROM change" [] >>= traverse_ \case
         [SQLInteger wall] ->
-          for_ (headMay (mapToList (laterThan wall plan.times))) \late -> do
+          for_ (headMay (mapToList (laterThan wall plan.times `Map.withoutKeys` accepted))) \late -> do
             shown <- shownTime (fromIntegral wall / 1000)
             node <- describeCase (uncurry LaterThanNow late)
             failWith $
@@ -340,6 +376,8 @@ build reached program new plan settled = do
           if maybe False ((/= Just file) . ioe_filename) (fromException e)
             then throwIO e
             else failWith $ pack file <> " can't be imported (data-not-imported): " <> tshow (exceptionAsUserError e)
+    -- the user knows that these show the moment of the import
+    accepted = setFromList [n | LaterThanNow n _ <- toList settled.settled] :: Set NID
     needsType n = n `notMember` plan.typed && n `notMember` fixedNodes
     -- the labels in code point order, whose first usable extension counts
     evidenceOf :: NID -> FilePath -> Maybe MimeType -> IO Evidence
@@ -417,6 +455,8 @@ data Extent
     ToSee
   | -- | the cases if there are only a few
     Few
+  | -- | up to three of the cases
+    UpToThree
   | CountOnly
   | OnlyInFile
   deriving stock (Eq)
@@ -487,15 +527,15 @@ report source target imported ls = do
       OnlyInFile -> []
       ToSee
         | length cases > 20 -> saying what (map short (take 10 cases) <> ["and " <> tshow (length cases - 10) <> " more"])
+      UpToThree -> saying what (map short (take 3 cases) <> ["and " <> tshow (length cases - 3) <> " more" | length cases > 3])
       _
         | length cases > 3 && extent == Few || extent == CountOnly -> saying what []
         | otherwise -> saying what (map short cases)
     hasMore (Line extent _ cases) = case extent of
       OnlyInFile -> True
       CountOnly -> True
-      Few -> length cases > 3 || any isLong cases
       ToSee -> length cases > 20 || any isLong cases
-    isLong c = short c /= c
+      _ -> length cases > 3 || any isLong cases
     firstFree = \case
       [] -> fail "no name is free"
       path : rest -> isNameTaken path >>= bool (pure path) (firstFree rest)

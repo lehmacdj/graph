@@ -9,6 +9,7 @@ module Graph.Import.NodeFiles.Source
     SourceFile (..),
     Kind (..),
     sourceFiles,
+    unknownFiles,
     changesBetween,
     isNodeFile,
     isDataFile,
@@ -18,6 +19,7 @@ module Graph.Import.NodeFiles.Source
     describeConflictCopies,
     shownTime,
     userAttributes,
+    shownName,
     counted,
     spec_sourceFiles,
   )
@@ -29,7 +31,7 @@ import Data.Char (isDigit)
 import Data.Map.Strict qualified as Map
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, posixSecondsToUTCTime)
-import Graph.Fsck (classifyFileName)
+import Graph.Fsck (classifyFileName, isKeptFileOf)
 import Models.NID
 import Models.Path.Parse (quoteLabel)
 import MyPrelude
@@ -76,10 +78,9 @@ type SourceFiles = Map FilePath SourceFile
 sourceFiles :: FilePath -> IO SourceFiles
 sourceFiles dir = do
   names <- fromMaybe [] <$> unlessMissing (listDirectory dir)
-  mapFromList . catMaybes <$> for (filter ofNode names) \name ->
+  mapFromList . catMaybes <$> for (filter isOfNode names) \name ->
     fmap (name,) <$> look (dir </> name)
   where
-    ofNode name = isJust (nodeOfFile name <|> placeholderOf name <|> (nodeOfFile =<< originalOf name))
     -- a link counts as the file that it leads to, if it does
     look path =
       (Just . fileOf <$> getFileStatus path) `catch` \(_ :: IOError) ->
@@ -87,6 +88,17 @@ sourceFiles dir = do
     unlessMissing action =
       (Just <$> action) `catch` \e ->
         if isDoesNotExistError e then pure Nothing else throwIO e
+
+isOfNode :: FilePath -> Bool
+isOfNode name = isJust (nodeOfFile name <|> placeholderOf name <|> (nodeOfFile =<< originalOf name))
+
+-- | What else is in the directory, by name, without hidden files such as those
+-- of the Finder, and without the copies that `fix` keeps
+unknownFiles :: FilePath -> IO [FilePath]
+unknownFiles = fmap (sort . filter isUnknown) . listDirectory
+  where
+    isUnknown name = not ("." `isPrefixOf` name || isOfNode name || isKept name)
+    isKept name = any ((`isKeptFileOf` name) . fst) (classifyFileName name)
 
 fileOf :: FileStatus -> SourceFile
 fileOf s =

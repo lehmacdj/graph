@@ -120,6 +120,11 @@ def settle(source, keeps, place, ways):
                           if e[2] in x.left_out}
     instead = {n: make("from " + name(n, x.days.get(n)))
                for n in sorted(needed)}
+    # A new node was created when the one that it stands for was
+    for e in x.valid:
+        if e[2] in instead and re.match(rules.SHAPES[3], e[1]):
+            new.edges.remove(e)
+            new.edges.add((*e[:2], instead[e[2]]))
     for n, edges in uses.items():
         new.edges -= edges
         for s, t, o in edges if n in kept else ():

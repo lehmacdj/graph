@@ -270,7 +270,10 @@ def refused(r, spec, users, levels):
         x = r.choice(days)
         spec.edge(*r.choice([(x, text(r) + "!", n), (n, text(r), x)]))
     elif kind == "date-data" and days:
-        spec.data[r.choice(days + [DATES, HASHES])] = content(r)
+        x = r.choice(days + [DATES, HASHES])
+        spec.data[x] = content(r)
+        if r.random() < .4:         # a day that was created on some day
+            spec.edge(r.choice(levels[2] or days), clock(r), x)
     elif kind == "to-dates":
         spec.edge(n, text(r), r.choice([DATES, HASHES]))
     elif kind == "bad-day":

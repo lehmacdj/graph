@@ -52,6 +52,15 @@ SHAPES = [r"[0-9]{4}\Z", r"[0-9]{2}\Z", r"[0-9]{2}\Z",
           r"[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{12}\Z"]
 
 
+def of_ge(edge):
+    """Whether ge made this edge itself: a name of a system node, or a number
+    that a node had before it had an id"""
+    s, t, o = edge
+    return s == ROOT and o in OF_NODE_FILES and BY_NAME.get(t) == o and (
+        t != "sequence-ids") or s == SEQUENCE and bool(
+            re.match(r"[0-9]+\Z", t))
+
+
 def nfc(text):
     return unicodedata.normalize("NFC", text)
 
@@ -401,10 +410,10 @@ class Expected:
                 # What leads to a day that doesn't exist may be named
                 if any(b.startswith(d) for d in self.days[o] for b in bad):
                     beside.append(edge_case(in_use, e))
-            elif (s in self.days or s not in (ROOT, SEQUENCE)) and (
+            elif (s in self.days or not of_ge(e)) and (
                     e not in self.valid) and not (
                     s == HASHES and re.match(r"[0-9a-fA-F]{128}\Z", t)):
-                if self.gone & {s, o} and s not in (ROOT, SEQUENCE):
+                if self.gone & {s, o} and not of_ge(e):
                     self.moved.append(e)
                     cases.append(edge_case(in_use, e, *(
                         tuple(self.days[n]) for n in (s, o)
@@ -556,8 +565,8 @@ class Expected:
         self.counts = {
             "added": len(self.added),
             "one with another": len(self.kept) - self.edge_count,
-            "left-out links": sum(s in (ROOT, SEQUENCE) and o in self.left_out
-                                  for s, _, o in self.source.edges),
+            "left-out links": sum(of_ge(e) and e[2] in self.left_out
+                                  for e in self.source.edges),
             "empty dates": len(self.empty_days),
             "left-out times": sum(len(self.times.get(n, ()))
                                   for n in self.gone)}

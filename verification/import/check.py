@@ -236,6 +236,8 @@ def check_settled(spec, want, folder):
         ge(folder + "/fixed.g", "-e", "fix")
         was = source.Source(folder + "/fixed.g")
         was.copies = want.source.copies
+        was.skipped = {f for f in want.source.skipped
+                       if not source.KEPT.match(f)}
         if was.damage:
             yield "REPAIRED, but not by fix: %s" % was.damage
             return
@@ -245,6 +247,12 @@ def check_settled(spec, want, folder):
         with open(details) as f:
             said += f.read()
     known = rules.FIXED | was.nodes
+    rebuilt = was.nodes - {n for n in want.source.nodes
+                           if (n + ".json",) not in want.source.damage}
+    lines = re.findall(r"^- (\d+) nodes? rebuilt.*\n((?:  .*\n)*)", said, re.M)
+    if any(int(n) != len(rebuilt) for n, _ in lines) or rebuilt - set(
+            re.findall(r"^  @(\w{12})", "".join(c for _, c in lines), re.M)):
+        yield "REBUILT %s: %s" % (sorted(rebuilt), said)
     made = settle.Made(out, known)
     found = ["PLACES: %s" % made.places] if len(made.places) > 1 else []
     ways = []
@@ -254,11 +262,14 @@ def check_settled(spec, want, folder):
         x = rules.Expected(now, True, settled=True)
         got = result.Result(out, known_ids(x))
         for n in made.ids():
-            # It is made at some time of the import
-            times = list(got.adds.get(n, {}))
+            # It is made at some time of the import, beside the times that it
+            # has from the day that it stands for
+            known = [t for t in x.adds.get(n, ()) if t is not None]
+            times = list(got.adds.get(n, collections.Counter())
+                         - collections.Counter((t, 0) for t in known))
             if len(times) == 1 and times[0] and \
                     start - 1000 < times[0][0] < time.time() * 1000 + 1000:
-                x.adds[n] = collections.Counter([times[0][0]])
+                x.adds[n] = collections.Counter([*known, times[0][0]])
         wrong = result.compare(x, got) + ["MADE for nothing: " + t
                                           for t in unused]
         ways.append((len(wrong), wrong, x))
@@ -273,7 +284,14 @@ def check_settled(spec, want, folder):
 
 def check_report(want, said):
     yield from check_named(said, want.said)
-    yield from check_skipped(want, said)
+    unknown = sorted(f for f in want.source.skipped if f[0] != "."
+                     and not source.KEPT.match(f))
+    part = r"^- (\d+) files? that ge doesn't know, .*\n((?:  .*\n|and .*\n)*)"
+    for n, names in re.findall(part, said + "\n", re.M) or [("0", "")]:
+        if int(n) != len(unknown) or any(
+                rules.quoted(f)[1:-1][:50] not in names for f in unknown[:3]):
+            yield "UNKNOWN files %s: %s" % (unknown, said)
+    yield from check_skipped(want, re.sub(part, "", said + "\n", flags=re.M))
     # The cases are below their titles
     text = "\n".join(line for line in said.splitlines()
                      if line.startswith(("- ", "imported ")))

@@ -15,6 +15,7 @@ module Graph.Import.NodeFiles.Questions
     describeChanges,
     describeCase,
     short,
+    isLong,
   )
 where
 
@@ -64,6 +65,9 @@ short t
   | length t > 160 = take 160 t <> "…"
   | otherwise = t
 
+isLong :: Text -> Bool
+isLong t = short t /= t
+
 -- | Up to two of these, on a line
 suchAs :: [Text] -> [Text]
 suchAs = \case
@@ -98,60 +102,51 @@ data Choice = Again | All Decision | Singly | Stop
 -- * Settling
 
 data Answers = Answers
-  { -- | what is kept wherever it is found
-    always :: Set Topic,
-    each :: Map Case Decision,
+  { -- | By the cases of a question, what to do with each. If the user changes
+    -- the graph or this device meanwhile, an answer holds only for a question
+    -- with exactly the same cases, since the user has seen no others.
+    given :: Map [Case] [(Case, Decision)],
     -- | how many questions were asked
     asked :: Int
   }
 
 noAnswers :: Answers
-noAnswers = Answers mempty mempty 0
+noAnswers = Answers mempty 0
 
 data Outcome
   = Settled Contents
   | -- | The user may have changed the graph or this device. Read it again.
     LookAgain
 
--- | The cases of the next question, of one or more topics
-nextQuestion :: Map Topic [Case] -> [(Topic, [Case])]
-nextQuestion cases = case mapToList cases of
-  all'@((t, _) : _) | isSmall t -> all'
-  others -> take 1 others
-
-questionsIn :: Map Topic [Case] -> Int
-questionsIn cases = length big + (if null small then 0 else 1)
+-- | The cases of each question, of one or more topics
+questionsIn :: Map Topic [Case] -> [[(Topic, [Case])]]
+questionsIn cases = map pure big <> [small | not (null small)]
   where
-    (small, big) = partition isSmall (keys cases)
+    (small, big) = partition (isSmall . fst) (mapToList cases)
 
 -- | Settle all by the answers given so far, and ask for the others. Given are
 -- the path of the graph and the clock.
 settleAll :: Maybe Ask -> FilePath -> Text -> Contents -> Answers -> IO (Outcome, Answers)
 settleAll ask' source clock = go True
   where
-    go isFirst contents answers
-      | null cases = pure (Settled contents, answers)
-      | (_ : _) <- decided = go isFirst (settle decided contents) answers
-      | otherwise = case ask' of
-          Nothing -> throwIO . OtherError =<< refusal source cases
-          Just ask -> do
-            when (isFirst && answers.asked == 0) . void $
-              sayErr (counted (questionsIn cases) "question" <> " before the import. Your graph stays as it is, and ctrl-C stops.")
-            choice <- question ask (answers.asked + 1) (answers.asked + questionsIn cases) next
-            let answers' = answers {asked = answers.asked + 1}
-            case choice of
-              Nothing -> pure (LookAgain, answers)
-              Just (Left topics) -> go False contents answers' {always = answers.always <> setFromList topics}
-              Just (Right each) -> go False contents answers' {each = mapFromList each <> answers.each}
+    go isFirst contents answers = case questionsIn cases of
+      [] -> pure (Settled contents, answers)
+      questions@(next : _)
+        | Just decided <- lookup (allOf next) answers.given -> go isFirst (settle decided contents) answers
+        | otherwise -> case ask' of
+            Nothing -> throwIO . OtherError =<< refusal source cases
+            Just ask -> do
+              let open = length [() | x <- questions, allOf x `notMember` answers.given]
+              when (isFirst && answers.asked == 0) . void $
+                sayErr (counted open "question" <> " before the import. Your graph stays as it is, and ctrl-C stops.")
+              question ask (answers.asked + 1) (answers.asked + open) next >>= \case
+                Nothing -> pure (LookAgain, answers)
+                Just decided ->
+                  go False (settle decided contents) $
+                    Answers {given = insertMap (allOf next) decided answers.given, asked = answers.asked + 1}
       where
         cases = casesIn contents
-        next = nextQuestion cases
-        -- those of one question, as they were settled when it was asked
-        decided = fromMaybe [] . headMay . filter (not . null) $ map decidedOf (bySteps (mapToList cases))
-        decidedOf step = [(x, d) | (t, xs) <- step, x <- xs, Just d <- [justIfTrue (t `member` answers.always) Keep <|> lookup x answers.each]]
-        bySteps topics =
-          let (small, big) = partition (isSmall . fst) topics
-           in map pure big <> [small]
+    allOf = concatMap snd
 
     -- Nothing to look again
     question ask number total topics = do
@@ -160,11 +155,10 @@ settleAll ask' source clock = go True
       case choice of
         Stop -> stopped
         Again -> pure Nothing
-        All Keep -> pure (Just (Left (map fst topics)))
-        All LeaveOut -> pure (Just (Right [(x, LeaveOut) | x <- cases]))
-        Singly -> Just . Right <$> singly ask cases
+        All decision -> pure (Just [(x, decision) | x <- cases])
+        Singly -> Just <$> singly ask cases
       where
-        cases = concatMap snd topics
+        cases = allOf topics
         heading = ["", "Question " <> tshow number <> " of " <> tshow total <> ": " <> title]
         (title, text) = case topics of
           [(t, xs)]
@@ -173,7 +167,7 @@ settleAll ask' source clock = go True
           _ -> ("small fixes, which lose nothing", const ["  " <> withCode t (doneWith t Keep (length xs)) | (t, xs) <- topics])
         choices = maybe [] (choicesOf . fst) (headMay topics)
         others shown =
-          [("a", "list all", Left (map ("  " <>) shown)) | length cases > 2 || any isSmall (map fst topics)]
+          [("a", "list all", Left (map ("  " <>) shown)) | length cases > 2 || any isSmall (map fst topics) || any isLong shown]
             <> [("?", "why", Left ["  " <> why]) | Just why <- [reason . fst =<< headMay topics]]
             <> [("q", "stop", Right Stop)]
 
@@ -366,14 +360,16 @@ describeChanges c =
     byTopic = Map.fromListWith (flip (<>)) [((topicOf x.about, x.decision), [x]) | x <- c.changes]
     described x = describeCase x.about <&> (<> maybe "" ((" → " <>) . either quoteLabel tshow) x.new)
 
--- | The last question, if there were any others
-confirm :: Ask -> Contents -> Int -> IO ()
-confirm ask contents nodes = do
+-- | The last question, if there were any others. Given are the repairs, in
+-- short, and how many nodes there will be.
+confirm :: Ask -> Contents -> Maybe Text -> Int -> IO ()
+confirm ask contents repair nodes = do
   changes <- map fst <$> describeChanges contents
   isYes <-
     choose
       ask
       ( ["", "Ready to import " <> counted nodes "node" <> " and " <> counted (length contents.dataFiles) "data file" <> ":"]
+          <> ["- repair the damage: " <> what | what <- toList repair]
           <> map ("- " <>) changes
       )
       [("", "import", True)]
@@ -417,5 +413,5 @@ askOfChanges ask changes = do
       ask
       (["", "The graph changed meanwhile (source-changed):"] <> suchAs changes)
       [("", "look again", True)]
-      ([("a", "list all", Left (map ("  " <>) changes)) | length changes > 2] <> [("q", "stop", Right False)])
+      ([("a", "list all", Left (map ("  " <>) changes)) | length changes > 2 || any isLong changes] <> [("q", "stop", Right False)])
   unless again stopped
