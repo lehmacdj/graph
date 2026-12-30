@@ -415,11 +415,9 @@ gap = "Whether the terminal shows the secret is not tried."
 
 [[rule]]
 section = "credentials"
-text = "`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`"
+text = "`kSecAttrAccessibleAfterFirstUnlock`"
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem",
-]
+gap = "Decided on 2026-12-30. The programs still keep one item for each device."
 
 [[rule]]
 section = "sync-configuration"

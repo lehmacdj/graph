@@ -135,7 +135,7 @@ The conditional create serializes competing writes to that one name while it exi
 
 A merge uploads the source graph's changes from this device's plaintext log, sealed with the target graph's key. The upload never reads the source graph's key or bucket. Only the look at the old bucket before a synced graph leaves it needs both (see Rebuilding and recovery: Moving a graph).
 
-**A new device.** iCloud Keychain brings the graph's key item, usually within minutes when both devices are online and unlocked. The device gets a bucket credential of its own and then joins.
+**A new device.** iCloud Keychain brings the graph's key item, usually within minutes when both devices are online and unlocked. The bucket's credential comes in the same way, and then the device joins.
 
 ## Keys on devices
 
@@ -146,7 +146,7 @@ A merge uploads the source graph's changes from this device's plaintext log, sea
 - **Data:** the 32 key bytes.
 - **Attributes:** `kSecAttrSynchronizable` and `kSecAttrAccessibleAfterFirstUnlock` (a synchronizable item cannot be `ThisDeviceOnly`). Engines started at login or in a background refresh can then read it, and iCloud Keychain carries it to the owner's other devices.
 
-Because an item's data is a function of its account, two devices never write different data under one account, so iCloud Keychain never has a conflict to resolve—even if two copies race `ge sync add`. The bucket credential is a separate item on each device and stays `ThisDeviceOnly` (see Commands and configuration).
+Because an item's data is a function of its account, two devices never write different data under one account, so iCloud Keychain never has a conflict to resolve—even if two copies race `ge sync add`. The bucket's credential is a synchronizable item too (see Commands and configuration). Its data can change, but entering it again on any device settles that.
 
 Two points are not yet verified on a provisioned build. One is that `graph-syncd.app` reads synchronizable items of the shared group without a prompt, and in the background after first unlock. The other is that a device removed from the Apple account stops receiving synchronizable items.
 
@@ -170,10 +170,11 @@ The CLI never reads or writes keys. No key is ever written in the clear to `grap
 
 The order of these steps matters [AGENT CHOICE: key-replacement-steps]:
 
-1. **Revoke that device's bucket credential at the provider.** On R2 or S3, delete its token. On Azure, delete its stored access policy. This stops the device from reading, writing or deleting anything in the bucket, including changes that the other devices would accept. On Azure, also end the leases that it may have left, which would lock objects for the other devices (`infra/buckets azure unlock`).
-2. **Take it out of iCloud Keychain.** Remove it from the Apple account (Find My, or the account's device list), or erase it remotely. Until then iCloud Keychain delivers keys of new graphs to it too.
-3. **Retire its device id** (`ge sync retire <dir> <device>`, or the sync page).
-4. **Replace the graph's key by moving to a new graph** (since version 1 has no in-place rotation). Skipping this step leaves the graph on the compromised key: revoking the lost device's credential stops it from reaching the bucket directly, but every future change uploaded under the old key remains readable to the holder of the lost device if the bucket's contents are ever leaked or obtained from the provider. To replace the key without losing edits or letting devices recreate the old prefix under the compromised key, follow this order [AGENT CHOICE: key-replacement-steps]:
+1. **Revoke the bucket credential at the provider.** Your devices share it, so all of them stop syncing until step 3, and their edits wait. On R2 or S3, delete its token. On Azure, delete its stored access policy. This stops the device from reading, writing or deleting anything in the bucket, including changes that the other devices would accept. On Azure, also end the leases that it may have left, which would lock objects for the other devices (`infra/buckets azure unlock`).
+2. **Take it out of iCloud Keychain.** Remove it from the Apple account (Find My, or the account's device list), or erase it remotely. Until then iCloud Keychain delivers keys of new graphs to it too, and the new credential.
+3. **Only then make a new credential,** and enter it on one of your devices. iCloud Keychain brings it to the others.
+4. **Retire its device id** (`ge sync retire <dir> <device>`, or the sync page).
+5. **Replace the graph's key by moving to a new graph** (since version 1 has no in-place rotation). Skipping this step leaves the graph on the compromised key: revoking the lost device's credential stops it from reaching the bucket directly, but every future change uploaded under the old key remains readable to the holder of the lost device if the bucket's contents are ever leaked or obtained from the provider. To replace the key without losing edits or letting devices recreate the old prefix under the compromised key, follow this order [AGENT CHOICE: key-replacement-steps]:
    1. Choose a Mac that will do the merge, and turn on `ge sync all-files` there. Let every other remaining device finish uploading, then pause each of them (`ge sync pause`) and stop editing on it.
    2. Let that Mac go on syncing until it has read everything and holds every file, replaced versions included, **before** the merge, because after the merge its database reads only the new graph.
    3. Create a new empty synced graph `G_new` in a temporary directory (which generates a fresh key `K_new`) and run `ge sync join --merge <old dir> <G_new>` on that Mac.
@@ -196,7 +197,7 @@ Every copy may be lost: iCloud Keychain was reset everywhere, and no code was sa
 
 - the storage provider, and anyone who obtains the bucket's contents. They see everything stored and every request, and may keep it forever, deleted ones included;
 - anyone who holds a bucket credential. They can also write and delete;
-- someone with a lost or stolen device. It holds the key, its own credential and the graph in plaintext, with its full history.
+- someone with a lost or stolen device. It holds the key, the bucket's credential and the graph in plaintext, with its full history.
 
 **Without the graph's key,** nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket. Nobody can forge, alter, truncate or splice an object, or move it to another content-derived name, device or graph, without every reader rejecting it. There are two limits. A status or the directory can be replaced by an older version of itself, which is authentic, and any object can be deleted.
 

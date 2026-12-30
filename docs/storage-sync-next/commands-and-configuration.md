@@ -62,9 +62,12 @@ Everything that sets up syncing on a Mac is `ge sync <command>`, or the same act
 
 ## Credentials
 
-The credentials are an access key id and a secret, one pair for each bucket on each device.
+The credentials are an access key id and a secret, one pair for each bucket. The devices of one Apple Account share it through iCloud Keychain, as they share the graphs' keys, so it is entered once.
 
-- **Each device has its own bucket token,** so each can be revoked on its own. It must allow reading, listing and writing. It gives access only: it isn't an encryption key, and nothing is encrypted more than once for it (see Encryption).
+- **A new device needs no setup of its own,** which is worth more than cutting off one device alone. The price: after a theft, every device waits for the new credential, and the stolen one has to leave the Apple Account before that is entered (see [A lost or stolen device](encryption.md#a-lost-or-stolen-device)). Edits wait on their devices meanwhile.
+- **It must allow reading, listing and writing.** It gives access only: it isn't an encryption key.
+- **An engine reads the credential again before each try** while the bucket refuses it or none is there, since nothing announces what iCloud Keychain delivers. [AGENT CHOICE: credentials-arrive]
+- **No program deletes the item by itself,** since that would delete it on every device. If two devices enter different ones, iCloud Keychain keeps one of them. [AGENT CHOICE: credentials-arrive]
 - **They are stored for each bucket,** which is an endpoint and a bucket name, so graphs in one bucket share them. A token may be limited to one bucket, and a move needs the old and the new bucket at once. [AGENT CHOICE: credentials-per-bucket]
 - **On Azure,** the secret is the SAS, and the id is the name of its stored access policy, which the program reads from the SAS (`si`). [AGENT CHOICE: azure-credentials] A SAS is part of a request's URL, so no error, log or status ever shows the query of a URL.
 - **The secret is read only by engines,** and by a program while it looks into the bucket itself, to list the graphs there or to join one. To show the access key id, a program reads only the item's attributes. The secret isn't shown while the user types it.
@@ -78,7 +81,8 @@ The credentials of a bucket are one generic password item in the data protection
 | `kSecAttrAccount` | the endpoint, a space, and the bucket, as the configuration entry has them |
 | `kSecAttrGeneric` | the access key id, in UTF-8 |
 | `kSecValueData` | the secret, in UTF-8 |
-| `kSecAttrAccessible` | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` |
+| `kSecAttrSynchronizable` | true |
+| `kSecAttrAccessible` | `kSecAttrAccessibleAfterFirstUnlock` |
 
 A Mac Catalyst app can use no other keychain, so this group is the only way for the two to share the item. `ge` is not signed, so it can't use this keychain, and runs `graph-syncd` instead.
 
@@ -119,7 +123,7 @@ No command removes an entry, but the user can delete it from the file, also one 
 
 The app's sync settings carry out their actions with the same code as `ge sync`. On iOS, they use the embedded engine. Before "Enable sync" or joining a graph turns the sync service on, the app says so. "Rejoin as a new device" is offered on a retired device too. Rebuilding, merging and repairing each ask for confirmation and say what they do.
 
-**Joining a graph.** The app stores the credentials only after the bucket has accepted them, since another graph may already use that bucket with good ones. If the graph's key isn't on the device, it says that the key may still arrive through the iCloud Keychain, and takes the key code. The graph's id can also be entered. [AGENT CHOICE: join-in-the-app]
+**Joining a graph.** On a device that has the credentials of a bucket, the app offers that bucket and the graphs in it, so that nothing has to be typed. It finds them by listing the bucket, and stores no list of its own that could be out of date. [AGENT CHOICE: join-in-the-app] The app stores the credentials only after the bucket has accepted them, since another graph may already use that bucket with good ones. If the graph's key isn't on the device, it says that the key may still arrive through the iCloud Keychain, and takes the key code. The graph's id can also be entered. [AGENT CHOICE: join-in-the-app]
 
 **Removing a graph from this device.** The app is to offer "Remove from this device" for every SQLite graph (not built yet). The bucket and the other devices keep everything. A graph of node files has no such action, since its folder may be in iCloud Drive, where deleting it deletes it on every device. The app can forget such a folder instead.
 

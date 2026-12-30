@@ -1308,10 +1308,10 @@ gap = "The failed look is checked without tracing later uploads."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
-text = "The device gets a bucket credential of its own and then joins."
+text = "The bucket's credential comes in the same way, and then the device joins."
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#needsCredentials"]
 ge = "-"
-gap = "The test requires credentials without checking device uniqueness."
+gap = "Decided on 2026-12-30. The programs still keep one item for each device."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1354,9 +1354,9 @@ gap = "The mock checks refusal to overwrite an inconsistent item."
 
 [[rule]]
 section = "keys-on-devices"
-text = "The bucket credential is a separate item on each device and stays `ThisDeviceOnly`"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem"]
+text = "The bucket's credential is a synchronizable item too"
 ge = "-"
+gap = "Decided on 2026-12-30. The programs still keep one item for each device."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1644,7 +1644,7 @@ app = ["Nodal/NodalTests/SyncSettingsTests.swift#takesTheKeyCode"]
 
 [[rule]]
 section = "a-lost-or-stolen-device"
-text = "Revoke that device's bucket credential at the provider."
+text = "Revoke the bucket credential at the provider."
 app = ["infra/test"]
 ge = "-"
 gap = "The script checks provider operations without enforcing recovery order."
