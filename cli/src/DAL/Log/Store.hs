@@ -29,7 +29,7 @@ module DAL.Log.Store
     ContentReader (..),
     contentHere,
     bestFirst,
-    withLengthOfFile,
+    withLengthOfIntactFile,
 
     -- * Rows
     toNID,
@@ -60,7 +60,7 @@ module DAL.Log.Store
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobGone, blobLength, fileContent, hashHex, tryReadBlob)
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobGone, blobLength, fileContent, hashHex, tryReadBlob, tryStreamBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -402,14 +402,24 @@ contentHere reader tx n content =
     dir = graphDirectory tx
 
 -- | The content with the length of its file, if that is here. The size that a
--- change gives can be wrong, and only the hash decides which file is right.
-withLengthOfFile :: Transaction -> Content -> IO Content
-withLengthOfFile tx = \case
+-- change gives can be wrong, and only the hash decides which file is right: so a
+-- file of another length is read, since a damaged one would give a wrong size to
+-- whatever copies the content.
+withLengthOfIntactFile :: Transaction -> Content -> IO Content
+withLengthOfIntactFile tx = \case
   Content digest size Nothing -> do
-    -- (reading the file says why it can't be read)
-    actual <- blobLength (graphDirectory tx) digest `catch` \(_ :: UserError) -> pure Nothing
+    -- (reading the content says why the file can't be read)
+    actual <- lengthUnless size digest `catch` \(_ :: UserError) -> pure Nothing
     pure (Content digest (fromMaybe size actual) Nothing)
   content -> pure content
+  where
+    dir = graphDirectory tx
+    lengthUnless size digest =
+      blobLength dir digest >>= \case
+        Just actual
+          | actual /= size ->
+              either throwIO (pure . fmap (.size)) =<< tryStreamBlob dir digest (\_ -> pure ())
+        _ -> pure Nothing
 
 -- * Changing
 

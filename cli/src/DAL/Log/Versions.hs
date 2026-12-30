@@ -52,7 +52,7 @@ nodeContent :: Transaction -> NID -> IO Content
 nodeContent tx n =
   nodeData (connection tx) n >>= \case
     NoData -> pure Deleted
-    HasData content -> withLengthOfFile tx content
+    HasData content -> withLengthOfIntactFile tx content
     Conflict _ -> do
       now <- zonedTimeToLocalTime <$> getZonedTime
       throwIO . conflictError now n =<< quotedContents tx n
@@ -62,7 +62,7 @@ nodeContent tx n =
 versionContent :: Transaction -> NID -> Maybe ByteString -> IO Content
 versionContent tx n digest =
   dataVersions (connection tx) n
-    >>= withLengthOfFile tx
+    >>= withLengthOfIntactFile tx
       . fromMaybe Deleted
       . find ((== digest) . contentDigest)
       . bestFirst

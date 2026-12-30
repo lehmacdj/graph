@@ -432,6 +432,7 @@ app = "-"
 section = "data-in-mg"
 text = "`mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it"
 ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes the size that a version has, whatever the length of its damaged file",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#merges nodes whose data isn't on this device, moving it by its hash",
   "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
 ]
@@ -803,6 +804,7 @@ gap = "That the data is a deletion then is not looked at."
 section = "sd-and-swd"
 text = "Each writes the hash, the size and any inline content, so neither needs a download."
 ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes the size that a version has, whatever the length of its damaged file",
   "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs",
 ]
 app = "-"

@@ -3183,6 +3183,26 @@ spec_versionsInCommands = do
     (code, _, _) <- ge dir ["-e", "at a {sd " <> unpack v2 <> "}"]
     code `shouldBe` 0
     versionsIn dir `shouldReturn` [two]
+  it "writes the size that a version has, whatever the length of its damaged file" $ do
+    let bytes = big "text"
+        digest = contentHash bytes
+        size = fromIntegral (length bytes)
+        blob = Content digest size Nothing
+        v = "^" <> unpack (take 6 (hashHex digest))
+    for_
+      [ ([blob, two], "at a {sd " <> v <> "}"),
+        ([blob, two], "at a split"),
+        ([blob], "at a/x {sd " <> show n1 <> "}"),
+        ([blob], "at a/x {swd " <> show n1 <> "}"),
+        ([blob], "mg --yes --keep a a/x")
+      ]
+      \(versions, line) -> withVersions versions \dir -> do
+        createDirectoryIfMissing True (takeDirectory (blobPath dir digest))
+        writeFile (blobPath dir digest) (B.replicate 70000 120)
+        (code, _, _) <- ge dir ["-e", line]
+        sizes <- withLogGraph "ge test" (pure ()) dir \g ->
+          query g.database "SELECT DISTINCT size FROM data WHERE hash = ?" [SQLBlob digest]
+        (line, code, sizes) `shouldBe` (line, 0, [[SQLInteger size]])
   it "merges nothing into a node whose data is damaged" $ withVersions [one] \dir -> do
     let bytesAre old new = withLogGraph "ge test" (pure ()) dir \g ->
           execute g.database "UPDATE data SET inline = ? WHERE inline = ?" $

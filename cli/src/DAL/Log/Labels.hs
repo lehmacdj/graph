@@ -221,13 +221,11 @@ labelInfos tx ns =
         Just (NotRead _ _) | next : rest <- others -> textOf node (next :| rest)
         text -> pure text
     readText node stored = do
-      content <- withLengthOfFile tx stored
+      content <- withLengthOfIntactFile tx stored
       case content of
         Deleted -> pure Nothing
         Content digest size _
-          -- a file that is longer than its version says may be a damaged one,
-          -- which only reading it tells
-          | size > longestShownText, content == stored -> pure (Just (NotRead digest TooLong))
+          | size > longestShownText -> pure (Just (NotRead digest TooLong))
           | otherwise ->
               contentHere (ContentReader id tryReadBlob) tx node content >>= \case
                 Here bytes -> pure (Just (toText digest bytes))
