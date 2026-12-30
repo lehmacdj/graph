@@ -336,6 +336,37 @@ import Testing
         #expect(try await outgoing(node(1)) == ["*@\(keep) \(node(2))"])
     }
 
+    /// SQLite takes an entry of the index for one of the node before it if damage has made its id
+    /// smaller. A view that took ids from there would end the app.
+    @Test func damagedIndexOfData() async throws {
+        let (directory, page, pageSize, next) = try await {
+            let first = try scratch.store("damaged index")
+            try await first.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(2)) }
+            let label = try #require(try await first.view(of: node(1)).outgoing.first).label.id
+            // so that there is one after the label
+            try await first.edit {
+                try $0.setData(.inline(Data("b".utf8)), of: NodeID("zzzzzzzzzzzz")!)
+            }
+            let next = try await first.column(
+                "SELECT min(n) FROM data WHERE n > '\(label)'")[0].text!
+            _ = try await first.rows("PRAGMA wal_checkpoint(TRUNCATE)")
+            return (
+                first.directory,
+                Int(try await first.column(
+                    "SELECT rootpage FROM sqlite_schema WHERE name = 'data_n'")[0].int64!),
+                Int(try await first.column("PRAGMA page_size")[0].int64!), next)
+        }()
+        let path = directory.appending(path: "graph.sqlite3")
+        var bytes = try Data(contentsOf: path)
+        let index = (page - 1) * pageSize..<page * pageSize
+        let entry = try #require(bytes[index].firstRange(of: Data(next.utf8)))
+        bytes[entry.lowerBound] = UInt8(ascii: "!")
+        try bytes.write(to: path)
+
+        let store = try LogStore(at: directory, options: scratch.options)
+        #expect(try await store.view(of: node(1)).outgoing.count == 1)
+    }
+
     /// The label is shown by its id, and all else goes by the hash of its text.
     @Test func textsThatAreNotRead() async throws {
         let texts = [65_536, 65_537].map { String(repeating: "x", count: $0) }
