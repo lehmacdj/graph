@@ -811,3 +811,44 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatGoesOnInOneLine",
 ]
 ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "A look that was under way already doesn't count, since it can have passed what the user waits for."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "If the look hasn't ended by then, it says so (`look-not-ended`), and sync goes on by itself."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#stopsWaitingForALook",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**The line and the symbol follow the same state,** so the symbol never shows a graph as up to date when the line doesn't."
+app = [
+  "Nodal/NodalTests/GraphSyncStatusTests.swift#hasASymbolForEachState",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**While a pause or a recovery lasts,** the line names it."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatIsInTheWayInOneLine",
+]
+ge = "-"
+gap = "Only the pause is tried."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**Files are named by a link to their node,** since they have no names."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#nameOfAFile",
+]
+ge = "-"

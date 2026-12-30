@@ -1068,6 +1068,19 @@ import Testing
         #expect(await bucket.requestCounts[.get] == nil)
     }
 
+    @Test func inlineContentIsNotPinned() async throws {
+        let store = try makeStore()
+        let content = try store.content(Data(repeating: 1, count: 2_000))
+        try await store.write {
+            try $0.setData(content, of: try $0.createNode())
+            try $0.setData(.inline(Data("text".utf8)), of: try $0.createNode())
+        }
+        try await store.keepAllFiles(true)
+        _ = try await store.pinArrivals(since: PinnedFiles())
+        #expect(try await store.count("blob_want") == 1)
+        #expect(try await store.want(for: content.hash!)?.reasons == .pinnedByAll)
+    }
+
     /// A second pass with nothing new flushes nothing, also on a new engine starting over.
     @Test func pinArrivalsFlushesNothingWhenNothingIsNew() async throws {
         let store = try makeStore()

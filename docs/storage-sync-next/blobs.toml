@@ -575,6 +575,8 @@ app = [
 [[rule]]
 section = "wants-and-pins"
 text = "Inline content is never wanted as a blob."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#inlineContentIsNotPinned"]
+gap = "Only pinning is tried."
 
 [[rule]]
 section = "wants-and-pins"

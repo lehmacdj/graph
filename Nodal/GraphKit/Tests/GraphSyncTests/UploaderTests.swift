@@ -599,6 +599,13 @@ import Testing
         #expect(await puts() == before + 1)
         #expect(try await status(store)?.name == "Studio")
         #expect(try await store.devices().first { $0.name == "Studio" } != nil)
+
+        // Also what changed while no engine ran, such as the program.
+        options.program = "newer"
+        uploader = makeUploader(options)
+        try await uploader.updateStatus()
+        #expect(await puts() == before + 2)
+        #expect(try await status(store)?.program == "newer")
     }
 
     /// The ids of changes that this device lacks stay, and those that it has

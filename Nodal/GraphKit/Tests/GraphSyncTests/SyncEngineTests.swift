@@ -635,14 +635,23 @@ extension LogStore {
         #expect(try await device.store.unsentChanges().count == 0)
     }
 
-    /// Of a graph in another bucket, nobody has looked yet.
+    /// Of a graph in another bucket, nobody has looked yet. Who asked for a look gets one there.
     @Test func forgetsTheLastLookIntoAnotherBucket() async throws {
         let device = try await TestDevice(front, clock)
         _ = try await device.engine.completeCycle()
         #expect(try await device.store.syncState().lastLook != nil)
-        try await device.store.move(
-            to: SyncRemote(endpoint: "https://other.example", bucket: "b", prefix: ""))
+        try await device.store.setActivity(EngineActivity(nextTry: 5))
+        let request = try await device.store.requestLook()
+        let other = SyncRemote(endpoint: "https://other.example", bucket: "b", prefix: "")
+        try await device.store.move(to: other)
         #expect(try await device.store.syncState().lastLook == nil)
+        #expect(try await device.store.syncText("activity") == nil)
+        #expect(try await device.store.lookAnswer(to: request) == nil)
+
+        let moved = try await TestDevice(
+            InMemoryObjectStore(), clock, at: try device.copy(), remote: other)
+        _ = try await moved.engine.completeCycle()
+        #expect(try await moved.store.lookAnswer(to: request) == LookAnswer(request: request))
     }
 
     /// A cycle with nothing to do makes no request and no commit. Otherwise the
@@ -1248,6 +1257,63 @@ extension LogStore {
         #expect(try await device.engine.serveWants() == nil)
         #expect(await bucket.requestCounts == requests)
         #expect(try await device.store.unsentChanges().count == 1)
+    }
+
+    /// Nobody told the device, and nobody else keeps a record of it.
+    @Test func retirementThatItNeverRead() async throws {
+        let device = try await TestDevice(front, clock)
+        try await device.addNode()
+        _ = await device.engine.cycle(.now)
+        let remote = RemoteGraph(store: bucket, prefix: "", keys: testKeys())
+        let id = try await device.store.deviceID()
+        guard case .found(let version) = try await remote.status(of: id),
+            case .valid(var status) = version.content
+        else { throw Stopped() }
+        status.retired = .init(wall: clock.wall, by: testDevice(1))
+        _ = try await remote.write(status, over: version.etag)
+        try await bucket.delete(remote.key(.status(id)))
+        try await device.addNode()
+        let cycle = await device.engine.cycle(.flush)
+        #expect(cycle.sent == 1)
+        #expect(cycle.state == .syncing)
+        #expect(try await !device.store.syncState().isRetired)
+        guard case .found(let next) = try await remote.status(of: id),
+            case .valid(let after) = next.content
+        else { throw Stopped() }
+        #expect(after.retired == nil)
+        // The segment went up before its status was refused, and again after it.
+        #expect(after.count == 3)
+    }
+
+    /// A segment that is accepted in between begins the count anew.
+    @Test func stopsAfterThreeFailuresInARow() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = await device.engine.cycle(.now)
+        for _ in 0..<7 {
+            // Each needs a segment of its own.
+            try await device.store.write {
+                let data = DataContent.inline(Data(repeating: 9, count: 3 * 1_024 * 1_024))
+                try $0.setData(data, of: try $0.createNode())
+            }
+        }
+        let tried = Shared<[String]>([])
+        front.before { request, key in
+            guard request == .put, key.contains("/ops/v1/") else { return }
+            let count = tried.change {
+                if !$0.contains(key) { $0.append(key) }
+                return $0.count
+            }
+            if count != 3 { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        let cycle = await device.engine.cycle(.flush)
+        #expect(tried.value.count == 6)
+        #expect(cycle.sent == 1)
+        #expect(cycle.error?.contains("network connection was lost") == true)
+        #expect(try #require(cycle.next) - clock.now == .seconds(30))
+        #expect(try await device.store.notices() == [])
+        front.before(nil)
+        clock.advance(by: .seconds(30))
+        #expect(await device.engine.cycle().sent == 6)
     }
 
     /// What a stopped engine left in its cache goes, and what other programs may

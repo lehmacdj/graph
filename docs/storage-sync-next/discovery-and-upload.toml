@@ -855,6 +855,7 @@ ge = "-"
 section = "upload"
 text = "After three of them in a row, the engine stops trying the other segments, and begins again after 30 seconds."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAfterThreeFailuresInARow"]
 
 [[rule]]
 section = "upload"
@@ -933,6 +934,7 @@ ge = "-"
 section = "writing-the-status"
 text = "when its engine starts, if the plaintext of the status it reads differs from what it would write;"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus"]
 
 [[rule]]
 section = "writing-the-status"
@@ -982,5 +984,13 @@ text = "when somebody asks for it: `ge sync now`, \"Look now\", or a person who 
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#asksAgainOnlyAfterAWhile",
+]
+ge = "-"
+
+[[rule]]
+section = "when-discovery-runs"
+text = "That makes nothing else due, so a failed upload keeps its own waiting time;"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
 ]
 ge = "-"

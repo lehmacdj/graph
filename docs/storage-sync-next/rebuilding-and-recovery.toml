@@ -1323,13 +1323,13 @@ section = "moving-a-graph"
 text = "deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting", "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#forgetsTheLastLookIntoAnotherBucket"]
 ge = "-"
-gap = "The unusable_objects and activity keys are unchecked."
+gap = "The unusable_objects key is unchecked."
 
 [[rule]]
 section = "moving-a-graph"
 text = "`look_requested` and `look_answer` stay, and the engine answers a request in the new bucket."
 ge = "-"
-gap = "No test asks for a look before a move."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#forgetsTheLastLookIntoAnotherBucket"]
 
 [[rule]]
 section = "moving-a-graph"

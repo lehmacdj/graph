@@ -130,7 +130,8 @@ gap = "No test of the app looks at the busy timeout."
 [[rule]]
 section = "connections-and-transactions"
 text = "No connection changes SQLite's checkpoint threshold of 1,000 pages."
-gap = "No test looks at the threshold. Nothing in the code sets it."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#journals"]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable"]
 
 [[rule]]
 section = "connections-and-transactions"
@@ -813,3 +814,51 @@ app = [
 ge = [
   "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#in an older graph what something names, and no damage in the definition",
 ]
+
+[[rule]]
+section = "sync-state"
+text = "when the last complete look into the bucket began, by this device's clock. The beginning, since what came into the bucket after it can be missing here. A device that finds itself retired doesn't write it."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#saysWhenItLookedLast",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#aLookThatFindsOutIsNotComplete",
+]
+ge = "-"
+
+[[rule]]
+section = "sync-state"
+text = "the number of the last request for a look before the next one is due. A client raises it, and nothing deletes it"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#asksAgainOnlyAfterAWhile",
+]
+ge = "-"
+
+[[rule]]
+section = "sync-state"
+text = "the request that the engine had read before its last look began, and why that look isn't complete, if so. It answers that request and all before it."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#answersWhatWasAskedDuringTheCycle",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#answersIfItMayNotLook",
+]
+ge = "-"
+
+[[rule]]
+section = "sync-state"
+text = "While files are under way it is written at most every 10 seconds"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#aLongUpload",
+]
+ge = "-"
+gap = "The ten seconds themselves are not checked, since the test ends the pauses itself."
+
+[[rule]]
+section = "sync-state"
+text = "An engine leaves it at its end, killed or not, and the next one replaces it, so readers believe it only while that process lives and the engine lock is held."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#ofTheEngineBefore",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#anEndDoesntWaitForTheDatabase",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#ofAnEngineThatWasKilled",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#ofAnEngineThatWasKilledBeforeARebuild",
+]
+ge = "-"

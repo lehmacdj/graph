@@ -603,9 +603,9 @@ spec_logStore = do
 
   it "sets on every connection what makes commits durable" $
     withSystemTempDirectory "log-store" \dir -> do
-      let names = ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit", "foreign_keys"]
+      let names = ["busy_timeout", "synchronous", "fullfsync", "checkpoint_fullfsync", "journal_size_limit", "wal_autocheckpoint", "foreign_keys"]
           settings conn = concat <$> for names \name -> query conn ("PRAGMA " <> name) []
-          durable = map (pure . SQLInteger) [5000, 2, 1, 1, 67108864, 0]
+          durable = map (pure . SQLInteger) [5000, 2, 1, 1, 67108864, 1000, 0]
       createLogGraph dir
       -- those that create a graph, write a backup or look at a graph are made
       -- by this function too

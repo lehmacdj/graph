@@ -399,6 +399,7 @@ import Testing
     @Test func journals() async throws {
         let before = try await store.pragmas()
         #expect(before["main.journal_mode"] == .text("wal"))
+        #expect(before["wal_autocheckpoint"] == .integer(1_000))
         try await store.prepareListings()
         #expect(try await store.pragmas() == before)
         #expect(try await store.pragma("temp.journal_mode") == .text("memory"))
@@ -1050,6 +1051,15 @@ import Testing
         let notices = try await notices(.retirementLost)
         #expect(notices.count == 1)
         #expect(notices.first?.contains("Retire the device again") == true)
+    }
+
+    @Test func nameOfALostStatus() async throws {
+        try await announce(testStatus(1))
+        _ = try await discovery.run()
+        try await bucket.delete(remote.key(.status(testDevice(1))))
+        clock.advance(by: .seconds(86_400))
+        for _ in 0..<2 { _ = try await discovery.run() }
+        #expect(try await record(1)?.name == "Mac")
     }
 
     /// Nothing is read any more, and the retirement stays.

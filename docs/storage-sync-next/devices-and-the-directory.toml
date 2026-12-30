@@ -315,6 +315,7 @@ ge = "-"
 section = "who-writes-a-status"
 text = "**Readers believe the bucket about other devices.** They keep no record that overrides a status they can read."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#retirementThatIsLost"]
 
 [[rule]]
 section = "who-writes-a-status"
@@ -326,6 +327,7 @@ ge = "-"
 section = "who-writes-a-status"
 text = "If a device's own retired status disappears [before it has read it](../storage-sync-formalization.md#recreating-a-missing-status), the device goes on as a live one."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#retirementThatItNeverRead"]
 
 [[rule]]
 section = "who-writes-a-status"
@@ -664,6 +666,7 @@ app = [
 [[rule]]
 section = "device-names"
 text = "A row stays when the status is gone, so the name stays known there."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#nameOfALostStatus"]
 
 [[rule]]
 section = "device-names"
