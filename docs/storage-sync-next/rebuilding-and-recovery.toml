@@ -512,8 +512,11 @@ gap = "The repair refusal is checked without checking merge or the instructions.
 
 [[rule]]
 section = "new-devices"
-text = "**Until then the graph is incomplete, and every program says so.** `ge` and the app show \"Reading the history: 12,400 of 72,926 segments."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
+text = "Every program says how far the reading is: \"Getting the graph, 30% read\" in the line of the small status and of `ge sync status`, and \"Reading the history: 12,400 of 72,926 segments\" where there is more room."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatGoesOnInOneLine",
+]
 gap = "The progress formatter is checked separately from either user interface."
 
 [[rule]]
@@ -1317,10 +1320,16 @@ ge = "-"
 
 [[rule]]
 section = "moving-a-graph"
-text = "deletes `listed_ms`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
+text = "deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting", "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#forgetsTheLastLookIntoAnotherBucket"]
 ge = "-"
-gap = "The unusable_objects key is unchecked."
+gap = "The unusable_objects and activity keys are unchecked."
+
+[[rule]]
+section = "moving-a-graph"
+text = "`look_requested` and `look_answer` stay, and the engine answers a request in the new bucket."
+ge = "-"
+gap = "No test asks for a look before a move."
 
 [[rule]]
 section = "moving-a-graph"

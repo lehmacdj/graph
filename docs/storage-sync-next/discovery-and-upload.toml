@@ -975,3 +975,12 @@ ge = "-"
 section = "writing-the-status"
 text = "It keeps the ETag of its status, as last read or written, in memory."
 ge = "-"
+
+[[rule]]
+section = "when-discovery-runs"
+text = "when somebody asks for it: `ge sync now`, \"Look now\", or a person who comes back to the app, but then at most every 30 seconds"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#asksAgainOnlyAfterAWhile",
+]
+ge = "-"

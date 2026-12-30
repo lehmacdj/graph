@@ -53,6 +53,8 @@ Everything that sets up syncing on a Mac is `ge sync <command>`, or the same act
 
 **`status`** shows, among other things, whether a long write is running, and how many changes the bucket lacks. With a `<dir>`, it shows only that graph.
 
+**`now [<dir>]`** asks the engine for a look into the bucket before the next one is due, and waits until a look has ended that began after the request, at most 100 seconds. If the look hasn't ended by then, it says so (`look-not-ended`), and sync goes on by itself. It doesn't wait for uploads. A look that was under way already doesn't count, since it can have passed what the user waits for. Without a directory it asks for all graphs at once, and one that can't be looked at, such as a paused one, doesn't keep the others from it; the exit code is 1 then. "Look now" in the app does the same. [AGENT CHOICE: look-now]
+
 **The device list,** in `status` and in the app:
 
 - **A row says "behind" only if this device can prove it:** it holds every change that the other device's last ids name, and following the previous ids from them doesn't reach every last id that this device would write itself. If the way back meets a change that waits for an update, it can't tell. Otherwise the row claims nothing, since the other device can still lack an earlier change. [AGENT CHOICE: device-list-behind]
@@ -136,13 +138,18 @@ The app's sync settings carry out their actions with the same code as `ge sync`.
 - **What stays:** the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket. [AGENT CHOICE: removing-a-graph]
 - **It refuses** while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them. [AGENT CHOICE: removing-a-graph]
 
-**The small status** outside of the settings says in a few words how syncing goes. Codes and details are in the full view.
+**The small status** is one symbol in the toolbar of every screen of a synced graph, so that it takes no space on a phone, and quiet while nothing goes on. Each state has a symbol of its own, since color alone doesn't reach everyone. A tap shows the details: one line, the problems with their codes, the files on their way, the last look, and the other devices.
 
 - **Red** is for what someone has to do something about, and grey for what passes by itself or was chosen, such as a lost connection, a pause or a running repair.
 - **If there are several problems,** a red one comes first. [AGENT CHOICE: small-status-colors]
 - **If no engine runs** for more than a few seconds, or syncing isn't set up here, it is red, since the edits then reach no other device.
 - **After a day of failures** it is red for whatever reason, since a mistyped address looks like a lost connection too. The time during which the graph was paused or stopped by a mark doesn't count.
 - **Files that alone get no answer,** while discovery works, stay grey. [AGENT CHOICE: errors-of-downloads] The edits are safe and arrive meanwhile. The app's background sync fetches no files, so a red line would stay there although it may no longer be true. [AGENT CHOICE: errors-of-downloads]
+- **The line and the symbol follow the same state,** so the symbol never shows a graph as up to date when the line doesn't.
+- **"Up to date, 1 minute ago" speaks of what this device knows:** nothing waits to be sent, and the time is that of the last complete look. It claims nothing about other devices.
+- **If the last complete listing lacked changes that this device holds, the line says so,** also after the notice was dismissed: dismissing hides the notice, not the state. [AGENT CHOICE: small-status-line]
+- **While a pause or a recovery lasts,** the line names it. [AGENT CHOICE: small-status-line]
+- **Files are named by a link to their node,** since they have no names. [AGENT CHOICE: small-status-line]
 - **The service's code decides and words it,** for the app and for `ge sync status`, so that neither has rules of its own.
 
 **Keeping all files** on this device is off by default. It covers replaced versions too, so that a backup made on this device is complete. Version 1 has no command for pinning single nodes. [AGENT CHOICE: pinning-commands]

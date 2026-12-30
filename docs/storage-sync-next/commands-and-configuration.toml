@@ -763,3 +763,51 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#allFiles",
 ]
+
+[[rule]]
+section = "ge-sync"
+text = "waits until a look has ended that began after the request, at most 100 seconds"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#looksNow",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#waitsForTheAnswerToItsRequest",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#stopsWaitingForALook",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#stopsWaitingToAskForALook",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#aPauseEndsTheWaitForALook",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#answersWhatWasAskedDuringTheCycle",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "Without a directory it asks for all graphs at once, and one that can't be looked at, such as a paused one, doesn't keep the others from it; the exit code is 1 then"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#looksIntoEveryGraph",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#asksTheOthersWhileOneIsHeldUp",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "Each state has a symbol of its own, since color alone doesn't reach everyone"
+app = [
+  "Nodal/NodalTests/GraphSyncStatusTests.swift#hasASymbolForEachState",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "nothing waits to be sent, and the time is that of the last complete look"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatGoesOnInOneLine",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#saysWhenItLookedLast",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#aLookThatFindsOutIsNotComplete",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**If the last complete listing lacked changes that this device holds, the line says so,** also after the notice was dismissed"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatGoesOnInOneLine",
+]
+ge = "-"
