@@ -59,6 +59,13 @@ let package = Package(
             name: "graph-syncd-for-tests",
             dependencies: ["SyncService"]
         ),
+        // Run by hand (cli/docs/Testing.md, Speed). Not in a product, so the app never has it.
+        .executableTarget(
+            name: "sync-bench",
+            dependencies: [
+                "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption", "GraphStore",
+            ]
+        ),
         // What several test targets need to read the shared vectors.
         .target(
             name: "VectorBytes",

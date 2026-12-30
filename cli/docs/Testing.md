@@ -18,6 +18,17 @@ A test that guards a speedup counts work, for example allocations (`allocatedBy`
 
 [`scripts/bench-ge.py`](../../scripts/bench-ge.py) times about 20 commands on a generated graph, for one build of `ge` or to compare two by turns. Run it by hand before and after a change that is about speed; no test run includes it. Results go into the commit message, not into a file.
 
+`sync-bench`, a target of [GraphKit](../../Nodal/GraphKit/README.md), does the same for syncing: how long a first sync, a second device and an edit take, with the real engine and a bucket on this disk that answers as slowly as one is told. In `Nodal/GraphKit`, with a new directory for the graphs:
+
+```
+swift build -c release --product sync-bench
+bench() { .build/release/sync-bench <dir> "$@"; }
+bench make --files 2400 --sizes 10000-2000000
+bench upload --up 100 && bench join --down 500 && bench edit
+```
+
+A graph that `ge` has imported can take the place of the one that `make` writes, as `<dir>/a`. Without arguments it says the rest. The files take their size three times on the disk. What the bucket does isn't the service's: no TLS, no slow start of a connection and no limit on requests.
+
 ## Golden Tests
 
 `goldenTest` and its siblings in `Utils.Testing` compare a text, bytes or a shown value with a file under `test/`, at the path of the module that calls them. `--ta '-p … --accept'` writes the files anew.
