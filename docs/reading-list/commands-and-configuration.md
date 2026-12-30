@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/commands-and-configuration.md) · [All documents](README.md)
 
-<details><summary>15 of 91 rules have no test</summary>
+<details><summary>15 of 96 rules have no test</summary>
 
 - It checks a copy of the database, made in one short read, since a check in place would keep one long read open while other programs write. [↓](#no-test-1)
 - A dry run keeps its request to download a blob that the command needs, since that isn't an edit. [↓](#no-test-2)
@@ -242,6 +242,20 @@ While a move or a merge waits, <b>`add` removes the entry's origin only as the u
 - app: [status of several](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1721)
 - Not checked: That it leaves other configured graphs out isn't tried.
 
+`now [<dir>]` asks the engine for a look into the bucket before the next one is due, and <b>waits until a look has ended that began after the request, at most 100 seconds</b>.
+
+- app: [looks now](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2071)
+- app: [waits for the answer to its request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2093) – Two ask, and each gets the answer to its own request.
+- app: [stops waiting for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2114) – An older engine doesn't know of requests. Whatever else goes on doesn't prolong the wait.
+- app: [stops waiting to ask for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2137)
+- app: [a pause ends the wait for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2218) – The engine stops, and the next one looks anyway.
+- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L539) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
+
+<b>Without a directory it asks for all graphs at once, and one that can't be looked at, such as a paused one, doesn't keep the others from it; the exit code is 1 then</b>.
+
+- app: [looks into every graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2194) – A paused one is left alone, and doesn't keep the others from it.
+- app: [asks the others while one is held up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2147)
+
 A row says "behind" only if this device can prove it: <b>it holds every change that the other device's last ids name</b>, and following the previous ids from them doesn't reach every last id that …
 
 - app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L961) – A device that names a change which isn't here can be ahead.
@@ -467,6 +481,10 @@ On a device that has the credentials of a bucket, <b>the app offers that bucket 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
+<b>Each state has a symbol of its own, since color alone doesn't reach everyone</b>.
+
+- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L132)
+
 Red <b>is for what someone has to do something about, and grey for what passes by itself or was chosen</b>, such as a lost connection, a pause or a running repair.
 
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
@@ -494,6 +512,16 @@ After a day of failures <b>it is red for whatever reason, since a mistyped addre
 Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
 - app: [files that do not come](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L890) – Discovery works, and no request for a file gets an answer. The status says so until one comes, also that of the next engine.
+
+"Up to date, 1 minute ago" speaks of what this device knows: <b>nothing waits to be sent, and the time is that of the last complete look</b>.
+
+- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L176)
+- app: [says when it looked last](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L430) – The status in the bucket is as old as the last change, which may be long ago.
+- app: [a look that finds out is not complete](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L471) – It reads no further then, so nobody may take that for a complete look.
+
+<b>If the last complete listing lacked changes that this device holds, the line says so, also after the notice was dismissed</b>: dismissing hides the notice, not the state.
+
+- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L176)
 
 <b>It covers replaced versions too</b>, so that a backup made on this device is complete.
 

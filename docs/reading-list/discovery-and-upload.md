@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/discovery-and-upload.md) · [All documents](README.md)
 
-<details><summary>10 of 132 rules have no test</summary>
+<details><summary>10 of 133 rules have no test</summary>
 
 - Reads the directory with a conditional `GET`. [↓](#no-test-1)
 - ETags aren't stored, so after a start the engine reads each status whole once. [↓](#no-test-2)
@@ -311,6 +311,11 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <a name="no-test-6"></a><b>when the app comes to the foreground, or the service starts;</b>
 
 - **Nothing checks this.**
+
+<b>when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds</b>.
+
+- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L468) – Another program asks. Nothing else becomes due by that.
+- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L581) – Somebody who opens the app again and again asks for one look.
 
 <b>after the device uploads, except for the last upload before an engine stops or pauses, which has only 15 seconds</b>;
 

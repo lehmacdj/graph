@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1924 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1909 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -2843,11 +2843,10 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift: 17 of 63</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift: 16 of 63</summary>
 
 - [prepared live status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L343)
 - [stop after the status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L411)
-- [a look that finds out is not complete](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L471)
 - [retired before the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L733)
 - [listing after failed ones](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L846)
 - [ends the upload](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1008)
@@ -2890,18 +2889,13 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift: 28 of 57</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift: 23 of 57</summary>
 
 - [key while the first objects are written](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L275)
-- [says when it looked last](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L430)
-- [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L468)
-- [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L539)
 - [answers also after the clock was set back](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L557)
 - [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L569)
-- [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L581)
 - [answers before it sends](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L601)
 - [sends although the time of a look cant be written](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L622)
-- [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L639)
 - [rests when nothing is due](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L650)
 - [rests while it may not upload](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L664)
 - [steady writer](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L700)
@@ -2923,11 +2917,10 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift: 5 of 8</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift: 4 of 8</summary>
 
 - [errors stay apart](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L97)
 - [rebuilding](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L155)
-- [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L176)
 - [says what is in the way in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L223)
 - [tells the connection from the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L269)
 
@@ -3045,7 +3038,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 32 of 102</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 25 of 102</summary>
 
 - [add refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L242)
 - [a folder without permission is no graph of node files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L263)
@@ -3062,14 +3055,7 @@
 - [leftovers go](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1705)
 - [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1783)
 - [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2009)
-- [looks now](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2071)
-- [waits for the answer to its request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2093)
-- [stops waiting for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2114)
-- [stops waiting to ask for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2137)
-- [asks the others while one is held up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2147)
 - [a recovery is no engine](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2173)
-- [looks into every graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2194)
-- [a pause ends the wait for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2218)
 - [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2300)
 - [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2340)
 - [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2373)
@@ -3143,11 +3129,10 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/GraphSyncStatusTests.swift: 5 of 7</summary>
+<details><summary>Nodal/NodalTests/GraphSyncStatusTests.swift: 4 of 7</summary>
 
 - [follows the database and the configuration](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L38)
 - [asks for details only if they may have changed](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L63)
-- [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L132)
 - [lists the files on their way](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L171)
 - [keeps the last state if it cant be read](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L191)
 
