@@ -1,10 +1,19 @@
 [[rule]]
 section = "local-database"
-text = "A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph."
+text = "A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph, unless its database is gone."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#creates a SQLite graph with --new --sqlite, and opens it as one",
 ]
 app = ["Nodal/NodalTests/GraphJoiningTests.swift#listsOnlyGraphs"]
+
+[[rule]]
+section = "local-database"
+text = "Then every program refuses the directory without writing (`database-missing`)"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph whose database is gone, and no other directory"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#tellsAGraphWithoutItsDatabase",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#refusesAGraphWithoutItsDatabase",
+]
 
 [[rule]]
 section = "local-database"

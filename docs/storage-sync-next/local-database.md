@@ -11,7 +11,7 @@ Each device keeps one copy of each graph, as a directory. It can be moved as one
   blobs/<aa>/<hash>    content-addressed blobs; <hash> is 64 lowercase hex digits, <aa> its first two
 ```
 
-A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph. The database must not live in iCloud Drive or on a network file system, because WAL needs shared memory on a local disk. So nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`, and a network drive with `target-on-network-drive`. `ge backup` refuses both too: a backup for such a place is made on a local disk and copied there.
+A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph, unless its database is gone. **The database is gone** if a directory has no node files, but something that only a SQLite graph has beside its database: a `-wal`, `-shm` or `-journal` of it, one of the lock files, or a blob under its hash. Then every program refuses the directory without writing (`database-missing`), since new system nodes would make it a node-file graph and hide the loss. [AGENT CHOICE: missing-database] The database must not live in iCloud Drive or on a network file system, because WAL needs shared memory on a local disk. So nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`, and a network drive with `target-on-network-drive`. `ge backup` refuses both too: a backup for such a place is made on a local disk and copied there.
 
 ## Connections and transactions
 
