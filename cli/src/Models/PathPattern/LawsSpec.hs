@@ -1133,11 +1133,8 @@ spec_lawWild = describe "4.5: * is the | of all labels" do
 -- | What the product identity is tried on: 'statedProduct' is the
 -- condition, and each field set is one clause dropped.
 --
--- The condition is the document's but for two things, both narrower
--- than its words, both pinned below by a pair that differs: a side of a
--- union between the groups may not have a @++@, and what the document
--- calls a conjunct that "forks without a join of its own" is read by
--- 'heldTogether', not by 'ownJoin'.
+-- Which join holds a fork of a conjunct together is read by
+-- 'heldTogether', not by 'ownJoin': a join in another side holds none.
 data Product = Product
   { -- | a side of a @|@ union between the groups may have a join of its
     -- own chain
@@ -1546,7 +1543,8 @@ spec_lawProduct = describe "4.6: the product identity" do
       [ ([path| (a & b)/((x ++ y) | z)/(c & d) |], []),
         ( [path| a/((x ++ y) | z)/c & a/((x ++ y) | z)/d & b/((x ++ y) | z)/c & b/((x ++ y) | z)/d |],
           [9]
-        )
+        ),
+        ([path| (a & b)/(x | y)/(c & d) |], [9])
       ]
   it "not for a conjunct that forks without a join, which is multiplied out first" do
     productWithin statedProduct ([[path| x/@/w |], [path| b |]], [], [[path| c/(e & f) |], [path| d |]])
@@ -2312,6 +2310,12 @@ spec_lawConjunctTwice = describe "4.10: a conjunct written twice" do
     let cases = take 60 [(q P.:& q, q) | (_, q, _) <- holed 20261113 400, small 40 (q P.:& q)]
     length cases `shouldBe` 60
     agrees 40 (tally cases)
+  it "sealed, a q that is not relative means something else" $
+    lsFinds
+      [(1, "a", 3), (2, "b", 3)]
+      [ ([path| @000000000001/a & @000000000002/b |], [3]),
+        ([path| @/(@000000000001/a & @000000000002/b)/@ |], [])
+      ]
   it "not without the seal, next to a group" do
     lsFinds
       [(0, "a", 1), (1, "c", 9), (0, "b", 2), (2, "c", 9)]

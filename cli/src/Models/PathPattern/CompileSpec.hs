@@ -325,6 +325,7 @@ spec_compileSameSides = describe "a side written twice is two sides" do
       [path| ((~a | * | @000000000001)/@000000000001 | (~a | * | @000000000001)/@000000000001)/(d & b) |]
     -- every side is the node 1, which is one node whichever side a copy
     -- chooses: here the union is what one side is
+    same [path| (@000000000001 | @000000000001)/(d & b) |] [path| @000000000001/(d & b) |]
     same
       [path| (@000000000001 | @000000000001/@ | @000000000001/@000000000001 | @000000000001/!{@000000000002})/(d & b) |]
       [path| @000000000001/(d & b) |]

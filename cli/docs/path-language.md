@@ -1951,95 +1951,25 @@ Why a query has no limit is in
 
 ## 4. Laws
 
-Each law is stated with the condition under which it holds, and the
-smallest counterexample outside that condition, run. "Finds the same"
-means the same targets from every node of every graph; the laws are
-about queries, and say nothing about which edge a command acts on or
-what `mk` creates unless they say so. Where a law speaks of paths that
-are refused (3.1), it is about what the compiler makes of them; no
-command runs them.
+Each law stands with its condition and the reason for it, and with a path for each way it fails outside the condition. The tests have each of these paths, most with a graph and what it finds there: `Models.PathPattern.LawsSpec` by the numbers of these sections, and `CompileSpec` for 4.1, 4.4, 4.12 and a part of 4.2.
 
-Throughout, a path *has a join of its own chain* when an `@`, `@N` or
-`!{…}` is written in that chain itself, or in the top chain of a side
-of a union written there, which is a join of the chain for the walks
-that take that side (2.9); a join inside a conjunct of a group in it
-does not count. A stretch (2.5) ends only at a join written in the
-chain itself: a join in a side of a union ends it for the walks that
-take that side and not for the others. A union is *copied* as 2.9 says
-("What copies a union").
+"Finds the same" means the same targets from every node of every graph. The laws are about queries: which edge a command acts on and what `mk` creates is only meant where they say so. About a path that is refused (3.1) they say what the compiler makes of it.
 
-Three conditions below are not proved: when `p | p` finds what `p`
-finds (4.2), the product identity across a `|` union (4.6), and when a
-union means the same written `|` or `++` (4.9). What supports each is
-that no counterexample is known inside it, and that searches among
-random small paths on small random graphs found none. Each says so
-where it stands.
+A path *has a join of its own chain* when an `@`, `@N` or `!{…}` is written in that chain itself, or in the top chain of a side of a union written there (2.9). A join inside a conjunct of a group in it does not count. A stretch (2.5) ends only at a join written in the chain itself: a join in a side of a union ends it for the walks that take that side and not for the others. A union is *copied* as 2.9 says ("What copies a union").
+
+Three conditions are *not proved*: for `p | p` (4.2), for the product across a `|` union (4.6), and for a union written `|` or `++` (4.9). No counterexample inside them is known, and searches among random small paths and graphs found none.
 
 ### 4.1 Regrouping
 
-`/` regroups: `(p/q)/r` and `p/(q/r)` are the chain `p/q/r`, whatever
-the parentheses, with no condition. `&` regroups the same way (2.3).
-
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 2 -c-> 9
-$ ls (a/b)/c
-a/b/c @9
-$ ls a/(b/c)
-a/b/c @9
-```
+`(p/q)/r` and `p/(q/r)` are `p/q/r`, with no condition. `&` regroups the same way (2.3).
 
 ### 4.2 Side order never matters; a side written twice is two sides
 
-`p | q` is `q | p`, and `p | (q | r)` is `(p | q) | r`, in every
-context and for every command: the path compiles to the same thing
-whatever the order and grouping of the sides, so the same targets are
-found, the same edge is acted on, and `mk` does the same. The same
-holds for `++`.
+`p | q` is `q | p`, and `p | (q | r)` is `(p | q) | r`, in every context and for every command: they compile to the same thing, so the same edge is acted on, and `mk` does the same. The same holds for `++`.
 
-`p ++ p` is `p`, whatever `p` is: the side is chosen once for the whole
-path, and either choice is `p`. (Only a warning tells the two apart:
-where `p` has an `@` that is warned about, 3.2, the warning of
-`p ++ p` is the warning of `p`, with what to write, and adds "The
-same holds for one more @ in this path", counting the `@` of each
-side.)
+`p ++ p` is `p`, whatever `p` is: the side is chosen once for the whole path. (Only a warning tells the two apart: where an `@` of `p` is warned about, 3.2, the warning of `p ++ p` counts the `@` of each side, and adds "The same holds for one more @ in this path".)
 
-`p | p` is not `p` in general, since every written side is a side of
-its own (2.9). `p | p` finds everything `p` finds (4.4) and may find
-more: `(a/@ | a/@)/(d & e)` finds `9` below, through the alternative
-`a/@/d & a/@/e` in which the two copies take a side each, and
-`a/@/(d & e)` does not. How the two compare depends on whether the
-union is copied (2.9) and on what `p` is:
-
-- *Nothing copies the union.* It is gone through once, and `p | p`
-  finds what `p` finds, whatever `p` is: `q/(a/@ | a/@)/c` finds what
-  `q/a/@/c` finds, and `(p & q)/@/(a/@ | a/@)/@/(d & e)` what
-  `(p & q)/@/a/@/(d & e)` finds. (Not proved: no counterexample is known, and searching found none. For
-  these two examples the two paths also compile to the same thing, so
-  every command does the same with both.) Mind what copies a union. A
-  join in a side of another union does not end the stretch: in
-  `(p & q)/(m/@ | n)/(a/@ | a/@)/z` the walks of `p` and of `q` that
-  take `n` come to the second union apart, so it is copied, and the
-  path finds more than `(p & q)/(m/@ | n)/a/@/z` does. And a union in
-  a conjunct that a product copies is copied with it:
-  `(((x ++ y) | (x ++ y)) & z)/(d & e)` finds more than
-  `((x ++ y) & z)/(d & e)`.
-- *The union is copied, and `p` has no join of its own chain and no
-  `++`.* No case is known in which the two find different targets, and
-  trying found none; that is not proved. Often they also compile to
-  the same thing (`(a | a)/(d & e)` is `a/(d & e)`). One exception to
-  that is known, in which `p | p` has one alternative more: `p` forks,
-  and a group in the stretch has a conjunct in which walks meet at an
-  `@N` and go on as one walk, as in
-  `((a & b) | (a & b))/((c & y)/@1/e & d)`. Whether there is another
-  such exception is not known.
-- *The union is copied, and `p` has a join of its own chain or a
-  `++`.* The two may differ: `(a/@ | a/@)/(d & e)` against
-  `a/@/(d & e)`; and `((x ++ y) | (x ++ y))/(d & e)` against
-  `(x ++ y)/(d & e)`, since a `++` written twice is two unions, each
-  chosen once, and one may be `x` while the other is `y`.
-
-Sides that are one fixed node are that node whichever is taken:
-`(@1 | @1)/(d & b)` is `@1/(d & b)`.
+`p | p` finds everything that `p` finds (4.4) and may find more, since every written side is a side of its own (2.9):
 
 ```ge
 graph: 0 -a-> 1, 1 -d-> 9, 0 -a-> 2, 2 -e-> 9, 0 -b-> 3, 3 -d-> 9, 3 -e-> 9
@@ -2047,241 +1977,47 @@ $ ls (a/@ | a/@)/(d & e)
 a/d @9
 $ ls a/@/(d & e)
 no targets
-$ ls (a/@ | b)/(d & e)
-a/d @9
-b/d @9
-$ ls (b | a/@)/(d & e)
-a/d @9
-b/d @9
-$ ls (a | a)/(d & e)
-a/d @9
-$ ls a/(d & e)
-a/d @9
 ```
 
-```ge
-graph: 0 -q-> 5, 5 -a-> 1, 5 -a-> 2, 1 -c-> 9, 2 -c-> 9
-$ ls q/(a/@ | a/@)/c
-q/a/c @9
-q/a/c @9
-$ ls q/a/@/c
-q/a/c @9
-q/a/c @9
-```
+The two copies of the union take a side each, as in `a/@/d & a/@/e`. How the two compare depends on what copies the union, and on `p`:
 
-```ge
-graph: 0 -x-> 1, 1 -d-> 9, 0 -y-> 2, 2 -e-> 9
-$ ls (x ++ y)/(d & e)
-no targets
-$ ls ((x ++ y) | (x ++ y))/(d & e)
-x/d @9
-$ ls ((x ++ y) ++ (x ++ y))/(d & e)
-no targets
-```
+- *Nothing copies the union.* `p | p` finds what `p` finds, whatever `p` is (not proved), as in `q/(a/@ | a/@)/c` and `(p & q)/@/(a/@ | a/@)/@/(d & e)`. Two unions look uncopied and are not. In `(p & q)/(m/@ | n)/(a/@ | a/@)/z` the walks of `p` and of `q` that take `n` come to the second union apart. In `(((x ++ y) | (x ++ y)) & z)/(d & e)` the product copies the conjunct that the union is in. Both find more than with the side written once.
+- *It is copied, and `p` has no join of its own chain and no `++`.* No case is known in which the two find different targets (not proved). Often they compile to the same thing, as `(a | a)/(d & e)` and `a/(d & e)` do. In one known exception `p | p` has one alternative more: `p` forks, and a group in the stretch has a conjunct in which walks meet at an `@N` and go on as one walk, as in `((a & b) | (a & b))/((c & y)/@1/e & d)`. Whether there is another is not known.
+- *It is copied, and `p` has a join of its own chain or a `++`.* The two may differ: the example above, and `((x ++ y) | (x ++ y))/(d & e)` against `(x ++ y)/(d & e)`, since a `++` written twice is two unions, and one may be `x` while the other is `y`.
 
-```ge
-graph: 0 -a-> 2, 0 -b-> 3, 2 -c-> 1, 2 -y-> 1, 3 -c-> 1, 3 -y-> 1, 1 -e-> 5, 2 -d-> 5, 3 -d-> 5
-$ ls (a & b)/((c & y)/@1/e & d)
-a/c/e @5
-$ ls ((a & b) | (a & b))/((c & y)/@1/e & d)
-a/c/e @5
-```
-
-```ge
-graph: 0 -p-> 1, 0 -q-> 2, 1 -n-> 3, 2 -n-> 4, 3 -a-> 5, 4 -a-> 6, 5 -z-> 9, 6 -z-> 9
-$ ls (p & q)/(m/@ | n)/(a/@ | a/@)/z
-p/n/a/z @9
-$ ls (p & q)/(m/@ | n)/a/@/z
-no targets
-```
-
-```ge
-graph: 0 -x-> 1, 1 -d-> 9, 0 -y-> 2, 2 -e-> 9, 0 -z-> 3, 3 -d-> 9, 3 -e-> 9
-$ ls (((x ++ y) | (x ++ y)) & z)/(d & e)
-x/d @9
-$ ls ((x ++ y) & z)/(d & e)
-no targets
-```
+Sides that are one fixed node are that node whichever is taken: `(@1 | @1)/(d & b)` is `@1/(d & b)`.
 
 ### 4.3 The empty side
 
-`p | %never` is `p`, `p ++ %never` is `p`, with no condition. A
-`%targets(…)` that finds nothing is `%never`, so a union with it is the
-other sides. (As a step rather than a side, `%never` makes its walk
-fail, 2.9.)
-
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -d-> 9
-$ ls (a | b)/(c & d)
-a/c @9
-$ ls (a | b | %never)/(c & d)
-a/c @9
-$ ls (a | %never)/(c & d)
-no targets
-$ ls a/(c & d)
-no targets
-```
+`p | %never` is `p`, and `p ++ %never` is `p`, with no condition. A `%targets(…)` that finds nothing is `%never`, so a union with it is the other sides. (As a step rather than a side, `%never` makes its walk fail, 2.9.)
 
 ### 4.4 Adding a side never removes a result
 
-For a path `C[p | q]` with a union somewhere in it, adding a side `r`
-to that union loses no target: everything `C[p | q]` finds,
-`C[p | q | r]` finds. The same holds for `++`. There is one exception:
-the path with the added side can be refused, because it would copy a
-meeting point (3.1). Then it finds nothing at all, with an error. The
-added side may be one that is there already (4.2).
+Everything that a path with a union `p | q` somewhere in it finds, it also finds with `p | q | r` there. The same holds for `++`. The added side may be one that is there already (4.2).
 
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -d-> 9
-$ ls (a | b)/(c & d)
-a/c @9
-$ ls (a | b | z)/(c & d)
-a/c @9
-```
-
-```ge
-graph: 0 -z-> 3, 3 -c-> 6, 3 -y-> 6, 6 -e-> 9, 3 -d-> 9, 0 -a-> 1, 0 -b-> 2
-$ ls z/((c & y)/@/e & d)
-z/c/e @9
-$ ls ((a & b) | z)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. That is how the path reads for a route that takes the
-    side `(a & b)` of `(a & b | z)`: a path is refused when one way to take
-    the sides of its | unions is. If the walks should come together between
-    the two groups, put a join between them (/@). Otherwise write the copies
-    out, one conjunct for each pair. (CopiedMeetingPoint)
-```
+There is one exception: the path with the added side can be refused, because it would copy a meeting point (3.1). `z/((c & y)/@/e & d)` runs, and `((a & b) | z)/((c & y)/@/e & d)` is an error and finds nothing.
 
 ### 4.5 `*` is the `|` of all labels
 
-In a query, a `*` step finds what the `|` union of every label in the
-graph finds, in every context, because each copy of a `*` chooses its
-edge on its own as each copy of a `|` chooses its side. It is not the
-`++` of the labels. The law is one of queries: `mk` cannot create a `*`
-edge ([commands.md](commands.md#41-what-a-step-does)).
-
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -d-> 9
-$ ls */(c & d)
-a/c @9
-$ ls (a | b)/(c & d)
-a/c @9
-$ ls (a ++ b)/(c & d)
-no targets
-```
+In a query, a `*` step finds what the `|` union of every label in the graph finds, in every context, because each copy of a `*` chooses its edge on its own as each copy of a `|` chooses its side. It is not the `++` of the labels: where `a` leads to a node with `c` and `b` to one with `d`, `*/(c & d)` and `(a | b)/(c & d)` find the node where the two meet, and `(a ++ b)/(c & d)` does not. (`mk` cannot create a `*` edge, [commands.md](commands.md#41-what-a-step-does).)
 
 ### 4.6 The product identity
 
-Two groups with only steps between them are their product:
-`(A & B)/(C & D)` is `A/C & A/D & B/C & B/D`, and `(A & B)/s/(C & D)`
-is `A/s/C & A/s/D & B/s/C & B/s/D`, anywhere in a path, for conjuncts
-with joins and `|` unions in them. It is stated after the normal form
-of 2.4, which matters in three ways:
+Two groups with only steps between them are their product: `(A & B)/(C & D)` is `A/C & A/D & B/C & B/D`, and `(A & B)/s/(C & D)` is `A/s/C & A/s/D & B/s/C & B/s/D`, anywhere in a path, for conjuncts with joins and `|` unions in them. It is stated after the normal form of 2.4, which matters in three ways:
 
-- A conjunct that forks is copied whole only when every fork in it is
-  held together by a join (which join does that is said below the
-  examples); otherwise it is multiplied out first, and `&` is
-  flattened. `(x/@/w & b)/(c/(e & f) & d)` is
-  `(x/@/w & b)/(c/e & c/f & d)`, six walks, with an `x` of its own for
-  each of `c/e`, `c/f` and `d`. It is not
-  `x/@/w/c/(e & f) & x/@/w/d & b/c/(e & f) & b/d`, in which `e` and `f`
-  leave from one `x` target (2.5).
-- Every `++` is chosen before, so the identity does not hold across a
-  `++`: `(a ++ b)/(c & d)` chooses once, where
-  `(a ++ b)/c & (a ++ b)/d` has two unions that choose apart.
-- For a conjunct with a meeting point the left side is refused, and
-  the identity says what the right side, which the error tells to
-  write, means.
+- A conjunct that forks is copied whole only when a join holds every fork in it together (below). Otherwise it is multiplied out first: `(x/@/w & b)/(c/(e & f) & d)` is `(x/@/w & b)/(c/e & c/f & d)`, with an `x` of its own for each of `c/e`, `c/f` and `d`. It is not `x/@/w/c/(e & f) & x/@/w/d & b/c/(e & f) & b/d`, in which `e` and `f` leave from one `x` target (2.5).
+- Every `++` is chosen before, so the identity does not hold across one: `(a ++ b)/(c & d)` chooses once, and the two unions of `(a ++ b)/c & (a ++ b)/d` choose apart.
+- For a conjunct with a meeting point the left side is refused, and the identity says what the right side means, which the error tells to write.
 
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -a-> 3, 3 -d-> 9, 0 -b-> 2, 2 -c-> 9, 2 -d-> 9
-$ ls (a & b)/(c & d)
-a/c @9
-$ ls a/c & a/d & b/c & b/d
-a/c @9
-```
+**Which join holds a fork.** The forks of a conjunct that count are those written in its own chain or in a side of a union there, however deep in sides. A fork inside a conjunct of such a group does not count, since it is multiplied out inside that conjunct. A join holds a fork together when it is written, before the fork or after it, in the chain that the fork is written in or in a chain around it, out to the conjunct's own chain: the side, the chain that its union is written in, and so on.
 
-```ge
-graph: 0 -x-> 1, 1 -w-> 3, 3 -c-> 5, 5 -e-> 9, 3 -d-> 9, 0 -x-> 2, 2 -w-> 4, 4 -c-> 6, 6 -f-> 9, 0 -b-> 7, 7 -c-> 8, 8 -e-> 9, 8 -f-> 9, 7 -d-> 9
-$ ls (x/@/w & b)/(c/(e & f) & d)
-x/w/c/e @9
-$ ls x/@/w/c/e & x/@/w/c/f & x/@/w/d & b/c/e & b/c/f & b/d
-x/w/c/e @9
-$ ls x/@/w/c/(e & f) & x/@/w/d & b/c/(e & f) & b/d
-no targets
-```
+A join in a side of a union holds no fork outside that side, not even when every side has one. So these paths are not their products written out: `(x/@ & b)/(c & (e & f | @))`, and `(x/@ & b)/(c & (g/@ | h/@)/(e & f))` and `(x/@ & b)/(c & (e & f)/k/(g/@ | h/@))`, which commands refuse (3.1).
 
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -d-> 9
-$ ls (a ++ b)/(c & d)
-no targets
-$ ls (a ++ b)/c & (a ++ b)/d
-a/c @9
-```
+**Across a `|` union.** With a `|` union between the two groups the identity holds when no side of that union has a join of its own chain, an `&` or a `++` (not proved): `(A & B)/(x | y)/(C & D)` is `A/(x | y)/C & A/(x | y)/D & B/(x | y)/C & B/(x | y)/D`, four unions that choose apart, as the four copies of the one union do. It fails in three ways:
 
-**Which join holds a fork.** The forks of a conjunct that count are
-those written in its own chain or in a side of a union there, however
-deep in sides; a fork inside a conjunct of such a group does not
-count, it is multiplied out inside that conjunct. A join holds a fork
-together when it is written, before the fork or after it, in the chain
-the fork is written in or in a chain around it: for a fork in a side
-of a union, the side itself, the chain that union is written in, and,
-where that chain is again a side, the chain of its union, and so on
-out to the conjunct's own chain. A join in a side of a union holds no
-fork outside that side: in `(x/@ & b)/(c & (e & f | @))` the `@` of
-the second side does not hold the `(e & f)` of the first, and the
-path is not its product written out (below). Nor does a join in every
-side of a union that stands before or after the fork in its chain,
-with or without steps between: `(x/@ & b)/(c & (g/@ | h/@)/(e & f))`
-and `(x/@ & b)/(c & (e & f)/k/(g/@ | h/@))` are not their products
-either.
-
-```ge
-graph: 0 -x-> 1, 0 -x-> 2, 1 -c-> 9, 1 -e-> 9, 2 -f-> 9, 0 -b-> 3, 3 -c-> 9, 3 -e-> 9, 3 -f-> 9
-$ ls (x/@ & b)/(c & (e & f | @))
-x/c @9
-$ ls x/@/c & x/@/(e & f | @) & b/c & b/(e & f | @)
-no targets
-```
-
-**Across a `|` union.** With a `|` union between the two groups the
-identity holds when no side of that union has a join of its own chain,
-an `&` or a `++` union: `(A & B)/(x | y)/(C & D)` is
-`A/(x | y)/C & A/(x | y)/D & B/(x | y)/C & B/(x | y)/D`, four unions
-that choose apart, as the four copies of the one union do. (Not
-proved: no counterexample is known, and searching found none.) It
-fails in three ways.
-
-With a join in a side: the copies of the one union that take the
-joined side share its join (2.9), and four unions written apart share
-nothing. In the first block below, on the left the walks through `a`
-and through `b` both take `x/@` and must meet at one `x` target, and
-on the right each of the four has an `x` target of its own. Neither
-path is refused or warned about.
-
-With an `&` in a side: a side that forks is a group of the stretch for
-the walks that take it, and the normal form multiplies it out with the
-groups around it. In the second block,
-`(x/@ & b)/((c & d) | z)/(e & f)` copies `x/@` for `c` and for `d`,
-which may then take an `x` target each (`1` and `2`, on the way to
-`9`); written out as `x/@/((c & d) | z)/e & …`, the `x/@` stands
-before the fork in its own chain and pins one `x` target for both, and
-only `8` is found.
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -x-> 3, 2 -x-> 4, 3 -c-> 9, 3 -d-> 9, 4 -c-> 9, 4 -d-> 9
-$ ls (a & b)/(x/@ | y)/(c & d)
-no targets
-$ ls a/(x/@ | y)/c & a/(x/@ | y)/d & b/(x/@ | y)/c & b/(x/@ | y)/d
-a/x/c @9
-$ ls (a & b)/(x | y)/(c & d)
-a/x/c @9
-$ ls a/(x | y)/c & a/(x | y)/d & b/(x | y)/c & b/(x | y)/d
-a/x/c @9
-```
+- With a join in a side, as in `(a & b)/(x/@ | y)/(c & d)`, the copies of the union that take that side share its join (2.9): the walks through `a` and through `b` must meet at one `x` target. Four unions written apart share nothing. Neither path is refused or warned about.
+- With a `++` in a side, as in `(a & b)/((x ++ y) | z)/(c & d)`, all copies go through the one choice of `x ++ y`. It finds nothing where the walks through `a` need `x` and those through `b` need `y`; written out, and with `x | y`, each chooses its own.
+- With an `&` in a side, that side is a group of the stretch for the walks that take it, and is multiplied out with the groups around it. Here `x/@` is copied for `c` and for `d`, which take the `x` targets `1` and `2` on the way to `9`. Written out, the `x/@` stands before the fork in its own chain and pins one `x` target for both:
 
 ```ge
 graph: 0 -x-> 1, 0 -x-> 2, 0 -b-> 3, 1 -c-> 4, 2 -d-> 4, 3 -c-> 4, 3 -d-> 4, 4 -e-> 9, 4 -f-> 9, 0 -x-> 5, 5 -c-> 6, 5 -d-> 6, 3 -c-> 6, 3 -d-> 6, 6 -e-> 8, 6 -f-> 8
@@ -2297,371 +2033,51 @@ $ ls x/@/((c & d) | z)/e & x/@/((c & d) | z)/f & b/((c & d) | z)/e & b/((c & d) 
 x/c/e @8
 ```
 
-With a `++` union in a side: it is one union, chosen once for the whole
-path, on the left, and four unions that are chosen apart on the right.
-In the block below, `(a & b)/((x ++ y) | z)/(c & d)` finds nothing,
-since every copy that takes the first side goes through the one choice
-of `x ++ y`, and the walks through `a` need `x` while those through
-`b` need `y`; written out, each of the four copies chooses its own.
-`(a & b)/(x | y)/(c & d)` finds `9`: the `++` is what makes the
-difference.
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -x-> 3, 2 -y-> 4, 3 -c-> 9, 3 -d-> 9, 4 -c-> 9, 4 -d-> 9
-$ ls (a & b)/((x ++ y) | z)/(c & d)
-no targets
-$ ls a/((x ++ y) | z)/c & a/((x ++ y) | z)/d & b/((x ++ y) | z)/c & b/((x ++ y) | z)/d
-a/x/c @9
-$ ls (a & b)/(x | y)/(c & d)
-a/x/c @9
-```
-
 ### 4.7 Left distribution: holds without joins and `++`
 
-`(A & B)/C = A/C & B/C` holds when `A` and `B` have no join of their own
-chain, `C` has no join of the chain the fork is written in, and `C` has
-no `++`: it is then the product identity (4.6). It fails in three ways,
-each a case of a join or a shared choice that is one thing on the left
-and two on the right:
+`(A & B)/C = A/C & B/C` holds when `A` and `B` have no join of their own chain, `C` has no join of the chain the fork is written in, and `C` has no `++`: it is then the product identity (4.6). Otherwise a join or a choice is one thing on one side and several on the other:
 
-- `A` has a join and `C` forks: on the left the join is copied with `A`
-  and does nothing, on the right it pins. The same when the join is in
-  the top chain of a union side of `A`.
-- `C` has a join of its chain, at its start or later: on the left `A`
-  and `B` meet at it, on the right each copy of the join is on one
-  walk. The same when the join is in the top chain of a union side of
-  `C`.
-- `C` has a `++`: on the left it is chosen once, on the right each copy
-  chooses on its own.
+- `A` has a join and `C` forks, as in `(x/@ & b)/(c & d)`: on the left the join is copied with `x` and does nothing, and on the right it pins one `x` target for `c` and `d`.
+- `C` has a join of its chain, at its start or later, as in `(a & b)/@/c` and `(a & b)/c/@/d`: on the left the walks of `a` and `b` meet at it, and on the right each copy of the join is on one walk.
+- `C` has a `++`, as in `(a & b)/(c ++ d)`: it is chosen once on the left, and once for each copy on the right.
 
-```ge
-graph: 0 -x-> 1, 0 -x-> 2, 1 -c-> 9, 2 -d-> 9, 0 -b-> 3, 3 -c-> 9, 3 -d-> 9
-$ ls (x/@ & b)/(c & d)
-x/c @9
-Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `x/@/(c & d) & b/(c & d)`; otherwise
-    leave the @ out. (JoinDoesNothing)
-$ ls x/@/(c & d) & b/(c & d)
-no targets
-$ ls ((x/@ | zz) & b)/(c & d)
-x/c @9
-$ ls (x/@ | zz)/(c & d) & b/(c & d)
-no targets
-```
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 9, 2 -c-> 9
-$ ls (a & b)/@/c
-no targets
-$ ls a/@/c & b/@/c
-a/c @9
-```
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 3, 2 -c-> 4, 3 -d-> 9, 4 -d-> 9
-$ ls (a & b)/c/@/d
-no targets
-$ ls a/c/@/d & b/c/@/d
-a/c/d @9
-```
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 8, 8 -e-> 9, 2 -c-> 7, 7 -e-> 9
-$ ls (a & b)/(c/@/e | d)
-no targets
-$ ls a/(c/@/e | d) & b/(c/@/e | d)
-a/c/e @9
-```
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 9, 2 -d-> 9
-$ ls (a & b)/(c ++ d)
-no targets
-$ ls a/(c ++ d) & b/(c ++ d)
-a/c @9
-```
+A join in the top chain of a side of a union counts like any other: `((x/@ | zz) & b)/(c & d)`, `(a & b)/(c/@/e | d)`.
 
 ### 4.8 Right distribution: holds for a prefix without joins
 
-`R/(P & Q) = R/P & R/Q` holds when `R` has no join of its own chain
-anywhere and no `++`, and, if `R` has an `&` anywhere in it (also in a
-side of a union), `P` and `Q` have no join of their own chain either:
-`R` is then copied into both walks (2.4). It fails in four ways:
+`R/(P & Q) = R/P & R/Q` holds when `R` has no join of its own chain and no `++`, and, if `R` has an `&` anywhere in it, `P` and `Q` have no join of their own chain either: `R` is then copied into both walks (2.4). Otherwise:
 
-- `R` ends in `@`, `@N` or `!{…}`: `x/@/(c & d)` pins one `x` for
-  both, and `x/@/c & x/@/d` has two `x`, each with a join that does
-  nothing.
-- `R` has a join earlier in its chain: after `x/@` everything leaves
-  from one `x` target (2.5), so `x/@/w/(c & d)` has one `x` and
-  `x/@/w/c & x/@/w/d` two. The same when the join is in the top chain
-  of a union side of `R`: `(x/@ | zz)/(c & d)` against
-  `(x/@ | zz)/c & (x/@ | zz)/d`.
-- `R` has a `++`: `(a ++ b)/(c & d)` chooses once (4.6).
-- `R` has an `&` and `P` has a join of its own chain: on the left the
-  product rule copies `P` whole, with its join, for each conjunct of
-  `R`; on the right all the walks of `R` arrive at the one join of `P`.
-  `(p & q)/(x/@/w & y)` against `(p & q)/x/@/w & (p & q)/y`, and
-  `(a & b)/(@/c & d)` against `(a & b)/@/c & (a & b)/d` (where the
-  warning says the copied `@` does nothing). It is the same when the
-  `&` of `R` is in a side of a union: `((a & b) | z)/(x/@/w & y)`
-  against `((a & b) | z)/x/@/w & ((a & b) | z)/y`.
-
-```ge
-graph: 0 -a-> 1, 1 -b-> 9, 0 -a-> 2, 2 -c-> 9
-$ ls a/(b & c)
-a/b @9
-$ ls a/b & a/c
-a/b @9
-$ ls a/@/(b & c)
-no targets
-$ ls a/@/b & a/@/c
-a/b @9
-```
-
-```ge
-graph: 0 -x-> 1, 1 -w-> 2, 2 -c-> 9, 0 -x-> 3, 3 -w-> 4, 4 -d-> 9
-$ ls x/@/w/(c & d)
-no targets
-$ ls x/@/w/c & x/@/w/d
-x/w/c @9
-$ ls x/w/(c & d)
-x/w/c @9
-$ ls x/w/c & x/w/d
-x/w/c @9
-```
-
-```ge
-graph: 0 -x-> 1, 1 -c-> 9, 0 -x-> 2, 2 -d-> 9
-$ ls (x/@ | zz)/(c & d)
-no targets
-$ ls (x/@ | zz)/c & (x/@ | zz)/d
-x/c @9
-```
-
-```ge
-graph: 0 -p-> 1, 0 -q-> 2, 1 -x-> 3, 3 -w-> 9, 2 -x-> 4, 4 -w-> 9, 1 -y-> 9, 2 -y-> 9
-$ ls (p & q)/(x/@/w & y)
-p/x/w @9
-$ ls (p & q)/x/@/w & (p & q)/y
-no targets
-$ ls (p & q)/(x/w & y)
-p/x/w @9
-$ ls (p & q)/x/w & (p & q)/y
-p/x/w @9
-```
-
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -c-> 9, 1 -d-> 9, 2 -d-> 9
-$ ls (a & b)/(@/c & d)
-a/c @9
-Warning: the @ that begins `@/c` does nothing here: `(a & b)` copies `@/c`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `(a & b)/@/c & (a & b)/d`; otherwise
-    leave the @ out. (JoinDoesNothing)
-$ ls (a & b)/@/c & (a & b)/d
-no targets
-```
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -x-> 3, 2 -x-> 4, 3 -w-> 9, 4 -w-> 9, 1 -y-> 9, 2 -y-> 9
-$ ls ((a & b) | z)/(x/@/w & y)
-a/x/w @9
-$ ls ((a & b) | z)/x/@/w & ((a & b) | z)/y
-no targets
-```
+- `R` has a join, at its end or earlier, as in `a/@/(b & c)` and `x/@/w/(c & d)`: on the left everything after it leaves from one `a` or `x` target (2.5), and on the right there are two, each with a join that does nothing. Without the `@`, `x/w/(c & d)` is `x/w/c & x/w/d`. The join of `(x/@ | zz)/(c & d)` counts too.
+- `R` has a `++`, as in `(a ++ b)/(c & d)`: it is chosen once on the left (4.6).
+- `R` has an `&` and `P` a join, as in `(p & q)/(x/@/w & y)`: on the left the product copies `P` whole, with its join, for each conjunct of `R`, and on the right all walks of `R` arrive at the one join. The same for `(a & b)/(@/c & d)` (where a warning says that the copied `@` does nothing), and where the `&` is in a side: `((a & b) | z)/(x/@/w & y)`. Without the join, `(p & q)/(x/w & y)` distributes.
 
 ### 4.9 Unions and sequencing
 
-A `++` union distributes over `/` both ways, with no condition:
-`p/(q ++ r)` is `p/q ++ p/r`, and `(p ++ q)/r` is `p/r ++ q/r`, since
-either way one side is chosen for the whole path.
+A `++` union distributes over `/` both ways, with no condition: `p/(q ++ r)` is `p/q ++ p/r`, and `(p ++ q)/r` is `p/r ++ q/r`, since either way one side is chosen for the whole path.
 
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 9, 2 -c-> 9
-$ ls (a & b)/(c ++ d)
-a/c @9
-$ ls (a & b)/c ++ (a & b)/d
-a/c @9
-```
+A `|` union does so only when nothing copies it. Copied, each copy chooses on its own, and written out the choice is made once for all:
 
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 1 -d-> 9
-$ ls (a ++ b)/(c & d)
-a/c @9
-$ ls a/(c & d) ++ b/(c & d)
-a/c @9
-```
+- `(a & b)/(c | d)` finds the node where `a/c` and `b/d` meet, and `(a & b)/c | (a & b)/d` does not.
+- `(a | b)/(c & d)` finds it too, and `a/(c & d) | b/(c & d)` does not.
 
-A `|` union distributes over `/` only when nothing copies it.
-`p/(q | r) = p/q | p/r` fails when `p` has several walk ends (each
-copy of the union chooses on its own on the left, once for all on the
-right), and `(p | q)/r = p/r | q/r` fails when `r` forks.
+A union that nothing copies (2.9: no fork in its stretch, and no other fork in the stretch of a group or union it is written inside) finds the same whether it is written `|`, `++` or `+` (not proved), as in `(a | b)/c`. A union in a conjunct that a product copies is copied, though no fork stands in its own chain: `((x | y) & z)/(c & d)` finds a node through `x/c & y/d`, and with `++` it does not.
 
-A union that nothing copies (2.9: no fork in its stretch, and no other
-fork in the stretch of a group or union it is written inside) finds the
-same
-whether it is written `|`, `++` or `+`. (Not proved: no counterexample
-is known, and searching found none.)
-A union in a conjunct that a product copies is copied, though no fork
-stands in its own chain: `((x | y) & z)/(c & d)` finds `9` in the
-second block below, through `x/c & y/d`, and with `++` it does not.
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 9, 2 -d-> 9
-$ ls (a & b)/(c | d)
-a/c @9
-$ ls (a & b)/c | (a & b)/d
-no targets
-$ ls (a | b)/(c & d)
-a/c @9
-$ ls a/(c & d) | b/(c & d)
-no targets
-$ ls (a | b)/c
-a/c @9
-$ ls (a ++ b)/c
-a/c @9
-$ ls (a + b)/c
-a/c @9
-```
-
-```ge
-graph: 0 -x-> 1, 0 -y-> 2, 1 -c-> 9, 2 -d-> 9, 0 -z-> 3, 3 -c-> 9, 3 -d-> 9
-$ ls ((x | y) & z)/(c & d)
-x/c @9
-$ ls ((x ++ y) & z)/(c & d)
-no targets
-```
-
-`a | b` finds what `regex:"^(a|b)$"` finds, in every context (4.5):
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 9, 2 -d-> 9
-$ ls (a | b)/(c & d)
-a/c @9
-$ ls regex:"^(a|b)$"/(c & d)
-a/c @9
-```
+`a | b` finds what `regex:"^(a|b)$"` finds, in every context (4.5).
 
 ### 4.10 A conjunct written twice
 
-Writing a conjunct twice changes nothing when both paths are *sealed*:
-with `@/` in front and `/@` behind, so that nothing outside can copy
-into the path's joins and its joins hold nothing outside it together.
-For any relative `q` (2.10), `@/(q & q)/@` and `@/q/@` find the same
-as parts of any query, wherever both are run (one of them may be
-refused where the other is not, below; and this says nothing about
-`mk`). A whole query is sealed already (2.10), so `ls (q & q)` finds
-what `ls q` finds for every `q`.
+Writing a conjunct twice changes nothing when both paths are *sealed*: with `@/` in front and `/@` behind, so that nothing outside can copy into the path's joins and its joins hold nothing outside it together. For any relative `q` (2.10), `@/(q & q)/@` and `@/q/@` find the same as parts of any query, wherever both are run. (Where another group copies them, `@/(q & q)/@` has a meeting point and is refused, and `@/q/@` has none for a `q` that is one walk. The law says nothing about `mk`.) A whole query is sealed already (2.10), so `ls (q & q)` finds what `ls q` finds for every `q`.
 
-`q` is relative here because, for a `q` that is not, the seal changes
-what `q` means: after `@/`, an `@N` that starts a walk of `q` is a test
-that the current node is `@N` (2.10). `@1/a & @2/b` starts its walks at
-`@1` and at `@2`; `@/(@1/a & @2/b)/@` asks for a current node that is
-both, and finds nothing wherever it is run. The sealed forms of such a
-`q` do find the same as each other (the law tests check that as well),
-but that says nothing about `q` itself.
+`q` is relative here because the seal changes what another `q` means: after `@/`, an `@N` that starts a walk is a test that the current node is `@N` (2.10). `@1/a & @2/b` starts its walks at `@1` and at `@2`; `@/(@1/a & @2/b)/@` asks for a current node that is both, and finds nothing. (The two sealed forms of such a `q` are not known to differ, which says nothing about `q` itself.)
 
-```ge
-graph: 1 -a-> 3, 2 -b-> 3
-$ ls @1/a & @2/b
-a @3
-$ ls @/(@1/a & @2/b)/@
-no targets
-```
+Without the seal the two can differ when `q` has a join of its own chain (an `@` or `!{…}`, not an `@N`) and a group stands next to it on either side:
 
-Without the seal the two can differ when `q` has a join of its own
-chain (an `@` or `!{…}` there, or in the top chain of a side of a
-union there) and a group stands next to it on either side:
-
-- A group before it. `P/q` makes the walks of `P` meet at the join of
-  `q`, and `P/(q & q)` does not, since each copy of `q` is on one walk.
-  As whole queries, `ls P/(q & q)` finds what `ls P/q` finds when `q`
-  has no such join, or when `P` ends in a join (so that all its walks
-  are at one node when `q` begins); inside a longer path only the
-  sealed form is safe, since what follows can fork from `q`'s join.
-- A group after it. `(q & q)/S` copies `q` whole for each conjunct of
-  `S`, and `q/S` lets all of `S` leave from `q`'s join.
-
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -c-> 9
-$ ls (a & b)/@/c
-no targets
-$ ls (a & b)/(@/c & @/c)
-a/c @9
-Warning: the @ that begins `@/c` does nothing here: `(a & b)` copies `@/c`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `(a & b)/@/c & (a & b)/@/c`;
-    otherwise leave the @ out. The same holds for one more @ in this path.
-    (JoinDoesNothing)
-$ ls (a & b)/@/@/c/@
-no targets
-$ ls (a & b)/@/(@/c & @/c)/@
-no targets
-```
-
-```ge
-graph: 0 -x-> 5, 5 -a-> 1, 1 -b-> 9, 5 -a-> 2, 2 -c-> 9
-$ ls x/@/(a/@ & a/@)
-x/a @1
-x/a @2
-$ ls x/@/a/@
-x/a @1
-x/a @2
-$ ls x/@/(a/@ & a/@)/(b & c)
-x/a/b @9
-Warning: the @ that ends `a/@` does nothing here: `(b & c)` copies `a/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `a/@/(b & c) & a/@/(b & c)`;
-    otherwise leave the @ out. The same holds for one more @ in this path.
-    (JoinDoesNothing)
-$ ls x/@/a/@/(b & c)
-no targets
-$ ls @/x/@/(a/@ & a/@)/@/(b & c)
-no targets
-$ ls @/x/@/a/@/@/(b & c)
-no targets
-```
-
-```ge
-graph: 0 -a-> 1, 1 -b-> 9, 0 -a-> 2, 2 -c-> 9
-$ ls (a/@ & a/@)/(b & c)
-a/b @9
-Warning: the @ that ends `a/@` does nothing here: `(b & c)` copies `a/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `a/@/(b & c) & a/@/(b & c)`;
-    otherwise leave the @ out. The same holds for one more @ in this path.
-    (JoinDoesNothing)
-$ ls a/@/(b & c)
-no targets
-$ ls @/(a/@ & a/@)/@/(b & c)
-no targets
-$ ls @/a/@/@/(b & c)
-no targets
-$ ls a/@/(b & c) & a/@/(b & c)
-no targets
-```
-
-Where one of the two paths is refused and the other run there is
-nothing to compare: in a conjunct that another group copies,
-`@/(q & q)/@` has a meeting point and `@/q/@`, for a `q` that is one
-walk, has not.
+- A group before it. `P/q` makes the walks of `P` meet at the join of `q`, and `P/(q & q)` does not, since each copy of `q` is on one walk, as in `(a & b)/@/c` against `(a & b)/(@/c & @/c)`. As whole queries, `ls P/(q & q)` finds what `ls P/q` finds when `q` has no such join, or when `P` ends in a join, so that all its walks are at one node when `q` begins. Inside a longer path only the sealed form is safe, since what follows can fork from `q`'s join: `x/@/(a/@ & a/@)/(b & c)` finds more than `x/@/a/@/(b & c)`.
+- A group after it. `(q & q)/S` copies `q` whole for each conjunct of `S`, and `q/S` lets all of `S` leave from `q`'s join: `(a/@ & a/@)/(b & c)` against `a/@/(b & c)`.
 
 ### 4.11 `mk` makes the path hold
 
-After `mk p` succeeds, `p` holds from the node it ran at: `mk p` run
-again at that node changes nothing, and a query of `p` finds a node
-when the walks of `p` end at one node. This holds for every path `mk`
-accepts: a path with `%never` in a walk cannot be constructed; a path
-that writes a node `@N` that does not exist is an error, since `mk`
-creates no node with a written id ([commands.md](commands.md#4-mk));
-and `mk` refuses paths of five shapes, before it reads the graph
-(`ExpansionTooLarge`, `ReturnsToMeetingPoint`, `WildcardJoin`,
-`SeveralWildcards` and `CircularSuppliers`,
-[commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)).
-What `mk` creates, and whether it refuses the path, does not depend on
-the order in which the conjuncts of a group or the sides of a union
-are written.
+After `mk p` succeeds, `p` holds from the node it ran at: `mk p` run again at that node changes nothing, and a query of `p` finds a node when the walks of `p` end at one node. This holds for every path `mk` accepts: a path with `%never` in a walk cannot be constructed; a path that writes a node `@N` that does not exist is an error, since `mk` creates no node with a written id ([commands.md](commands.md#4-mk)); and `mk` refuses paths of five shapes, before it reads the graph (`ExpansionTooLarge`, `ReturnsToMeetingPoint`, `WildcardJoin`, `SeveralWildcards` and `CircularSuppliers`, [commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)). What `mk` creates, and whether it refuses the path, does not depend on the order in which the conjuncts of a group or the sides of a union are written.
 
 ```ge
 graph: 0
@@ -2697,25 +2113,9 @@ This path needs @7, which does not exist, and a node with a written id is
 
 ### 4.12 Reversal
 
-For a relative path `P` (2.10) with no `@N` anywhere in it, nor
-anything that becomes one (`%origin`, `%system-nodes`, `#t`, a
-`%targets(…)`, `%history(n)`, `%last`, a URL): node `t` is among
-the targets of `ls P` run at `c` exactly when `c` is among the targets
-of `ls ~P` run at `t`. It is a statement about whole queries, which are
-sealed at both ends, with `@/` in front and `/@` behind (2.10): every
-walk starts at the current node, as if `@/` were written first, and the
-query ends in `/@`; reversing the path swaps the two.
+For a relative path `P` (2.10) with no `@N` anywhere in it, nor anything that becomes one (`%origin`, `%system-nodes`, `#t`, a `%targets(…)`, `%history(n)`, `%last`, a URL): node `t` is among the targets of `ls P` run at `c` exactly when `c` is among the targets of `ls ~P` run at `t`. It is a statement about whole queries, which are sealed at both ends, with `@/` in front and `/@` behind (2.10): every walk starts at the current node, as if `@/` were written first, and the query ends in `/@`; reversing the path swaps the two. The reverse of `(p & q)/(x/@/w & y)` is `(~w/@/~x & ~y)/(~p & ~q)`.
 
-```ge
-graph: 0 -p-> 1, 0 -q-> 2, 1 -x-> 3, 3 -w-> 9, 2 -x-> 4, 4 -w-> 9, 1 -y-> 9, 2 -y-> 9
-$ ls (p & q)/(x/@/w & y)
-p/x/w @9
-$ at @9 ls (~w/@/~x & ~y)/(~p & ~q)
-w/x/p @0
-```
-
-It does not hold with an `@N`, which is a root one way and a test the
-other (2.2):
+It does not hold with an `@N`, which is a root one way and a test the other (2.2):
 
 ```ge
 graph: 0 -a-> 1
@@ -2725,25 +2125,9 @@ $ at @1 ls ~@1
 @1
 ```
 
-And it is not a statement about pieces of a path with a leading `@`
-left out: the reverse of `(a & b)/@`, a fork that then joins, is
-`@/(~a & ~b)`, a join that then forks, and it is the converse only
-because that `@` is kept. `((a & b)/@ & c)/q` finds nothing below (`a`
-and `b` end apart), and so does its reverse from `9`; with the `@`
-dropped, the reverse finds `0`:
+And it is not a statement about pieces of a path with a leading `@` left out: the reverse of `(a & b)/@`, a fork that then joins, is `@/(~a & ~b)`, a join that then forks, and it is the converse only because that `@` is kept. Where `a`, `b` and `c` lead from `0` to three nodes with a `q` to `9`, `((a & b)/@ & c)/q` finds nothing, and neither does its reverse `~q/(@/(~a & ~b) & ~c)` from `9`. With the `@` dropped, `~q/(~a & ~b & ~c)` finds `0`.
 
-```ge
-graph: 0 -a-> 1, 0 -b-> 3, 0 -c-> 2, 1 -q-> 9, 2 -q-> 9, 3 -q-> 9
-$ ls ((a & b)/@ & c)/q
-no targets
-$ at @9 ls ~q/(@/(~a & ~b) & ~c)
-no targets
-$ at @9 ls ~q/(~a & ~b & ~c)
-q/a @0
-```
-
-A path is refused (3.1) exactly when its reverse is, so the law loses
-no path on one side only.
+A path is refused (3.1) exactly when its reverse is, so the law loses no path on one side only.
 
 ## 5. Known rough edges, and what may change
 
@@ -2780,10 +2164,11 @@ decided, that.
     `(p & q)/((m & n)/(x/@1/w | y/@2/v)/@ & d)`, the walks through `m`
     and `n` may take a side each and then meet at the `@`, so that path
     is rightly refused; the check does not tell the two apart.)
-  - A side that can never be taken, because its node tests contradict
-    something outside it, still counts as a side:
+  - A side or a conjunct that can never be taken, because its node tests
+    contradict something outside it, still counts:
     `!{@1}/(@1/(a & b) | z)/((c & y)/@/e & d)` is refused for the side
-    `@1/(a & b)`, which the `!{@1}` before the union rules out. (Tests
+    `@1/(a & b)`, which the `!{@1}` before the union rules out, and so is
+    `!{@1}/(@1/(a & b) & z)/((c & y)/@/e & d)`. (Tests
     that contradict each other where they are written, as in
     `@1/@2/(a & b)`, do make the side no side.)
   - A `|` union of exactly two sides, both with a join, between a
