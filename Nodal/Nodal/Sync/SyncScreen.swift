@@ -14,7 +14,7 @@ import SyncService
 extension SyncProblem {
     /// Red is for what someone has to repair, as with a node's data.
     var color: Color { kind == .repair ? .red : .secondary }
-    fileprivate var sentence: String { text.prefix(1).uppercased() + text.dropFirst() }
+    var sentence: String { text.prefix(1).uppercased() + text.dropFirst() }
 }
 
 /// The sync settings of a graph (docs/storage-sync-next/commands-and-configuration.md, Settings in the

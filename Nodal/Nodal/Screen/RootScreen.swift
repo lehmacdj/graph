@@ -13,6 +13,7 @@ struct RootScreen: View {
     let doSelectFile: () -> ()
 
     @Environment(\.filePresenterManager) var filePresenterManager
+    @Environment(\.scenePhase) private var scenePhase
     @State private var graphRepository: Loading<GraphRepository> = .loading
     @State private var path: [NavToNode] = []
     /// Nil for a graph of node files, which can't sync.
@@ -40,23 +41,13 @@ struct RootScreen: View {
                         Image(systemName: "folder")
                     }
                 }
-                if syncSettings != nil {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Sync settings", systemImage: "arrow.triangle.2.circlepath") {
-                            showsSyncSettings = true
-                        }
-                    }
-                }
+                syncItem
             }
             .navigationDestination(for: NavToNode.self) { nav in
-                NodeScreen(of: nav.vm)
+                NodeScreen(of: nav.vm).toolbar { syncItem }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let syncSettings {
-                SyncStatusBar(settings: syncSettings) { showsSyncSettings = true }
-            }
-        }
+        .onChange(of: scenePhase) { syncSettings?.status.isInBackground = scenePhase == .background }
         .sheet(isPresented: $showsSyncSettings) {
             if let syncSettings { SyncScreen(settings: syncSettings) }
         }
@@ -75,6 +66,12 @@ struct RootScreen: View {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    @ToolbarContentBuilder private var syncItem: some ToolbarContent {
+        if let syncSettings {
+            SyncToolbarItem(settings: syncSettings) { showsSyncSettings = true }
+        }
     }
 
     /// What is to be opened, and for the how manieth time.

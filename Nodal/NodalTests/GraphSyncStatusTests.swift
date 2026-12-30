@@ -6,12 +6,13 @@
 //
 
 import Foundation
-import GraphLogStore
+@testable import GraphLogStore
 import GraphStore
 import GraphSync
 @testable import Nodal
 import SyncService
 import Testing
+import UIKit
 
 @MainActor
 @Suite struct GraphSyncStatusTests {
@@ -105,6 +106,38 @@ import Testing
         await service.start().value
         try await eventually(status, "it runs again") { $0.state?.isRunning == true }
         await service.stop().value
+    }
+
+    @Test func hasASymbolForEachState() {
+        func indicator(_ entry: ConfiguredGraph? = nil, _ change: (inout GraphSyncState) -> Void) -> SyncIndicator {
+            var state = GraphSyncState(entry)
+            (state.isConfigured, state.isRunning) = (true, true)
+            change(&state)
+            return SyncIndicator(state, problems: state.problems(of: directory, advice: .app))
+        }
+        let offline = "offline (NSURLErrorDomain -1009)"
+
+        #expect(SyncIndicator(nil, problems: []) == .unknown)
+        #expect(SyncIndicator(nil, problems: [], isReadable: false) == .needsHelp)
+        #expect(indicator { $0.isSynced = false } == .onlyHere)
+        #expect(indicator { ($0.isSynced, $0.isRebuilding) = (false, true) } == .active)
+        #expect(indicator { _ in } == .upToDate)
+        #expect(indicator { $0.unsent = 2 } == .active)
+        #expect(indicator { $0.history = HistoryProgress(read: 1, total: 2) } == .active)
+        #expect(indicator { $0.isRepairing = true } == .active)
+        #expect(indicator { ($0.lastErrors, $0.unsent) = ([offline], 2) } == .waits)
+        #expect(indicator { ($0.pausedSince, $0.isRunning) = (.now, false) } == .waits)
+        #expect(indicator { $0.isRunning = false } == .needsHelp)
+        #expect(indicator { $0.lastErrors = [offline, "refused (HTTP 403)"] } == .needsHelp)
+        // news keeps nothing from syncing, and a notice of damage does
+        #expect(indicator { $0.notices = ["applied after update: x"] } == .upToDate)
+        #expect(indicator { ($0.notices, $0.unsent) = (["applied after update: x"], 1) } == .active)
+        #expect(indicator { $0.notices = ["file missing: x"] } == .needsHelp)
+
+        #expect(Set(SyncIndicator.allCases.map(\.symbol)).count == SyncIndicator.allCases.count)
+        for indicator in SyncIndicator.allCases {
+            #expect(UIImage(systemName: indicator.symbol) != nil, "\(indicator.symbol)")
+        }
     }
 
     @Test func keepsTheLastStateIfItCantBeRead() async throws {
