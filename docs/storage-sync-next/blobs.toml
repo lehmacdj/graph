@@ -130,6 +130,7 @@ section = "the-local-store"
 text = "If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#wrongSizes",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#restatesTheLengthOfTheFile",
 ]
 
 [[rule]]
@@ -138,6 +139,7 @@ text = "A file whose content doesn't match its name counts as absent, for upload
 ge = ["cli/src/DAL/Log/Blobs.hs#takes a damaged file for none, and replaces it"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#writesNoLengthOfADamagedFile",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#replacesADamagedFile",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed",
 ]

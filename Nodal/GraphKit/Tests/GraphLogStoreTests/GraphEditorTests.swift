@@ -317,6 +317,23 @@ import Testing
         #expect(try await outgoing(node(1)) == ["*@\(label) \(node(3))"])
     }
 
+    /// A damaged file can have any length. The label's text isn't too long because of that, so it
+    /// is fetched again. Only an intact file shows that the version understates its length.
+    @Test func damageMakesNoTextTooLong() async throws {
+        let text = String(repeating: "x", count: 2_000)
+        try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
+        let label = try await plainLabels(text)[0]
+        let hash = ContentHash(of: Data(text.utf8))
+        try Data(count: 70_000).write(to: store.blobs.url(for: hash))
+        #expect(try await store.label(label).missingText == hash)
+
+        let long = try store.blobs.store(Data(repeating: 0x61, count: 70_000)).hash!
+        try await store.write {
+            try $0.setData(.content(hash: long, size: 1, inline: nil), of: label)
+        }
+        #expect(try await store.label(label).kind == .plain([.notShown(long)]))
+    }
+
     /// A label never gets a text that its hash doesn't confirm, so that it isn't taken for a twin
     /// of the label that has it.
     @Test func damagedTextsInTheDatabase() async throws {
@@ -792,6 +809,31 @@ import Testing
         try await store.edit { try $0.split(node(1), replacing: conflict.versions) }
         #expect(try await store.view(of: node(1)).versions.map(\.content) == [file])
         try await store.edit { try $0.setData(wrong, of: node(2)) }
+        #expect(try await store.view(of: node(2)).versions.map(\.content) == [file])
+    }
+
+    /// Other devices would take the wrong length from the log for good.
+    @Test(arguments: [0, 70_000]) func writesNoLengthOfADamagedFile(length: Int) async throws {
+        let file = try store.blobs.store(Data(repeating: 0x61, count: 2_000))
+        let two = DataContent.inline(Data("two".utf8))
+        for target in [node(1), node(2)] {
+            try await store.receive([
+                try operation([
+                    .addNode(target, created: nil), .setData(target, file, replaces: []),
+                    .setData(target, two, replaces: []),
+                ])
+            ])
+        }
+        try Data(count: length).write(to: store.blobs.url(for: file.hash!))
+        let split = try #require(try await store.view(of: node(1)).conflict)
+        try await store.edit { try $0.split(node(1), replacing: split.versions) }
+        #expect(try await store.view(of: node(1)).versions.map(\.content) == [file])
+        // as the app does it, with what it shows
+        let kept = try #require(try await store.view(of: node(2)).conflict)
+        let version = try #require(kept.contents.first { $0.content.hash == file.hash })
+        try await store.edit {
+            try $0.setData(version.content, of: node(2), replacing: kept.versions)
+        }
         #expect(try await store.view(of: node(2)).versions.map(\.content) == [file])
     }
 

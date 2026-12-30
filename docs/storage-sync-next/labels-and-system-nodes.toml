@@ -910,6 +910,7 @@ ge = [
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#damageMakesNoTextTooLong",
 ]
 gap = "In the app, the test sees only that it asks for the file."
 

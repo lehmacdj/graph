@@ -56,12 +56,14 @@ public struct ContentStore: Sendable {
         return content
     }
 
-    /// The content with the length of its file, if that is here. The size that a change
-    /// gives can be wrong, and only the hash decides which file is right.
-    func withLengthOfFile(_ content: DataContent) -> DataContent {
+    /// The content with the length of its file, if that is here and intact. The size that a
+    /// change gives can be wrong, and only the hash decides which file is right. The file, which
+    /// can be large, is read only if the two differ.
+    func withLengthOfIntactFile(_ content: DataContent) -> DataContent {
         var status = stat()
-        guard case .content(let hash, _, inline: nil) = content,
-            stat(url(for: hash).path, &status) == 0
+        guard case .content(let hash, let size, inline: nil) = content,
+            stat(url(for: hash).path, &status) == 0, UInt64(status.st_size) != size,
+            (try? isIntact(hash)) == true
         else { return content }
         return .content(hash: hash, size: UInt64(status.st_size), inline: nil)
     }

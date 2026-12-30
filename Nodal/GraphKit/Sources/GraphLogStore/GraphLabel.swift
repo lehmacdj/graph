@@ -246,7 +246,7 @@ struct LabelReader {
         var result: Set<GraphLabel.Text> = []
         for version in versions {
             guard case .content(let hash, let size, let inline) =
-                blobs.withLengthOfFile(version.content)
+                blobs.withLengthOfIntactFile(version.content)
             else { continue }
             guard size <= Self.longestShownText else {
                 result.insert(.notShown(hash))

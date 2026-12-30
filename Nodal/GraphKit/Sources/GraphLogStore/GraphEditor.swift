@@ -171,7 +171,7 @@ public struct GraphEditor {
         }
         // of a version that the user keeps
         if case .content(let hash, _, let inline?) = content { _ = try hash.checked(inline) }
-        try change.setData(reader.blobs.withLengthOfFile(content), of: node, replacing: seen)
+        try change.setData(reader.blobs.withLengthOfIntactFile(content), of: node, replacing: seen)
     }
 
     // MARK: Edges
@@ -440,7 +440,7 @@ extension LogStore {
             node: node,
             contents: try contents.map {
                 NodeView.Content(
-                    content: blobs.withLengthOfFile($0.content), device: try tables.label(of: $0.device),
+                    content: blobs.withLengthOfIntactFile($0.content), device: try tables.label(of: $0.device),
                     written: $0.timestamp)
             },
             versions: try tables.seenVersions(node),
