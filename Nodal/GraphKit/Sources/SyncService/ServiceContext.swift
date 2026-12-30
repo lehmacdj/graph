@@ -57,6 +57,8 @@ public struct ServiceContext: Sendable {
     var program = ServiceContext.serviceProgram
     /// How the service and the commands open graphs.
     var storeOptions = LogStore.Options.service
+    /// Changes the options of the service's engines.
+    var adjustEngine: @Sendable (inout EngineOptions) -> Void = { _ in }
     /// The service's pause before it tries again what failed.
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// How long the service, or another recovery, has to let go of a graph.
@@ -119,12 +121,29 @@ public struct ServiceContext: Sendable {
 
     /// The bucket, with the credentials that are stored now.
     func openBucket(_ remote: RemoteOptions) throws -> any ObjectStore {
-        try bucket(remote) {
-            guard let stored = try credentials.load(for: remote.bucketID) else {
-                throw ServiceError.noCredentials(remote.bucketID)
-            }
+        try bucket(remote) { try storedCredentials(remote) }
+    }
+
+    /// The same for an engine, which outlasts credentials.
+    func openEngineBucket(_ remote: RemoteOptions) throws -> any ObjectStore {
+        var first: S3Credentials?
+        let opened = try bucket(remote) {
+            let stored = try storedCredentials(remote)
+            first = stored
             return stored
         }
+        // One that is a local directory asks for none.
+        guard let first else { return opened }
+        return EngineBucket(
+            opened, first, stored: { [credentials] in try credentials.load(for: remote.bucketID) },
+            open: { [bucket] credentials in try bucket(remote) { credentials } })
+    }
+
+    private func storedCredentials(_ remote: RemoteOptions) throws -> S3Credentials {
+        guard let stored = try credentials.load(for: remote.bucketID) else {
+            throw ServiceError.noCredentials(remote.bucketID)
+        }
+        return stored
     }
 }
 

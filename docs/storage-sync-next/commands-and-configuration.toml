@@ -423,6 +423,15 @@ app = [
 gap = "Only with a fake Keychain."
 
 [[rule]]
+section = "credentials"
+text = "An engine reads the credential again before each try"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#engineTakesWhatArrives",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#asksAgainWithOtherCredentials",
+]
+
+[[rule]]
 section = "sync-configuration"
 text = "Two paths name the same graph if they lead to the same directory, and one directory has only one entry"
 ge = [

@@ -315,6 +315,13 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
         }
     }
 
+    /// Whether other credentials can help. Services also answer 400 to some that they don't know,
+    /// for example to an access key id of a wrong length.
+    package var mayBeForTheCredentials: Bool {
+        guard case .http(let status, _, _, _) = self else { return false }
+        return [400, 401, 403].contains(status)
+    }
+
     /// Whether the service refused the object for its size, so that others can still go.
     var isAboutTheSize: Bool {
         guard case .http(let status, let code, _, _) = self else { return false }

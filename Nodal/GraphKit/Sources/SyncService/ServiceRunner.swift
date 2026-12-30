@@ -47,8 +47,8 @@ struct ServiceRunner {
                     new.yield()
                 }
                 if Task.isCancelled { return }
-                log("The system doesn't tell this service of changed credentials. Start it again "
-                    + "after a change (no-notifications)")
+                log("The system doesn't tell this service of changes, so it finds new credentials only "
+                    + "once a bucket refuses the old ones (no-notifications)")
             },
             Task { for await _ in fileChanges { new.yield() } },
             Task {
@@ -353,13 +353,14 @@ private actor EntryRunner {
         if try await store.maintenance() == .removing { throw GraphStoreError.inMaintenance(.removing) }
         try await goToItsPlace(store, now)
         let remote = entry.remote
-        let bucket = try context.openBucket(remote)
+        let bucket = try context.openEngineBucket(remote)
         var options = EngineOptions(
             cache: try cache(), deviceName: context.deviceName, program: context.program)
         options.isStopped = { [configuration = context.configuration, entry] in
             (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
         }
         options.didCycle = { [weak self] in await self?.removeRequest(of: store) }
+        context.adjustEngine(&options)
         let engine = SyncEngine(
             store: store, lock: lock, bucket: bucket, graph: entry.graphID, remote: remote.remote,
             keys: keys, options: options)

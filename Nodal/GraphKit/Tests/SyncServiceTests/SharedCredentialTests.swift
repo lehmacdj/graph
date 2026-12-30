@@ -88,6 +88,106 @@ private final class GuardedBucket: Sendable {
         }
     }
 
+    // MARK: Engines
+
+    /// The service hears of nothing, and nobody runs a command. It has no credentials at first. Later
+    /// the bucket refuses those that it has, until others arrive.
+    @Test func engineTakesWhatArrives() async throws {
+        let bucket = GuardedBucket(one), keychain = FakeKeychain()
+        let start = ContinuousClock.now, speed = 100
+        let mac = mac(bucket, keychain) {
+            $0.notifications = { AsyncStream(Void.self, { _ in }) }
+            $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
+            $0.sleep = { try await Task.sleep(for: $0 / speed) }
+            // The same waits, but the time goes faster.
+            $0.adjustEngine = {
+                $0.now = { start + (ContinuousClock.now - start) * speed }
+                $0.sleep = { try await Task.sleep(for: $0 / speed) }
+            }
+        }
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["add", "g"] + words(prefix: "p")).status == 0)
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("(no-credentials)") }
+            deliver(one, to: keychain)
+            try await eventually { try await store.unsentChanges().count == 0 }
+
+            bucket.valid.withLock { $0 = two }
+            try await store.write { _ = try $0.createNode() }
+            try await eventually {
+                try await store.syncState().lastErrors.contains { $0.contains("InvalidAccessKeyId") }
+            }
+            // It goes on trying, with what is stored at that moment.
+            let refusals = bucket.refusals.withLock { $0 }
+            try await eventually { bucket.refusals.withLock { $0 } > refusals + 2 }
+            #expect(try await store.unsentChanges().count == 1)
+            deliver(two, to: keychain)
+            try await eventually {
+                let state = try await store.syncState()
+                return try await store.unsentChanges().count == 0 && state.lastErrors.isEmpty
+            }
+        }
+        // One engine did all of it.
+        #expect(mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == 2)
+        for text in [mac.log, try await mac.run(["status"]).text] {
+            #expect(!text.contains("secret"), "\(text)")
+        }
+    }
+
+    /// Requests that are under way at once all go on, and the Keychain is read only once the bucket
+    /// has refused one. From then on, it is read before the next try too.
+    @Test func asksAgainWithOtherCredentials() async throws {
+        let guarded = GuardedBucket(one), reads = Mutex(0), stored = Mutex<S3Credentials?>(one)
+        struct Locked: Error {}
+        let isLocked = Mutex(false)
+        let bucket = EngineBucket(
+            try guarded.open(.init(endpoint: "https://e", bucket: "b", prefix: ""), { one }), one,
+            stored: {
+                reads.withLock { $0 += 1 }
+                if isLocked.withLock({ $0 }) { throw Locked() }
+                return stored.withLock { $0 }
+            },
+            open: { new in
+                try guarded.open(.init(endpoint: "https://e", bucket: "b", prefix: ""), { new })
+            })
+        try await bucket.put("x", .data(Data([1])))
+        await guarded.objects.inject(.init(.get, error: ObjectStoreError.transport(
+            code: -1009, description: "offline", request: "GET x")))
+        await #expect(throws: ObjectStoreError.self) { try await bucket.get("x") }
+        #expect(reads.withLock { $0 } == 0)
+
+        guarded.valid.withLock { $0 = two }
+        await #expect(throws: GuardedBucket.refusal) { try await bucket.get("x") }
+        #expect(reads.withLock { $0 } == 1)
+        // None are there, or they can't be read.
+        stored.withLock { $0 = nil }
+        await #expect(throws: GuardedBucket.refusal) { try await bucket.get("x") }
+        isLocked.withLock { $0 = true }
+        await #expect(throws: GuardedBucket.refusal) { try await bucket.get("x") }
+        isLocked.withLock { $0 = false }
+
+        #expect(reads.withLock { $0 } == 5)
+
+        func put(_ prefix: String) async throws {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for i in 1...20 {
+                    group.addTask { try await bucket.put("\(prefix)\(i)", .data(Data([2]))) }
+                }
+                try await group.waitForAll()
+            }
+        }
+        stored.withLock { $0 = two }
+        try await put("y")
+        #expect(reads.withLock { $0 } == 6)
+        // Nothing went out with the old ones any more.
+        #expect(guarded.refusals.withLock { $0 } == 3)
+        guarded.valid.withLock { $0 = one }
+        stored.withLock { $0 = one }
+        try await put("z")
+        #expect(try await bucket.listAll(prefix: "").objects.count == 41)
+        #expect(reads.withLock { $0 } == 7)
+    }
+
     // MARK: Joining
 
     /// The other device has the key and the credentials from iCloud Keychain.
