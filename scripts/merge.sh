@@ -284,6 +284,10 @@ test_copies() {
   fi
 
   suite formalization '' bash formalization/check.sh
+  if has "$missing" ge; then
+    must examples cli docs/check-examples.py --bin "$ge" \
+      docs/commands.md docs/path-language.md
+  fi
   suite ge cli env "XDG_DATA_HOME=$state/xdg" "GRAPH_SYNCD_FOR_TESTS=${syncd:-}" \
     ../scripts/on-ram-disk.sh stack test --fast --pedantic
   suite graphkit Nodal/GraphKit env "XDG_DATA_HOME=$state/xdg" "GE=${ge:-}" \

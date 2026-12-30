@@ -18,6 +18,10 @@ docs/storage-sync-next/<chapter>.toml belongs to <chapter>.md beside it:
     section = "scope"
     why = "It states no behaviour."
 
+cli/docs/<name>.toml belongs to <name>.md in the same way. Its rules are only
+about ge, so they have no app. An example in the document is evidence too:
+check-examples.py runs it. Its name is the command after the $.
+
 formal are proofs, models and test vectors, relative to formalization/ or to
 docs/storage-sync-vectors/. ge and app are tests of the two programs. "-" there
 says that the rule doesn't concern the program. Vectors that a program's tests
@@ -52,6 +56,8 @@ LOADED = {
             "cbor-and-clocks.json", "encryption.json", "label-texts.json",
             "system-nodes.json", "writer-tags.json", "types.json"},
 }
+# Rules that only ge has
+GE_DOCS = ROOT / "cli/docs"
 KEYS = {"section", "text", "formal", "ge", "app", "gap"}
 
 
@@ -62,6 +68,15 @@ def plain(text):
 def anchor(heading):
     kept = re.sub(r"[^\w\- ]", "", heading.strip().lower())
     return kept.replace(" ", "-")
+
+
+def listed(file):
+    """What a file of rules has"""
+    found = tomllib.loads(file.read_text())
+    if file.parent == GE_DOCS:
+        for rule in found["rule"]:
+            rule["app"] = "-"
+    return found
 
 
 def headings(chapter):
@@ -128,6 +143,8 @@ def names(path):
         ".py": r"^ *(?:def|class) (\w+)",
         ".swift": r"\bfunc (\w+)",
         ".hs": HASKELL_STRING,
+        ".md": r"^\$ (.+)",
+        ".peg": r"^([\w-]+) +<-",
         ".tla": r"^(\w+)(?:\(.*?\))? *==",
     }.get(path.suffix)
     if path.suffix == ".hs":
@@ -163,17 +180,17 @@ def main():
         if name and name not in known[path]:
             errors.append("%s: %s has no %s" % (where, file, name))
 
-    for file in sorted(CHAPTERS.glob("*.toml")):
+    for file in sorted(CHAPTERS.glob("*.toml")) + sorted(GE_DOCS.glob("*.toml")):
         chapter = sections(file.with_suffix(".md"))
         links = file.with_suffix(".md").read_text()
-        listed = tomllib.loads(file.read_text())
+        read = listed(file)
         seen = set()
-        for skipped in listed.get("skip", ()):
+        for skipped in read.get("skip", ()):
             seen.add(skipped["section"])
             if skipped["section"] not in chapter or not skipped.get("why"):
                 errors.append("%s: skips %s without a reason, or it is gone"
                               % (file.stem, skipped["section"]))
-        for rule in listed["rule"]:
+        for rule in read["rule"]:
             section, text = rule["section"], plain(rule["text"])
             where = "%s#%s: %s" % (file.stem, section, text[:60])
             seen.add(section)

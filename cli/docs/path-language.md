@@ -116,7 +116,7 @@ expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
 
 ### 1.2 Labels that are nodes
 
-In a graph kept in a log (`DAL.Log`), the label of an edge is a node, and a text finds the labels indexed under it, or else the plain label with that text. Three forms name the node itself:
+In a graph kept in a log (`DAL.Log`), the label of an edge is a node, and a text finds the plain labels with that text and the labels indexed under it. A new edge gets the one label found that isn't plain, or else the plain one; several that aren't plain are refused. Three forms name the node itself:
 
 - `text@N` is the label `N`, which must have this text (as its text, as a name or as an index key); otherwise the path is refused.
 - `*@N` is the label `N`, whatever its texts are.
@@ -506,7 +506,7 @@ $ tag g/m/@2/(x/@3 & y/@4) t
 
 The rule:
 
-- A `%all(p)` is expanded when the command runs, after the other directives of the path, from the graph as it is then. The path with every `%all(…)` expanded is from then on the path that was typed: it is what a refusal quotes and what a `use:` line is made of.
+- A `%all(p)` is expanded when the command runs, after the other directives of the path, from the graph as it is then. The path with every `%all(…)` expanded is from then on the path that was typed, and a `use:` line is made of it. Only a refusal quotes each `%all(…)` as it was typed.
 - After a walk, `w/%all(p)` is, for each node `N` that `w` ends at as a query, `w/@N/(r1 & r2 & …)`, where the `r` are the matches of `p` from `N`, each a route with the node after every step written. With one such node that is the path; with several it is the `++` of them, so a command that creates asks which, as it does for any step with several edges to follow. A node at which `p` matches nothing is left out.
 - At the start of a path, of a conjunct or of a union side that stands there, `%all(p)` is the fork of the matches of `p` as `ls p` finds them, each from its own root.
 - Where nothing matches at all, it is `%never`, and so is the alternative that the copy stands in; the other alternatives of the path are not touched by that. If that leaves no alternative, and the command then fails, its error ends with a note naming each `%all(…)` that matched nothing. If an alternative is left, there is no note.

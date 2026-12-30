@@ -15,13 +15,12 @@ import json
 import re
 import subprocess
 import sys
-import tomllib
 from collections import defaultdict, namedtuple
 from functools import cache
 
 import check_rules
-from check_rules import (CHAPTERS, HASKELL_STRING, HERE, LOADED, ROOT, VECTORS,
-                         anchor, plain)
+from check_rules import (CHAPTERS, GE_DOCS, HASKELL_STRING, HERE, LOADED, ROOT,
+                         VECTORS, anchor, plain)
 
 LIST = ROOT / "docs/reading-list"
 SPEC = ROOT / "docs/storage-sync-next.md"
@@ -339,7 +338,7 @@ def checks(rule, told):
         title, note, line = file, "", lines[name] if name else None
         if name:
             title = titles.get(name) or \
-                (name if path.suffix == ".hs" else words(name))
+                (name if path.suffix in (".hs", ".md") else words(name))
             if name not in titles and path.suffix != ".json":
                 title += ", in " + file
             if (path, name) not in told:
@@ -357,9 +356,10 @@ def folded(summary, lines):
 
 
 def chapter_page(chapter, rules):
-    """The title, how many rules have no test, and the lines of the page"""
-    source = "../storage-sync-next/%s.md" % chapter
-    parts = check_rules.headings(CHAPTERS / (chapter + ".md"))
+    """The title of the document at this path, how many of its rules have no
+    test, and the lines of its page"""
+    source = "../../" + chapter.relative_to(ROOT).as_posix()
+    parts = check_rules.headings(chapter)
     title = parts[0][1]
     by_section = defaultdict(list)
     for rule in rules:
@@ -395,7 +395,7 @@ def chapter_page(chapter, rules):
         add(file, plain((HERE / file).read_text()), lambda rule, _: code(rule))
 
     head = ["# " + title, "",
-            "[The chapter](%s) · [All chapters](README.md)" % source, ""]
+            "[The document](%s) · [All documents](README.md)" % source, ""]
     if untested:
         head += folded("%d of %d rules have no test" % (
             len(untested), len(rules)), untested)
@@ -472,19 +472,21 @@ def pages(files):
 
     index, found, named = [], {}, defaultdict(set)
     all_rules = all_untested = 0
-    for chapter in chapters:
-        if chapter in WITHOUT_RULES:
-            continue
-        file = CHAPTERS / (chapter + ".toml")
+    documents = [CHAPTERS / (chapter + ".md") for chapter in chapters
+                 if chapter not in WITHOUT_RULES]
+    documents += sorted(file.with_suffix(".md")
+                        for file in GE_DOCS.glob("*.toml"))
+    for document in documents:
+        chapter, file = document.stem, document.with_suffix(".toml")
         if not file.is_file():
-            error(CHAPTERS / (chapter + ".md"), 1, "has no file of rules")
+            error(document, 1, "has no file of rules")
             continue
-        rules = tomllib.loads(file.read_text())["rule"]
+        rules = check_rules.listed(file)["rule"]
         for rule in rules:
             for _, path, name in evidence(rule):
                 if path:
                     named[path].add(name)
-        title, untested, lines = chapter_page(chapter, rules)
+        title, untested, lines = chapter_page(document, rules)
         found[chapter] = lines
         all_rules += len(rules)
         all_untested += untested
@@ -493,17 +495,17 @@ def pages(files):
     count, found[UNNAMED] = unnamed_page(files, named)
     found["README"] = [
         "# The rules and their tests", "",
-        "What storage and sync promise, and what checks it. Each rule is in "
-        "bold, in its sentence of the specification. Below it are the tests of "
-        "ge and of the app with its sync engine. A shared case is one that the "
-        "tests of both read. What follows a dash is the test's own comment.",
+        "What storage and sync and the language of paths promise, and what "
+        "checks it. Each rule is in bold, in its sentence of the document. "
+        "Below it are the tests of ge and of the app with its sync engine. A "
+        "shared case is one that the tests of both read. What follows a dash is the "
+        "test's own comment.",
         "",
         "“No test” counts the rules that no test of either program checks. A "
         "few of them have a proof or a model.", "",
-        "| Chapter | Rules | No test |", "| --- | ---: | ---: |", *index,
+        "| Document | Rules | No test |", "| --- | ---: | ---: |", *index,
         "| **All** | **%d** | **%d** |" % (all_rules, all_untested), "",
-        "[Tests that no rule names](%s.md): %d, among them those for paths and "
-        "commands." % (UNNAMED, count), "",
+        "[Tests that no rule names](%s.md): %d." % (UNNAMED, count), "",
         "scripts/merge.sh makes these pages at each landing. Don't edit them."]
     print("%d rules, %d without a test, %d tests that no rule names" % (
         all_rules, all_untested, count))

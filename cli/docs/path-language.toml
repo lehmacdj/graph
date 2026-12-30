@@ -1,0 +1,2030 @@
+[[skip]]
+section = "the-path-language"
+why = "Says what the document is and how to read its examples."
+
+[[rule]]
+section = "1-syntax"
+text = "a step along an edge with this label, out of the node"
+formal = ["language/syntax.peg#label"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/MatchSpec.hs#matching agrees with brute force",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "a step along an edge whose label is this node"
+formal = ["language/syntax.peg#label-by-id", "language/syntax.peg#member"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label whose text hasn't arrived by its id, and by no text",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "a step along any edge"
+formal = ["language/syntax.peg#any"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/MatchSpec.hs#matching agrees with brute force",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "a step along an edge whose label matches the regex"
+formal = ["language/syntax.peg#regex"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/resolve.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "the node of the tag `t`: short for `@<tags>/t`, where `<tags>` is the node that holds the tags"
+formal = ["language/syntax.peg#tagged-node"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/Path/Parse.hs##foo",
+  "cli/test/golden/ge/directives/mk-tag-targets.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "stay: the node the walk is at; where several walks arrive, one node for all"
+formal = ["language/syntax.peg#stay"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a/@/(b & c) shares the joined prefix and its edge",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "the node with NID `N`: a root at the start of a walk, a test of the node reached elsewhere"
+formal = ["language/syntax.peg#node"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#@N at the root is a fixed vertex and every @N is one vertex",
+  "cli/src/Models/PathPattern/CompileSpec.hs#joining current with @N tests current",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "short for `@000000000000`, the origin, and `@0daCJjMrQel8`, the root of the system nodes"
+formal = ["language/syntax.peg#origin", "language/syntax.peg#system-nodes"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/directives/system-nodes.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "any node but these (a trailing comma is allowed, an empty list is not)"
+formal = ["language/syntax.peg#excluded"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#!{...} tests a variable",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "matches nothing"
+formal = ["language/syntax.peg#never"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#%never compiles to no alternatives",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "the reverse of `p`: every step against its edge, in the opposite order (binds tightest; `~~a` is a parse error)"
+formal = ["language/syntax.peg#reverse"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#~(a/b) reverses the sequence and flips each step",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "sequence: `q` from where `p` ends (left associative)"
+formal = ["language/syntax.peg#steps"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/MatchSpec.hs#matching agrees with brute force",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "fork: both, from the same node (left associative; `(p & q) & r` is one fork of three)"
+formal = ["language/syntax.peg#fork"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#nested conjunctions are one conjunction first",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "union: every walk that goes through it takes one side, each on its own"
+formal = ["language/syntax.peg#either"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#(a | b)/(c & d) chooses a side for each copy",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "union: one side is taken, the same for the whole path"
+formal = ["language/syntax.peg#shared"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#(a ++ b ++ c ++ d)/(c & d)/@ chooses once, so reaches nothing",
+]
+
+[[rule]]
+section = "1-syntax"
+text = 'union, read as `\|` or `++` by the command'
+formal = ["language/syntax.peg#union"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/union-query-per-copy.golden",
+  "cli/test/golden/ge/path/union-mk-shared-default.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "| `(p)` | grouping |"
+formal = ["language/syntax.peg#one"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-syntax"
+text = "`~a/b & c | d` is `((~a)/b & c) | d`"
+formal = ["language/syntax.peg#path"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-syntax"
+text = "The three union operators have the lowest precedence"
+formal = ["language/syntax.peg#path"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-syntax"
+text = "A chain of one of them associates to the left; two different ones cannot be mixed without parentheses"
+formal = ["language/syntax.peg#path"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/union-mixed-operators.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "Spaces and tabs are allowed around every operator and inside `!{…}`"
+formal = ["language/syntax.peg#steps", "language/syntax.peg#excluded"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-syntax"
+text = "A line break ends a command"
+formal = ["language/syntax.peg#sequence"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-syntax"
+text = "the `[path|…|]` quasi-quoter in the Haskell code joins its lines into one"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#a/(@1 | @2)/(x & y) lets each copy choose its node"]
+gap = "No test is about it: some tests write a path over several lines and would not compile otherwise."
+
+[[rule]]
+section = "1-syntax"
+text = "Two paths side by side (`ls a b`) are a parse error"
+formal = ["language/syntax.peg#path"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-syntax"
+text = "Directives are expanded when the command runs, relative to the node and the history at that moment"
+ge = [
+  "cli/test/golden/ge/directives/seq-expands-in-order.golden",
+  "cli/test/golden/ge/directives/at-targets-per-target.golden",
+  "cli/test/golden/ge/directives/at-last-history.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "the nodes `ls p` finds, as a `+` union of `@N`"
+formal = ["language/syntax.peg#targets"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/directives/targets-many.golden",
+  "cli/test/golden/ge/directives/mk-targets.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "`%never` when there are none; if the command then fails, its error says so"
+ge = ["cli/test/golden/ge/directives/empty-targets-note.golden"]
+
+[[rule]]
+section = "1-syntax"
+text = "the fork of every match of `p` from the node the walk is at, each match written as a route with its nodes"
+formal = ["language/syntax.peg#all"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Graph/PathPattern/AllOf.hs#is the fork of the matches at the start of a path",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "`p` with these settings changed inside it"
+formal = ["language/syntax.peg#override", "language/syntax.peg#settings"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/PathPattern/CompileSpec.hs#the innermost override wins, and | and ++ are unaffected",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "`plus = shared` or `plus = relational`, how `+` is read"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#lowers + to |",
+  "cli/src/Models/PathPattern/CompileSpec.hs#lowers + to ++",
+  "cli/test/golden/ge/path/union-query-per-copy.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "`label-texts = wait` or `label-texts = skip`, what a regex does with a label whose text it can't read"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts"]
+
+[[rule]]
+section = "1-syntax"
+text = "`%override({}, p)` is `p`"
+formal = ["language/syntax.peg#override"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/small-rules.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "`@N` for the node `n` steps back in the history"
+formal = ["language/syntax.peg#history"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/directives/cd-targets.golden",
+  "cli/test/golden/ge/directives/tag-history.golden",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "`%history(0)` is the current node, a negative `n` goes forward (after `back`), and an `n` beyond either end of the history gives the node at that end"
+ge = [
+  "cli/src/Models/HistorySpec.hs#backInTime",
+  "cli/test/golden/ge/directives/at-restores-history.golden",
+  "cli/docs/commands.md#cd a; back 1; cd %history(-1); nid",
+  "cli/docs/commands.md#cd a; cd %history(7); nid",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "| `%last` | `%history(1)` |"
+formal = ["language/syntax.peg#last"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/directives/at-last-history.golden",
+  "cli/src/Models/Command/Parse.hs#t %last %history(2)",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "imports the resource and becomes its node"
+formal = ["language/syntax.peg#url"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL and labels its edge exactly as it was typed, in both stores",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "a URL extends to the next space, `{`, `}` or `|`"
+formal = ["language/syntax.peg#url"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/Path/Parse.hs#keeps the text of a URL",
+]
+
+[[rule]]
+section = "1-syntax"
+text = "a splice; only in Haskell source, refused on the command line"
+formal = ["language/syntax.peg#one"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/preview-splice.golden",
+  "cli/src/Models/Command/Parse.hs#mk %{foo}",
+]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "A label is written as a *plain word*: letters, digits and the characters `-`, `.`, `_` and `'`, with nothing else"
+formal = ["language/syntax.peg#word"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = 'the label `.` is written `"."`'
+formal = ["language/syntax.peg#string", "language/syntax.peg#member"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "Any other label is written between double quotes, where the escapes of a Haskell character literal are interpreted"
+formal = ["language/syntax.peg#string", "language/syntax.peg#escape"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "A string's `\\&` is read only after a character, where it ends an escape before a digit"
+formal = ["language/syntax.peg#string"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "A string's gaps are refused"
+formal = ["language/syntax.peg#string"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = '`""` is the empty label'
+formal = ["language/syntax.peg#string"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "A regex is a Perl-compatible regex (PCRE), written `regex:\"…\"` or `regex:'…'`"
+formal = ["language/syntax.peg#regex"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+gap = "The lines show the syntax. No test checks that it is PCRE beyond the anchors and (?m)."
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "Backslashes inside are kept for the regex"
+formal = ["language/syntax.peg#pattern"]
+ge = [
+  "cli/src/Models/Path/Parse.hs#regex:'\\\\.'",
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "it cannot contain its own delimiter"
+formal = ["language/syntax.peg#pattern"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "It is searched for in the label"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#$ is the very end of a label, not the place before a last newline",
+]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "`$` is the very end of the label, also when that ends in a newline"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#$ is the very end of a label, not the place before a last newline",
+  "cli/src/MyPrelude/Regex.hs#takes $ for the very end of the text, also when a newline ends it",
+]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "with `(?m)` in the regex, `^` and `$` are the start and end of each line"
+ge = ["cli/src/Executable/GraphEditor/GoldenSpec.hs#a regex that asks for lines itself gets them"]
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "The regex is matched against the bytes of the label in UTF-8, so `.` is one byte and does not match an `é`, which is two"
+ge = ['cli/docs/path-language.md#ls regex:"^.$"']
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "`(*UTF8)` at the start of the regex makes it match characters"
+ge = ['cli/docs/path-language.md#ls regex:"(*UTF8)^.$"']
+
+[[rule]]
+section = "11-labels-quoting-and-regexes"
+text = "a regex that does not compile and for an `@` followed by more than twelve base62 characters"
+formal = ["language/syntax.peg#regex", "language/syntax.peg#node"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  'cli/docs/path-language.md#ls regex:"["',
+  "cli/docs/path-language.md#ls @abcdefghijklm",
+]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "In a graph kept in a log (`DAL.Log`), the label of an edge is a node, and a text finds the plain labels with that text and the labels indexed under it"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#follows an edge with any label that the text finds",
+]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "A new edge gets the one label found that isn't plain, or else the plain one; several that aren't plain are refused"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#prefers the one label that isn't plain",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#uses the plain label that there is",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#doesn't choose from several that aren't plain",
+]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "is the label `N`, which must have this text (as its text, as a name or as an index key); otherwise the path is refused"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a text with the id of a label that doesn't have it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes a label that a text doesn't find with its id, and takes it back",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label by its text and id also without the file of the text",
+]
+gap = "An index key as the text is not checked."
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "is the label `N`, whatever its texts are"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label whose text hasn't arrived by its id, and by no text"]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "`.` is the label of membership: `tag p q` creates a `.` edge from the node of `p`, the tag, to the node of `q`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes membership as .",
+  "cli/test/golden/ge/directives/mk-tag-targets.golden",
+]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "the nodes tagged `t` are `#t/.`, and `~.` leads from a node to its tags"
+formal = ["language/syntax.peg#member", "language/syntax.peg#tagged-node"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/docs/path-language.md#tag #todo a; ls #todo; ls #todo/.",
+]
+gap = "What `~.` finds is not checked."
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "Nothing may stand between the text or `*` and the `@`: `a/@N` and `a @N` are not the label `N`"
+formal = ["language/syntax.peg#label-by-id"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/Path/Parse.hs#* @000000000002",
+]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "`ls` writes each label as typing it back needs: a text alone where it finds that label and no other label of the listing is shown by the same text, and `text@N` or `*@N` otherwise"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes a label that a text doesn't find with its id, and takes it back",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label whose text hasn't arrived by its id, and by no text",
+]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = 'In a graph of node files a label is a text, and `.` is the empty label, which is how those graphs store membership; `ls` shows it as `""`'
+ge = [
+  "cli/src/Graph/TextLabels.hs#has a text for . and the other system labels",
+  "cli/test/golden/ge/directives/all-tag.golden",
+]
+
+[[rule]]
+section = "12-labels-that-are-nodes"
+text = "A label written by the id of any other node is refused there"
+ge = ["cli/src/Graph/TextLabels.hs#refuses a node as a label"]
+gap = "The test is of the store. No test runs a command with such a path."
+
+[[rule]]
+section = "21-a-walk"
+text = "A query (`ls` and the other reading commands) finds every node such a walk can end at"
+ge = ["cli/src/Models/PathPattern/MatchSpec.hs#matching agrees with brute force"]
+
+[[rule]]
+section = "21-a-walk"
+text = "`ls` prints one line for each way to walk there: the labels and the node reached"
+ge = [
+  "cli/test/golden/ge/directives/all-tag.golden",
+  "cli/docs/path-language.md#ls a/c",
+]
+
+[[rule]]
+section = "22-reversal"
+text = "`~a` walks an `a` edge backwards, from its target to its source"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#(~c & ~d)/(~a | ~b) from 3 reaches 0 along both",
+  "cli/src/Models/PathPattern/CompileSpec.hs#~(a/b) reverses the sequence and flips each step",
+]
+
+[[rule]]
+section = "22-reversal"
+text = "`~` reverses a whole path: `~(a/b/c)` is `~c/~b/~a`, `~(p & q)` is `~p & ~q`, and `~(p | q)` is `~p | ~q`, for the other unions too"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#~(a/b) reverses the sequence and flips each step",
+  "cli/src/Models/PathPattern/CompileSpec.hs#~((@ | ~c)/@/(~b & ~a))",
+  "cli/src/Models/PathPattern/CompileSpec.hs#on random paths and graphs",
+  "cli/docs/path-language.md#at @9 ls ~(a/b/c)",
+  "cli/docs/path-language.md#tag ~(~g & ~h)/m/%all(*) t",
+]
+
+[[rule]]
+section = "22-reversal"
+text = "A node test (`@`, `@N`, `!{…}`) is not changed by `~`, but takes its place in the reversed sequence"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#~ keeps node specs in place"]
+
+[[rule]]
+section = "22-reversal"
+text = "an `@N` that ended a path starts its reverse, where it is a root (2.6), and one that started a path ends its reverse, where it is a test"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor for one that is relative only as written, before its ~ is applied",
+  "cli/docs/path-language.md#at @2 ls ~(@0/a/b)",
+]
+
+[[rule]]
+section = "23-forks"
+text = "`a & b` is two walks from the same node: an `a` edge and a `b` edge"
+ge = ["cli/src/Models/PathPattern/MatchSpec.hs#matching agrees with brute force"]
+
+[[rule]]
+section = "23-forks"
+text = "A query needs all the walks of the path to end at one node; `mk` does not"
+ge = [
+  "cli/test/golden/ge/path/preview-converges-output.golden",
+  "cli/test/golden/ge/path/independent-construction.golden",
+]
+
+[[rule]]
+section = "23-forks"
+text = "`(a & b) & c`, `a & (b & c)` and `a & b & c` are one fork of three walks"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#nested conjunctions are one conjunction first"]
+
+[[rule]]
+section = "23-forks"
+text = "The order of the conjuncts is the order of the walks"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#x/(@ & a)/@ copies x and keeps the zero-hop route first",
+  "cli/src/Models/PathPattern/CompileSpec.hs#x/(a & @)/@ puts the a route first",
+]
+
+[[rule]]
+section = "23-forks"
+text = "the first walk is the one the edge commands act on"
+ge = [
+  "cli/test/golden/ge/path/rename-first-a.golden",
+  "cli/test/golden/ge/path/rename-first-b.golden",
+]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "When a fork is followed by more path, each of its walks continues separately: `(a & b)/c` is `a/c & b/c`, with a `c` of its own for each"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#where A and B have no join of their chain, and C none and no ++",
+  "cli/test/golden/ge/path/union-query-per-copy.golden",
+]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "`(a & b)/@/c` makes `a` and `b` meet before `c`"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where C has a join of its chain"]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "`(a & b)/(c & d)` is the four walks `a/c & a/d & b/c & b/d`"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#(a & b)/(c & d) distributes prefix-major"]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "each of the two is a *copy* of it, walked independently, so they may take different `a` edges"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a/(b & c) copies the unjoined prefix",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a & a has independent occurrences",
+]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "a group followed by a group, with only steps between them, is every conjunct of the one continued by every conjunct of the other, each pair a separately written walk"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#across steps and | unions whose sides have no join, & or ++",
+  "cli/src/Models/PathPattern/CompileSpec.hs#everywhere as the product written out",
+]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "A `|` union between the two groups is copied into each walk as a step is, and each copy takes a side on its own"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#across steps and | unions whose sides have no join, & or ++",
+  "cli/src/Models/PathPattern/CompileSpec.hs#(a | b)/(c & d) chooses a side for each copy",
+]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "A fork inside a conjunct is multiplied out the same way when the conjunct has no `@`, `@N` or `!{…}` of its own"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#nested conjunctions are one conjunction first",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not for a conjunct that forks without a join, which is multiplied out first",
+]
+
+[[rule]]
+section = "24-sequencing-a-fork-the-product-rule"
+text = "without joins, a path is the list of walks it multiplies out to, each independent of the others"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#everywhere as the product written out"]
+
+[[rule]]
+section = "25-joins"
+text = "the walks that arrive at it along its sequence must be at one node there, and everything that follows leaves from that one node"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a/@/(b & c) shares the joined prefix and its edge",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where C has a join of its chain",
+  "cli/src/Models/PathPattern/MatchSpec.hs#matching agrees with brute force",
+]
+
+[[rule]]
+section = "25-joins"
+text = "`x/@/(c & d)` is one `x` edge whose target has both a `c` and a `d`, where `x/(c & d)` is `x/c & x/d`, two `x` edges"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a/@/(b & c) shares the joined prefix and its edge",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a/(b & c) copies the unjoined prefix",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where R has a join of its chain, at its end or earlier",
+]
+
+[[rule]]
+section = "25-joins"
+text = "**A join governs the sequence it is written in.**"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a join stops the copying of what is before it in its chain",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a join in a conjunct merges only within that copy",
+]
+
+[[rule]]
+section = "25-joins"
+text = "parentheses without `&` make no chain"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#union laws on random paths with joins"]
+
+[[rule]]
+section = "25-joins"
+text = "Forks multiply out within a stretch, and not across its ends"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where R has a join of its chain, at its end or earlier",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a join stops the copying of what is before it in its chain",
+]
+
+[[rule]]
+section = "25-joins"
+text = "After `x/@`, every continuation in the chain leaves from the one `x` target, however far away the fork is"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where R has a join of its chain, at its end or earlier"]
+
+[[rule]]
+section = "25-joins"
+text = "`x/@/w/(c & d)` has one `x` and two `w`, since the `w` is after the join and the fork copies it"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#what follows the join of a shared side is still copied",
+  "cli/docs/path-language.md#ls x/@/w/(c & d)",
+]
+
+[[rule]]
+section = "25-joins"
+text = "The product rule copies the conjunct whole, with its join, so each copy has a join of its own"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a join in a conjunct merges only within that copy",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where R has an & and P a join of its chain",
+]
+
+[[rule]]
+section = "25-joins"
+text = "In `(p & q)/x/@/w` the `x` is in the outer chain, and both must reach one `x` target"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where C has a join of its chain",
+  "cli/docs/path-language.md#ls (p & q)/x/@/w",
+]
+
+[[rule]]
+section = "25-joins"
+text = "a join in an earlier group does not stop the copying either"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a join in a conjunct of a left group does not stop its copying",
+  "cli/src/Models/PathPattern/CompileSpec.hs#the examples of the two classes",
+]
+
+[[rule]]
+section = "25-joins"
+text = "A join of the outer chain between the two groups, `(x/@/w & b)/@/(c & d)`, makes `x/@/w` and `b` meet first"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not with a join between the groups, at which the walks meet",
+  "cli/src/Models/PathPattern/CompileSpec.hs#runs a path with a join of the chain between the groups",
+]
+
+[[rule]]
+section = "25-joins"
+text = "**Joins written one after another are one join.**"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a join right after another join",
+  "cli/src/Models/PathPattern/CompileSpec.hs#equivalent paths",
+]
+
+[[rule]]
+section = "25-joins"
+text = "`a/@/!{@N}` is one join that also excludes `N`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a test repeated after an @ side",
+  "cli/src/Models/PathPattern/CompileSpec.hs#exclusions meet",
+]
+
+[[rule]]
+section = "25-joins"
+text = "`a/@/@N` and `a/!{@M}/@N`, for `M` other than `N`, are one join that tests for node `N`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a test that an @N side already passes",
+  "cli/test/golden/ge/path/small-rules.golden",
+]
+
+[[rule]]
+section = "25-joins"
+text = "Tests that contradict each other let nothing pass: `a/!{@N}/@N` finds nothing, and as a side of a union it is no side"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#contradictory fixed nodes drop the alternative",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a fixed node that is excluded drops the alternative",
+  "cli/src/Models/PathPattern/CompileSpec.hs#joins that contradict each other where written leave no chain",
+]
+
+[[rule]]
+section = "25-joins"
+text = "multiply out every group whose conjuncts have no join of their own, copy a conjunct with a join whole, and let every join hold together the walks of its chain that reach it"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#everywhere as the product written out"]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "At the start of a walk it is a *root*: the walk starts there instead of at the current node"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#@N at the root is a fixed vertex and every @N is one vertex",
+  "cli/src/Models/PathPattern/CompileSpec.hs#@N & a are independent roots",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "After a step it is a *test*: the walk must have reached that node"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#(@ + b)/@2 does not reach 2 without a b edge",
+  "cli/src/Models/PathPattern/CompileSpec.hs#(@ + a)/@2 reaches 2 along a",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "`@1 & a` is a walk of no steps that starts at `1`, and an `a` walk from the current node"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#@N & a are independent roots"]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "`@/@1` tests that the node the walk is at is `1`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#joining current with @N tests current",
+  "cli/src/Models/PathPattern/CompileSpec.hs#but @/@N, which tests the current node, is not the root @N",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "`(a & @)/(@7 & d)` is `a/@7 & a/d & @/@7 & @/d`, where `@/@7` tests the current node rather than jumping to `7`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#an @N after a conjunct that is only @ tests the current node",
+  "cli/test/golden/ge/path/chain-scoped-queries.golden",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "The `@` joins nothing here, but the path cannot be written without it, so no warning is given"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#does not warn unless the @ can be left out whatever is around it",
+  "cli/test/golden/ge/path/chain-scoped-queries.golden",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "`@N` is a join like `@`: walks that arrive at it along its chain are at one node, `N`"
+ge = [
+  "cli/src/Models/PathPattern/MatchSpec.hs#a route through a fixed node spans two components",
+  "cli/src/Models/PathPattern/CompileSpec.hs#@N at the root is a fixed vertex and every @N is one vertex",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "`tag #t p` links that node to the target of `p`, which must be one node, with a membership edge"
+ge = [
+  "cli/test/golden/ge/path/edge-command-errors.golden",
+  "cli/test/golden/ge/directives/mk-tag-targets.golden",
+  "cli/docs/path-language.md#tag #todo a; ls #todo; ls #todo/.",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "`%origin` and `%system-nodes` mean the same as the ids of these two nodes written with `@`, wherever a path can stand, and messages show them as those ids"
+ge = [
+  "cli/test/golden/ge/directives/system-nodes.golden",
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+]
+
+[[rule]]
+section = "26-fixed-nodes"
+text = "`!{…}` and `label@N` take ids, not paths, so the names can't be written there"
+formal = ["language/syntax.peg#excluded", "language/syntax.peg#label-by-id"]
+ge = [
+  "cli/src/Models/Path/Parse.hs#!{%origin}",
+  "cli/src/Models/Path/Parse.hs#a%origin",
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+]
+
+[[rule]]
+section = "27-exclusion"
+text = "`!{@N, @M}` passes any node but those listed"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#!{...} tests a variable",
+  "cli/src/Models/PathPattern/MatchSpec.hs#matching agrees with brute force",
+]
+
+[[rule]]
+section = "27-exclusion"
+text = "at the start of a path it tests the current node"
+ge = ["cli/docs/path-language.md#ls !{@0}/a"]
+
+[[rule]]
+section = "27-exclusion"
+text = "Where several walks arrive at it along its chain it is a join with a test"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#nor one into a node that is placed from where the step goes: mk (a/x & a)/!{@5}",
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses a conjunct with a meeting point that a group copies",
+  "cli/docs/path-language.md#ls (a & b)/!{@5}/c",
+]
+
+[[rule]]
+section = "28-any-label-and-regexes"
+text = '`*` steps along an edge with any label and `regex:"…"` along one whose label matches'
+ge = [
+  "cli/test/golden/ge/path/resolve.golden",
+  "cli/src/Models/PathPattern/CompileSpec.hs#* is the union of the labels",
+]
+
+[[rule]]
+section = "28-any-label-and-regexes"
+text = "`ls` shows a label that is not a plain word between quotes"
+ge = [
+  "cli/test/golden/ge/path/quoted-label-and-isolated-node.golden",
+  "cli/src/Models/Path/Parse.hs#quotes only a label that is not a plain word",
+]
+
+[[rule]]
+section = "28-any-label-and-regexes"
+text = "A fork copies such a step and each copy chooses its edge on its own"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#(* & *)/@ has two independent edges",
+  "cli/src/Models/PathPattern/MatchSpec.hs#(* & *)/@ chooses labels independently",
+]
+
+[[rule]]
+section = "29-unions"
+text = "each copy picks a side on its own"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#(a | b)/(c & d) chooses a side for each copy",
+  "cli/src/Models/PathPattern/CompileSpec.hs#each copy chooses its | side",
+  "cli/test/golden/ge/path/union-query-per-copy.golden",
+]
+
+[[rule]]
+section = "29-unions"
+text = "a query finds what any alternative finds"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a union side never removes targets",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a union finds what its choices written out find",
+]
+
+[[rule]]
+section = "29-unions"
+text = "`(a ++ b)/(c & d)` is `a/(c & d) ++ b/(c & d)`: both copies take the same side"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#equivalent paths",
+  "cli/src/Models/PathPattern/CompileSpec.hs#(a ++ b ++ c ++ d)/(c & d)/@ chooses once, so reaches nothing",
+  "cli/test/golden/ge/path/union-query-per-copy.golden",
+]
+
+[[rule]]
+section = "29-unions"
+text = "it is `|`; in a construction (`mk`, the path `tag` builds) it is `++`"
+ge = [
+  "cli/test/golden/ge/path/small-rules.golden",
+  "cli/test/golden/ge/path/union-query-per-copy.golden",
+  "cli/test/golden/ge/path/union-mk-shared-default.golden",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+  "cli/test/golden/ge/path/tag-several-matches.golden",
+]
+gap = "Checked for `ls`, `rm`, `cd`, `mk`, the path that `tag` builds and `%targets(…)`. The other commands of the list are not."
+
+[[rule]]
+section = "29-unions"
+text = "`%override({plus = shared}, p)` reads every `+` in `p` as `++`, and `plus = relational` as `|`, in any command"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#lowers + to |",
+  "cli/src/Models/PathPattern/CompileSpec.hs#lowers + to ++",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+gap = "Run with `ls` and `mk` only."
+
+[[rule]]
+section = "29-unions"
+text = "The argument of a `%targets(…)` is a query of its own, in which `+` starts again as `|`"
+ge = [
+  "cli/src/Graph/Command.hs#says that a + is | inside %targets(…), and advises nothing for it there",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "29-unions"
+text = "An `%override` around the `%targets(…)` governs the union of nodes it becomes, not the `+` inside its argument; only an `%override` written inside the argument reaches that"
+ge = [
+  "cli/test/golden/ge/directives/targets-many.golden",
+  "cli/docs/path-language.md#ls %override({plus = shared}, %targets((a + b)/(c & d)))",
+  "cli/docs/path-language.md#ls %targets(%override({plus = shared}, (a + b)/(c & d)))",
+]
+
+[[rule]]
+section = "29-unions"
+text = "A side's steps continue the chain the union is in, and a join in a side is a join of that chain"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where R has a join of its chain, at its end or earlier",
+  "cli/src/Models/PathPattern/CompileSpec.hs#the copies of a union that choose a joined side share its walk",
+]
+
+[[rule]]
+section = "29-unions"
+text = "its conjuncts are multiplied out with the rest of the chain by the product rule, and a fork in a side can make the path refused"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not with an & in a side",
+  "cli/src/Models/PathPattern/CompileSpec.hs#writing out the conjunctions of random paths",
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses when some way to take the sides of a | copies one",
+]
+
+[[rule]]
+section = "29-unions"
+text = "**Every side that is written is a side of its own**, for `|` and for `++`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#routes that pick different sides share nothing of them",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a side written twice is two sides",
+]
+gap = "The tests are about `|`. For `++` it makes no difference to what is found (4.2)."
+
+[[rule]]
+section = "29-unions"
+text = "A union written as a side is its sides"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a union written as a side is its sides, and %never is no side",
+  "cli/src/Models/PathPattern/LawsSpec.hs#the examples of the document",
+]
+
+[[rule]]
+section = "29-unions"
+text = "The copies that take the same side share that side's joins, as they would with the side written in place of the union, and copies that take different sides share nothing of them"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#routes that pick the same side share its joins: n sides, at most n nodes",
+  "cli/src/Models/PathPattern/CompileSpec.hs#routes that pick different sides share nothing of them",
+]
+
+[[rule]]
+section = "29-unions"
+text = "for a join written once in the own chain of each side, a `|` of `n` sides gives at most `n` nodes, however many copies of that union take them"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#in every alternative, however many routes take the sides",
+  "cli/src/Models/PathPattern/CompileSpec.hs#routes that pick the same side share its joins: n sides, at most n nodes",
+]
+
+[[rule]]
+section = "29-unions"
+text = "A `++` gives one, since the whole path takes one side"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#the examples of the document"]
+
+[[rule]]
+section = "29-unions"
+text = "a join inside a conjunct of a group in the side, which is copied with that conjunct"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not for a join inside a conjunct of a group in the side"]
+
+[[rule]]
+section = "29-unions"
+text = "A joined side holds together every copy that takes it, whatever those copies took before it, a side of another union or a conjunct of a fork"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a joined side is one walk",
+  "cli/src/Models/PathPattern/CompileSpec.hs#for copies made by two conjunctions",
+  "cli/src/Models/PathPattern/CompileSpec.hs#for copies a union with a conjunction makes",
+]
+
+[[rule]]
+section = "29-unions"
+text = "A group before or after the union in its stretch (2.5) copies it as it would copy a step written there"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#(p & q)/r is p/r & q/r, and r/(p & q) is r/p & r/q",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where a fork stands in its stretch",
+]
+
+[[rule]]
+section = "29-unions"
+text = "each copy of the conjunct then has a union of its own, as if the conjunct had been written once for each"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#the unions in the copies of a conjunct are different unions",
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor over the copies of a conjunct that the union stands in",
+]
+
+[[rule]]
+section = "29-unions"
+text = "`n` sides are at most `n` nodes in each copy of the conjunct, not in all of them together"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#nor over the copies of a conjunct that the union stands in"]
+
+[[rule]]
+section = "29-unions"
+text = "*Nothing copies* a union when no fork stands in its stretch (no group, and no union with an `&` in a side), and no other fork stands in the stretch of a group or union that it is written inside"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#p | p finds what p finds where nothing copies the union",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where a fork stands in its stretch",
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor where a product copies the conjunct the union stands in",
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor where a union with an & in a side is not taken for a fork",
+]
+
+[[rule]]
+section = "29-unions"
+text = "A join in a side of a union ends that union's stretch for the walks that take the side"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#also where a join in its side cuts the union off from a fork outside",
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor where a join in a side of another union is taken to end the stretch",
+]
+
+[[rule]]
+section = "29-unions"
+text = "As a step it makes its whole walk fail, and with it every fork and sequence it is in: `a & %never`, `a/%never` and `%never/a` find nothing"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#as a step, %never makes its walk fail",
+  "cli/test/golden/ge/path/small-rules.golden",
+]
+
+[[rule]]
+section = "29-unions"
+text = "**`%targets(p)` is a `+` union of nodes**, and `%never` where `p` finds nothing"
+ge = [
+  "cli/test/golden/ge/directives/targets-many.golden",
+  "cli/test/golden/ge/directives/empty-targets-note.golden",
+]
+
+[[rule]]
+section = "29-unions"
+text = "in a query each copy may pick a different target; with `%override({plus = shared}, …)` around it, and in `mk`, the whole path picks one"
+ge = [
+  "cli/test/golden/ge/directives/targets-many.golden",
+  "cli/test/golden/ge/directives/mk-targets-shared.golden",
+]
+
+[[rule]]
+section = "210-what-a-query-adds"
+text = "A path is *relative* when every walk of it starts at the node the command runs at"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#what is relative",
+  "cli/docs/path-language.md#ls a & @1/b",
+]
+gap = "Of the things that start a walk elsewhere only `@N` is tried, not the directives, `#t` or a URL."
+
+[[rule]]
+section = "210-what-a-query-adds"
+text = "Where a walk starts is read with every `~` applied"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#nor for one that is relative only as written, before its ~ is applied"]
+
+[[rule]]
+section = "210-what-a-query-adds"
+text = "A relative path starts at the current node as if `@/` were written before it"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#ls P finds what ls @/P finds, for relative P with ~ and @N"]
+
+[[rule]]
+section = "210-what-a-query-adds"
+text = "a query appends `/@`, so that all the walks of the path end at one node, which is the target"
+ge = [
+  "cli/test/golden/ge/path/resolve.golden",
+  "cli/test/golden/ge/path/spec-query-join-all.golden",
+  "cli/test/golden/ge/path/preview-converges-output.golden",
+]
+
+[[rule]]
+section = "210-what-a-query-adds"
+text = "For a path that is not relative, writing `@/` in front is not the same thing"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not for a path that is not relative"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "it is the fork of every match of the query `p`, from the node the walk is at"
+ge = [
+  "cli/test/golden/ge/directives/all-tag.golden",
+  "cli/src/Graph/PathPattern/AllOf.hs#is the fork of the matches at the start of a path",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A `%all(p)` is expanded when the command runs, after the other directives of the path, from the graph as it is then"
+ge = [
+  "cli/test/golden/ge/directives/all-tag.golden",
+  "cli/test/golden/ge/path/small-rules.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "The path with every `%all(…)` expanded is from then on the path that was typed, and a `use:` line is made of it"
+ge = ["cli/test/golden/ge/directives/all-ambiguous.golden"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "Only a refusal quotes each `%all(…)` as it was typed"
+ge = [
+  "cli/test/golden/ge/directives/all-ambiguous.golden",
+  "cli/src/Graph/PathPattern/AllOf.hs#quotes a marked step as the %all it stands for",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "is, for each node `N` that `w` ends at as a query, `w/@N/(r1 & r2 & …)`, where the `r` are the matches of `p` from `N`, each a route with the node after every step written"
+ge = ["cli/src/Graph/PathPattern/AllOf.hs#pins the node the walk is at, and chooses among several"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "with several it is the `++` of them, so a command that creates asks which"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#pins the node the walk is at, and chooses among several",
+  "cli/test/golden/ge/directives/all-ambiguous.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A node at which `p` matches nothing is left out"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#pins the node the walk is at, and chooses among several",
+  "cli/test/golden/ge/directives/all-ambiguous.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "At the start of a path, of a conjunct or of a union side that stands there, `%all(p)` is the fork of the matches of `p` as `ls p` finds them, each from its own root"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#is the fork of the matches at the start of a path",
+  "cli/test/golden/ge/directives/all-after-start.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "Where nothing matches at all, it is `%never`, and so is the alternative that the copy stands in; the other alternatives of the path are not touched by that"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#notes a %all that matched nothing only if nothing of the path is left",
+  "cli/test/golden/ge/directives/all-note.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "If that leaves no alternative, and the command then fails, its error ends with a note naming each `%all(…)` that matched nothing"
+ge = ["cli/test/golden/ge/directives/all-note.golden"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "If an alternative is left, there is no note"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#notes a %all that matched nothing only if nothing of the path is left",
+  "cli/test/golden/ge/directives/all-note.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "a `+` in it is `|`, and a `%all(…)` in it is expanded from the node that `p` is matched from"
+ge = ["cli/test/golden/ge/directives/all-after-start.golden"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "`a/%all(*)` is every edge of the one node that `a` ends at, and asks when `a` ends at two; `%all(a/*)` is every match of `a/*`, whatever nodes they pass through"
+ge = [
+  "cli/test/golden/ge/directives/all-ambiguous.golden",
+  "cli/test/golden/ge/directives/all-tag.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "**The product rule copies a `%all(…)` as it copies a step, and each copy is expanded for the walk it stands in.**"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#expands for each walk of a fork before it",
+  "cli/test/golden/ge/directives/all-tag.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "What follows a `%all(…)` continues every route of it, so in `a/%all(*)/b/%all(*)` the second is expanded once for each route of the first"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#expands a second %all for each walk of the first",
+  "cli/test/golden/ge/directives/all-nested.golden",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A fork whose walks meet before the `%all(…)` gives it one walk, and it is expanded for the node where they meet"
+ge = ["cli/src/Graph/PathPattern/AllOf.hs#expands for the node where the walks of a fork meet"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A union before it gives each alternative of the path a copy of its own"
+ge = ["cli/src/Graph/PathPattern/AllOf.hs#expands for each side of a union before it, as an alternative of its own"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A fork after it copies it, so where the walk before it ends at several nodes, each copy has a `++` of its own and chooses on its own"
+ge = ["cli/docs/path-language.md#ls a/%all(*)/(c & d)"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "In a query a `%all(…)` is a fork like any other, so all its routes have to end at one node"
+ge = ["cli/test/golden/ge/directives/all-tag.golden"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "a `++` of the alternatives of the path as typed, each a path without unions with its walks written out as the product rule multiplies them, and in it each `%all(…)` expanded"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#each alternative written apart",
+  "cli/src/Graph/PathPattern/AllOf.hs#expands for each side of a union before it, as an alternative of its own",
+]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A path with a `%all(…)` is refused where the same path with a step in place of the `%all(…)` is refused (3.1), with the same message, and for `mk` and `tag` where that path is too large"
+ge = [
+  "cli/test/golden/ge/directives/all-ambiguous.golden",
+  "cli/src/Graph/PathPattern/AllOf.hs#quotes a marked step as the %all it stands for",
+]
+gap = "A path that is too large is not checked."
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A `%all(…)` under a `~` (`AllUnderReversal`)"
+ge = ["cli/src/Graph/PathPattern/AllOf.hs#refuses a %all under a ~"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A `~` around what stands before it is no hindrance"
+ge = ["cli/docs/path-language.md#tag ~(~g & ~h)/m/%all(*) t"]
+
+[[rule]]
+section = "211-allp-every-match"
+text = "A path with an alternative that is no path without unions (`AllNotWrittenApart`), which then cannot be written apart"
+ge = [
+  "cli/src/Graph/PathPattern/AllOf.hs#refuses where an alternative is no path without unions",
+  "cli/src/Models/PathPattern/CompileSpec.hs#has nothing for an alternative that is no path without unions",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "Every command refuses the whole path before it reads or edits the graph for it (`CopiedMeetingPoint`), also when it is the argument of a `%targets(…)`"
+ge = ["cli/test/golden/ge/path/copied-meeting-point.golden"]
+gap = "Checked for `ls`, `cd`, `mk`, `rm`, `mv`, `cp`, `rn`, `tag`, `at` and `mg`. That the graph isn't read before is not."
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "TAB completion offers nothing for it"
+ge = ["cli/src/Models/Completion.hs#ls (a & b)/(((c & y) | k)/@/e & d)/"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "the directives of the path are expanded first, so a URL in it is imported already"
+gap = "No test has a URL in a path that is refused."
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "the commands before this one on a `;` line and the earlier targets of an `at` have run"
+ge = ["cli/test/golden/ge/path/copied-meeting-point.golden"]
+gap = "The earlier targets of an `at` are not checked."
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "A path is *refused* when some `@` or `!{…}` that is written once has two copies or more and at least one of them is a meeting point"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#is the hand rule, with every way to read the unions written out",
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses a conjunct with a meeting point that a group copies",
+  "cli/src/Models/PathPattern/CompileSpec.hs#no alternative of a path that is run has a join in two copies with a fork at one",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "Walks that an `@N` has already brought to one node count as one walk from there on"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#looks at where the walks are, not at how the conjunct is written"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "An `@N` is never refused: all its copies are node `N`"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#runs a join that is no meeting point, though copied"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "Nor is an `@` or a `!{…}` written right next to an `@N` (`@/@N`, `@N/@`, `!{@M}/@N`), which is one join with it"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#is the hand rule, with every way to read the unions written out",
+  "cli/docs/path-language.md#ls (a & b)/((c & y)/@/@4/e & d)",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "a join between the two groups, if the walks of the first should meet before the second; or the copies written out, each conjunct for each conjunct of the other group, which is what the compiler makes of the refused path"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#names the conjunct, the join, the copier and what to write",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "the mirror image: `w` and `v` leave the `@`, which is copied for `c` and for `d`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses a conjunct with a meeting point that a group copies",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "two walks leave the leading `@`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#the leading @ of a conjunct that forks is refused where it is copied",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "a conjunct is copied with everything in it: the meeting point may lie past a join of that conjunct, and the `&` next to it in a side of a union"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#refuses a meeting point in a side of a union, and one deep in a copied conjunct"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "`x/@/w` is one walk, but `@1/(c & e)` holds two walks together and brings both along"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses a join that a neighbouring conjunct brings several walks to",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "a join of the chain stands between the groups: nothing is copied"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#runs a path with a join of the chain between the groups",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "one group: the meeting point is not copied"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#runs a meeting point that nothing copies"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "`x/@/w` is one walk: its `@` does nothing, and there are two `x`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#runs a join that is no meeting point, though copied",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a join in a conjunct of a left group does not stop its copying",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "a `!{…}` on one walk only filters; where walks meet at it, it is a meeting point like `@`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#runs a join that is no meeting point, though copied",
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses a conjunct with a meeting point that a group copies",
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses a join that a neighbouring conjunct brings several walks to",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "A leading `@` keeps the conjunct it starts together: `q/(@/(a & b) & c)` is `q/@/(a & b) & q/c`, one `q` target for `a` and `b`"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#a leading @ keeps its conjunct together, as the product written out"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "A `|` union is read as each of its sides in its place, and also as a single step"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses when some way to take the sides of a | copies one",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a | keeps no two groups apart, whatever joins its sides have",
+  "cli/src/Models/PathPattern/CompileSpec.hs#reads a | union as one step inside a conjunct too",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "The path is refused when any one of these readings is"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses when some way to take the sides of a | copies one",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "Equal conjuncts are not merged"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#refuses when some way to take the sides of a | copies one"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "A side written twice is two sides here as everywhere"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a | keeps no two groups apart, whatever joins its sides have",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "A `++` union is read as each of its choices; the path is refused when one choice is"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a ++ is its choices: refused when one of them is",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "A `+` is read as what the command makes of it: as `|` in a query and as `++` in `mk`"
+ge = ["cli/test/golden/ge/path/copied-meeting-point.golden"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "A `%targets(…)` is such a `+` too"
+ge = ["cli/test/golden/ge/path/copied-meeting-point.golden"]
+
+[[rule]]
+section = "31-a-product-may-not-copy-a-meeting-point"
+text = "the side's own join stands between its `&` and the group, so the side is one walk from its join on"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#the side with a join of its own is one walk, whatever is before the join",
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "An `@` in a copied conjunct that is one walk is run and does nothing: each copy has its own walk through it"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#an @ that is warned about does nothing: without it the path compiles the same",
+  "cli/src/Models/PathPattern/CompileSpec.hs#the examples of the two classes",
+]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "the command warns, on stderr, before it runs (`JoinDoesNothing`)"
+ge = ["cli/test/golden/ge/path/join-does-nothing.golden"]
+gap = "That it is before the command runs is not checked."
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "it is given only where that is certain whatever is written around the conjunct"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#does not warn unless the @ can be left out whatever is around it"]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "The path is run, not refused (3.1)"
+ge = [
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+  "cli/test/golden/ge/path/join-warned-or-not.golden",
+]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "The `@` is the first or the last segment of a conjunct of a group, and that conjunct is a *plain walk*"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#warns of an @ at an end of a copied conjunct that is a plain walk",
+  "cli/src/Models/PathPattern/CompileSpec.hs#does not warn where the @ is inside, is not copied, or is a test",
+]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "A product copies the conjunct: its group has another group, or a side of a union that is a group where it faces this one (3.1), next to it in the chain"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#warns of an @ at an end of a copied conjunct that is a plain walk",
+  "cli/src/Models/PathPattern/CompileSpec.hs#does not warn where the @ is inside, is not copied, or is a test",
+]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "A group in a conjunct that has no join of its own counts as standing where that conjunct's group stands"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#warns of an @ at an end of a copied conjunct that is a plain walk"]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "No `|` union anywhere in the path has a join (`@`, `@N` or `!{…}`) in a side"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#does not warn unless the @ can be left out whatever is around it"]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "These are no obstacle: a join inside a conjunct of a group in the side (`((m & n/@) | k)`); a `++` union with a join in a side, when it stands in no side of a `|` (`(m/@ ++ n/@)`); and a `|` whose other sides are `%never`, which is no union"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#warns of an @ at an end of a copied conjunct that is a plain walk",
+  "cli/test/golden/ge/path/join-warned-or-not.golden",
+]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "A `+` that the command reads as `|` counts, and so does a `%targets(…)` that finds two nodes or more in a query"
+ge = ["cli/test/golden/ge/path/join-warned-or-not.golden"]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "In a conjunct that is only `@` it cannot be left out"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#does not warn unless the @ can be left out whatever is around it",
+  "cli/test/golden/ge/path/chain-scoped-queries.golden",
+]
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "Every command gives the warning, and TAB completion does not"
+ge = [
+  "cli/test/golden/ge/path/join-does-nothing.golden",
+  "cli/test/golden/ge/path/chain-scoped-rm.golden",
+]
+gap = "Checked for `ls`, `at`, `cd`, `mk`, `rm` and `%targets(…)`. The other commands and TAB completion are not."
+
+[[rule]]
+section = "32-a-join-that-does-nothing-warning"
+text = "A command line prints each warning text once, however often the path is written or run"
+ge = [
+  "cli/test/golden/ge/path/warning-once-same-path.golden",
+  "cli/test/golden/ge/path/warning-once-same-text.golden",
+  "cli/test/golden/ge/path/warning-twice-two-texts.golden",
+]
+
+[[rule]]
+section = "33-parse-errors"
+text = "A command line that does not parse runs nothing"
+ge = ["cli/test/golden/ge/directives/mk-splice-error.golden"]
+
+[[rule]]
+section = "33-parse-errors"
+text = "two different union operators without parentheses"
+formal = ["language/syntax.peg#path"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/union-mixed-operators.golden",
+]
+
+[[rule]]
+section = "33-parse-errors"
+text = "an `%override` with a setting or a value that does not exist, or with a setting given twice"
+formal = ["language/syntax.peg#settings"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Models/Path/Parse.hs#%override({plus = both}, a)",
+  "cli/src/Models/Path/Parse.hs#%override({plus = shared, plus = shared}, a)",
+]
+gap = "The tests check that it is refused, not the name of the error."
+
+[[rule]]
+section = "33-parse-errors"
+text = "`max-repairs` is not a setting: it is an option of `mk` and `tag`"
+ge = [
+  "cli/src/Models/Path/Parse.hs#an option of mk and tag",
+  "cli/test/golden/ge/path/mk-max-repairs-is-the-commands.golden",
+]
+
+[[rule]]
+section = "33-parse-errors"
+text = "a `%{…}`, which only works in Haskell source"
+ge = [
+  "cli/src/Models/Command/Parse.hs#mk %{foo}",
+  "cli/test/golden/ge/path/preview-splice.golden",
+]
+
+[[rule]]
+section = "33-parse-errors"
+text = "an `@` followed by fewer than twelve base62 characters"
+formal = ["language/syntax.peg#node"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Utils/Parsing.hs#incomplete NID",
+]
+
+[[rule]]
+section = "34-no-limit-on-what-a-query-comes-to"
+text = "No query refuses a path for being large"
+ge = ["cli/test/golden/ge/path/union-many-alternatives.golden"]
+gap = "The test has one large path."
+
+[[rule]]
+section = "34-no-limit-on-what-a-query-comes-to"
+text = "A `|` union of `k` sides that a fork copies into `n` walks has up to `k^n` alternatives"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#a union before a join in a left conjunct chooses in every copy"]
+
+[[rule]]
+section = "34-no-limit-on-what-a-query-comes-to"
+text = "`mk` and `tag` do have limits, on the estimated size of the path (`ExpansionTooLarge`"
+ge = [
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#tag estimates the size of the path typed, as mk does",
+]
+
+[[rule]]
+section = "34-no-limit-on-what-a-query-comes-to"
+text = "on the number of ways to walk it (`TooManyRepairs`"
+ge = [
+  "cli/test/golden/ge/path/spec-mk-too-many-repairs.golden",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#the limit on walks",
+]
+gap = "The tests are about `mk`."
+
+[[rule]]
+section = "4-laws"
+text = '"Finds the same" means the same targets from every node of every graph'
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#p | p finds what p finds where nothing copies the union"]
+gap = "The tests of the laws try random small graphs, or all of a few."
+
+[[rule]]
+section = "4-laws"
+text = "A path *has a join of its own chain* when an `@`, `@N` or `!{…}` is written in that chain itself, or in the top chain of a side of a union written there"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#where A and B have no join of their chain, and C none and no ++",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where C has a join of its chain",
+]
+
+[[rule]]
+section = "4-laws"
+text = "A join inside a conjunct of a group in it does not count"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#where R has no join of its chain and no ++, and P and Q no join if R has an &"]
+
+[[rule]]
+section = "4-laws"
+text = "a join in a side of a union ends it for the walks that take that side and not for the others"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#also where a join in its side cuts the union off from a fork outside",
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor where a join in a side of another union is taken to end the stretch",
+]
+
+[[rule]]
+section = "41-regrouping"
+text = "`(p/q)/r` and `p/(q/r)` are `p/q/r`, with no condition"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#union laws on random paths with joins"]
+
+[[rule]]
+section = "41-regrouping"
+text = "`&` regroups the same way"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#nested conjunctions are one conjunction first"]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "`p | q` is `q | p`, and `p | (q | r)` is `(p | q) | r`, in every context and for every command"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#the order and the grouping of sides never matter",
+  "cli/src/Models/PathPattern/CompileSpec.hs#union laws on random paths with joins",
+  "cli/src/Models/PathPattern/WalkSpec.hs#hold on random paths and graphs that mk builds",
+]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "The same holds for `++`"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#the order and the grouping of sides never matter"]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "`p ++ p` is `p`, whatever `p` is"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#p ++ p compiles to what p compiles to, in every context"]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = 'the warning of `p ++ p` counts the `@` of each side, and adds "The same holds for one more @ in this path"'
+ge = ["cli/test/golden/ge/path/join-warned-or-not.golden"]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "`p | p` finds everything that `p` finds (4.4) and may find more"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#union laws on random paths with joins",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a side written twice is two sides",
+]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "*Nothing copies the union.* `p | p` finds what `p` finds, whatever `p` is"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#p | p finds what p finds where nothing copies the union"]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "Two unions look uncopied and are not"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor where a join in a side of another union is taken to end the stretch",
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor where a product copies the conjunct the union stands in",
+]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "*It is copied, and `p` has no join of its own chain and no `++`.* No case is known in which the two find different targets"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#p | p is p where p has no join of its chain, or one route goes through",
+  "cli/src/Models/PathPattern/CompileSpec.hs#union laws on random paths with joins",
+]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "*It is copied, and `p` has a join of its own chain or a `++`.* The two may differ"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where a fork stands in its stretch",
+  "cli/src/Models/PathPattern/CompileSpec.hs#a side written twice is two sides",
+]
+
+[[rule]]
+section = "42-side-order-never-matters-a-side-written-twice-is-two-sides"
+text = "Sides that are one fixed node are that node whichever is taken"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#a test that an @N side already passes"]
+
+[[rule]]
+section = "43-the-empty-side"
+text = "`p | %never` is `p`, and `p ++ %never` is `p`, with no condition"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#p ++ %never, %never ++ p, p | %never and %never | p compile to what p compiles to",
+  "cli/src/Models/PathPattern/CompileSpec.hs#union laws on random paths with joins",
+]
+
+[[rule]]
+section = "43-the-empty-side"
+text = "A `%targets(…)` that finds nothing is `%never`, so a union with it is the other sides"
+ge = [
+  "cli/test/golden/ge/directives/empty-targets-note.golden",
+  "cli/test/golden/ge/path/small-rules.golden",
+]
+
+[[rule]]
+section = "44-adding-a-side-never-removes-a-result"
+text = "Everything that a path with a union `p | q` somewhere in it finds, it also finds with `p | q | r` there. The same holds for `++`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a union side never removes targets",
+  "cli/src/Models/PathPattern/CompileSpec.hs#union laws on random paths with joins",
+  "cli/src/Models/PathPattern/CompileSpec.hs#adding a | side keeps results",
+]
+
+[[rule]]
+section = "44-adding-a-side-never-removes-a-result"
+text = "the path with the added side can be refused, because it would copy a meeting point"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#runs a meeting point that nothing copies",
+  "cli/src/Models/PathPattern/CompileSpec.hs#refuses when some way to take the sides of a | copies one",
+]
+
+[[rule]]
+section = "45--is-the--of-all-labels"
+text = "In a query, a `*` step finds what the `|` union of every label in the graph finds, in every context"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#a path with * finds what it finds with the | of the labels of the graph"]
+
+[[rule]]
+section = "45--is-the--of-all-labels"
+text = "It is not the `++` of the labels"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#and not what it finds with their ++"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "`(A & B)/(C & D)` is `A/C & A/D & B/C & B/D`, and `(A & B)/s/(C & D)` is `A/s/C & A/s/D & B/s/C & B/s/D`, anywhere in a path, for conjuncts with joins and `|` unions in them"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#across steps and | unions whose sides have no join, & or ++"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "A conjunct that forks is copied whole only when a join holds every fork in it together (below). Otherwise it is multiplied out first"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not for a conjunct that forks without a join, which is multiplied out first",
+  "cli/src/Models/PathPattern/LawsSpec.hs#which forks need a join, and which joins hold a fork together",
+]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "Every `++` is chosen before, so the identity does not hold across one"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not across a ++, which is chosen before"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "For a conjunct with a meeting point the left side is refused, and the identity says what the right side means, which the error tells to write"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#names the conjunct, the join, the copier and what to write"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "A fork inside a conjunct of such a group does not count, since it is multiplied out inside that conjunct"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#which forks need a join, and which joins hold a fork together"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "A join holds a fork together when it is written, before the fork or after it, in the chain that the fork is written in or in a chain around it, out to the conjunct's own chain"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#which forks need a join, and which joins hold a fork together",
+  "cli/src/Models/PathPattern/LawsSpec.hs#for a conjunct that forks in a side of a union, with its join in that side",
+]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "A join in a side of a union holds no fork outside that side, not even when every side has one"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where the join is in another side of the union than the fork",
+  "cli/src/Models/PathPattern/LawsSpec.hs#nor where the fork stands next to a union with a join in every side",
+]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "With a `|` union between the two groups the identity holds when no side of that union has a join of its own chain, an `&` or a `++`"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#across steps and | unions whose sides have no join, & or ++"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "With a join in a side, as in `(a & b)/(x/@ | y)/(c & d)`, the copies of the union that take that side share its join"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not with a join in a side"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "With a `++` in a side, as in `(a & b)/((x ++ y) | z)/(c & d)`, all copies go through the one choice of `x ++ y`"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not with a ++ in a side"]
+
+[[rule]]
+section = "46-the-product-identity"
+text = "With an `&` in a side, that side is a group of the stretch for the walks that take it, and is multiplied out with the groups around it"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not with an & in a side"]
+
+[[rule]]
+section = "47-left-distribution-holds-without-joins-and-"
+text = "`(A & B)/C = A/C & B/C` holds when `A` and `B` have no join of their own chain, `C` has no join of the chain the fork is written in, and `C` has no `++`"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#where A and B have no join of their chain, and C none and no ++"]
+
+[[rule]]
+section = "47-left-distribution-holds-without-joins-and-"
+text = "on the left the join is copied with `x` and does nothing, and on the right it pins one `x` target for `c` and `d`"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where A has a join and C forks"]
+
+[[rule]]
+section = "47-left-distribution-holds-without-joins-and-"
+text = "on the left the walks of `a` and `b` meet at it, and on the right each copy of the join is on one walk"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where C has a join of its chain"]
+
+[[rule]]
+section = "47-left-distribution-holds-without-joins-and-"
+text = "it is chosen once on the left, and once for each copy on the right"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where C has a ++"]
+
+[[rule]]
+section = "47-left-distribution-holds-without-joins-and-"
+text = "A join in the top chain of a side of a union counts like any other"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where A has a join and C forks",
+  "cli/src/Models/PathPattern/LawsSpec.hs#not where C has a join of its chain",
+]
+
+[[rule]]
+section = "48-right-distribution-holds-for-a-prefix-without-joins"
+text = "`R/(P & Q) = R/P & R/Q` holds when `R` has no join of its own chain and no `++`, and, if `R` has an `&` anywhere in it, `P` and `Q` have no join of their own chain either"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#where R has no join of its chain and no ++, and P and Q no join if R has an &"]
+
+[[rule]]
+section = "48-right-distribution-holds-for-a-prefix-without-joins"
+text = "on the left everything after it leaves from one `a` or `x` target (2.5), and on the right there are two, each with a join that does nothing"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where R has a join of its chain, at its end or earlier"]
+
+[[rule]]
+section = "48-right-distribution-holds-for-a-prefix-without-joins"
+text = "`R` has a `++`, as in `(a ++ b)/(c & d)`: it is chosen once on the left"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where R has a ++"]
+
+[[rule]]
+section = "48-right-distribution-holds-for-a-prefix-without-joins"
+text = "on the left the product copies `P` whole, with its join, for each conjunct of `R`, and on the right all walks of `R` arrive at the one join"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not where R has an & and P a join of its chain"]
+
+[[rule]]
+section = "49-unions-and-sequencing"
+text = "A `++` union distributes over `/` both ways, with no condition: `p/(q ++ r)` is `p/q ++ p/r`, and `(p ++ q)/r` is `p/r ++ q/r`"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#a ++ union distributes over / both ways, in every context"]
+
+[[rule]]
+section = "49-unions-and-sequencing"
+text = "A `|` union does so only when nothing copies it"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#a | union does not"]
+gap = "The test has the paths that are copied. That it does so where nothing copies it follows from the two laws beside this one."
+
+[[rule]]
+section = "49-unions-and-sequencing"
+text = "finds the same whether it is written `|`, `++` or `+` (not proved)"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#a union that nothing copies finds the same written | or ++"]
+
+[[rule]]
+section = "49-unions-and-sequencing"
+text = "A union in a conjunct that a product copies is copied, though no fork stands in its own chain"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#nor where a product copies the conjunct the union stands in"]
+
+[[rule]]
+section = "49-unions-and-sequencing"
+text = '`a | b` finds what `regex:"^(a|b)$"` finds, in every context'
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#4.9: a | b finds what the regex of the two finds, in every context"]
+
+[[rule]]
+section = "410-a-conjunct-written-twice"
+text = "For any relative `q` (2.10), `@/(q & q)/@` and `@/q/@` find the same as parts of any query, wherever both are run"
+ge = [
+  "cli/src/Models/PathPattern/LawsSpec.hs#sealed, q & q finds what q finds in every context, where both are run",
+  "cli/src/Models/PathPattern/CompileSpec.hs#sealed, q & q finds what q finds, in every context",
+]
+
+[[rule]]
+section = "410-a-conjunct-written-twice"
+text = "`ls (q & q)` finds what `ls q` finds for every `q`"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#a whole query is sealed: ls (q & q) finds what ls q finds, for every q"]
+
+[[rule]]
+section = "410-a-conjunct-written-twice"
+text = "`q` is relative here because the seal changes what another `q` means"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#sealed, a q that is not relative means something else"]
+
+[[rule]]
+section = "410-a-conjunct-written-twice"
+text = "Without the seal the two can differ when `q` has a join of its own chain (an `@` or `!{…}`, not an `@N`) and a group stands next to it on either side"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not without the seal, next to a group"]
+
+[[rule]]
+section = "410-a-conjunct-written-twice"
+text = "`ls P/(q & q)` finds what `ls P/q` finds when `q` has no such join, or when `P` ends in a join"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#P/(q & q) reaches what P/q reaches",
+  "cli/src/Models/PathPattern/CompileSpec.hs#but not when q joins the outputs of P",
+]
+
+[[rule]]
+section = "410-a-conjunct-written-twice"
+text = "`(q & q)/S` copies `q` whole for each conjunct of `S`, and `q/S` lets all of `S` leave from `q`'s join"
+ge = ["cli/src/Models/PathPattern/LawsSpec.hs#not without the seal, next to a group"]
+
+[[rule]]
+section = "411-mk-makes-the-path-hold"
+text = "`mk p` run again at that node changes nothing"
+ge = [
+  "cli/src/Models/PathPattern/WalkSpec.hs#hold on random paths and graphs that mk builds",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#what mk creates, over the corpus",
+  "cli/test/golden/ge/path/chain-scoped-mk-noop.golden",
+]
+
+[[rule]]
+section = "411-mk-makes-the-path-hold"
+text = "a query of `p` finds a node when the walks of `p` end at one node"
+ge = [
+  "cli/src/Models/PathPattern/WalkSpec.hs#hold on random paths and graphs that mk builds",
+  "cli/docs/path-language.md#mk a/b; ls a/b; mk a/b",
+]
+
+[[rule]]
+section = "411-mk-makes-the-path-hold"
+text = "a path with `%never` in a walk cannot be constructed"
+ge = ["cli/test/golden/ge/path/mk-cannot-be-constructed.golden"]
+
+[[rule]]
+section = "411-mk-makes-the-path-hold"
+text = "a path that writes a node `@N` that does not exist is an error, since `mk` creates no node with a written id"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/@7 without node 7 is refused, and says which node",
+  "cli/test/golden/ge/path/spec-mk-written-node.golden",
+]
+
+[[rule]]
+section = "411-mk-makes-the-path-hold"
+text = "`mk` refuses paths of five shapes, before it reads the graph"
+ge = [
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a refused path is refused whatever the graph holds",
+]
+gap = "The tests show that the graph makes no difference, not that it isn't read."
+
+[[rule]]
+section = "411-mk-makes-the-path-hold"
+text = "What `mk` creates, and whether it refuses the path, does not depend on the order in which the conjuncts of a group or the sides of a union are written"
+ge = [
+  "cli/src/Models/PathPattern/WalkSpec.hs#hold on random paths and graphs that mk builds",
+  "cli/src/Models/PathPattern/WalkSpec.hs#a path that mk builds is still one with the sides of & and of unions swapped",
+  "cli/src/Models/PathPattern/WalkSpec.hs#on random routes: any order of the routes gives the same",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#whichever route is written first: mk a/@2 & x/~x/a",
+]
+
+[[rule]]
+section = "412-reversal"
+text = "node `t` is among the targets of `ls P` run at `c` exactly when `c` is among the targets of `ls ~P` run at `t`"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#on random paths and graphs",
+  "cli/src/Models/PathPattern/CompileSpec.hs#the example that failed before chain-scoped joins",
+]
+
+[[rule]]
+section = "412-reversal"
+text = "It does not hold with an `@N`, which is a root one way and a test the other"
+ge = [
+  "cli/docs/path-language.md#ls @1",
+  "cli/docs/path-language.md#at @1 ls ~@1",
+]
+
+[[rule]]
+section = "412-reversal"
+text = "it is not a statement about pieces of a path with a leading `@` left out"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#a conjunct that forks and joins, and its reverse, which starts with @",
+  "cli/test/golden/ge/path/small-rules.golden",
+]
+
+[[rule]]
+section = "412-reversal"
+text = "A path is refused (3.1) exactly when its reverse is"
+ge = ["cli/src/Models/PathPattern/CompileSpec.hs#is the same for a path and its reverse"]
+
+[[skip]]
+section = "5-known-rough-edges-and-what-may-change"
+why = "Says what the build does now and what may change, and gives no rule of the language."

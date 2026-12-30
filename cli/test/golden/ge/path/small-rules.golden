@@ -1,0 +1,60 @@
+==========graph==========
+0 -a-> 1
+0 -a-> 2
+0 -m-> 3
+0 -n-> 4
+3 -c-> 9
+4 -d-> 9
+0 -p-> 5
+0 -r-> 6
+0 -s-> 7
+5 -q-> 8
+6 -q-> 8
+7 -q-> 8
+==========input==========
+ls (m + n)/(c & d)
+ls %override({}, (m + n)/(c & d))
+rm --dry-run (m + n)/(c & d)
+ls a/!{@000000000001}/@000000000002
+ls a/!{@000000000002}/@000000000002
+ls %never/a
+ls m | %targets(zz)
+at @000000000008 ls ~q/(@/(~p & ~r) & ~s)
+at @000000000008 ls ~q/(~p & ~r & ~s)
+at @000000000000 {cd m; ls %last/%all(p)}
+cd (m + n)/(c & d); nid
+==========stdout==========
+g> [0mm/[0;1mc[0m[0m [0;34m@000000000009[0m [0m[0m
+g> [0mm/[0;1mc[0m[0m [0;34m@000000000009[0m [0m[0m
+g> would delete edge @000000000003 -"c"-> @000000000009
+g> [0m[0;1ma[0m[0m [0;34m@000000000002[0m [0m[0m
+g> no targets
+g> no targets
+g> [0m[0;1mm[0m[0m [0;34m@000000000003[0m [0m[0m
+g> no targets
+g> [0mq/[0;1mp[0m[0m [0;34m@000000000000[0m [0m[0m
+g> [0m[0;1mp[0m[0m [0;34m@000000000005[0m [0m[0m
+g> @000000000009
+g> Goodbye!
+==========stderr==========
+==========graph-dump==========
+@000000000000{out=[@000000000001 via "a", @000000000002 via "a", @000000000003 via "m", @000000000004 via "n", @000000000005 via "p", @000000000006 via "r", @000000000007 via "s"], in=[@0daCJjMrQel8 via "origin"]}
+@000000000001{out=[], in=[@000000000000 via "a"]}
+@000000000002{out=[], in=[@000000000000 via "a"]}
+@000000000003{out=[@000000000009 via "c"], in=[@000000000000 via "m"]}
+@000000000004{out=[@000000000009 via "d"], in=[@000000000000 via "n"]}
+@000000000005{out=[@000000000008 via "q"], in=[@000000000000 via "p"]}
+@000000000006{out=[@000000000008 via "q"], in=[@000000000000 via "r"]}
+@000000000007{out=[@000000000008 via "q"], in=[@000000000000 via "s"]}
+@000000000008{out=[], in=[@000000000005 via "q", @000000000006 via "q", @000000000007 via "q"]}
+@000000000009{out=[], in=[@000000000003 via "c", @000000000004 via "d"]}
+@0daCJjMrQel8{out=[@zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@S00KkOYoVpFu{out=[], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========
