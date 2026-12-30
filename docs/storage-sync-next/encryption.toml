@@ -1879,7 +1879,7 @@ formal = [
 section = "what-encryption-protects-against"
 text = "the same file in two graphs has unrelated names"
 ge = "-"
-gap = "The vectors compare derived keys without comparing the two blob paths."
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#namesDifferBetweenGraphs"]
 
 [[rule]]
 section = "what-encryption-protects-against"

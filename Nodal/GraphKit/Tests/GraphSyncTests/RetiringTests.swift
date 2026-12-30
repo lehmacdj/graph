@@ -614,6 +614,26 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// The change is marked as sent, also under the new id. The device goes on saying what the
+    /// bucket lacks, until a repair sends it.
+    @Test func rejoiningSendsNothingThatWasLost() async throws {
+        let (a, b) = try await pair()
+        try await loseAChange(of: a)
+        try await a.cycle()
+        let changes = try await a.store.changeIDs()
+        #expect(try await a.perform(.retireThis(isForced: true))
+            == .retiredThis(unsent: 0, missing: 1, isForced: true))
+        try await a.perform(.rejoin)
+        for _ in 0..<2 {
+            world.clock.advance(by: .seconds(86_400))
+            for machine in [a, b] { #expect(try await machine.cycle()?.error == nil) }
+            #expect(try await a.store.missingChangesHeld() == 1)
+            #expect(try await !b.store.changeIDs().isSuperset(of: changes))
+        }
+        try await a.store.requestRepair()
+        try await expectWhole([a, b])
+    }
+
     /// The daily listing is due, and would show it.
     @Test func bucketLacksAChangeThatNoListingHasShown() async throws {
         let (a, b) = try await pair()

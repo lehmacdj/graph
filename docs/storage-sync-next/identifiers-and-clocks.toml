@@ -306,6 +306,7 @@ ge = ["formalization/stores/compare.py#edit"]
 [[rule]]
 section = "the-hybrid-logical-clock"
 text = "It begins at `(0, 0)`"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockOfANewGraph"]
 
 [[rule]]
 section = "the-hybrid-logical-clock"
@@ -497,6 +498,7 @@ ge = "-"
 [[rule]]
 section = "drift"
 text = "the nodes that the edit touched show the wrong year as their modification time"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timesOfAWrongClock"]
 
 [[rule]]
 section = "drift"
@@ -506,11 +508,12 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeFromFa
 [[rule]]
 section = "drift"
 text = "the creation time of the nodes that the edit added is too early"
-gap = "The minimum creation time alone does not exercise clock skew."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timesOfAWrongClock"]
 
 [[rule]]
 section = "drift"
 text = "The modification time is right again after the next edit."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timesOfAWrongClock"]
 
 [[rule]]
 section = "drift"

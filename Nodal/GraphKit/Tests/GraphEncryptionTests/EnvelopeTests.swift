@@ -254,6 +254,15 @@ import VectorBytes
         }
     }
 
+    /// So that nobody sees that two graphs hold the same file. The others have another key or
+    /// another id.
+    @Test func namesDifferBetweenGraphs() {
+        let hash = ContentHash(of: Data("a file".utf8))
+        let tags = ([keys] + vectors.otherGraphs.map(\.keys)).map { $0.blobTag(hash) }
+        #expect(tags.count == 3)
+        #expect(Set(tags).count == tags.count)
+    }
+
     @Test func headerNamesTheKey() throws {
         let other = vectors.otherGraphs[0].keys
         let sealed = try other.seal(Data(), as: .blob(other.blobTag(ContentHash(of: Data()))))

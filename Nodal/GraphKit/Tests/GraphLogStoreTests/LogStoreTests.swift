@@ -767,6 +767,30 @@ import Testing
         #expect(try await b.state() == a.state())
     }
 
+    /// The clock is wrong for one edit. The next one is dated right again, but a later date stays.
+    @Test(arguments: [false, true]) func timesOfAWrongClock(isAhead: Bool) async throws {
+        let store = try scratch.store("g")
+        let now = 1_760_000_000_000 as Int64, years = 300_000_000_000 as Int64
+        try await store.write { try $0.addNode(node(1)) }
+        scratch.advance(isAhead ? years : -years)
+        try await store.write {
+            try $0.addNode(node(2))
+            try $0.insertEdge(edge(1, 9, 2))
+        }
+        scratch.advance(isAhead ? -years : years)
+        let wrong = try await store.times(of: node(2)).created?.wall
+        #expect(wrong == (isAhead ? now + years : now - years))
+        #expect(try await store.times(of: node(1)).modified?.wall == (isAhead ? wrong : now))
+        scratch.advance(5)
+        try await store.write { try $0.insertEdge(edge(2, 9, 1)) }
+        #expect(try await store.clock().wall == now + 5)
+        for n in 1...2 {
+            #expect(try await store.times(of: node(n)).modified?.wall == (isAhead ? wrong : now + 5))
+        }
+        #expect(try await store.times(of: node(2)).created?.wall == wrong)
+        try await store.expectRebuilds()
+    }
+
     // MARK: Receiving
 
     /// A change applies whatever is missing before it, and only once.
@@ -874,6 +898,10 @@ import Testing
         scratch.advance(-1)
         try await store.write { try $0.addNode(node(3)) }
         #expect(try await store.clock() == HLC(wall: 1_759_999_939_999, counter: 0))
+    }
+
+    @Test func clockOfANewGraph() async throws {
+        #expect(try await scratch.store("g").clock() == HLC(wall: 0, counter: 0))
     }
 
     @Test func clockAtItsEnd() async throws {

@@ -854,3 +854,4 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#forcedWhileTheBu
 [[rule]]
 section = "retiring-this-device"
 text = "Since they are marked as sent, a rejoin alone doesn't send them: they need `ge sync repair` after it."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#rejoiningSendsNothingThatWasLost"]
