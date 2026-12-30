@@ -242,7 +242,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Every change is sent: no row is marked `not_sent`.</b>
 
-- app: [any order](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1569) – Edits, cycles, failures of every kind, stops, copies and restored databases, in any order. In the end every device has the same tables and has sent everything. A change that waited for its file when its disk went back is lost, and if a later one was sent, every device says so.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1635) – Edits, cycles, failures of every kind, stops, copies and restored databases, in any order. In the end every device has the same tables and has sent everything. A change that waited for its file when its disk went back is lost, and if a later one was sent, every device says so.
 - app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L314)
 
 <b>Every wanted blob is in `blobs/`.</b>
@@ -251,7 +251,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Every change that can apply is applied.</b>
 
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1112) – Changes that waited for an update apply once the graph can be written.
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1121) – Changes that waited for an update apply once the graph can be written.
 - Not checked: Only changes reconsidered after an update are checked here.
 
 <b>Every segment that is announced has been read</b>, and the last complete listing is less than a day old.
@@ -260,7 +260,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 … <b>the last complete listing is less than a day old</b>.
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L624) – What a refused upload left, and a log without a status.
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L625) – What a refused upload left, and a log without a status.
 
 <b>Unfinished work goes on: maintenance, the repair, and requests to retire a device or to rejoin.</b>
 
@@ -270,7 +270,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Changes wait while the device is paused, retired or lacks the graph's key.</b>
 
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1229)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1238)
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129) – With a wrong key, everything good in the bucket looks like junk.
 - app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1336) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
 
@@ -405,20 +405,20 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>The service stops on request after it uploads its pending changes.</b>
 
-- app: [runs until it is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1282) – The loop itself, on the real clock.
+- app: [runs until it is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1348) – The loop itself, on the real clock.
 
 <b>That last upload, and the one before an engine stops for a pause, has at most 15 seconds</b>, since launchd ends a service that takes longer than
 
-- app: [last upload has a limit](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1332) – A bucket that never answers doesn't keep the engine from stopping.
+- app: [last upload has a limit](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1398) – A bucket that never answers doesn't keep the engine from stopping.
 - Not checked: The test shortens the configured delay and does not assert fifteen seconds.
 
 <b>A second request to stop doesn't cut it short.</b>
 
-- app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1304) – A second stop doesn't cut the last upload short.
+- app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1370) – A second stop doesn't cut the last upload short.
 
 <b>What isn't sent by then stays marked as not sent.</b>
 
-- app: [last upload has a limit](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1332)
+- app: [last upload has a limit](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1398)
 
 <b>The service creates nothing in a directory that holds no graph, not even the lock file.</b>
 

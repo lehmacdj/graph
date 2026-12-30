@@ -34,17 +34,17 @@
 
 <b>Both read the log, so each gets the other's changes.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1542) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1608) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
 - Not checked: The restored copy reads back its log, with no simultaneous writers in this check.
 
 <b>Both may send the same unsent changes, and every reader takes them once.</b>
 
-- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L494) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
+- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L495) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
 - Not checked: The duplicates come from overlapping segments.
 
 <b>The device gets back what the bucket holds, its own changes included, like any other device's.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1542)
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1608)
 - model: [go, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L718) – With a bucket that keeps everything
 
 <a name="no-test-2"></a><b>In the device list, the two show as one device, with the name of the last one to write.</b>

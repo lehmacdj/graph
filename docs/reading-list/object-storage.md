@@ -100,7 +100,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 <b>Positions only serve to find segments.</b>
 
-- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L494) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
+- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L495) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
 - shared case: [more operations than positions](../../docs/storage-sync-vectors/operations.json#L3448) – Two operations at one position, as a later program can write that merges the segments one-operation and another-at-the-same-position.
 - shared case: [operations of two devices](../../docs/storage-sync-vectors/operations.json#L3299) – Whoever wrote them, and in any order.
 
@@ -378,7 +378,7 @@ So <b>the message for a refused SAS names all three</b>, and the engine tries ag
 
 … <b>the engine tries again with backoff</b>.
 
-- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1177) – Failures are retried less and less often, until the bucket answers again.
+- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1186) – Failures are retried less and less often, until the bucket answers again.
 
 <b>What waits is sent once the SAS works.</b>
 
@@ -477,7 +477,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 If the engine finds its own status absent, <b>it creates one with `If-None-Match: *` at once</b>, unless its `device` row says that the id is retired (see Who writes a status).
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1001) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1010) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Recreation and the create condition are tested separately.
 
@@ -525,7 +525,7 @@ A reader doesn't rely on that, since <b>a segment that a later program merges ca
 
 <b>A reader reads every segment that is listed, whatever others hold</b> (see Compaction and snapshots).
 
-- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L494)
+- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L495)
 
 Element 5 holds <b>each change as a CBOR byte string of its original encoding</b>, so that a reader can skip one alone.
 
@@ -589,7 +589,7 @@ A reader fetches a segment with <b>one `GET`, or with ranged `GET`s so that an i
 
 <b>An abandoned fetch leaves only a cache file.</b>
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1255) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1321) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 
 ### [How readers check a segment](../../docs/storage-sync-next/object-storage.md#how-readers-check-a-segment)
 
@@ -608,11 +608,11 @@ Neither is a name under `ops/v1/` of <b>any other shape than Layout gives</b>, s
 
 The engine <b>skips it, never fetches it, and reports it once</b> with an `invalid segment` notice.
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L872)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L873)
 
 It reports <b>at most five such names for each listing</b>, so that a bucket full of them doesn't flood the notices.
 
-- app: [many strange names](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L408) – Names that nothing should have are all reported in the end, and once.
+- app: [many strange names](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L409) – Names that nothing should have are all reported in the end, and once.
 
 Before taking anything from a segment, a reader <b>opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix</b>.
 
@@ -747,12 +747,12 @@ A segment's name holds one plaintext, so while it runs an engine fetches an inva
 
 An object that opens as junk is <b>fetched once more in the same run</b>, and is invalid only if the second fetch gives junk too.
 
-- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L451)
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
 
 … <b>invalid only if the second fetch gives junk too</b>.
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
-- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L451)
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
 
 <a name="no-test-16"></a>Until then, junk counts as a failed download, <b>which is tried again at the next discovery</b>.
 

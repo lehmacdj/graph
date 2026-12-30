@@ -2,11 +2,10 @@
 
 [The document](../../docs/storage-sync-next/local-database.md) · [All documents](README.md)
 
-<details><summary>3 of 94 rules have no test</summary>
+<details><summary>2 of 99 rules have no test</summary>
 
 - It is built with the options that the release has by default, never with options of our own. [↓](#no-test-1)
-- No connection changes SQLite's checkpoint threshold of 1,000 pages. [↓](#no-test-2)
-- A program raises `user_version` before older ones would misread its edits. It does so in the transaction in which it first writes a change that programs … [↓](#no-test-3)
+- A program raises `user_version` before older ones would misread its edits. It does so in the transaction in which it first writes a change that programs … [↓](#no-test-2)
 
 </details>
 
@@ -105,10 +104,10 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 - app: [connection settings](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L157)
 - Not checked: No test of the app looks at the busy timeout.
 
-<a name="no-test-2"></a><b>No connection changes SQLite's checkpoint threshold of 1,000 pages.</b>
+<b>No connection changes SQLite's checkpoint threshold of 1,000 pages.</b>
 
-- **Nothing checks this.**
-- Not checked: No test looks at the threshold. Nothing in the code sets it.
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L604)
+- app: [journals](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L399) – Only the table of what is listed does without a journal in a file.
 
 <b>Concurrent writers therefore wait, and none fails while upgrading a read lock.</b>
 
@@ -148,7 +147,7 @@ So <b>a program may read tags in one transaction and write them in a later one</
 - ge: [refuses databases of the prototypes and of newer programs](../../cli/src/DAL/Log/StoreSpec.hs#L675)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L329)
 
-<a name="no-test-3"></a><b>A program raises `user_version` before older ones would misread its edits.</b> It does so in the transaction in which it first writes a change that programs …
+<a name="no-test-2"></a><b>A program raises `user_version` before older ones would misread its edits.</b> It does so in the transaction in which it first writes a change that programs …
 
 - **Nothing checks this.**
 - Not checked: There is no newer version yet that a program could raise it to.
@@ -326,7 +325,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 <b>When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L917) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918) – A change that this device read and the bucket lost, and one that only a status names.
 - Not checked: The test sees only that the lost changes count as missing then.
 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
@@ -337,7 +336,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
 - app: [is final](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L393) – The database remembers it, also if the bucket has lost the status.
-- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1056) – Nothing is read any more, and the retirement stays.
+- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1066) – Nothing is read any more, and the retirement stays.
 
 <b>`ge` can't read the bucket, so it takes every device's name from this table.</b>
 
@@ -347,8 +346,36 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 INTEGER: <b>when the engine last finished a complete listing and had read every segment in it</b>.
 
-- app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L808) – Any step of a listing fails, and nothing is recorded or reported wrongly.
-- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1151) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
+- app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L809) – Any step of a listing fails, and nothing is recorded or reported wrongly.
+- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1160) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
+
+INTEGER: <b>when the last complete look into the bucket began, by this device's clock. The beginning, since what came into the bucket after it can be missing here. A device that finds itself retired doesn't write it.</b>
+
+- app: [says when it looked last](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L430) – The status in the bucket is as old as the last change, which may be long ago.
+- app: [a look that finds out is not complete](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L471) – It reads no further then, so nobody may take that for a complete look.
+
+INTEGER: <b>the number of the last request for a look before the next one is due. A client raises it, and nothing deletes it</b>
+
+- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L468) – Another program asks. Nothing else becomes due by that.
+- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L581) – Somebody who opens the app again and again asks for one look.
+
+TEXT: <b>the request that the engine had read before its last look began, and why that look isn't complete, if so. It answers that request and all before it.</b>
+
+- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L468)
+- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L539) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
+- app: [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L569) – The configuration names another bucket, so this engine doesn't look.
+
+<b>While files are under way it is written at most every 10 seconds</b>, since each write wakes the programs that show it.
+
+- app: [a long upload](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L61) – Once files have been under way for one pause, and then once in each at most. The engine doesn't wake from that.
+- Not checked: The ten seconds themselves are not checked, since the test ends the pauses itself.
+
+<b>An engine leaves it at its end, killed or not, and the next one replaces it, so readers believe it only while that process lives and the engine lock is held.</b>
+
+- app: [of the engine before](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L226) – The end of an engine waits for nothing that is only shown, so the next one of the process clears it.
+- app: [an end doesnt wait for the database](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L238)
+- app: [of an engine that was killed](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L255) – What it was doing isn't believed, also while another program holds its lock.
+- app: [of an engine that was killed before a rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L276) – Nobody but the rebuild may write then, and it has to end.
 
 1: <b>the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own</b>.
 
@@ -381,8 +408,8 @@ INTEGER 1: <b>a repair met changes that wait for an update, so the user is asked
 
 TEXT: <b>the changes that the last complete listing showed as missing, without those that a segment from the bucket has brought since</b>, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent.
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L917)
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L989) – Changes that were reported as missing were only late.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L990) – Changes that were reported as missing were only late.
 
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
@@ -395,7 +422,7 @@ At each discovery, and before this device retires, <b>it looks whether it holds 
 
 After each complete listing, <b>the engine takes out those that are no longer missing, and deletes the key when none is left</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L917)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
 - Not checked: No test has some of the dismissed changes come back and others stay away.
 
 <b>It stays while any error lasts, and is deleted when `last_error` is</b>.
@@ -445,7 +472,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 
 <b>It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
 - Not checked: Only the format check is tried.
 
 ## [The log](../../docs/storage-sync-next/local-database.md#the-log)

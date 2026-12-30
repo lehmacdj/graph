@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/rebuilding-and-recovery.md) · [All documents](README.md)
 
-<details><summary>21 of 344 rules have no test</summary>
+<details><summary>20 of 344 rules have no test</summary>
 
 - Several can run at once: they may upload the same changes twice, which is harmless. [↓](#no-test-1)
 - If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`). [↓](#no-test-2)
@@ -17,14 +17,13 @@
 - The order of the locks is always the engine lock, the file's lock, the database transaction. [↓](#no-test-11)
 - Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it. [↓](#no-test-12)
 - The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back. [↓](#no-test-13)
-- `look_requested` and `look_answer` stay, and the engine answers a request in the new bucket. [↓](#no-test-14)
-- Until then their short ids are shown. [↓](#no-test-15)
-- The command also says what may stay behind: what other devices have sent to the old graph since. [↓](#no-test-16)
-- The error says that the graph's directory has to be writable and needs some free space. [↓](#no-test-17)
-- The backup doesn't sync until the user has followed the message (see The place of a graph). [↓](#no-test-18)
-- A large change gets a transaction of its own. [↓](#no-test-19)
-- Others share transactions of about a second. [↓](#no-test-20)
-- Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written, so that no other program changes the entry in between. [↓](#no-test-21)
+- Until then their short ids are shown. [↓](#no-test-14)
+- The command also says what may stay behind: what other devices have sent to the old graph since. [↓](#no-test-15)
+- The error says that the graph's directory has to be writable and needs some free space. [↓](#no-test-16)
+- The backup doesn't sync until the user has followed the message (see The place of a graph). [↓](#no-test-17)
+- A large change gets a transaction of its own. [↓](#no-test-18)
+- Others share transactions of about a second. [↓](#no-test-19)
+- Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written, so that no other program changes the entry in between. [↓](#no-test-20)
 
 </details>
 
@@ -140,11 +139,11 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <b>Until then the engine uploads nothing, writes no status of its own</b>, and adds no notice about missing changes.
 
 - app: [sends nothing before it knows](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L839) – Nothing is sent before the marks are set.
-- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1207) – Nothing is sent or read while something else has to come first.
+- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1216) – Nothing is sent or read while something else has to come first.
 
 … <b>adds no notice about missing changes</b>.
 
-- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1032)
+- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1033)
 
 <b>If `sync_state.repair_report` is gone, a client has asked again meanwhile, and the engine starts again from step 1</b> instead of marking.
 
@@ -350,7 +349,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 <b>Its first complete listing reads the whole log, several segments at once.</b>
 
 - app: [reads the history](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L62)
-- app: [fetches concurrently](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L586) – Many are fetched at once, but never more than the limits allow.
+- app: [fetches concurrently](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L587) – Many are fetched at once, but never more than the limits allow.
 - proof: [joined holds](../../formalization/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
 - Not checked: Concurrency is checked on discovery separately from joining.
 
@@ -909,13 +908,12 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 <b>deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`.</b>
 
 - app: [forgetting](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L305)
-- app: [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L639) – Of a graph in another bucket, nobody has looked yet.
-- Not checked: The unusable\_objects and activity keys are unchecked.
+- app: [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L639) – Of a graph in another bucket, nobody has looked yet. Who asked for a look gets one there.
+- Not checked: The unusable\_objects key is unchecked.
 
-<a name="no-test-14"></a><b>`look_requested` and `look_answer` stay, and the engine answers a request in the new bucket.</b>
+<b>`look_requested` and `look_answer` stay, and the engine answers a request in the new bucket.</b>
 
-- **Nothing checks this.**
-- Not checked: No test asks for a look before a move.
+- app: [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L639)
 
 <b>`missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;</b>
 
@@ -935,7 +933,7 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 
 - app: [forgetting](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L305)
 
-<a name="no-test-15"></a><b>Until then their short ids are shown.</b>
+<a name="no-test-14"></a><b>Until then their short ids are shown.</b>
 
 - **Nothing checks this.**
 
@@ -1012,7 +1010,7 @@ If no engine can look there, <b>the command says so at once instead of waiting</
 - app: [out of reach](../../Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#L176)
 - Not checked: The missing-entry case is unchecked.
 
-<a name="no-test-16"></a><b>The command also says what may stay behind: what other devices have sent to the old graph since.</b>
+<a name="no-test-15"></a><b>The command also says what may stay behind: what other devices have sent to the old graph since.</b>
 
 - **Nothing checks this.**
 
@@ -1118,7 +1116,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 - ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L485)
 - Not checked: Only a read-only graph without a second connection is checked.
 
-<a name="no-test-17"></a><b>The error says that the graph's directory has to be writable and needs some free space.</b>
+<a name="no-test-16"></a><b>The error says that the graph's directory has to be writable and needs some free space.</b>
 
 - **Nothing checks this.**
 
@@ -1169,7 +1167,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
 
-<a name="no-test-18"></a><b>The backup doesn't sync until the user has followed the message</b> (see The place of a graph).
+<a name="no-test-17"></a><b>The backup doesn't sync until the user has followed the message</b> (see The place of a graph).
 
 - app: **no test**
 - model: [nothing goes wrong](../../formalization/test_places.py#L517)
@@ -1366,11 +1364,11 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 - app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 - Not checked: The order of application is unchecked.
 
-<a name="no-test-19"></a><b>A large change gets a transaction of its own.</b>
+<a name="no-test-18"></a><b>A large change gets a transaction of its own.</b>
 
 - **Nothing checks this.**
 
-<a name="no-test-20"></a><b>Others share transactions of about a second.</b>
+<a name="no-test-19"></a><b>Others share transactions of about a second.</b>
 
 - **Nothing checks this.**
 
@@ -1432,7 +1430,7 @@ While `maintenance` is set, <b>clients refuse to write</b> ("the graph is being 
 
 <b>While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification, and no request is taken: neither a move or a merge, nor retiring, rejoining or dismissing notices.</b>
 
-- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1207)
+- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1216)
 - app: [database that migrates](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L490) – A program migrates the database, or was interrupted at that. Nobody else may change it, so the request stays, and the graph goes once that is done.
 - Not checked: The wait and a move or a merge are checked, not waking on the notification nor the other requests.
 
@@ -1635,7 +1633,7 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 - app: [rebuild gives up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1231)
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
-<a name="no-test-21"></a><b>Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written,</b> so that no other program changes the entry in between.
+<a name="no-test-20"></a><b>Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written,</b> so that no other program changes the entry in between.
 
 - app: **no test**
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)

@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/blobs.md) · [All documents](README.md)
 
-<details><summary>16 of 133 rules have no test</summary>
+<details><summary>15 of 133 rules have no test</summary>
 
 - Write to a temporary file in `blobs/`. [↓](#no-test-1)
 - An import into a new graph and a backup are the exception: they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name. [↓](#no-test-2)
@@ -11,15 +11,14 @@
 - This applies to local graphs too, since they may be synced later. [↓](#no-test-5)
 - Version 1 uploads each blob in one request. [↓](#no-test-6)
 - Readers don't enforce this limit. [↓](#no-test-7)
-- Inline content is never wanted as a blob. [↓](#no-test-8)
-- It must do this before it commits the want. [↓](#no-test-9)
-- `ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager. [↓](#no-test-10)
-- Label texts have no pin of their own. [↓](#no-test-11)
-- The engine keeps this schedule in memory, so after a restart it tries once at once. [↓](#no-test-12)
-- It doesn't check the content, since that would mean reading every file at each start. [↓](#no-test-13)
-- It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`. [↓](#no-test-14)
-- Another key is never tried, because the header names the key to use (see Encryption). [↓](#no-test-15)
-- Version 1 keeps all data and all blobs. [↓](#no-test-16)
+- It must do this before it commits the want. [↓](#no-test-8)
+- `ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager. [↓](#no-test-9)
+- Label texts have no pin of their own. [↓](#no-test-10)
+- The engine keeps this schedule in memory, so after a restart it tries once at once. [↓](#no-test-11)
+- It doesn't check the content, since that would mean reading every file at each start. [↓](#no-test-12)
+- It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`. [↓](#no-test-13)
+- Another key is never tried, because the header names the key to use (see Encryption). [↓](#no-test-14)
+- Version 1 keeps all data and all blobs. [↓](#no-test-15)
 
 </details>
 
@@ -147,7 +146,7 @@
 - app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L688)
 - app: [writes no length of a damaged file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L831) – Other devices would take the wrong length from the log for good.
 - app: [replaces a damaged file](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1020)
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1093) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1106) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 
 <a name="no-test-3"></a><b>Programs stream blobs.</b>
 
@@ -272,12 +271,12 @@
 
 <b>The engine computes the SHA-256 hash of the bytes as it seals them</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1093)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1106)
 - Not checked: The test requires detecting a change during sealing, not the exact hash algorithm.
 
 <b>If the result isn't the expected hash, it abandons the upload and treats the file as absent.</b>
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1093)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1106)
 
 <b>A blob that a change names, that this device doesn't hold and that the bucket lacks doesn't stop the segment</b>.
 
@@ -465,11 +464,13 @@ Only the changes that need this file wait, since uploading them without it would
 - app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L44)
 - app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L81)
 
-<a name="no-test-8"></a><b>Inline content is never wanted as a blob.</b>
+<b>Inline content is never wanted as a blob.</b>
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [inline content is not pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1071)
+- Not checked: Only pinning is tried.
 
-<a name="no-test-9"></a><b>It must do this before it commits the want.</b>
+<a name="no-test-8"></a><b>It must do this before it commits the want.</b>
 
 - **Nothing checks this.**
 
@@ -497,7 +498,7 @@ Only the changes that need this file wait, since uploading them without it would
 - app: **no test**
 - Not checked: Neither the initial check nor the default thirty seconds is isolated.
 
-<a name="no-test-10"></a><b>`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager.</b>
+<a name="no-test-9"></a><b>`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager.</b>
 
 - **Nothing checks this.**
 
@@ -545,7 +546,7 @@ Only the changes that need this file wait, since uploading them without it would
 - ge: **no test**
 - app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L82)
 
-<a name="no-test-11"></a><b>Label texts have no pin of their own.</b>
+<a name="no-test-10"></a><b>Label texts have no pin of their own.</b>
 
 - **Nothing checks this.**
 
@@ -585,7 +586,7 @@ If it has no usable key, or can't reach the bucket to find it, it records that a
 - app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L244)
 - app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L775) – Nothing else is wanted, and discovery works: the first parts of a file whose third one never comes are fetched less and less often.
 
-<a name="no-test-12"></a><b>The engine keeps this schedule in memory, so after a restart it tries once at once.</b>
+<a name="no-test-11"></a><b>The engine keeps this schedule in memory, so after a restart it tries once at once.</b>
 
 - **Nothing checks this.**
 
@@ -612,7 +613,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 <b>The graph's status says why pinned files don't come, also if discovery works and only files get no answer.</b>
 
 - app: [says why during a long pass](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L643) – Discovery works, and each file fails so slowly that one succeeds before 20 files have failed, so that the pass goes on. Its end isn't awaited to say why no file comes.
-- app: [files that do not come](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L890) – Discovery works, and no request for a file gets an answer. The status says so until one comes, also that of the next engine.
+- app: [files that do not come](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L899) – Discovery works, and no request for a file gets an answer. The status says so until one comes, also that of the next engine.
 - app: [files that do not come](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1772) – As the engine records it. The code at the end says that it can end by itself.
 
 <b>Pins. `meta.pin_all` is a setting of the device that clients write.</b>
@@ -636,10 +637,10 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 <b>The engine only looks whether a file is there, and makes its name durable before it sets `present_at`</b>: a program that was killed may have left a name that a power failure would take away.
 
 - app: [pin arrivals flushes a file that is there](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1049) – Pinning all files sets `present_at` for a file that is here only once its name is durable, and once the folder can be opened again it ends up present without a download.
-- app: [pin arrivals flushes nothing when nothing is new](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1072) – A second pass with nothing new flushes nothing, also on a new engine starting over.
+- app: [pin arrivals flushes nothing when nothing is new](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1085) – A second pass with nothing new flushes nothing, also on a new engine starting over.
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 
-<a name="no-test-13"></a><b>It doesn't check the content, since that would mean reading every file at each start.</b>
+<a name="no-test-12"></a><b>It doesn't check the content, since that would mean reading every file at each start.</b>
 
 - **Nothing checks this.**
 
@@ -668,7 +669,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 - shared case: [blob tags](../../docs/storage-sync-vectors/encryption.json#L272)
 - shared case: [blob one byte](../../docs/storage-sync-vectors/encryption.json#L332) – A blob of 1 byte, padded by 1.
 
-<a name="no-test-14"></a><b>It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`.</b>
+<a name="no-test-13"></a><b>It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`.</b>
 
 - **Nothing checks this.**
 
@@ -716,13 +717,13 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 - app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
 - Not checked: The retry delay after corruption is unchecked.
 
-<a name="no-test-15"></a><b>Another key is never tried, because the header names the key to use</b> (see Encryption).
+<a name="no-test-14"></a><b>Another key is never tried, because the header names the key to use</b> (see Encryption).
 
 - **Nothing checks this.**
 
 ## [Collection and eviction](../../docs/storage-sync-next/blobs.md#collection-and-eviction)
 
-<a name="no-test-16"></a><b>Version 1 keeps all data and all blobs.</b>
+<a name="no-test-15"></a><b>Version 1 keeps all data and all blobs.</b>
 
 - **Nothing checks this.**
 

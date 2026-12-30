@@ -365,12 +365,12 @@ A reader opens an envelope against the kind that its name implies, and <b>checks
 <b>A writer checks the sealed size before it uploads one.</b>
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53) – Nothing is written that readers would take for junk, and what is there stays.
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1138) – A status that no reader would take: it isn't uploaded, and the user learns why.
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1147) – A status that no reader would take: it isn't uploaded, and the user learns why.
 
 If it is over the limit, it <b>uploads nothing, leaves the object in the bucket as it is, and reports `object-too-large`</b>.
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53)
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1138)
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1147)
 - Not checked: The directory case starts with no prior object.
 
 <b>The envelope version is `1`. Otherwise it is junk</b>, not a sign that an upgrade is needed.
@@ -455,7 +455,7 @@ The object isn't junk, and <b>the engine reports that an upgrade is needed</b> (
 
 An object that is junk by any of steps 1 to 6 is <b>fetched once more in the same run, since it may have been damaged in transit: a segment at the next discovery, a status or the directory at once</b>.
 
-- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L451)
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
 - app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L383) – One damaged download is no reason to replace an object, or to take a device for one without a status.
 
 It is <b>invalid only if the second fetch fails too</b>, and is then tried again only at the next complete listing (see Object …
@@ -507,7 +507,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1093) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1106) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -522,7 +522,7 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1093)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1106)
 - app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
@@ -536,7 +536,7 @@ The file is <b>renamed into place only after the last chunk has opened, the padd
 
 The engine <b>writes the plaintext to a temporary file in its cache</b>, and reads that twice, as it reads a blob's file twice: once for the name, and once as it seals.
 
-- app: [large change without space](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L641) – A large change whose file can't be written keeps back only itself.
+- app: [large change without space](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L648) – A large change whose file can't be written keeps back only itself.
 
 … <b>reads that twice, as it reads a blob's file twice</b> …
 
@@ -565,12 +565,12 @@ The segment counts as received <b>only after the last chunk has opened, the padd
 
 When an engine starts, <b>holding the engine lock, it deletes its own temporary files in its cache</b>.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1255) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1321) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 - Not checked: The test checks cleanup without observing lock ownership.
 
 In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old</b>, since another program may be writing a newer one.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1255)
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1321)
 - Not checked: Fresh and 90000-second-old files leave the exact cutoff open.
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
@@ -585,7 +585,7 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 … <b>doesn't use up the second fetch</b>.
 
-- app: [failures do not block](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L464) – The segments that fail come last the next time, so that they never keep the others from being fetched.
+- app: [failures do not block](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L465) – The segments that fail come last the next time, so that they never keep the others from being fetched.
 - Not checked: Only requests that fail, not answers of a wrong length.
 
 <b>A blob object that opens, but whose content does not hash to `H`, is junk.</b>

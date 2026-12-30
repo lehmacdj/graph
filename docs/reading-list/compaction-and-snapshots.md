@@ -36,17 +36,17 @@
 
 <b>Version 1 ignores the directory and reads every segment under `ops/v1/` itself.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
 - Not checked: The test checks the upgrade notice, not a join with a competing merged copy.
 
 <b>Version-1 programs ignore this directory too.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
 
 Version-1 readers read a segment under `ops/v1/` that holds the changes of other segments <b>like any other, skip the changes that they have</b>, and list again when a listed segment is gone.
 
-- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L494) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
+- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L495) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
 
 … <b>list again when a listed segment is gone</b>.
 
-- app: [segments that are gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L532) – A listed segment is gone when it is fetched, since it was merged.
+- app: [segments that are gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L533) – A listed segment is gone when it is fetched, since it was merged.
