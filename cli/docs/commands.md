@@ -703,326 +703,59 @@ A side of a union that has one of these shapes refuses the whole path, though th
 
 ## 5. Settings and limits
 
-`%override({key = value, …}, p)` changes a setting for the part `p` of
-a path. `plus` (5.3) says how `+` is read, and `label-texts` (5.4)
-what a regex does with labels whose texts aren't on this device. The limits are `mk`'s and `tag`'s: they refuse a path whose size
-they estimate at more than 256 route steps (4.8), and they have a limit
-on the walks they make, which the option `--max-repairs` changes
-(5.2). Nothing limits what a query compiles to (5.1).
+`%override({key = value, …}, p)` changes a setting for the part `p` of a path: `plus` (5.3) says how `+` is read, and `label-texts` (5.4) what a regex does with labels whose texts aren't on this device. The limits are `mk`'s and `tag`'s: on the estimated size of the path (4.8) and on the walks they make (5.2).
 
 ### 5.1 What a path compiles to
 
-No query refuses a path for what it compiles to. (`mk` and `tag` do,
-over their estimate, 4.8, and have a limit on their walks, 5.2.) Each
-copy of a `|` union chooses on its own, so a `k`-way `|` that a fork
-copies into `n` walks has up to `k^n` alternatives, and groups written
-one after the other multiply their walks; a query compiles its path
-however much that comes to, and matches it, for as long as that takes.
-The only paths a query does not run are those that would copy a
-meeting point
-([path-language.md](path-language.md#31-a-product-may-not-copy-a-meeting-point)),
-which is found by reading the path.
+No query refuses a path for its size. Each copy of a `|` union chooses on its own, so a `k`-way `|` that a fork copies into `n` walks has up to `k^n` alternatives (`ls (a | b | c)/(d & e & f & g & h & i & j)` has 2187), and groups written one after the other multiply their walks. A query compiles its path however much that comes to, and matches it, for as long as that takes, and some paths that are short to write do not finish: `ls (x | y)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)` has one union that 2187 walks choose on their own. [path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs) says why nothing limits a query, and what a limit would look like if one is wanted.
 
-```ge
-graph: 0
-$ ls (a | b | c)/(d & e & f & g)
-no targets
-$ ls (a | b | c)/(d & e & f & g & h & i & j)
-no targets
-$ ls (a ++ b)/(c & d & e & f & g & h & i & j & k & l)
-no targets
-```
+In `mk`, a `+` is `++`, so many alternatives arise only for a `|` written there. `mk` refuses a path with many before it builds anything (4.8), as it does the first path above. Below its estimate, `mk` lists as many ways of creating the path as it has, or stops at its limit on walks (5.2).
 
-The first has 81 alternatives and the second 2187.
+What to do about a command that runs long:
 
-Some paths that are short to write do not finish:
-`ls (x | y)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)/(a & b & c)`
-has one union that 2187 walks choose on their own. What to do about a
-command that runs long:
-
-- **In the REPL, Ctrl-C stops the command** and gives the prompt back,
-  every time, whether the command is working out its path or reading
-  node files, and the next command works. It prints `^C`, and nothing
-  else unless the line had changed the graph by then. A command works
-  its paths out before it writes, so one that is stopped while doing
-  that has changed nothing; but the commands before it on a `;` line,
-  the targets of an `at` that it had done, a command stopped after it
-  began to write, and `fix` may have changed it. Then a note follows,
-  one for each part of the line that wrote, as after a failure
-  (section 6):
-  - `Note: the 2 commands before this one in the line had already run;
-    what they did stays.`
-  - `Note: at had already changed the graph at @1; what it did there
-    stays.`, naming every target at which the command wrote, and none
-    that an `at` inside it has named already;
-  - `Note: the command that was interrupted had already changed the
-    graph; what it did stays.`, also for an `ls` or `at` of a URL,
-    which imports it (2.7; an interrupted `ls` on a SQLite graph undoes
-    its import with it);
-  - `fix stopped part way: it was interrupted. What was written before
-    it stays; run fix again for the rest.`
-
-  Nothing is said when nothing was written, whatever had run (`at *
-  ls`, an `mk` of a path that holds). The data file that the editor of
-  `vi` changed counts as written; one that the editor left as it was
-  does not.
-- **A change being written is finished first.** The node files of one
-  change, and the data that it replaces or deletes, are written whole
-  before the interrupt takes effect, never half, so the prompt can take
-  a moment to come back, and an interrupted command may have been
-  applied. A command that waits for a
-  node file that another program holds, or that is not downloaded, is
-  stopped only once it has the file (section 8).
-- `at` leaves the REPL at the node it was at, also when it is
-  interrupted.
-- A Ctrl-C at a half-typed line, or while TAB completion works, gives a
-  new prompt, and a line typed after it runs; one right after Enter
-  stops that line's command. Only a program types fast enough to meet
-  what is left: a line that arrives within 0.05 ms after a Ctrl-C can be
-  cancelled by it and not run (11 to 28 times in 150 in the runs that
-  measured it; within 1 ms, once in 150 on a loaded machine), and a
-  Ctrl-C within 0.6 ms after Enter gave no prompt until a line was
-  typed in about 8 of 300 runs (that line was then answered).
-- **`ge -e` ends at an interrupt**, by the signal, as an interrupted
-  program does (a shell shows exit status 130), and prints nothing of
-  its own but the notes above, on stderr. A second interrupt ends it
-  without the notes, though not in the middle of a change.
-- **SIGTERM, and SIGHUP (the terminal closed)** end `ge` as an
-  interrupt does: a change being written is finished and none starts
-  after it, the notes and the damage warning go to stderr, nothing is
-  said of the signal, and `ge` ends by it. It ends at once where the
-  terminal takes its output, and otherwise within about half a second,
-  losing what it had not written by then (the history too, if it was
-  held up writing). Rarely it ends only when that half second is over,
-  with the terminal's modes not restored (3 times in 1,600 runs). A
-  second signal ends it without those waits, though not in the middle
-  of a change. A signal that `ge` was started ignoring (SIGHUP under
-  `nohup`) stays ignored. Where `ge` leads its session (a terminal or a
-  program started it directly, not through a shell) and the terminal
-  takes no output, what is queued for it is discarded, and the
-  terminal is left discarding output (its `FLUSHO` flag set, which Linux
-  ignores).
-- Either way, damage that the line had read past by then is still
-  warned of (section 7).
-- **TAB completion gives up by itself** after about half a second
-  (section 1), so a prefix that would take long never holds the prompt.
-
-In `mk`, a `+` is `++`, so many alternatives arise only for a `|`
-written there. `mk` refuses a path with many before it builds anything
-(4.8): `mk (a | b | c)/(d & e & f & g & h & i & j)`, which `ls` runs,
-is too large for it. Below its estimate, `mk` lists as many ways of
-creating the path as it has (`mk (a | b)/(c & d & e & f)` on an empty
-graph has 16), or stops at its limit on walks (5.2).
-
-```ge
-graph: 0
-$ mk (a | b | c)/(d & e & f & g & h & i & j)
-This path is too large for mk: its size, estimated from the path as written,
-    is more than the limit of 256 route steps over all its alternatives. Keep
-    one side of each union or create the path with several commands. Nothing
-    was changed. (ExpansionTooLarge)
-```
-
-[path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs) says why nothing limits a query, and what a limit would look like if one is wanted.
+- **In the REPL, Ctrl-C stops the command** and gives the prompt back, whether the command is working out its path or reading node files. It prints `^C`, and nothing else unless the line had changed the graph by then. A command works its paths out before it writes, so one that is stopped while doing that has changed nothing; but the commands before it on a `;` line, the targets of an `at` that it had done, a command stopped after it began to write, and `fix` may have changed it. Then a note follows for each part of the line that wrote, as after a failure (section 6), saying what stays. An `ls` or `at` of a URL counts as writing, since it imports the URL (2.7; an interrupted `ls` on a SQLite graph undoes its import with it), and so does a data file that the editor of `vi` changed. After a `fix` stopped part way, run `fix` again for the rest.
+- **A change being written is finished first.** The node files of one change, and the data that it replaces or deletes, are written whole before the interrupt takes effect, never half, so the prompt can take a moment to come back, and an interrupted command may have been applied. A command that waits for a node file that another program holds, or that is not downloaded, is stopped only once it has the file (section 8).
+- `at` leaves the REPL at the node it was at, also when it is interrupted.
+- A Ctrl-C at a half-typed line, or while TAB completion works, gives a new prompt; one right after Enter stops that line's command. Only a program types fast enough to meet what is left: a line that arrives within a fraction of a millisecond after a Ctrl-C can be cancelled by it and not run, and a Ctrl-C as soon after Enter can give no prompt until the next line is typed (which is then answered).
+- **`ge -e` ends at an interrupt**, by the signal, as an interrupted program does (a shell shows exit status 130), and prints nothing of its own but the notes above, on stderr. A second interrupt ends it without the notes, though not in the middle of a change.
+- **SIGTERM, and SIGHUP (the terminal closed)** end `ge` as an interrupt does, with the notes and the damage warning on stderr. It ends at once where the terminal takes its output, and otherwise within about half a second, losing what it had not written by then (the history too, if it was held up writing). Rarely the terminal's modes are then not restored. A second signal ends it without those waits, though not in the middle of a change. A signal that `ge` was started ignoring (SIGHUP under `nohup`) stays ignored. Where `ge` leads its session (a terminal or a program started it directly, not through a shell) and the terminal takes no output, what is queued for it is discarded, and the terminal is left discarding output (its `FLUSHO` flag set, which Linux ignores).
+- Either way, damage that the line had read past by then is still warned of (section 7).
 
 ### 5.2 Walks: `--max-repairs`
 
-Here a *walk* is one way of walking the whole path (every walk of it,
-in the sense of the introduction, at once), with one node taken
-wherever a step had edges to several. A step with edges to several
-nodes multiplies them: `n` edges at each of `k` steps are `n^k` walks,
-and every one is walked before any is dropped (4.2). `mk` counts the
-walks it makes, over all the alternatives of the path, and stops with
-an error, nothing changed, as soon as there are more than the limit:
-5000 (`defaultMaxRepairs`), unless the option `--max-repairs N`, given
-before the path, says otherwise (`N` a positive number, or
-`unlimited`). It is an option of `mk` and `tag` alone, since it limits
-what they do with the whole path; another command reads it as a path
-and fails to parse (`ls --max-repairs 1 x`), and an `%override` that
-sets it is a parse error
-([path-language.md](path-language.md#33-parse-errors)). A path that
-already holds is found to hold whatever the limit. Writing `@N` after
-a step leaves it one node to go to and divides the count. Steps that
-have one edge to follow, or none, do not multiply anything: ten
-existing conjuncts and a new one are one walk.
+Here a *walk* is one way of walking the whole path (every walk of it, in the sense of the introduction, at once), with one node taken wherever a step had edges to several: `n` edges at each of `k` steps are `n^k` walks, and every one is walked before any is dropped (4.2). `mk` counts the walks it makes, over all the alternatives of the path, and stops with an error (`TooManyRepairs`), nothing changed, as soon as there are more than the limit: 5000, unless the option `--max-repairs N`, given before the path, says otherwise (`N` a positive number, or `unlimited`). With three `x` edges, `mk --max-repairs 3 x/c & d` lists three ways and `mk --max-repairs 2 x/c & d` fails. A path that already holds is found to hold whatever the limit.
 
-The count is of walks made, not of ways listed: ways that create more
-than another are walked and then dropped. Each walk is made once;
-nothing is walked again. The `use:` lines of an ambiguous `mk` are
-confirmed within the command's limit, and repeat the option when it
-was given (4.3).
+The error does not mean that the path cannot be created. Writing `@N` after a step leaves it one node to go to and divides the count. Steps that have one edge to follow, or none, do not multiply anything: ten existing conjuncts and a new one are one walk. The count is of walks made, not of ways listed: ways that create more than another are walked and then dropped.
 
-```ge
-graph: 0 -a-> 1, 0 -a-> 2, 0 -a-> 3, 0 -a-> 4, 0 -a-> 5, 0 -a-> 6
-$ mk --max-repairs 5 a/b
-Working out what this path creates takes too long: its steps have several
-    edges to follow, and every combination of the edges followed has to be
-    worked out, over all alternatives of the path; there are more combinations
-    than the limit of 5. This does not mean that the path cannot be created.
-    Nothing was changed. Write @N after a step for the node it should go to,
-    or !{@N} for nodes it should not, so that fewer edges can be followed, or
-    raise the limit by giving mk the option --max-repairs N before the path,
-    with N a larger number or unlimited. (TooManyRepairs)
-```
-
-```ge
-graph: 0 -x-> 1, 0 -x-> 2, 0 -x-> 3
-$ mk --max-repairs 2 x/c & d
-Working out what this path creates takes too long: its steps have several
-    edges to follow, and every combination of the edges followed has to be
-    worked out, over all alternatives of the path; there are more combinations
-    than the limit of 2. This does not mean that the path cannot be created.
-    Nothing was changed. Write @N after a step for the node it should go to,
-    or !{@N} for nodes it should not, so that fewer edges can be followed, or
-    raise the limit by giving mk the option --max-repairs N before the path,
-    with N a larger number or unlimited. (TooManyRepairs)
-$ mk --max-repairs 3 x/c & d
-This path can be created in 3 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"x"-> @1 -"c"-> new1 & @0 -"d"-> new2
-    creates: @0 -"d"-> new2, @1 -"c"-> new1
-    use: mk --max-repairs 3 x/@1/c & d
-  2. @0 -"x"-> @2 -"c"-> new1 & @0 -"d"-> new2
-    creates: @0 -"d"-> new2, @2 -"c"-> new1
-    use: mk --max-repairs 3 x/@2/c & d
-  3. @0 -"x"-> @3 -"c"-> new1 & @0 -"d"-> new2
-    creates: @0 -"d"-> new2, @3 -"c"-> new1
-    use: mk --max-repairs 3 x/@3/c & d
-$ ls --max-repairs 1 x
-<interactive>:1:18:
-  |
-1 | ls --max-repairs 1 x
-  |                  ^
-unexpected '1'
-expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
-```
+It is an option of `mk` and `tag` alone, since it limits what they do with the whole path; another command reads it as a path and fails to parse, and an `%override` that sets it is a parse error ([path-language.md](path-language.md#33-parse-errors)). The `use:` lines of an ambiguous `mk` are confirmed within the command's limit, and repeat the option when it was given (4.3).
 
 ### 5.3 `%override({plus = …}, p)`
 
-`plus = shared` reads every `+` in `p` as `++`, `plus = relational` as
-`|`, in any command; the innermost override wins, `|` and `++` written
-in `p` are unaffected, and a `+` inside a `%targets(…)` in `p` is not
-reached (2.6). An unknown key or value (`max-repairs` among them,
-5.2), or a key given twice, is a parse error
-(`InvalidOverrideSetting`,
-[path-language.md](path-language.md#33-parse-errors)).
+`plus = shared` reads every `+` in `p` as `++`, `plus = relational` as `|`, in any command; the innermost override wins, `|` and `++` written in `p` are unaffected, and a `+` inside a `%targets(…)` in `p` is not reached (2.6). An unknown key or value, or a key given twice, is a parse error (`InvalidOverrideSetting`, [path-language.md](path-language.md#33-parse-errors)).
 
 ### 5.4 `%override({label-texts = …}, p)`
 
-On a synced SQLite graph the text of a long label can be missing from
-this device, and on any SQLite graph the file of such a text can be
-unreadable. A regex can't test such a label. With `label-texts = skip`,
-the default, it skips the label, and the command says how many labels
-were skipped (`label-text-missing`, or `label-text-not-readable` with
-what is wrong with each file).
+On a synced SQLite graph the text of a long label can be missing from this device, and on any SQLite graph the file of such a text can be unreadable. A regex can't test such a label. With `label-texts = skip`, the default, it skips the label, and the command says how many labels were skipped (`label-text-missing`, or `label-text-not-readable` with what is wrong with each file).
 
-A command that changes the graph and needs one node or edge is refused
-if a regex skips a label in the path of it, since the skipped label could
-match too (`label-skipped`). Such paths are both paths of `rn` and `cl`
-(with `--all-parents` only the first), the last argument of `mv`, `cp`
-and `tag`, the path of `sd` and `swd`, an argument of `mg` with
-`--keep`, and the path of `mk` and the first of `tag`, outside a
-`%all(…)`. Write the label by its id there, wait for the texts if they
-are only missing on this device, or write `label-texts = skip` around the
-regex to go on without the label. What takes every match goes on with
-those it finds: `rm`, `rmnf`, `at`, the first argument of `mv` and `cp`,
-and the other arguments of `mg`. So does `cd`, which changes nothing.
+A command that changes the graph and needs one node or edge is refused if a regex skips a label in the path of it, since the skipped label could match too (`label-skipped`). Such paths are both paths of `rn` and `cl` (with `--all-parents` only the first), the last argument of `mv`, `cp` and `tag`, the path of `sd` and `swd`, an argument of `mg` with `--keep`, and the path of `mk` and the first of `tag`, outside a `%all(…)`. Write the label by its id there, wait for the texts if they are only missing on this device, or write `label-texts = skip` around the regex to go on without the label. What takes every match goes on with those it finds: `rm`, `rmnf`, `at`, the first argument of `mv` and `cp`, and the other arguments of `mg`. So does `cd`, which changes nothing.
 
-With `label-texts = wait` the command has the sync service download the
-texts that the regexes in `p` need, and waits for them, also for a regex
-inside a `%targets(…)` in `p`. Around the whole path of an `ls`, it also
-waits for the texts of the labels that are listed. If a text doesn't come
-within 30 seconds, if the sync service isn't running, or if nothing can
-bring the text (its file can't be read, or the graph isn't synced), the
-command fails and changes nothing. The innermost override wins.
+With `label-texts = wait` the command has the sync service download the texts that the regexes in `p` need, and waits for them, also for a regex inside a `%targets(…)` in `p`. Around the whole path of an `ls`, it also waits for the texts of the labels that are listed. If a text doesn't come within 30 seconds, if the sync service isn't running, or if nothing can bring the text (its file can't be read, or the graph isn't synced), the command fails and changes nothing. The innermost override wins.
 
-A text over 64 KiB is never read for a regex, so that label is skipped
-and counted too, also with `label-texts = wait` (`label-text-too-long`).
-The refusal above holds for it as well.
+A text over 64 KiB is never read for a regex, so that label is skipped and counted too, also with `label-texts = wait` (`label-text-too-long`). The refusal above holds for it as well.
 
 ## 6. When a command fails
 
-A command *fails* when it reports an error: a path that does not parse,
-a refused path, a `cd` without exactly one target, an ambiguous `mk`,
-an `rn` that selects no edge, an edit next to damage (section 7), and
-so on. A warning (`JoinDoesNothing`, damage that was only read) and the
-notice of an `rm`, `mv` or `cp` that matched nothing (3) are not
-failures, nor is an `ls` that finds no targets.
+A command *fails* when it reports an error: a path that does not parse, a refused path, a `cd` without exactly one target, an ambiguous `mk`, an `rn` that selects no edge, an edit next to damage (section 7), and so on. A warning (`JoinDoesNothing`, damage that was only read) and the notice of an `rm`, `mv` or `cp` that matched nothing (3) are not failures, nor is an `ls` that finds no targets.
 
-- **In the REPL** the error is printed and the next line is read.
-- **`ge GRAPH -e 'line'`** runs the one line and exits: with 0 when
-  every command ran, with 1 when one failed. A line that does not parse
-  is reported with the usage text, and exits with 1.
-- **On a `;` line** the commands run from left to right, and the line
-  stops at the first that fails: the commands after it are not run, and
-  what the commands before it did stays. The error is then followed by
-  a note saying so. The same holds inside the braces of an `at` block,
-  and across the targets of an `at`, which stops at the first target
-  where `cmd` fails: what `cmd` did at the earlier targets stays, and
-  `at` adds a note of its own that names those targets.
-- **`fsck` and `fix` are the exception.** They fail when they find or
-  leave damage, which is for the exit code, and do not stop the line:
-  `ge -e 'fsck; fix'` lists the damage, repairs it, and exits with 1
-  because `fsck` found some ([damaged-graphs.md](damaged-graphs.md#fix)).
-  On a SQLite graph `fsck` also fails if it couldn't check all.
-- **`ge --dry-run`** (with `-e` or as a REPL) prints the changes
-  instead of writing them, as `would write: …` and
-  `would delete at path: …` lines that name the node files (and a
-  `delete data for …` line for the data of a node that would be
-  deleted), and leaves the node files as they were. A command prints
-  the `would delete at path` lines of a change first, then its
-  `would write` lines, then its `delete data for` lines; `mk` then says
-  `would create N new nodes and M new edges` where it would say
-  `created …`. `fix --dry-run` lists the repairs and nothing more;
-  `fix` under `ge --dry-run` lists them and then `Would write node: …`
-  lines, which name the node and not its file. (One command does write in a dry run, which
-  is a bug: `vi`, section 8.) Since the node files are not written, a
-  later command of the line sees the graph as it was and not as the
-  earlier ones would have left it, so a line in which one command
-  builds on what another wrote can end differently in a dry run
-  ([damaged-graphs.md](damaged-graphs.md#in-a-dry-run)).
-- **Output that cannot be written.** `ge` writes its standard output a
-  line at a time, also into a pipe or a file. When a line cannot be
-  written, `ge` fails with `ge: could not write the output
-  (output-failed): …` and exit status 1, and runs nothing more of the
-  line (`ge -e 'mk q1 ; ls * ; mk zz' >&-` makes no `zz`); with
-  standard error closed as well it exits with 1 and says nothing. When
-  the reader of its output has gone (`ge -e '…' | head`), `ge` ends by
-  SIGPIPE (exit status 141 to a shell), as such a program does, and says
-  nothing. The REPL does the same when its reader has gone (`printf
-  'nid\nnid\n' | ge GRAPH | head -c 5`); when a command's output cannot
-  be written otherwise, the REPL reports `could not write the output
-  (output-failed): …` as that command's error and reads the next line. A
-  standard input that is closed is the end of the input: the REPL says
-  `Goodbye!` and ends.
+- **In the REPL** the error is printed on stderr (a parse error on stdout) and the next line is read.
+- **`ge GRAPH -e 'line'`** runs the one line and exits: with 0 when every command ran, with 1 when one failed or the line does not parse.
+- **On a `;` line** the commands run from left to right, and the line stops at the first that fails: the commands after it are not run, and what the commands before it did stays, which a note after the error says. The same holds inside the braces of an `at` block, and across the targets of an `at`, which stops at the first target where `cmd` fails: what `cmd` did at the earlier targets stays, and `at` adds a note of its own that names those targets.
+- **`fsck` and `fix` are the exception.** They fail when they find or leave damage, which is for the exit code, and do not stop the line: `ge -e 'fsck; fix'` lists the damage, repairs it, and exits with 1 because `fsck` found some ([damaged-graphs.md](damaged-graphs.md#fix)). On a SQLite graph `fsck` also fails if it couldn't check all.
+- **`ge --dry-run`** (with `-e` or as a REPL) prints the changes instead of writing them, and leaves the node files as they were. For each change it prints a `would delete at path: …` line for each node file that it would delete, then a `would write: …` line for each that it would write, then a `delete data for …` line for the data of each node that would be deleted. `mk` says `would create …` instead of `created …`. `fix --dry-run` lists the repairs and nothing more; `fix` under `ge --dry-run` lists them and then `Would write node: …` lines, which name the node and not its file. (`vi` does write in a dry run, which is a bug: section 8.) Since the node files are not written, a later command of the line sees the graph as it was and not as the earlier ones would have left it, so a line in which one command builds on what another wrote can end differently in a dry run ([damaged-graphs.md](damaged-graphs.md#in-a-dry-run)).
+- **Output that cannot be written.** `ge` writes its standard output a line at a time, also into a pipe or a file. When a line cannot be written, `ge -e` fails (`output-failed`) with exit status 1, and runs nothing more of the line; with standard error closed as well it says nothing. The REPL reports it as that command's error and reads the next line. When the reader of its output has gone (`ge -e '…' | head`), `ge` ends by SIGPIPE (exit status 141 to a shell), as such a program does, and says nothing; the REPL does the same. A standard input that is closed is the end of the input: the REPL says `Goodbye!` and ends.
 
 ```ge
 graph: 0 -a-> 1, 0 -c-> 3, 0 -c-> 4
-$ cd zz ↵ nid ↵ rn zz y ↵ ls a
-@0
-a @1
-cd needs a path that resolves to a single node
-but it resolved to: []
-rn needs its first path to select one edge, but the path matched nothing;
-    nothing was changed. (NoSourceEdge)
-$ ge -e 'cd zz'
-cd needs a path that resolves to a single node
-but it resolved to: []
-[exit code 1]
-$ ge -e 'ls zz'
-no targets
-$ ge -e 'ls a b'
-option -e: <interactive>:1:6:
-  |
-1 | ls a b
-  |      ^
-unexpected 'b'
-expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
-Usage: ge <graph directory> [-e|--expression <command>] [--new] [--sqlite]
-          [--import-node-files <source>] [--cut-future-times] [--dry-run]
-  Manipulate information graphs.
-[exit code 1]
 $ ge -e 'mk q; cd zz; mk r'
 created 1 new node and 1 new edge
 cd needs a path that resolves to a single node
@@ -1031,38 +764,6 @@ Note: the command before this one in the line had already run; what it did
     stays.
 [exit code 1]
 + 0 -q-> O8OhMSVtjevt
-$ mk q; cd zz; mk r
-created 1 new node and 1 new edge
-cd needs a path that resolves to a single node
-but it resolved to: []
-Note: the command before this one in the line had already run; what it did
-    stays.
-+ 0 -q-> O8OhMSVtjevt
-$ ge -e 'at c {mk q; cd zz}'
-created 1 new node and 1 new edge
-cd needs a path that resolves to a single node
-but it resolved to: []
-Note: the command before this one in the line had already run; what it did
-    stays.
-[exit code 1]
-+ 3 -q-> O8OhMSVtjevt
-$ ge -e 'mk q; mk r; cd zz'
-created 1 new node and 1 new edge
-created 1 new node and 1 new edge
-cd needs a path that resolves to a single node
-but it resolved to: []
-Note: the 2 commands before this one in the line had already run; what they
-    did stays.
-[exit code 1]
-+ 0 -q-> O8OhMSVtjevt
-+ 0 -r-> w4VxcgSm0Js6
-$ ge --dry-run -e 'ls a; rn zz y'
-a @1
-rn needs its first path to select one edge, but the path matched nothing;
-    nothing was changed. (NoSourceEdge)
-Note: the command before this one in the line had already run; what it did
-    stays.
-[exit code 1]
 $ ge -e 'at (a + c) {nid; cd ~a}'
 @1
 @3
@@ -1077,167 +778,40 @@ would write: @0{out=[@3 via "c", @4 via "c"]} -> "GRAPH/0.json"
 would write: @1{out=[]} -> "GRAPH/1.json"
 ```
 
-In the first example the two errors come after the output because
-errors are printed on stderr, which these examples show last (in the
-REPL a parse error is printed on stdout). In the
-fifth and sixth, `q` was created and `r` was not. In the seventh, `at`
-stopped at its first target, `3`, where `q` stays, and did nothing at
-`4`. In the tenth, `at` failed at its second target, `3`, after the
-block had run at `1`: the first note is the block's (its `nid` had
-run), and the second is `at`'s. The last is a dry run of a command
-that would write two node files, and wrote none.
+In the second, `at` failed at its second target, `3`, after the block had run at `1`: the first note is the block's (its `nid` had run), and the second is `at`'s.
 
 ## 7. Damaged graphs
 
-A graph is a directory of node files, and every edge is recorded in the
-file of each of its two nodes. Files that contradict each other, are
-missing or cannot be read are *damage*.
-[damaged-graphs.md](damaged-graphs.md) says what counts as damage and
-what each command does about it. In short:
+A graph of node files is a directory of them, and every edge is recorded in the file of each of its two nodes. Files that contradict each other, are missing or cannot be read are *damage*. [damaged-graphs.md](damaged-graphs.md) says what counts as damage and what each command does about it. In short:
 
-- A command that **changes** something is refused before it writes
-  anything if the node files it read or would write are damaged, with
-  `this change was not written: the graph is damaged where it applies
-  (damaged-graph)` and a line for each finding. That is a failure
-  (section 6). What a command read in any of its steps counts for
-  every change it then makes, so an `mg`, an `at` or a `%targets(…)`
-  that read past damage refuses the change it leads to. The refusal is
-  of that change only, and what the command wrote before it stays, as
-  on a `;` line: in `at @1 {rmnf @5; at @7 mk z}`, node `5` is deleted
-  by the time `mk z` is refused for damage between a file that the
-  `rmnf` read and one that the `mk` reads
-  ([damaged-graphs.md](damaged-graphs.md#in-a-dry-run)).
-- A command that only **reads** goes on and warns when the command line
-  is done, also when the line fails or is interrupted: `warning: the
-  graph is damaged where this command read it (damaged-graph)`.
-- `fsck` reads every node file and lists all damage; `fix` repairs what
-  it can and says what it cannot. On a SQLite graph `fsck` checks the
-  database, and says what helps; `fix` repairs nothing there
-  ([sqlite-graphs.md](sqlite-graphs.md#checking-a-graph)).
-
-So a path can find fewer nodes next to damage than the graph was meant
-to have, and says so; and edits there wait for `fix`.
+- A command that **changes** something is refused before it writes anything if the node files it read or would write are damaged (`damaged-graph`, with a line for each finding). That is a failure (section 6). What a command read in any of its steps counts for every change it then makes, so an `mg`, an `at` or a `%targets(…)` that read past damage refuses the change it leads to. The refusal is of that change only, and what the command wrote before it stays, as on a `;` line.
+- A command that only **reads** goes on and warns (`damaged-graph` too) when the command line is done, also when the line fails or is interrupted. So a path can find fewer nodes next to damage than the graph was meant to have, and says so.
+- `fsck` reads every node file and lists all damage; `fix` repairs what it can and says what it cannot. On a SQLite graph `fsck` checks the database, and says what helps; `fix` repairs nothing there ([sqlite-graphs.md](sqlite-graphs.md#checking-a-graph)).
 
 ## 8. Known rough edges
 
-Each item says what the build does and what is pending or undecided.
+Each item says what the build does and what is pending or undecided. Whether a `cd` inside an `at` block is meant to work as it does is not decided either (2.4), and the rough edges of the language itself are in [path-language.md](path-language.md#5-known-rough-edges-and-what-may-change).
 
-- A `cd` inside an `at` block changes the history but not the node the
-  following commands of the block run at (2.4). Not decided whether
-  intended.
-- The note after a failed command of a `;` line says that the command
-  before it "had already run; what it did stays" under `--dry-run` too,
-  where that command wrote nothing.
-- A block in braces repeats the note: `ge -e 'mk q; {mk r; cd zz}'`
-  prints "Note: the command before this one in the line had already
-  run; what it did stays." twice, once for the block and once for the
-  line.
-- An ambiguous `mk` can list a way of creating the path with no `use:`
-  line ("no command was found that creates just this") because its
-  alternative has no spelling as a path (4.3), besides the reasons that
-  no path can express.
-- So can one with a step that could also have gone to another new node,
-  since `ge` then looks no further. At a node without edges the second
-  way of `mk (a & b/x & */x) + q` has no `use:` line, though
-  `mk a & b/x & */x` creates exactly that: the way through the new `a`
-  node creates more, and is dropped.
-- `mk` refuses some paths that it could build (4.8), and the designer
-  has accepted that: a step and its reverse from one node
-  (`mk a & ~a`), a join beside another conjunct with one of its labels
-  (`mk a/b & (a & c)/@`), a step that a fork copies with a test on one
-  copy (`mk i/(!{@1} & f)`), and, run at node 0,
-  `mk (a & b)/@ & @0/a`, which is built at another node. A side of a
-  union with such a shape refuses the whole path. The estimate of size
-  counts high, so a path can be refused where the same path written
-  out is built, and a conjunct that has nothing to do with the rest can
-  tip a path over the limit.
-- `mk p` and then `mk p/q` can ask where `mk p/q` alone decides, for
-  a path inside the class of 4.7 (its last example), and the designer
-  has accepted that: the second command then lists, beside the way
-  `mk p/q` alone takes, only ways that alone are dropped for creating
-  more.
-- Nothing bounds the cost of compiling or matching a large path in a
-  query (5.1). In `mk` and `tag` the estimate (4.8) bounds what a path
-  compiles to, and `--max-repairs` bounds a count of walks, not time
-  (5.2).
-- `si` shows an image with `kitten icat` when `kitten` is on `PATH`, and
-  otherwise writes the iTerm2 image escape sequence, which terminals that
-  support only kitty's protocol (Rex, Ghostty) drop without an error.
-  The goal is for `si` to write kitty's graphics protocol itself, with no
-  `kitten`; `kitten` now fits the image to the window and converts
-  formats other than PNG. No timeline.
-- The rough edges of the language itself are in
-  [path-language.md](path-language.md#5-known-rough-edges-and-what-may-change).
+- The note after a failed command of a `;` line says that the command before it "had already run; what it did stays" under `--dry-run` too, where that command wrote nothing.
+- A block in braces repeats the note: `ge -e 'mk q; {mk r; cd zz}'` prints it once for the block and once for the line.
+- An ambiguous `mk` can list a way without a `use:` line though a path creates exactly that (4.3): `ge` looks no further when a step could also have gone to another new node. At a node without edges the second way of `mk (a & b/x & */x) + q` has none, though it is `mk a & b/x & */x`: the way through the new `a` node creates more, and is dropped.
+- `mk` refuses some paths that it could build, which is accepted (4.8). Since the estimate of size counts high, a conjunct that has nothing to do with the rest can tip a path over the limit.
+- `mk p/q` can ask after `mk p` where alone it decides, also for a path inside the class of 4.7, which is accepted.
+- Nothing bounds the cost of compiling or matching a large path in a query (5.1). In `mk` and `tag` the estimate (4.8) bounds what a path compiles to, and `--max-repairs` bounds a count of walks, not time (5.2).
+- `si` shows an image with `kitten icat` when `kitten` is on `PATH`, which fits it to the window and converts formats other than PNG, and otherwise writes the iTerm2 image escape sequence, which terminals that support only kitty's protocol (Rex, Ghostty) drop without an error. The goal is for `si` to write kitty's graphics protocol itself, with no `kitten`. No timeline.
 
 ### Known bugs
 
-These are bugs. They are known, and they are not being fixed now.
-(That `text`, `desc` and `:i` take the rest of the line, a `;` too,
-section 1, is meant, and no bug.)
+These are known, and they are not being fixed now. (That `text`, `desc` and `:i` take the rest of the line, a `;` too, section 1, is meant, and no bug.)
 
-- **A dry run of `mk` with a URL in its path fails on a graph of node
-  files.** The import of the URL is a change of its own there, which a
-  dry run lists and does not write, so the `mk` after it finds no node
-  for the URL (on a SQLite graph it is part of the `mk`, 2.7):
-  `ge --dry-run -e 'mk x/http://…'` ends with `MissingNodes` where the
-  real run succeeds. A dry run after the URL's content is already in the
-  graph works.
-- **`ls` through a node with many children is slow, and gets slower
-  with the square of their number.** At a node with `N` children under
-  `n`, each with a `c` edge to one and the same node, `ls n/c` took
-  2.5 s of processor time for 300 children, 26 s for 1,000 and 221 s
-  for 3,000 (4.6 s, 45 s and 284 s of wall time). Measured on
-  2026-10-11 with `ge GRAPH -e 'ls n/c'`, each once, on the build this
-  document is checked in with (unoptimized), on a machine that was
-  doing other work. Ctrl-C stops it (5.1).
-- **`ge --dry-run -e vi` writes.** A dry run of `vi` starts the editor,
-  and what the editor saves is written to the data file of the node:
-  with an editor that writes one line, `ge --dry-run GRAPH -e vi` left
-  a `000000000000.data` in the graph.
-- **Node ids that differ only in letter case are one file** on a volume
-  that does not tell upper from lower case in file names, which is the
-  usual kind on a Mac. There, in a graph with a node `aBcDeFgHiJkL`,
-  `mk b/@AbCdEfGhIjKl` is refused as an edit next to damage
-  ("AbCdEfGhIjKl.json says it is the node @aBcDeFgHiJkL"), while `ls`
-  reads such a file without a warning (`fsck` reports it); and a graph
-  that has two such nodes, brought from a volume that tells them apart,
-  reads as damaged (not run: it takes such a volume).
-- **Several `ge` processes that write to one graph at the same time
-  damage it.** There is no lock on the graph, and every one of them
-  adds records to node files that all of them write, the node of the
-  current day for one, so the one that writes last drops what the
-  other recorded. Three loops of forty
-  `ge GRAPH -e 'mk w/n/m ; rm w/n/m'` at once, each with a `w` of its
-  own, left 18 edges recorded at one of their two nodes only (run on
-  2026-10-11; `fsck` lists them). After several programs wrote to a
-  graph at the same time, run `fsck`
-  ([damaged-graphs.md](damaged-graphs.md#several-programs-writing-at-once)).
-- **A dry run shows some node ids without their leading zeros.** In
-  `would write: @Yq0lMWOpspc{…}` the node is `0Yq0lMWOpspc`, and the
-  short form can't be typed, since a path needs all twelve characters.
-  The file name on the same line is right. A dry run of `rmnf` also says
-  `delete data for @…` for a node that has no data.
-- **`at` runs its command at a target that is gone by then.** Where
-  `a` leads to 1 and 2, `at a {rmnf @2; nid}` prints `@1` and then
-  `@2`. An `mk` there is refused (`MissingNodes`).
-- **An interrupted `:i` can be half done.** Files over 1 KiB are copied
-  before the graph changes, and an interrupt (or SIGTERM or SIGHUP, 5.1)
-  meanwhile leaves it as it was. But the nodes get their data after the
-  node files are written, and an interrupt can come between two of
-  them, which leaves nodes without their data.
-  Importing again writes it. `fsck` doesn't report it, since a node
-  without data is no damage. SIGKILL during a copy leaves a part of it,
-  named like `<id>.data1234-0.tmp`, which nothing uses, so it can be
-  deleted.
-- **`mg` and `swd` can lose what another program writes meanwhile.** Data
-  that they replace is compared with what they read, but data that they
-  delete is not: an edit of that file in the moment before is lost.
-- **A REPL fed from a named pipe (a FIFO) does not see the end of the
-  input.** `ge GRAPH < fifo` answers the lines written into the pipe and
-  then waits at the prompt after the writer has closed it, where a
-  plain pipe (`printf 'nid\n' | ge GRAPH`) ends with `Goodbye!`.
-- **Ctrl-C does not stop a command that waits for a node file** that
-  another program holds, or that is not downloaded: the interrupt
-  takes effect once the system gives the file (5.1). SIGTERM and SIGHUP
-  end `ge` within about half a second there too, and a second Ctrl-C at once,
-  unless a part of the change is written already.
+- **A dry run of `mk` with a URL in its path fails on a graph of node files** (`MissingNodes`) where the real run succeeds, unless the URL's content is already in the graph: the import is a change of its own there (2.7), which a dry run lists and does not write, so the `mk` after it finds no node for the URL.
+- **`ls` through a node with many children is slow, and gets slower with the square of their number.** At a node with 1,000 children under `n`, each with a `c` edge to one and the same node, `ls n/c` took 26 s of processor time in an unoptimized build. Ctrl-C stops it (5.1).
+- **`ge --dry-run -e vi` writes.** It starts the editor, and what the editor saves is written to the data file of the node.
+- **Node ids that differ only in letter case are one file** on a volume that does not tell upper from lower case in file names, which is the usual kind on a Mac. There, in a graph with a node `aBcDeFgHiJkL`, `mk b/@AbCdEfGhIjKl` is refused as an edit next to damage, while `ls` reads such a file without a warning (`fsck` reports it); and a graph that has two such nodes, brought from a volume that tells them apart, reads as damaged (not run: it takes such a volume).
+- **Several `ge` processes that write to one graph of node files at the same time damage it.** There is no lock on the graph, and every one of them adds records to node files that all of them write, the node of the current day for one, so the one that writes last drops what the other recorded. After several programs wrote to a graph at the same time, run `fsck` ([damaged-graphs.md](damaged-graphs.md#several-programs-writing-at-once)).
+- **A dry run shows some node ids without their leading zeros.** In `would write: @Yq0lMWOpspc{…}` the node is `0Yq0lMWOpspc`, and the short form can't be typed, since a path needs all twelve characters. The file name on the same line is right. A dry run of `rmnf` also says `delete data for @…` for a node that has no data.
+- **`at` runs its command at a target that is gone by then.** Where `a` leads to 1 and 2, `at a {rmnf @2; nid}` prints `@1` and then `@2`. An `mk` there is refused (`MissingNodes`).
+- **An interrupted `:i` can be half done.** Files over 1 KiB are copied before the graph changes, and an interrupt (or SIGTERM or SIGHUP, 5.1) meanwhile leaves it as it was. But the nodes get their data after the node files are written, and an interrupt between two of them leaves nodes without their data. Importing again writes it. `fsck` doesn't report it, since a node without data is no damage. SIGKILL during a copy leaves a part of it, named like `<id>.data1234-0.tmp`, which nothing uses, so it can be deleted.
+- **`mg` and `swd` can lose what another program writes meanwhile.** Data that they replace is compared with what they read, but data that they delete is not: an edit of that file in the moment before is lost.
+- **A REPL fed from a named pipe (a FIFO) does not see the end of the input.** `ge GRAPH < fifo` waits at the prompt after the writer has closed the pipe, where a plain pipe (`printf 'nid\n' | ge GRAPH`) ends with `Goodbye!`.
+- **Ctrl-C does not stop a command that waits for a node file** that another program holds, or that is not downloaded: the interrupt takes effect once the system gives the file (5.1). SIGTERM and SIGHUP end `ge` within about half a second there too, and a second Ctrl-C at once, unless a part of the change is written already.
