@@ -258,7 +258,10 @@ import Testing
             let count = Mutex(0)
             var options = LogStore.Options(program: "test 1")
             options.didCommit = {
-                if count.withLock({ $0 += 1; return $0 }) == commits { kill(getpid(), SIGKILL) }
+                guard count.withLock({ $0 += 1; return $0 }) == commits else { return }
+                kill(getpid(), SIGKILL)
+                // This thread can go on for a moment, and finish the graph.
+                while true { pause() }
             }
             _ = try await LogStore.rebuild(
                 URL(filePath: source), into: URL(filePath: target), options: options)
