@@ -3,7 +3,7 @@ section = "blobs"
 text = "Its name is the 32-byte SHA-256 hash of its content, with no algorithm prefix."
 ge = [
   "cli/src/DAL/Log/Blobs.hs#keeps content over 1 KiB as a blob, named by SHA-256",
-  "verification/import/result.py#blobs",
+  "formalization/import/result.py#blobs",
 ]
 gap = "Independent filename hashing covers imported graphs."
 
@@ -39,7 +39,7 @@ gap = "For ge, a plain fsync in place of F_FULLFSYNC isn't noticed."
 [[rule]]
 section = "the-local-store"
 text = "Rename it to `blobs/<aa>/<hash>`."
-ge = ["verification/import/result.py#blobs"]
+ge = ["formalization/import/result.py#blobs"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
 gap = "The final path is checked, not atomic rename."
 

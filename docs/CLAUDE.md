@@ -2,10 +2,10 @@
 
 ## Which file is right
 
-- The specification is `storage-sync-next.md` (how to read it, and the list of chapters) with its chapters in `storage-sync-next/`. It is the only place for rules and their reasons, with one exception: where a chapter names a definition in `verification/lean/`, that definition is the exact rule, and changes like the specification. Comments there say only what the code can't: units, error codes, reasons. Read only the chapters that a task needs.
+- The specification is `storage-sync-next.md` (how to read it, and the list of chapters) with its chapters in `storage-sync-next/`. It is the only place for rules and their reasons, with one exception: where a chapter names a definition in `formalization/lean/`, that definition is the exact rule, and changes like the specification. Comments there say only what the code can't: units, error codes, reasons. Read only the chapters that a task needs.
 - `storage-sync-next/open-questions.md` lists what the owner still has to answer. `python3 docs/check-docs.py --choices` lists what agents chose, with the places in the chapters.
 - `ideas-for-later.md` holds ideas for features that nobody has designed, in a sentence or two each. Put such an idea there, and no rule or condition for it into the chapters.
-- `storage-sync-verification.md` holds the evidence and what is left to check. It states no rules.
+- `storage-sync-formalization.md` holds the evidence and what is left to check. It states no rules.
 - `reading-list/` shows the owner each rule with the tests that check it. `scripts/merge.sh` writes it on `main` when it lands commits. Never edit or regenerate it: on other lines it may be out of date, and commits that touch it are refused.
 
 ## Changing the specification
@@ -18,7 +18,7 @@
 - A marker (`[OPEN: name]`, `[AGENT CHOICE: name]`, `(permanent)`) covers only the sentence or bullet that it ends, so put decided and undecided claims in separate ones. A `(permanent)` claim that depends on an open question needs its `[OPEN: name]` marker too.
 - Before every commit that touches these docs, run both and fix what they report:
   - `python3 docs/check-docs.py` checks the markers, the entries of open questions, change notes, and links with their anchors.
-  - `python3 verification/check_rules.py` checks that the sentences quoted in `verification/rules/` are still in the chapters, or in the Lean file that a chapter points to. If you changed one, update the quotation and tell the session "graph formalization" which rule changed, so that it looks at the evidence again.
+  - `python3 formalization/check_rules.py` checks that the sentences quoted in the rules file beside each chapter (`storage-sync-next/<chapter>.toml`) are still in the chapter, or in the Lean file that a chapter points to. If you changed one, update the quotation and tell the session "graph formalization" which rule changed, so that it looks at the evidence again.
 
 ## Choices agents may make
 
@@ -32,7 +32,7 @@
 
 ## Asking the owner
 
-- Everything that needs the owner gets an entry in `open-questions.md`, one decision each. A question that only the verification tracker or another entry mentions gets missed.
+- Everything that needs the owner gets an entry in `open-questions.md`, one decision each. A question that only the formalization tracker or another entry mentions gets missed.
 - Check the facts first, in the code or in primary documentation, and say what you couldn't check. Don't read the owner's graph unless the owner says so: if a claim about its data was never measured, say so, and what would settle it.
 - Check whether a rule is needed at all. Start with a concrete example of what goes wrong for the user. Then ask one decision at a time, short enough to answer in one read, with the options (refusing the case among them, where that is sound), a recommendation and its main tradeoff, and what changing the answer later would cost.
 - Name the fact that would change the recommendation if it were false, and its source. If the answer is needed before real data syncs or before the migration, a second agent checks first that the source says so.

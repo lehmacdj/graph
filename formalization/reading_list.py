@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The rules of the specification with the tests that check them, to read.
 
-    python3 verification/reading_list.py            checks that it can be made
-    python3 verification/reading_list.py --write    writes docs/reading-list/
+    python3 formalization/reading_list.py            checks that it can be made
+    python3 formalization/reading_list.py --write    writes docs/reading-list/
 
 scripts/merge.sh does both. Nobody else needs to: elsewhere than on main, what
 is in docs/reading-list/ can be out of date.
@@ -405,7 +405,7 @@ def chapter_page(chapter, rules):
 
 
 AREAS = {"cli/": "ge", "Nodal/": "The app and the sync engine",
-         "verification/": "Proofs and models", "": "Everything else"}
+         "formalization/": "Proofs and models", "": "Everything else"}
 
 
 def unnamed_page(files, named):
@@ -466,7 +466,7 @@ def pages(files):
     for file in sorted(CHAPTERS.glob("*.md")):
         if file.stem not in chapters:
             error(SPEC, at, "the list of chapters lacks " + file.name)
-    for file in sorted((HERE / "rules").glob("*.toml")):
+    for file in sorted(CHAPTERS.glob("*.toml")):
         if file.stem not in chapters:
             error(file, 1, "is of no chapter in the list of chapters")
 
@@ -475,7 +475,7 @@ def pages(files):
     for chapter in chapters:
         if chapter in WITHOUT_RULES:
             continue
-        file = HERE / "rules" / (chapter + ".toml")
+        file = CHAPTERS / (chapter + ".toml")
         if not file.is_file():
             error(CHAPTERS / (chapter + ".md"), 1, "has no file of rules")
             continue

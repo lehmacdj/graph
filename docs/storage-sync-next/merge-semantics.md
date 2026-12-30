@@ -16,11 +16,11 @@ An action needn't have the same effect when it is applied twice. Every device ap
 
 Rebuilding and recovery says how a merge of two graphs builds this union.
 
-The [Lean proofs](../storage-sync-verification.md#merge-semantics) check that the merged state doesn't depend on the order, the repetition or the waiting of changes. They don't cover the order of versions, nor twins.
+The [Lean proofs](../storage-sync-formalization.md#merge-semantics) check that the merged state doesn't depend on the order, the repetition or the waiting of changes. They don't cover the order of versions, nor twins.
 
 ## Adds, removals and tombstones
 
-Edges, node tags and data versions follow one rule, over one space of tags **(permanent)**. A **fact** is one of these, under the tag of the action that creates it. It is **live** as `Live` in [Graph.lean](../../verification/lean/Graph.lean) says: its action has been applied, and no applied action lists its tag, whichever came first. A listed tag is **killed** wherever it is, whatever node or edge the listing action names.
+Edges, node tags and data versions follow one rule, over one space of tags **(permanent)**. A **fact** is one of these, under the tag of the action that creates it. It is **live** as `Live` in [Graph.lean](../../formalization/lean/Graph.lean) says: its action has been applied, and no applied action lists its tag, whichever came first. A listed tag is **killed** wherever it is, whatever node or edge the listing action names.
 
 **Removals before adds.** Operations from different devices may arrive in any order, so a tag may be killed before the action that creates it arrives. A tag that is killed before its change is applied is recorded as a **tombstone**, and a fact whose tag has a tombstone is not made live when it arrives. A tag of a change that has been applied needs none, since a change is applied only once. The killed tags form a set that only grows, so replaces lists need no merging. Once a change is applied, its tombstones go (see Writing and applying changes: Tombstones).
 

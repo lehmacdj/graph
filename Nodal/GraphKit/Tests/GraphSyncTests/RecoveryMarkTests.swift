@@ -39,7 +39,7 @@ private struct EntryThatCantChange: GraphEntry {
 
 /// Several recoveries, pauses and `ge sync resume` at once
 /// (docs/storage-sync-next/rebuilding-and-recovery.md, Running a recovery).
-/// `verification/test_recovery_marks.py` has a model of these rules.
+/// `formalization/test_recovery_marks.py` has a model of these rules.
 @Suite struct RecoveryMarkTests {
     private let world = World()
     private let third = RemoteOptions(endpoint: "https://third.example", bucket: "c", prefix: "")

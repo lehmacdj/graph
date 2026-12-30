@@ -90,14 +90,14 @@ class List(unittest.TestCase):
         self.root = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
         for name in ("check_rules.py", "reading_list.py"):
-            self.write("verification/" + name, (HERE / name).read_text())
+            self.write("formalization/" + name, (HERE / name).read_text())
         self.write("docs/storage-sync-next.md",
                    "# Spec\n\n## Chapters\n\n- [B](storage-sync-next/b.md)\n"
                    "- [A](storage-sync-next/a.md)\n")
         for name in "ab":
             self.write("docs/storage-sync-next/%s.md" % name,
                        "# Chapter %s\n\nFirst rule. Second rule.\n" % name)
-            self.write("verification/rules/%s.toml" % name, """
+            self.write("docs/storage-sync-next/%s.toml" % name, """
                 [[rule]]
                 section = "chapter-%s"
                 text = "Second rule."
@@ -127,7 +127,7 @@ class List(unittest.TestCase):
     def make(self):
         self.jj("status")  # so that jj knows the files
         return subprocess.run(
-            [sys.executable, "-B", "verification/reading_list.py", "--write"],
+            [sys.executable, "-B", "formalization/reading_list.py", "--write"],
             cwd=self.root, capture_output=True, text=True)
 
     def page(self, name):

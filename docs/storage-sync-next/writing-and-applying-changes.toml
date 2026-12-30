@@ -33,7 +33,7 @@ section = "writing-a-change"
 text = "advances the clock once, as one local event"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
-  "verification/stores/compare.py#receive_run",
+  "formalization/stores/compare.py#receive_run",
 ]
 gap = "The comparison checks the exact event for Swift writes."
 
@@ -48,11 +48,11 @@ section = "writing-a-change"
 text = "applies the change's actions to the tables in order, by the same rules as for received changes"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#names what the same change created by its index, and leaves no tombstone",
-  "verification/stores/compare.py#edit",
+  "formalization/stores/compare.py#edit",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#largeChanges",
-  "verification/stores/compare.py#edit",
+  "formalization/stores/compare.py#edit",
 ]
 gap = "Final states do not pin the internal sequence."
 
@@ -61,9 +61,9 @@ section = "writing-a-change"
 text = "updates the node times"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#times",
-  "verification/stores/compare.py#edit",
+  "formalization/stores/compare.py#edit",
 ]
-ge = ["verification/stores/compare.py#edit"]
+ge = ["formalization/stores/compare.py#edit"]
 
 [[rule]]
 section = "writing-a-change"
@@ -113,7 +113,7 @@ gap = "Part count does not establish the exact boundaries."
 section = "writing-a-change"
 text = "It computes the id, and fills in the change's row, with `not_sent = 1`"
 ge = [
-  "verification/import/result.py#read",
+  "formalization/import/result.py#read",
   "cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
@@ -122,8 +122,8 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsO
 section = "writing-a-change"
 text = "It records the change in `meta.previous`."
 ge = [
-  "verification/import/result.py#read",
-  "verification/stores/compare.py#edit",
+  "formalization/import/result.py#read",
+  "formalization/stores/compare.py#edit",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
 
@@ -230,7 +230,7 @@ text = "in any state but 0: the device has it already, and it is skipped"
 formal = ["merge.json#waits-twice"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeThatIsHeld",
-  "verification/stores/compare.py#receive_run",
+  "formalization/stores/compare.py#receive_run",
 ]
 ge = "-"
 gap = "No isolated repeated pending change is asserted."
@@ -320,7 +320,7 @@ section = "the-steps"
 text = "Advance the clock once, by the receive rule"
 formal = ["merge.json#two-in-a-row", "merge.json#valid"]
 ge = "-"
-app = ["verification/stores/compare.py#receive_run"]
+app = ["formalization/stores/compare.py#receive_run"]
 gap = "The Python store model advances the clock before applying actions."
 
 [[rule]]

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if (( $# > 1 )) || [[ $# == 1 && $1 != --lean-only ]]; then
-  echo "Usage: bash verification/check.sh [--lean-only]" >&2
+  echo "Usage: bash formalization/check.sh [--lean-only]" >&2
   exit 2
 fi
 

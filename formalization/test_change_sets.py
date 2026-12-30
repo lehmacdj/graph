@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A log is a set of changes, named by their hashes.
 
-The results are in docs/storage-sync-verification.md (Changes named by their
+The results are in docs/storage-sync-formalization.md (Changes named by their
 hashes).
 
 - A change is named by the hash of its bytes: the device id, the change that
@@ -95,7 +95,7 @@ Faults
   format  devices with the newer program may write segments of a newer
           format, which the others can't read
 
-Repeat the counts with: python3 verification/test_change_sets.py RUNS
+Repeat the counts with: python3 formalization/test_change_sets.py RUNS
 """
 import random
 import sys

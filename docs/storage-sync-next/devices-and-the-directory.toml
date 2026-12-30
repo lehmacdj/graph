@@ -324,7 +324,7 @@ ge = "-"
 
 [[rule]]
 section = "who-writes-a-status"
-text = "If a device's own retired status disappears [before it has read it](../storage-sync-verification.md#recreating-a-missing-status), the device goes on as a live one."
+text = "If a device's own retired status disappears [before it has read it](../storage-sync-formalization.md#recreating-a-missing-status), the device goes on as a live one."
 ge = "-"
 
 [[rule]]

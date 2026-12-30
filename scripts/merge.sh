@@ -11,7 +11,7 @@
 # code 0 if they landed, 3 if a dry run passed, 2 for wrong usage; after any
 # other, main is as it was, or the result says that someone else moved it too. It
 # never pushes. On top of what lands comes a commit with the reading list of
-# rules and tests (verification/reading_list.py), if that changed.
+# rules and tests (formalization/reading_list.py), if that changed.
 #
 # Copies of the commits are tested in a jj workspace of its own,
 # tmp/landing/ws in the default workspace, and land as they are. What the
@@ -150,13 +150,13 @@ suites_for() { # <from> <to>
   files=$(g diff --name-only --no-renames "$1" "$2") || return
   while IFS= read -r file; do
     case $file in
-      docs/storage-sync-vectors/*) echo verification ge graphkit ;;
+      docs/storage-sync-vectors/*) echo formalization ge graphkit ;;
       docs/storage-sync-next/local-database.md) echo ge graphkit ;;
-      verification/*) echo verification ;;
+      formalization/*) echo formalization ;;
       docs/* | *.md) ;; # these are always checked
       # The suites of ge and GraphKit each run the program of the other, too.
       cli/*) echo ge graphkit ;;
-      Nodal/GraphKit/*) echo verification catalyst ge graphkit nodal ;;
+      Nodal/GraphKit/*) echo formalization catalyst ge graphkit nodal ;;
       Nodal/*) echo catalyst nodal ;;
       shared/* | scripts/*sqlite*) echo catalyst ge graphkit nodal ;;
       *) echo "no suite tests $file" >&2 ;;
@@ -217,8 +217,8 @@ check_quickly() {
     must ormolu '' ormolu --color never --check-idempotence --mode check \
       "${haskell[@]}"
   fi
-  must rules '' python3 -B verification/check_rules.py
-  must reading-list '' python3 -B verification/reading_list.py
+  must rules '' python3 -B formalization/check_rules.py
+  must reading-list '' python3 -B formalization/reading_list.py
   must docs '' python3 -B docs/check-docs.py
 }
 
@@ -239,7 +239,7 @@ test_copies() {
   done
   say "suites to run:${missing:- none}"
 
-  if has "$missing" verification; then
+  if has "$missing" formalization; then
     needs lean java timeout
     export TLA2TOOLS=${TLA2TOOLS:-$HOME/.local/share/tla/tla2tools-1.7.4.jar}
     [[ -e $TLA2TOOLS ]] || stop "TLA2TOOLS must be the path of tla2tools.jar"
@@ -282,7 +282,7 @@ test_copies() {
     passed catalyst built
   fi
 
-  suite verification '' bash verification/check.sh
+  suite formalization '' bash formalization/check.sh
   suite ge cli env "XDG_DATA_HOME=$state/xdg" "GRAPH_SYNCD_FOR_TESTS=${syncd:-}" \
     ../scripts/on-ram-disk.sh stack test --fast --pedantic
   suite graphkit Nodal/GraphKit env "XDG_DATA_HOME=$state/xdg" "GE=${ge:-}" \
@@ -311,7 +311,7 @@ keep_results() { # <commit tested before>
 
 write_reading_list() {
   local changed
-  must reading-list '' python3 -B verification/reading_list.py --write
+  must reading-list '' python3 -B formalization/reading_list.py --write
   changed=$(w diff --name-only docs/reading-list)
   [[ $changed ]] || return 0
   w commit -m "Update the reading list" docs/reading-list
@@ -457,7 +457,7 @@ main() {
   done
 }
 
-all_suites='verification catalyst ge graphkit nodal'
+all_suites='formalization catalyst ge graphkit nodal'
 private='description(regex:"^priv(|ate)[^:]*:")'
 reason='' published='' landed='' passed_dry='' dropped='' warnings='' results='' logs='' sim=''
 trap finish EXIT

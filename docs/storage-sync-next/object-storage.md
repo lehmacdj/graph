@@ -74,7 +74,7 @@ Every write of a status or of the directory is conditional. It carries `If-Match
 - **Retrying a status or directory write.** After such a failure, back off and read the object again. [AGENT CHOICE: conditional-write-failures] If the ETag changed, handle the new version as after a 412, including any reason to stop. [AGENT CHOICE: conditional-write-failures] If it still matches the original read, the writer may retry the original proposal if that write is still allowed. [AGENT CHOICE: conditional-write-failures] If a conditional create now finds an object, process that version as after a 412. [AGENT CHOICE: conditional-write-failures]
 - **A missing own status.** If the engine finds its own status absent, it creates one with `If-None-Match: *` at once, unless its `device` row says that the id is retired (see [Who writes a status](devices-and-the-directory.md#who-writes-a-status)).
 
-Reading a fresh ETag alone [can undo a retirement](../storage-sync-verification.md#retrying-a-conditional-write) if the writer sends its old proposal unchanged. For a directory addition, add the id to the directory as read again. If the id is there already, that addition is done.
+Reading a fresh ETag alone [can undo a retirement](../storage-sync-formalization.md#retrying-a-conditional-write) if the writer sends its old proposal unchanged. For a directory addition, add the id to the directory as read again. If the id is there already, that addition is done.
 
 ## Segments
 

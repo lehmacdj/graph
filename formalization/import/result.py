@@ -8,7 +8,7 @@ import sys
 
 import rules
 
-sys.path.insert(0, str(rules.ROOT_DIR / "verification"))
+sys.path.insert(0, str(rules.ROOT_DIR / "formalization"))
 import graph_log  # noqa: E402
 
 INLINE = 1024

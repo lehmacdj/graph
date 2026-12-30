@@ -28,7 +28,7 @@ DOCS = os.path.dirname(os.path.abspath(__file__))
 # The specification: an entry page and a directory of chapter files.
 SPEC = ['storage-sync-next.md', 'storage-sync-next/*.md']
 # Files whose links are checked.
-LINKED = SPEC + ['storage-sync-verification.md', 'CLAUDE.md']
+LINKED = SPEC + ['storage-sync-formalization.md', 'CLAUDE.md']
 
 OPEN_FIELDS = ['Question', 'The text assumes', 'Details']
 NAMES = r'[a-z0-9]+(?:-[a-z0-9]+)*'

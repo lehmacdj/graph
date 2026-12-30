@@ -107,8 +107,8 @@ gap = "Persistence and length do not establish fresh randomness."
 [[rule]]
 section = "identifiers"
 text = "All programs on one device that open the same database share its device id"
-app = ["verification/stores/compare.py#edit"]
-ge = ["verification/stores/compare.py#edit"]
+app = ["formalization/stores/compare.py#edit"]
+ge = ["formalization/stores/compare.py#edit"]
 gap = "The Swift store and ge edit the same database without the app UI."
 
 [[rule]]
@@ -300,8 +300,8 @@ formal = ["merge.json#order-by-id"]
 [[rule]]
 section = "the-hybrid-logical-clock"
 text = "**The clock's state** `(wall, counter)` is stored in the database."
-app = ["verification/stores/compare.py#edit"]
-ge = ["verification/stores/compare.py#edit"]
+app = ["formalization/stores/compare.py#edit"]
+ge = ["formalization/stores/compare.py#edit"]
 
 [[rule]]
 section = "the-hybrid-logical-clock"
@@ -391,9 +391,9 @@ section = "the-hybrid-logical-clock"
 text = "An edit's change carries the new state as its timestamp"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
-  "verification/stores/compare.py#edit",
+  "formalization/stores/compare.py#edit",
 ]
-ge = ["verification/stores/compare.py#edit"]
+ge = ["formalization/stores/compare.py#edit"]
 
 [[rule]]
 section = "the-hybrid-logical-clock"
@@ -438,7 +438,7 @@ ge = "-"
 [[rule]]
 section = "what-the-clock-is-for"
 text = "A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time."
-app = ["verification/engine/swift/main.swift#checkOrder"]
+app = ["formalization/engine/swift/main.swift#checkOrder"]
 formal = [
   "lean/Clock.lean#causes_before",
   "lean/Clock.lean#half_is_enough",
@@ -480,7 +480,7 @@ section = "drift"
 text = "a state that is far ahead doesn't count"
 ge = ["cli/src/DAL/Log/StoreSpec.hs#leaves a time that is far ahead, even the last one"]
 app = [
-  "verification/engine/swift/main.swift#checkTime",
+  "formalization/engine/swift/main.swift#checkTime",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#ownClockFarAhead",
 ]
 formal = ["cbor-and-clocks.json#local-ten-years-ahead"]

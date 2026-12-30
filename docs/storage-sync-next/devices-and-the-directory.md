@@ -48,7 +48,7 @@ A status is written only in two ways, and always with a conditional write (see O
 
 Once a device has read its own status as retired, it never writes a live status under that id again.
 
-**Readers believe the bucket about other devices.** They keep no record that overrides a status they can read. A device may see an id that it had seen retired shown as live again. It then adds a `retirement lost` notice, which says that the user can retire it again. If a device's own retired status disappears [before it has read it](../storage-sync-verification.md#recreating-a-missing-status), the device goes on as a live one. Retiring doesn't take away a device's access. A device given away with its key and credential could go on downloading and uploading edits, so erase it or [revoke its bucket credential](encryption.md#a-lost-or-stolen-device) first.
+**Readers believe the bucket about other devices.** They keep no record that overrides a status they can read. A device may see an id that it had seen retired shown as live again. It then adds a `retirement lost` notice, which says that the user can retire it again. If a device's own retired status disappears [before it has read it](../storage-sync-formalization.md#recreating-a-missing-status), the device goes on as a live one. Retiring doesn't take away a device's access. A device given away with its key and credential could go on downloading and uploading edits, so erase it or [revoke its bucket credential](encryption.md#a-lost-or-stolen-device) first.
 
 A lost status needs no repair by others. A device that still syncs writes its own again: a discovery that finds it missing or junk makes a status write due at once.
 

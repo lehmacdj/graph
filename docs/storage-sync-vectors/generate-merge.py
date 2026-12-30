@@ -2,7 +2,7 @@
 """Generate merge.json, the shared test vectors of
 docs/storage-sync-next/merge-semantics.md: what a set of changes amounts to.
 
-The results come from verification/graph_log.py, a model that was written from
+The results come from formalization/graph_log.py, a model that was written from
 the specification alone, independent of both implementations. For each vector
 except the random ones, this file also says by hand what has to come out, and
 the generator fails if the model gives something else. It also fails if the
@@ -20,7 +20,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 _spec = importlib.util.spec_from_file_location(
     "graph_log",
-    Path(__file__).resolve().parents[2] / "verification/graph_log.py")
+    Path(__file__).resolve().parents[2] / "formalization/graph_log.py")
 g = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(g)
 

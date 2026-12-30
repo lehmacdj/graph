@@ -1,6 +1,6 @@
 # SQLite storage and sync: the design to build
 
-This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that states the rules. Where a chapter names a definition in `verification/lean/`, that definition is the exact rule.
+This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that states the rules. Where a chapter names a definition in `formalization/lean/`, that definition is the exact rule.
 
 `ge` and Nodal create and edit SQLite graphs, and graphs of node files stay the default. The sync engine is in `Nodal/GraphKit/`, and the service `graph-syncd` runs it, so far only with test data. [Implementation plan](storage-sync-next/implementation-plan.md) says what is left.
 
@@ -17,7 +17,7 @@ Both programs refuse databases of the prototype that came before this design. It
 
 A marker covers the sentence or bullet it ends. A reference such as "see Encryption: Names" means the section Names in the chapter Encryption.
 
-**What checks each rule.** The files in `verification/rules/` name the proofs, models and tests for the rules of each chapter that states behavior, and `python3 verification/check_rules.py --gaps` lists what nothing checks, or only in part. The [verification tracker](storage-sync-verification.md) has the results, their assumptions and the work still to do.
+**What checks each rule.** The `.toml` file beside each chapter that states behavior names the proofs, models and tests for its rules, and `python3 formalization/check_rules.py --gaps` lists what nothing checks, or only in part. The [formalization tracker](storage-sync-formalization.md) has the results, their assumptions and the work still to do.
 
 ## Chapters
 

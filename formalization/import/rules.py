@@ -19,7 +19,7 @@ import unicodedata
 
 ROOT_DIR = next(p for p in pathlib.Path(__file__).resolve().parents
                 if (p / "shared" / "system-nodes.json").exists()
-                and (p / "verification" / "graph_log.py").exists())
+                and (p / "formalization" / "graph_log.py").exists())
 TABLE = json.loads((ROOT_DIR / "shared/system-nodes.json").read_text())
 BY_NAME = {n["name"]: n["id"] for n in TABLE["nodes"]}
 ROOT, ORIGIN = BY_NAME["system-nodes"], BY_NAME["origin"]

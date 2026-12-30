@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Which rule of the specification is checked by what.
 
-    python3 verification/check_rules.py            checks the files, and counts
-    python3 verification/check_rules.py --gaps     lists what nothing covers
+    python3 formalization/check_rules.py            checks the files, and counts
+    python3 formalization/check_rules.py --gaps     lists what nothing covers
 
-rules/<chapter>.toml belongs to docs/storage-sync-next/<chapter>.md:
+docs/storage-sync-next/<chapter>.toml belongs to <chapter>.md beside it:
 
     [[rule]]
     section = "node-data"         # the anchor of the rule's section
@@ -18,7 +18,7 @@ rules/<chapter>.toml belongs to docs/storage-sync-next/<chapter>.md:
     section = "scope"
     why = "It states no behaviour."
 
-formal are proofs, models and test vectors, relative to verification/ or to
+formal are proofs, models and test vectors, relative to formalization/ or to
 docs/storage-sync-vectors/. ge and app are tests of the two programs. "-" there
 says that the rule doesn't concern the program. Vectors that a program's tests
 load count for it, so they needn't be named again.
@@ -163,9 +163,9 @@ def main():
         if name and name not in known[path]:
             errors.append("%s: %s has no %s" % (where, file, name))
 
-    for file in sorted((HERE / "rules").glob("*.toml")):
-        chapter = sections(CHAPTERS / (file.stem + ".md"))
-        links = (CHAPTERS / (file.stem + ".md")).read_text()
+    for file in sorted(CHAPTERS.glob("*.toml")):
+        chapter = sections(file.with_suffix(".md"))
+        links = file.with_suffix(".md").read_text()
         listed = tomllib.loads(file.read_text())
         seen = set()
         for skipped in listed.get("skip", ()):
@@ -180,7 +180,7 @@ def main():
             if set(rule) - KEYS:
                 errors.append("%s: unknown keys" % where)
             if section.startswith("lean/"):
-                if "/verification/%s)" % section not in links:
+                if "/formalization/%s)" % section not in links:
                     errors.append("%s: the chapter has no link" % where)
                 if not (HERE / section).is_file() or \
                         text not in plain((HERE / section).read_text()):

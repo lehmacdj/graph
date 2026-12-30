@@ -2,7 +2,7 @@
 section = "operations"
 text = "Every change is one entry of the log."
 ge = [
-  "verification/import/result.py#read",
+  "formalization/import/result.py#read",
   "cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
@@ -350,7 +350,7 @@ formal = [
 section = "the-operation-map"
 text = "previous: the id of the change that the same database wrote before this one; absent in the first"
 ge = [
-  "verification/import/result.py#read",
+  "formalization/import/result.py#read",
   "cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation"]
@@ -538,7 +538,7 @@ formal = [
   "operations.json#import",
   "operations.json#add-edge",
 ]
-app = ["verification/stores/compare.py#receive_run"]
+app = ["formalization/stores/compare.py#receive_run"]
 gap = "The generated writes check the supplied flag, not which commands request it."
 
 [[rule]]
@@ -658,7 +658,7 @@ formal = [
 section = "the-import-flag"
 text = "Only the import of node files sets it."
 ge = [
-  "verification/import/result.py#read",
+  "formalization/import/result.py#read",
   "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
 ]
 app = "-"
@@ -946,7 +946,7 @@ formal = [
   "operations.json#set-data-inline",
   "operations.json#inline-other-hash",
 ]
-ge = ["verification/import/result.py#blobs"]
+ge = ["formalization/import/result.py#blobs"]
 gap = "Non-inline bytes are compared for node-file imports only."
 
 [[rule]]
@@ -1012,7 +1012,7 @@ gap = "The upload order is exercised with a large value only."
 section = "set-data"
 text = "Writers include key 4 for content of at most 1 KiB"
 ge = [
-  "verification/import/result.py#read",
+  "formalization/import/result.py#read",
   "cli/src/DAL/Log/Blobs.hs#keeps content over 1 KiB as a blob, named by SHA-256",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]

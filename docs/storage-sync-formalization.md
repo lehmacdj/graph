@@ -1,4 +1,4 @@
-# Storage and sync verification
+# Storage and sync formalization
 
 The [specification](storage-sync-next.md) owns the rules. This tracker records evidence and outstanding work. The first checks target the design at `7a465e129`. A proof covers only its definitions and assumptions.
 
@@ -28,13 +28,13 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 
 ## Rules and what checks them
 
-[verification/rules](../verification/rules) lists the rules of each chapter, in the chapter's words, with the proofs, models, vectors and tests that would fail if the rule were broken. [check_rules.py](../verification/check_rules.py) fails if a chapter no longer has the words, if evidence is gone, or if a section has no rule. So a rule that changes has to be compared with its evidence again. `python3 verification/check_rules.py --gaps` prints what nothing checks, or only in part, and the counts.
+The `.toml` file beside each chapter in [storage-sync-next](storage-sync-next) lists its rules, in the chapter's words, with the proofs, models, vectors and tests that would fail if the rule were broken. [check_rules.py](../formalization/check_rules.py) fails if a chapter no longer has the words, if evidence is gone, or if a section has no rule. So a rule that changes has to be compared with its evidence again. `python3 formalization/check_rules.py --gaps` prints what nothing checks, or only in part, and the counts.
 
 Agents made the lists by reading the chapters and the tests. A second one checked 69 pieces of evidence for 45 rules, taken at random: 46 would fail if the rule were broken, 19 check only a part of it that the list didn't say, and 4 don't check it. Those are corrected, but the rest will have as many. So the lists show well what nothing checks, and less well what is checked whole. No test was run with the rule broken, unless a section below says so.
 
 ## Merge semantics
 
-**Proved in Lean.** [Graph.lean](../verification/lean/Graph.lean) defines what a set of changes amounts to: the live edges, node tags and data versions, the nodes that exist, the value of their data, and their times. Separately, it defines what a device does with each change that arrives, with its tables and tombstones, by [the steps](storage-sync-next/writing-and-applying-changes.md#the-steps).
+**Proved in Lean.** [Graph.lean](../formalization/lean/Graph.lean) defines what a set of changes amounts to: the live edges, node tags and data versions, the nodes that exist, the value of their data, and their times. Separately, it defines what a device does with each change that arrives, with its tables and tombstones, by [the steps](storage-sync-next/writing-and-applying-changes.md#the-steps).
 
 - **The device computes what the set amounts to** (`receiveAll_holds`), whatever arrives, in whatever order and however often. That includes removals before their adds, changes that remove what they added themselves, invalid changes, and changes that first wait for a newer program. A tombstone stays exactly as long as the change of its tag isn't applied.
 - **Devices that hold the same changes show the same graph** (`convergence`).
@@ -43,7 +43,7 @@ Agents made the lists by reading the chapters and the tests. A second one checke
 
 The proofs assume that equal ids mean equal bytes, that programs judge the same change alike unless one waits, and that no action lists its own tag or a later one of its change, which the format rules out.
 
-**The definitions are run, too.** A proof can't show that a rule was written down wrongly. So [test_lean_graph.py](../verification/test_lean_graph.py) runs the device of Graph.lean on the [merge vectors](storage-sync-vectors/README.md) and 300 random histories, each forwards, backwards, and shuffled with everything arriving twice. The stores of both programs pass the same vectors. Six mistakes in the definitions, such as counting a label as touched or not clamping a time, leave the proofs intact, and each fails this test.
+**The definitions are run, too.** A proof can't show that a rule was written down wrongly. So [test_lean_graph.py](../formalization/test_lean_graph.py) runs the device of Graph.lean on the [merge vectors](storage-sync-vectors/README.md) and 300 random histories, each forwards, backwards, and shuffled with everything arriving twice. The stores of both programs pass the same vectors. Six mistakes in the definitions, such as counting a label as touched or not clamping a time, leave the proofs intact, and each fails this test.
 
 Not in the proof: the device's clock, the order in which versions are listed, twins, and what programs write.
 
@@ -51,7 +51,7 @@ Not in the proof: the device's clock, the order in which versions are listed, tw
 
 These check the [clock's rule](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock): no change waits, and a device leaves out times that are more than `maxDrift` ahead of its own clock.
 
-**Proved in Lean.** [Clock.lean](../verification/lean/Clock.lean) takes the steps of all devices in the order in which they really happen. Each starts from the results of earlier steps: the device's own state, a change that arrives, the state in a database that was copied or went back, or the first state `(0, 0)`. Suppose that no clock ever shows a time more than `maxDrift` before one that any clock, its own included, showed earlier. Then every change is later than each change that it could have seen (`causes_before`). It is enough that every clock is always within half of `maxDrift` of the real time (`half_is_enough`).
+**Proved in Lean.** [Clock.lean](../formalization/lean/Clock.lean) takes the steps of all devices in the order in which they really happen. Each starts from the results of earlier steps: the device's own state, a change that arrives, the state in a database that was copied or went back, or the first state `(0, 0)`. Suppose that no clock ever shows a time more than `maxDrift` before one that any clock, its own included, showed earlier. Then every change is later than each change that it could have seen (`causes_before`). It is enough that every clock is always within half of `maxDrift` of the real time (`half_is_enough`).
 
 - **The bound is exact.** With one millisecond more, an effect can come before its cause (`one_more_fails`).
 - **Differences and setbacks add up.** It isn't enough that any two clocks differ by less than `maxDrift` and that each is set back by less than it (`apart_and_set_back_fails`). A shows 50 s and B shows 0. A writes a change. Then both are set back by 50 s. A's change is 100 s ahead of B's clock, so B leaves its time out, and B's answer is dated before it.
@@ -62,7 +62,7 @@ These check the [clock's rule](storage-sync-next/identifiers-and-clocks.md#the-h
 
 The theorem on the order has no limits of wall times. They change a step only in the last millisecond (`receive_is_stamp`). The proof leaves out times that no clock showed, such as those of a faulty program.
 
-**The rules are run, too.** The chapter leaves the exact steps to `edit` and `receive` in Clock.lean. [test_lean_clock.py](../verification/test_lean_clock.py) runs both on the [clock's vectors](storage-sync-vectors/cbor-and-clocks.json), which the tests of `ge` and of the Swift program load too.
+**The rules are run, too.** The chapter leaves the exact steps to `edit` and `receive` in Clock.lean. [test_lean_clock.py](../formalization/test_lean_clock.py) runs both on the [clock's vectors](storage-sync-vectors/cbor-and-clocks.json), which the tests of `ge` and of the Swift program load too.
 
 **Whole engines with wrong clocks.** The [Swift engine](#the-swift-engine-with-random-faults) ran with clocks that are set again and again: right, up to 5 minutes off, or up to 10 years off, in both directions. Local states were rebuilt at any time and at the end. All rows but the last have crashes and copies. The first column of runs is `496cd81f`, the second `7d4f0435`, whose engine has later fixes.
 
@@ -86,7 +86,7 @@ The theorem on the order has no limits of wall times. They change a step only in
 
 ## Who created the directory?
 
-**The first write and the restart are separate checks.** [FirstDirectory.tla](../verification/tla/FirstDirectory.tla) starts after the local [`ge sync add` step](storage-sync-next/local-database.md#modes). Each copy has the same graph id and can use the graph's one key. The question is whether it may clear `first_sync_pending` and start the ordinary engine. Admission alone doesn't imply a successful status write or an upload.
+**The first write and the restart are separate checks.** [FirstDirectory.tla](../formalization/tla/FirstDirectory.tla) starts after the local [`ge sync add` step](storage-sync-next/local-database.md#modes). Each copy has the same graph id and can use the graph's one key. The question is whether it may clear `first_sync_pending` and start the ordinary engine. Admission alone doesn't imply a successful status write or an upload.
 
 **A counterexample at `a66952c4` (`first-member`).** No lost reply, crash or reused device id is needed.
 
@@ -97,13 +97,13 @@ The theorem on the order has no limits of wall times. They change a step only in
 
 The same test can admit A after a restart. The model ends at admission. By the own-remote rule, a retired status already written by B would retire A. A user-requested [rejoin](storage-sync-next/retiring-pausing-and-rejoining.md#rejoining) could then publish A's branch in B's graph without going through the merge checks. Between the directory addition and retirement, A's status may still be absent. The model doesn't check either consequence or how to resume shared history after the gate clears.
 
-**How much can the ids say?** [Directory.lean](../verification/lean/Directory.lean) assumes an initial singleton, distinct device ids, arbitrary additions and no removals or outside loss. Only the resulting set and the engine's own id are known. Every member is a possible creator (`possible_iff`). On a nonempty set the most permissive safe test is exactly the engine's own singleton (`sole_safe`, `safe_le_sole`). No such test also recovers every real creator (`no_safe_recovery`). A list sorted by id gives no more evidence.
+**How much can the ids say?** [Directory.lean](../formalization/lean/Directory.lean) assumes an initial singleton, distinct device ids, arbitrary additions and no removals or outside loss. Only the resulting set and the engine's own id are known. Every member is a possible creator (`possible_iff`). On a nonempty set the most permissive safe test is exactly the engine's own singleton (`sole_safe`, `safe_le_sole`). No such test also recovers every real creator (`no_safe_recovery`). A list sorted by id gives no more evidence.
 
 | Evidence after a lost reply | Result in the model |
 |---|---|
 | Own id alone | Excludes the losing original after B adds it (`first-sole`). Can stop the winner if another device joins before it rereads (`first-expand`). Two attempts using the same id can both enter (`first-clone`). |
 | Evidence of each exact sealed request, saved before sending | Distinguishes separate attempts even under one device id, assuming distinct bytes (`first-body`). A directory addition changes the bytes and can strand the winner (`first-changed`). |
-| Distinct attempt id saved locally and preserved in every directory rewrite | Distinguishes attempts after a join, with shared history or under one device id (`first-stamp`, `first-shared-stamp`, `first-distinct`). If all requests of an attempt share the id, it also passes with failed and late requests, with shared history or an unrelated join (`first-stamp-late`, `first-stamp-join`). A copy made after the id was saved recognizes the other's create as its own (`first-stamp-copied`). [The Lean variant](../verification/lean/Directory.lean) covers a preserved creator id when device ids already distinguish attempts. |
+| Distinct attempt id saved locally and preserved in every directory rewrite | Distinguishes attempts after a join, with shared history or under one device id (`first-stamp`, `first-shared-stamp`, `first-distinct`). If all requests of an attempt share the id, it also passes with failed and late requests, with shared history or an unrelated join (`first-stamp-late`, `first-stamp-join`). A copy made after the id was saved recognizes the other's create as its own (`first-stamp-copied`). [The Lean variant](../formalization/lean/Directory.lean) covers a preserved creator id when device ids already distinguish attempts. |
 
 **A late commit.** The first create times out. A read sees nothing and the engine prepares a fresh request. Now the first commits and the second loses. Checking only the latest envelope can strand the winner (`first-latest`). Keeping evidence of every request until the outcome is settled passed with failures before or after commit (`first-body-retry`) and with late commits (`first-late`). These runs allow two copies and publication of shared history by the winner. The runs with saved envelopes exclude unrelated joins.
 
@@ -120,7 +120,7 @@ The [chosen test](storage-sync-next/encryption.md#keys-when-a-graph-is-first-syn
 
 ## Retrying a conditional write
 
-**Counterexamples at `b0491f95`.** A [conditional write](storage-sync-next/object-storage.md#conditional-writes) is protected by the ETag of a version the writer has read. [StatusRetry.tla](../verification/tla/StatusRetry.tla) tests an ambiguity in “after reading the object again”. If the writer copies just the ETag into the retry and sends its old body, the condition can succeed even though the body ignores someone else's write.
+**Counterexamples at `b0491f95`.** A [conditional write](storage-sync-next/object-storage.md#conditional-writes) is protected by the ETag of a version the writer has read. [StatusRetry.tla](../formalization/tla/StatusRetry.tla) tests an ambiguity in “after reading the object again”. If the writer copies just the ETag into the retry and sends its old body, the condition can succeed even though the body ignores someone else's write.
 
 1. The phone prepares to announce head 120. The Mac prepares to retire the phone at head 100. Both read the same live status.
 2. The phone's first PUT fails before it commits. The Mac's PUT commits, retiring the phone.
@@ -137,7 +137,7 @@ If the phone's announcement **commits but the response is lost**, the Mac can re
 - Keep the original condition with the original body. A changed object gives a 412 when the condition is evaluated. This can cost another round trip (`retry-same`, `retry-replay`).
 - The [engine choice](storage-sync-next/object-storage.md#conditional-writes) is to reread. With an unchanged ETag and the write still allowed, retry the original proposal. On a change, process what came back before using its ETag. This can require changing the body or stopping altogether. For example, rebuild a retirement from the new head, stop a live write if retired, or add an id to the directory now present (`retry-checked`, `retry-union`).
 
-**Proved in Lean.** [Status.lean](../verification/lean/Status.lean) considers the head and retirement bit of a readable status. A read is sufficient for **every** modeled proposal to preserve the current facts exactly when it covers at least the current head and already reflects any current retirement. A retirement preserves a stale low head, and a live announcement can lose a retirement. The proposals are an announcement, a retirement, and a restore that raises a head, sets a lost retirement again, or both. For arbitrarily many successful conditional writes made from matching reads, the head never falls and a retirement stays set, assuming equal ETags for this object imply equal values of both fields. This includes a successful PUT whose response never arrives.
+**Proved in Lean.** [Status.lean](../formalization/lean/Status.lean) considers the head and retirement bit of a readable status. A read is sufficient for **every** modeled proposal to preserve the current facts exactly when it covers at least the current head and already reflects any current retirement. A retirement preserves a stale low head, and a live announcement can lose a retirement. The proposals are an announcement, a retirement, and a restore that raises a head, sets a lost retirement again, or both. For arbitrarily many successful conditional writes made from matching reads, the head never falls and a retirement stays set, assuming equal ETags for this object imply equal values of both fields. This includes a successful PUT whose response never arrives.
 
 **Scope.** TLC has two writers, one object, distinct ETags per write, one possible ambiguous outcome per writer before or after commit, and otherwise successful operations or a failed condition. Every non-stuttering run has finitely many steps, so weak fairness of the next step suffices. A previously written matching head already confirms the phone's exact segment in this example. The checks don't cover other status fields, local pruning, conflicting copies, the rejoin boundary, key loss, missing objects or rollback. The errors model outcomes without assuming how any provider chooses an HTTP code.
 
@@ -154,11 +154,11 @@ Before a device leaves its bucket in a merge, it [looks at it once more](storage
 
 ## Changes named by their hashes
 
-In the earlier design, a tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) Now a change is named by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../verification/test_change_sets.py) states the rules.
+In the earlier design, a tag names a place in a device's log, and two databases can put different edits into one place. A removal can then hide an edit that its writer never saw. In the whole engines, 246 announced removals did that in 20,000 runs with copies that nothing noticed. (The script that counted them isn't in the repository.) Now a change is named by a hash of its bytes, so that a log is a set of changes and nothing is ever renumbered. The docstring of [test_change_sets.py](../formalization/test_change_sets.py) states the rules.
 
-The runs check that devices end with the same changes and the right facts, and that no step of a program destroys the last copy of a change. Each count is out of 20,000 runs. Repeat them with `python3 verification/test_change_sets.py 20000`.
+The runs check that devices end with the same changes and the right facts, and that no step of a program destroys the last copy of a change. Each count is out of 20,000 runs. Repeat them with `python3 formalization/test_change_sets.py 20000`.
 
-**Proved in Lean.** [Sync.lean](../verification/lean/Sync.lean) has any number of databases, buckets and changes. Databases are edited, copied, go back, move and are repaired at any time, and their engines stop anywhere.
+**Proved in Lean.** [Sync.lean](../formalization/lean/Sync.lean) has any number of databases, buckets and changes. Databases are edited, copied, go back, move and are repaired at any time, and their engines stop anywhere.
 
 - **While no bucket loses anything, no database takes a change for sent that its bucket lacks** (`always_clean`). So it reports no loss that isn't one, if it reports only what a second listing lacks, too (`no_false_report`). With one listing it would (`one_listing_fails`).
 - **After a loss, one repair is enough for each database** (`repair_cleans`, `clean_step`), until something else is lost or an older copy takes its place. The mark must come after everything that was downloaded is stored. A download from before the loss that is stored later takes the lost change for sent (`old_download_undoes_repair`).
@@ -210,7 +210,7 @@ If the lost status had retired the device, and the device never read that, nothi
 
 ### Joining, merging and later features
 
-**What a join holds, proved in Lean.** A listing isn't one moment: it comes in pages while others upload. [Join.lean](../verification/lean/Join.lean) proves that a device which has read every segment of a listing holds every change that the bucket had when that listing began, whatever is uploaded meanwhile and however often the device stopped before (`joined_holds`). That assumes that the bucket loses nothing and that each segment can be read.
+**What a join holds, proved in Lean.** A listing isn't one moment: it comes in pages while others upload. [Join.lean](../formalization/lean/Join.lean) proves that a device which has read every segment of a listing holds every change that the bucket had when that listing began, whatever is uploaded meanwhile and however often the device stopped before (`joined_holds`). That assumes that the bucket loses nothing and that each segment can be read.
 
 **Reading a log to its count.** A discovery reads every listed segment, [also one that ends above the count](storage-sync-next/discovery-and-upload.md#discovery). If it skipped those, it could pass a change that it doesn't have, however long the later program waits before it deletes a segment: the reader knows an older count, or that program has merged what a refused upload left above the count (`count_hides_a_change`). A daily listing finds such a change, and the next discovery does if the count has risen. If the reader reads all that it lists, it holds every announced change up to the count (`read_to_covers`). The replacing segment has to end where the last one that it replaces does, or later. The runs show the same with a program that waits, failed downloads, and no daily listing:
 
@@ -241,7 +241,7 @@ A device also has to wait for the segments above the count before it moves `read
 - With merging that deletes, a second model needed a second round of repairs in 13 of 60,000 runs. A merge deletes a segment after the one that replaces it was lost. (That model isn't in the repository.) These runs stop the merges that began before the repair, so they don't reach it.
 - Leaving the tombstones of missing changes out of snapshots didn't fail. So these runs don't show that the rule is needed.
 
-**Requests.** [segment_requests.py](../verification/segment_requests.py) counts them for a synthetic year of 124,000 changes in 72,926 uploads by four devices. The times assume 85 ms for each request, and no time for the transfer.
+**Requests.** [segment_requests.py](../formalization/segment_requests.py) counts them for a synthetic year of 124,000 changes in 72,926 uploads by four devices. The times assume 85 ms for each request, and no time for the transfer.
 
 | | Listings | Fetches | With 6 at once | With 16 at once |
 |---|---|---|---|---|
@@ -265,13 +265,13 @@ In the runs above, an edit is flushed only before it is uploaded. A failure undo
 
 So devices agree whatever is undone: the device finds its own changes in the bucket and reads them again. In the design with positions, 32 of 24,000 runs failed unless every edit was flushed. What the [flush of every edit](storage-sync-next/local-database.md#durability) still gives is that an edit survives which the user saw succeed. An undone edit that nobody else holds is lost, and these runs don't count it. Flushing files, the configuration and a new device id isn't modelled.
 
-**A new graph gets its name last.** [flushes/check.py](../verification/flushes/check.py) runs `ge` with a library that writes down each write, flush and rename. In six imports of random graphs of node files, and a backup of each, every file, every directory and the database had been flushed fully since its last change when the graph got its name, and the directory above it was afterwards. The build has the commit "Keep every tag and place in a list in the import of node files". As a control, leaving any one of these flushes out of the trace is noticed. This shows what the program asks of the system, not that the drive keeps it. The app makes no graph in this way.
+**A new graph gets its name last.** [flushes/check.py](../formalization/flushes/check.py) runs `ge` with a library that writes down each write, flush and rename. In six imports of random graphs of node files, and a backup of each, every file, every directory and the database had been flushed fully since its last change when the graph got its name, and the directory above it was afterwards. The build has the commit "Keep every tag and place in a list in the import of node files". As a control, leaving any one of these flushes out of the trace is noticed. This shows what the program asks of the system, not that the drive keeps it. The app makes no graph in this way.
 
 A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms with `FULL` and `fullfsync`, at the median of 300 on a MacBook with an M5 Max, SQLite 3.54.1. The slowest took 6 ms.
 
 ## Two copies that sync for the first time
 
-[test_first_sync.py](../verification/test_first_sync.py) follows the rules for [the first sync](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged). Two copies of a local graph are added to an empty place, or to two in different buckets. Each device has its own Keychain. An `add` stores a new key if there is none, and may stop then, and keys arrive at the other device at any time. It visits every state, at most 3,511,886, with an `add` that can't look into the bucket, failed, late and unanswered creates, engines that start again at any step, a third device that joins, a disk that goes back to before `add`, and a copy made after it.
+[test_first_sync.py](../formalization/test_first_sync.py) follows the rules for [the first sync](storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged). Two copies of a local graph are added to an empty place, or to two in different buckets. Each device has its own Keychain. An `add` stores a new key if there is none, and may stop then, and keys arrive at the other device at any time. It visits every state, at most 3,511,886, with an `add` that can't look into the bucket, failed, late and unanswered creates, engines that start again at any step, a third device that joins, a disk that goes back to before `add`, and a copy made after it.
 
 - Both copies never go on without a merge, and no device goes on with another key than the directory's.
 - From every state, some steps lead to one where the edits of both are in a bucket.
@@ -284,7 +284,7 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## A rebuild after wrong verdicts
 
-[test_rebuild.py](../verification/test_rebuild.py) asks whether a [rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding) corrects what an older program judged wrongly. That program has taken changes for valid, invalid or unknown that aren't, and they remove tags of each other in any order. The new program rebuilds, is stopped at any change, and goes on. In 20,000 random histories, it ends with the facts, tombstones, states and columns of a device that has always had the new program. It refuses exactly when a change is damaged, whatever its state, when the new program doesn't know one that was applied, or when one that is to be applied is too large for the disk.
+[test_rebuild.py](../formalization/test_rebuild.py) asks whether a [rebuild](storage-sync-next/rebuilding-and-recovery.md#rebuilding) corrects what an older program judged wrongly. That program has taken changes for valid, invalid or unknown that aren't, and they remove tags of each other in any order. The new program rebuilds, is stopped at any change, and goes on. In 20,000 random histories, it ends with the facts, tombstones, states and columns of a device that has always had the new program. It refuses exactly when a change is damaged, whatever its state, when the new program doesn't know one that was applied, or when one that is to be applied is too large for the disk.
 
 - **All invalid changes must be judged before the first change is applied.** Otherwise a removal that is applied before the change it names leaves no tombstone, and the removed fact comes back.
 - A change that is valid after all needs its columns set, as when it arrives. Its device was the only one that was known.
@@ -294,7 +294,7 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## The first step of a repair
 
-[test_repair.py](../verification/test_repair.py) follows the rules for [the repair](storage-sync-next/rebuilding-and-recovery.md#the-repair) and visits every state. Devices repair one bucket, up to two at once, or two copies that share a device id. They list segment by segment while others upload, segments are lost, engines crash, and users ask again. In every state of the four worlds, at most 390,412:
+[test_repair.py](../formalization/test_repair.py) follows the rules for [the repair](storage-sync-next/rebuilding-and-recovery.md#the-repair) and visits every state. Devices repair one bucket, up to two at once, or two copies that share a device id. They list segment by segment while others upload, segments are lost, engines crash, and users ask again. In every state of the four worlds, at most 390,412:
 
 - **A repair leaves nothing out.** When it ends, the bucket has every change that the device held at the last request. What gets lost once the last listing has shown it needs another request.
 - **Added segments** needn't hold up the first step. It then takes two listings however many uploads run beside it, if nothing is lost and nobody asks again. If two listings had to be the same, each upload could add one.
@@ -305,7 +305,7 @@ A commit of one small row took 0.1 ms with `synchronous = NORMAL` and 3.6 ms wit
 
 ## Retiring and rejoining
 
-[test_retiring.py](../verification/test_retiring.py) follows the rules for [retiring and rejoining](storage-sync-next/retiring-pausing-and-rejoining.md), with uploads, the first-sync check and the repair, and visits every state. A database edits, is copied, loses its original, and is asked to repair, to retire itself with or without `--force`, and to rejoin. Another device retires it at any time. Writes fail, lose their answer or land late, and the bucket loses a change, a file or a status. In at most 3,146,273 states of a world:
+[test_retiring.py](../formalization/test_retiring.py) follows the rules for [retiring and rejoining](storage-sync-next/retiring-pausing-and-rejoining.md), with uploads, the first-sync check and the repair, and visits every state. A database edits, is copied, loses its original, and is asked to repair, to retire itself with or without `--force`, and to rejoin. Another device retires it at any time. Writes fail, lose their answer or land late, and the bucket loses a change, a file or a status. In at most 3,146,273 states of a world:
 
 - **No edit or file is lost.** The bucket can always get every change and file that a database holds, after rejoining if need be.
 - **A retired id stays retired** while its status is there, and a database that has read its retirement never writes a live status under that id. If the bucket loses the status first, a copy that hasn't read it goes on, as [the text says](storage-sync-next/devices-and-the-directory.md#who-writes-a-status).
@@ -319,7 +319,7 @@ As controls, four mistakes fail: sending an old proposal with a new ETag, rejoin
 
 **Limits.** Each world has at most two databases, three ids and two losses. With copies, there are at most four edits and requests, and the three steps of an upload before the status are one. A device that is still joining is modelled beside one other device, not with copies: it writes a status only when it retires itself or has read the history, and goes on reading after a rejoin. Paused devices and older copies of the bucket aren't modelled.
 
-**A request ends with its command.** [test_requests.py](../verification/test_requests.py) follows [that rule](storage-sync-next/retiring-pausing-and-rejoining.md#requests-end-with-their-command) for one or two commands that ask to retire the same device. Programs are killed at any step, the computer sleeps for long, the write fails or loses its answer, and the user sets the clock once. In all of at most 11,496 states, no status write is sent 2.5 minutes or more after the last command ended, and every command that waits gets an answer. This needs two details:
+**A request ends with its command.** [test_requests.py](../formalization/test_requests.py) follows [that rule](storage-sync-next/retiring-pausing-and-rejoining.md#requests-end-with-their-command) for one or two commands that ask to retire the same device. Programs are killed at any step, the computer sleeps for long, the write fails or loses its answer, and the user sets the clock once. In all of at most 11,496 states, no status write is sent 2.5 minutes or more after the last command ended, and every command that waits gets an answer. This needs two details:
 
 - **The engine checks the time before each attempt of the write,** not only before the first. Otherwise a write that fails, and is tried again after the computer has slept, retires the device hours later.
 - **The engine notes in the database that it begins to write.** Otherwise a command that takes its request back during the write says that the device isn't retired, and then it is.
@@ -328,9 +328,9 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 
 ## Changes and their files
 
-[test_files_of_changes.py](../verification/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 67,013.
+[test_files_of_changes.py](../formalization/test_files_of_changes.py) asks whether a change can reach a bucket while its [file](storage-sync-next/blobs.md#uploading) is nowhere, without anyone saying so. Two devices share a bucket and can move to another one, as in a merge. Files disappear or can't be read for a while, the bucket loses a file or a change, and a copy of the database can come without its files. At most two such faults occur in one history. Requests of the two devices interleave. It visits every state, at most 67,013.
 
-**Proved in Lean.** [Files.lean](../verification/lean/Files.lean) has any number of devices and buckets. While no bucket loses anything:
+**Proved in Lean.** [Files.lean](../formalization/lean/Files.lean) has any number of devices and buckets. While no bucket loses anything:
 
 - **No change is in a bucket without its file, unless the device that sent it said so** (`missing_is_said`), also if files disappear from devices and copies come back without them.
 - **If no device loses a file, every bucket that has a change has its file** (`no_file_left_behind`), also after moves and merges. The look before leaving a bucket is needed for that (`look_is_needed`): otherwise a device that has another one's change, but not yet its file, brings the change alone into the new bucket.
@@ -345,7 +345,7 @@ The model of two devices also has buckets that lose something, repairs, and file
 
 ## Moving a graph while programs stop
 
-[test_places.py](../verification/test_places.py) follows the rules for [the place of a graph](storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph), [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph), [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) and [joining](storage-sync-next/rebuilding-and-recovery.md#new-devices) in one directory, at `2e4889fb`. The graph is synced, local, retired, or stopped by `graph-already-exists`. Programs are killed at any step. After a power failure, the configuration file and the database are each as last flushed or newer. A backup is made at any moment and put back at any later one, and then the directory that was there before can come back too. An engine can go on with an old entry, and the start of one can fail to write the file. It visits every state, up to 529,689 for each start. From each, the user resumes the graph and does what the messages say.
+[test_places.py](../formalization/test_places.py) follows the rules for [the place of a graph](storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph), [moving](storage-sync-next/rebuilding-and-recovery.md#moving-a-graph), [merging](storage-sync-next/rebuilding-and-recovery.md#merging-graphs) and [joining](storage-sync-next/rebuilding-and-recovery.md#new-devices) in one directory, at `2e4889fb`. The graph is synced, local, retired, or stopped by `graph-already-exists`. Programs are killed at any step. After a power failure, the configuration file and the database are each as last flushed or newer. A backup is made at any moment and put back at any later one, and then the directory that was there before can come back too. An engine can go on with an old entry, and the start of one can fail to write the file. It visits every state, up to 529,689 for each start. From each, the user resumes the graph and does what the messages say.
 
 - **No graph syncs unnoticed with a place that its directory has left,** no change counts as sent that the bucket lacks, and in the end the graph syncs and its bucket has every change that it holds. A move, a merge or a join that was interrupted needs only `ge sync resume` or the next start, or for a join the same command again.
 - **Each of these rules is needed:** the entry names the graph; the origin names where it leads; the start holds the file's lock from reading the entry until the origin is removed, and flushes the entry before the transaction; `join` writes and flushes its entry before it creates the graph; `add` looks again after its question; a graph that is local, retired or stopped is sent to `join --merge`, also if only the bucket differs; and if the graphs differ, the message names both ways out. Without one of the last two, a message names a command that refuses, or only the way back to a graph that was left.
@@ -357,7 +357,7 @@ The model of two devices also has buckets that lose something, repairs, and file
 
 ## Pausing and recoveries
 
-[test_recovery_marks.py](../verification/test_recovery_marks.py) follows the rules for [running a recovery](storage-sync-next/rebuilding-and-recovery.md#running-a-recovery), [the place of a graph](storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph) and [pausing](storage-sync-next/retiring-pausing-and-rejoining.md#pausing) at `2e4889fb`. Two commands (`pause`, `resume`, `add`, a rebuild, merges and moves) run beside the service, each step by step. Any of them can be killed at any step or give up waiting, and the service is killed once and starts again. It visits every state.
+[test_recovery_marks.py](../formalization/test_recovery_marks.py) follows the rules for [running a recovery](storage-sync-next/rebuilding-and-recovery.md#running-a-recovery), [the place of a graph](storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph) and [pausing](storage-sync-next/retiring-pausing-and-rejoining.md#pausing) at `2e4889fb`. Two commands (`pause`, `resume`, `add`, a rebuild, merges and moves) run beside the service, each step by step. Any of them can be killed at any step or give up waiting, and the service is killed once and starts again. It visits every state.
 
 - **Only `resume` ends the user's pause,** and no engine begins to sync after `pause` has said that the graph is paused.
 - **The service must look again after an engine that it stopped has ended,** and after one that let go because of a pause. Otherwise a single rebuild that gives up while the engine still flushes leaves the graph stopped, and nothing says so.
@@ -448,7 +448,7 @@ The checks notice a missing file, a changed byte, a missing row, and a database 
 
 ## Keeping all files on a device
 
-[`ge sync all-files`](storage-sync-next/commands-and-configuration.md) at `a0b91cb7` ran with the real sync service, two devices and a bucket on the same Mac. The files that the log names were read with [the model](../verification/graph_log.py).
+[`ge sync all-files`](storage-sync-next/commands-and-configuration.md) at `a0b91cb7` ran with the real sync service, two devices and a bucket on the same Mac. The files that the log names were read with [the model](../formalization/graph_log.py).
 
 - **Turned on late,** it downloads every file that the log names, those of replaced versions and deleted nodes included, and goes on with the files of later changes. The numbers that it shows first are right. A backup made afterwards lacks nothing.
 - **Stopped and killed** six times while it downloaded, in three rounds, it was complete afterwards.
@@ -460,7 +460,7 @@ Not tried: a full disk, changes that wait for an update, and the switch in the a
 
 ## The Swift engine with random faults
 
-[verification/engine](../verification/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `91a8de45`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. A seed repeats its run exactly, since what the program draws comes from it and one thread runs everything. That is the default, for comparisons and for looking into a failure. With `threads`, tasks and stores run on several threads, and a seed doesn't repeat its run. A share of the long runs should have it. The seeds named here are of the runs before `2e41debf`, and give other runs since. The rows start at the seeds 110000, 130000, 140000, 150000, 160000 and 180000.
+[formalization/engine](../formalization/engine/swift/main.swift) runs several databases and engines of `GraphKit` (at `91a8de45`) against one bucket in memory. It uses only edits, cycles of the engine and copies of the files, and compares the nodes and data that devices show, so it doesn't depend on how changes are named. A seed repeats its run exactly, since what the program draws comes from it and one thread runs everything. That is the default, for comparisons and for looking into a failure. With `threads`, tasks and stores run on several threads, and a seed doesn't repeat its run. A share of the long runs should have it. The seeds named here are of the runs before `2e41debf`, and give other runs since. The rows start at the seeds 110000, 130000, 140000, 150000, 160000 and 180000.
 
 At the end the faults stop. After four ordinary cycles of each device, the devices are compared for the first time. Then the clock moves on by days, so that complete listings run, a new device joins and fetches the data, and all are compared again.
 
@@ -582,7 +582,7 @@ Four mistakes in this part are found. Three were put in: a request that is left 
 
 **Damage of a database** (at `d75ec537`). With `damage`, a disk or another program changes a database in up to two places: rows, marks, indexes, whole pages, the write-ahead log, files of `blobs/`. A change that the log still holds must reach the others, or its device must say something, and nothing wrong may reach them. 440 runs of the final version found no fault, 290 of them only with damage of the mark or the index that say what isn't uploaded. Two faults came up before: an index that lacked a row hid an edit for good, which is corrected, and `ge sync retire` says that everything was sent although the device holds a change that the bucket lacks (seed 6044), which isn't yet. DAMAGE in the environment chooses the kinds of damage by the start of their names.
 
-**Kills and power failures between two steps on a file** (at `bcfd4347`). With `kills`, [power.c](../verification/engine/seeded/power.c) copies a graph's directory at random moments between two writes, flushes or renames, and writes down what a power failure could take then: what wasn't flushed, or only handed to the drive. Each copy loses that. Then every file that the database counts as fetched, or that an unsent edit of this device names, has to be there and intact, and no damaged file may have a name. In some copies a program first goes on, and only then the power fails. Devices keep all files in these runs.
+**Kills and power failures between two steps on a file** (at `bcfd4347`). With `kills`, [power.c](../formalization/engine/seeded/power.c) copies a graph's directory at random moments between two writes, flushes or renames, and writes down what a power failure could take then: what wasn't flushed, or only handed to the drive. Each copy loses that. Then every file that the database counts as fetched, or that an unsent edit of this device names, has to be there and intact, and no damaged file may have a name. In some copies a program first goes on, and only then the power fails. Devices keep all files in these runs.
 
 - **The order of flushing, naming and marking holds** in 40 runs from the seed 2500, with failed requests, crashes, copies and databases that go back. In 128 cases a program had gone on after a kill.
 - **Four mistakes that were put in are found:** no flush before a file gets its name, none after it, a folder that isn't handed to the drive, and a plain `fsync` in place of `F_FULLFSYNC`.
@@ -595,7 +595,7 @@ Four mistakes in this part are found. Three were put in: a request that is left 
 
 ## Commands on two devices at once
 
-[test_commands.py](../verification/test_commands.py) runs pairs of `rn`, `mv`, `dd`, `mg` and splitting on two devices that start from the same small graph and then exchange changes. It tries every such pair on graphs with nodes 0 to 2, labels `a`, `b` and `a1`, and at most three edges. The other [commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md), and those that write or delete data, appear only in single examples. It looks for nodes and contents that can no longer be reached from node 0 after both commands, although each command alone leaves them reachable.
+[test_commands.py](../formalization/test_commands.py) runs pairs of `rn`, `mv`, `dd`, `mg` and splitting on two devices that start from the same small graph and then exchange changes. It tries every such pair on graphs with nodes 0 to 2, labels `a`, `b` and `a1`, and at most three edges. The other [commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md), and those that write or delete data, appear only in single examples. It looks for nodes and contents that can no longer be reached from node 0 after both commands, although each command alone leaves them reachable.
 
 - **The chapter's tables hold.** The rows for `rn` and `mg` that were tried leave the stated edges visible. The test compares edges, not their tags.
 - **[Destination edges](storage-sync-next/commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd).** Skipping an edge that already exists loses nodes between `rn`, `mv` and `dd`. Two opposite renames are enough. Always adding avoids these losses, and leaves those of the next two points.
@@ -635,7 +635,7 @@ Only `GraphKit` implements encryption, statuses, the directory and key codes. `g
 
 ## Checking both stores
 
-[compare.py](../verification/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../verification/graph_log.py) was written from the spec alone, and agrees with every change and id of the [shared vectors](storage-sync-vectors/README.md). Four kinds of random runs found no difference between either program and the model (`ge` at `e3091fa5`, GraphKit at `d30d5ec4`). Shorter runs of all four at `f18d4f1d`, whose graphs begin with `system-edges`, found none either (100,000 changes, and 1,000, 100 and 3 runs). At these versions, a change whose time was more than a minute ahead still waited. [None waits](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) by the present rule. With both programs at `55c7c9b0`, which follow it, 500,000 changes and 2,300, 340 and 3 runs of the four kinds found no difference. Nor did 100,000 changes and 1,000, 60 and 3 runs at `6b7f9cf2`, where no segment lists others any more, but some hold the changes of several others. At `61b3d6ff`, 500,000 changes and 800, 100 and 2 runs found none either, now with rebuilds that judge waiting changes anew. The numbers below are those of the earlier runs:
+[compare.py](../formalization/stores/compare.py) holds the two stores of this design, Swift's `GraphLogStore` and the one in `ge`, to a small Python model. [The model](../formalization/graph_log.py) was written from the spec alone, and agrees with every change and id of the [shared vectors](storage-sync-vectors/README.md). Four kinds of random runs found no difference between either program and the model (`ge` at `e3091fa5`, GraphKit at `d30d5ec4`). Shorter runs of all four at `f18d4f1d`, whose graphs begin with `system-edges`, found none either (100,000 changes, and 1,000, 100 and 3 runs). At these versions, a change whose time was more than a minute ahead still waited. [None waits](storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock) by the present rule. With both programs at `55c7c9b0`, which follow it, 500,000 changes and 2,300, 340 and 3 runs of the four kinds found no difference. Nor did 100,000 changes and 1,000, 60 and 3 runs at `6b7f9cf2`, where no segment lists others any more, but some hold the changes of several others. At `61b3d6ff`, 500,000 changes and 800, 100 and 2 runs found none either, now with rebuilds that judge waiting changes anew. The numbers below are those of the earlier runs:
 
 - **Reading changes.** Of 600,000 random changes (500,000 of them with `ge` at `8a23b6eb`), many of them damaged, both programs accept, hold back, reject and skip the same ones as the model, and give each the same id.
 - **Receiving and writing.** In 5,000 runs, a Swift graph gets 88,780 changes from up to three other devices, in any order, in segments that may repeat or list others. 51,914 of them are repeats. It makes 19,080 changes of its own in between, and `ge` makes 1,936 in the same database. After every step, its tables, the rows of its changes and segments, its clock and its last own change are those of the model. Each of its own changes has the actions that [Merge semantics](storage-sync-next/merge-semantics.md) asks for. At the end of each run, `ge`'s code applies the log to empty tables in the order of the ids, with the same result.
@@ -664,7 +664,7 @@ As a control, 14 mistakes were put into the model one at a time, such as countin
 
 ## Importing node files
 
-[verification/import](../verification/import/README.md) makes random graphs of node files, imports each with `ge`, and compares the result with a second implementation of the [import's rules](storage-sync-next/imports-types-and-migration.md#importing-node-files), written from the text without the importer's code. `ge` at `3c3bf452`:
+[formalization/import](../formalization/import/README.md) makes random graphs of node files, imports each with `ge`, and compares the result with a second implementation of the [import's rules](storage-sync-next/imports-types-and-migration.md#importing-node-files), written from the text without the importer's code. `ge` at `3c3bf452`:
 
 - **Same result.** In 6,150 random graphs, both refuse the same ones (about two in five) and name the same causes. Of the others, every node, edge, data value and time is as the rules say, and the source is unchanged. The same holds for one graph of 50,240 nodes, which took 4 minutes beside other work.
 - **Stopped at any moment.** In 336 imports that were interrupted, terminated, killed or lost the reader of their output, the target was either missing or complete, and the same command then worked or said `target-exists`. Only a kill that can't be caught left the hidden directory that the text describes.
@@ -709,29 +709,29 @@ From the repository root, use Python 3.11 or newer with SQLite 3.37 or newer, GN
 
 ```sh
 export TLA2TOOLS=/absolute/path/to/tla2tools.jar
-bash verification/check.sh
+bash formalization/check.sh
 ```
 
-[The suite](../verification/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the definitions in Lean of [merging](../verification/test_lean_graph.py) and of [the clock](../verification/test_lean_clock.py), the [change sets](../verification/test_change_sets.py), the [first sync](../verification/test_first_sync.py), the [first step of a repair](../verification/test_repair.py), a [rebuild after wrong verdicts](../verification/test_rebuild.py), [retiring and rejoining](../verification/test_retiring.py), [requests that end with their command](../verification/test_requests.py), [the place of a graph](../verification/test_places.py), [pausing and recoveries](../verification/test_recovery_marks.py), [changes and their files](../verification/test_files_of_changes.py), [pairs of commands](../verification/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
+[The suite](../formalization/check.sh) checks the docs and the [lists of rules](#rules-and-what-checks-them), runs each standalone Lean file with warnings treated as errors, runs the Python checks for the definitions in Lean of [merging](../formalization/test_lean_graph.py) and of [the clock](../formalization/test_lean_clock.py), the [change sets](../formalization/test_change_sets.py), the [first sync](../formalization/test_first_sync.py), the [first step of a repair](../formalization/test_repair.py), a [rebuild after wrong verdicts](../formalization/test_rebuild.py), [retiring and rejoining](../formalization/test_retiring.py), [requests that end with their command](../formalization/test_requests.py), [the place of a graph](../formalization/test_places.py), [pausing and recoveries](../formalization/test_recovery_marks.py), [changes and their files](../formalization/test_files_of_changes.py), [pairs of commands](../formalization/test_commands.py), then runs TLC. Each Lean file gets one thread, 640 MB and 30 seconds. Each TLC configuration gets one worker, a 256 MB Java heap and 60 seconds. Deadlock checking is off because a finished protocol can have no work left. Where progress matters, the model specifies it separately.
 
-[The TLC runner](../verification/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
+[The TLC runner](../formalization/tla/check.sh) reports passed checks and reproduced violations separately. For each expected violation, it checks the exit code and either the invariant's name or the single configured temporal property. A successful suite **can reproduce a defect**. Positive controls must complete without a violation. Unexpected results print the log. Missing case registrations and filters that select nothing are errors.
 
 ```sh
 # Docs and proofs only
-bash verification/check.sh --lean-only
+bash formalization/check.sh --lean-only
 
 # One model, or the full trace for just one configuration
-MODEL=StatusRetry bash verification/tla/check.sh
-CASE=retry-revive TRACE=1 bash verification/tla/check.sh
+MODEL=StatusRetry bash formalization/tla/check.sh
+CASE=retry-revive TRACE=1 bash formalization/tla/check.sh
 ```
 
-The [checks of both stores](#checking-both-stores), [of the import](#importing-node-files) and [of the flushes of a new graph](#power-failures) aren't part of the suite, since they need a Mac and built programs. `compare.py` and the README of `verification/import` list the commands.
+The [checks of both stores](#checking-both-stores), [of the import](#importing-node-files) and [of the flushes of a new graph](#power-failures) aren't part of the suite, since they need a Mac and built programs. `compare.py` and the README of `formalization/import` list the commands.
 
 ```sh
 (cd cli && stack build)
-python3 verification/stores/compare.py build
-python3 verification/stores/compare.py verdicts 500000
-python3 verification/stores/compare.py receive 5000
-python3 verification/stores/compare.py together 700
-python3 verification/stores/compare.py large 12
+python3 formalization/stores/compare.py build
+python3 formalization/stores/compare.py verdicts 500000
+python3 formalization/stores/compare.py receive 5000
+python3 formalization/stores/compare.py together 700
+python3 formalization/stores/compare.py large 12
 ```

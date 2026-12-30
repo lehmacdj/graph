@@ -50,7 +50,7 @@ The clock's counter is below 2^32 **(permanent)**.
 
 ## The hybrid logical clock
 
-Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed, and `counter` is a 32-bit unsigned integer (see Integers). Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. `Version.Before` in [Clock.lean](../../verification/lean/Clock.lean) has the exact order, also of data versions. No order uses a change's local number, which differs between devices.
+Every change carries a timestamp `(wall, counter)` from a hybrid logical clock (HLC) **(permanent)**. `wall` is milliseconds since the Unix epoch, signed, and `counter` is a 32-bit unsigned integer (see Integers). Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total **(permanent)**. `Version.Before` in [Clock.lean](../../formalization/lean/Clock.lean) has the exact order, also of data versions. No order uses a change's local number, which differs between devices.
 
 **The clock's state** `(wall, counter)` is stored in the database. It begins at `(0, 0)` and advances in the same transaction that writes the change, so two programs that share a database never use the same state. The device's time is read once the transaction holds the write lock, since a writer may have waited long for it. This holds in local graphs too. After a wrong clock is corrected, a timestamp can occur twice. That does no harm, since the change ids break ties.
 
@@ -60,9 +60,9 @@ Both steps leave out a time that is **far ahead** (`FarAhead`), so that a clock 
 
 ## What the clock is for
 
-A change is applied when it arrives, whatever its timestamp. It doesn't wait for that time: an edit dated ten years ahead would stay hidden on the other devices for ten years. Which edges, nodes and data exist after a set of changes doesn't depend on the clock (`Live` in [Graph.lean](../../verification/lean/Graph.lean)). It labels and orders data versions, and gives nodes their times. A command may read it, though: where data is in conflict, `split` leaves the oldest content on the node.
+A change is applied when it arrives, whatever its timestamp. It doesn't wait for that time: an edit dated ten years ahead would stay hidden on the other devices for ten years. Which edges, nodes and data exist after a set of changes doesn't depend on the clock (`Live` in [Graph.lean](../../formalization/lean/Graph.lean)). It labels and orders data versions, and gives nodes their times. A command may read it, though: where data is in conflict, `split` leaves the oldest content on the node.
 
-A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time. This is [proved](../storage-sync-verification.md#clock-order-and-drift) for clocks after 1970 and counters that never fill up (`causes_before` in [Clock.lean](../../verification/lean/Clock.lean), which has the exact conditions).
+A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time. This is [proved](../storage-sync-formalization.md#clock-order-and-drift) for clocks after 1970 and counters that never fill up (`causes_before` in [Clock.lean](../../formalization/lean/Clock.lean), which has the exact conditions).
 
 ## Drift
 

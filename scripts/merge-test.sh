@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests merge.sh in throwaway jj repositories that need no build: a stub is its
-# suite "verification". What it leaves is in the directory that it names. A few minutes.
+# suite "formalization". What it leaves is in the directory that it names. A few minutes.
 set -euo pipefail
 
 merge_sh=$(cd "$(dirname "$0")" && pwd -P)/merge.sh
@@ -57,23 +57,23 @@ runs() { is "$(wc -l < "$RUNS" | tr -d ' ')" "$1" "runs of the suite"; }
 new() { # <name> [private]
   echo "$1"
   repo=$top/$1/r
-  mkdir -p "$repo/scripts" "$repo/verification" "$repo/docs"
+  mkdir -p "$repo/scripts" "$repo/formalization" "$repo/docs"
   cd "$repo"
   : > "$RUNS"
   cp "$merge_sh" scripts/
   printf '#!/bin/sh\nshift; exec "$@"\n' > scripts/slot.py
   chmod +x scripts/slot.py
-  cp "$top/check.sh" "$top/reading_list.py" verification/
-  touch verification/check_rules.py docs/check-docs.py
+  cp "$top/check.sh" "$top/reading_list.py" formalization/
+  touch formalization/check_rules.py docs/check-docs.py
   echo tmp > .gitignore
-  seq 100 > verification/öld
+  seq 100 > formalization/öld
   {
     jj git init --colocate && jj ci -m base && jj b c main -r @-
     [[ $# == 1 ]] || { echo > private && jj ci -m 'priv: mine'; }
     echo edit > edit
     jj workspace add --name w -r main ../w
   } &> "$top/out"
-  commit feature touch verification/feature
+  commit feature touch formalization/feature
 }
 commit() { # <title> <command>...: sets $commit
   (cd "$repo/../w" && jj new main && "${@:2}" && jj ci -m "$1") &> "$top/out"
@@ -94,7 +94,7 @@ main_is() { # <titles> <titles of what the default workspace has above it>
 new with-private private
 merge 0
 main_is base,feature, "priv: mine,,"
-[[ -e verification/feature ]] || fail "the default workspace has old files"
+[[ -e formalization/feature ]] || fail "the default workspace has old files"
 is "$(titles "$commit & ::visible_heads()")" feature, "original under a workspace"
 original=$commit
 commit next touch docs/next
@@ -132,12 +132,12 @@ main_is base,arrived,feature, "priv: mine,,"
 runs 1
 
 new code-arrives private
-IN_SUITE="bash '$top/arrive' verification/other" merge 0
+IN_SUITE="bash '$top/arrive' formalization/other" merge 0
 main_is base,arrived,feature, "priv: mine,,"
 runs 2
 
 new rename private
-commit rename mv verification/öld docs/new
+commit rename mv formalization/öld docs/new
 merge 0
 runs 1
 
@@ -225,7 +225,7 @@ main_is "base,arrived,feature,$list," "priv: mine,,"
 runs 1
 
 new main-moves-after-the-list private
-commit rule touch docs/rule verification/feature
+commit rule touch docs/rule formalization/feature
 WHEN_LISTED="(bash '$top/arrive' docs/other)" merge 0
 main_is "base,arrived,rule,$list," "priv: mine,,"
 is "$(titles "description(substring:'$list')")" "$list," "lists"

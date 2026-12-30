@@ -35,7 +35,7 @@ A fetched segment reaches the database only once it has opened whole and passed 
 
 ### The steps
 
-1. Apply the change's actions in array order, each as `Store.act` in [Graph.lean](../../verification/lean/Graph.lean) says. The `rows` there are the tables `edge`, `node` and `data`, and `done` are the changes in state 3 or 4.
+1. Apply the change's actions in array order, each as `Store.act` in [Graph.lean](../../formalization/lean/Graph.lean) says. The `rows` there are the tables `edge`, `node` and `data`, and `done` are the changes in state 3 or 4.
 2. Update the times of the nodes that the change touched.
 3. Advance the clock once, by the receive rule, from the change's timestamp.
 4. Delete the tombstones of the change's own tags, and set its state to 3.

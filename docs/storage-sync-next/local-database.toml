@@ -420,7 +420,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#rowsOfAnySize",
 ]
-gap = "ge is compared only in verification/stores, which check.sh does not run."
+gap = "ge is compared only in formalization/stores, which check.sh does not run."
 
 [[rule]]
 section = "schema"
@@ -787,7 +787,7 @@ app = "-"
 section = "schema"
 text = "If the number of missing rows isn't `given_up`, the log has lost changes since the last rebuild."
 app = [
-  "verification/engine/swift/LostChanges.swift#checkNumbers",
+  "formalization/engine/swift/LostChanges.swift#checkNumbers",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#lastNumbers",
 ]
 ge = [
@@ -800,7 +800,7 @@ section = "schema"
 text = "`AUTOINCREMENT` also keeps an edit from getting the number of a lost change"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#refusal",
-  "verification/engine/swift/LostChanges.swift#checkNumber",
+  "formalization/engine/swift/LostChanges.swift#checkNumber",
 ]
 ge = "-"
 

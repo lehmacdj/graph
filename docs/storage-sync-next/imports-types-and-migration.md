@@ -129,7 +129,7 @@ A command of `ge` that sets a node's data corrects its types in the same change,
 
 **The import is one change,** the first in the new graph's log. It is one operation with the import flag, and the only writer of that flag (see Operations: The import flag).
 
-**What it writes.** Nodes keep their ids. `verification/import/rules.py`, a second implementation, has the rules for every kind of edge. These have reasons that it doesn't show:
+**What it writes.** Nodes keep their ids. `formalization/import/rules.py`, a second implementation, has the rules for every kind of edge. These have reasons that it doesn't show:
 
 - **Times** come only from the date tree. It can have several for a node, and each becomes an add-node, so that the earliest is the creation time, the latest is the modification time, and lists show the same date as before. A node without one gets none: the dates of the graph's files often say when a program copied them. Edges have no times, and data has an unknown one.
 - **Tags through a named edge.** In a node-file graph, any edge from a tag gives the node the tag, and only the member label does in the new graph. So where a tag leads to a node only by edges with labels of their own, the import adds a member edge beside them, also for favorites and worse lists. [AGENT CHOICE: import-edge-cases] It adds none out of `import-urls`, whose edges are addresses, and none out of `tags` itself, since the new graph would show a tag without a name. Where a node loses a tag or its place in a list by an exception, the import names the edge. [AGENT CHOICE: import-edge-cases]

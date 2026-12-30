@@ -1383,7 +1383,7 @@ class Rehearsal:
 class Differences:
     """Compares the listings of the node files with those of the new graph.
 
-    What the rules of the import (verification/import/rules.py) change is worked
+    What the rules of the import (formalization/import/rules.py) change is worked
     out from the old listings, so all else is unexplained.
     """
 
