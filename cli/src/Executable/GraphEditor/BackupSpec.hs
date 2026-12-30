@@ -146,10 +146,10 @@ spec_backup = do
       environment <- geEnvironment dir <$> getEnvironment
       let config = proc "ge" ["backup", graph, copy] & setEnv environment & setStdin nullStream
       out <- withProcessTerm (config & setStdout byteStringOutput & setStderr nullStream) \p -> do
-        Just pid <- getPid p
         let waitForCopy = doesPathExist copy >>= \is -> unless is waitForCopy
         timeout 30000000 waitForCopy `shouldReturn` Just ()
-        void . tryAny $ Signals.signalProcess signal pid
+        -- It has no id any more if it has ended by now.
+        getPid p >>= traverse_ (void . tryAny . Signals.signalProcess signal)
         _ <- waitExitCode p
         atomically (getStdout p)
       decodeUtf8 (toStrict out) `shouldSatisfy` (("copied the graph to " :: Text) `isInfixOf`)
