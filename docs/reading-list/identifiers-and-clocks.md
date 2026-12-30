@@ -377,7 +377,7 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2790)
 - app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L164)
-- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L677) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
+- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L683) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
 
 <a name="no-test-7"></a><b>It is never used to stamp changes.</b>
 

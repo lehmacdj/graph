@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1868 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1875 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -2971,10 +2971,10 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift: 2 of 7</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift: 2 of 8</summary>
 
-- [credentials are replaced](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L137)
-- [failures](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L224)
+- [credentials are replaced](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L149)
+- [failures](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L256)
 
 </details>
 
@@ -2998,31 +2998,39 @@
 
 </details>
 
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift: 3 of 8</summary>
+
+- [joins nothing if a bucket cannot be asked](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L247)
+- [region of a known bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L276)
+- [tries credentials with the region](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L293)
+
+</details>
+
 <details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 23 of 93</summary>
 
 - [add refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L242)
 - [a folder without permission is no graph of node files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L263)
 - [keychain refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L326)
-- [merges where it is](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L369)
-- [join refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1028)
-- [join waits for a slow service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1058)
-- [status of a file that turned up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1145)
-- [paused while a rebuild waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1246)
-- [moved before the request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1485)
-- [merge refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1555)
-- [parent of a symbolic link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1645)
-- [leftovers go](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1679)
-- [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1757)
-- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1983)
-- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2109)
-- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2149)
-- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2182)
-- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2223)
-- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2259)
-- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2311)
-- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2339)
-- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2542)
-- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2969)
+- [merges where it is](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L371)
+- [join refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1034)
+- [join waits for a slow service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1064)
+- [status of a file that turned up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1151)
+- [paused while a rebuild waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1252)
+- [moved before the request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1491)
+- [merge refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1561)
+- [parent of a symbolic link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1651)
+- [leftovers go](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1685)
+- [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1763)
+- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1989)
+- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2115)
+- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2155)
+- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2188)
+- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2229)
+- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2265)
+- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2317)
+- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2345)
+- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2548)
+- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2975)
 
 </details>
 
@@ -3032,31 +3040,31 @@
 
 **argument tests**
 
-- [errors](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L111)
-- [program names](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L153)
+- [errors](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L121)
+- [program names](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L163)
 
 **configuration tests**
 
-- [changes are read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L170)
-- [entries at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L210)
-- [directory is made meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L238)
-- [broken file](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L288)
-- [origins](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L326)
-- [lost region](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L380)
-- [times](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L398)
-- [paths](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L449)
-- [object stores](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L465)
+- [changes are read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L180)
+- [entries at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L220)
+- [directory is made meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L248)
+- [broken file](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L298)
+- [origins](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L336)
+- [lost region](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L390)
+- [times](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L408)
+- [paths](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L459)
+- [object stores](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L475)
 
 **keychain error tests**
 
-- [readable statuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L506)
-- [file store](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L524)
-- [file of keys](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L543)
+- [readable statuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L516)
+- [file store](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L534)
+- [file of keys](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L550)
 
 **launch agent tests**
 
-- [loaded](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L592)
-- [only the installed app owns the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L621)
+- [loaded](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L599)
+- [only the installed app owns the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L628)
 
 </details>
 
@@ -3077,11 +3085,13 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/GraphJoiningTests.swift: 3 of 6</summary>
+<details><summary>Nodal/NodalTests/GraphJoiningTests.swift: 5 of 9</summary>
 
-- [looks at the place](../../Nodal/NodalTests/GraphJoiningTests.swift#L129)
-- [forgets a problem in another step](../../Nodal/NodalTests/GraphJoiningTests.swift#L152)
-- [can be stopped](../../Nodal/NodalTests/GraphJoiningTests.swift#L168)
+- [a slow bucket holds up no other](../../Nodal/NodalTests/GraphJoiningTests.swift#L145)
+- [going back stops the look](../../Nodal/NodalTests/GraphJoiningTests.swift#L164)
+- [looks at the place](../../Nodal/NodalTests/GraphJoiningTests.swift#L208)
+- [forgets a problem in another step](../../Nodal/NodalTests/GraphJoiningTests.swift#L231)
+- [can be stopped](../../Nodal/NodalTests/GraphJoiningTests.swift#L247)
 
 </details>
 
@@ -3134,24 +3144,26 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 16 of 27</summary>
+<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 18 of 29</summary>
 
-- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L133)
-- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L182)
-- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L232)
-- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L327)
-- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L346)
-- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L369)
-- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L382)
-- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L406)
-- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L441)
-- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L448)
-- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L459)
-- [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L501)
-- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L569)
-- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L703)
-- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L730)
-- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L754)
+- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L179)
+- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L228)
+- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L278)
+- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L373)
+- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L392)
+- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L415)
+- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L428)
+- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L460)
+- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L500)
+- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L530)
+- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L540)
+- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L547)
+- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L558)
+- [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L600)
+- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L668)
+- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L803)
+- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L830)
+- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L854)
 
 </details>
 
@@ -3201,7 +3213,7 @@
 
 - [test example](../../Nodal/NodalUITests/NodalUITests.swift#L26)
 - [test secrets are hidden from accessibility](../../Nodal/NodalUITests/NodalUITests.swift#L37)
-- [test launch performance](../../Nodal/NodalUITests/NodalUITests.swift#L108)
+- [test launch performance](../../Nodal/NodalUITests/NodalUITests.swift#L107)
 
 </details>
 

@@ -171,7 +171,7 @@ After the upgrade it applies by the ordinary rules, <b>or as nothing if the newe
 
 While changes wait, <b>`ge sync status` and the app show "N changes wait for an update", as one count</b>, since the program can't read which device wrote them, and the engine records …
 
-- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1727) – By their reasons: an update, or what the error says.
+- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1733) – By their reasons: an update, or what the error says.
 - app: **no test**
 - Not checked: Only command output is checked.
 

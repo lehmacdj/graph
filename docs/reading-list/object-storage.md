@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/object-storage.md) · [All documents](README.md)
 
-<details><summary>17 of 147 rules have no test</summary>
+<details><summary>16 of 147 rules have no test</summary>
 
 - The bucket holds every change that a device has sent, the blobs, and the small objects that the protocol uses for its own bookkeeping. [↓](#no-test-1)
 - A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it. [↓](#no-test-2)
@@ -13,14 +13,13 @@
 - The objects and their names are the same as on S3, so a graph can move between the two like between any two buckets (see … [↓](#no-test-7)
 - One Put Blob request may be up to 5,000 MiB with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB). [↓](#no-test-8)
 - Nothing may rely on equal bytes keeping an ETag. [↓](#no-test-9)
-- The devices of one Apple Account share one credential (see Credentials). [↓](#no-test-10)
-- The policy has an expiry date, and a new policy can take up to 30 seconds to work. [↓](#no-test-11)
-- Objects are encrypted there too, with a fixed test key. [↓](#no-test-12)
-- If it still matches the original read, the writer may retry the original proposal if that write is still allowed. [↓](#no-test-13)
-- … uploaded in one request. [↓](#no-test-14)
-- It opens a segment larger than 4 MiB into a temporary file in the engine's cache. [↓](#no-test-15)
-- every integer of its framing after the format version is below 2^63, and its first position is above 0 and not above its last; [↓](#no-test-16)
-- Until then, junk counts as a failed download, which is tried again at the next discovery. [↓](#no-test-17)
+- The policy has an expiry date, and a new policy can take up to 30 seconds to work. [↓](#no-test-10)
+- Objects are encrypted there too, with a fixed test key. [↓](#no-test-11)
+- If it still matches the original read, the writer may retry the original proposal if that write is still allowed. [↓](#no-test-12)
+- … uploaded in one request. [↓](#no-test-13)
+- It opens a segment larger than 4 MiB into a temporary file in the engine's cache. [↓](#no-test-14)
+- every integer of its framing after the format version is below 2^63, and its first position is above 0 and not above its last; [↓](#no-test-15)
+- Until then, junk counts as a failed download, which is tried again at the next discovery. [↓](#no-test-16)
 
 </details>
 
@@ -338,10 +337,9 @@ So the first sync can write its first objects before <b>the next listing refuses
 
 - **Nothing checks this.**
 
-<a name="no-test-10"></a><b>The devices of one Apple Account share one credential</b> (see Credentials).
+<b>The devices of one Apple Account share one credential</b> (see Credentials).
 
-- **Nothing checks this.**
-- Not checked: Decided on 2026-12-30. The programs still keep one item for each device.
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L194) – The other device has the key and the credentials from iCloud Keychain.
 
 A service SAS for the container, <b>bound to a stored access policy of its own</b>, with the rights to read, create, write and list, and none to delete.
 
@@ -370,7 +368,7 @@ A SAS without a policy can be revoked only by rotating the account key, so <b>th
 - app: [texts that are no SAS](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L274)
 - Not checked: The parser checks the missing policy error, not the explanation.
 
-<a name="no-test-11"></a><b>The policy has an expiry date</b>, and a new policy can take up to 30 seconds to work.
+<a name="no-test-10"></a><b>The policy has an expiry date</b>, and a new policy can take up to 30 seconds to work.
 
 - **Nothing checks this.**
 
@@ -407,7 +405,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 - app: [objects](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L44)
 - Not checked: Atomic results and a lock file do not establish the lock scope.
 
-<a name="no-test-12"></a><b>Objects are encrypted there too, with a fixed test key.</b>
+<a name="no-test-11"></a><b>Objects are encrypted there too, with a fixed test key.</b>
 
 - **Nothing checks this.**
 
@@ -467,7 +465,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 - app: [unclear writes](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L397)
 - model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
 
-<a name="no-test-13"></a>If it still matches the original read, the writer may retry the original proposal <b>if that write is still allowed</b>.
+<a name="no-test-12"></a>If it still matches the original read, the writer may retry the original proposal <b>if that write is still allowed</b>.
 
 - app: **no test**
 - model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
@@ -567,7 +565,7 @@ A segment larger than 4 MiB is <b>sealed chunk by chunk</b> (see Encryption: Sea
 - app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L56) – Neither side holds more than about a chunk, also where the padding alone fills chunks.
 - Not checked: Chunked sealing is checked outside the upload path.
 
-<a name="no-test-14"></a>… <b>uploaded in one request</b>.
+<a name="no-test-13"></a>… <b>uploaded in one request</b>.
 
 - **Nothing checks this.**
 
@@ -579,7 +577,7 @@ A reader fetches a segment with <b>one `GET`, or with ranged `GET`s so that an i
 
 - app: [fetching](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#L81)
 
-<a name="no-test-15"></a>It <b>opens a segment larger than 4 MiB into a temporary file in the engine's cache</b>.
+<a name="no-test-14"></a>It <b>opens a segment larger than 4 MiB into a temporary file in the engine's cache</b>.
 
 - **Nothing checks this.**
 
@@ -637,7 +635,7 @@ it has <b>exactly six elements of the types above</b>.
 - shared case: [device text](../../docs/storage-sync-vectors/operations.json#L2281) – A device that is text.
 - shared case: [seven elements](../../docs/storage-sync-vectors/operations.json#L3784)
 
-<a name="no-test-16"></a><b>every integer of its framing after the format version is below 2^63</b>, and its first position is above 0 and not above its last;
+<a name="no-test-15"></a><b>every integer of its framing after the format version is below 2^63</b>, and its first position is above 0 and not above its last;
 
 - **Nothing checks this.**
 - Not checked: No excessive value is isolated from a name mismatch.
@@ -756,7 +754,7 @@ An object that opens as junk is <b>fetched once more in the same run</b>, and is
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
 - app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L451)
 
-<a name="no-test-17"></a>Until then, junk counts as a failed download, <b>which is tried again at the next discovery</b>.
+<a name="no-test-16"></a>Until then, junk counts as a failed download, <b>which is tried again at the next discovery</b>.
 
 - **Nothing checks this.**
 

@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/encryption.md) · [All documents](README.md)
 
-<details><summary>34 of 269 rules have no test</summary>
+<details><summary>33 of 269 rules have no test</summary>
 
 - … tests use a fixed test key. [↓](#no-test-1)
 - The local database with its log, the blob files and backups of them are not encrypted by the protocol. [↓](#no-test-2)
@@ -24,20 +24,19 @@
 - While it lacks the key, it also reads its Keychain again whenever the app comes to the foreground and when a discovery falls due, before testing whether it holds the key. [↓](#no-test-18)
 - Reading the Keychain is local and makes no request. [↓](#no-test-19)
 - If both then meet the directory, both go on, like any two copies of a synced database (see Copies and device identity). [↓](#no-test-20)
-- The bucket's credential is a synchronizable item too (see Commands and configuration). [↓](#no-test-21)
-- Engines read them: the app's engine on iOS, and `graph-syncd` on a Mac. [↓](#no-test-22)
-- The Mac app makes a key when it enables sync, but it never runs an engine. [↓](#no-test-23)
-- The CLI never reads or writes keys. [↓](#no-test-24)
-- `ge` never takes a code. [↓](#no-test-25)
-- The prompt says what losing every copy of the key costs: the history survives on the devices, but the content of every blob that no device holds is lost. [↓](#no-test-26)
-- Take it out of iCloud Keychain. [↓](#no-test-27)
-- It sends only what `G_new` lacks, such as an edit made after step 1 or a file that only this device has. [↓](#no-test-28)
-- Then first join the old graph anew in a temporary directory (`ge sync join`), turn on `ge sync all-files` there, wait until it has read … [↓](#no-test-29)
-- So don't run the `ge sync add` that `ge backup` printed for it: that would make the old prefix again, under the old key. [↓](#no-test-30)
-- Then recover into a new graph: pause the old graph on every other device, and leave it paused until its turn; on a Mac, create a new empty synced graph `G_new` in a temporary directory … [↓](#no-test-31)
-- The app's setup screen says so. [↓](#no-test-32)
-- If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`, because entering that code in the app makes the old blobs readable again; … [↓](#no-test-33)
-- Names are keyed for each graph, so the same file in two graphs has unrelated names. [↓](#no-test-34)
+- Engines read them: the app's engine on iOS, and `graph-syncd` on a Mac. [↓](#no-test-21)
+- The Mac app makes a key when it enables sync, but it never runs an engine. [↓](#no-test-22)
+- The CLI never reads or writes keys. [↓](#no-test-23)
+- `ge` never takes a code. [↓](#no-test-24)
+- The prompt says what losing every copy of the key costs: the history survives on the devices, but the content of every blob that no device holds is lost. [↓](#no-test-25)
+- Take it out of iCloud Keychain. [↓](#no-test-26)
+- It sends only what `G_new` lacks, such as an edit made after step 1 or a file that only this device has. [↓](#no-test-27)
+- Then first join the old graph anew in a temporary directory (`ge sync join`), turn on `ge sync all-files` there, wait until it has read … [↓](#no-test-28)
+- So don't run the `ge sync add` that `ge backup` printed for it: that would make the old prefix again, under the old key. [↓](#no-test-29)
+- Then recover into a new graph: pause the old graph on every other device, and leave it paused until its turn; on a Mac, create a new empty synced graph `G_new` in a temporary directory … [↓](#no-test-30)
+- The app's setup screen says so. [↓](#no-test-31)
+- If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`, because entering that code in the app makes the old blobs readable again; … [↓](#no-test-32)
+- Names are keyed for each graph, so the same file in two graphs has unrelated names. [↓](#no-test-33)
 
 </details>
 
@@ -647,7 +646,7 @@ If the check fails, <b>it refuses to use that item and records `invalid-key-item
 
 If `sync_state.key_id` is recorded, <b>the engine looks up `<graph id hex>.<key id hex>` in the Keychain</b> and verifies its derived key id.
 
-- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L158) – The item is the one of encryption.md, Keys on devices.
+- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L187) – The item is the one of encryption.md, Keys on devices.
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129)
 
 If that item is absent, <b>it does not switch to another key from the remote</b>; it waits with `key needed` as below.
@@ -731,12 +730,12 @@ Because `E` and `N` are derived directly from `(K, G)`, even if the bucket lost 
 In its local step, `ge sync add` <b>checks the Keychain for existing `<graph id hex>.*` items</b> (verifying each item's derived key id).
 
 - app: [reuses the key](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L324) – One good item is used, whatever else is there.
-- app: [keys of one graph](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L188) – A graph's keys are read without those of other graphs, and names that aren't a key's are left out.
+- app: [keys of one graph](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L220) – A graph's keys are read without those of other graphs, and names that aren't a key's are left out.
 
 If none exists, <b>it generates a random 32-byte key `K` and stores its Keychain item</b> (`account = <graph id hex>.<key id hex>`).
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L158)
+- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L187)
 - Not checked: Stored identity and size do not establish the random source.
 
 If exactly one valid item already exists for this graph id (for instance because another copy of this local graph was added elsewhere), <b>it reuses that item</b> rather than creating a second key for the same graph id.
@@ -960,41 +959,43 @@ A merge uploads the source graph's changes from this device's plaintext log, <b>
 <b>The bucket's credential comes in the same way, and then the device joins.</b>
 
 - app: [needs credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L72)
-- Not checked: Decided on 2026-12-30. The programs still keep one item for each device.
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L194) – The other device has the key and the credentials from iCloud Keychain.
+- app: [joins with nothing typed](../../Nodal/NodalTests/GraphJoiningTests.swift#L105) – The key and the credentials came from iCloud Keychain.
+- Not checked: Only with a fake Keychain.
 
 ## [Keys on devices](../../docs/storage-sync-next/encryption.md#keys-on-devices)
 
 Each graph key is <b>one generic password item in the data protection keychain</b> (`kSecUseDataProtectionKeychain`):
 
-- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L158)
+- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L187)
 
 Access group: <b>`YJTZ9H869C.io.github.lehmacdj.graph`</b>, which Nodal (iOS and Mac Catalyst) and `graph-syncd.app` share.
 
-- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L158)
+- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L187)
 - Not checked: The mock checks the query without validating signed entitlements.
 
 Service and account: <b>service `io.github.lehmacdj.graph.key`, account `<graph id hex>.<key id hex>`</b>.
 
-- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L158)
+- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L187)
 
 Data: <b>the 32 key bytes</b>.
 
-- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L158)
+- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L187)
 
 Attributes: <b>`kSecAttrSynchronizable` and `kSecAttrAccessibleAfterFirstUnlock`</b> (a synchronizable item cannot be `ThisDeviceOnly`).
 
-- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L158)
+- app: [key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L187)
 - Not checked: The mock checks attributes without testing actual delivery or background access.
 
 Because an item's data is a function of its account, <b>two devices never write different data under one account</b>, so iCloud Keychain never has a conflict to resolve—even if two copies race `ge sync add`.
 
-- app: [damaged key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L208) – A damaged item is given as it is, for the check of whoever takes the key, and isn't replaced: that would happen on every device.
+- app: [damaged key item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L240) – A damaged item is given as it is, for the check of whoever takes the key, and isn't replaced: that would happen on every device.
 - Not checked: The mock checks refusal to overwrite an inconsistent item.
 
-<a name="no-test-21"></a><b>The bucket's credential is a synchronizable item too</b> (see Commands and configuration).
+<b>The bucket's credential is a synchronizable item too</b> (see Commands and configuration).
 
-- **Nothing checks this.**
-- Not checked: Decided on 2026-12-30. The programs still keep one item for each device.
+- app: [credentials item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L127) – The item is the one of commands-and-configuration.md, Credentials.
+- app: [item of this device does not count](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L168) – An item that stays on this device, as test versions stored it, is another one.
 
 <b>Nothing deletes a key item automatically.</b> Deleting a synchronizable item deletes it on every device.
 
@@ -1008,28 +1009,28 @@ Because an item's data is a function of its account, <b>two devices never write 
 
 <b>Version 1 has no action that deletes a graph's key.</b>
 
-- app: [credentials go without the key](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L176) – iCloud Keychain would delete the key on every device.
+- app: [credentials leave the key](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L205) – iCloud Keychain would delete the key on every device, so no call deletes anything.
 
-<a name="no-test-22"></a>Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
+<a name="no-test-21"></a>Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
 
 - **Nothing checks this.**
 
 <b>The program that makes a key writes it</b>: `graph-syncd` for `ge sync`, or the app.
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L81)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
 - app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L174)
 - Not checked: The tests observe the key without identifying the writing process.
 
-<a name="no-test-23"></a><b>The Mac app makes a key when it enables sync, but it never runs an engine.</b>
+<a name="no-test-22"></a><b>The Mac app makes a key when it enables sync, but it never runs an engine.</b>
 
 - **Nothing checks this.**
 
 The apps may read a key to show it, but <b>only after the device owner authenticates</b> (`LAContext`, `deviceOwnerAuthentication`).
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L475)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L574)
 - Not checked: The authentication callback is simulated.
 
-<a name="no-test-24"></a><b>The CLI never reads or writes keys.</b>
+<a name="no-test-23"></a><b>The CLI never reads or writes keys.</b>
 
 - **Nothing checks this.**
 
@@ -1128,23 +1129,23 @@ It <b>refuses a code with another character</b>, with another number of characte
 
 In version 1 <b>the app shows the code</b>, so that the owner can keep a copy outside iCloud, and takes one when it joins …
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L81)
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L475)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L574)
 
 … <b>takes one when it joins a graph whose key isn't on the device</b>.
 
-- app: [joins by the key code](../../Nodal/NodalTests/GraphJoiningTests.swift#L54)
+- app: [joins by the key code](../../Nodal/NodalTests/GraphJoiningTests.swift#L55)
 
 <b>The sync settings of a graph here that lacks its key (`key needed`) take one too, and store it.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L518)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L617)
 
 <b>The field uses the system's own secure text entry</b>, like that of a password: what is entered can't be seen, other programs can't …
 
-- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L634) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
+- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L733) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
 - Not checked: The UI test checks secure entry without probing accessibility or Mac event input.
 
-<a name="no-test-25"></a><b>`ge` never takes a code.</b>
+<a name="no-test-24"></a><b>`ge` never takes a code.</b>
 
 - **Nothing checks this.**
 
@@ -1167,14 +1168,14 @@ For a graph that is here already, <b>the key id must equal the recorded `sync_st
 
 When the app enables sync for a graph, <b>it offers once to show the key code</b> so that the owner can save it outside iCloud.
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L81)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
 
 <b>The owner can skip this, and the code stays available in settings.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L518)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L617)
 - Not checked: Later availability is checked without skipping the prompt.
 
-<a name="no-test-26"></a><b>The prompt says what losing every copy of the key costs</b>: the history survives on the devices, but the content of every blob that no device holds is lost.
+<a name="no-test-25"></a><b>The prompt says what losing every copy of the key costs</b>: the history survives on the devices, but the content of every blob that no device holds is lost.
 
 - **Nothing checks this.**
 
@@ -1186,13 +1187,13 @@ The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says inst
 `ge sync status` and the sync page <b>show, for each graph, its key id</b> and whether the key is needed.
 
 - ge: **no test**
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L81)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
 - Not checked: The settings model is checked without the rendered id.
 
 … <b>whether the key is needed</b>.
 
 - ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1133)
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L518)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L617)
 
 ## [A lost or stolen device](../../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device)
 
@@ -1205,7 +1206,7 @@ On Azure, <b>also end the leases that it may have left</b>, which would lock obj
 
 - app: [infra/test](../../infra/test)
 
-<a name="no-test-27"></a><b>Take it out of iCloud Keychain.</b>
+<a name="no-test-26"></a><b>Take it out of iCloud Keychain.</b>
 
 - **Nothing checks this.**
 
@@ -1244,7 +1245,7 @@ On each other remaining device, <b>resume its old graph (`ge sync resume`), and 
 - ge: **no test**
 - app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1224)
 
-<a name="no-test-28"></a><b>It sends only what `G_new` lacks</b>, such as an edit made after step 1 or a file that only this device has.
+<a name="no-test-27"></a><b>It sends only what `G_new` lacks</b>, such as an edit made after step 1 or a file that only this device has.
 
 - **Nothing checks this.**
 
@@ -1270,7 +1271,7 @@ Delete `<prefix>/<old graph id hex>/` (or the old bucket only if `G_new` uses a 
 - app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1224)
 - Not checked: The test looks into the database, not at `ge sync status`.
 
-<a name="no-test-29"></a>Then <b>first join the old graph anew in a temporary directory</b> (`ge sync join`), turn on `ge sync all-files` there, wait until it has read …
+<a name="no-test-28"></a>Then <b>first join the old graph anew in a temporary directory</b> (`ge sync join`), turn on `ge sync all-files` there, wait until it has read …
 
 - **Nothing checks this.**
 
@@ -1284,7 +1285,7 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 
 - app: [older backup afterwards](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L525) – Once the graph has gone, a backup from before that doesn't follow by itself. Its edits wait, and come along if the user asks for the same again.
 
-<a name="no-test-30"></a>So <b>don't run the `ge sync add` that `ge backup` printed for it</b>: that would make the old prefix again, under the old key.
+<a name="no-test-29"></a>So <b>don't run the `ge sync add` that `ge backup` printed for it</b>: that would make the old prefix again, under the old key.
 
 - **Nothing checks this.**
 
@@ -1294,7 +1295,7 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 
 - app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1133)
 
-<a name="no-test-31"></a>Then recover into a new graph: <b>pause the old graph on every other device, and leave it paused until its turn</b>; on a Mac, create a new empty synced graph `G_new` in a temporary directory …
+<a name="no-test-30"></a>Then recover into a new graph: <b>pause the old graph on every other device, and leave it paused until its turn</b>; on a Mac, create a new empty synced graph `G_new` in a temporary directory …
 
 - **Nothing checks this.**
 
@@ -1330,11 +1331,11 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 - app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1224)
 - Not checked: The test still has the old key.
 
-<a name="no-test-32"></a><b>The app's setup screen says so.</b>
+<a name="no-test-31"></a><b>The app's setup screen says so.</b>
 
 - **Nothing checks this.**
 
-<a name="no-test-33"></a><b>If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`</b>, because entering that code in the app makes the old blobs readable again; …
+<a name="no-test-32"></a><b>If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`</b>, because entering that code in the app makes the old blobs readable again; …
 
 - **Nothing checks this.**
 
@@ -1365,7 +1366,7 @@ Without the graph's key, <b>nobody can learn a label, node id, edge, data conten
 - shared case: [status of another device](../../docs/storage-sync-vectors/encryption.json#L1078)
 - shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102)
 
-<a name="no-test-34"></a>Names are keyed for each graph, so <b>the same file in two graphs has unrelated names</b>.
+<a name="no-test-33"></a>Names are keyed for each graph, so <b>the same file in two graphs has unrelated names</b>.
 
 - **Nothing checks this.**
 - Not checked: The vectors compare derived keys without comparing the two blob paths.
