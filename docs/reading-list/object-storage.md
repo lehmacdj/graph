@@ -37,7 +37,7 @@
 <a name="no-test-1"></a><b>The bucket holds every change that a device has sent</b>, the blobs, and the small objects that the protocol uses for its own bookkeeping.
 
 - app: **no test**
-- model: [a bucket that keeps everything](../../verification/test_change_sets.py#L928)
+- model: [a bucket that keeps everything](../../formalization/test_change_sets.py#L928)
 - Not checked: The model compares surviving edits across devices without inspecting every remote byte.
 
 <b>Every object is encrypted</b> (see Encryption).
@@ -145,7 +145,7 @@ A retried upload may put different bytes with the same plaintext there, because 
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L505) – A bucket that refuses every write, as if others were faster each time.
-- model: [kept all, in verification/tla/StatusRetry.tla](../../verification/tla/StatusRetry.tla#L69)
+- model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 - Not checked: The model assumes a readable initial object and two writers.
 
 ## [What a provider must offer](../storage-sync-next/object-storage.md#what-a-provider-must-offer)
@@ -416,7 +416,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
-- model: [kept all, in verification/tla/StatusRetry.tla](../../verification/tla/StatusRetry.tla#L69)
+- model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 
 It carries <b>`If-Match` with the ETag of the version that the writer last read or wrote</b>, or `If-None-Match: *` when it knows of none.
 
@@ -427,7 +427,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- model: [controls](../../verification/test_first_sync.py#L253)
+- model: [controls](../../formalization/test_first_sync.py#L253)
 
 <b>After a successful write the writer records the new ETag.</b>
 
@@ -442,7 +442,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 - app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L289) – Another device's retirement of this one isn't undone.
 - app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
-- model: [retired, in verification/tla/StatusRetry.tla](../../verification/tla/StatusRetry.tla#L68)
+- model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
 
 <b>409, 429 and server errors alone establish neither success nor a competing write.</b>
 
@@ -464,12 +464,12 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 <b>If the ETag changed, handle the new version as after a 412</b>, including any reason to stop.
 
 - app: [unclear writes](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L397)
-- model: [retired, in verification/tla/StatusRetry.tla](../../verification/tla/StatusRetry.tla#L68)
+- model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
 
 <a name="no-test-12"></a>If it still matches the original read, the writer may retry the original proposal <b>if that write is still allowed</b>.
 
 - app: **no test**
-- model: [retired, in verification/tla/StatusRetry.tla](../../verification/tla/StatusRetry.tla#L68)
+- model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
 - Not checked: The model covers retirement but no local permission changes.
 
 <b>If a conditional create now finds an object, process that version as after a 412.</b>
@@ -490,7 +490,7 @@ If the engine finds its own status absent, <b>it creates one with `If-None-Match
 For a directory addition, <b>add the id to the directory as read again</b>.
 
 - app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
-- model: [kept all, in verification/tla/StatusRetry.tla](../../verification/tla/StatusRetry.tla#L69)
+- model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 
 <b>If the id is there already, that addition is done.</b>
 
@@ -722,7 +722,7 @@ A change without an id (see Operations: The id of a change) <b>is skipped alone,
 
 - app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1229)
 - shared case: [operations without an id](../../docs/storage-sync-vectors/operations.json#L3406) – An array, no bytes and a cut operation between two valid ones, which apply.
-- model: [a bucket that keeps everything](../../verification/test_change_sets.py#L928)
+- model: [a bucket that keeps everything](../../formalization/test_change_sets.py#L928)
 
 The engine adds <b>an `invalid change` notice that names the object</b>.
 

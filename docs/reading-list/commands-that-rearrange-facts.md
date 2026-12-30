@@ -125,9 +125,9 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 <b>The destination edges that `rn`, `cl`, `mv`, `cp` and `dd` add are explicit adds.</b>
 
 - ge: [writes only what rn and mv change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1941)
-- model: [destination edges](../../verification/test_commands.py#L288)
-- model: [opposite renames](../../verification/test_commands.py#L297)
-- model: [dedup and removal](../../verification/test_commands.py#L304)
+- model: [destination edges](../../formalization/test_commands.py#L288)
+- model: [opposite renames](../../formalization/test_commands.py#L297)
+- model: [dedup and removal](../../formalization/test_commands.py#L304)
 - Not checked: In ge it is checked for `rn` and `mv` only.
 
 <a name="no-test-1"></a><b>Its plain label node, if it must be created, is created in the same change.</b>
@@ -138,15 +138,15 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: **no test**
 - app: **no test**
-- model: [rename table](../../verification/test_commands.py#L319)
-- model: [moves under each other](../../verification/test_commands.py#L311)
+- model: [rename table](../../formalization/test_commands.py#L319)
+- model: [moves under each other](../../formalization/test_commands.py#L311)
 - Not checked: It is checked in the model only, and not with two copies of a graph that ge changes.
 
 <a name="no-test-3"></a><b>Two devices that run the same `rn` leave one edge with two tags.</b>
 
 - ge: **no test**
 - app: **no test**
-- model: [rename table](../../verification/test_commands.py#L319)
+- model: [rename table](../../formalization/test_commands.py#L319)
 - Not checked: The model compares the visible edges, not the two tags.
 
 <b>Two concurrent runs of `dd` that saw the same targets give the same numbering.</b>
@@ -160,7 +160,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 <b>It moves what its writer saw, and nothing that arrives for `a` later.</b>
 
 - ge: [marks a stub that has something new, until the merge is finished](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2913)
-- model: [merge table](../../verification/test_commands.py#L336)
+- model: [merge table](../../formalization/test_commands.py#L336)
 
 <b>Each argument must reach at least one node, and together they must reach at least two.</b>
 
@@ -185,8 +185,8 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: **no test**
 - app: **no test**
-- model: [merges form no cycle](../../verification/test_commands.py#L383)
-- model: [stubs bring their survivor](../../verification/test_commands.py#L437) – Two devices settle a fork in opposite directions. Each removes the edge that the other one only leaves alone.
+- model: [merges form no cycle](../../formalization/test_commands.py#L383)
+- model: [stubs bring their survivor](../../formalization/test_commands.py#L437) – Two devices settle a fork in opposite directions. Each removes the edge that the other one only leaves alone.
 
 <b>Afterwards the current location is the survivor.</b>
 
@@ -201,13 +201,13 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 <b>The adds are explicit, even when `b` already has the edge.</b>
 
 - ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1621)
-- model: [merge table](../../verification/test_commands.py#L336)
+- model: [merge table](../../formalization/test_commands.py#L336)
 
 <b>the `merged-into` edges out of any merged node. Those out of `a`, except to `b`, and those out of `b` are removed.</b>
 
 - ge: [refuses a stub without what it was merged into, and settles a fork](../../cli/src/DAL/Log/MergeSpec.hs#L136)
 - ge: [ends a circle at the node that survives](../../cli/src/DAL/Log/MergeSpec.hs#L157)
-- model: [stubs refuse](../../verification/test_commands.py#L458) – mg refuses until a node that the stub leads to is named.
+- model: [stubs refuse](../../formalization/test_commands.py#L458) – mg refuses until a node that the stub leads to is named.
 
 <b>the membership edge of a merged plain label, which is only removed</b>.
 
@@ -229,7 +229,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 <a name="no-test-5"></a>It adds the edge `a -merged-into-> b` <b>as an explicit add, even if the edge exists already</b>.
 
 - ge: **no test**
-- model: [opposite settlements](../../verification/test_commands.py#L449) – Two devices settle a fork in opposite directions. Each removes the edge that the other one only leaves alone.
+- model: [opposite settlements](../../formalization/test_commands.py#L449) – Two devices settle a fork in opposite directions. Each removes the edge that the other one only leaves alone.
 - Not checked: No test of ge finishes a merge and looks at the redirect in the log.
 
 It <b>writes one add-node of `b` that carries `a`'s creation time</b>, and so the survivor takes the earlier creation time.
@@ -249,13 +249,13 @@ It <b>writes one add-node of `b` that carries `a`'s creation time</b>, and so th
 
 - ge: [refuses a node that was merged into one that isn't part of the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2952)
 - ge: [refuses a stub without what it was merged into, and settles a fork](../../cli/src/DAL/Log/MergeSpec.hs#L136)
-- model: [stubs refuse](../../verification/test_commands.py#L458)
-- model: [merging a stub](../../verification/test_commands.py#L475) – 5 was merged into 1. A path, unlike an id, still reaches 5.
+- model: [stubs refuse](../../formalization/test_commands.py#L458)
+- model: [merging a stub](../../formalization/test_commands.py#L475) – 5 was merged into 1. A path, unlike an id, still reaches 5.
 
 <b>It follows redirects transitively</b>, so if `a` leads to `b` and `b` to `c`, naming `c` is enough:
 
 - ge: [refuses a stub without what it was merged into, and settles a fork](../../cli/src/DAL/Log/MergeSpec.hs#L136)
-- model: [stubs refuse](../../verification/test_commands.py#L458)
+- model: [stubs refuse](../../formalization/test_commands.py#L458)
 
 If `a` also led to nodes in another branch of a fork, they stay nodes of their own, and <b>`mg` says which redirects it dropped</b>: `@5 no longer leads to @4`.
 
@@ -268,8 +268,8 @@ If `a` also led to nodes in another branch of a fork, they stay nodes of their o
 
 - ge: [gives the survivor the data, or that of the node to keep](../../cli/src/DAL/Log/MergeSpec.hs#L48)
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3071)
-- model: [keeping different data](../../verification/test_commands.py#L525)
-- model: [data that a merge keeps](../../verification/test_commands.py#L538) – Every pair of merges with --keep, on graphs with one content per node. The content that each kept still shows.
+- model: [keeping different data](../../formalization/test_commands.py#L525)
+- model: [data that a merge keeps](../../formalization/test_commands.py#L538) – Every pair of merges with --keep, on graphs with one content per node. The content that each kept still shows.
 
 <b>The data of the other nodes is discarded, with a warning that names them.</b>
 
@@ -314,7 +314,7 @@ Twins have the same data, so there is nothing to choose, and <b>`mg` refuses `--
 - ge: [merges nodes whose data isn't on this device, moving it by its hash](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1638)
 - ge: [gives the survivor the data, or that of the node to keep](../../cli/src/DAL/Log/MergeSpec.hs#L48)
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3071)
-- model: [merge and edit](../../verification/test_commands.py#L489)
+- model: [merge and edit](../../formalization/test_commands.py#L489)
 
 If the data of any of the nodes is in conflict, <b>`mg` fails with `data-conflict`, with or without `--keep`</b>.
 
@@ -434,9 +434,9 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 - ge: **no test**
 - app: **no test**
-- model: [merge table](../../verification/test_commands.py#L336)
-- model: [merge and edit](../../verification/test_commands.py#L489)
-- model: [keeping different data](../../verification/test_commands.py#L525)
+- model: [merge table](../../formalization/test_commands.py#L336)
+- model: [merge and edit](../../formalization/test_commands.py#L489)
+- model: [keeping different data](../../formalization/test_commands.py#L525)
 
 <b>Then the stub regains its membership edge and text, and has reappeared.</b>
 
@@ -449,27 +449,27 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 - ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3196)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L664)
-- model: [splitting a conflict](../../verification/test_commands.py#L510)
+- model: [splitting a conflict](../../formalization/test_commands.py#L510)
 - Not checked: No test splits with a version.
 
 <b>Its set-data replaces every current version.</b>
 
 - ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3196)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L664)
-- model: [splitting a conflict](../../verification/test_commands.py#L510)
+- model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 <b>Each other content becomes the data of a new node with a random id: an add-node, and a set-data that replaces nothing.</b>
 
 - ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3196)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L664)
 - app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L336)
-- model: [splitting a conflict](../../verification/test_commands.py#L510)
+- model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 <b>A loop becomes a loop on the new node.</b>
 
 - ge: **no test**
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L664)
-- model: [splitting a conflict](../../verification/test_commands.py#L510)
+- model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 <b>Edges that the node labels are not copied.</b>
 
@@ -484,7 +484,7 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 - ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3216)
 - app: **no test**
-- model: [splitting a conflict](../../verification/test_commands.py#L510)
+- model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 On a node whose data is not in conflict, <b>`split` creates one new node with a random id, the same data if there is any, and copies of every edge into and out of the node</b>.
 
@@ -500,7 +500,7 @@ Some edges stay on the original only and are not copied: <b>`merged-into` edges 
 
 - ge: [gives a copy no entry of the index, also in a dualized graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3223)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L664)
-- model: [split and redirects](../../verification/test_commands.py#L495) – 5 was merged into 1, and 1 is split. 5 still means one node.
+- model: [split and redirects](../../formalization/test_commands.py#L495) – 5 was merged into 1, and 1 is split. 5 still means one node.
 
 <b>`split` refuses a plain label with `split-plain-label`, with or without a conflict.</b>
 
@@ -516,7 +516,7 @@ Some edges stay on the original only and are not copied: <b>`merged-into` edges 
 
 - ge: **no test**
 - app: **no test**
-- model: [splitting a conflict](../../verification/test_commands.py#L510)
+- model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 ## [`sd` and `swd`](../storage-sync-next/commands-that-rearrange-facts.md#sd-and-swd)
 

@@ -73,8 +73,8 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159)
 - app: [replacement above the count](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L190) – A later program has put an announced change into a segment that ends above the count that this device knows. The log isn't read to the count before that one is.
 - app: [segments merged during a join](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L251) – A new device has listed everything. Before it lists one log, a later program replaces two segments by one that ends above the count. The join doesn't end without it.
-- proof: [read to covers](../../verification/lean/Join.lean#L117) – What a discovery relies on when it moves `read_to` of a log to the count of its status: every announced change up to that count is held. Names are those of one log, `last` is where a segment ends, and `at` where a change was announced. The listing begins after the status was read, and leaves out what ends at or below `read_to`. All that it lists is read, also what ends above the count.
-- model: [a merged segment that ends above the count](../../verification/test_change_sets.py#L945) – A discovery that skips it passes the changes in it, although the merging waits, and only a daily listing would find them.
+- proof: [read to covers](../../formalization/lean/Join.lean#L117) – What a discovery relies on when it moves `read_to` of a log to the count of its status: every announced change up to that count is held. Names are those of one log, `last` is where a segment ends, and `at` where a change was announced. The listing begins after the status was read, and leaves out what ends at or below `read_to`. All that it lists is read, also what ends above the count.
+- model: [a merged segment that ends above the count](../../formalization/test_change_sets.py#L945) – A discovery that skips it passes the changes in it, although the merging waits, and only a daily listing would find them.
 
 <b>It tells segments apart by their whole names, never by their positions.</b>
 
@@ -84,7 +84,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159)
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318) – One bad object doesn't stop the others, nor hold up what was read.
-- proof: [read to covers](../../verification/lean/Join.lean#L117)
+- proof: [read to covers](../../formalization/lean/Join.lean#L117)
 
 <b>A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up.</b>
 
@@ -98,7 +98,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 - app: [replacement above the count](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L190)
 - app: [unread segment below read to](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L207) – A complete listing has found a segment where the log was read already, and it can't be fetched. The log isn't read further before that one is.
-- model: [a merged segment that ends above the count](../../verification/test_change_sets.py#L945)
+- model: [a merged segment that ends above the count](../../formalization/test_change_sets.py#L945)
 
 <b>The engine sets `read_to` to 0 and reads that log again from the start, skipping the segments that it has read.</b>
 
@@ -160,26 +160,26 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 
 - app: [listing that takes days](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L675) – The device can sleep during a listing. Then it lacks only what came meanwhile, which the next discovery reads.
 - app: [rejoin during a slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L702) – While the listing is past the log of a device, that uploads its last change and rejoins under a new id. The listing still shows the new log, which names that change. It is looked for once more, and doesn't count as missing.
-- proof: [joined holds](../../verification/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
-- proof: [listed holds](../../verification/lean/Join.lean#L95) – A listing finds every change that was in a segment which it doesn't leave out when it began.
+- proof: [joined holds](../../formalization/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
+- proof: [listed holds](../../formalization/lean/Join.lean#L95) – A listing finds every change that was in a segment which it doesn't leave out when it began.
 
 ### [The complete listing](../storage-sync-next/discovery-and-upload.md#the-complete-listing)
 
 <b>Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions.</b>
 
 - app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L624)
-- model: [go, in verification/test\_change\_sets.py](../../verification/test_change_sets.py#L718) – With a bucket that keeps everything
+- model: [go, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L718) – With a bucket that keeps everything
 - Not checked: Restart timing is unchecked.
 
 <b>It fetches and applies every segment that it hasn't read, in any order.</b>
 
 - app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L624)
-- proof: [joined holds](../../verification/lean/Join.lean#L107)
+- proof: [joined holds](../../formalization/lean/Join.lean#L107)
 
 <b>The listing is complete once it has read them all, and the engine then records `sync_state.listed_ms`.</b>
 
 - app: [unfinished listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L792) – A listing that can't read everything goes on at the next discovery, without listing everything each time.
-- proof: [joined holds](../../verification/lean/Join.lean#L107)
+- proof: [joined holds](../../formalization/lean/Join.lean#L107)
 
 <b>A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up.</b>
 
@@ -222,8 +222,8 @@ a change that something names and that this device lacks: <b>as the previous one
 
 - app: [upload in progress](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1018) – The change is uploaded between the listing and the comparison.
 - app: [newer segment in the second listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L847) – A newer program's segment comes between the two listings. Then it can't be told what is missing.
-- proof: [no false report](../../verification/lean/Sync.lean#L196) – No false report. If no bucket has lost anything, a listing that begins now has every change that the database now takes for sent. So what is reported is what one listing lacked, and one that began after it lacks, too.
-- proof: [one listing fails](../../verification/lean/Sync.lean#L207) – One listing isn't enough: a change can be written, sent and accepted after the listing passed its log.
+- proof: [no false report](../../formalization/lean/Sync.lean#L196) – No false report. If no bucket has lost anything, a listing that begins now has every change that the database now takes for sent. So what is reported is what one listing lacked, and one that began after it lacks, too.
+- proof: [one listing fails](../../formalization/lean/Sync.lean#L207) – One listing isn't enough: a change can be written, sent and accepted after the listing passed its log.
 
 Then it adds <b>a `changes missing` notice that says how many changes of which devices are missing</b> (for a change that this device lacks, the device that wrote the change naming …
 
@@ -496,7 +496,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 - app: [stops after each request](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L185) – Each request of an upload fails in turn, before it takes effect and after, and the engine is stopped by it. Another one then goes on.
 - app: [crash before the changes are marked](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L225) – The status is written, and the database doesn't learn it.
-- proof: [always clean](../../verification/lean/Sync.lean#L180) – As long as no bucket has lost anything, every database is clean, whatever was copied, went back or moved.
+- proof: [always clean](../../formalization/lean/Sync.lean#L180) – As long as no bucket has lost anything, every database is clean, whatever was copied, went back or moved.
 - Not checked: Atomic recording of read segments with the cleared marks is unchecked.
 
 <b>If `read_to` of the own log was at the old count, it moves to the new one.</b>

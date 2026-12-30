@@ -39,7 +39,7 @@
 <b>Its name is the 32-byte SHA-256 hash of its content, with no algorithm prefix.</b>
 
 - ge: [keeps content over 1 KiB as a blob, named by SHA-256](../../cli/src/DAL/Log/Blobs.hs#L473)
-- ge: [blobs, in verification/import/result.py](../../verification/import/result.py#L85)
+- ge: [blobs, in formalization/import/result.py](../../formalization/import/result.py#L85)
 - app: **no test**
 - Not checked: Independent filename hashing covers imported graphs.
 
@@ -63,12 +63,12 @@
 
 - ge: [gives no file its name before all of them are flushed](../../cli/src/DAL/Log/Blobs.hs#L511)
 - app: [no name before the content is flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L12) – The descriptor of the temporary file becomes one that can't be flushed, as on a disk that fails. All of the content is written, and yet no file has its name.
-- other check: [check kills, in verification/engine/swift/Power.swift](../../verification/engine/swift/Power.swift#L34) – Looks at each of the copies.
+- other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34) – Looks at each of the copies.
 - Not checked: For ge, a plain fsync in place of F\_FULLFSYNC isn't noticed.
 
 <b>Rename it to `blobs/<aa>/<hash>`.</b>
 
-- ge: [blobs, in verification/import/result.py](../../verification/import/result.py#L85)
+- ge: [blobs, in formalization/import/result.py](../../formalization/import/result.py#L85)
 - app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L688)
 - Not checked: The final path is checked, not atomic rename.
 
@@ -76,7 +76,7 @@
 
 - ge: **no test**
 - app: [files that are there are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L729) – Whoever stored a file may have been killed before it flushed the folder. A folder that can't be opened for that, but whose files can, shows that it is done.
-- other check: [check kills, in verification/engine/swift/Power.swift](../../verification/engine/swift/Power.swift#L34)
+- other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 - Not checked: For ge, the order of flush and rename isn't checked.
 
 <b>`blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet.</b>
@@ -94,7 +94,7 @@
 
 - ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L430)
 - app: **no test**
-- other check: [check kills, in verification/engine/swift/Power.swift](../../verification/engine/swift/Power.swift#L34)
+- other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 - Not checked: The test requires a stored file, not durable flushes before commit.
 
 <b>A program that stores several files does each step for a whole group before it goes on to the next, so that one full flush serves them all.</b>
@@ -107,12 +107,12 @@
 
 - ge: [gives no file its name before all of them are flushed](../../cli/src/DAL/Log/Blobs.hs#L511)
 - app: [no name before the content is flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L12)
-- other check: [check kills, in verification/engine/swift/Power.swift](../../verification/engine/swift/Power.swift#L34)
+- other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 
 <a name="no-test-2"></a>An import into a new graph and a backup are the exception: <b>they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name</b>.
 
 - ge: **no test**
-- other check: [import and backup](../../verification/flushes/check.py#L125)
+- other check: [import and backup](../../formalization/flushes/check.py#L125)
 
 <b>If the check fails, the program refuses the edit with a readable error (`graph-moved`), and the graph has to be opened again.</b>
 
@@ -231,8 +231,8 @@
 <b>A blob that a change names must be uploaded before the segment that holds the change, so that a device that gets the change can fetch its blob.</b>
 
 - app: [order](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L173)
-- proof: [missing is said](../../verification/lean/Files.lean#L101) – No change is in a bucket without its file, unless the device that sent it said that the file is missing.
-- proof: [no file left behind](../../verification/lean/Files.lean#L137) – If no device loses the file, every bucket that has the change has the file, and each device that has the change has the file or finds it in its bucket, also after moves and merges.
+- proof: [missing is said](../../formalization/lean/Files.lean#L101) – No change is in a bucket without its file, unless the device that sent it said that the file is missing.
+- proof: [no file left behind](../../formalization/lean/Files.lean#L137) – If no device loses the file, every bucket that has the change has the file, and each device that has the change has the file or finds it in its bucket, also after moves and merges.
 
 <b>This also holds for a segment that is sent again after a refusal, and in a repair, and the check is repeated each time.</b>
 
@@ -257,7 +257,7 @@
 <b>A change is taken into a segment only once its blobs are there, and other changes go on without it</b> (see Discovery and upload).
 
 - app: [other changes go on](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L79)
-- proof: [missing is said](../../verification/lean/Files.lean#L101)
+- proof: [missing is said](../../formalization/lean/Files.lean#L101)
 
 <b>So a file that takes hours to upload holds up neither discovery nor other edits.</b>
 
@@ -284,8 +284,8 @@
 <b>Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device doesn't have the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it.</b>
 
 - app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L489)
-- model: [controls](../../verification/test_files_of_changes.py#L188)
-- proof: [missing is said](../../verification/lean/Files.lean#L101)
+- model: [controls](../../formalization/test_files_of_changes.py#L188)
+- proof: [missing is said](../../formalization/lean/Files.lean#L101)
 - Not checked: The notice's repair advice is unchecked.
 
 <b>The same notice covers a file that this device wants and that the bucket turns out to lack.</b>
@@ -325,7 +325,7 @@ If one of them turns up here later, for example because the user added the same 
 <b>Only the changes that need this file wait, since uploading them without it would lose data on other devices although it still exists here.</b>
 
 - app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L402)
-- model: [controls](../../verification/test_files_of_changes.py#L188)
+- model: [controls](../../formalization/test_files_of_changes.py#L188)
 
 Only the changes that need this file wait, since uploading them without it would lose data on other devices <b>although it still exists here. Other changes go on.</b>
 
@@ -350,7 +350,7 @@ Only the changes that need this file wait, since uploading them without it would
 <b>The repair also puts back lost blobs, those whose changes are still in the bucket included</b> (see Rebuilding and recovery: The repair).
 
 - app: [which files](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L521)
-- model: [no change is sent without its file in silence](../../verification/test_files_of_changes.py#L182)
+- model: [no change is sent without its file in silence](../../formalization/test_files_of_changes.py#L182)
 
 <b>It lists `blobs/v1/` once, without checking each blob with HEAD.</b>
 
@@ -635,7 +635,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 
 - app: [pin arrivals flushes a file that is there](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L975) – Pinning all files sets `present_at` for a file that is here only once its name is durable, and once the folder can be opened again it ends up present without a download.
 - app: [pin arrivals flushes nothing when nothing is new](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L998) – A second pass with nothing new flushes nothing, also on a new engine starting over.
-- other check: [check kills, in verification/engine/swift/Power.swift](../../verification/engine/swift/Power.swift#L34)
+- other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 
 <a name="no-test-13"></a><b>It doesn't check the content, since that would mean reading every file at each start.</b>
 
@@ -696,7 +696,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 
 - app: [no names before the contents are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L94) – If the contents can't be flushed, none gets its name.
 - app: [flushes the names last](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L77) – A transaction may refer to a file only once its name is durable, also if another program has made it.
-- other check: [check kills, in verification/engine/swift/Power.swift](../../verification/engine/swift/Power.swift#L34)
+- other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 
 <b>A client's file goes first, and is stored without waiting for a group.</b>
 

@@ -105,8 +105,8 @@ Device id: <b>16 random bytes, generated for each new database and stored in it<
 
 <b>All programs on one device that open the same database share its device id</b>: on a Mac, the CLI, the sync service and the app.
 
-- ge: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558) – Runs one edit and checks the changes that it wrote.
-- app: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558) – Runs one edit and checks the changes that it wrote.
+- app: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 - Not checked: The Swift store and ge edit the same database without the app UI.
 
 A device id names a log in the bucket and a row in the device list, and <b>nothing depends on only one database using it</b> (see Copies and device identity).
@@ -214,7 +214,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 - shared case: [local largest at the limit](../../docs/storage-sync-vectors/cbor-and-clocks.json#L602)
 - shared case: [receive largest state smallest remote](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1502)
-- proof: [far ahead saturates](../../verification/lean/Clock.lean#L481)
+- proof: [far ahead saturates](../../formalization/lean/Clock.lean#L481)
 
 <b>The clock's counter is below 2^32</b>.
 
@@ -242,8 +242,8 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 <b>The clock's state `(wall, counter)` is stored in the database.</b>
 
-- ge: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
-- app: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
+- app: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 
 <a name="no-test-3"></a><b>It begins at `(0, 0)`</b> and advances in the same transaction that writes the change, so two programs …
 
@@ -268,9 +268,9 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 <b>An edit's change carries the new state as its timestamp</b>, and a received change keeps its own.
 
-- ge: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
-- app: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- app: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 
 <b>An invalid change doesn't advance the clock</b>, since its timestamp cannot be trusted.
 
@@ -307,9 +307,9 @@ A command may read it, though: where data is in conflict, <b>`split` leaves the 
 <b>A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time.</b>
 
 - ge: **no test**
-- app: [check order, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L462) – Nothing that the device has read may be as new as its newest change, unless the writer's clock was a year ahead of this one.
-- proof: [causes before](../../verification/lean/Clock.lean#L292)
-- proof: [half is enough](../../verification/lean/Clock.lean#L316)
+- app: [check order, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L462) – Nothing that the device has read may be as new as its newest change, unless the writer's clock was a year ahead of this one.
+- proof: [causes before](../../formalization/lean/Clock.lean#L292)
+- proof: [half is enough](../../formalization/lean/Clock.lean#L316)
 - Not checked: Lean's runs have no limits of wall times, which matter only in the last millisecond.
 
 ## [Drift](../storage-sync-next/identifiers-and-clocks.md#drift)
@@ -328,14 +328,14 @@ A command may read it, though: where data is in conflict, <b>`split` leaves the 
 The Mac's next edit has the right time again, since <b>a state that is far ahead doesn't count</b>.
 
 - ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L690)
-- app: [check time, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L446) – The newest change must have a time that its device's clock allows.
+- app: [check time, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L446) – The newest change must have a time that its device's clock allows.
 - app: [own clock far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L868) – A clock that was set back takes the graph's clock with it.
 - shared case: [local ten years ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L550)
 
 <b>Other devices don't take the wrong year over.</b>
 
 - shared case: [receive remote ten years ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1247)
-- proof: [stamp near](../../verification/lean/Clock.lean#L351)
+- proof: [stamp near](../../formalization/lean/Clock.lean#L351)
 
 <a name="no-test-4"></a>If the clock was ahead, <b>the nodes that the edit touched show the wrong year as their modification time</b>, until an edit has a later date than that.
 
@@ -383,7 +383,7 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 - **Nothing checks this.**
 
-## Definitions in [lean/Clock.lean](../../verification/lean/Clock.lean)
+## Definitions in [lean/Clock.lean](../../formalization/lean/Clock.lean)
 
 <b>`` if t.counter < maxCounter then some ⟨t.wall, t.counter + 1⟩ ``</b>
 
@@ -400,7 +400,7 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 - app: [clock at its end](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L879)
 - shared case: [local end clock at the end](../../docs/storage-sync-vectors/cbor-and-clocks.json#L732)
-- proof: [edit refused](../../verification/lean/Clock.lean#L414)
+- proof: [edit refused](../../formalization/lean/Clock.lean#L414)
 - Not checked: The printed error code is not compared.
 
 <b>`` if now > state.wall ∨ FarAhead now state then some ⟨now, 0⟩ ``</b>
@@ -408,14 +408,14 @@ It says that this device's <b>edits will show a time that is wrong by about that
 - ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L690)
 - shared case: [local 1 ms too far](../../docs/storage-sync-vectors/cbor-and-clocks.json#L524)
 - shared case: [local clock ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L355)
-- proof: [local event](../../verification/lean/Clock.lean#L118)
+- proof: [local event](../../formalization/lean/Clock.lean#L118)
 
 <b>`` let near := [state, remote].filter fun t => ¬ FarAhead now t ``</b>
 
 - shared case: [receive only the state too far](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1332)
 - shared case: [receive only the remote too far](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1349)
 - shared case: [receive remote at the limit full](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1196)
-- proof: [past the limit](../../verification/lean/Clock.lean#L373)
+- proof: [past the limit](../../formalization/lean/Clock.lean#L373)
 
 <b>`` (near.filterMap next).foldr later ⟨now, 0⟩ ``</b>
 
@@ -426,8 +426,8 @@ It says that this device's <b>edits will show a time that is wrong by about that
 - shared case: [receive end remote](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1587)
 - shared case: [receive end state](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1604)
 - shared case: [receive end both](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1621)
-- proof: [receiving](../../verification/lean/Clock.lean#L129)
-- proof: [receive in range](../../verification/lean/Clock.lean#L440)
+- proof: [receiving](../../formalization/lean/Clock.lean#L129)
+- proof: [receive in range](../../formalization/lean/Clock.lean#L440)
 
 <b>`` (a.id < b.id ∨ a.id = b.id ∧ a.index < b.index) ``</b>
 

@@ -745,7 +745,7 @@ If exactly one valid item already exists for this graph id (for instance because
 If several valid items exist, <b>it takes the one with the smallest key id</b>, so that all devices with the same Keychain choose alike.
 
 - app: [several unused keys](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L336) – Two copies stored a key each and stopped before their local step. Then iCloud Keychain brings both keys to both, and both take the same.
-- model: [controls](../../verification/test_first_sync.py#L253)
+- model: [controls](../../formalization/test_first_sync.py#L253)
 
 <b>If only damaged ones exist, it refuses with `invalid-key-item` and makes no second key.</b>
 
@@ -776,7 +776,7 @@ If several valid items exist, <b>it takes the one with the smallest key id</b>, 
 The transaction also <b>gives the database a new random device id</b>, and is flushed.
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- model: [controls](../../verification/test_first_sync.py#L253)
+- model: [controls](../../formalization/test_first_sync.py#L253)
 - Not checked: The id must change but its entropy is not measured.
 
 … <b>and is flushed</b>.
@@ -797,7 +797,7 @@ While `sync_state.first_sync_pending` is set, the engine makes the first-sync ch
 If the listing is empty, <b>create `devices/v1/directory` sealed with `K`, with `If-None-Match: *`</b>.
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- model: [one copy goes on and the other can merge](../../verification/test_first_sync.py#L244)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L244)
 - Not checked: The model checks conditional creation and the engine test checks key identity.
 
 <b>It lists only this device's id.</b>
@@ -807,7 +807,7 @@ If the listing is empty, <b>create `devices/v1/directory` sealed with `K`, with 
 <b>If the listing was nonempty or the create met a 412, fetch `devices/v1/directory`.</b>
 
 - app: [foreign places](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L502)
-- model: [one copy goes on and the other can merge](../../verification/test_first_sync.py#L244)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L244)
 
 <b>After an ambiguous failure, back off and read it again.</b>
 
@@ -875,7 +875,7 @@ If it has an unknown format version, <b>the engine stops with `upgrade-needed` i
 <a name="no-test-20"></a><b>If both then meet the directory, both go on</b>, like any two copies of a synced database (see Copies and device identity).
 
 - app: **no test**
-- model: [one copy goes on and the other can merge](../../verification/test_first_sync.py#L244)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L244)
 - Not checked: The model includes copying after add but omits physical key storage. The model allows this but doesn't demand it.
 
 `ge sync join <dir> <graph id>`, with or without `--merge`, <b>checks the remote and key before it changes anything</b>:

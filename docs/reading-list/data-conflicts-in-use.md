@@ -272,13 +272,13 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 <b>The node still exists, but the deletion removed the edges that led to it.</b>
 
 - shared case: [deleted node with a new edge](../../docs/storage-sync-vectors/merge.json#L888) – A concurrent edge survives the deletion of a node, and the node with it.
-- model: [deletion](../../verification/test_commands.py#L556)
+- model: [deletion](../../formalization/test_commands.py#L556)
 
 <a name="no-test-5"></a><b>Each node then has an edge only from the other</b> (see Commands that rearrange facts).
 
 - ge: **no test**
 - app: **no test**
-- model: [moves under each other](../../verification/test_commands.py#L311)
+- model: [moves under each other](../../formalization/test_commands.py#L311)
 
 <a name="no-test-6"></a><b>Nothing repairs this, and no notice is stored.</b>
 

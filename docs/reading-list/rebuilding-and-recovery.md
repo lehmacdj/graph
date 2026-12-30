@@ -50,7 +50,7 @@
 
 - app: [whole bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L394) – It holds nothing, or what it held some time ago.
 - app: [which files](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L521) – Also those that only the log names, of whoever's change, but none that nothing names.
-- model: [a repair leaves nothing out](../../verification/test_repair.py#L188)
+- model: [a repair leaves nothing out](../../formalization/test_repair.py#L188)
 
 <b>It is the only repair, and it runs only when the user asks.</b>
 
@@ -60,7 +60,7 @@
 <b>It can run again at any time without harm.</b>
 
 - app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L870) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
-- model: [a repair leaves nothing out](../../verification/test_repair.py#L188)
+- model: [a repair leaves nothing out](../../formalization/test_repair.py#L188)
 
 <b>A client sets `sync_state.repair` and deletes `sync_state.repair_report` in one transaction, which is flushed.</b>
 
@@ -75,7 +75,7 @@
 <b>Such a request never sends the graph to another bucket.</b>
 
 - app: [entry changed by hand](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L303) – Somebody edits the entry while the request waits, which nobody can have agreed to. The graph goes nowhere, and nothing is sent anywhere unless the entry names the place it is at.
-- model: [nothing goes wrong](../../verification/test_places.py#L517)
+- model: [nothing goes wrong](../../formalization/test_places.py#L517)
 - Not checked: The changed entry is tried with a move and a merge that wait, not with a repair.
 
 <b>If the graph has gone to one meanwhile, the engine repairs that one, which is harmless.</b>
@@ -116,21 +116,21 @@
 <b>Everything downloaded before is stored first.</b>
 
 - app: [is marked by the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/LateDownloadTests.swift#L16) – The bucket loses a segment, and the user asks for a repair, after this device has fetched the segment and before it has stored it. It is the only one that has the change then.
-- proof: [repair cleans](../../verification/lean/Sync.lean#L219) – A repair makes any database clean, whatever was lost before, if nothing is left of an upload or a download from before the loss. By clean\_step, it stays clean while nothing else is lost and no older copy replaces it.
-- proof: [old download undoes repair](../../verification/lean/Sync.lean#L230) – A download from before the loss that is stored after the repair takes the lost change for sent again.
+- proof: [repair cleans](../../formalization/lean/Sync.lean#L219) – A repair makes any database clean, whatever was lost before, if nothing is left of an upload or a download from before the loss. By clean\_step, it stays clean while nothing else is lost and no older copy replaces it.
+- proof: [old download undoes repair](../../formalization/lean/Sync.lean#L230) – A download from before the loss that is stored after the repair takes the lost change for sent again.
 
 Then, in one transaction, <b>it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update.</b>
 
 - app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L750) – A change of a newer version may need files that this one can't tell.
 - app: [single objects](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L418)
-- model: [a repair leaves nothing out](../../verification/test_repair.py#L188)
-- proof: [repair cleans](../../verification/lean/Sync.lean#L219)
+- model: [a repair leaves nothing out](../../formalization/test_repair.py#L188)
+- proof: [repair cleans](../../formalization/lean/Sync.lean#L219)
 - Not checked: Invalid changes and atomic marking are unchecked.
 
 <b>It clears the mark of every change that a listed segment holds.</b>
 
 - app: [segment that no status announces](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L442) – A segment arrived and its status didn't. It isn't sent once more.
-- proof: [repair cleans](../../verification/lean/Sync.lean#L219)
+- proof: [repair cleans](../../formalization/lean/Sync.lean#L219)
 
 <b>It also sets `sync_state.repair` to 2.</b> Until then the engine uploads nothing, writes no status of its own, and adds …
 
@@ -148,13 +148,13 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <b>If `sync_state.repair_report` is gone, a client has asked again meanwhile, and the engine starts again from step 1</b> instead of marking.
 
 - app: [request during the first stage](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L38) – The bucket loses a segment after the last listing of the first stage, and the user asks again before the marks are set.
-- model: [controls](../../verification/test_repair.py#L195)
+- model: [controls](../../formalization/test_repair.py#L195)
 
 <b>Files. It lists `blobs/v1/` once, and uploads every blob that a change names, that this device holds and that the bucket lacks.</b>
 
 - app: [nothing is missing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L461) – Then it writes only its status, and looks for no file by itself.
 - app: [which files](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L521)
-- app: [check repair, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L1620) – When a repair has just ended, the bucket must have the files.
+- app: [check repair, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L1620) – When a repair has just ended, the bucket must have the files.
 - Not checked: The pagination test checks an upper bound on listing requests.
 
 <b>If it holds such changes, it sets `repair_unread` and says "3 changes wait for an update; run the repair again after it".</b>
@@ -201,13 +201,13 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 - app: [whole bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L394)
 - app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1093) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
-- model: [one round of repairs](../../verification/test_change_sets.py#L940)
+- model: [one round of repairs](../../formalization/test_change_sets.py#L940)
 - Not checked: The checks cover changes and named files, not all bookkeeping objects.
 
 <a name="no-test-1"></a><b>Several can run at once: they may upload the same changes twice, which is harmless.</b>
 
 - app: **no test**
-- model: [a repair leaves nothing out](../../verification/test_repair.py#L188)
+- model: [a repair leaves nothing out](../../formalization/test_repair.py#L188)
 
 <b>If that change was a removal, what it removed stays, or comes back, on every device: the repair puts back the change that created it, and nothing removes it any more.</b>
 
@@ -316,7 +316,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <a name="no-test-3"></a><b>The entry comes first. The command writes the configuration entry and flushes it, and only then creates the database.</b>
 
 - app: **no test**
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 - Not checked: The model covers both ordering and durability, without a program-level crash assertion.
 
 <b>It holds the file's lock until the database is there, so that two joins into one directory can't mix.</b>
@@ -350,7 +350,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 - app: [reads the history](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L62)
 - app: [fetches concurrently](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L586) – Many are fetched at once, but never more than the limits allow.
-- proof: [joined holds](../../verification/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
+- proof: [joined holds](../../formalization/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
 - Not checked: Concurrency is checked on discovery separately from joining.
 
 <b>Then it clears `maintenance` and writes its directory entry and its status</b>.
@@ -360,7 +360,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 <b>An interrupted join goes on with the segments that it hasn't read.</b>
 
 - app: [reads the history](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L62)
-- proof: [joined holds](../../verification/lean/Join.lean#L107)
+- proof: [joined holds](../../formalization/lean/Join.lean#L107)
 
 <b>If the entry names another place meanwhile, the join stops with `remote-changed`.</b>
 
@@ -402,7 +402,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 <a name="no-test-4"></a><b>The configuration entry names the place that its directory syncs with</b> (see Commands and configuration: Sync configuration).
 
 - app: **no test**
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 <b>The database records its own, in `meta.graph_id` and `sync_state.remote`.</b>
 
@@ -414,7 +414,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 - ge: **no test**
 - app: [parts of a remote](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L290) – Each part of a place counts.
 - app: [remotes differ by their bytes](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L222) – Strings that look the same are different names in object storage.
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 - Not checked: Only prefix spelling is compared with distinct Unicode encodings.
 
 <b>A database that records no bucket, as that of a local graph, is at another place than every entry.</b>
@@ -424,7 +424,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 <b>While the two differ, the engine makes no request</b>.
 
 - app: [parts of a remote](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L290)
-- model: [nothing goes wrong](../../verification/test_places.py#L517)
+- model: [nothing goes wrong](../../formalization/test_places.py#L517)
 
 <b>It records `remote-changed` in `last_error`, also for a local graph</b>.
 
@@ -443,40 +443,40 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 - ge: **no test**
 - app: [repair asks about another bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1347)
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 - Not checked: The model checks choices, not the printed place details.
 
 <a name="no-test-5"></a><b>It is named only if the graph is the same and the database is synced, and neither retired nor stopped by `graph-already-exists`.</b>
 
 - ge: **no test**
 - app: **no test**
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 - Not checked: The model abstracts away the displayed wording.
 
 <b>Beside it, the message names `ge sync add` with the bucket that the database records, which lets the graph stay there: the entry can be the one that is out of date.</b>
 
 - ge: **no test**
 - app: [repair asks about another bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1347)
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 <a name="no-test-6"></a><b>Otherwise `ge sync join --merge` with the entry's graph and bucket, for a graph that was merged there.</b>
 
 - ge: **no test**
 - app: **no test**
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 - Not checked: The precise command arguments are unchecked.
 
 <a name="no-test-7"></a><b>If the database holds another graph than the entry names, the message also names `ge sync add`, for one that is to sync as a graph of its own.</b>
 
 - ge: **no test**
 - app: **no test**
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 <a name="no-test-8"></a><b>For an unfinished join neither, since both refuse</b> (see New devices).
 
 - ge: **no test**
 - app: **no test**
-- model: [nothing goes wrong](../../verification/test_places.py#L517)
+- model: [nothing goes wrong](../../formalization/test_places.py#L517)
 
 <b>A move or a merge writes the new place and its origin into the entry, in one write</b>.
 
@@ -494,12 +494,12 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 - app: [order](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L92)
 - app: [entry changed by hand](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L303)
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 <b>If somebody then changes the entry by hand, the origin no longer fits and is removed, so a mistyped bucket never gets the graph;</b>
 
 - app: [entry changed by hand](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L303)
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 <b>the device id of the database;</b>
 
@@ -520,28 +520,28 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 - app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2368)
 - app: [waits for resume](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L561) – The request waits as long as the graph is paused or has a mark, and nothing is sent.
 - app: [paused merge waits for resume](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2605) – The service starts nothing before the user goes on, and the status says what it takes.
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>If the entry has an origin, the step comes before the engine</b>:
 
 - app: [nothing else begins](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L135)
 - app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2561)
-- model: [nothing goes wrong](../../verification/test_places.py#L517)
+- model: [nothing goes wrong](../../formalization/test_places.py#L517)
 
 <b>Take the file's lock and read the entry again.</b>
 
 - app: [entry changed before the step](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L331) – The service reads the entry, and it changes before the service has the lock of the file.
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 <b>Go on only if it still names that place and that origin, and is neither paused nor marked.</b>
 
 - app: [entry changed before the step](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L331)
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>Flush the configuration file.</b>
 
 - app: [order](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L92)
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 <b>If that fails, the step isn't done and no engine starts: the error is reported, and the next start tries again.</b>
 
@@ -551,7 +551,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 - app: [another database while it waits](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L379)
 - app: [copy that went elsewhere](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L408) – A copy of the database, with its device id, has gone to another bucket and is put back while the request waits. It isn't where the request found it, so it stays there.
-- model: [each rule is needed](../../verification/test_places.py#L535)
+- model: [each rule is needed](../../formalization/test_places.py#L535)
 
 … <b>take it to the new place in one transaction, which is flushed</b>.
 
@@ -574,7 +574,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 <b>A database that is still joining never matches an origin, since a move or a merge would take it for complete at the new place.</b>
 
 - app: [unfinished join](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L427) – A backup of a device that was still joining is put back while the request waits. At the new place it would count as complete, without what it hadn't read. So it stays where it is, and reads the rest once the entry is corrected.
-- other check: [check joined, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L647) – Whoever says that it is complete must have what was there when it began to join.
+- other check: [check joined, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L647) – Whoever says that it is complete must have what was there when it began to join.
 
 <b>The origin is removed, and the engine stops with `remote-changed`, with the message for an unfinished join</b> (see New devices).
 
@@ -635,7 +635,7 @@ The message for `move-pending` holds in this case too: <b>it says that the move 
 <b>The transaction marks every change as not sent</b>, which can take seconds on a large graph, and the file's lock is held meanwhile.
 
 - app: [forgetting](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L305)
-- model: [a repair marks or a new place does](../../verification/test_places.py#L531)
+- model: [a repair marks or a new place does](../../formalization/test_places.py#L531)
 - Not checked: The model needs both safeguards removed before it detects a false sent state.
 
 <b>Every `ge sync` command that changes the configuration waits for that, also for another graph, and says so after a second.</b>
@@ -647,7 +647,7 @@ The message for `move-pending` holds in this case too: <b>it says that the move 
 
 - app: [older backup while it waits](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L366) – While the request waits, a backup of the graph takes its place. That goes with all it holds, and what was edited since is in the old directory.
 - app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L462) – A backup that was made during a rebuild lacks facts, but no changes. It goes to the new place, and finishes the rebuild before anything else.
-- model: [nothing goes wrong](../../verification/test_places.py#L517)
+- model: [nothing goes wrong](../../formalization/test_places.py#L517)
 
 <b>If the origin of another entry fits the database, that is, if the database is at the place that the origin comes from and has its device id, `ge sync add` refuses with `move-pending` and names that path.</b>
 
@@ -894,7 +894,7 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 <b>It - marks every change that the database holds as not sent, since the new bucket may lack it;</b>
 
 - app: [forgetting](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L305)
-- proof: [always clean](../../verification/lean/Sync.lean#L180) – As long as no bucket has lost anything, every database is clean, whatever was copied, went back or moved.
+- proof: [always clean](../../formalization/lean/Sync.lean#L180) – As long as no bucket has lost anything, every database is clean, whatever was copied, went back or moved.
 
 <b>deletes the rows of `segment`, `segment_change` and `device`.</b>
 
@@ -934,9 +934,9 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 <b>Before a graph leaves a bucket, in a move or a merge, the engine runs the repair there, and downloads every blob that a change names and this device doesn't hold.</b>
 
 - app: [brings everything](../../Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#L75)
-- app: [check look, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L1223) – After a complete look, the device has all that the old bucket had when the look began, and every file of what it shows.
-- proof: [no file left behind](../../verification/lean/Files.lean#L137) – If no device loses the file, every bucket that has the change has the file, and each device that has the change has the file or finds it in its bucket, also after moves and merges.
-- proof: [look is needed](../../verification/lean/Files.lean#L148) – Without the look, a move leaves the file behind, although nothing is lost: a device has the change of another one, but not yet the file, and the new bucket gets the change alone.
+- app: [check look, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L1223) – After a complete look, the device has all that the old bucket had when the look began, and every file of what it shows.
+- proof: [no file left behind](../../formalization/lean/Files.lean#L137) – If no device loses the file, every bucket that has the change has the file, and each device that has the change has the file or finds it in its bucket, also after moves and merges.
+- proof: [look is needed](../../formalization/lean/Files.lean#L148) – Without the look, a move leaves the file behind, although nothing is lost: a device has the change of another one, but not yet the file, and the new bucket gets the change alone.
 
 <b>If something can't be sent, read or found, or the bucket can't be reached, it names what may be lost</b>, and the user can go on at their own risk.
 
@@ -1047,7 +1047,7 @@ The command also says what may stay behind: <b>what other devices have sent to t
 Its target follows the import's rules (see Importing node files): <b>the graph is built in a hidden directory beside the target and moved there once it is complete and flushed</b>.
 
 - ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L508)
-- other check: [import and backup](../../verification/flushes/check.py#L125)
+- other check: [import and backup](../../formalization/flushes/check.py#L125)
 
 So <b>an interrupted backup leaves nothing at the target</b>, and an existing target is refused (`target-exists`).
 
@@ -1160,7 +1160,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 <a name="no-test-17"></a><b>The backup doesn't sync until the user has followed the message</b> (see The place of a graph).
 
 - app: **no test**
-- model: [nothing goes wrong](../../verification/test_places.py#L517)
+- model: [nothing goes wrong](../../formalization/test_places.py#L517)
 - Not checked: The model checks unwanted syncing after replacement, not the restore instructions.
 
 <b>For a backup of a graph that wasn't synced then, it also says that if the graph has been synced since, `ge sync add` refuses the backup and names the merge that brings it in.</b>
@@ -1193,7 +1193,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 <b>A rebuild computes the tables again from the device's own log, after a bug has damaged them.</b>
 
 - app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2323) – An interrupted rebuild goes on, and nothing else is written before.
-- app: [receive run, in verification/stores/compare.py](../../verification/stores/compare.py#L415)
+- app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 
 <b>It needs no network and no key, and works on local graphs too.</b>
 
@@ -1219,23 +1219,23 @@ Run SQLite's check of the whole database file, and <b>read every change that has
 - app: [damaged one stays invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L147) – Nothing says whether it was invalid when it came, since its state may be damaged too. So the rebuild refuses.
 - app: [corrupt page](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L186) – SQLite can't read the bytes of the change, in its row or in its parts.
 - app: [damaged change that waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#L419) – One whose bytes don't give its id may have been applied.
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>That holds for changes that wait for an update (state 2) or are invalid (state 4) too</b>, since their state may be what is damaged.
 
 - app: [damaged change that waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#L419)
 - app: [damaged one stays invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L147)
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>One that is whole and waits, or is invalid as it came, doesn't stop the rebuild.</b>
 
 - app: [invalid ones need no space](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L270) – One that isn't valid is never applied, however large it is.
 - app: [invalid as it came](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L159) – Whatever came as invalid is no damage: a change that is stored as it came, or one that nothing can name, of which only a notice is kept.
 - app: [begins again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#L198) – A change is never applied twice, so what is there of it already is damage, which emptying the tables again cures.
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>Refuse with `schema-damaged` if a table or an index of the graph is missing or isn't as every graph has it, or if another program has made an index or a trigger in one of its tables.</b>
 
@@ -1251,14 +1251,14 @@ Run SQLite's check of the whole database file, and <b>read every change that has
 <b>Refuse with `not-enough-space` if the disk has too little space for the largest change that is to be applied.</b>
 
 - app: [space for an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L244) – The rebuild refuses before it empties anything, and not when the change's turn comes.
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>One in state 2 or 4 counts for that only if it is found valid here, since step 2 will then apply it.</b>
 
 - app: [space for an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L244)
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>After a refusal the graph stays usable as it is.</b>
 
@@ -1283,7 +1283,7 @@ In one transaction, <b>announce a long write</b>, check in the same way what was
 
 … <b>empty `edge`, `node`, `node_time`, `tombstone` and `data`</b>.
 
-- app: [receive run, in verification/stores/compare.py](../../verification/stores/compare.py#L415)
+- app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 
 <b>If it still finds something, refuse with `database-damaged`, and nothing of this is saved.</b>
 
@@ -1314,28 +1314,28 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 - app: [removed stays removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L39) – The removal left no tombstone, so it has to be applied after the change is judged, whichever of the two has the smaller number.
 - app: [rebuild applies an edit held back by mistake](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L150) – The device has lost the facts of its own edit too, until a rebuild brings them back. The others still have to get it.
 - app: [file of a change that waited](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L185) – A rebuild applies a change that waited for an update as an update of the program does. So its file is fetched as well.
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>One that is valid gets state 1, and step 3 applies it as if it had just arrived.</b>
 
 - app: [removed stays removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L39)
 - app: [clock follows](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L325) – An invalid change doesn't move the clock. Once it is applied, the next edit has to come after it.
 - app: [rebuild applies an edit held back by mistake](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L150)
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>One that this program doesn't fully know gets or keeps state 2.</b> One that is still invalid keeps state
 
 - app: [notices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L224) – The notice of a change goes once it isn't invalid any more, and one that waits gets the notice that it would have got when it came.
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>One that is still invalid keeps state 4.</b> The `invalid change` notice about one goes when it gets state 1 or
 
 - app: [invalid as it came](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L159)
 - app: [notices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L224)
-- model: [as if it had never been wrong](../../verification/test_rebuild.py#L175)
+- model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
 
 <b>The `invalid change` notice about one goes when it gets state 1 or 2.</b> All are judged before step 3 applies the first change, and not again when an …
 
@@ -1346,12 +1346,12 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 - app: [removed stays removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L39)
 - app: [interrupted after judging](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L58) – Whoever goes on doesn't judge, so all of it is saved with the emptied tables.
 - app: [going on judges nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L80) – A program that knows better goes on with the rebuild of one that didn't. The removal is applied already, so what it removed would come back if the change were judged now.
-- model: [each rule is needed](../../verification/test_rebuild.py#L180)
+- model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
 <b>Apply the changes in state 1 by the ordinary rules, in the order of their local numbers.</b>
 
 - app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2323)
-- app: [receive run, in verification/stores/compare.py](../../verification/stores/compare.py#L415)
+- app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 - Not checked: The order of application is unchecked.
 
 <a name="no-test-18"></a><b>A large change gets a transaction of its own.</b>
@@ -1382,7 +1382,7 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 <b>So it does if the log has lost a change since the tables were emptied.</b>
 
 - app: [after any transaction](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L97) – Whichever row is lost after whichever transaction, the graph becomes what the others give.
-- app: [lose and rebuild, in verification/engine/swift/LostChanges.swift](../../verification/engine/swift/LostChanges.swift#L11)
+- app: [lose and rebuild, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L11)
 
 <b>If the check refuses, for example with `upgrade-needed`, `maintenance` stays set.</b>
 
@@ -1443,14 +1443,14 @@ While `maintenance` is set, <b>clients refuse to write</b> ("the graph is being 
 
 If it goes on, <b>the transaction of step 2 makes sure that nothing names the number of a lost change any more</b>.
 
-- app: [check number, in verification/engine/swift/LostChanges.swift](../../verification/engine/swift/LostChanges.swift#L51) – Whether something says of a new edit that a segment has it, which is so for a lost change.
+- app: [check number, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L51) – Whether something says of a new edit that a segment has it, which is so for a lost change.
 - app: [of the previous](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L65) – The change after it names it again.
 - app: [of its own](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L75)
 
 <b>The changes then arrive under new numbers.</b>
 
 - app: [comes back](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L48)
-- app: [wrong after rebuild, in verification/engine/swift/LostChanges.swift](../../verification/engine/swift/LostChanges.swift#L254) – What is wrong at the end with a device whose last rebuild has ended
+- app: [wrong after rebuild, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L254) – What is wrong at the end with a device whose last rebuild has ended
 
 <b>Until that listing is done, the graph doesn't count as synced, and this device isn't retired unless forced.</b>
 
@@ -1459,7 +1459,7 @@ If it goes on, <b>the transaction of step 2 makes sure that nothing names the nu
 <b>The transaction also adds a `changes lost` notice, which stays until the user dismisses it.</b>
 
 - app: [while it is interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L266)
-- app: [end rebuild, in verification/engine/swift/LostChanges.swift](../../verification/engine/swift/LostChanges.swift#L94)
+- app: [end rebuild, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L94)
 
 <b>Then the graph lacks what the change did until another device repairs the bucket.</b>
 
@@ -1602,7 +1602,7 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 <b>It never changes `paused`.</b>
 
 - app: [paused during a rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L122)
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>A graph without an entry gets no mark</b>, since no engine runs for it.
 
@@ -1621,22 +1621,22 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 <b>After a timeout, it resumes the graph as in step 5 and fails with `sync-service-busy`.</b>
 
 - app: [rebuild gives up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1166)
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <a name="no-test-20"></a><b>Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written,</b> so that no other program changes the entry in between.
 
 - app: **no test**
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>No other maintenance is in progress</b>.
 
 - app: [unfinished meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L229) – Another move was asked for, or a rebuild was interrupted, while this one waited.
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>For a merge or a move, the entry has no origin, and the entry and the database each still name the place that they named at the check.</b>
 
 - app: [moved meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L257)
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 - Not checked: The Swift test changes the destination, not an origin.
 
 <b>Otherwise it changes nothing, removes its mark and says why</b> (`configuration-changed` if a place is another one).
@@ -1646,7 +1646,7 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 <b>If the step has to look at the old bucket again, it removes its mark too, so that the engine can look, and begins again at step 1.</b> If all is well, it runs the local step.
 
 - app: [looks again](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L517)
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>A pause that the user has made meanwhile doesn't stop it.</b>
 
@@ -1665,7 +1665,7 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 <b>If the graph isn't paused and no other mark is left, the service starts its engine, which is already waiting for the lock.</b>
 
 - app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1271)
-- model: [only the accepted cases occur](../../verification/test_recovery_marks.py#L423)
+- model: [only the accepted cases occur](../../formalization/test_recovery_marks.py#L423)
 
 <b>If it stays stopped, the program says which of the two is the reason.</b>
 
@@ -1736,4 +1736,4 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 
 - app: [resume after the request](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L380) – The program was killed once the request was written, so its mark is still there. The graph needs no engine lock to go on, and then goes to its new place.
 - app: [resumed meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L334) – `resume` can't tell an interrupted recovery from one that waits for the lock. That one loses only its mark: it goes on once it has the lock, or gives up with nothing changed.
-- model: [only the accepted cases occur](../../verification/test_recovery_marks.py#L423)
+- model: [only the accepted cases occur](../../formalization/test_recovery_marks.py#L423)

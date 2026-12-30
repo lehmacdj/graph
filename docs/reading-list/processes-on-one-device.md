@@ -147,7 +147,7 @@
 <b>So once it has the lock, it reads the configuration entry again, and lets go if that has changed in any way, a pause included.</b>
 
 - app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2368) – The service hears of nothing here, and reads the entry itself once it has the lock.
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 - Not checked: The test covers a pause while waiting, not all entry fields.
 
 <b>If the entry has an origin, the graph then goes to its new place before the engine starts</b> (see Rebuilding and recovery: The place of a graph).
@@ -387,7 +387,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <b>The service compares after each notification, and again whenever an engine has ended that it stopped or that let go because its entry had changed.</b>
 
 - app: [changed without news](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2392) – The service looks again once it finds that the entry has changed, and after an engine that it stopped, though nothing tells it of either change.
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>After an engine that ended for another reason, such as a newer database, it waits for the next notification.</b>
 
@@ -396,7 +396,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <a name="no-test-16"></a><b>Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one.</b>
 
 - app: **no test**
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>restarts the engines that need credentials, if those changed</b>.
 

@@ -29,7 +29,7 @@
 <a name="no-test-3"></a>So a loss can only come from outside, and <b>one repair on each device and backup is enough</b>.
 
 - app: **no test**
-- model: [go and repair, in verification/test\_change\_sets.py](../../verification/test_change_sets.py#L760) – With losses, and then one repair by each device, and by each backup of a database that someone opens again. Meanwhile devices write, merge and repair, and writes land late.
+- model: [go and repair, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L760) – With losses, and then one repair by each device, and by each backup of a database that someone opens again. Meanwhile devices write, merge and repair, and writes land late.
 - Not checked: The model bounds histories and assumes repairs can finish.
 
 ## [What the format keeps open](../storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open)

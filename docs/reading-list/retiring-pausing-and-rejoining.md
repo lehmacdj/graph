@@ -45,7 +45,7 @@
 <b>A request to retire a device or to rejoin is carried out only while the program that asked still waits for it.</b>
 
 - app: [interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L568) – The program renews its request while it waits, and takes it back when it is interrupted.
-- model: [no request outlives its command](../../verification/test_requests.py#L177)
+- model: [no request outlives its command](../../formalization/test_requests.py#L177)
 - Not checked: A clock rollback or sleep between check and write can outlive the command.
 
 <b>`retire_requested_ms` and `sync_state.rejoin_requested` hold the time at which the program last said that it waits</b>.
@@ -71,18 +71,18 @@
 <a name="no-test-2"></a><b>If the engine has carried it out by then, the program reports that instead.</b>
 
 - app: **no test**
-- model: [no request outlives its command](../../verification/test_requests.py#L177)
+- model: [no request outlives its command](../../formalization/test_requests.py#L177)
 
 <b>If the engine is writing the status at that moment, the program says that it can't tell yet (`retirement-unconfirmed`).</b>
 
 - app: [ends during the write](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L430) – While the engine writes, the command can't take its request back, and says so.
-- model: [controls](../../verification/test_requests.py#L182)
+- model: [controls](../../formalization/test_requests.py#L182)
 
 <b>Expiry. The engine reads the request again right before each attempt to write that carries it out, its own retries included.</b>
 
 - app: [expires at work](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L333) – It is new enough when the engine begins, and not when the engine would write.
 - app: [sleeps before the next attempt](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L362) – The write fails, or only its answer is lost, and the computer sleeps before the next attempt. Then there is none, and the status says how the first one ended.
-- model: [controls](../../verification/test_requests.py#L182)
+- model: [controls](../../formalization/test_requests.py#L182)
 
 <b>If its time is more than a minute away from the clock, in either direction, the engine deletes it and does nothing.</b>
 
@@ -91,7 +91,7 @@
 In the transaction of that check, <b>the engine records in `sync_state.retiring` the device whose status it is about to write</b>, since it can't take the write back.
 
 - app: [stops during the write](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L391) – The program that asked ends, and the engine is stopped before the write, or after it and before it knows. The next one finds out, and doesn't write again.
-- model: [controls](../../verification/test_requests.py#L182)
+- model: [controls](../../formalization/test_requests.py#L182)
 - Not checked: Atomicity with the age check is unchecked.
 
 <b>It deletes the key once it knows from the status how the write ended, also after a restart.</b>
@@ -162,7 +162,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>A 412 means that someone else has written the status meanwhile, and the engine starts again from step 1.</b>
 
 - app: [while the target uploads](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L316)
-- model: [controls](../../verification/test_retiring.py#L448)
+- model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>It records the result in the `device` row (retired, or a readable error with its code) and posts the notification.</b>
 
@@ -211,7 +211,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>It also finishes a repair that is asked for or under way.</b>
 
 - app: [during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L863) – The bucket has the change and lacks its file, and the repair is about to send it.
-- model: [controls](../../verification/test_retiring.py#L448)
+- model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>Then it makes a complete listing, so that `missing_changes` tells what the bucket lacks now, and not at the last daily listing: afterwards the user may erase the device, and nobody can notice any more.</b>
 
@@ -222,7 +222,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 - app: [stop before the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L697) – The engine stops before the listing that is due, and the next one makes it.
 - app: [stop after the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L680) – The command is killed after the listing. The next one doesn't go by that.
 - app: [listing from long ago](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L733) – A command is stopped for days between the listing and its next look.
-- other check: [ask, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L831) – Asks for something and waits, as a command does.
+- other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831) – Asks for something and waits, as a command does.
 
 <b>Without `--force`, retiring is refused while the bucket is known to lack a change that this device holds (`sync_state.missing_changes`), also if the user dismissed that notice.</b>
 
@@ -231,7 +231,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 - app: [bucket turns out to lack a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L513) – The engine finds out while the command waits.
 - app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2201) – The last complete listing didn't find a change in the bucket that this device holds.
 - app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L205) – Repairing the bucket comes first, and the page says so with its own names.
-- other check: [ask, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L831)
+- other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831)
 
 <b>If a repair is asked for or under way, the command waits for it first and looks at `missing_changes` after it.</b>
 
@@ -314,7 +314,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>A later rejoin uploads the changes.</b>
 
 - app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2005)
-- model: [controls](../../verification/test_retiring.py#L448)
+- model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>While `sync_state.repair` is 1, no status may be written, so `--force` waits until the repair has marked what the bucket lacks.</b>
 
@@ -362,7 +362,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - ge: **no test**
 - app: [forced while the bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L525)
-- other check: [ask, in verification/engine/swift/main.swift](../../verification/engine/swift/main.swift#L831)
+- other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831)
 
 <a name="no-test-3"></a><b>Since they are marked as sent, a rejoin alone doesn't send them: they need `ge sync repair` after it.</b>
 
@@ -384,7 +384,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - app: [is final](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L393) – The database remembers it, also if the bucket has lost the status.
 - app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1056)
-- model: [controls](../../verification/test_retiring.py#L448)
+- model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>It stops syncing. The engine neither uploads nor downloads, and runs only to watch for a request to rejoin.</b>
 
@@ -446,7 +446,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>The engine gives the database a new random device id and deletes `sync_state.rejoin_requested` in one transaction, and flushes it.</b>
 
 - app: [one ID for a request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1185)
-- model: [controls](../../verification/test_retiring.py#L448)
+- model: [controls](../../formalization/test_retiring.py#L448)
 - Not checked: Randomness is unchecked.
 
 <b>So a crash never makes it take two new ids for one request.</b>
@@ -492,7 +492,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>While `sync_state.first_sync_pending` is set, a request to retire or to rejoin waits until the first-sync check has ended, also with `--force`</b>.
 
 - app: [rejoins during the first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1233) – The device has created the directory without having learned so. It finds that out before it takes another id.
-- model: [controls](../../verification/test_retiring.py#L448)
+- model: [controls](../../formalization/test_retiring.py#L448)
 - Not checked: The lost-reply case checks rejoin only.
 
 <b>If the check stops the device with `graph-already-exists`, the engine drops the request, and the command fails with that error, which names the merge.</b>
@@ -570,12 +570,12 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>Then it reads the entry once more, and says that the graph is paused, or that another command has ended the pause (`pause-ended`, exit status 1).</b>
 
 - app: [resumed while a pause waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1222)
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>An engine that gets the lock later sees the flag and lets go.</b>
 
 - app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2368) – The service hears of nothing here, and reads the entry itself once it has the lock.
-- model: [each rule is needed](../../verification/test_recovery_marks.py#L436)
+- model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>If the command doesn't get the lock in time, it fails with `sync-service-busy`, says that something may still be syncing, and the flag stays set.</b>
 
@@ -585,7 +585,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>Only `ge sync pause` sets the flag, and only `ge sync resume` clears it.</b>
 
 - app: [paused during a rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L122)
-- model: [only the accepted cases occur](../../verification/test_recovery_marks.py#L423)
+- model: [only the accepted cases occur](../../formalization/test_recovery_marks.py#L423)
 - Not checked: The model doesn't check that nothing else sets the flag.
 
 <b>A pause stops syncing and nothing else</b>: the user, and a recovery that was waiting, can still change the graph.

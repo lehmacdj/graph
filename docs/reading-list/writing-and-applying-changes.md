@@ -59,7 +59,7 @@ It <b>advances the clock once, as one local event</b>.
 
 - ge: **no test**
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
-- app: [receive run, in verification/stores/compare.py](../../verification/stores/compare.py#L415)
+- app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 - Not checked: The comparison checks the exact event for Swift writes.
 
 <b>The change carries the timestamp.</b>
@@ -70,16 +70,16 @@ It <b>advances the clock once, as one local event</b>.
 It <b>applies the change's actions to the tables in order, by the same rules as for received changes</b>, and updates the node times.
 
 - ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L101)
-- ge: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558) – Runs one edit and checks the changes that it wrote.
+- ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558) – Runs one edit and checks the changes that it wrote.
 - app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1280) – A change over the item cap is written in rows, and the same bytes come out of them on both sides.
-- app: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- app: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 - Not checked: Final states do not pin the internal sequence.
 
 … <b>updates the node times</b>.
 
-- ge: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 - app: [times](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L744)
-- app: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- app: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 
 <a name="no-test-1"></a>It <b>encodes and hashes each action as it makes it</b>, and buffers the encoded actions in rows of the transaction, each at most the item cap.
 
@@ -117,14 +117,14 @@ Before it applies an action with a list of tags, it checks each tag: it refuses 
 
 <b>It computes the id, and fills in the change's row, with `not_sent = 1`</b>.
 
-- ge: [read, in verification/import/result.py](../../verification/import/result.py#L34)
+- ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
 
 <b>It records the change in `meta.previous`.</b>
 
-- ge: [read, in verification/import/result.py](../../verification/import/result.py#L34)
-- ge: [edit, in verification/stores/compare.py](../../verification/stores/compare.py#L558)
+- ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
+- ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
 
 <b>It decodes and validates what it encoded, with the same code that validates received changes.</b>
@@ -177,7 +177,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 <b>Changes apply in any order, each whole and in one transaction.</b>
 
 - app: [undoes only the change that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1127)
-- proof: [convergence](../../verification/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
+- proof: [convergence](../../formalization/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53) – Without node tags, nothing is left.
 - shared case: [data replaced](../../docs/storage-sync-vectors/merge.json#L1206) – The later version is the only one.
 
@@ -201,7 +201,7 @@ For each change in it, the engine <b>computes the id and looks it up in `change`
 It is there <b>in any state but 0: the device has it already, and it is skipped</b>.
 
 - app: [change that is held](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L902) – A change that the database holds, because it wrote it or received it before.
-- app: [receive run, in verification/stores/compare.py](../../verification/stores/compare.py#L415)
+- app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 - shared case: [waits twice](../../docs/storage-sync-vectors/merge.json#L5966) – It still waits the second time.
 - Not checked: No isolated repeated pending change is asserted.
 
@@ -222,13 +222,13 @@ Otherwise <b>its bytes are stored, and it is classified</b> (see Unknown and inv
 <b>If it is invalid, it gets state 4 and has no other effect</b>, except that tombstones of its tags are deleted, since those tags never exist.
 
 - app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1205)
-- proof: [holds finish](../../verification/lean/Graph.lean#L461) – An invalid change has no effect, except that its tags never exist.
+- proof: [holds finish](../../formalization/lean/Graph.lean#L461) – An invalid change has no effect, except that its tags never exist.
 - shared case: [invalid change](../../docs/storage-sync-vectors/merge.json#L3854) – An invalid change applies as nothing: it adds nothing, kills nothing and gives no time. A tag of it needs no tombstone. The last id must be 12 characters long.
 
 … <b>tombstones of its tags are deleted</b> …
 
 - app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1205)
-- proof: [holds finish](../../verification/lean/Graph.lean#L461)
+- proof: [holds finish](../../formalization/lean/Graph.lean#L461)
 
 <b>Otherwise it is applied by the steps below, whatever its timestamp.</b>
 
@@ -256,14 +256,14 @@ If a segment is too much for one transaction of about a second, <b>its changes g
 
 <b>Update the times of the nodes that the change touched.</b>
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530) – The device computes what the set of its changes amounts to, whatever arrives, in whatever order, and however often.
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530) – The device computes what the set of its changes amounts to, whatever arrives, in whatever order, and however often.
 - shared case: [label not touched](../../docs/storage-sync-vectors/merge.json#L3484) – An edge touches its ends, not its label.
 - shared case: [killed add counts](../../docs/storage-sync-vectors/merge.json#L3570) – An action touches its nodes whatever happens to its tag, also if the tag was killed before.
 - Not checked: Lean finishes before updating times and the Python reference updates times per action.
 
 <b>Advance the clock once, by the receive rule</b>, from the change's timestamp.
 
-- app: [receive run, in verification/stores/compare.py](../../verification/stores/compare.py#L415)
+- app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 - shared case: [two in a row](../../docs/storage-sync-vectors/merge.json#L6072) – The clock takes a step for each.
 - shared case: [valid](../../docs/storage-sync-vectors/merge.json#L5812) – Its time counts, and its zone doesn't.
 - Not checked: The Python store model advances the clock before applying actions.
@@ -271,7 +271,7 @@ If a segment is too much for one transaction of about a second, <b>its changes g
 <b>Delete the tombstones of the change's own tags</b>, and set its state to
 
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773)
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53)
 - Not checked: Lean prunes before updating node times.
 
@@ -281,7 +281,7 @@ Delete the tombstones of the change's own tags, and <b>set its state to 3</b>. S
 
 So <b>killing a tag deletes its row wherever it is</b>, and leaves a tombstone if its change isn't decided yet.
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [tag of a node](../../docs/storage-sync-vectors/merge.json#L420) – A remove-edge kills a node tag, and a remove-node kills the tag of an edge.
 - shared case: [replaces an edge](../../docs/storage-sync-vectors/merge.json#L2027) – A replaces list kills the tag of an edge.
 - shared case: [removal kills a version](../../docs/storage-sync-vectors/merge.json#L2093) – A remove-node kills a version.
@@ -589,7 +589,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 A tombstone records that a tag was killed whose change hasn't been applied yet, so that <b>a late add of that tag stays dead</b>.
 
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773)
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53)
 
 <b>That the change was received isn't enough, since it may wait.</b>
@@ -601,18 +601,18 @@ A tombstone records that a tag was killed whose change hasn't been applied yet, 
 
 - ge: **no test**
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773)
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 
 <b>Its tombstone then stays</b>, which is harmless.
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [tag that never arrives](../../docs/storage-sync-vectors/merge.json#L475) – It stays as a tombstone.
 
-## Definitions in [lean/Graph.lean](../../verification/lean/Graph.lean)
+## Definitions in [lean/Graph.lean](../../formalization/lean/Graph.lean)
 
 <b>`` let rows := s.rows.filter (·.1 ∉ a.kills) ``</b>
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [both tags removed](../../docs/storage-sync-vectors/merge.json#L214) – A removal can list several tags.
 - shared case: [tag of a node](../../docs/storage-sync-vectors/merge.json#L420)
 - shared case: [conflict resolved](../../docs/storage-sync-vectors/merge.json#L1606) – One version replaces both.
@@ -622,7 +622,7 @@ A tombstone records that a tag was killed whose change hasn't been applied yet, 
 
 - ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L101)
 - app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1205)
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [tag that never arrives](../../docs/storage-sync-vectors/merge.json#L475)
 - shared case: [change of a newer program](../../docs/storage-sync-vectors/merge.json#L3938)
 - shared case: [own tag removed](../../docs/storage-sync-vectors/merge.json#L312)
@@ -630,7 +630,7 @@ A tombstone records that a tag was killed whose change hasn't been applied yet, 
 
 <b>`` | some f => if ⟨id, index⟩ ∈ tombstones then rows ``</b>
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [node removed](../../docs/storage-sync-vectors/merge.json#L802) – Its times stay.
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53)
 - shared case: [data](../../docs/storage-sync-vectors/merge.json#L1121) – A node with data exists without a node tag.

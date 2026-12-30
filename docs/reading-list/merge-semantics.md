@@ -29,23 +29,23 @@
 - ge: [cli/src/DAL/Log/ReplaySpec.hs](../../cli/src/DAL/Log/ReplaySpec.hs)
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773) – A change applies whatever is missing before it, and only once.
 - app: [random histories](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L103) – Devices that edit a few nodes and get each other's changes late, twice and out of order all come to the state that the definition gives.
-- proof: [convergence](../../verification/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530) – The device computes what the set of its changes amounts to, whatever arrives, in whatever order, and however often.
-- model: [verification/test\_lean\_graph.py](../../verification/test_lean_graph.py)
+- proof: [convergence](../../formalization/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530) – The device computes what the set of its changes amounts to, whatever arrives, in whatever order, and however often.
+- model: [formalization/test\_lean\_graph.py](../../formalization/test_lean_graph.py)
 
 <b>Every device applies a change once</b>: its state changes in the same transaction, and a rebuild empties the tables first.
 
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773)
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 
 <a name="no-test-1"></a><b>The union of two logs is a log, and its state is what the two histories give as concurrent edits</b>:
 
 - app: **no test**
-- proof: [live union](../../verification/lean/Graph.lean#L631) – Unions. In two histories put together, a fact stays unless a change of either lists its tag. So what one side added survives whatever the other did without having seen it.
+- proof: [live union](../../formalization/lean/Graph.lean#L631) – Unions. In two histories put together, a fact stays unless a change of either lists its tag. So what one side added survives whatever the other did without having seen it.
 
 <b>A node's creation time is the earliest that either side recorded.</b>
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [created first](../../docs/storage-sync-vectors/merge.json#L2949) – The creation time is the earliest of all add-nodes, the modification time the latest change.
 
 ## [Adds, removals and tombstones](../storage-sync-next/merge-semantics.md#adds-removals-and-tombstones)
@@ -62,7 +62,7 @@
 
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773)
 - app: [removal before an add that waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1041) – A removal arrives before what it removes, which waits for an update meanwhile.
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [tag that never arrives](../../docs/storage-sync-vectors/merge.json#L475) – It stays as a tombstone.
 
 ## [Edges](../storage-sync-next/merge-semantics.md#edges)
@@ -102,7 +102,7 @@ A command that rearranges facts (merging, renaming, moving or deduplicating) <b>
 
 - ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1914)
 - app: **no test**
-- model: [verification/test\_commands.py](../../verification/test_commands.py)
+- model: [formalization/test\_commands.py](../../formalization/test_commands.py)
 
 ## [Node existence](../storage-sync-next/merge-semantics.md#node-existence)
 
@@ -146,7 +146,7 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 
 <b>Each set-data lists the versions it replaces, so the current versions are a function of the operations applied.</b>
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [data replaced](../../docs/storage-sync-vectors/merge.json#L1206) – The later version is the only one.
 - shared case: [conflict](../../docs/storage-sync-vectors/merge.json#L1297) – Two devices set the data concurrently.
 
@@ -158,7 +158,7 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 <b>So two devices that concurrently write the same content, or that both delete, make no conflict.</b>
 
 - app: [equal contents are one value](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L637) – The same content written twice is no conflict, whichever version carries it.
-- proof: [holds contents](../../verification/lean/Graph.lean#L598)
+- proof: [holds contents](../../formalization/lean/Graph.lean#L598)
 - shared case: [equal contents](../../docs/storage-sync-vectors/merge.json#L1435) – Two versions, but one value.
 - shared case: [equal contents of other sizes](../../docs/storage-sync-vectors/merge.json#L1492) – The hash alone tells contents apart. A wrong size is a writer's mistake.
 - shared case: [equal deletions](../../docs/storage-sync-vectors/merge.json#L1549)
@@ -235,7 +235,7 @@ A writer uses one of them, <b>the one whose id comes first in code point order</
 - ge: [uses the first of the plain labels with one text](../../cli/src/DAL/Log/LabelsSpec.hs#L181)
 - app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L426)
 
-## Definitions in [lean/Graph.lean](../../verification/lean/Graph.lean)
+## Definitions in [lean/Graph.lean](../../formalization/lean/Graph.lean)
 
 <b>`` ∃ a, c.actions[t.index]? = some a ∧ a.creates = some f ``</b>
 
@@ -246,7 +246,7 @@ A writer uses one of them, <b>the one whose id comes first in code point order</
 
 <b>`` Created cs t f ∧ ¬Killed cs t ``</b>
 
-- proof: [receiveAll holds](../../verification/lean/Graph.lean#L530)
+- proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [own tag removed](../../docs/storage-sync-vectors/merge.json#L312) – A change removes what it added itself, and adds it again.
 
 <b>`` | .addNode m (some t) => if m = n then [clamp t c] else [] ``</b>

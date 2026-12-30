@@ -250,7 +250,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>Once a device has read its own status as retired, it never writes a live status under that id again.</b>
 
 - app: [is final](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L393) – The database remembers it, also if the bucket has lost the status.
-- model: [controls](../../verification/test_retiring.py#L448)
+- model: [controls](../../formalization/test_retiring.py#L448)
 
 <a name="no-test-5"></a><b>Readers believe the bucket about other devices. They keep no record that overrides a status they can read.</b>
 

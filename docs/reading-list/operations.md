@@ -33,7 +33,7 @@
 
 <b>Every change is one entry of the log.</b>
 
-- ge: [read, in verification/import/result.py](../../verification/import/result.py#L34)
+- ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
 
@@ -281,7 +281,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 
 <b>previous: the id of the change that the same database wrote before this one; absent in the first</b> one that a database writes
 
-- ge: [read, in verification/import/result.py](../../verification/import/result.py#L34)
+- ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
 
@@ -301,7 +301,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 
 - ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
 - app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L445) – Two edits that are the same but for their random bytes.
-- model: [the same edit again after a restored disk](../../verification/test_change_sets.py#L962) – The device's clock state is ahead, so the time of its next edit doesn't depend on when it is made.
+- model: [the same edit again after a restored disk](../../formalization/test_change_sets.py#L962) – The device's clock state is ahead, so the time of its next edit doesn't depend on when it is made.
 - Not checked: Different ids do not prove random generation.
 
 In every format version, a change is a map in which <b>key 0 is the format version, a uint below 2^63</b>, key 5 is the array of actions, of any types, and key 7 holds exactly 8 random bytes.
@@ -425,7 +425,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 
 <b>The import flag is `true` on a change of an import and absent otherwise.</b>
 
-- app: [receive run, in verification/stores/compare.py](../../verification/stores/compare.py#L415)
+- app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 - shared case: [import](../../docs/storage-sync-vectors/operations.json#L1034) – An import, with key 6.
 - shared case: [add edge](../../docs/storage-sync-vectors/operations.json#L12)
 - Not checked: The generated writes check the supplied flag, not which commands request it.
@@ -517,7 +517,7 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 <b>Only the import of node files sets it.</b>
 
-- ge: [read, in verification/import/result.py](../../verification/import/result.py#L34)
+- ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L75)
 - Not checked: Node times expose missing import treatment, but other commands could set the flag.
 
@@ -607,7 +607,7 @@ In a list of tags it is <b>encoded as `[change id (bytes(16)), index (uint)]`</b
 
 <b>That index must be below the index of the action</b> whose list it is in, or the change is invalid.
 
-- proof: [Change.checks iff](../../verification/lean/Graph.lean#L701)
+- proof: [Change.checks iff](../../formalization/lean/Graph.lean#L701)
 - shared case: [own tag of the action itself](../../docs/storage-sync-vectors/operations.json#L2708) – An action can't list its own tag.
 - shared case: [own tag of a later action](../../docs/storage-sync-vectors/operations.json#L2722) – An action can't list the tag of a later one.
 - shared case: [replaces the version it writes](../../docs/storage-sync-vectors/operations.json#L2736) – The rule for tags of the same operation holds in a replaces list too.
@@ -725,7 +725,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>The hash is the SHA-256 hash of the content.</b>
 
-- ge: [blobs, in verification/import/result.py](../../verification/import/result.py#L85)
+- ge: [blobs, in formalization/import/result.py](../../formalization/import/result.py#L85)
 - shared case: [set data inline](../../docs/storage-sync-vectors/operations.json#L654)
 - shared case: [inline other hash](../../docs/storage-sync-vectors/operations.json#L2841) – Inline content of the right size whose hash is another.
 - Not checked: Non-inline bytes are compared for node-file imports only.
@@ -776,7 +776,7 @@ A writer that writes such a set-data <b>uploads the blob first, whatever its siz
 
 <b>Writers include key 4 for content of at most 1 KiB</b> (1,024 bytes).
 
-- ge: [read, in verification/import/result.py](../../verification/import/result.py#L34)
+- ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [keeps content over 1 KiB as a blob, named by SHA-256](../../cli/src/DAL/Log/Blobs.hs#L473)
 - app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L688)
 

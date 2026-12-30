@@ -47,7 +47,7 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 - ge: [uses a graph that has changes in every state](../../cli/src/DAL/Log/StoreSpec.hs#L469)
 - app: [every kind of change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L228) – Every kind of change that can arrive, in two orders. With `GRAPHS_TO_KEEP`, the graphs stay there for a check by another program.
 - app: [random histories](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L103) – Devices that edit a few nodes and get each other's changes late, twice and out of order all come to the state that the definition gives.
-- proof: [convergence](../../verification/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
+- proof: [convergence](../../formalization/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
 
 <b>The complete history is kept.</b>
 

@@ -264,13 +264,13 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 
 - ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L475) – fsck and a rebuild go by the same
 - ge: [nothing where a rebuild gave it up already](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L528)
-- app: [check numbers, in verification/engine/swift/LostChanges.swift](../../verification/engine/swift/LostChanges.swift#L65) – Whether each number that was ever given has a change or was given up. Only damage takes a change out of the log.
+- app: [check numbers, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L65) – Whether each number that was ever given has a change or was given up. Only damage takes a change out of the log.
 - app: [last numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L138) – SQLite would take the highest number that is left.
 
 <b>`AUTOINCREMENT` also keeps an edit from getting the number of a lost change</b>, which a segment may still name, so that it would count as sent.
 
 - app: [refusal](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L130) – Only the tables still name the change, so a rebuild refuses. An edit made then gets a number of its own, so nothing takes it for sent, and what the refusal says keeps it.
-- app: [check number, in verification/engine/swift/LostChanges.swift](../../verification/engine/swift/LostChanges.swift#L51) – Whether something says of a new edit that a segment has it, which is so for a lost change.
+- app: [check number, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L51) – Whether something says of a new edit that a segment has it, which is so for a lost change.
 
 <b>In a graph whose definition of `change` doesn't say `AUTOINCREMENT`, as older programs made it, nobody compares these numbers.</b>
 
@@ -305,8 +305,8 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 - ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L252)
 - app: [rows of any size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1305) – A program may divide a change into rows as it likes.
-- other check: [large run, in verification/stores/compare.py](../../verification/stores/compare.py#L751) – Commands of ge whose changes are larger than the item cap
-- Not checked: ge is compared only in verification/stores, which check.sh does not run.
+- other check: [large run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L751) – Commands of ge whose changes are larger than the item cap
+- Not checked: ge is compared only in formalization/stores, which check.sh does not run.
 
 <b>Every BLOB value in the database is at most the item cap.</b>
 
@@ -354,7 +354,7 @@ INTEGER: <b>when the engine last finished a complete listing and had read every 
 
 - app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1050) – Stops after every request and transaction. A flush comes first then. The numbers are those of a repair that nothing stopped.
 - app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L870) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
-- model: [a repair leaves nothing out](../../verification/test_repair.py#L188)
+- model: [a repair leaves nothing out](../../formalization/test_repair.py#L188)
 - Not checked: No test looks for an upload or a status in the first stage of a repair.
 
 <b>These three are written in its last transaction.</b>
@@ -437,7 +437,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L830) – Stops after every request, transaction and use of the key store. Another device may join before the first one goes on.
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752) – Two copies are added at once, and one goes on at any request of the other. One syncs, and the other stops, with one key and with two. The step of a merge then brings everything together.
-- model: [one copy goes on and the other can merge](../../verification/test_first_sync.py#L244)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L244)
 
 <b>The engine adds each notice once and keeps the latest 50.</b>
 
@@ -455,7 +455,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 - ge: [uses a graph that has changes in every state](../../cli/src/DAL/Log/StoreSpec.hs#L469)
 - app: [random histories](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L103) – Devices that edit a few nodes and get each other's changes late, twice and out of order all come to the state that the definition gives.
 - app: [every kind of change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L228) – Every kind of change that can arrive, in two orders. With `GRAPHS_TO_KEEP`, the graphs stay there for a check by another program.
-- proof: [convergence](../../verification/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
+- proof: [convergence](../../formalization/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
 
 <b>Every graph keeps a log, and local graphs do too.</b>
 
@@ -472,7 +472,7 @@ So <b>any device, and any copy of its directory, can bring back what the bucket 
 
 - app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1185) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
 - app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1093) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
-- model: [a repair leaves nothing out](../../verification/test_repair.py#L188)
+- model: [a repair leaves nothing out](../../formalization/test_repair.py#L188)
 
 ## [Modes](../storage-sync-next/local-database.md#modes)
 
@@ -511,7 +511,7 @@ Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reus
 
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752)
 - app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1169) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
-- model: [one copy goes on and the other can merge](../../verification/test_first_sync.py#L244)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L244)
 
 <b>The repair then sends whatever the bucket lacks, which is the whole log if the bucket is empty</b> (see Rebuilding and recovery: The repair).
 

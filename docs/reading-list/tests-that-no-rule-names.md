@@ -3715,177 +3715,177 @@
 
 ## Proofs and models
 
-<details><summary>verification/lean/Clock.lean: 24 of 33</summary>
+<details><summary>formalization/lean/Clock.lean: 24 of 33</summary>
 
-- [next is bump](../../verification/lean/Clock.lean#L82)
-- [next in range](../../verification/lean/Clock.lean#L92)
-- [before bump](../../verification/lean/Clock.lean#L102)
-- [stamp floor](../../verification/lean/Clock.lean#L106)
-- [stamp later](../../verification/lean/Clock.lean#L140)
-- [run source](../../verification/lean/Clock.lean#L171)
-- [stamp valid](../../verification/lean/Clock.lean#L180)
-- [stamp counter](../../verification/lean/Clock.lean#L196)
-- [counter le](../../verification/lean/Clock.lean#L212)
-- [few steps](../../verification/lean/Clock.lean#L224)
-- [stamp wall](../../verification/lean/Clock.lean#L229)
-- [wall was read](../../verification/lean/Clock.lean#L251)
-- [causes earlier](../../verification/lean/Clock.lean#L284)
-- [one more fails](../../verification/lean/Clock.lean#L329)
-- [apart and set back fails](../../verification/lean/Clock.lean#L337)
-- [before 1970 fails](../../verification/lean/Clock.lean#L344)
-- [time can repeat](../../verification/lean/Clock.lean#L378)
-- [order total](../../verification/lean/Clock.lean#L383)
-- [order trans](../../verification/lean/Clock.lean#L391)
-- [order irrefl](../../verification/lean/Clock.lean#L399)
-- [edit is stamp](../../verification/lean/Clock.lean#L404)
-- [later in range](../../verification/lean/Clock.lean#L426)
-- [edit in range](../../verification/lean/Clock.lean#L432)
-- [receive is stamp](../../verification/lean/Clock.lean#L462)
-
-</details>
-
-<details><summary>verification/lean/Directory.lean: 10 of 10</summary>
-
-- [reach mem](../../verification/lean/Directory.lean#L29)
-- [reach append](../../verification/lean/Directory.lean#L34)
-- [possible iff](../../verification/lean/Directory.lean#L40)
-- [possible same](../../verification/lean/Directory.lean#L53)
-- [sole iff](../../verification/lean/Directory.lean#L74)
-- [sole safe](../../verification/lean/Directory.lean#L85)
-- [safe le sole](../../verification/lean/Directory.lean#L89)
-- [two histories](../../verification/lean/Directory.lean#L99)
-- [no safe recovery](../../verification/lean/Directory.lean#L103)
-- [ReachF.field decides](../../verification/lean/Directory.lean#L121)
+- [next is bump](../../formalization/lean/Clock.lean#L82)
+- [next in range](../../formalization/lean/Clock.lean#L92)
+- [before bump](../../formalization/lean/Clock.lean#L102)
+- [stamp floor](../../formalization/lean/Clock.lean#L106)
+- [stamp later](../../formalization/lean/Clock.lean#L140)
+- [run source](../../formalization/lean/Clock.lean#L171)
+- [stamp valid](../../formalization/lean/Clock.lean#L180)
+- [stamp counter](../../formalization/lean/Clock.lean#L196)
+- [counter le](../../formalization/lean/Clock.lean#L212)
+- [few steps](../../formalization/lean/Clock.lean#L224)
+- [stamp wall](../../formalization/lean/Clock.lean#L229)
+- [wall was read](../../formalization/lean/Clock.lean#L251)
+- [causes earlier](../../formalization/lean/Clock.lean#L284)
+- [one more fails](../../formalization/lean/Clock.lean#L329)
+- [apart and set back fails](../../formalization/lean/Clock.lean#L337)
+- [before 1970 fails](../../formalization/lean/Clock.lean#L344)
+- [time can repeat](../../formalization/lean/Clock.lean#L378)
+- [order total](../../formalization/lean/Clock.lean#L383)
+- [order trans](../../formalization/lean/Clock.lean#L391)
+- [order irrefl](../../formalization/lean/Clock.lean#L399)
+- [edit is stamp](../../formalization/lean/Clock.lean#L404)
+- [later in range](../../formalization/lean/Clock.lean#L426)
+- [edit in range](../../formalization/lean/Clock.lean#L432)
+- [receive is stamp](../../formalization/lean/Clock.lean#L462)
 
 </details>
 
-<details><summary>verification/lean/Files.lean: 3 of 6</summary>
+<details><summary>formalization/lean/Directory.lean: 10 of 10</summary>
 
-- [honest step](../../verification/lean/Files.lean#L93)
-- [whole step](../../verification/lean/Files.lean#L120)
-- [lost stays](../../verification/lean/Files.lean#L130)
-
-</details>
-
-<details><summary>verification/lean/Graph.lean: 19 of 25</summary>
-
-- [mem changes](../../verification/lean/Graph.lean#L243)
-- [midway act](../../verification/lean/Graph.lean#L264)
-- [midway all](../../verification/lean/Graph.lean#L327)
-- [le total](../../verification/lean/Graph.lean#L345)
-- [le trans](../../verification/lean/Graph.lean#L351)
-- [le antisymm](../../verification/lean/Graph.lean#L356)
-- [order le](../../verification/lean/Graph.lean#L369)
-- [order ge](../../verification/lean/Graph.lean#L371)
-- [order refl](../../verification/lean/Graph.lean#L375)
-- [order pick](../../verification/lean/Graph.lean#L380)
-- [is best congr](../../verification/lean/Graph.lean#L398)
-- [order foldl](../../verification/lean/Graph.lean#L403)
-- [order unique](../../verification/lean/Graph.lean#L410)
-- [holds empty](../../verification/lean/Graph.lean#L418)
-- [holds apply](../../verification/lean/Graph.lean#L422)
-- [holds congr](../../verification/lean/Graph.lean#L470)
-- [receive holds](../../verification/lean/Graph.lean#L477)
-- [holds exists](../../verification/lean/Graph.lean#L593)
-- [holds value](../../verification/lean/Graph.lean#L610)
+- [reach mem](../../formalization/lean/Directory.lean#L29)
+- [reach append](../../formalization/lean/Directory.lean#L34)
+- [possible iff](../../formalization/lean/Directory.lean#L40)
+- [possible same](../../formalization/lean/Directory.lean#L53)
+- [sole iff](../../formalization/lean/Directory.lean#L74)
+- [sole safe](../../formalization/lean/Directory.lean#L85)
+- [safe le sole](../../formalization/lean/Directory.lean#L89)
+- [two histories](../../formalization/lean/Directory.lean#L99)
+- [no safe recovery](../../formalization/lean/Directory.lean#L103)
+- [ReachF.field decides](../../formalization/lean/Directory.lean#L121)
 
 </details>
 
-<details><summary>verification/lean/Join.lean: 1 of 4</summary>
+<details><summary>formalization/lean/Files.lean: 3 of 6</summary>
 
-- [follows](../../verification/lean/Join.lean#L71)
-
-</details>
-
-<details><summary>verification/lean/Status.lean: 13 of 13</summary>
-
-- [keeps trans](../../verification/lean/Status.lean#L15)
-- [prepares keeps](../../verification/lean/Status.lean#L30)
-- [safe iff](../../verification/lean/Status.lean#L36)
-- [monotone](../../verification/lean/Status.lean#L60)
-- [apply idem](../../verification/lean/Status.lean#L108)
-- [apply keeps](../../verification/lean/Status.lean#L114)
-- [commute iff](../../verification/lean/Status.lean#L119)
-- [top le iff](../../verification/lean/Status.lean#L134)
-- [run some](../../verification/lean/Status.lean#L140)
-- [run nil](../../verification/lean/Status.lean#L148)
-- [run none cons](../../verification/lean/Status.lean#L150)
-- [top congr](../../verification/lean/Status.lean#L156)
-- [run some congr](../../verification/lean/Status.lean#L162)
+- [honest step](../../formalization/lean/Files.lean#L93)
+- [whole step](../../formalization/lean/Files.lean#L120)
+- [lost stays](../../formalization/lean/Files.lean#L130)
 
 </details>
 
-<details><summary>verification/lean/Sync.lean: 2 of 7</summary>
+<details><summary>formalization/lean/Graph.lean: 19 of 25</summary>
 
-- [clean step](../../verification/lean/Sync.lean#L148)
-- [settled agree](../../verification/lean/Sync.lean#L249)
-
-</details>
-
-<details><summary>verification/test_change_sets.py: 1 of 5</summary>
-
-- [joining devices notice lost segments](../../verification/test_change_sets.py#L958)
-
-</details>
-
-<details><summary>verification/test_graph_log.py: 4 of 4</summary>
-
-- [operations](../../verification/test_graph_log.py#L39)
-- [ids](../../verification/test_graph_log.py#L48)
-- [generated](../../verification/test_graph_log.py#L59)
-- [round trip](../../verification/test_graph_log.py#L69)
-
-</details>
-
-<details><summary>verification/test_lean_clock.py: 1 of 1</summary>
-
-- [vectors](../../verification/test_lean_clock.py#L18)
+- [mem changes](../../formalization/lean/Graph.lean#L243)
+- [midway act](../../formalization/lean/Graph.lean#L264)
+- [midway all](../../formalization/lean/Graph.lean#L327)
+- [le total](../../formalization/lean/Graph.lean#L345)
+- [le trans](../../formalization/lean/Graph.lean#L351)
+- [le antisymm](../../formalization/lean/Graph.lean#L356)
+- [order le](../../formalization/lean/Graph.lean#L369)
+- [order ge](../../formalization/lean/Graph.lean#L371)
+- [order refl](../../formalization/lean/Graph.lean#L375)
+- [order pick](../../formalization/lean/Graph.lean#L380)
+- [is best congr](../../formalization/lean/Graph.lean#L398)
+- [order foldl](../../formalization/lean/Graph.lean#L403)
+- [order unique](../../formalization/lean/Graph.lean#L410)
+- [holds empty](../../formalization/lean/Graph.lean#L418)
+- [holds apply](../../formalization/lean/Graph.lean#L422)
+- [holds congr](../../formalization/lean/Graph.lean#L470)
+- [receive holds](../../formalization/lean/Graph.lean#L477)
+- [holds exists](../../formalization/lean/Graph.lean#L593)
+- [holds value](../../formalization/lean/Graph.lean#L610)
 
 </details>
 
-<details><summary>verification/test_places.py: 1 of 4</summary>
+<details><summary>formalization/lean/Join.lean: 1 of 4</summary>
 
-- [what makes nothing worse](../../verification/test_places.py#L525)
-
-</details>
-
-<details><summary>verification/test_reading_list.py: 7 of 7</summary>
-
-- [haskell](../../verification/test_reading_list.py#L23)
-- [swift](../../verification/test_reading_list.py#L48)
-- [what cannot be read is an error](../../verification/test_reading_list.py#L60)
-- [a rule stands in its sentence](../../verification/test_reading_list.py#L71)
-- [code stays whole](../../verification/test_reading_list.py#L81)
-- [pages](../../verification/test_reading_list.py#L136)
-- [a missing chapter is an error](../../verification/test_reading_list.py#L157)
+- [follows](../../formalization/lean/Join.lean#L71)
 
 </details>
 
-<details><summary>verification/test_requests.py: 1 of 3</summary>
+<details><summary>formalization/lean/Status.lean: 13 of 13</summary>
 
-- [renewing what is gone](../../verification/test_requests.py#L191)
-
-</details>
-
-<details><summary>verification/test_retiring.py: 5 of 6</summary>
-
-- [one device](../../verification/test_retiring.py#L427)
-- [late writes](../../verification/test_retiring.py#L431)
-- [first sync](../../verification/test_retiring.py#L434)
-- [copies](../../verification/test_retiring.py#L437)
-- [joining](../../verification/test_retiring.py#L442)
-
-</details>
-
-<details><summary>verification/tla/FirstDirectory.tla: 1 of 1</summary>
-
-- [FirstDirectory.tla](../../verification/tla/FirstDirectory.tla#L1)
+- [keeps trans](../../formalization/lean/Status.lean#L15)
+- [prepares keeps](../../formalization/lean/Status.lean#L30)
+- [safe iff](../../formalization/lean/Status.lean#L36)
+- [monotone](../../formalization/lean/Status.lean#L60)
+- [apply idem](../../formalization/lean/Status.lean#L108)
+- [apply keeps](../../formalization/lean/Status.lean#L114)
+- [commute iff](../../formalization/lean/Status.lean#L119)
+- [top le iff](../../formalization/lean/Status.lean#L134)
+- [run some](../../formalization/lean/Status.lean#L140)
+- [run nil](../../formalization/lean/Status.lean#L148)
+- [run none cons](../../formalization/lean/Status.lean#L150)
+- [top congr](../../formalization/lean/Status.lean#L156)
+- [run some congr](../../formalization/lean/Status.lean#L162)
 
 </details>
 
-<details><summary>verification/tla/StatusRetry.tla: 1 of 1</summary>
+<details><summary>formalization/lean/Sync.lean: 2 of 7</summary>
 
-- [StatusRetry.tla](../../verification/tla/StatusRetry.tla#L1)
+- [clean step](../../formalization/lean/Sync.lean#L148)
+- [settled agree](../../formalization/lean/Sync.lean#L249)
+
+</details>
+
+<details><summary>formalization/test_change_sets.py: 1 of 5</summary>
+
+- [joining devices notice lost segments](../../formalization/test_change_sets.py#L958)
+
+</details>
+
+<details><summary>formalization/test_graph_log.py: 4 of 4</summary>
+
+- [operations](../../formalization/test_graph_log.py#L39)
+- [ids](../../formalization/test_graph_log.py#L48)
+- [generated](../../formalization/test_graph_log.py#L59)
+- [round trip](../../formalization/test_graph_log.py#L69)
+
+</details>
+
+<details><summary>formalization/test_lean_clock.py: 1 of 1</summary>
+
+- [vectors](../../formalization/test_lean_clock.py#L18)
+
+</details>
+
+<details><summary>formalization/test_places.py: 1 of 4</summary>
+
+- [what makes nothing worse](../../formalization/test_places.py#L525)
+
+</details>
+
+<details><summary>formalization/test_reading_list.py: 7 of 7</summary>
+
+- [haskell](../../formalization/test_reading_list.py#L23)
+- [swift](../../formalization/test_reading_list.py#L48)
+- [what cannot be read is an error](../../formalization/test_reading_list.py#L60)
+- [a rule stands in its sentence](../../formalization/test_reading_list.py#L71)
+- [code stays whole](../../formalization/test_reading_list.py#L81)
+- [pages](../../formalization/test_reading_list.py#L136)
+- [a missing chapter is an error](../../formalization/test_reading_list.py#L157)
+
+</details>
+
+<details><summary>formalization/test_requests.py: 1 of 3</summary>
+
+- [renewing what is gone](../../formalization/test_requests.py#L191)
+
+</details>
+
+<details><summary>formalization/test_retiring.py: 5 of 6</summary>
+
+- [one device](../../formalization/test_retiring.py#L427)
+- [late writes](../../formalization/test_retiring.py#L431)
+- [first sync](../../formalization/test_retiring.py#L434)
+- [copies](../../formalization/test_retiring.py#L437)
+- [joining](../../formalization/test_retiring.py#L442)
+
+</details>
+
+<details><summary>formalization/tla/FirstDirectory.tla: 1 of 1</summary>
+
+- [FirstDirectory.tla](../../formalization/tla/FirstDirectory.tla#L1)
+
+</details>
+
+<details><summary>formalization/tla/StatusRetry.tla: 1 of 1</summary>
+
+- [StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L1)
 
 </details>
 

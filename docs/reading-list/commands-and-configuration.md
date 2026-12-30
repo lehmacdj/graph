@@ -117,7 +117,7 @@ To say why nothing syncs, <b>`ge` reads the service's configuration file, only w
 <b>Lists show a node's modification time.</b>
 
 - ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L985)
-- other check: [check reading, in verification/import/check.py](../../verification/import/check.py#L347) – What ge lists at every node, in both graphs. A node has the tags that it had, and maybe more, and stays in the lists that it was in.
+- other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L347) – What ge lists at every node, in both graphs. A node has the tags that it had, and maybe more, and stays in the lists that it was in.
 
 They are `--created` and `--modified`, and each names a column: <b>`ls --created` shows only the creation time, `ls --created --modified` shows both, the creation time first, and `ls --modified` is the default.</b>
 
@@ -127,7 +127,7 @@ They are `--created` and `--modified`, and each names a column: <b>`ls --created
 
 - ge: **no test**
 - app: **no test**
-- other check: [check reading, in verification/import/check.py](../../verification/import/check.py#L347)
+- other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L347)
 
 Plain labels with the same text <b>are one group in the app, also while the text isn't on this device</b>, since twins are matched by hash.
 

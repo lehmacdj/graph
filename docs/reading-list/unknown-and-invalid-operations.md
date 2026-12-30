@@ -75,7 +75,7 @@ This also holds when <b>the broken field is the kind of an action that has an un
 
 <b>A reader applies an invalid change as if it had no actions</b>.
 
-- proof: [holds finish](../../verification/lean/Graph.lean#L461) – An invalid change has no effect, except that its tags never exist.
+- proof: [holds finish](../../formalization/lean/Graph.lean#L461) – An invalid change has no effect, except that its tags never exist.
 - shared case: [invalid change](../../docs/storage-sync-vectors/merge.json#L3854)
 
 <b>The change counts as applied, and it is stored</b>, sent and merged like any other.
@@ -96,7 +96,7 @@ This also holds when <b>the broken field is the kind of an action that has an un
 
 … <b>it gives no node any time</b>.
 
-- proof: [holds finish](../../verification/lean/Graph.lean#L461)
+- proof: [holds finish](../../formalization/lean/Graph.lean#L461)
 - shared case: [invalid change](../../docs/storage-sync-vectors/merge.json#L3854)
 
 <b>The engine adds an `invalid change` notice.</b>
