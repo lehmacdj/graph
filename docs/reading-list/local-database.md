@@ -78,8 +78,8 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>While a program has a graph open, it opens `graph.sqlite3` and its `-wal` and `-shm` files in no other way, not even to read, copy or hash them.</b>
 
-- ge: [refuses :import of the open graph's own database, by whatever path, before it opens a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1084)
-- ge: [keeps the edits of another program after an :import of its own directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1122)
+- ge: [refuses :import of the open graph's own database, by whatever path, before it opens a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1111)
+- ge: [keeps the edits of another program after an :import of its own directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1149)
 - app: **no test**
 - Not checked: Only `:import` is tried in ge, and nothing in the app or the service.
 
@@ -119,7 +119,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 <b>It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress.</b>
 
 - ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L682)
-- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1236)
+- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1263)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L329)
 
 <b>A transaction that only reads checks `user_version` in the same way</b>, so that a program that has been open for long doesn't misread what a newer one wrote.
@@ -140,7 +140,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 So <b>a program may read tags in one transaction and write them in a later one</b>, as `vi` and the app do.
 
-- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1356)
+- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1408)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L653) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
@@ -173,7 +173,7 @@ Apart from that, <b>only the program that creates or migrates a database changes
 
 <b>A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction.</b>
 
-- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3152)
+- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3204)
 - Not checked: Nothing looks whether the wait for a blob holds a lock.
 
 <b>A transaction holds the write lock for at most about a second</b>, except for the long transactions listed under Long transactions (see Writing …

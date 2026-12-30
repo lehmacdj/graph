@@ -60,7 +60,7 @@
 
 <b>Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2738)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2790)
 - ge: [fails with what the engine recorded, and asks again](../../cli/src/DAL/Log/Wants.hs#L218) – (needs change notifications)
 - app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2005) – The change is written before the engine can send it.
 
@@ -183,7 +183,7 @@
 
 <b>On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2738)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2790)
 
 <b>As soon as it has the lock, it releases it.</b>
 

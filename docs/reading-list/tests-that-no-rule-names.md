@@ -368,7 +368,7 @@
 
 <details><summary>cli/src/Effect/IOWrapper/FileSystem.hs: 1 of 1</summary>
 
-- [reads a \~ at the start as the home directory](../../cli/src/Effect/IOWrapper/FileSystem.hs#L71)
+- [reads a \~ at the start as the home directory](../../cli/src/Effect/IOWrapper/FileSystem.hs#L105)
 
 </details>
 
@@ -414,14 +414,14 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/BackupSpec.hs: 6 of 17</summary>
+<details><summary>cli/src/Executable/GraphEditor/BackupSpec.hs: 6 of 18</summary>
 
 - [says that a backup is complete if a signal ends it then](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L142)
 - [takes a copy that can't go on for a failure](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L157)
 - [says once that the files can't be read if it may only list their directories](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L244)
 - [doesn't wait for a pipe that has the name of a file](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L256)
-- [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L425)
-- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L447)
+- [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L445)
+- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L467)
 
 </details>
 
@@ -612,7 +612,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 156</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 159</summary>
 
 
 **sqlite graph**
@@ -631,49 +631,49 @@
 - [refuses --new --sqlite where something is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L690)
 - [refuses a dry run that would create a SQLite graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L695)
 - [stores no blob in a dry run, of an import or a URL](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L805)
-- [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1021)
-- [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1312)
-- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1373)
-- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1456)
-- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1466)
-- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1475)
+- [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1048)
+- [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1339)
+- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1425)
+- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1508)
+- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1518)
+- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1527)
 
 **changes of commands**
 
-- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1770)
-- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1834)
-- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1878)
+- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1822)
+- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1886)
+- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1930)
 
 **labels in commands**
 
-- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2206)
-- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2224)
-- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2352)
-- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2366)
-- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2412)
-- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2422)
-- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2824)
+- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2258)
+- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2276)
+- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2404)
+- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2418)
+- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2464)
+- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2474)
+- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2876)
 
 **versions in commands**
 
-- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3171)
-- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3186)
+- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3223)
+- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3258)
 
 **going to a hub**
 
-- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3281)
+- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3353)
 
 **memory of matches**
 
-- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3311)
+- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3383)
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3543)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3615)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3573)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3645)
 
 </details>
 
@@ -765,36 +765,36 @@
 
 **confirm or cancel**
 
-- [proceeds on yes](../../cli/src/Graph/Command.hs#L184)
+- [proceeds on yes](../../cli/src/Graph/Command.hs#L185)
 
 **reuse or import**
 
-- [imports an uncached URL](../../cli/src/Graph/Command.hs#L720)
+- [imports an uncached URL](../../cli/src/Graph/Command.hs#L721)
 
 **as typed**
 
-- [has the places where the path as expanded has what each %targets(…) became](../../cli/src/Graph/Command.hs#L1053)
+- [has the places where the path as expanded has what each %targets(…) became](../../cli/src/Graph/Command.hs#L1054)
 
 **render copied meeting point**
 
-- [says that a union was written with + only where a + or a %targets(…) was](../../cli/src/Graph/Command.hs#L1245)
-- [advises ++ or plus = shared for a + only where that makes it a ++](../../cli/src/Graph/Command.hs#L1272)
-- [finds a union inside an & under \~](../../cli/src/Graph/Command.hs#L1317)
+- [says that a union was written with + only where a + or a %targets(…) was](../../cli/src/Graph/Command.hs#L1246)
+- [advises ++ or plus = shared for a + only where that makes it a ++](../../cli/src/Graph/Command.hs#L1273)
+- [finds a union inside an & under \~](../../cli/src/Graph/Command.hs#L1318)
 
 **system node error**
 
-- [says what can't be done to a system node, why, and to which](../../cli/src/Graph/Command.hs#L1917)
+- [says what can't be done to a system node, why, and to which](../../cli/src/Graph/Command.hs#L1918)
 
 **targets without file**
 
-- [names the edge that leads to a target without a file, and its file](../../cli/src/Graph/Command.hs#L2046)
-- [names an edge that was followed backwards by the file that records it](../../cli/src/Graph/Command.hs#L2060)
-- [says which targets no edge led to](../../cli/src/Graph/Command.hs#L2070)
-- [is a refusal for the damage that it names, like that of a change](../../cli/src/Graph/Command.hs#L2081)
+- [names the edge that leads to a target without a file, and its file](../../cli/src/Graph/Command.hs#L2047)
+- [names an edge that was followed backwards by the file that records it](../../cli/src/Graph/Command.hs#L2061)
+- [says which targets no edge led to](../../cli/src/Graph/Command.hs#L2071)
+- [is a refusal for the damage that it names, like that of a change](../../cli/src/Graph/Command.hs#L2082)
 
 **without added newline**
 
-- [keeps the last byte of what isn't UTF-8, or has U+0000](../../cli/src/Graph/Command.hs#L2539)
+- [keeps the last byte of what isn't UTF-8, or has U+0000](../../cli/src/Graph/Command.hs#L2558)
 
 </details>
 
@@ -1242,20 +1242,20 @@
 
 **damage among**
 
-- [finds nothing when both nodes record an edge](../../cli/src/Models/Damage.hs#L218)
-- [finds an edge that only its source records](../../cli/src/Models/Damage.hs#L224)
-- [finds an edge that only its sink records](../../cli/src/Models/Damage.hs#L227)
-- [finds an edge to a node that has no file](../../cli/src/Models/Damage.hs#L230)
-- [finds an edge from a node that has no file](../../cli/src/Models/Damage.hs#L233)
-- [says nothing about an edge whose other node was not looked at](../../cli/src/Models/Damage.hs#L236)
-- [finds a file that says it is another node, and uses it by its name](../../cli/src/Models/Damage.hs#L239)
-- [finds a loop that is recorded on one side only](../../cli/src/Models/Damage.hs#L245)
-- [accepts a loop that is recorded on both sides](../../cli/src/Models/Damage.hs#L248)
+- [finds nothing when both nodes record an edge](../../cli/src/Models/Damage.hs#L221)
+- [finds an edge that only its source records](../../cli/src/Models/Damage.hs#L227)
+- [finds an edge that only its sink records](../../cli/src/Models/Damage.hs#L230)
+- [finds an edge to a node that has no file](../../cli/src/Models/Damage.hs#L233)
+- [finds an edge from a node that has no file](../../cli/src/Models/Damage.hs#L236)
+- [says nothing about an edge whose other node was not looked at](../../cli/src/Models/Damage.hs#L239)
+- [finds a file that says it is another node, and uses it by its name](../../cli/src/Models/Damage.hs#L242)
+- [finds a loop that is recorded on one side only](../../cli/src/Models/Damage.hs#L248)
+- [accepts a loop that is recorded on both sides](../../cli/src/Models/Damage.hs#L251)
 
 **damage near**
 
-- [damageNear and the damage among the other files are damageAmong](../../cli/src/Models/Damage.hs#L266)
-- [describe damage](../../cli/src/Models/Damage.hs#L290)
+- [damageNear and the damage among the other files are damageAmong](../../cli/src/Models/Damage.hs#L269)
+- [describe damage](../../cli/src/Models/Damage.hs#L293)
 
 </details>
 
