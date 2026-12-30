@@ -46,9 +46,7 @@ Less is tested than stated:
 - 3.2: that a warned `@` can be left out is tested. Not every `@` that does nothing is warned about.
 - The interpreter that patterns are compared with (`spec_compileOracle`) reads paths without unions. An alternative that is no such path is compared with a result worked out by hand in one example.
 
-**How many alternatives.** Alternatives multiply: a `k`-way `|` copied into `n` conjuncts gives `k^n` of them, and so do unions in one chain, `|` or `++`. `resolve p` in `ge` prints how many `p` has. Ways to choose that contradict each other are dropped as they are made, and nothing else keeps some paths from taking as long as their choices are many (`spec_compileContradictions`). One kind of dead end is known that this doesn't see: two routes that must choose two unions alike by one of them and differently by the other.
-
-**No limit on what a query compiles to.** A query compiles its path however much that comes to, and some paths that are short to write do not finish. [path-cost-limits.md](path-cost-limits.md) says what was tried as a limit and why it went. `mk` and `tag` have two limits ([commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape), 4.8 and 5.2).
+**How many alternatives.** Alternatives multiply: a `k`-way `|` copied into `n` conjuncts gives `k^n` of them, and so do unions in one chain, `|` or `++`. `resolve p` in `ge` prints how many `p` has. Ways to choose that contradict each other are dropped as they are made, and nothing else keeps some paths from taking as long as their choices are many (`spec_compileContradictions`). One kind of dead end is known that this doesn't see: two routes that must choose two unions alike by one of them and differently by the other (section 6 has a path). Nothing limits what a query compiles to (section 6).
 
 ## 3. Selection
 
@@ -86,7 +84,37 @@ A *walk* here takes every step of one alternative, with one node chosen where a 
 - A plan (`planOf` in `Admit`) has at most as many batches as operations. Steps that follow each other's created edges in a row take one walk and three batches at every length tried (2 to 64).
 - Each `use:` line costs one more walk, of a path in which every choice is written.
 
-## 6. Deferred and out of scope
+## 6. Limits on what a path costs
+
+A query compiles its path and matches it however long that takes, and some paths that are short to write never finish: `(x | y)/(a & b & c)/…` with seven groups has `2^2187` ways to choose. Ctrl-C stops it ([commands.md](commands.md#51-what-a-path-compiles-to), 5.1). The language's designer decided this, until slow commands turn out to be a problem in practice.
+
+**Why there is no limit.** One on the number of alternatives was tried, and failed for two reasons:
+
+- *That number does not predict time.* Seven groups `(a & b & c)` in a row are one alternative and took two minutes, while the 2,187 alternatives of `(a | b | c)/(d & … & j)` took a second. What was slow were two mistakes in the matcher, which the limit had hidden.
+- *Counting is compiling.* The check needed a budget for its own work: a model of the compiler's cost, kept by hand next to the compiler. Each of its repairs refused other cheap paths or passed other dear ones.
+
+**What no number read off the path shows.** The steps of a path predict its time only without unions and `*`. Otherwise three costs don't show:
+
+- The search among the choices of unions (`resolveStretch`), in the dead end of section 2. This path took 17 s to compile to nothing, with twenty sides `s0` to `s19` and eleven unions `(a0 | b0)` to `(a10 | b10)`: `z & (s0 | … | s19)/(!{@2, @4} | !{@1, @3})/(!{@2, @3} | !{@1, @4})/@/((@1 | @2) & (a0 | b0) & … & (a10 | b10) & (@3 | @4))`.
+- Steps that match several edges. The matcher lists every way to walk route 0: twelve steps `a` in a row need more than 3 GB where every node has four `a` edges.
+- The walks of `mk`, which multiply in the same way (section 5).
+
+**If a limit is wanted again,** the best design known has two parts. It was tried for `ls` and `mk`:
+
+1. *Size, before anything is compiled.* Read the routes and steps off the path, with the smaller side of each union, so that no alternative has fewer. Too many are refused at once.
+2. *Work, while the command runs.* Do all that only reads (compiling, loading, matching, the planning of `mk`) once, within a budget of allocated bytes that the runtime counts (`enableAllocationLimit`). So no model is kept by hand, and allocation followed time within a factor of about four. The error can try the path with `++` for a `|`, and name it only if it finished.
+
+Its weak points: some work allocates little, so a few refusals took over five seconds. The verdict depends on the build (optimized, a path costs half) and on the graph. A budget that keeps commands around a second also stops paths that one wants to run, such as `((x | y)/@ & z)/(c1 & … & c10)`. Work that is left lazy escapes it. The prototype hung once when its output went to `head`, which nobody looked into. No default was chosen.
+
+Rejected: a fourth repair of the budget kept by hand; an exact count without a budget, which takes as long to refuse a path as to run it; a limit on size alone, which sees none of the three costs above and refuses large paths that a contradiction makes cheap; and a limit on time, whose verdict depends on the load of the machine (it could be a backstop to the budget).
+
+**What is bounded.**
+
+- `mk` and `tag` refuse a path whose size, estimated as it is written, is over `expansionLimit` (`Models.PathPattern.Admit`). The estimate is high on purpose.
+- They stop after `defaultMaxRepairs` walks, or as many as `--max-repairs` says. This bounds a count and not time. The designer thought it probably a good idea to keep.
+- TAB completion gives up after half a second (`completingWithin`), since it is only advice.
+
+## 7. Deferred and out of scope
 
 - **`%unanchored`.** What it would take: a `Var` root, root candidates
   from `nodeManifest` for the matcher, and for `mk` a first step that

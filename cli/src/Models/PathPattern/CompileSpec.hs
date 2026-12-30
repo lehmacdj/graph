@@ -1150,7 +1150,7 @@ routeColours p =
 -- it is dropped as it is made, a route with no way to choose ends the
 -- search, and a side that some route through a copy cannot choose is not
 -- tried for the others. Nothing limits how large a path may be
--- (docs/path-cost-limits.md), so only this keeps such paths from taking
+-- (docs/path-route-ir.md 6), so only this keeps such paths from taking
 -- as long as their choices are many.
 --
 -- Each compile here is over in a fraction of a second, and takes hours

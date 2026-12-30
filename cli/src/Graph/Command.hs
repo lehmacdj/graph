@@ -1081,7 +1081,7 @@ spec_asTyped =
 -- @ that does nothing because a product copies it. The first argument
 -- says which unions of the path were written @+@. Nothing here looks at
 -- how large the path is: a path that is run is compiled however long
--- that takes (docs/path-cost-limits.md).
+-- that takes (docs/path-route-ir.md 6).
 checkPath ::
   (Members [Error UserError, Warn UserError, State ShownWarnings] effs) =>
   PlusWritten ->

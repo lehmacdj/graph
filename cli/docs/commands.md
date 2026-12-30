@@ -2059,10 +2059,7 @@ This path is too large for mk: its size, estimated from the path as written,
     was changed. (ExpansionTooLarge)
 ```
 
-[path-cost-limits.md](path-cost-limits.md) records what was tried as a
-limit on alternatives, why a count of alternatives does not predict how
-long a command takes, where the time of a path command goes, and what a
-check would look like if one is wanted.
+[path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs) says why nothing limits a query, and what a limit would look like if one is wanted.
 
 ### 5.2 Walks: `--max-repairs`
 

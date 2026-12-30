@@ -9,7 +9,7 @@ Use the `language-design` skill when designing or changing the semantics of the 
 - **[MyPrelude Usage](docs/MyPrelude.md)** - Custom prelude built on ClassyPrelude with additional utilities. Read this first to understand import rules, collections, effects, and common patterns.
 
 - **[The path language](docs/path-language.md)** - The surface language: syntax, what each operator means, the product rule and joins, unions, refused and warned paths, and the laws. **[Commands and paths](docs/commands.md)** - What each command does with a path, including `mk`, the settings, and what happens when a command fails. After changing either, or what `ge` prints, run `docs/check-examples.py docs/commands.md docs/path-language.md` (outside a sandbox): it runs their examples on the installed build and reports the ones whose output differs.
-- **[Route patterns](docs/path-route-ir.md)** - For changing the compiler: how paths compile to route patterns, how resolution, construction (`mk`: the shapes it refuses and the one walk it makes) and edge selection work, and which test pins which law. **[Limits on what a path costs](docs/path-cost-limits.md)** - Why nothing limits what a query compiles to, what was tried, and what is still bounded (`mk`'s size estimate and its limit on walks).
+- **[Route patterns](docs/path-route-ir.md)** - For changing the compiler or `mk`: what spans the modules, why queries have no limit, and what the tests of the laws leave out. The modules' headers say how each part works.
 
 - **[Damaged graphs](docs/damaged-graphs.md)** - What counts as damage to a graph's node files, how commands refuse to edit and warn when reading next to it, what `fsck` reports and what `fix` repairs.
 

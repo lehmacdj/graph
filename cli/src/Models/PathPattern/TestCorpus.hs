@@ -30,7 +30,7 @@ import MyPrelude
 -- | Whether a path is small enough for a test to compile it and look at
 -- all of what it compiles to. The tests on random paths leave out the
 -- paths that are not: nothing else limits how large a path may be
--- (docs/path-cost-limits.md), and a random path can take hours to
+-- (docs/path-route-ir.md 6), and a random path can take hours to
 -- compile.
 --
 -- Small enough is: by a rough count read off the path, its routes choose

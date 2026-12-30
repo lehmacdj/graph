@@ -227,7 +227,7 @@ graphLookups handling env =
             nid <- currentLocation
             -- an @ that does nothing is not warned about here. Nothing
             -- here bounds how long a large prefix takes to compile
-            -- (docs/path-cost-limits.md): 'completionFunction' gives up
+            -- (docs/path-route-ir.md 6): 'completionFunction' gives up
             -- on one that isn't done in time ('completingWithin').
             provideListWith_ @GraphEditing Reading do
               -- an id means what it means in a command, which also says so
@@ -480,7 +480,7 @@ completionAllowance = 500000
 -- ready within the given time (in microseconds), instead of holding the
 -- prompt until they are.
 --
--- Nothing limits what a path compiles to (docs/path-cost-limits.md), so
+-- Nothing limits what a path compiles to (docs/path-route-ir.md 6), so
 -- compiling the prefix that is completed can take hours or never end. And
 -- reading a node file waits for as long as the system keeps it from being
 -- read: while another program writes it, while it is downloaded. While a

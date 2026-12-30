@@ -1946,8 +1946,8 @@ one is), and they stop when they would have to walk the path in more
 than 5000 ways, unless their option `--max-repairs` says otherwise
 (`TooManyRepairs`; [commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)
 and [5.2](commands.md#52-walks---max-repairs)).
-[path-cost-limits.md](path-cost-limits.md) records what was tried as a
-limit on the cost of a query, and why there is none.
+Why a query has no limit is in
+[path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs).
 
 ## 4. Laws
 
@@ -2899,10 +2899,10 @@ decided, that.
 - **Nothing bounds what a query costs** (3.4). A path that compiles to
   very much, or whose steps match very many edges, runs until it is
   done or stopped with Ctrl-C;
-  [path-cost-limits.md](path-cost-limits.md) has what is known. `mk`
-  and `tag` refuse a path by an estimate of its size that counts high,
-  so they refuse some paths that they could build
-  ([commands.md](commands.md#8-known-rough-edges)).
+  [path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs) has
+  what is known. `mk` and `tag` refuse a path by an estimate of its
+  size that counts high, so they refuse some paths that they could
+  build ([commands.md](commands.md#8-known-rough-edges)).
 - The parser's messages for a regex that does not compile and for an
   `@` followed by more than twelve characters are unhelpful (1.1).
 - The rough edges of the commands are in
