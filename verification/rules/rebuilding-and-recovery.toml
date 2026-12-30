@@ -2177,9 +2177,26 @@ ge = "-"
 
 [[rule]]
 section = "rebuilding"
+text = "So it does if that number is lower than one that is there."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#noHighestNumber",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
 text = "What another table names says nothing of the log, since it can itself be the damage."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#numbersOfOtherTables",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "If it names a change that isn't there, the program again says only that more may be lost, so a loss that makes a rebuild in place refuse never goes without a word."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#numbersOfOtherTables",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#saysALossWhereARebuildRefuses",
 ]
 ge = "-"
 

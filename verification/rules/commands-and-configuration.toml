@@ -563,49 +563,59 @@ ge = "-"
 section = "settings-in-the-app"
 text = "so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "it says how many changes and files are only on this device, and asks a second time"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "the user types the graph's name"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "it looks once more that nothing was added since the question, and sets `maintenance = 'removing'`"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "it finishes at its next start, but only what its note names, and only if that is still the same directory"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "A graph marked `removing` without such a note, for example a restored copy, is never deleted"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "It deletes only the files of the graph."
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
