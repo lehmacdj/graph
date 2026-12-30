@@ -131,6 +131,10 @@ enum SyncStateKey {
     static let lastListing = "listed_ms"
     /// When the last complete look into the bucket began.
     static let lastLook = "looked_ms"
+    /// The number of the last request for a look.
+    static let lookRequested = "look_requested"
+    /// See `LookAnswer`.
+    static let lookAnswer = "look_answer"
     /// See `UnusableObjects`.
     static let unusableObjects = "unusable_objects"
     /// Changes, as ranges of their numbers in JSON.

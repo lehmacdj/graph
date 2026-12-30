@@ -8,6 +8,28 @@
 import GraphLogStore
 import SwiftUI
 
+/// Says whenever the window that it is in comes to the front. On a Mac, the scene stays active behind
+/// other apps and windows, so `scenePhase` doesn't say that.
+struct WindowObserver: UIViewRepresentable {
+    let cameToFront: () -> Void
+
+    func makeUIView(context: Context) -> Marker { Marker() }
+    func updateUIView(_ marker: Marker, context: Context) { marker.cameToFront = cameToFront }
+
+    final class Marker: UIView {
+        var cameToFront: () -> Void = {}
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            let (center, name) = (NotificationCenter.default, UIWindow.didBecomeKeyNotification)
+            center.removeObserver(self, name: name, object: nil)
+            if let window { center.addObserver(self, selector: #selector(noticeWindow), name: name, object: window) }
+        }
+
+        @objc private func noticeWindow() { cameToFront() }
+    }
+}
+
 struct RootScreen: View {
     let location: GraphLocation
     let doSelectFile: () -> ()
@@ -47,7 +69,11 @@ struct RootScreen: View {
                 NodeScreen(of: nav.vm).toolbar { syncItem }
             }
         }
-        .onChange(of: scenePhase) { syncSettings?.status.isInBackground = scenePhase == .background }
+        .onChange(of: scenePhase) {
+            syncSettings?.status.isInBackground = scenePhase == .background
+            if scenePhase == .active { syncSettings?.lookOnReturn() }
+        }
+        .background(WindowObserver { syncSettings?.lookOnReturn() })
         .sheet(isPresented: $showsSyncSettings) {
             if let syncSettings { SyncScreen(settings: syncSettings) }
         }
@@ -90,6 +116,7 @@ struct RootScreen: View {
             syncSettings.use(store)
         } else {
             syncSettings = SyncSettings(store: store)
+            syncSettings?.lookOnReturn()
         }
     }
 

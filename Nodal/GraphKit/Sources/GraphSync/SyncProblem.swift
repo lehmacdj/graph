@@ -14,6 +14,7 @@ extension SyncAdvice {
     /// What the sync settings call the same as a command of `ge sync`.
     private static let names = [
         ("add", "Enable sync"), ("set-credentials", "Credentials"), ("status", "Status"),
+        ("now", "Look now"),
         ("dismiss", "Dismiss notices"), ("repair", "Repair the bucket"),
         ("rebuild", "Rebuild this graph"), ("pause", "Pause"), ("resume", "Resume"),
         ("retire", "Retire"), ("rejoin", "Rejoin as a new device"),

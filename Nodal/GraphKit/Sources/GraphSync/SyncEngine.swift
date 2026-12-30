@@ -113,6 +113,8 @@ public actor SyncEngine {
     /// Whether the database has had the time of a complete listing since the last one was asked for.
     private var hasListed = false
     private var discoveryFailed = false
+    /// The request for a look that this cycle has still to answer.
+    private var askedLook: Int64?
 
     /// What there was to send at one moment. A file that is done can make a change
     /// ready, so it counts like a new change.
@@ -167,6 +169,7 @@ public actor SyncEngine {
     /// if its task is cancelled.
     public func cycle(_ occasion: Occasion = .due) async -> Cycle {
         var cycle = Cycle()
+        askedLook = nil
         do {
             try await cycleOnce(occasion, &cycle)
             problems[.database] = nil
@@ -178,6 +181,8 @@ public actor SyncEngine {
         }
         do {
             try await recordProblems(&cycle)
+            // There was no look, since something else is in the way.
+            if askedLook != nil { await endLook(problem: cycle.errors.asOneText) }
             if let offset = await bucket.clockOffset() {
                 try await store.recordClockOffset(offset)
             }
@@ -241,6 +246,9 @@ public actor SyncEngine {
         }
         let nextLook = parts == nil ? nextDiscovery : nil
         if occasion == .now { await endWaits() }
+        if occasion != .flush, let asked = state.lookRequested {
+            (askedLook, nextDiscovery) = (asked, nil)
+        }
         if let change = RemoteHasChanged(store.directory, state, configured: place) {
             // Nor may what runs beside this make a request.
             wants?.cancel()
@@ -619,14 +627,16 @@ public actor SyncEngine {
     private func discover(_ parts: Parts, _ cycle: inout Cycle) async throws {
         if nextOccasion == .flush {
             // That cycle comes right after this one, and mustn't wait.
-            nextDiscovery = nil
+            (nextDiscovery, askedLook) = (nil, nil)
             return
         }
         isReceiving = true
         defer { isReceiving = false }
-        var began: Int64?
+        var (began, problem) = (Int64?.none, String?.none)
         do {
             let state = try await store.syncState()
+            // Also one that came during an upload, which this look follows.
+            askedLook = state.lookRequested ?? askedLook
             let isRepair = state.repair == .reading
             if isRepair {
                 try await parts.repair.beginAgain()
@@ -648,9 +658,12 @@ public actor SyncEngine {
             }
             (discoveryFailed, wrongKey) = (false, nil)
             cycle.hasDiscovered = true
-            // One that finds out that this device is retired reads no further.
-            let isRetired = try await store.syncState().isRetired
-            if report.failures.isEmpty, !report.isListingUnfinished, !isRetired { began = state.now }
+            if try await store.syncState().isRetired {
+                // It has found that out, and has read no further.
+                problem = "\(DeviceIsRetired())"
+            } else if report.failures.isEmpty {
+                began = state.now
+            }
         } catch {
             try rethrowCancellation(error)
             wrongKey = error as? WrongGraphKey ?? wrongKey
@@ -661,13 +674,29 @@ public actor SyncEngine {
         try await applyPendingChanges()
         let newest = try await store.syncState().newestChange
         // Somebody may wait for the listing, and gives up before the longest interval.
-        interval = newest != changeAtDiscovery || !hasListed
-            ? Self.shortestInterval : min(interval * 2, Self.longestInterval)
+        if newest != changeAtDiscovery || !hasListed {
+            interval = Self.shortestInterval
+        } else if askedLook == nil {
+            interval = min(interval * 2, Self.longestInterval)
+        }
         changeAtDiscovery = newest
         nextDiscovery = options.now() + interval
-        // It is only shown, so uploads don't depend on it.
-        if let began { try? await store.recordLook(began: began) }
+        // An upload can follow, and whoever asked doesn't wait for that.
+        await endLook(began: began, problem: problem ?? problems[.discovery]?.map(describe).asOneText)
     }
+
+    /// Records a look, and answers whoever asked for it. The rest doesn't depend on that. A request
+    /// that can't be answered now stays for the next cycle.
+    /// - Parameter began: when, if it was complete.
+    private func endLook(began: Int64? = nil, problem: String?) async {
+        let answer = askedLook.map {
+            LookAnswer(request: $0, problem: began != nil ? nil : problem ?? Self.notLooked)
+        }
+        askedLook = nil
+        try? await store.recordLook(began: began, answer: answer)
+    }
+
+    private static let notLooked = "the sync service had something else to do first (not-looked)"
 
     // MARK: When to upload
 

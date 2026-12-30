@@ -54,6 +54,12 @@ final class SyncSettings: Identifiable {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var mustLoadAgain = false
     @ObservationIgnored private(set) var saving: Task<Void, Never>?
+    /// While the user waits for a look into the bucket.
+    private var look: Task<Void, Never>?
+    var isLooking: Bool { look != nil }
+    /// Why the last one that the user asked for couldn't be done.
+    private(set) var lookProblem: String?
+    @ObservationIgnored private var lastReturn: ContinuousClock.Instant?
 
     init(
         store: LogStore, context: ServiceContext = .app,
@@ -76,6 +82,7 @@ final class SyncSettings: Identifiable {
     /// Goes on with the graph as it was opened again.
     func use(_ store: LogStore) {
         if store === self.store { return }
+        stopLooking()
         self.store = store
         let isInBackground = status.isInBackground
         status = Self.status(of: store, context, onNewGraph)
@@ -151,6 +158,58 @@ final class SyncSettings: Identifiable {
             }
         }
         return details
+    }
+
+    // MARK: Looking into the bucket
+
+    /// Whoever switches between apps comes back again and again.
+    static let quietAfterLook = Duration.seconds(30)
+
+    /// Looks what is new, since the user comes to the graph. Nothing is said if that isn't possible.
+    @discardableResult
+    func lookOnReturn() -> Task<Void, Never>? {
+        // a look that failed leaves no time in the database
+        if let lastReturn, .now - lastReturn < Self.quietAfterLook { return nil }
+        return Task { [store] in
+            do {
+                // an engine that starts looks anyway
+                guard try EngineLock.isHeld(graph: store.directory) else { return }
+                if try await store.requestLookInPassing(unlessWithin: Self.quietAfterLook) {
+                    lastReturn = .now
+                }
+            } catch {
+                logWarn("can't ask for a look into the bucket: \(describe(error))")
+            }
+        }
+    }
+
+    @discardableResult
+    func lookNow() -> Task<Void, Never>? {
+        if isLooking { return nil }
+        lookProblem = nil
+        var context = context
+        context.output = { _ in }
+        context.errorOutput = { _ in }
+        context.handlesSignals = false
+        context.advice = .app
+        let task = Task { [store, context] in
+            var problem: String?
+            do {
+                try await GraphActions(store, context).look()
+            } catch {
+                problem = adapted(describe(error))
+            }
+            // after `stopLooking`, this can be another look
+            if !Task.isCancelled { (look, lookProblem) = (nil, problem) }
+        }
+        look = task
+        return task
+    }
+
+    /// Whoever asked has left, or the graph has become another one. The engine looks all the same.
+    func stopLooking() {
+        look?.cancel()
+        (look, lookProblem) = (nil, nil)
     }
 
     // MARK: Actions

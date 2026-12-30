@@ -26,6 +26,8 @@ struct SyncCommands {
         case .join(let directory, let graph, let remote):
             try await join(directory, graph: graph, remote: remote)
         case .status(let directory): return try await status(directory)
+        case .now(let directory?): try await actions(directory).look()
+        case .now(nil): return try await lookIntoAll()
         case .dismiss(let directory): try await actions(directory).dismissNotices()
         case .repair(let directory, let remote, let isAgreed):
             try await actions(directory).repair(remote, isAgreed: isAgreed)
@@ -182,6 +184,36 @@ struct SyncCommands {
         return found[0]
     }
 
+    // MARK: Looking
+
+    /// All look at once. One that can't, or whose database isn't free, doesn't keep the others from it.
+    private func lookIntoAll() async throws -> Int32 {
+        let graphs = try context.configuration.load().directories
+        if graphs.isEmpty { say(Self.noGraphs) }
+        // The first of several handlers to end would take the signals from the others.
+        var quiet = context
+        quiet.handlesSignals = false
+        return try await context.interruptible("The sync service still looks where it was asked to") {
+            [commands = SyncCommands(context: quiet)] in
+            try await withThrowingTaskGroup(of: Int32.self) { group in
+                for path in graphs {
+                    group.addTask {
+                        do {
+                            try await commands.actions(path).look()
+                            return 0
+                        } catch where !Task.isCancelled {
+                            commands.context.errorOutput("\(path): \(describe(error))")
+                            return 1
+                        }
+                    }
+                }
+                return try await group.reduce(0, max)
+            }
+        }
+    }
+
+    private static let noGraphs = "No graphs are configured. ge sync add <dir> syncs one"
+
     // MARK: Status
 
     private func status(_ directory: String?) async throws -> Int32 {
@@ -202,7 +234,7 @@ struct SyncCommands {
         if let directory {
             graphs = [path(directory)]
         } else if graphs.isEmpty {
-            say("No graphs are configured. ge sync add <dir> syncs one")
+            say(Self.noGraphs)
         }
         var hasFailed = false
         for path in graphs {

@@ -45,11 +45,7 @@ extension LogStore {
                 for await _ in changes { event.yield(.changed) }
             },
             Task {
-                repeat {
-                    try await EngineLock.waitUntilFree(graph: directory)
-                    // Another one may be about to take over.
-                    try await Task.sleep(for: handOver)
-                } while try EngineLock.isHeld(graph: directory)
+                try await waitUntilNoEngine(directory, handOver: handOver)
                 event.yield(.noEngine)
             },
         ]
@@ -94,6 +90,34 @@ extension LogStore {
             }
         }
         throw CancellationError()
+    }
+
+    /// The answer to a request for a look, as soon as there is one. Nil if there is none by then, or
+    /// if no engine runs any more. Whatever else happens in the graph doesn't prolong the wait.
+    public func lookAnswer(
+        to request: Int64, by end: ContinuousClock.Instant
+    ) async throws -> LookAnswer? {
+        let changes = changes()
+        try await withThrowingTaskGroup(of: Void.self) { [directory, options] group in
+            group.addTask {
+                if try await self.lookAnswer(to: request) != nil { return }
+                for await _ in changes where try await self.lookAnswer(to: request) != nil { return }
+            }
+            group.addTask { try await Task.sleep(until: end, clock: .continuous) }
+            group.addTask { try await Self.waitUntilNoEngine(directory, handOver: options.handOver) }
+            defer { group.cancelAll() }
+            try await group.next()
+        }
+        try Task.checkCancellation()
+        return try lookAnswer(to: request)
+    }
+
+    private static func waitUntilNoEngine(_ directory: URL, handOver: Duration) async throws {
+        repeat {
+            try await EngineLock.waitUntilFree(graph: directory)
+            // Another one may be about to take over.
+            try await Task.sleep(for: handOver)
+        } while try EngineLock.isHeld(graph: directory)
     }
 
     /// Records that a part of an upload or a page of a complete listing got through. It isn't

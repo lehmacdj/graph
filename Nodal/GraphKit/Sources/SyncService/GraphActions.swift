@@ -693,6 +693,34 @@ public struct GraphActions: Sendable {
         }
     }
 
+    // MARK: Looking into the bucket
+
+    /// Looks what is new in the bucket, and throws if that couldn't be done. Doesn't wait for what the
+    /// engine sends afterwards.
+    public func look() async throws {
+        let end = ContinuousClock.now + context.patience
+        guard try await store.mode() == .synced else { throw LogStoreError.notSynced }
+        let configuration = try context.configuration.load()
+        guard let entry = configuration.graph(directory: path) else {
+            throw try await lacksEntry(configuration)
+        }
+        try entry.graph.checkNotStopped(store.directory)
+        guard try EngineLock.isHeld(graph: store.directory) else {
+            throw ServiceError.engineNotRunning(path)
+        }
+        let request = try await store.requestLook(by: end)
+        let answer = try await context.interruptible("The sync service looks all the same") {
+            [store] in try await store.lookAnswer(to: request, by: end)
+        }
+        if let answer {
+            if let problem = answer.problem { throw ServiceError.lookFailed(path, problem: problem) }
+            return say("Looked into the bucket of \(path)")
+        }
+        try context.configuration.load().graph(directory: path)?.graph.checkNotStopped(store.directory)
+        throw try EngineLock.isHeld(graph: store.directory)
+            ? ServiceError.lookNotEnded(path) : ServiceError.engineNotRunning(path)
+    }
+
     // MARK: Repairing and rebuilding
 
     public func keepAllFiles(_ isOn: Bool) async throws {

@@ -122,6 +122,77 @@ struct SlowBucket: ObjectStore {
         await service.stop().value
     }
 
+    // MARK: Looking into the bucket
+
+    @Test func looks() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        await settings.lookNow()?.value
+        #expect(settings.lookProblem?.contains("(sync-service-not-running)") == true)
+        try await whileSyncing {
+            try await eventually("it looks") { try await store.syncState().lastLook != nil }
+            let before = try await store.syncState().now
+            await settings.lookNow()?.value
+            #expect(settings.lookProblem == nil && !settings.isLooking)
+            #expect(try await store.syncState().lastLook ?? 0 >= before)
+            // the engine may still have something to send
+            try await eventually("it is done") { try await store.syncState().lookRequested == nil }
+            // whoever comes back now sees that it has looked
+            await settings.lookOnReturn()?.value
+            #expect(try await store.syncState().lookRequested == nil)
+            // and somebody who comes back later doesn't
+            try await store.recordLook(began: 0)
+            await settings.lookOnReturn()?.value
+            #expect(settings.lookOnReturn() == nil)
+            try await eventually("it has looked") { try await store.syncState().lastLook ?? 0 >= before }
+        }
+    }
+
+    /// Nobody waits for it any longer, so its end changes nothing.
+    @Test(arguments: [false, true]) func stopsWaitingForALook(isReopened: Bool) async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        let lock = try await EngineLock.tryAcquire(graph: store.directory)
+        let look = try #require(settings.lookNow())
+        #expect(settings.isLooking && settings.lookNow() == nil)
+        try await eventually("it is asked for") { try await store.syncState().lookRequested != nil }
+        if isReopened {
+            settings.use(try LogStore(at: store.directory, options: .app))
+        } else {
+            settings.stopLooking()
+        }
+        #expect(!settings.isLooking)
+        await look.value
+        #expect(settings.lookProblem == nil && !settings.isLooking)
+        withExtendedLifetime(lock) {}
+    }
+
+    /// Another window that comes to the front is none of its business.
+    @Test func noticesItsOwnWindow() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        var count = 0
+        let marker = WindowObserver.Marker()
+        marker.cameToFront = { count += 1 }
+        let windows = [UIWindow(windowScene: scene), UIWindow(windowScene: scene)]
+        func comeToFront(_ window: UIWindow) {
+            NotificationCenter.default.post(name: UIWindow.didBecomeKeyNotification, object: window)
+        }
+        windows[0].addSubview(marker)
+        comeToFront(windows[1])
+        #expect(count == 0)
+        comeToFront(windows[0])
+        #expect(count == 1)
+        windows[1].addSubview(marker)
+        comeToFront(windows[0])
+        #expect(count == 1)
+        comeToFront(windows[1])
+        #expect(count == 2)
+    }
+
     // MARK: Actions
 
     @Test func enablesSync() async throws {

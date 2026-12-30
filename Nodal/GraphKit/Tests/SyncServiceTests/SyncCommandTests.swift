@@ -2066,6 +2066,171 @@ func eventually(
         try await body(mac, store, lock)
     }
 
+    // MARK: Looking
+
+    @Test func looksNow() async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        let refused = try await mac.run(["now", "g"])
+        #expect(refused.status == 1 && refused.text.contains("(sync-service-not-running)"))
+        #expect(try await store.syncState().lookRequested == nil)
+        try await mac.whileServing {
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            let before = try await store.syncState().now
+            let (status, text) = try await mac.run(["now", "g"])
+            #expect(status == 0 && text == "Looked into the bucket of \(mac.path("g"))\n", "\(text)")
+            #expect(try await store.syncState().lastLook ?? 0 >= before)
+            // The bucket can't be read any more.
+            try FileManager.default.moveItem(at: mac.bucketURL, to: mac.root.appending(path: "aside"))
+            try Data().write(to: URL(filePath: mac.bucketURL.path))
+            let failed = try await mac.run(["now", "g"])
+            #expect(failed.status == 1, "\(failed.text)")
+            #expect(failed.text.contains("Couldn't look into the bucket of \(mac.path("g")): "), "\(failed.text)")
+            #expect(try await store.syncState().lookRequested == nil)
+        }
+    }
+
+    /// Two ask, and each gets the answer to its own request.
+    @Test func waitsForTheAnswerToItsRequest() async throws {
+        try await withBusyEngine { mac, store, _ in
+            func ask() async throws -> (command: Task<(status: Int32, text: String), any Error>, request: Int64) {
+                let last = try await store.syncState().lookRequested
+                let command = Task { try await mac.run(["now", "g"]) }
+                try await eventually { try await store.syncState().lookRequested != last }
+                return (command, try #require(try await store.syncState().lookRequested))
+            }
+            let first = try await ask(), second = try await ask()
+            try await store.recordLook(
+                began: 1, answer: LookAnswer(request: first.request, problem: "lost (x)"))
+            let failed = try await first.command.value
+            #expect(failed.status == 1)
+            #expect(failed.text.contains("Couldn't look into the bucket of \(mac.path("g")): lost (x)"))
+            #expect(try await store.syncState().lookRequested == second.request)
+            try await store.recordLook(began: 2, answer: LookAnswer(request: second.request))
+            #expect(try await second.command.value.status == 0)
+        }
+    }
+
+    /// An older engine doesn't know of requests. Whatever else goes on doesn't prolong the wait.
+    @Test(.timeLimit(.minutes(5))) func stopsWaitingForALook() async throws {
+        try await withBusyEngine(patience: .seconds(1)) { mac, store, _ in
+            let edits = Task {
+                while !Task.isCancelled {
+                    try await store.write { _ = try $0.createNode() }
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            defer { edits.cancel() }
+            let (status, text) = try await mac.run(["now", "g"])
+            #expect(status == 1 && text.contains("Sync goes on by itself. "), "\(text)")
+            #expect(text.contains("(look-not-ended)"))
+        }
+    }
+
+    /// Another program has a long write, which can take minutes.
+    private func holdDatabase(of store: LogStore) async throws -> (SQLiteConnection, Announcement?) {
+        let holder = try SQLiteConnection(
+            path: store.directory.appending(path: LogStore.databaseFileName).path, create: false)
+        try await eventually { try holder.beginIfFree() }
+        return (holder, Announcement(.longWrite, in: store.directory))
+    }
+
+    @Test(.timeLimit(.minutes(5))) func stopsWaitingToAskForALook() async throws {
+        try await withBusyEngine(patience: .seconds(1)) { mac, store, _ in
+            let held = try await holdDatabase(of: store)
+            let (status, text) = try await mac.run(["now", "g"])
+            #expect(status == 1 && text.contains("(sqlite-error 5: "), "\(text)")
+            try held.0.execute("ROLLBACK")
+            #expect(try await store.syncState().lookRequested == nil)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(5))) func asksTheOthersWhileOneIsHeldUp() async throws {
+        let mac = Mac()
+        for name in ["g", "h"] {
+            _ = try await mac.create(name)
+            #expect(try await mac.run(["add", name] + mac.remote.dropLast() + [name]).status == 0)
+        }
+        try await mac.whileServing {
+            for name in ["g", "h"] {
+                try await eventually { try await mac.store(name).syncState().lastLook != nil }
+            }
+            let held = try await holdDatabase(of: try mac.store("g"))
+            let said = Mutex("")
+            let command = Task {
+                try await mac.run(["now"]) { text in said.withLock { $0 += text + "\n" } }
+            }
+            try await eventually {
+                said.withLock { $0.contains("Looked into the bucket of \(mac.path("h"))\n") }
+            }
+            #expect(!said.withLock { $0.contains(mac.path("g")) })
+            try held.0.execute("ROLLBACK")
+            let (status, text) = try await command.value
+            #expect(status == 0 && text.contains("Looked into the bucket of \(mac.path("g"))\n"), "\(text)")
+        }
+    }
+
+    /// A recovery takes the engine's lock, and an entry with its mark has no engine.
+    @Test func aRecoveryIsNoEngine() async throws {
+        try await withBusyEngine { mac, store, _ in
+            func state() async throws -> GraphSyncState {
+                try await GraphSyncState(of: store, mac.configuration.load())
+            }
+            func line() async throws -> String {
+                let state = try await state()
+                return state.line(state.problems(of: store.directory, advice: .ge))
+            }
+            #expect(try await state().isRunning)
+            #expect(try await line().hasPrefix("Up to date"))
+            try mac.configuration.change { $0.graphs[0].recoveries = [RecoveryMark(.rebuild)] }
+            #expect(try await line() == "Waiting for the end of a rebuild")
+            try mac.configuration.change { ($0.graphs[0].recoveries, $0.graphs[0].pausedSince) = ([], .now) }
+            #expect(try await line().hasPrefix("Paused since"))
+            try mac.configuration.change { $0.graphs = [] }
+            #expect(try await line() == "Syncing isn't set up on this device")
+        }
+    }
+
+    /// A paused one is left alone, and doesn't keep the others from it.
+    @Test func looksIntoEveryGraph() async throws {
+        let mac = Mac()
+        #expect(try await mac.run(["now"]).text.contains("No graphs are configured"))
+        for name in ["g", "h", "p"] {
+            _ = try await mac.create(name)
+            #expect(try await mac.run(["add", name] + mac.remote.dropLast() + [name]).status == 0)
+        }
+        _ = try await mac.run(["pause", "p"])
+        try await mac.whileServing {
+            try await eventually {
+                try ["g", "h"].allSatisfy { try EngineLock.isHeld(graph: try mac.store($0).directory) }
+            }
+            let (status, text) = try await mac.run(["now"])
+            #expect(status == 1)
+            for name in ["g", "h"] {
+                #expect(text.contains("Looked into the bucket of \(mac.path(name))\n"), "\(text)")
+            }
+            #expect(text.contains("\(mac.path("p")): ") && text.contains("(graph-paused)"), "\(text)")
+            #expect(try await mac.store("p").syncState().lookRequested == nil)
+            #expect(try mac.configuration.load().graph(directory: mac.path("p"))?.graph.isPaused == true)
+        }
+    }
+
+    /// The engine stops, and the next one looks anyway.
+    @Test func aPauseEndsTheWaitForALook() async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        var lock = try await EngineLock.tryAcquire(graph: store.directory)
+        #expect(lock != nil)
+        let command = Task { try await mac.run(["now", "g"]) }
+        try await eventually { try await store.syncState().lookRequested != nil }
+        let pause = Task { try await mac.run(["pause", "g"]) }
+        try await eventually {
+            try mac.configuration.load().graph(directory: mac.path("g"))?.graph.isPaused == true
+        }
+        lock = nil
+        let (status, text) = try await command.value
+        #expect(status == 1 && text.contains("(graph-paused)"), "\(text)")
+        #expect(try await pause.value.status == 0)
+    }
+
     /// The change is written before the engine can send it.
     @Test func retiresWithAChange() async throws {
         let (mac, store) = try await synced(patience: .seconds(100))

@@ -135,8 +135,27 @@ private struct SyncDetails: View {
                 Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
             }
             .font(.callout)
+            Section {
+                Button {
+                    settings.lookNow()
+                } label: {
+                    HStack {
+                        Label("Look now", systemImage: "arrow.clockwise")
+                        if settings.isLooking {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(settings.isLooking)
+            } footer: {
+                if let problem = settings.lookProblem {
+                    Text(problem).foregroundStyle(.red).textSelection(.enabled)
+                }
+            }
             Button("Sync settings", systemImage: "gearshape", action: showSettings)
         }
+        .onDisappear { settings.stopLooking() }
         .frame(idealWidth: 380, idealHeight: 320)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

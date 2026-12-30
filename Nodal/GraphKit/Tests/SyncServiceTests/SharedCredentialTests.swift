@@ -90,21 +90,25 @@ private final class GuardedBucket: Sendable {
 
     // MARK: Engines
 
-    /// The service hears of nothing, and nobody runs a command. It has no credentials at first. Later
-    /// the bucket refuses those that it has, until others arrive.
-    @Test func engineTakesWhatArrives() async throws {
-        let bucket = GuardedBucket(one), keychain = FakeKeychain()
+    /// Its engine waits as long as others, but the time goes faster.
+    private func macThatHearsNothing(_ bucket: GuardedBucket, _ keychain: FakeKeychain) -> Mac {
         let start = ContinuousClock.now, speed = 100
-        let mac = mac(bucket, keychain) {
+        return mac(bucket, keychain) {
             $0.notifications = { AsyncStream(Void.self, { _ in }) }
             $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
             $0.sleep = { try await Task.sleep(for: $0 / speed) }
-            // The same waits, but the time goes faster.
             $0.adjustEngine = {
                 $0.now = { start + (ContinuousClock.now - start) * speed }
                 $0.sleep = { try await Task.sleep(for: $0 / speed) }
             }
         }
+    }
+
+    /// The service hears of nothing, and nobody runs a command. It has no credentials at first. Later
+    /// the bucket refuses those that it has, until others arrive.
+    @Test func engineTakesWhatArrives() async throws {
+        let bucket = GuardedBucket(one), keychain = FakeKeychain()
+        let mac = macThatHearsNothing(bucket, keychain)
         let store = try await mac.create("g")
         #expect(try await mac.run(["add", "g"] + words(prefix: "p")).status == 0)
         try await mac.whileServing {
@@ -131,6 +135,42 @@ private final class GuardedBucket: Sendable {
         #expect(mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count == 2)
         for text in [mac.log, try await mac.run(["status"]).text] {
             #expect(!text.contains("secret"), "\(text)")
+        }
+    }
+
+    /// Whoever asks for a look hears of the refusal, until other credentials are here.
+    @Test func aLookTakesWhatArrives() async throws {
+        let bucket = GuardedBucket(one), keychain = FakeKeychain()
+        let mac = macThatHearsNothing(bucket, keychain)
+        deliver(one, to: keychain)
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["add", "g"] + words(prefix: "p")).status == 0)
+        func problemAndLine() async throws -> (problem: SyncProblem?, line: String) {
+            let state = try await GraphSyncState(of: store, mac.configuration.load())
+            let problems = state.problems(of: store.directory, advice: .ge)
+            return (GraphSyncState.first(of: problems), state.line(problems))
+        }
+        try await mac.whileServing {
+            try await eventually { try await problemAndLine().line.hasPrefix("Up to date") }
+
+            bucket.valid.withLock { $0 = two }
+            try await store.write { _ = try $0.createNode() }
+            let refused = try await mac.run(["now", "g"])
+            #expect(refused.status == 1 && refused.text.contains("InvalidAccessKeyId"), "\(refused.text)")
+            // The rest of that pass comes after the answer.
+            try await eventually {
+                let (problem, line) = try await problemAndLine()
+                return problem?.kind == .repair && line.hasPrefix("Syncing failed")
+                    && line.contains("1 unsynced change")
+            }
+
+            deliver(two, to: keychain)
+            let accepted = try await mac.run(["now", "g"])
+            #expect(accepted.status == 0, "\(accepted.text)")
+            try await eventually {
+                let (problem, line) = try await problemAndLine()
+                return problem == nil && line.hasPrefix("Up to date")
+            }
         }
     }
 

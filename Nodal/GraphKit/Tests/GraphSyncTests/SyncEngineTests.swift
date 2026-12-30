@@ -464,6 +464,161 @@ extension LogStore {
         #expect(try await device.store.syncState().lastLook == began)
     }
 
+    /// Another program asks. Nothing else becomes due by that.
+    @Test func looksWhenItIsAsked() async throws {
+        let (device, other) = (try await TestDevice(front, clock), try await TestDevice(front, clock))
+        let client = try LogStore(
+            at: device.store.directory, options: .test(now: { [clock] in clock.wall }))
+        _ = try await device.engine.completeCycle()
+        try await other.addNode()
+        _ = try await other.engine.completeCycle()
+        clock.advance(by: .seconds(1))
+        #expect(await !device.engine.cycle().hasDiscovered)
+        let newest = try await client.syncState().newestChange
+        var request = try await client.requestLook()
+        // It stays for the engine that looks next.
+        #expect(await !device.engine.cycle(.flush).hasDiscovered)
+        #expect(try await client.syncState().lookRequested == request)
+        #expect(try await client.lookAnswer(to: request) == nil)
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(try await client.lookAnswer(to: request) == LookAnswer(request: request))
+        let state = try await client.syncState()
+        #expect(state.lookRequested == nil && state.lastLook == clock.wall)
+        #expect(state.newestChange > newest)
+        #expect(await !device.engine.cycle().hasDiscovered)
+
+        // A request that comes during a look can be about what that has missed.
+        request = try await client.requestLook()
+        let later = Shared<Int64?>(nil)
+        front.after { _, _ in
+            if later.value != nil { return }
+            let request = try await client.requestLook()
+            later.change { $0 = request }
+        }
+        #expect(await device.engine.cycle().hasDiscovered)
+        front.after(nil)
+        let second = try #require(later.value)
+        #expect(second > request)
+        #expect(try await client.lookAnswer(to: request) == LookAnswer(request: request))
+        #expect(try await client.lookAnswer(to: second) == nil)
+        #expect(await device.engine.cycle().hasDiscovered)
+        // The first can still read an answer that is true for it.
+        for asked in [request, second] {
+            #expect(try await client.lookAnswer(to: asked) == LookAnswer(request: second))
+        }
+
+        // An upload that failed waits for its own time. A look that fails is tried once.
+        try await device.addNode()
+        let puts = Shared(0), all = Shared(0), isLost = Shared(false)
+        front.before { request, _ in
+            all.change { $0 += 1 }
+            if request == .put { puts.change { $0 += 1 } }
+            if request == .put || isLost.value { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        _ = await device.engine.cycle(.now)
+        let before = puts.value
+        #expect(before > 0)
+        clock.advance(by: .seconds(1))
+        try await client.requestLook()
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(puts.value == before)
+        isLost.change { $0 = true }
+        clock.advance(by: .seconds(1))
+        let looked = try await client.syncState().lastLook
+        request = try await client.requestLook()
+        #expect(await !device.engine.cycle().hasDiscovered)
+        #expect(try await client.syncState().lastLook == looked)
+        #expect(try await client.lookAnswer(to: request)?.problem != nil)
+        let requests = all.value
+        _ = await device.engine.cycle()
+        #expect(all.value == requests)
+    }
+
+    /// Each look answers what was asked before it began, also the first of an engine, and the one
+    /// after an upload.
+    @Test(arguments: [false, true]) func answersWhatWasAskedDuringTheCycle(isUpload: Bool) async throws {
+        let device = try await TestDevice(front, clock)
+        if isUpload {
+            _ = try await device.engine.completeCycle()
+            try await device.addNode()
+        }
+        let request = Shared<Int64?>(nil)
+        front.before { [store = device.store] kind, key in
+            if request.value != nil || isUpload && !(kind == .put && key.contains("/ops/")) { return }
+            let asked = try await store.requestLook()
+            request.change { $0 = asked }
+        }
+        #expect(await device.engine.cycle(.now).hasDiscovered)
+        let asked = try #require(request.value)
+        #expect(try await device.store.lookAnswer(to: asked) == LookAnswer(request: asked))
+    }
+
+    /// The time of the last look, which can be later then, answers nothing.
+    @Test func answersAlsoAfterTheClockWasSetBack() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        try await device.store.recordLook(began: clock.wall + 300_000)
+        let request = try await device.store.requestLook()
+        #expect(try await device.store.lookAnswer(to: request) == nil)
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(try await device.store.lookAnswer(to: request) == LookAnswer(request: request))
+        #expect(try await device.store.syncState().lastLook == clock.wall)
+    }
+
+    /// The configuration names another bucket, so this engine doesn't look.
+    @Test func answersIfItMayNotLook() async throws {
+        let first = try await TestDevice(front, clock)
+        _ = try await first.engine.completeCycle()
+        let device = try await TestDevice(
+            front, clock, at: try first.copy(),
+            remote: SyncRemote(endpoint: "https://other.example", bucket: "b", prefix: ""))
+        let request = try await device.store.requestLook()
+        #expect(await !device.engine.cycle().hasDiscovered)
+        #expect(try await device.store.lookAnswer(to: request)?.problem?.contains("(remote-changed)") == true)
+    }
+
+    /// Somebody who opens the app again and again asks for one look.
+    @Test func asksAgainOnlyAfterAWhile() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        let requests = await bucket.requestCounts
+        for _ in 1...20 {
+            clock.advance(by: .seconds(1))
+            #expect(try await !device.store.requestLookInPassing(unlessWithin: .seconds(30)))
+            _ = await device.engine.cycle()
+        }
+        #expect(await bucket.requestCounts == requests)
+        clock.advance(by: .seconds(20))
+        #expect(try await device.store.requestLookInPassing(unlessWithin: .seconds(30)))
+        let request = try #require(try await device.store.syncState().lookRequested)
+        #expect(try await !device.store.requestLookInPassing(unlessWithin: .seconds(30)))
+        #expect(try await device.store.syncState().lookRequested == request)
+        #expect(try await device.store.requestLook() == request + 1)
+    }
+
+    /// An upload can take long, and whoever asked for a look doesn't wait for it, also if the look
+    /// couldn't read all.
+    @Test(arguments: [false, true]) func answersBeforeItSends(fails: Bool) async throws {
+        let (device, other) = (try await TestDevice(front, clock), try await TestDevice(front, clock))
+        for device in [other, device] { _ = try await device.engine.completeCycle() }
+        for device in [other, device] { try await device.addNode() }
+        #expect(await other.engine.cycle(.now).sent == 1)
+        clock.advance(by: .seconds(1))
+        let looked = try await device.store.syncState().lastLook
+        let request = try await device.store.requestLook()
+        let answers = Shared<[LookAnswer?]>([])
+        front.before { [store = device.store] kind, key in
+            if fails, kind == .get, key.contains("/ops/") { throw InMemoryObjectStore.Fault(.get).error }
+            guard kind == .put, key.contains("/ops/") else { return }
+            let answer = try await store.lookAnswer(to: request)
+            answers.change { $0.append(answer) }
+        }
+        _ = await device.engine.cycle(.now)
+        #expect(answers.value.count == 1)
+        #expect(answers.value.allSatisfy { $0 != nil && ($0?.problem != nil) == fails })
+        if fails { #expect(try await device.store.syncState().lastLook == looked) }
+    }
+
     @Test func sendsAlthoughTheTimeOfALookCantBeWritten() async throws {
         let device = try await TestDevice(front, clock)
         _ = try await device.engine.completeCycle()

@@ -36,8 +36,11 @@ public struct SyncState: Sendable {
     public var failingSince: Int64?
     /// When the last complete listing ended, in milliseconds.
     public var lastListing: Int64?
-    /// When the last look that read all that was new in the bucket began, in milliseconds.
+    /// When the last look that read all that was new in the bucket began, in milliseconds. Only to
+    /// be shown: a clock can be set back, so it answers no request.
     public var lastLook: Int64?
+    /// The last request for a look, if no look has answered it.
+    public var lookRequested: Int64?
     /// By this device's clock, in milliseconds.
     public var now: Int64
     /// The largest number that a change has.
@@ -79,6 +82,40 @@ public struct SyncState: Sendable {
     }
 }
 
+/// How a look into the bucket has ended that somebody asked for. The requests are numbered, and the
+/// engine reads the last number before it looks. So this answers that request and all before it, and
+/// a later one gets a look of its own.
+public struct LookAnswer: Codable, Sendable, Equatable {
+    public var request: Int64
+    /// Why the look isn't complete. Nil if it is.
+    public var problem: String?
+
+    public init(request: Int64, problem: String? = nil) {
+        (self.request, self.problem) = (request, problem)
+    }
+}
+
+extension LogTables {
+    fileprivate func lookAnswer() throws -> LookAnswer? {
+        try syncState(SyncStateKey.lookAnswer)?.text.flatMap {
+            try? JSONDecoder().decode(LookAnswer.self, from: Data($0.utf8))
+        }
+    }
+
+    /// The last request, unless it is answered.
+    fileprivate func lookRequested() throws -> Int64? {
+        guard let request = try syncState(SyncStateKey.lookRequested)?.int64 else { return nil }
+        return try lookAnswer().map { $0.request >= request } == true ? nil : request
+    }
+
+    @discardableResult
+    fileprivate func addLookRequest() throws -> Int64 {
+        let request = (try syncState(SyncStateKey.lookRequested)?.int64 ?? 0) + 1
+        try setSyncState(SyncStateKey.lookRequested, request)
+        return request
+    }
+}
+
 extension LogStore {
     public func syncState() throws -> SyncState {
         try read {
@@ -104,6 +141,7 @@ extension LogStore {
                 failingSince: try tables.syncState(SyncStateKey.failingSince)?.int64,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 lastLook: try tables.syncState(SyncStateKey.lastLook)?.int64,
+                lookRequested: try tables.lookRequested(),
                 now: options.now(),
                 newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0,
                 version: try ["PRAGMA data_version", "SELECT total_changes()"].map {
@@ -112,13 +150,57 @@ extension LogStore {
         }
     }
 
-    /// Records a complete look into the bucket.
-    /// - Parameter began: what came into the bucket after that may not be here.
-    public func recordLook(began: Int64) async throws {
+    /// Records the end of a look into the bucket.
+    /// - Parameter began: when, if it was complete. What came into the bucket after that may not be
+    ///   here.
+    public func recordLook(began: Int64?, answer: LookAnswer? = nil) async throws {
+        if began == nil, answer == nil { return }
         try await transaction(by: .engine) {
-            try tables.setSyncState(SyncStateKey.lastLook, began)
+            if let began { try tables.setSyncState(SyncStateKey.lastLook, began) }
+            if let answer { try tables.setJSON(SyncStateKey.lookAnswer, answer) }
         }
         tellOtherPrograms()
+    }
+
+    /// Asks the engine for a look into the bucket before the next one is due. That makes nothing
+    /// else due.
+    /// - Parameter end: until when it tries while the database isn't free. No edit waits behind it.
+    /// - Returns: the number of the request, for `lookAnswer`.
+    @discardableResult
+    public func requestLook(by end: ContinuousClock.Instant = .now) async throws -> Int64 {
+        while true {
+            do {
+                let request = try await transaction(by: .passing) { try tables.addLookRequest() }
+                announceChange()
+                return request
+            } catch GraphStoreError.sqlite(let code, _, _)
+                where code & 0xff == 5 /* SQLITE_BUSY */ && .now < end
+            {
+                try await options.betweenTries()
+            }
+        }
+    }
+
+    /// The same for somebody who doesn't wait for it. It throws if the database isn't free, and
+    /// asks for nothing if a look was complete within that time, or if one is asked for already.
+    /// - Returns: whether it has asked.
+    @discardableResult
+    public func requestLookInPassing(unlessWithin time: Duration) async throws -> Bool {
+        let recent = 0...Int64(time / .milliseconds(1))
+        let hasAsked = try await transaction(by: .passing) {
+            let last = try tables.syncState(SyncStateKey.lastLook)?.int64
+            if let last, recent.contains(options.now() - last) { return false }
+            if try tables.lookRequested() != nil { return false }
+            try tables.addLookRequest()
+            return true
+        }
+        if hasAsked { announceChange() }
+        return hasAsked
+    }
+
+    /// Nil until a look has ended that began after the request, or was refused.
+    public func lookAnswer(to request: Int64) throws -> LookAnswer? {
+        try read { try tables.lookAnswer().flatMap { $0.request >= request ? $0 : nil } }
     }
 
     /// Records which key the graph's objects are sealed with. Only for one that

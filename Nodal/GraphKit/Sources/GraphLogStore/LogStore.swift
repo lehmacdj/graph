@@ -299,6 +299,9 @@ public actor LogStore {
         case request
         /// It also writes while a new device reads the history.
         case engine
+        /// Like a request, but no edit is to wait behind it, so it gives up at once if the database
+        /// isn't free. Whoever needs it tries again.
+        case passing
         /// It may go on where another program was interrupted.
         case rebuild
 
@@ -308,7 +311,7 @@ public actor LogStore {
         func mayWrite(during maintenance: Maintenance) -> Bool {
             switch self {
             case .client: false
-            case .request: maintenance == .joining || maintenance == .rebuilding
+            case .request, .passing: maintenance == .joining || maintenance == .rebuilding
             case .engine: maintenance == .joining
             case .rebuild: maintenance == .rebuilding
             }
@@ -358,17 +361,17 @@ public actor LogStore {
                         ? Self.flushing
                         : "PRAGMA synchronous = NORMAL; PRAGMA fullfsync = 0")
                 if try !db.beginIfFree() {
+                    let isBusy = GraphStoreError.sqlite(
+                        code: 5 /* SQLITE_BUSY */, message: "database is locked",
+                        context: "BEGIN IMMEDIATE")
+                    if writer == .passing { throw isBusy }
                     tries += 1
                     if tries > 0, tries % Self.triesOfRound == 0 {
                         let isLong = Announcement.isMade(.longWrite, in: directory)
                         // Only since the database wasn't free once in this round: a program that
                         // was stopped can keep that lock without writing.
                         if isLong { tries = start }
-                        if tries == mostTries {
-                            throw GraphStoreError.sqlite(
-                                code: 5 /* SQLITE_BUSY */, message: "database is locked",
-                                context: "BEGIN IMMEDIATE")
-                        }
+                        if tries == mostTries { throw isBusy }
                         if writer.isEdit { tell(isLong ? .largeChange : .otherChanges) }
                     }
                 } else if tries < 0, Announcement.isMade(.waitingEdit, in: directory) {

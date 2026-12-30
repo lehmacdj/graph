@@ -467,6 +467,24 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// It reads no further then, so nobody may take that for a complete look.
+    @Test func aLookThatFindsOutIsNotComplete() async throws {
+        let (a, b) = try await pair()
+        try await b.cycle()
+        let looked = try await b.store.syncState().lastLook
+        try await a.perform(.retire(try await b.id()))
+        world.clock.advance(by: .seconds(1))
+        let request = try await b.store.requestLook()
+        try await b.cycle()
+        #expect(try await b.store.syncState().isRetired)
+        #expect(try await b.store.lookAnswer(to: request)?.problem?.contains("(device-retired)") == true)
+        #expect(try await b.store.syncState().lastLook == looked)
+        // From now on it doesn't look at all.
+        let next = try await b.store.requestLook()
+        try await b.cycle()
+        #expect(try await b.store.lookAnswer(to: next)?.problem?.contains("(device-retired)") == true)
+    }
+
     /// Nobody waits for the forced request any longer, and now the user wants all sent.
     @Test func interruptedForce() async throws {
         let (a, b) = try await pair()

@@ -1327,6 +1327,54 @@ import Testing
         #expect(try await store.nodes() == [.origin])
     }
 
+    /// Nobody waits for such a request, so no edit waits behind it and nobody is warned.
+    @Test func givesUpInPassing() async throws {
+        let made = try scratch.store("g")
+        let holder = try connection(to: made)
+        try holder.execute("BEGIN IMMEDIATE")
+        let longWrite = Announcement(.longWrite, in: made.directory)
+        var options = scratch.options
+        options.onNotice = { Issue.record("told \($0)") }
+        options.betweenTries = {
+            Issue.record("waited")
+            throw CancellationError()
+        }
+        let store = try LogStore(at: made.directory, options: options)
+        await #expect {
+            try await store.requestLookInPassing(unlessWithin: .seconds(30))
+        } throws: { "\($0)".contains("database is locked") }
+        withExtendedLifetime(longWrite) {}
+        try holder.execute("ROLLBACK")
+        #expect(try await store.requestLookInPassing(unlessWithin: .seconds(30)))
+    }
+
+    /// Whoever waits for the answer waits only so long, also for the database, and no edit waits
+    /// behind the request.
+    @Test(.timeLimit(.minutes(1))) func asksUntilItsLimit() async throws {
+        let made = try scratch.store("g")
+        let holder = try connection(to: made)
+        try holder.execute("BEGIN IMMEDIATE")
+        let longWrite = Announcement(.longWrite, in: made.directory)
+        let (tries, tried) = AsyncStream.makeStream(of: Void.self)
+        var options = scratch.options
+        options.onNotice = { Issue.record("told \($0)") }
+        options.betweenTries = {
+            #expect(!Announcement.isMade(.waitingEdit, in: made.directory))
+            tried.yield()
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let store = try LogStore(at: made.directory, options: options)
+        await #expect { try await store.requestLook(by: .now) } throws: {
+            "\($0)".contains("database is locked")
+        }
+        let request = Task { try await store.requestLook(by: .now + .seconds(100)) }
+        var iterator = tries.makeAsyncIterator()
+        for _ in 1...3 { await iterator.next() }
+        withExtendedLifetime(longWrite) {}
+        try holder.execute("ROLLBACK")
+        #expect(try await request.value == 1)
+    }
+
     /// A writer that finds the database locked waits if the holder announced
     /// a long write, and fails otherwise.
     @Test(.timeLimit(.minutes(1))) func waitingForALongWrite() async throws {

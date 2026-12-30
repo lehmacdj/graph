@@ -52,6 +52,9 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case declined
     /// The engine gets no further.
     case stoppedWaiting(problem: String)
+    case engineNotRunning(String)
+    case lookFailed(String, problem: String)
+    case lookNotEnded(String)
     /// The user interrupted the command. This says what goes on.
     case interrupted(String)
     /// The key of the graph isn't in the Keychain of this device.
@@ -174,6 +177,16 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .stoppedWaiting(let problem):
             return "Nothing has got on for a while, so this command stopped waiting. The sync "
                 + "service goes on trying (stopped-waiting): \(problem)"
+        case .engineNotRunning(let directory):
+            return "The sync service doesn't sync \(directory) now. "
+                + "\(shellCommand("ge sync status", shellQuoted(directory))) says more "
+                + "(sync-service-not-running)"
+        case .lookFailed(let directory, let problem):
+            return "Couldn't look into the bucket of \(directory): \(problem)"
+        case .lookNotEnded(let directory):
+            return "The look into the bucket of \(directory) hasn't ended yet. Sync goes on by itself. "
+                + "\(shellCommand("ge sync status", shellQuoted(directory))) says what the sync "
+                + "service does (look-not-ended)"
         case .interrupted(let what):
             return "Interrupted. \(what) (interrupted)"
         case .keyNotHere:
