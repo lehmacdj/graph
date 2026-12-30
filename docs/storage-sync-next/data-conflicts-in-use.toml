@@ -99,6 +99,8 @@ gap = "The app's test gives the zone itself."
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "shows the device and time of the operation that restates it"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows when each version was written by the offset of that time"]
+gap = "Only the time after sd is tried, not the device."
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -289,6 +291,7 @@ gap = "No target in the tests has both the marker and tags."
 section = "ge"
 text = "says which versions it would replace"
 app = "-"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says in a dry run how many versions it would replace"]
 
 [[rule]]
 section = "ge"

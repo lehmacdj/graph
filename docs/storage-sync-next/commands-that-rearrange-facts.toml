@@ -169,6 +169,7 @@ gap = "In ge it is checked for `rn` and `mv` only."
 section = "rn-cl-mv-cp-and-dd"
 text = "Its plain label node, if it must be created, is created in the same change."
 app = "-"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#makes a new label in the change that renames an edge"]
 
 [[rule]]
 section = "rn-cl-mv-cp-and-dd"
@@ -720,6 +721,7 @@ ge = [
 [[rule]]
 section = "split"
 text = "Inline content is copied from the source, so no blob is read."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives each content its own node with split"]
 
 [[rule]]
 section = "split"
@@ -744,6 +746,7 @@ app = [
 section = "split"
 text = "A version argument is allowed only if it names the node's value."
 app = "-"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#copies a node without a conflict, and takes only the name of its value"]
 
 [[rule]]
 section = "split"
@@ -768,6 +771,8 @@ gap = "The label in the tests has no conflict."
 [[rule]]
 section = "split"
 text = "An edge it removes stays on the new node, whose copy has its own tag."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#copies a node without a conflict, and takes only the name of its value"]
+gap = "The edge is removed after the split, not by another device."
 
 [[rule]]
 section = "split"

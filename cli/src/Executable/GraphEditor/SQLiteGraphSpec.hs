@@ -3185,6 +3185,12 @@ spec_versionsInCommands = do
       (_, _, err) <- printed <$> geWith [("TZ", "America/New_York")] dir ["-e", "at " <> show n1 <> " cat"]
       for_ ["Jul 1 2025 08:00", "Jan 1 "] \part -> err `shouldSatisfy` isInfixOf part
       err `shouldSatisfy` isInfixOf "07:00"
+      -- a version that is kept is written anew
+      (code, _, _) <- ge dir ["-e", "at " <> show n1 <> " {sd " <> unpack v1 <> "}"]
+      code `shouldBe` 0
+      changing dir \tx -> Store.setDataReplacing tx n1 [] two
+      (_, _, later) <- printed <$> geWith [("TZ", "America/New_York")] dir ["-e", "at " <> show n1 <> " cat"]
+      later `shouldSatisfy` \t -> v1 `isInfixOf` t && not ("Jul 1 2025" `isInfixOf` t)
   it "shows and keeps a version" $ withVersions [one, two] \dir -> do
     ge dir ["-e", "at a {cat " <> unpack v1 <> "}"] `shouldReturn` (0, "one", "")
     (code, out, err) <- printed <$> ge dir ["-e", "at a {sd " <> unpack v1 <> "}"]
@@ -3362,6 +3368,36 @@ spec_versionsInCommands = do
       >>= (`shouldSatisfy` \(code, out, _) -> code == 0 && " is a copy of " `isInfixOf` (decodeUtf8 out :: Text))
     (label, _) <- changing dir \tx -> plainLabelFor tx (getStdRandom uniform) "a"
     ge dir ["-e", "at " <> show label <> " split"] >>= (`shouldSatisfy` refusedWithCode "split-plain-label")
+  it "copies a node without a conflict, and takes only the name of its value" $ withVersions [one] \dir -> do
+    for_ [v2, "^deleted"] \version ->
+      ge dir ["-e", "at a {split " <> unpack version <> "}"] >>= (`shouldSatisfy` refusedWithCode "no-such-version")
+    length . filter (== "one") . map snd <$> dataIn dir `shouldReturn` 1
+    (code, out, err) <- printed <$> ge dir ["-e", "at a {split " <> unpack v1 <> "}"]
+    (code, " is a copy of " `isInfixOf` out, err) `shouldBe` (0, True, "")
+    length . filter (== "one") . map snd <$> dataIn dir `shouldReturn` 2
+    -- what is taken from one of them stays on the other
+    let intoX = changing dir \tx -> filter ((/= n1) . (.source)) <$> Store.edgesOf (connection tx) Store.AsSink (smallNID 2)
+    copied <- intoX
+    length copied `shouldBe` 1
+    (removed, _, _) <- ge dir ["-e", "at " <> show n1 <> " {rm x}"]
+    removed `shouldBe` 0
+    intoX `shouldReturn` copied
+  it "says in a dry run how many versions it would replace" $ withVersions [one, two] \dir -> do
+    changing dir \tx -> Store.setData tx (smallNID 2) (inlineContent "three")
+    (code, out, _) <- printed <$> ge dir ["--dry-run", "-e", "at a {sd x}"]
+    code `shouldBe` 0
+    out `shouldSatisfy` isInfixOf ("would set the data of " <> tshow n1 <> " (5 bytes), replacing 2 versions\n")
+    versionsIn dir `shouldReturn` [one, two]
+  it "makes a new label in the change that renames an edge" $ withVersions [] \dir -> do
+    let counts = withLogGraph "ge test" (pure ()) dir \g ->
+          (,) <$> query g.database "SELECT count(*) FROM change" [] <*> query g.database "SELECT count(DISTINCT n) FROM node" []
+    before <- counts
+    (code, _, _) <- ge dir ["-e", "rn a unheard"]
+    code `shouldBe` 0
+    after <- counts
+    (before, after) `shouldSatisfy` \case
+      (([[SQLInteger c]], [[SQLInteger n]]), ([[SQLInteger c']], [[SQLInteger n']])) -> (c', n') == (c + 1, n + 1)
+      _ -> False
   it "gives a copy no entry of the index, also in a dualized graph" $ withVersions [one] \dir -> do
     ge dir ["-e", "mk " <> show labelsNID <> "/key/" <> show n1]
       >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
