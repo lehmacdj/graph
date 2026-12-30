@@ -92,7 +92,7 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L817)
 - app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L349) – Nor can it be read.
 - app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L789) – The store was open already when the removal began. Other maintenance only keeps from writing.
-- app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2027) – The app marks it while it has the lock, for which the service waits.
+- app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2066) – The app marks it while it has the lock, for which the service waits.
 
 <a name="no-test-2"></a><b>A dry run keeps its request to download a blob</b> that the command needs, since that isn't an edit.
 
@@ -132,7 +132,7 @@ They are `--created` and `--modified`, and each names a column: <b>`ls --created
 
 Plain labels with the same text <b>are one group in the app, also while the text isn't on this device</b>, since twins are matched by hash.
 
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L426)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L443)
 - Not checked: The text is on the device in the test.
 
 ## [`ge sync`](../../docs/storage-sync-next/commands-and-configuration.md#ge-sync)
@@ -148,7 +148,7 @@ Plain labels with the same text <b>are one group in the app, also while the text
 
 <b>After 100 seconds without progress, a command gives up waiting.</b>
 
-- app: [repair stops waiting](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1476) – An error of the engine that stays ends the wait.
+- app: [repair stops waiting](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1515) – An error of the engine that stays ends the wait.
 - Not checked: The test has a shorter time.
 
 <b>Parts of a file that go up or arrive, and pages of a complete listing, count as progress.</b>
@@ -166,81 +166,81 @@ Without a terminal and without `--yes`, <b>a merge or a move is refused before t
 
 <b>`--yes` also agrees to what a second look finds</b>, if something arrived between the look and the step.
 
-- app: [shows every look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L882) – With --yes too, the user sees what every look finds. A file that can't be read turns up between the first one and the step.
+- app: [shows every look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L888) – With --yes too, the user sees what every look finds. A file that can't be read turns up between the first one and the step.
 
 <b>Without a terminal, a join and a move are refused, since they have to read the bucket first.</b>
 
-- app: [moves between providers](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L844) – The look at the old bucket has the old credentials, and the rest the new ones. What the look finds is shown also with --yes.
-- app: [commands that need credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L928) – Without a terminal, whoever has to read the bucket first refuses and changes nothing. On one, it asks.
+- app: [moves between providers](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L850) – The look at the old bucket has the old credentials, and the rest the new ones. What the look finds is shown also with --yes.
+- app: [commands that need credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L934) – Without a terminal, whoever has to read the bucket first refuses and changes nothing. On one, it asks.
 
 <b>`add` only warns.</b>
 
-- app: [credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L397)
+- app: [credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L403)
 
 <b>It looks first whether the bucket holds the graph already.</b>
 
-- app: [add asks before it changes anything](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L784) – The look into the bucket needs them, and finds what an earlier copy has put there.
+- app: [add asks before it changes anything](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L790) – The look into the bucket needs them, and finds what an earlier copy has put there.
 
 <b>If it can't look, it goes on and prints the reason</b>, and the engine's first-sync check stops the graph later.
 
-- app: [credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L397)
+- app: [credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L403)
 - app: [add without a network](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L667) – The bucket can't be reached, so `add` goes on, and the check stops a copy whose original was added before.
 
 <b>`add` then changes only the configuration, and a paused graph stays paused.</b>
 
-- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L197) – A graph that is synced already goes on with the bucket that its database names. An entry with another one stays, since the database can be an old backup in its place.
-- app: [first of several entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1622) – Of several entries for a directory, the first one counts, also if another one has the path that the command gives.
-- app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L168)
-- app: [add ends a request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2856) – Only a yes, or the options of another bucket, end what waits.
+- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L203) – A graph that is synced already goes on with the bucket that its database names. An entry with another one stays, since the database can be an old backup in its place.
+- app: [first of several entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1661) – Of several entries for a directory, the first one counts, also if another one has the path that the command gives.
+- app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L174)
+- app: [add ends a request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2895) – Only a yes, or the options of another bucket, end what waits.
 - Not checked: The database is not compared as a whole.
 
 Without remote options, `add` <b>takes the one of another entry with the same endpoint and bucket, and otherwise `auto`</b>.
 
-- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L197)
+- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L203)
 - Not checked: The test has another entry's region, not `auto`.
 
 So <b>`add` leaves the entry as it is, unless remote options name a bucket</b>.
 
-- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L197)
+- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L203)
 
 <b>If that is another one than the graph synced with, nothing is sent until the user runs `ge sync repair`.</b>
 
-- app: [move is no problem of itself](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1420) – The engine has said that the configuration names another bucket, and how to go there. While that is done, it is no problem any more.
+- app: [move is no problem of itself](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1459) – The engine has said that the configuration names another bucket, and how to go there. While that is done, it is no problem any more.
 - app: [entry changed meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L171) – The graph has a history of its own in the bucket that the entry names now. Read into this device, the two would mix, and could never be told apart again.
 
 If another directory's copy of the graph syncs with another bucket, <b>`add` says so, since the two won't exchange edits</b>.
 
-- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L197)
+- app: [adds with the recorded bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L203)
 
 <b>`add` asks whether to sync it as a graph of its own. The default is no</b>, since its edits would reach no device that has merged.
 
-- app: [asks about another graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2811) – The directory holds another graph than its entry names. Nothing tells a backup from before a merge from a graph that the user means to sync here, so `add` asks.
+- app: [asks about another graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2850) – The directory holds another graph than its entry names. Nothing tells a backup from before a merge from a graph that the user means to sync here, so `add` asks.
 
 While a move or a merge waits, <b>`add` removes the entry's origin only as the user's own decision</b>: after a yes to this question, or if the remote options name another bucket than the entry.
 
-- app: [add ends a request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2856)
-- app: [add asks again](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2951) – Another program names yet another graph while the user is asked, or asks for the merge. The answer isn't about that.
+- app: [add ends a request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2895)
+- app: [add asks again](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2990) – Another program names yet another graph while the user is asked, or asks for the merge. The answer isn't about that.
 
 <b>A database that is still joining is the exception: it doesn't ask, since the origin can't mean it.</b>
 
-- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2718) – A backup of a device that was still joining is put back while a move or a merge waits, and the request goes. Both ways that the message names lead on: back to the old place, where the join ends and the same can be asked for again, and to the new one as a new device.
+- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2757) – A backup of a device that was still joining is put back while a move or a merge waits, and the request goes. Both ways that the message names lead on: back to the old place, where the join ends and the same can be asked for again, and to the new one as a new device.
 
 <b>On a local graph it refuses.</b>
 
-- app: [add keeps the merge of a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2907) – The switch to synced would give the database another device id, and the merge that waits would be forgotten.
+- app: [add keeps the merge of a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2946) – The switch to synced would give the database another device id, and the merge that waits would be forgotten.
 
 `status` shows, among other things, <b>whether a long write is running</b>, and how many changes the bucket lacks.
 
-- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1772)
+- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1811)
 
 … <b>how many changes the bucket lacks</b>.
 
 - app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L917) – A change that this device read and the bucket lost, and one that only a status names.
-- app: [status while the bucket lacks a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2124) – Also after the user has dismissed the notice of it.
+- app: [status while the bucket lacks a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2163) – Also after the user has dismissed the notice of it.
 
 <b>With a `<dir>`, it shows only that graph.</b>
 
-- app: [status of several](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1656)
+- app: [status of several](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1695)
 - Not checked: That it leaves other configured graphs out isn't tried.
 
 A row says "behind" only if this device can prove it: <b>it holds every change that the other device's last ids name</b>, and following the previous ids from them doesn't reach every last id that …
@@ -249,28 +249,28 @@ A row says "behind" only if this device can prove it: <b>it holds every change t
 
 For this device, <b>it says how many changes aren't sent, and how many of them wait for a file</b>, also if that file belongs to a version that isn't current any more.
 
-- app: [status counts what the index lacks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2159) – The index by which the engine finds what to send lacks a change, or is missing.
+- app: [status counts what the index lacks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2198) – The index by which the engine finds what to send lacks a change, or is missing.
 - Not checked: No test reads the number that waits for a file in what is printed.
 
 Devices that have been silent for 30 days <b>are shown as inactive</b>.
 
-- app: [silent devices](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1869) – The user is to see that nothing came from it for long, and nothing more happens to it.
+- app: [silent devices](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1908) – The user is to see that nothing came from it for long, and nothing more happens to it.
 
 ## [Credentials](../../docs/storage-sync-next/commands-and-configuration.md#credentials)
 
 <b>They are stored for each bucket</b>, which is an endpoint and a bucket name, so graphs in one bucket share them.
 
-- app: [credentials of several buckets](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L734) – Two buckets at one endpoint, and one of the same name at another.
+- app: [credentials of several buckets](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L740) – Two buckets at one endpoint, and one of the same name at another.
 
 On Azure, the secret is the SAS, and the id is the name of its stored access policy, <b>which the program reads from the SAS (`si`)</b>.
 
-- app: [credentials of azure](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L436) – On Azure, only the SAS is asked for, in any of its forms, also without a terminal.
+- app: [credentials of azure](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L442) – On Azure, only the SAS is asked for, in any of its forms, also without a terminal.
 - app: [takes only ASAS for azure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L363)
 
 A SAS is part of a request's URL, so <b>no error, log or status ever shows the query of a URL</b>.
 
-- app: [never shows ASAS](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L469) – A SAS in the wrong place is refused without being shown.
-- app: [problems with azure dont show the SAS](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L649) – The service can't reach the storage account, and says so everywhere without the SAS.
+- app: [never shows ASAS](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L475) – A SAS in the wrong place is refused without being shown.
+- app: [problems with azure dont show the SAS](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L655) – The service can't reach the storage account, and says so everywhere without the SAS.
 
 <b>To show the access key id, a program reads only the item's attributes.</b>
 
@@ -278,7 +278,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 <b>The secret isn't shown while the user types it.</b>
 
-- app: [credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L397)
+- app: [credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L403)
 - Not checked: Whether the terminal shows the secret is not tried.
 
 <b>the endpoint, a space, and the bucket, as the configuration entry has them</b>
@@ -296,7 +296,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 - ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2677)
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L709) – A symbolic link, and other capitals on a volume that ignores them.
-- app: [symbolic links](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1579) – The same graph through a symbolic link has the same entry.
+- app: [symbolic links](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1618) – The same graph through a symbolic link has the same entry.
 
 <b>It is required</b>;
 
@@ -315,47 +315,47 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 - ge: [reads the shared entry: …](../../cli/src/DAL/Log/ServiceConfigurationSpec.hs#L29)
 - app: [marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L263)
-- app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1271) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
+- app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1310) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
 - Not checked: What ge says of such a mark isn't tried.
 
 <b>No engine runs for an entry that has a mark or is paused</b>;
 
-- app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1271)
-- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2337) – Nobody posts a notification: a program was killed before that, or an editor wrote the file, in place or by replacing it.
+- app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1310)
+- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2376) – Nobody posts a notification: a program was killed before that, or an editor wrote the file, in place or by replacing it.
 
 An entry that can't be read <b>doesn't affect the others</b>.
 
 - ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2677)
 - app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L413) – One that can't be read doesn't affect the others, and stays as it is.
-- app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L510) – The other graphs go on, and `add` replaces it.
+- app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L516) – The other graphs go on, and `add` replaces it.
 
 <b>No engine runs for its directory, also if a readable entry stands beside it.</b>
 
 - app: [entry beside an unreadable one](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L356) – Nobody knows what the one that can't be read meant.
-- app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L510)
+- app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L516)
 
 <b>A program that rewrites the file keeps it as it is, until a command replaces it.</b>
 
 - app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L413)
-- app: [replaces an entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L567) – Its successor doesn't stop the graph, and the command says so.
-- app: [add leaves one entry](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L613) – Of an entry that can be read and one that can't, `add` leaves one. It treats another bucket as it does without the second entry.
+- app: [replaces an entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L573) – Its successor doesn't stop the graph, and the command says so.
+- app: [add leaves one entry](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L619) – Of an entry that can be read and one that can't, `add` leaves one. It treats another bucket as it does without the second entry.
 
 <b>A pause or a mark in it is lost then, and only fields that the program doesn't know are kept</b>, since nobody can tell what a broken entry meant.
 
 - app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L413)
-- app: [replaces an entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L567)
+- app: [replaces an entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L573)
 
 <b>Fields that a program doesn't know stay, in an entry and outside of them</b>, so an older program doesn't undo what a newer one wrote.
 
-- app: [unknown fields stay](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L966) – Every command that rewrites the configuration keeps what it doesn't know.
+- app: [unknown fields stay](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L972) – Every command that rewrites the configuration keeps what it doesn't know.
 
 <b>An entry that is replaced passes them on.</b>
 
-- app: [unknown fields stay](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L966)
+- app: [unknown fields stay](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L972)
 
 <b>If several entries for one directory become one, the first wins where they differ.</b>
 
-- app: [first of several entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1622)
+- app: [first of several entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1661)
 
 <b>An entry there names its graph relative to that directory</b>, since the path of the app's container can change.
 
@@ -372,12 +372,12 @@ A program that changes the file <b>holds a lock on it from reading to saving, so
 
 <b>A command asks its questions, those for credentials included, before it takes the lock</b>, and looks again under it at what they rest on.
 
-- app: [add looks again after its question](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L809) – Other programs can change the configuration while the user is asked. If it names another bucket then, that one's credentials are asked for too.
-- app: [add asks again](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2951)
+- app: [add looks again after its question](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L815) – Other programs can change the configuration while the user is asked. If it names another bucket then, that one's credentials are asked for too.
+- app: [add asks again](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2990)
 
 <b>It also watches the file</b>, so it notices an edit by hand, and a program that was killed before it posted.
 
-- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2337)
+- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2376)
 
 ## [Settings in the app](../../docs/storage-sync-next/commands-and-configuration.md#settings-in-the-app)
 
@@ -488,4 +488,4 @@ Files that alone get no answer, <b>while discovery works, stay grey</b>.
 <b>It covers replaced versions too</b>, so that a backup made on this device is complete.
 
 - app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L81) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
-- app: [all files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1731)
+- app: [all files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1770)

@@ -30,7 +30,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 - ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L419)
 - ge: [refuses iCloud Drive and network drives and warns of folders in the shared words](../../cli/src/DAL/Log/PlacesSpec.hs#L13)
-- app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L268) – The rest is tested in GraphPlacesTests.
+- app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L274) – The rest is tested in GraphPlacesTests.
 - app: [creates nothing in i cloud drive](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L84)
 - app: [refuses i cloud drive by any name](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#L34)
 
@@ -38,7 +38,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 - ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L442) – (elsewhere ge can't tell, see 'isOnLocalDisk')
 - ge: [refuses iCloud Drive and network drives and warns of folders in the shared words](../../cli/src/DAL/Log/PlacesSpec.hs#L13)
-- app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L268)
+- app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L274)
 - app: [refuses network drives by any name](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#L54)
 - app: [knows local disks](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#L74) – macOS mounts its automounter there, which has no local disk, as a network drive has none.
 - Not checked: The tests use the automounter's directory or a stand-in, and no real network drive.
@@ -332,7 +332,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
 
 - app: [renewal](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L536) – Renewing keeps a request, tells nobody, and brings none back.
-- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2050)
+- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2089)
 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
@@ -479,14 +479,14 @@ So <b>any device, and any copy of its directory, can bring back what the bucket 
 <b>Every write makes a change in both modes, and the writer posts the change notification in both</b>, since another program may have the graph open.
 
 - ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L734) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
-- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1032)
+- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1074)
 - Not checked: The notification is tried only in local graphs.
 
 Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id`</b>, and sets `first_sync_pending = 1`.
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - app: [reuses the key](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L324) – One good item is used, whatever else is there.
-- app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L168)
+- app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L174)
 
 <b>It also gives the database a new device id</b>, and forgets any earlier bucket, which sets `repair = 1` (see Rebuilding and …
 
@@ -504,7 +504,7 @@ Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reus
 
 <b>`ge sync add` refuses before any of this if the bucket already holds the graph</b> (see Commands and configuration).
 
-- app: [adds no second copy](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L345) – Another copy of the graph was added first.
+- app: [adds no second copy](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L351) – Another copy of the graph was added first.
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L281) – Nothing changes, neither here nor in the key store nor in the bucket.
 
 <b>If the graph is there already and isn't this device's own create, the engine stops with `graph-already-exists`</b>, and `ge sync join --merge` is the way on.

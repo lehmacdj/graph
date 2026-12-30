@@ -508,7 +508,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1019) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1033) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -523,7 +523,7 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1019)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1033)
 - app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
@@ -576,7 +576,7 @@ In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and 
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
 
-- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L304) – An object that changes again and again ends the attempt.
+- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L318) – An object that changes again and again ends the attempt.
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
 
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.
@@ -1017,7 +1017,7 @@ Because an item's data is a function of its account, <b>two devices never write 
 <b>The program that makes a key writes it</b>: `graph-syncd` for `ge sync`, or the app.
 
 - app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L81)
-- app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L168)
+- app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L174)
 - Not checked: The tests observe the key without identifying the writing process.
 
 <a name="no-test-23"></a><b>The Mac app makes a key when it enables sync, but it never runs an engine.</b>
@@ -1180,7 +1180,7 @@ When the app enables sync for a graph, <b>it offers once to show the key code</b
 
 The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says instead that the app can.</b>
 
-- ge: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L168)
+- ge: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L174)
 - app: **no test**
 
 `ge sync status` and the sync page <b>show, for each graph, its key id</b> and whether the key is needed.

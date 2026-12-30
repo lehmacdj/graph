@@ -2373,14 +2373,13 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift: 6 of 49</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift: 5 of 51</summary>
 
 - [times of neighbors](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L32)
 - [edges without a text name no type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L255)
-- [damaged index of data](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L341)
-- [labels of a view](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L447)
-- [a view reads its plain labels together](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L473)
-- [restates the length of the file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L779)
+- [damaged index of data](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L358)
+- [labels of a view](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L464)
+- [a view reads its plain labels together](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L490)
 
 </details>
 
@@ -2574,22 +2573,22 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 14 of 40</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 14 of 41</summary>
 
-- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L291)
-- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L325)
-- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L414)
-- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L569)
-- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L590)
-- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L608)
-- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L648)
-- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L670)
-- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L703)
-- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L721)
-- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L845)
-- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L880)
-- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L905)
-- [cancelled in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L918)
+- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
+- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L339)
+- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L428)
+- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L583)
+- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L604)
+- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L622)
+- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L662)
+- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L684)
+- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L717)
+- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L735)
+- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L859)
+- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L894)
+- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L919)
+- [cancelled in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L932)
 
 </details>
 
@@ -2999,30 +2998,31 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 22 of 92</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 23 of 93</summary>
 
-- [add refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L236)
-- [a folder without permission is no graph of node files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L257)
-- [keychain refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L320)
-- [merges where it is](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L363)
-- [join refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1022)
-- [status of a file that turned up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1106)
-- [paused while a rebuild waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1207)
-- [moved before the request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1446)
-- [merge refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1516)
-- [parent of a symbolic link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1606)
-- [leftovers go](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1640)
-- [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1718)
-- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1944)
-- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2070)
-- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2110)
-- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2143)
-- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2184)
-- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2220)
-- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2272)
-- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2300)
-- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2503)
-- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2930)
+- [add refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L242)
+- [a folder without permission is no graph of node files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L263)
+- [keychain refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L326)
+- [merges where it is](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L369)
+- [join refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1028)
+- [join waits for a slow service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1058)
+- [status of a file that turned up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1145)
+- [paused while a rebuild waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1246)
+- [moved before the request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1485)
+- [merge refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1555)
+- [parent of a symbolic link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1645)
+- [leftovers go](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1679)
+- [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1757)
+- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1983)
+- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2109)
+- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2149)
+- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2182)
+- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2223)
+- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2259)
+- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2311)
+- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2339)
+- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2542)
+- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2969)
 
 </details>
 

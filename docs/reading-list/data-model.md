@@ -59,7 +59,7 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 - ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L120)
 - ge: [lists an edge that two devices added once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3506)
 - app: [explicit adds survive removals](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L562) – Only an add that the user asks for is written again.
-- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L608) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
+- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L625) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 - shared case: [two tags of one edge](../../docs/storage-sync-vectors/merge.json#L259)
 
 <b>That is never a reason to refuse a write that came from another device.</b>
@@ -89,7 +89,7 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 
 - ge: [orders labels as their texts](../../cli/src/Graph/TextLabels.hs#L152)
 - app: [text sorts by code points](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L810) – `String`'s `<` finds these equal.
-- app: [listing order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L651)
+- app: [listing order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L668)
 - Not checked: Only the order of labels is checked, and not every place that compares texts.
 
 <a name="no-test-2"></a><b>Text must be bound to SQLite with its explicit byte length.</b>

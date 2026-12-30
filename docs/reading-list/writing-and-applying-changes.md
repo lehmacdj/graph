@@ -576,13 +576,13 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 `ge sync status` and the app <b>show waiting changes by reason</b>, and whether a long write is running.
 
-- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1688) – By their reasons: an update, or what the error says.
+- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1727) – By their reasons: an update, or what the error says.
 - app: **no test**
 
 … <b>whether a long write is running</b>.
 
 - ge: **no test**
-- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1772)
+- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1811)
 
 ## [Tombstones](../../docs/storage-sync-next/writing-and-applying-changes.md#tombstones)
 

@@ -76,7 +76,7 @@
 
 - ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L136)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
-- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L608) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
+- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L625) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 - shared case: [concurrent add survives](../../docs/storage-sync-vectors/merge.json#L156)
 
 <b>Concurrent renames of one edge, or concurrent moves, therefore leave both new edges.</b>
@@ -227,13 +227,13 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 <b>Readers compare plain labels by hash, count twins as one label and read them together.</b>
 
 - ge: **no test**
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L426)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L443)
 - Not checked: Nothing formal defines what a reader shows for twins.
 
 A writer uses one of them, <b>the one whose id comes first in code point order</b>.
 
 - ge: [uses the first of the plain labels with one text](../../cli/src/DAL/Log/LabelsSpec.hs#L181)
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L426)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L443)
 
 ## Definitions in [lean/Graph.lean](../../formalization/lean/Graph.lean)
 
