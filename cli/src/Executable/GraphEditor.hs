@@ -51,7 +51,7 @@ import Executable.GraphEditor.Options
 import Executable.GraphEditor.Sync (runSync)
 import Foreign (Ptr, allocaBytes, castPtr, peek)
 import Foreign.C.Error (throwErrnoIfMinus1_)
-import Foreign.C.Types (CInt (..), CULong (..))
+import Foreign.C.Types (CInt (..))
 import Foreign.Ptr (FunPtr, castPtrToFunPtr, nullFunPtr, nullPtr, plusPtr)
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.IO.Exception
@@ -95,7 +95,6 @@ import System.Posix.IO
   ( FdOption (CloseOnExec, NonBlockingRead),
     closeFd,
     createPipe,
-    dupTo,
     fdToHandle,
     fdWrite,
     setFdOption,
@@ -103,16 +102,14 @@ import System.Posix.IO
 import System.Posix.IO.ByteString (fdRead)
 import System.Posix.Process
   ( ProcessStatus (Exited, Terminated),
-    createSession,
-    executeFile,
     exitImmediately,
     forkProcess,
     getProcessID,
     getProcessStatus,
   )
 import System.Posix.Signals qualified as Signals
-import System.Posix.Terminal (openPseudoTerminal)
-import System.Posix.Types (Fd (..), ProcessID)
+import System.Posix.Terminal (getTerminalName, openPseudoTerminal)
+import System.Posix.Types (ProcessID)
 import System.Process.Typed
   ( Process,
     byteStringInput,
@@ -627,12 +624,6 @@ systemHandler signal = allocaBytes 1024 \action -> do
 
 foreign import ccall unsafe "sigaction"
   c_sigaction :: CInt -> Ptr () -> Ptr () -> IO CInt
-
--- for the tests: make a terminal the controlling terminal of the session
-foreign import capi unsafe "sys/ioctl.h ioctl"
-  c_ioctl :: Fd -> CULong -> CInt -> IO CInt
-
-foreign import capi unsafe "sys/ioctl.h value TIOCSCTTY" c_TIOCSCTTY :: CULong
 
 -- | @ge@ with its options, @ge sync@ or @ge backup@, given what its changes say
 -- of the program: its name and version
@@ -1936,7 +1927,13 @@ spec_interruptSignal = againIfGeIsKilled do
   -- the system waits for the terminal to take what is queued for it, for
   -- good, and no signal ends the process then. Closing the terminal ends
   -- that wait, which is done when a minute is over.
-  let leadingItsSession :: [String] -> IO (Maybe ProcessStatus)
+  --
+  -- Returned is how ge ended, by itself or by the signal, and if not by the
+  -- signal, what the terminal still held.
+  --
+  -- Perl makes the session and then becomes ge: a process forked from this one
+  -- would have what other threads here held at that moment (see 'spec_repl').
+  let leadingItsSession :: [String] -> IO (Maybe ExitCode, ByteString)
       leadingItsSession arguments =
         withEmptyTempGraph \dir -> withSystemTempDirectory "ge-data" \dataHome -> do
           writeChainGraph False dir
@@ -1951,33 +1948,39 @@ spec_interruptSignal = againIfGeIsKilled do
           withProcessTerm ge waitForGe `shouldReturn` ExitSuccess
           (terminal, ownEnd) <- openPseudoTerminal
           for_ [terminal, ownEnd] \fd -> setFdOption fd CloseOnExec True
-          pid <- forkProcess do
-            _ <- createSession
-            throwErrnoIfMinus1_ "ioctl" (c_ioctl ownEnd c_TIOCSCTTY 0)
-            for_ [0, 1, 2] \fd -> dupTo ownEnd (Fd fd)
-            executeFile "ge" True (dir : arguments) (Just (geEnvironment dataHome environment))
-          ended <- async (getProcessStatus True False pid)
+          name <- getTerminalName ownEnd
+          let leader =
+                proc "perl" (["-MPOSIX", "-e", leading, name, "ge", dir] <> arguments)
+                  & setEnv (geEnvironment dataHome environment)
+                  & setStdin nullStream
+                  & setStdout nullStream
+              -- the first terminal that the leader of a session opens becomes
+              -- its controlling terminal
+              leading =
+                "setsid() > 0 or die $!; open(my $own, '+<', shift) or die $!;"
+                  <> " dup2(fileno($own), $_) or die $! for 0 .. 2;"
+                  <> " exec { $ARGV[0] } @ARGV; die $!"
           -- once: a number that is closed is soon another file's
           open <- newMVar True
           let closing = modifyMVar_ open \isOpen -> do
                 when isOpen (closeFd terminal >> closeFd ownEnd)
                 pure False
-          ( do
-              -- once it has written to the terminal, and a moment more for
-              -- it to get to where it waits
-              _ <- timeout 60000000 (threadWaitRead terminal)
-              threadDelay 500000
-              Signals.signalProcess Signals.sigTERM pid
-              outcome <- timeout 60000000 (wait ended)
-              when (isNothing outcome) do
-                closing
-                void . tryAny $ Signals.signalProcess Signals.sigKILL pid
-                void (waitCatch ended)
-              pure (join outcome)
-            )
-            `onException` (closing >> void (tryAny (Signals.signalProcess Signals.sigKILL pid)))
-            `finally` closing
-      byTERM = Just (Terminated Signals.sigTERM False)
+              unread = do
+                setFdOption terminal NonBlockingRead True
+                either (const "") id <$> tryAny (fdRead terminal 4096)
+          withProcessTerm leader \running -> flip finally closing do
+            let sending signal =
+                  getPid running >>= traverse_ (void . tryAny . Signals.signalProcess signal)
+            -- once it has written to the terminal, and a moment more for
+            -- it to get to where it waits
+            _ <- timeout 60000000 (threadWaitRead terminal)
+            threadDelay 500000
+            sending Signals.sigTERM
+            ended <- timeout 60000000 (waitForGe running)
+            said <- if ended == fst byTERM then pure "" else unread
+            when (isNothing ended) $ closing >> sending Signals.sigKILL
+            pure (ended, said)
+      byTERM = (Just (by Signals.sigTERM), "")
   it "ends by SIGTERM in time at its prompt when it leads its session and nobody reads" $
     -- it waits for the terminal to take what it wrote, and when that is
     -- not done in time, it has the terminal discard it
