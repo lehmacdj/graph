@@ -1721,11 +1721,6 @@ spec_interruptSignal = againIfGeIsKilled do
       withEmptyTempGraph \dir -> withSystemTempDirectory "ge-data" \dataHome -> do
         writeChainGraph False dir
         environment <- getEnvironment
-        (readFd, writeFd) <- createPipe
-        -- or ge would have the reading end itself, and its reader would
-        -- never be gone
-        setFdOption readFd CloseOnExec True
-        writeEnd <- fdToHandle writeFd
         let commands = replicate 8000 command <> ["mk zz"] :: [String]
             ge arguments =
               proc "ge" (dir : arguments)
@@ -1742,12 +1737,14 @@ spec_interruptSignal = againIfGeIsKilled do
         withProcessTerm (ge ["-e", "nid"] & setStdout byteStringOutput) waitForGe
           `shouldReturn` ExitSuccess
         outcome <-
-          withProcessTerm (reading & setStdout (useHandleClose writeEnd)) \running -> do
-            _ <- fdRead readFd 100
-            closeFd readFd
-            ended <-
-              timeout 60000000 $
-                (,) <$> waitForGe running <*> atomically (getStderr running)
+          -- This pipe's writing end is closed here once ge has it. With one that
+          -- stayed open, a ge that was killed before it printed anything left
+          -- the reader waiting for good.
+          withProcessTerm (reading & setStdout Process.createPipe) \running -> do
+            ended <- timeout 60000000 do
+              _ <- hGet (getStdout running) 100
+              hClose (getStdout running)
+              (,) <$> waitForGe running <*> atomically (getStderr running)
             -- one that is still there is not left to wait for a reader
             when (isNothing ended) $
               getPid running >>= traverse_ (Signals.signalProcess Signals.sigKILL)
