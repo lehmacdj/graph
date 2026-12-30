@@ -150,6 +150,7 @@ section = "reusing-a-node-with-the-same-content"
 text = "**A label is never taken for a file,** nor is a node that holds a label's name or a system node, even if the user gave it a type."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#gives imports their types, and finds a node with the content and the type",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#takes no label and no holder of a label's name for a file, also with a type",
 ]
 app = "-"
 

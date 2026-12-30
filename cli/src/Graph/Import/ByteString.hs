@@ -137,15 +137,22 @@ importInto parents newParent text dates d = do
           traverse_ (writeType n) d.evidence
           pure n
 
--- | Whether a node with the data has the type found for it too, which a label
--- never has, and isn't in conflict
+-- | Whether a node with the data can be used for the file: it has the type
+-- found for it, isn't in conflict, and is neither a label, plain or semantic,
+-- nor a node that gets no type. A user may have given any of these a type.
 isSameFile :: (LabelledReading r, State TypeTree :> r) => Imported -> NID -> Eff r Bool
 isSameFile d n = do
   tree <- get
   types <- typesOf tree n
   standing <- getStanding n
+  untyped <- isUntyped n
+  uses <- getLabelUses n
   let hasIt evidence = hasFoundType tree (fst (findType tree evidence)) types
-  pure (standing.contents < 2 && maybe False hasIt d.evidence)
+  pure $
+    not untyped
+      && null uses
+      && standing.contents < 2
+      && maybe False hasIt d.evidence
 
 -- | Find the node for the data by its hash, or create one tagged with the
 -- current time; data already in the graph keeps the time it was first

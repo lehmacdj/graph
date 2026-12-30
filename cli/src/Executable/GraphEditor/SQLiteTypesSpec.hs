@@ -207,6 +207,36 @@ spec_typesOfData = do
         let url = "http://127.0.0.1:" <> show port <> "/data"
         done ("mk x/" <> url) dir
         length <$> typed dir "hello" `shouldReturn` 2
+  it "takes no label and no holder of a label's name for a file, also with a type" $
+    inGraph \scratch dir -> do
+      let memo = scratch </> "memo"
+          nodeWith content =
+            typed dir content >>= \case
+              [(n, _)] -> pure n
+              found -> fail ("not one node: " <> show found)
+          giveType n = done ("tag " <> show mimeTypesNID <> "/text/plain " <> show n) dir
+          imported content = do
+            writeFile memo (content :: ByteString)
+            done (":import " <> memo) dir
+            length <$> typed dir content `shouldReturn` 2
+      done "text first TODO" dir
+      semantic <- nodeWith "TODO"
+      done ("mk *" <> show semantic <> "/x") dir
+      done "mk tagged" dir
+      giveType =<< nodeWith "tagged"
+      done "mk s; at s text name a-name" dir
+      giveType =<< nodeWith "a-name"
+      -- a URL that is downloaded takes it no more than a file
+      servingHttp "TODO" \port -> do
+        done ("mk y/http://127.0.0.1:" <> show port <> "/data") dir
+        length <$> typed dir "TODO" `shouldReturn` 2
+      imported "tagged"
+      imported "a-name"
+      -- another, since the download left a node that a file can share
+      done "text l used" dir
+      used <- nodeWith "used"
+      done ("mk *" <> show used <> "/x") dir
+      imported "used"
   it "uses the first of several nodes with the content and the type, and gives it no type" $
     inGraph \scratch dir -> do
       let files = scratch </> "files"
