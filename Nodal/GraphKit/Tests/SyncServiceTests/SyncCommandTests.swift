@@ -1266,13 +1266,16 @@ func eventually(
         #expect(try mac.configuration.load().graphs[0].graph.isStopped == false)
     }
 
-    /// No engine runs for an entry with a mark, and one does once the mark is gone.
-    @Test func serviceFollowsMarks() async throws {
+    /// No engine runs for an entry with a mark, also of a kind that only a newer version knows, and
+    /// one does once the mark is gone.
+    @Test(arguments: ["rebuild", "polish"]) func serviceFollowsMarks(kind: String) async throws {
         let (mac, store) = try await configured()
         try await mac.whileServing {
             // It has the lock a moment before, and then reads the configuration again.
             try await eventually { mac.log.contains("Syncing \(mac.path("g"))\n") }
-            try mac.configuration.change { $0.graphs[0].recoveries = [RecoveryMark(.rebuild)] }
+            try mac.configuration.change {
+                $0.graphs[0].recoveries = [RecoveryMark(.init(rawValue: kind))]
+            }
             try await eventually { try !EngineLock.isHeld(graph: store.directory) }
             // The engine of this one says when the service has read the mark.
             _ = try await mac.create("h")
