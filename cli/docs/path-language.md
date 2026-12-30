@@ -587,92 +587,18 @@ $ tag ~(~g & ~h)/m/%all(*) t
 
 ### 3.1 A product may not copy a meeting point
 
-The product rule copies a conjunct whole, with the joins in it. Where
-such a join is a node that several walks meet at or leave from, the
-copies have no clear meaning: should the walks of one copy meet those
-of the other? Rather than define that, the language refuses the path.
-Every command refuses it before it reads or edits the graph for it, and
-the error says what to write instead. The whole path is refused, not
-only the part of it that is unclear. What has happened by then stays:
-the directives of the path are expanded first, so a URL in it is
-imported already, and the commands before this one on a `;` line and
-the earlier targets of an `at` have run
-([commands.md](commands.md#6-when-a-command-fails)).
+The product rule copies a conjunct whole, with the joins in it. Where such a join is a node that several walks meet at or leave from, the copies have no clear meaning: should the walks of one copy meet those of the other? Rather than define that, the language refuses the path. Every command refuses the whole path before it reads or edits the graph for it (`CopiedMeetingPoint`), also when it is the argument of a `%targets(…)`, and TAB completion offers nothing for it. What has happened by then stays: the directives of the path are expanded first, so a URL in it is imported already, and the commands before this one on a `;` line and the earlier targets of an `at` have run ([commands.md](commands.md#6-when-a-command-fails)).
 
 The rule is about the path with its products written out (2.4):
 
-- An `@` or `!{…}` that is written once has a *copy* in every walk of
-  the written-out path that it comes to stand in.
-  `(x/@/w & b)/(c & d)` is `x/@/w/c & x/@/w/d & b/c & b/d`: two copies
-  of the `@`.
-- A copy is a *meeting point* when more than one walk comes into it or
-  more than one goes out of it. `(a & b)/((c & y)/@/e & d)` is
-  `a/(c & y)/@/e & a/d & b/(c & y)/@/e & b/d`, and `c` and `y` come
-  into each copy of the `@`. Walks that an `@N` has already brought to
-  one node count as one walk from there on: in `(c & y)/@4/w/@/e` one
-  walk comes into the `@` and one goes out.
-- A path is *refused* when some `@` or `!{…}` that is written once has
-  two copies or more and at least one of them is a meeting point. With
-  unions, that is so when it holds for any alternative: any way for the
-  copies of the `|` unions to take their sides, and any choice of the
-  `++` unions (below).
-- An `@N` is never refused: all its copies are node `N`. Nor is an `@`
-  or a `!{…}` written right next to an `@N` (`@/@N`, `@N/@`,
-  `!{@M}/@N`), which is one join with it (2.5).
+- An `@` or `!{…}` that is written once has a *copy* in every walk of the written-out path that it comes to stand in. `(x/@/w & b)/(c & d)` is `x/@/w/c & x/@/w/d & b/c & b/d`: two copies of the `@`.
+- A copy is a *meeting point* when more than one walk comes into it or more than one goes out of it. Walks that an `@N` has already brought to one node count as one walk from there on: in `(c & y)/@4/w/@/e` one walk comes into the `@` and one goes out.
+- A path is *refused* when some `@` or `!{…}` that is written once has two copies or more and at least one of them is a meeting point. With unions, that is so when it holds for any alternative: any way for the copies of the `|` unions to take their sides, and any choice of the `++` unions (below).
+- An `@N` is never refused: all its copies are node `N`. Nor is an `@` or a `!{…}` written right next to an `@N` (`@/@N`, `@N/@`, `!{@M}/@N`), which is one join with it (2.5).
 
-Copies are counted as they are written, not as the nodes they turn out
-to be: the copies of an `@` that starts a chain are all the node the
-chain starts at, and `(@/(a & b) & c)/(d & e)` is refused all the same
-(section 5).
+Copies are counted as they are written, not as the nodes they turn out to be (section 5 has what that refuses needlessly).
 
-To apply the rule by hand, write the products out, or picture them. If
-an `@` or `!{…}` that you wrote once appears more than once, and in
-some copy more than one walk comes into it or goes out of it, the path
-is refused. A conjunct is copied with everything in it, so the meeting
-point may lie deep inside, past a join of that conjunct, and the `&`
-next to it may be in a side of a union:
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2
-$ ls (a & b)/(k/@1/(m/@/(e & f) & z) & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `m/@/(e & f)` several walks meet at the `@` or
-    leave it, inside `k/@1/(m/@/(e & f) & z)`, and `(a & b)` would copy it,
-    once for each of its conjuncts: it stands next to the group `(k/@1/(m/@/(e
-    & f) & z) & d)` with no join of their chain between the two. If the walks
-    should come together between the two groups, put a join between them: `(a
-    & b)/@/(k/@1/(m/@/(e & f) & z) & d)`. Otherwise write the copies out, one
-    conjunct for each pair: `a/k/@1/(m/@/(e & f) & z) & a/d & b/k/@1/(m/@/(e &
-    f) & z) & b/d`. (CopiedMeetingPoint)
-$ ls (a & b)/(((c & y) | k)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y | k)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y | k)/@/e & d)` with no join of their
-    chain between the two. If the walks should come together between the two
-    groups, put a join between them: `(a & b)/@/((c & y | k)/@/e & d)`.
-    Otherwise write the copies out, one conjunct for each pair.
-    (CopiedMeetingPoint)
-```
-
-The error names the conjunct, the join and the group that would copy
-it, and says what one can write instead: a join between the two groups,
-if the walks of the first should meet before the second, or the copies
-written out, each conjunct for each conjunct of the other group. It
-spells the first out when no union is read between the two groups and
-the path with that join is not refused: the join goes into the chain
-in which the other group stands next to the group of the meeting
-point, or next to a group that holds that one in a conjunct (for
-`(b & c)/(a/((c & y)/@/e & b) & w)` it is
-`(b & c)/@/(a/((c & y)/@/e & b) & w)`). It spells the second out only
-when the path has no union and the two groups have at most nine pairs
-of conjuncts (three by three); otherwise it says "(/@)" and "write the
-copies out". What it spells out is the part of that chain from the one
-group to the other, not the whole path: for
-`z/(a & b)/((c & y)/@/e & d)/q` it says to write
-`(a & b)/@/((c & y)/@/e & d)`, which belongs where the two groups
-stood, between `z/` and `/q` (section 5). Here `(a & b)` would copy
-`(c & y)/@/e`, where `c` and `y` meet, once for `a` and once for `b`:
+**What to write instead**, as the error says: a join between the two groups, if the walks of the first should meet before the second; or the copies written out, each conjunct for each conjunct of the other group, which is what the compiler makes of the refused path. The two differ. Below, `(a & b)` would copy `(c & y)/@/e`, where `c` and `y` meet. With the join between the groups `a` and `b` must end at one node, which they do not here; written out, there is a `(c & y)/@/e` under the `a` node and another under the `b` node:
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9
@@ -691,413 +617,56 @@ $ ls a/(c & y)/@/e & a/d & b/(c & y)/@/e & b/d
 a/c/e @9
 ```
 
-The two replacements differ: with the join between the groups, `a` and
-`b` must end at one node (here they do not), and with the copies
-written out, each copy has a `(c & y)/@/e` of its own under its own
-`a` or `b` node. The written-out form is what the compiler makes of the
-refused path.
-
-The same error comes from every command (`cd`, `mk`, `rm`, `mv`, `cp`,
-`rn`, `tag`, `at`, `mg`, and a `%targets(…)` whose query is refused),
-and TAB completion offers nothing for a refused path:
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9
-$ cd (a & b)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. If the walks should come together between the two groups,
-    put a join between them: `(a & b)/@/((c & y)/@/e & d)`. Otherwise write
-    the copies out, one conjunct for each pair: `a/(c & y)/@/e & a/d & b/(c &
-    y)/@/e & b/d`. (CopiedMeetingPoint)
-$ mk (a & b)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. If the walks should come together between the two groups,
-    put a join between them: `(a & b)/@/((c & y)/@/e & d)`. Otherwise write
-    the copies out, one conjunct for each pair: `a/(c & y)/@/e & a/d & b/(c &
-    y)/@/e & b/d`. (CopiedMeetingPoint)
-```
-
-These paths are refused, run, or run with a warning. Where a path is
-followed by `=`, what follows is the path with its products written
-out:
+Where a path below is followed by `=`, what follows is the path with its products written out:
 
 | path | | why |
 |---|---|---|
 | `(a & b)/((c & y)/@/e & d)` = `a/(c & y)/@/e & a/d & b/(c & y)/@/e & b/d` | refused | the `@` at which `c` and `y` meet is copied for `a` and for `b` |
 | `(x/@/(w & v) & b)/(c & d)` = `x/@/(w & v)/c & x/@/(w & v)/d & b/c & b/d` | refused | the mirror image: `w` and `v` leave the `@`, which is copied for `c` and for `d` |
-| `(a/@/(b & c) & d)/(e & f)`, `(p & q)/(a/@/(b & c) & d)` | refused | the same |
 | `(a & b)/(c/@/w/(e & d) & d)` | refused | two walks go out of each copy of the `@`, through `w` |
-| `(@/(a & b) & c)/(d & e)`, `(@/(a & b) & c)/(@/f & e)`, `(x & y)/(@/(a & b) & c)` | refused | two walks leave the leading `@` (for the first, every copy of that `@` is the node the path starts at; section 5) |
-| `(@1/(c & e) & b)/(x/@/w & d)` = `@1/(c & e)/x/@/w & @1/(c & e)/d & b/x/@/w & b/d` | refused | `x/@/w` is one walk, but in its copy for `@1/(c & e)` the walks `c/x` and `e/x` meet at the `@` |
+| `(@/(a & b) & c)/(d & e)`, `(x & y)/(@/(a & b) & c)` | refused | two walks leave the leading `@` |
+| `(a & b)/(k/@1/(m/@/(e & f) & z) & d)`, `(a & b)/(((c & y) \| k)/@/e & d)` | refused | a conjunct is copied with everything in it: the meeting point may lie past a join of that conjunct, and the `&` next to it in a side of a union |
+| `(@1/(c & e) & b)/(x/@/w & d)` = `@1/(c & e)/x/@/w & @1/(c & e)/d & b/x/@/w & b/d` | refused | `x/@/w` is one walk, but `@1/(c & e)` holds two walks together and brings both along: in its copy `c/x` and `e/x` meet at the `@` |
 | `(a/@ & b)/((c & e)/@1/f & d)`, `(a/!{@7} & b)/((c & e)/@1/f & d)` | refused | the mirror image: in the copy for `(c & e)/@1/f`, `c` and `e` leave the `@` (or the `!{@7}`, which is no mere filter there) |
-| `(a/@/(b & c) & d)/@`, `(a/@/(b & c) & d)/@/(e & f)`, `(p & q)/@/(a/@/(b & c) & d)` | run | a join of the chain stands between the groups: nothing is copied |
-| `z/((c & y)/@/e & d)`, `q/(@/(a & b) & c)` | run | one group: the meeting point is not copied; the second is `q/@/(a & b) & q/c` |
+| `(a/@/(b & c) & d)/@/(e & f)`, `(p & q)/@/(a/@/(b & c) & d)` | run | a join of the chain stands between the groups: nothing is copied |
+| `z/((c & y)/@/e & d)`, `q/(@/(a & b) & c)` | run | one group: the meeting point is not copied |
 | `(x/@/w & b)/(c & d)` = `x/@/w/c & x/@/w/d & b/c & b/d` | run | `x/@/w` is one walk: its `@` does nothing, and there are two `x` |
-| `(p & q)/(x/@3/w & y)`, `(p & q)/(x/@3/(w & y) & y)`, `(a & b)/((c & y)/@/@4/e & d)` | run | an `@N` is never refused, nor is an `@` written next to one |
+| `(p & q)/(x/@3/(w & y) & y)`, `(a & b)/((c & y)/@/@4/e & d)` | run | an `@N` is never refused, nor is an `@` written next to one |
 | `(a & b)/((c & y)/@4/w/@/e & d)` | run | `c` and `y` are one walk after `@4`: one walk comes into each copy of the `@` |
-| `(q/(c & e) & b)/(x/@/w & d)`, `(@1/(c & e)/@2 & b)/(x/@/w & d)` | run | `q/(c & e)` holds nothing together (it is `q/c & q/e`); in the second a join stands after the `&` |
-| `(x/@ & b)/(c & d)` = `x/c & x/d & b/c & b/d`, `(a & b)/(@/c & d)` | run, with a warning | the `@` begins or ends a conjunct that is a plain walk: it does nothing and looks like a pin (3.2) |
-| `(a & @)/(@7 & d)`, `((x \| y)/@ & z)/(c & d)` | run | the `@` does nothing here either, and no warning is given (3.2) |
+| `(a & b)/(c/!{@7}/e & d)` | run | a `!{…}` on one walk only filters; where walks meet at it, it is a meeting point like `@` |
+| `(q/(c & e) & b)/(x/@/w & d)`, `(@1/(c & e)/@2 & b)/(x/@/w & d)` | run | `q/(c & e)` holds nothing together (it is `q/c & q/e`); in the second a join after the `&` leaves one walk to bring along |
+| `(x/@ & b)/(c & d)`, `(a & b)/(@/c & d)` | run, with a warning | the `@` begins or ends a conjunct that is a plain walk: it does nothing and looks like a pin (3.2) |
 
 ```ge
-graph: 0 -x-> 1, 1 -w-> 3, 1 -v-> 3, 3 -c-> 9, 0 -x-> 2, 2 -w-> 4, 2 -v-> 4, 4 -d-> 9, 0 -b-> 5, 5 -c-> 9, 5 -d-> 9
-$ ls (x/@/(w & v) & b)/(c & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `x/@/(w & v)` several walks meet at the `@` or
-    leave it, and `(c & d)` would copy it, once for each of its conjuncts: it
-    stands next to the group `(x/@/(w & v) & b)` with no join of their chain
-    between the two. If the walks should come together between the two groups,
-    put a join between them: `(x/@/(w & v) & b)/@/(c & d)`. Otherwise write
-    the copies out, one conjunct for each pair: `x/@/(w & v)/c & x/@/(w & v)/d
-    & b/c & b/d`. (CopiedMeetingPoint)
-$ ls x/@/(w & v)/c & x/@/(w & v)/d & b/c & b/d
-x/w/c @9
-$ ls (x/@/(w & v) & b)/@/(c & d)
+graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9, 4 -w-> 6, 6 -e-> 9
+$ ls (a & b)/((c & y)/@/@4/e & d)
 no targets
-$ ls (x/@/w & b)/(c & d)
-x/w/c @9
+$ ls (a & b)/(c/!{@7}/e & d)
+a/c/e @9
 ```
 
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 1 -c-> 2, 0 -d-> 3, 2 -e-> 9, 2 -f-> 9, 3 -e-> 9, 3 -f-> 9
-$ ls (a/@/(b & c) & d)/(e & f)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `a/@/(b & c)` several walks meet at the `@` or
-    leave it, and `(e & f)` would copy it, once for each of its conjuncts: it
-    stands next to the group `(a/@/(b & c) & d)` with no join of their chain
-    between the two. If the walks should come together between the two groups,
-    put a join between them: `(a/@/(b & c) & d)/@/(e & f)`. Otherwise write
-    the copies out, one conjunct for each pair: `a/@/(b & c)/e & a/@/(b & c)/f
-    & d/e & d/f`. (CopiedMeetingPoint)
-$ ls a/@/(b & c)/e & a/@/(b & c)/f & d/e & d/f
-a/b/e @9
-$ ls (a/@/(b & c) & d)/@/(e & f)
-no targets
-```
-
-A leading `@` keeps the conjunct it starts together: `q/(@/(a & b) & c)`
-is `q/@/(a & b) & q/c`, one `q` target for `a` and `b`, where
-`q/(a & b & c)` has three independent `q`. Nothing copies the conjunct
-here, so the path runs:
+A leading `@` keeps the conjunct it starts together: `q/(@/(a & b) & c)` is `q/@/(a & b) & q/c`, one `q` target for `a` and `b`, where `q/(a & b & c)` has three independent `q`:
 
 ```ge
 graph: 0 -q-> 1, 1 -a-> 9, 0 -q-> 2, 2 -b-> 9, 0 -q-> 3, 3 -c-> 9
 $ ls q/(@/(a & b) & c)
 no targets
-$ ls q/@/(a & b) & q/c
-no targets
 $ ls q/(a & b & c)
 q/a @9
 ```
 
-Where another group stands next to it, the same conjunct is refused:
+**Unions.** The rule is about what the product would copy, however the path is written, so a union is read in every way it can be taken:
 
-```ge
-graph: 0 -a-> 1, 0 -b-> 1, 1 -d-> 9, 0 -c-> 2, 2 -e-> 9, 2 -d-> 9, 1 -e-> 9
-$ ls (@/(a & b) & c)/(d & e)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `@/(a & b)` several walks meet at the `@` or leave
-    it, and `(d & e)` would copy it, once for each of its conjuncts: it stands
-    next to the group `(@/(a & b) & c)` with no join of their chain between
-    the two. If the walks should come together between the two groups, put a
-    join between them: `(@/(a & b) & c)/@/(d & e)`. Otherwise write the copies
-    out, one conjunct for each pair: `@/(a & b)/d & @/(a & b)/e & c/d & c/e`.
-    (CopiedMeetingPoint)
-$ ls @/(a & b)/d & @/(a & b)/e & c/d & c/e
-a/d @9
-```
+- A `|` union is read as each of its sides in its place, and also as a single step: two walks that take different sides of it pass it as a step would be passed, so a `|` never keeps two groups apart, whatever joins its sides have. The path is refused when any one of these readings is. `((a & b) | z)/((c & y)/@/e & d)` is refused for the side `(a & b)` read in place, and `(a & b)/(x/@ | w/@)/((c & y)/@/e & d)` for the union read as a step, which leaves `(a & b)` next to `((c & y)/@/e & d)`. Equal conjuncts are not merged: `((a & a) | z)/((c & y)/@/e & d)` is refused too.
+- A side written twice is two sides here as everywhere (2.9): `(a & b)/x/@/((c & y)/@/e & d)` runs, since the `x/@` is a join of the chain between the groups, and `(a & b)/(x/@ | x/@)/((c & y)/@/e & d)` is refused, since `a` and `b` may take a side each.
+- A `++` union is read as each of its choices; the path is refused when one choice is, since otherwise that choice would vanish silently. `((a & b) ++ z)/((c & y)/@/e & d)` is refused; `(a & b)/(x/@ ++ w/@)/((c & y)/@/e & d)` runs, since each choice puts a join of the chain between the groups.
+- A `+` is read as what the command makes of it: as `|` in a query and as `++` in `mk` (which may still refuse a path for its size, [commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)). Nothing falls back from the one to the other: where the path with `|` is refused and the one with `++` is not, write `++`. A `%targets(…)` is such a `+` too (section 5): there, put `%override({plus = shared}, …)` around it.
 
-An `@N` in the place of the `@` is not refused, since every copy of it
-is the same node, nor is an `@` written next to it. Walks that the
-`@N` has brought together are one walk at an `@` further on. A `!{…}`
-on one walk only filters, while a `!{…}` where walks meet is a meeting
-point like `@`:
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9, 4 -w-> 6, 6 -e-> 9
-$ ls (a & b)/((c & y)/@4/e & d)
-no targets
-$ ls (a & b)/((c & y)/@/@4/e & d)
-no targets
-$ ls (a & b)/((c & y)/@4/w/@/e & d)
-no targets
-$ ls (a & b)/(c/!{@7}/e & d)
-a/c/e @9
-$ ls (a & b)/((c & y)/!{@7}/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/!{@7}/e` several walks meet at the
-    `!{@7}` or leave it, and `(a & b)` would copy it, once for each of its
-    conjuncts: it stands next to the group `((c & y)/!{@7}/e & d)` with no
-    join of their chain between the two. If the walks should come together
-    between the two groups, put a join between them: `(a & b)/@/((c &
-    y)/!{@7}/e & d)`. Otherwise write the copies out, one conjunct for each
-    pair: `a/(c & y)/!{@7}/e & a/d & b/(c & y)/!{@7}/e & b/d`.
-    (CopiedMeetingPoint)
-```
-
-A conjunct that holds several walks together behind an `@N` brings them
-along into what it is copied for, and the error then names the copy in
-which the walks meet or part. Below, `x/@/w` is one walk, and yet its
-`@` is no idle one: written out, `c/x` and `e/x` must meet at it, which
-they do not here, and without the `@` the path finds `9`. A join after
-the `&` of the first conjunct (`@1/(c & e)/@2`) leaves one walk to
-bring along, and the path runs:
-
-```ge
-graph: 1 -c-> 2, 1 -e-> 3, 2 -x-> 4, 3 -x-> 5, 4 -w-> 9, 5 -w-> 9, 0 -b-> 6, 6 -x-> 7, 7 -w-> 9, 6 -d-> 9, 2 -d-> 9, 3 -d-> 9
-$ ls (@1/(c & e) & b)/(x/@/w & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. `(@1/(c & e) & b)` would copy `x/@/w`, once for each
-    of its conjuncts: it stands next to the group `(x/@/w & d)` with no join
-    of their chain between the two. In the copy for `@1/(c & e)`, which holds
-    several walks together, those walks meet at the `@` of `x/@/w`, and in the
-    other copies they do not. If the walks should come together between the
-    two groups, put a join between them: `(@1/(c & e) & b)/@/(x/@/w & d)`.
-    Otherwise write the copies out, one conjunct for each pair: `@1/(c &
-    e)/x/@/w & @1/(c & e)/d & b/x/@/w & b/d`. (CopiedMeetingPoint)
-$ ls @1/(c & e)/x/@/w & @1/(c & e)/d & b/x/@/w & b/d
-no targets
-$ ls (@1/(c & e) & b)/(x/w & d)
-c/x/w @9
-$ ls (@1/(c & e)/@2 & b)/(x/@/w & d)
-no targets
-```
-
-**Unions.** The rule is about what the product would copy, however the
-path is written, so a union is read in every way it can be taken:
-
-- A `|` union is read as each of its sides in its place, and also as a
-  single step: two walks that take different sides of it pass it as a
-  step would be passed, so a `|` never keeps two groups apart, whatever
-  joins its sides have. The path is refused when any one of these
-  readings is. `((a & b) | z)/((c & y)/@/e & d)` is refused for the
-  side `(a & b)` read in place (and so are
-  `(p & q)/(x/@ | s)/((c & y)/@/e & d)`,
-  `(x/@ | (p & q)/s)/((c & y)/@/e & d)`,
-  `((a & b) | (u & v))/((c & y)/@/e & d)`,
-  `((a & b) | @3)/((c & y)/@/e & d)` and
-  `(x/@/(m & n) & q)/((a & b) | z)`);
-  `(a & b)/(x/@ | w/@)/((c & y)/@/e & d)` and
-  `(a & b)/(@1 | @2)/((c & y)/@/e & d)` are refused for the union read
-  as a step, which leaves `(a & b)` next to `((c & y)/@/e & d)`. Equal
-  conjuncts are not merged: `((a & a) | z)/((c & y)/@/e & d)` is
-  refused too.
-- A side written twice is two sides here as everywhere (2.9), so
-  writing a side again can turn a path that runs into one that is
-  refused: `(a & b)/x/@/((c & y)/@/e & d)` runs, since the `x/@` is a
-  join of the chain between the groups, and
-  `(a & b)/(x/@ | x/@)/((c & y)/@/e & d)` is refused, since `a` and
-  `b` may take a side each.
-- A `++` union is read as each of its choices; the path is refused when
-  one choice is, since otherwise that choice would vanish silently.
-  `((a & b) ++ z)/((c & y)/@/e & d)` is refused;
-  `(a & b)/(x/@ ++ w/@)/((c & y)/@/e & d)` runs, since each choice
-  puts a join of the chain between the groups.
-- A `+` is read as what the command makes of it: as `|` in a query,
-  where it is refused exactly when the path with `|` is, and as `++` in
-  `mk` (which may still refuse a path for its size, as it does
-  `mk (a & b)/(x/@ + w/@)/((c & y)/@/e & d)`,
-  [commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)).
-  Nothing falls back from the one to the other. The error shows
-  the union as the command reads it, and says so where the union it
-  names was written with `+`, and what makes that `+` a `|`: the
-  command, an `%override({plus = relational}, …)` around it, or the
-  `%targets(…)` whose argument it is in. For a union passed as one
-  step it also says how to make the `+` a `++` (write `++` instead, or
-  `plus = shared` in the override, or the path wrapped in one), but
-  only where that is known to work: the union is written all with `+`
-  (no `|` or `++` read as one union with it), it is not inside or
-  beside a `%targets(…)`, and all its `+` take their kind from one
-  place. Elsewhere it says nothing about what to do with the `+`. Its
-  "write ++ there" is left out for a union that has in it what a
-  `%targets(…)` of several nodes became, which cannot be written as
-  `++`.
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9, 0 -z-> 3, 3 -c-> 6, 3 -y-> 6, 6 -e-> 9, 3 -d-> 9, 0 -t-> 1, 0 -t-> 2
-$ ls ((a & b) | z)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. That is how the path reads for a route that takes the
-    side `(a & b)` of `(a & b | z)`: a path is refused when one way to take
-    the sides of its | unions is. If the walks should come together between
-    the two groups, put a join between them (/@). Otherwise write the copies
-    out, one conjunct for each pair. (CopiedMeetingPoint)
-$ ls ((a & b) ++ z)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. That is the path with `(a & b)` chosen in `(a & b ++ z)`:
-    a path is refused when one choice of its ++ unions is. If the walks should
-    come together between the two groups, put a join between them (/@).
-    Otherwise write the copies out, one conjunct for each pair.
-    (CopiedMeetingPoint)
-$ ls ((a & b) + z)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. That is how the path reads for a route that takes the
-    side `(a & b)` of `(a & b | z)` (written with +, which is | in this
-    command): a path is refused when one way to take the sides of its | unions
-    is. If the walks should come together between the two groups, put a join
-    between them (/@). Otherwise write the copies out, one conjunct for each
-    pair. (CopiedMeetingPoint)
-$ ls (a & b)/(x/@ | w/@)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. Routes that take different sides of `(x/@ | w/@)` pass it
-    as one step, so it keeps the two groups apart for none of them; write ++
-    there to choose one side for the whole path. If the walks should come
-    together between the two groups, put a join between them (/@). Otherwise
-    write the copies out, one conjunct for each pair. (CopiedMeetingPoint)
-$ ls (a & b)/(x/@ ++ w/@)/((c & y)/@/e & d)
-no targets
-$ ls (a & b)/(x/@ + w/@)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. Routes that take different sides of `(x/@ | w/@)`
-    (written with +, which is | in this command) pass it as one step, so it
-    keeps the two groups apart for none of them; write ++ there to choose one
-    side for the whole path. If the walks should come together between the two
-    groups, put a join between them (/@). Otherwise write the copies out, one
-    conjunct for each pair. For that +, write ++ instead, or wrap the path in
-    %override({plus = shared}, …). (CopiedMeetingPoint)
-$ ls (a & b)/%targets(t)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. Routes that take different sides of `(@1 | @2)` (written
-    with +, which is | in this command) pass it as one step, so it keeps the
-    two groups apart for none of them. If the walks should come together
-    between the two groups, put a join between them (/@). Otherwise write the
-    copies out, one conjunct for each pair. (CopiedMeetingPoint)
-```
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -x-> 3, 2 -x-> 3, 3 -c-> 4, 3 -y-> 4, 4 -e-> 9, 3 -d-> 9
-$ ls (a & b)/x/@/((c & y)/@/e & d)
-a/x/c/e @9
-$ ls (a & b)/(x/@ | x/@)/((c & y)/@/e & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-    leave it, and `(a & b)` would copy it, once for each of its conjuncts: it
-    stands next to the group `((c & y)/@/e & d)` with no join of their chain
-    between the two. Routes that take different sides of `(x/@ | x/@)` pass it
-    as one step, so it keeps the two groups apart for none of them; write ++
-    there to choose one side for the whole path. If the walks should come
-    together between the two groups, put a join between them (/@). Otherwise
-    write the copies out, one conjunct for each pair. (CopiedMeetingPoint)
-$ ls (a & b)/(x/@ ++ x/@)/((c & y)/@/e & d)
-a/x/c/e @9
-```
-
-Run, on the graph below: `z/((c & y)/@/e & d)` and
-`(a | z)/((c & y)/@/e & d)`, where no group stands next to the group
-with the meeting point; `(x/@ | z)/((c & y)/@/e & d)`, likewise; and
-`((a & b)/@ | z)/((c & y)/@/e & d)`, where the side's own join stands
-between its `&` and the group, so the side is one walk from its join on
-and means what `x/@` means there:
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9, 0 -z-> 3, 3 -c-> 6, 3 -y-> 6, 6 -e-> 9, 3 -d-> 9
-$ ls z/((c & y)/@/e & d)
-z/c/e @9
-$ ls (a | z)/((c & y)/@/e & d)
-a/c/e @9
-z/c/e @9
-$ ls ((a & b)/@ | z)/((c & y)/@/e & d)
-z/c/e @9
-$ ls (x/@ | z)/((c & y)/@/e & d)
-z/c/e @9
-```
-
-Also run: `a/(@1 | @2)/(x & y)`, where each copy picks its node (2.9),
-`(x/@ | zz)/(c & d)`, and `(p & q)/(x/@ | s)/(m/@/e & d)`, where
-`m/@/e` is one walk. Since a `|` is read as a step between the groups,
-`(a & b)/%targets(t)/((c & y)/@/e & d)` is refused when `t` has two
-targets or more and runs when it has one (section 5).
-
-So "adding a side never removes a result" (4.4) has an exception:
-adding a side can make the path refused, as `z/((c & y)/@/e & d)` runs
-and `((a & b) | z)/((c & y)/@/e & d)` does not.
+These run: `(a | z)/((c & y)/@/e & d)` and `(x/@ | z)/((c & y)/@/e & d)`, where no group stands next to the group with the meeting point; `((a & b)/@ | z)/((c & y)/@/e & d)`, where the side's own join stands between its `&` and the group, so the side is one walk from its join on; and `(p & q)/(x/@ | s)/(m/@/e & d)`, where `m/@/e` is one walk.
 
 ### 3.2 A join that does nothing (warning)
 
-An `@` in a copied conjunct that is one walk is run and does nothing:
-each copy has its own walk through it. `(x/@ & b)/(c & d)` is
-`x/c & x/d & b/c & b/d`, with two `x`, where `x/@/(c & d)` has one.
-Since an `@` that begins or ends such a conjunct looks like the pin it
-is in `x/@/(c & d)` or `(a & b)/@/c`, the command warns, on stderr,
-before it runs (`JoinDoesNothing`).
-
-The warning says that the `@` can be left out, so it is given only
-where that is certain whatever is written around the conjunct: better
-no warning than one that could be false. It is given exactly when all
-of these hold:
-
-1. The path is run, not refused (3.1).
-2. The `@` is the first or the last segment of a conjunct of a group,
-   and that conjunct is a *plain walk*: at its own level it has nothing
-   but steps and `@`, and at least one step. So there is no `@N`, no
-   `!{…}`, no union and no fork in the conjunct. `@/x`, `x/@`, `@/x/@`
-   and `x/@/w/@` are plain walks; in the last, only the `@` at the end
-   is warned about.
-3. A product copies the conjunct: its group has another group, or a
-   side of a union that is a group where it faces this one (3.1), next
-   to it in the chain, with only steps and unions between the two and
-   no join of their chain, in some way of taking the unions between
-   them. `(x/@ & b)/((c & d) | z)` among the examples below has such a
-   side.
-   (A group in a conjunct that has no join of its own counts as
-   standing where that conjunct's group stands, so the `@` of
-   `(b & c)/(a/(@/x & b) & w)` is warned about.)
-4. No `|` union anywhere in the path has a join (`@`, `@N` or `!{…}`)
-   in a side: written in the side's own chain, or in a side of a union,
-   `|` or `++`, that is written in that chain, however deep. So no
-   `(m/@ | n)`, no `(@1 | @2)` and no `((m/@ ++ k) | n)`. These are no
-   obstacle: a join inside a conjunct of a group in the side
-   (`((m & n/@) | k)`); a `++` union with a join in a side, when it
-   stands in no side of a `|` (`(m/@ ++ n/@)`); and a `|` whose other
-   sides are `%never`, which is no union (`(m/@ | %never)` is `m/@`,
-   4.3).
-
-Condition 4 has a consequence worth knowing: one `|` union with a
-joined side, anywhere in the path and however unrelated to the `@`,
-silences every such warning of the path. A `+` that the command reads
-as `|` counts, and so does a `%targets(…)` that finds two nodes or more
-in a query, since it is a `|` union of `@N`. The reason is that where
-walks take different sides of such a union the order of the walks goes
-by the joins they pass, and it has not been shown that an `@` which
-joins nothing never changes that order; the first walk is what the edge
-commands act on.
-
-The warning names the conjunct and the group that copies it. It also
-says what to write for one shared node where that is simple: no union
-is read between the two groups, the conjunct's group and the group
-that copies it are segments of one chain, and the `@` faces that group
-(it ends its conjunct and the group comes after, or begins it and the
-group comes before). Otherwise it only says that an `@` pins in its
-own chain: when a union stands between, when the `@` is on the far
-side (`(@/x & b)/(c & d)`), and when the conjunct lies in a group
-nested in a conjunct (`(b & c)/(a/(@/x & b) & w)`). What it says to
-write is the part of the chain from the one group to the other, not the
-whole path: for `(x/@ & b)/(c & d)/q` it is still
-`x/@/(c & d) & b/(c & d)`, to be followed by `/q` (section 5).
+An `@` in a copied conjunct that is one walk is run and does nothing: each copy has its own walk through it. `(x/@ & b)/(c & d)` is `x/c & x/d & b/c & b/d`, with two `x`, where `x/@/(c & d)` has one. Since an `@` that begins or ends such a conjunct looks like the pin it is in `x/@/(c & d)` or `(a & b)/@/c`, the command warns, on stderr, before it runs (`JoinDoesNothing`).
 
 ```ge
 graph: 0 -x-> 1, 0 -x-> 2, 1 -c-> 9, 2 -d-> 9, 0 -b-> 3, 3 -c-> 9, 3 -d-> 9, 3 -z-> 9, 0 -t-> 1, 0 -t-> 2
@@ -1107,8 +676,6 @@ Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
     whole, once for each of its conjuncts, so the @ joins nothing and pins
     nothing. If one node was meant, write `x/@/(c & d) & b/(c & d)`; otherwise
     leave the @ out. (JoinDoesNothing)
-$ ls x/c & x/d & b/c & b/d
-x/c @9
 $ ls x/@/(c & d) & b/(c & d)
 no targets
 $ ls (b & x)/(@/c & d)
@@ -1117,183 +684,37 @@ Warning: the @ that begins `@/c` does nothing here: `(b & x)` copies `@/c`
     whole, once for each of its conjuncts, so the @ joins nothing and pins
     nothing. If one node was meant, write `(b & x)/@/c & (b & x)/d`; otherwise
     leave the @ out. (JoinDoesNothing)
-$ ls (x/@ & b)/((c & d) | z)
-x/c @9
-Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. (That is with the side `(c & d)` of `(c & d | z)`.) An @ pins
-    only in the chain it is written in, as in x/@/(c & d): leave this one out,
-    or write out what it should join. (JoinDoesNothing)
-$ ls (@/x & b)/(c & d)
-x/c @9
-Warning: the @ that begins `@/x` does nothing here: `(c & d)` copies `@/x`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. An @ pins only in the chain it is written in, as in x/@/(c & d):
-    leave this one out, or write out what it should join. (JoinDoesNothing)
-$ ls (x/@ & b)/(c & d)/@/(m/@ ++ n)
-no targets
-Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `x/@/(c & d) & b/(c & d)`; otherwise
-    leave the @ out. (JoinDoesNothing)
 $ ls (x/@ & b)/(c & d)/@/(m/@ | n)
 no targets
-$ ls (x/@ & b)/(c & d)/@/((m/@ ++ n) | k)
-no targets
-$ ls (x/@ & b)/(c & d) & %targets(t)/c
-x/c @9
 ```
 
-The last three have the same `@` that does nothing, and no warning,
-because of the `|` with a joined side elsewhere in the path (in the
-second of them the join is in a `++` inside the side, and in the third
-the `%targets(t)` is `@1 | @2`).
+The warning says that the `@` can be left out, so it is given only where that is certain whatever is written around the conjunct: better no warning than one that could be false. It is given exactly when all of these hold:
 
-The warning is given by every command, and not while completing with
-TAB. A command line prints each warning text once: the same path
-written twice, or run at many nodes by `at`, warns once. Two different
-paths warn twice unless their warnings read the same, which they do
-when the two groups are the same and the paths differ only in what is
-written around them (the third example below).
+1. The path is run, not refused (3.1).
+2. The `@` is the first or the last segment of a conjunct of a group, and that conjunct is a *plain walk*: at its own level it has nothing but steps and `@`, and at least one step. So there is no `@N`, no `!{…}`, no union and no fork in the conjunct. `@/x`, `x/@`, `@/x/@` and `x/@/w/@` are plain walks; in the last, only the `@` at the end is warned about.
+3. A product copies the conjunct: its group has another group, or a side of a union that is a group where it faces this one (3.1), next to it in the chain, with only steps and unions between the two and no join of their chain, in some way of taking the unions between them. (A group in a conjunct that has no join of its own counts as standing where that conjunct's group stands, so the `@` of `(b & c)/(a/(@/x & b) & w)` is warned about.)
+4. No `|` union anywhere in the path has a join (`@`, `@N` or `!{…}`) in a side: written in the side's own chain, or in a side of a union, `|` or `++`, that is written in that chain, however deep. So no `(m/@ | n)`, no `(@1 | @2)` and no `((m/@ ++ k) | n)`. These are no obstacle: a join inside a conjunct of a group in the side (`((m & n/@) | k)`); a `++` union with a join in a side, when it stands in no side of a `|` (`(m/@ ++ n/@)`); and a `|` whose other sides are `%never`, which is no union (4.3).
 
-```ge
-graph: 0 -x-> 1, 0 -x-> 2, 1 -c-> 9, 2 -d-> 9, 0 -b-> 3, 3 -c-> 9, 3 -d-> 9
-$ ls (x/@ & b)/(c & d); ls (x/@ & b)/(c & d)
-x/c @9
-x/c @9
-Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `x/@/(c & d) & b/(c & d)`; otherwise
-    leave the @ out. (JoinDoesNothing)
-$ ls (x/@ & b)/(c & d); ls (b & x/@)/(c & d)
-x/c @9
-b/c @9
-Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `x/@/(c & d) & b/(c & d)`; otherwise
-    leave the @ out. (JoinDoesNothing)
-Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `b/(c & d) & x/@/(c & d)`; otherwise
-    leave the @ out. (JoinDoesNothing)
-$ ls (x/@ & b)/(c & d); ls (x/@ & b)/(c & d)/q
-x/c @9
-no targets
-Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. If one node was meant, write `x/@/(c & d) & b/(c & d)`; otherwise
-    leave the @ out. (JoinDoesNothing)
-```
+By condition 4, one `|` union with a joined side, anywhere in the path and however unrelated to the `@`, silences every such warning of the path, as in the last example. A `+` that the command reads as `|` counts, and so does a `%targets(…)` that finds two nodes or more in a query. The reason is that where walks take different sides of such a union the order of the walks goes by the joins they pass, and it has not been shown that an `@` which joins nothing never changes that order; the first walk is what the edge commands act on.
 
-Many an `@` that does nothing gets no warning. An `@` strictly inside
-the conjunct (`(x/@/w & b)/(c & d)`, 2.5); a `!{…}`, which is a
-filter; an `@` whose conjunct is not a plain walk because it has a
-union (`((x | y)/@ & z)/(c & d)`, `((x/@ | zz) & b)/(c & d)`) or an
-`@N` (`(x/@1/@ & b)/(c & d)`); a conjunct that is only `@`
-(`(a & @)/(@7 & d)`, 2.6: there the `@` cannot be left out, since it is
-what makes `@7` a test); an `@` that begins or ends a conjunct lying
-inside a copied conjunct past a join of its own
-(`(p & q)/(m/@1/(x/@ & z) & y)`); and every `@` of a path that
-condition 4 silences. Warning about every `@` that does nothing is not
-attempted (section 5).
+So many an `@` that does nothing gets no warning: one strictly inside the conjunct (`(x/@/w & b)/(c & d)`), one whose conjunct has a union or an `@N` (`((x | y)/@ & z)/(c & d)`, `(x/@1/@ & b)/(c & d)`), and one in a conjunct that lies inside a copied conjunct past a join of its own (`(p & q)/(m/@1/(x/@ & z) & y)`). In a conjunct that is only `@` it cannot be left out (`(a & @)/(@7 & d)`, 2.6).
 
-```ge
-graph: 0 -x-> 1, 0 -x-> 2, 1 -c-> 9, 2 -d-> 9, 0 -b-> 3, 3 -c-> 9, 3 -d-> 9
-$ ls ((x/@ | zz) & b)/(c & d)
-x/c @9
-$ ls (x/@1/@ & b)/(c & d)
-no targets
-$ ls (p & q)/(m/@1/(x/@ & z) & y)
-no targets
-```
+Every command gives the warning, and TAB completion does not. A command line prints each warning text once, however often the path is written or run.
 
 ### 3.3 Parse errors
 
-A command line that does not parse runs nothing. Besides the usual
-"unexpected" errors, the path parser refuses, by name:
+A command line that does not parse runs nothing. Besides the usual "unexpected" errors, the path parser refuses, by name:
 
-```ge
-graph: 0 -a-> 1
-$ ls a + b | c
-<interactive>:1:10:
-  |
-1 | ls a + b | c
-  |          ^
-The union operators + and | are mixed without parentheses; add parentheses
-    around one of them, e.g. (a + b) | c, near the | at line 1, columns 10-10.
-    (MixedUnionOperators)
-$ ls %override({plus = both}, a)
-<interactive>:1:15:
-  |
-1 | ls %override({plus = both}, a)
-  |               ^
-Unknown value both for plus; it accepts shared or relational at line 1,
-    columns 15-25. (InvalidOverrideSetting)
-$ ls %override({max-repairs = 5}, a)
-<interactive>:1:15:
-  |
-1 | ls %override({max-repairs = 5}, a)
-  |               ^
-max-repairs is not a setting of %override any more: it is an option of mk and
-    tag, written before the path (mk --max-repairs N <path>, with N a positive
-    number or unlimited), since it limits the walks of the whole path; remove
-    the setting max-repairs = 5 at line 1, columns 15-29.
-    (InvalidOverrideSetting)
-$ ls %override({minus = shared}, a)
-<interactive>:1:15:
-  |
-1 | ls %override({minus = shared}, a)
-  |               ^
-Unknown setting minus in %override; the settings are plus and label-texts at
-    line 1, columns 15-28. (InvalidOverrideSetting)
-$ ls %override({plus = shared, plus = relational}, a)
-<interactive>:1:30:
-  |
-1 | ls %override({plus = shared, plus = relational}, a)
-  |                              ^
-The setting plus is given twice at line 1, columns 30-46.
-    (InvalidOverrideSetting)
-$ ls a/%{foo}
-<interactive>:1:6:
-  |
-1 | ls a/%{foo}
-  |      ^
-The splice directive %{foo} only works in the path quasiquoter, not the CLI;
-    remove the one at line 1, columns 6-11. (SpliceInCommand)
-$ ls @asdf
-<interactive>:1:4:
-  |
-1 | ls @asdf
-  |    ^
-Incomplete NID '@asdf' at line 1, columns 4-8: a NID needs all 12 base62
-    characters. (IncompleteFullNID)
-```
+- `MixedUnionOperators`: two different union operators without parentheses, as in `a + b | c` (section 1).
+- `InvalidOverrideSetting`: an `%override` with a setting or a value that does not exist, or with a setting given twice. `max-repairs` is not a setting: it is an option of `mk` and `tag` ([commands.md](commands.md#52-walks---max-repairs)).
+- `SpliceInCommand`: a `%{…}`, which only works in Haskell source.
+- `IncompleteFullNID`: an `@` followed by fewer than twelve base62 characters, as in `@asdf`.
 
 ### 3.4 No limit on what a query comes to
 
-No query refuses a path for being large. A `|` union of `k` sides that
-a fork copies into `n` walks has up to `k^n` alternatives, groups
-written one after the other multiply their walks, and a query compiles
-and matches whatever its path comes to, for as long as that takes. Most
-such paths run; some that are short to write do not finish, and a
-command that runs too long is stopped with Ctrl-C
-([commands.md](commands.md#51-what-a-path-compiles-to)).
+No query refuses a path for being large. A `|` union of `k` sides that a fork copies into `n` walks has up to `k^n` alternatives, groups written one after the other multiply their walks, and a query compiles and matches whatever its path comes to, for as long as that takes. Most such paths run; some that are short to write do not finish, and Ctrl-C stops them ([commands.md](commands.md#51-what-a-path-compiles-to)). Why there is no limit is in [path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs).
 
-```ge
-graph: 0
-$ ls (a | b | c)/(d & e & f & g & h & i & j)
-no targets
-```
-
-That path has `3^7 = 2187` alternatives. The limits there are belong
-to `mk` and `tag`: they refuse a path whose size, estimated from the
-path as written, is more than 256 route steps (`ExpansionTooLarge`; this
-one is), and they stop when they would have to walk the path in more
-than 5000 ways, unless their option `--max-repairs` says otherwise
-(`TooManyRepairs`; [commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)
-and [5.2](commands.md#52-walks---max-repairs)).
-Why a query has no limit is in
-[path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs).
+`mk` and `tag` do have limits, on the estimated size of the path (`ExpansionTooLarge`, [commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)) and on the number of ways to walk it (`TooManyRepairs`, [commands.md](commands.md#52-walks---max-repairs)).
 
 ## 4. Laws
 
@@ -1477,164 +898,44 @@ A path is refused (3.1) exactly when its reverse is, so the law loses no path on
 
 ## 5. Known rough edges, and what may change
 
-Each item says what the build does, and where the designer has not
-decided, that.
+Each item says what the build does, and where the designer has not decided, that.
 
-- **`%all(…)` reads the graph as it is.** The walk before a `%all(…)`
-  is looked up as a query, so a `%all(…)` after a step that the command
-  would create matches nothing (`mk new/%all(*)` is `%never`, not a
-  path that creates `new`). An inner `%all(…)` that matches nothing at
-  one walk fails the whole path, where it might be read as nothing to
-  do for that walk. A path with an alternative that is no path
-  without unions is refused when it has a `%all(…)`
-  (`AllNotWrittenApart`, 2.11), though the walk before the `%all(…)`
-  may be plain in every alternative. And the path as typed is not kept:
-  what a command says after expanding is about the path written apart,
-  which is longer than what was typed where the path has forks or
-  unions that the `%all(…)` has nothing to do with.
+- **`%all(…)` reads the graph as it is.** The walk before a `%all(…)` is looked up as a query, so after a step that the command would create it matches nothing: `mk new/%all(*)` is `%never`, not a path that creates `new`. An inner `%all(…)` that matches nothing at one walk fails its whole alternative, where it might be read as nothing to do for that walk. A path with an alternative that is no path without unions is refused (`AllNotWrittenApart`, 2.11), though the walk before the `%all(…)` may be plain in every alternative. And what a command says after expanding is about the path written apart, which is longer than what was typed where the path has forks or unions that the `%all(…)` has nothing to do with.
+- **A side written twice** is two sides (2.9). So writing a side again can turn a path that runs into one that is refused (3.1), `mk` with a `|` lists more ways of creating the path for it, and `p | p` can compile to more than `p` does even where the two find the same (4.2).
+- **The refusal of 3.1 sometimes refuses a path in which no meeting point would be copied.** Each of these is something the designer may relax; none of them lets a path run that should be refused.
+  - A leading `@` of a forking conjunct whose group starts its chain, as in `(@/(a & b) & c)/(d & e)`: every copy of that `@` is the node the chain starts at.
+  - An `@` right next to an `@N` that is reached through a union side, as in `(p & q)/((m & n)/(x/@1 | y/@2)/@ & d)`: every copy of the `@` is node `1` or node `2`. (With a step between, as in `(p & q)/((m & n)/(x/@1/w | y/@2/v)/@ & d)`, the walks through `m` and `n` may take a side each and then meet at the `@`, so that path is rightly refused; the check does not tell the two apart.)
+  - A side or a conjunct that can never be taken, because its node tests contradict something outside it, still counts: `!{@1}/(@1/(a & b) | z)/((c & y)/@/e & d)` is refused for the side `@1/(a & b)`, which the `!{@1}` before the union rules out, and so is `!{@1}/(@1/(a & b) & z)/((c & y)/@/e & d)`. (Tests that contradict each other where they are written, as in `@1/@2/(a & b)`, do make the side no side.)
+  - A `|` union of exactly two sides, both with a join, between a conjunct that ends with an `@` and a group with a conjunct whose walks an `@N` holds together: `(p/@ & q)/(x/@ | w/@)/((c & y)/@1/e & f)` is refused, though in nothing it compiles to is `p/@` copied with a fork at one copy. With a third joined side, `(x/@ | w/@ | v/@)`, the copy is real, so the refusal cannot simply be dropped for such unions.
 
-- **A side written twice.** Every written side is a side of its own
-  (2.9), which has consequences that may surprise: writing a side again
-  can turn a path that runs into one that is refused (3.1); `mk` with a
-  `|` lists more ways of creating the path for it; and `p | p` can compile to more than
-  `p` does even where the two find the same (4.2).
-- **The refusal sometimes refuses a path in which no meeting point
-  would be copied.** Each of these is something the designer may relax;
-  none of them lets a path run that should be refused.
-  - A leading `@` of a forking conjunct whose group starts its chain,
-    as in `(@/(a & b) & c)/(d & e)`: every copy of that `@` is the node
-    the chain starts at.
-  - An `@` right next to an `@N` that is reached through a union side,
-    as in `(p & q)/((m & n)/(x/@1 | y/@2)/@ & d)`: every copy of the
-    `@` is node `1` or node `2`. (With a step between, as in
-    `(p & q)/((m & n)/(x/@1/w | y/@2/v)/@ & d)`, the walks through `m`
-    and `n` may take a side each and then meet at the `@`, so that path
-    is rightly refused; the check does not tell the two apart.)
-  - A side or a conjunct that can never be taken, because its node tests
-    contradict something outside it, still counts:
-    `!{@1}/(@1/(a & b) | z)/((c & y)/@/e & d)` is refused for the side
-    `@1/(a & b)`, which the `!{@1}` before the union rules out, and so is
-    `!{@1}/(@1/(a & b) & z)/((c & y)/@/e & d)`. (Tests
-    that contradict each other where they are written, as in
-    `@1/@2/(a & b)`, do make the side no side.)
-  - A `|` union of exactly two sides, both with a join, between a
-    conjunct that ends with an `@` and a group with a conjunct whose
-    walks an `@N` holds together:
-    `(p/@ & q)/(x/@ | w/@)/((c & y)/@1/e & f)` is refused, though in
-    nothing it compiles to is `p/@` copied with a fork at one copy.
-    With a third joined side, `(x/@ | w/@ | v/@)`, the copy is real,
-    so the refusal cannot simply be dropped for such unions.
+```ge
+graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9, 0 -z-> 3, 3 -c-> 6, 3 -y-> 6, 6 -e-> 9, 3 -d-> 9
+$ ls !{@1}/(@1/(a & b) | z)/((c & y)/@/e & d)
+This path would copy a meeting point, which has no clear meaning, so the
+    command was not run. In `(c & y)/@/e` several walks meet at the `@` or
+    leave it, and `(a & b)` would copy it, once for each of its conjuncts:
+    it stands next to the group `((c & y)/@/e & d)` with no join of their
+    chain between the two. That is how the path reads for a route that takes
+    the side `@1/(a & b)` of `(@1/(a & b) | z)`: a path is refused when one
+    way to take the sides of its | unions is. If the walks should come
+    together between the two groups, put a join between them (/@). Otherwise
+    write the copies out, one conjunct for each pair. (CopiedMeetingPoint)
+$ ls (p & q)/((m & n)/(x/@1 | y/@2)/@ & d)
+This path would copy a meeting point, which has no clear meaning, so the
+    command was not run. In `(m & n)/(x/@1 | y/@2)/@` several walks meet at
+    the `@` or leave it, and `(p & q)` would copy it, once for each of its
+    conjuncts: it stands next to the group `((m & n)/(x/@1 | y/@2)/@ & d)`
+    with no join of their chain between the two. If the walks should come
+    together between the two groups, put a join between them: `(p & q)/@/((m
+    & n)/(x/@1 | y/@2)/@ & d)`. Otherwise write the copies out, one conjunct
+    for each pair. (CopiedMeetingPoint)
+```
 
-  ```ge
-  graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9, 0 -z-> 3, 3 -c-> 6, 3 -y-> 6, 6 -e-> 9, 3 -d-> 9
-  $ ls !{@1}/(@1/(a & b) | z)/((c & y)/@/e & d)
-  This path would copy a meeting point, which has no clear meaning, so the
-      command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-      leave it, and `(a & b)` would copy it, once for each of its conjuncts:
-      it stands next to the group `((c & y)/@/e & d)` with no join of their
-      chain between the two. That is how the path reads for a route that takes
-      the side `@1/(a & b)` of `(@1/(a & b) | z)`: a path is refused when one
-      way to take the sides of its | unions is. If the walks should come
-      together between the two groups, put a join between them (/@). Otherwise
-      write the copies out, one conjunct for each pair. (CopiedMeetingPoint)
-  $ ls !{@1}/z/((c & y)/@/e & d)
-  z/c/e @9
-  $ ls (@1/@2/(a & b) | z)/((c & y)/@/e & d)
-  z/c/e @9
-  $ ls (p & q)/((m & n)/(x/@1 | y/@2)/@ & d)
-  This path would copy a meeting point, which has no clear meaning, so the
-      command was not run. In `(m & n)/(x/@1 | y/@2)/@` several walks meet at
-      the `@` or leave it, and `(p & q)` would copy it, once for each of its
-      conjuncts: it stands next to the group `((m & n)/(x/@1 | y/@2)/@ & d)`
-      with no join of their chain between the two. If the walks should come
-      together between the two groups, put a join between them: `(p & q)/@/((m
-      & n)/(x/@1 | y/@2)/@ & d)`. Otherwise write the copies out, one conjunct
-      for each pair. (CopiedMeetingPoint)
-  $ ls (p/@ & q)/(x/@ | w/@)/((c & y)/@1/e & f)
-  This path would copy a meeting point, which has no clear meaning, so the
-      command was not run. `((c & y)/@1/e & f)` would copy `p/@`, once for
-      each of its conjuncts: it stands next to the group `(p/@ & q)` with no
-      join of their chain between the two. In the copy for `(c & y)/@1/e`,
-      which holds several walks together, those walks all leave from the `@`
-      of `p/@`, and in the other copies they do not. If the walks should come
-      together between the two groups, put a join between them: `(p/@ &
-      q)/@/(x/@ | w/@)/((c & y)/@1/e & f)`. Otherwise write the copies out,
-      one conjunct for each pair. (CopiedMeetingPoint)
-  ```
-
-- **What the refusal and the warning say to write is a part of the
-  path.** Both spell the stretch from the one group to the other and
-  leave out what is written around the two, without saying so. The
-  join that the refusal offers for `z/(a & b)/((c & y)/@/e & d)/q` is
-  `(a & b)/@/((c & y)/@/e & d)`, and what the warning says to write
-  for `(x/@ & b)/(c & d)/q` is `x/@/(c & d) & b/(c & d)`: typed as
-  they stand, each is another path than the one meant. And since a
-  command line prints each warning text once, two different paths with
-  the same two groups warn once (3.2).
-
-  ```ge
-  graph: 0 -x-> 1, 0 -x-> 2, 1 -c-> 9, 2 -d-> 9, 0 -b-> 3, 3 -c-> 9, 3 -d-> 9, 9 -q-> 8
-  $ ls (x/@ & b)/(c & d)/q
-  x/c/q @8
-  Warning: the @ that ends `x/@` does nothing here: `(c & d)` copies `x/@`
-      whole, once for each of its conjuncts, so the @ joins nothing and pins
-      nothing. If one node was meant, write `x/@/(c & d) & b/(c & d)`;
-      otherwise leave the @ out. (JoinDoesNothing)
-  $ ls z/(a & b)/((c & y)/@/e & d)/q
-  This path would copy a meeting point, which has no clear meaning, so the
-      command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-      leave it, and `(a & b)` would copy it, once for each of its conjuncts:
-      it stands next to the group `((c & y)/@/e & d)` with no join of their
-      chain between the two. If the walks should come together between the two
-      groups, put a join between them: `(a & b)/@/((c & y)/@/e & d)`.
-      Otherwise write the copies out, one conjunct for each pair: `a/(c &
-      y)/@/e & a/d & b/(c & y)/@/e & b/d`. (CopiedMeetingPoint)
-  ```
-
-- **Few of the `@` that do nothing are warned about.** The warning is
-  given only where it is certain that the `@` can be left out (3.2). In
-  particular one `|` union with a joined side anywhere in the path, or
-  a `%targets(…)` with two targets or more, silences it for the whole
-  path, so whether a path warns can depend on the graph. Warning about
-  every join that does nothing is a separate piece of work.
-- **`@N` joins in forking conjuncts are never refused**
-  (`(p & q)/(x/@3/(w & y) & y)` runs). With a `|` beside such a
-  conjunct, as in `((a & b) | z)/((c & y)/@1/e & d)`, the path runs and
-  has an alternative in which the `e` after `@1` is one step for the
-  copies made for `a` and for `b`. Whether such a path can find
-  something that the copies written apart do not find is not known.
-- **`%targets(…)` is read as a step between groups** when it has two
-  or more targets, so whether
-  `(a & b)/%targets(t)/((c & y)/@/e & d)` is refused depends on how
-  many nodes `t` reaches when the command runs:
-
-  ```ge
-  graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 4, 1 -y-> 4, 2 -c-> 5, 2 -y-> 5, 4 -e-> 9, 5 -e-> 9, 1 -d-> 9, 2 -d-> 9, 0 -t-> 1, 0 -t-> 2, 0 -z-> 3
-  $ ls (a & b)/%targets(z)/((c & y)/@/e & d)
-  no targets
-  $ ls (a & b)/%targets(t)/((c & y)/@/e & d)
-  This path would copy a meeting point, which has no clear meaning, so the
-      command was not run. In `(c & y)/@/e` several walks meet at the `@` or
-      leave it, and `(a & b)` would copy it, once for each of its conjuncts:
-      it stands next to the group `((c & y)/@/e & d)` with no join of their
-      chain between the two. Routes that take different sides of `(@1 | @2)`
-      (written with +, which is | in this command) pass it as one step, so it
-      keeps the two groups apart for none of them. If the walks should come
-      together between the two groups, put a join between them (/@). Otherwise
-      write the copies out, one conjunct for each pair. (CopiedMeetingPoint)
-  ```
-
-- **A `cd` inside an `at` block** changes the history but not the node
-  the following commands of the block run at
-  ([commands.md](commands.md#24-at)); not decided whether intended.
-- **Nothing bounds what a query costs** (3.4). A path that compiles to
-  very much, or whose steps match very many edges, runs until it is
-  done or stopped with Ctrl-C;
-  [path-route-ir.md](path-route-ir.md#6-limits-on-what-a-path-costs) has
-  what is known. `mk` and `tag` refuse a path by an estimate of its
-  size that counts high, so they refuse some paths that they could
-  build ([commands.md](commands.md#8-known-rough-edges)).
-- The parser's messages for a regex that does not compile and for an
-  `@` followed by more than twelve characters are unhelpful (1.1).
-- The rough edges of the commands are in
-  [commands.md](commands.md#8-known-rough-edges).
+- **What the refusal and the warning say to write is a part of the path**: the stretch from the one group to the other, without what is written around the two, and without saying so. For `z/(a & b)/((c & y)/@/e & d)/q` the refusal offers `(a & b)/@/((c & y)/@/e & d)`, and for `(x/@ & b)/(c & d)/q` the warning says to write `x/@/(c & d) & b/(c & d)`: typed as they stand, each is another path than the one meant. And since a command line prints each warning text once, two different paths with the same two groups warn once (3.2).
+- **Few of the `@` that do nothing are warned about** (3.2), and since a `%targets(…)` with two targets or more silences the warning, whether a path warns can depend on the graph. Warning about every join that does nothing is a separate piece of work.
+- **`@N` joins in forking conjuncts are never refused** (`(p & q)/(x/@3/(w & y) & y)` runs). With a `|` beside such a conjunct, as in `((a & b) | z)/((c & y)/@1/e & d)`, the path runs and has an alternative in which the `e` after `@1` is one step for the copies made for `a` and for `b`. Whether such a path can find something that the copies written apart do not find is not known.
+- **`%targets(…)` is read as a step between groups** when it has two or more targets, and as an `@N` when it has one, so whether `(a & b)/%targets(t)/((c & y)/@/e & d)` is refused depends on how many nodes `t` reaches when the command runs.
+- **A `cd` inside an `at` block** changes the history but not the node the following commands of the block run at ([commands.md](commands.md#24-at)); not decided whether intended.
+- **Nothing bounds what a query costs** (3.4).
+- The parser's messages for a regex that does not compile and for an `@` followed by more than twelve characters are unhelpful (1.1).
+- The rough edges of the commands are in [commands.md](commands.md#8-known-rough-edges).
