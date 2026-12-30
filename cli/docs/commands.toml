@@ -1,0 +1,2625 @@
+[[skip]]
+section = "commands-and-paths"
+why = "The words of the document and the conventions of its examples."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "Every path is parsed before anything on the command line runs, so a parse error anywhere runs nothing"
+ge = ["cli/test/golden/ge/one-shot/parse-error.golden"]
+gap = "No test has a command that would change the graph before the part that does not parse."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "each of its paths is expanded"
+ge = [
+  "cli/test/golden/ge/directives/at-targets-per-target.golden",
+  "cli/test/golden/ge/directives/seq-expands-in-order.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`+` unions are read as the table says"
+ge = [
+  "cli/test/golden/ge/path/union-mk-shared-default.golden",
+  "cli/test/golden/ge/path/union-query-per-copy.golden",
+]
+gap = "Shown for `mk` and `ls`, not for each command of the table."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "the path is checked ([path-language.md](path-language.md#3-refused-and-warned-paths)) before the command reads or edits the graph for it"
+ge = [
+  "cli/test/golden/ge/path/copied-meeting-point.golden",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a refused path is refused whatever the graph holds",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `ls [--created] [--modified] [p]`, `preview …` | `p`, default `*` |"
+formal = ["language/syntax.peg#ls"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/ls-times.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = '| `resolve [--mode query\|raw] p` |'
+formal = ["language/syntax.peg#resolve", "language/syntax.peg#mode"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/resolve.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `cd p` |"
+formal = ["language/syntax.peg#cd"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `mk [--max-repairs N] p` |"
+formal = ["language/syntax.peg#mk", "language/syntax.peg#repairs"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/mk-max-repairs-is-the-commands.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `rm [--dry-run] p` |"
+formal = ["language/syntax.peg#rm", "language/syntax.peg#dry-run"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#lists the edges that rm would delete, and deletes nothing",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `rmnf [--dry-run] p` |"
+formal = ["language/syntax.peg#rmnf", "language/syntax.peg#dry-run"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#lists the nodes that rmnf would delete with their edges, each once",
+]
+gap = "shared/syntax.json has `rmnf` only with `--dry-run`."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `mv p q`, `cp p q` |"
+formal = ["language/syntax.peg#mv", "language/syntax.peg#cp"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `rn [--all-parents] p q`, `cl`/`clone`/`alias [--all-parents] p q` |"
+formal = [
+  "language/syntax.peg#rn",
+  "language/syntax.peg#cp",
+  "language/syntax.peg#alias",
+  "language/syntax.peg#all-parents",
+]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/clone-all-parents.golden",
+  "cli/test/golden/ge/path/clone-long-name.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `tag [--max-repairs N] p q`, `t …` |"
+formal = ["language/syntax.peg#tag", "language/syntax.peg#repairs"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/directives/tag-history.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = '`++` in `p`, `\|` in `q`'
+ge = [
+  "cli/test/golden/ge/path/tag-independent-prefixes.golden",
+  "cli/test/golden/ge/path/tag-way-contains-another.golden",
+]
+gap = "No test has a `+` in `q`, nor compares a `+` in `p` that a fork copies with `++`."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `at p cmd` | `p`; `cmd` has paths of its own |"
+formal = ["language/syntax.peg#at"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/docs/commands.md#at * ls",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "| `mg [--yes] [--keep] p1 [--keep] p2 …` |"
+formal = ["language/syntax.peg#mg", "language/syntax.peg#kept"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/mg/keep-middle.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`sd p` (`set-data`) and `swd p` (`swap-data`) take a path that must reach one node, and `sd ^v` takes none"
+formal = [
+  "language/syntax.peg#set-data",
+  "language/syntax.peg#swap-data",
+  "language/syntax.peg#version",
+]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/data/set-data-not-single-node.golden",
+  "cli/test/golden/ge/data/swap-data-not-single-node.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path"
+formal = ["language/syntax.peg#dedup", "language/syntax.peg#text"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`desc …` (`describe`) takes free text"
+formal = ["language/syntax.peg#describe", "language/syntax.peg#rest"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/describe-keeps-existing-data.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`cat`, `si` (`show-image`), `vi` and `split` take nothing or a version `^v` of the current node's data"
+formal = [
+  "language/syntax.peg#cat",
+  "language/syntax.peg#show-image",
+  "language/syntax.peg#vi",
+  "language/syntax.peg#split",
+  "language/syntax.peg#version",
+]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "take no path"
+formal = [
+  "language/syntax.peg#nid",
+  "language/syntax.peg#d",
+  "language/syntax.peg#back",
+  "language/syntax.peg#gc",
+  "language/syntax.peg#check-types",
+  "language/syntax.peg#fsck",
+  "language/syntax.peg#fix",
+  "language/syntax.peg#import",
+  "language/syntax.peg#debug",
+]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`fix [--dry-run] [@id …]` (whole node ids, not paths)"
+formal = ["language/syntax.peg#fix"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`vi` edits the current node's data with the editor that `$VISUAL`, or `$EDITOR`, names"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#runs VISUAL rather than EDITOR when both are set",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#edits a node's data with vi, through a copy",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`vim` when neither is set"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#says when VISUAL and EDITOR are set but empty, and vim runs",
+]
+gap = "The test sets both to the empty text; none leaves them unset."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "as Ctrl-G at the prompt does"
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "A shell runs it, so the variable may hold arguments and quotes"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#runs an EDITOR with arguments and quotes the way a shell does",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "When an editor fails (`editor-failed`), what it saved to the data before that stays"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#says readably that the editor failed, with its exit status",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#edits a node's data with vi, through a copy",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`vi` at a current node whose file is gone is refused, as `cd` and `text` are"
+ge = [
+  "cli/test/golden/ge/one-shot/vi-deleted-current-node.golden",
+  "cli/test/golden/ge/no-match/neighbours.golden",
+]
+gap = "`text` at such a node is not tested."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`cat` prints the current node's data as it is, with no newline added, and nothing if it has none"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#prints data unchanged"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`sd p` (`set-data`) sets the current node's data to the data of the one node that `p` reaches"
+ge = [
+  "cli/test/golden/ge/data/set-data.golden",
+  "cli/test/golden/ge/data/set-data-replaces.golden",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "refuses a node without data"
+ge = ["cli/test/golden/ge/data/set-data-source-without-data.golden"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`sd ^deleted` removes the current node's data"
+ge = ["cli/test/golden/ge/data/set-data-deleted.golden"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`^deleted` is the only one that a graph of node files has"
+ge = [
+  "cli/test/golden/ge/data/set-data-version.golden",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says that node files have no versions",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`swd p` (`swap-data`) exchanges the current node's data with that of the one node `p` reaches"
+ge = ["cli/test/golden/ge/data/swap-data.golden"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "either may have none"
+ge = ["cli/test/golden/ge/data/swap-data-one-side.golden"]
+gap = "No golden test has both without data."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "On a SQLite graph neither needs the data (it refers to the blob by its hash)"
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "there setting the data a node already has writes nothing"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "To change another node's data, use `at`: `at p sd q`"
+ge = ["cli/test/golden/ge/data/set-data-at.golden"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`:i dir` imports the directory `dir` of the file system under the origin, and moves there"
+ge = ["cli/test/golden/ge/import/import-twice.golden"]
+gap = "That `:i` moves to the origin is not shown: the test runs it at the origin."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "an edge named after it to a node for it, and so on for what it holds"
+ge = [
+  "cli/test/golden/ge/import/import-twice.golden",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports what it can read of a directory and names the rest, and fails without the directory",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "each file's content becoming the data of a node (files with the same content share one)"
+ge = ["cli/test/golden/ge/import/import-twice.golden"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`dir` is relative to the working directory"
+ge = ["cli/test/golden/ge/import/import-twice.golden"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "a `~` at its start, alone or before a `/`, is the home directory"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#reads a ~ at the start of the path as the home directory",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "A directory that can't be read imports nothing and fails (`unreadable-directory`)"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#fails, saying readably why, when the directory can't be read",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "the parts of it that can't be read are skipped, with a warning that names each (`unreadable-files`)"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#imports what it can read, and says readably what it skipped",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "Commands can be sequenced with `;` or a line break and grouped with `{ … }`"
+formal = [
+  "language/syntax.peg#commands",
+  "language/syntax.peg#sequence",
+  "language/syntax.peg#term",
+  "language/syntax.peg#break",
+]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "Blank lines and indentation are ignored, including before a `}` and after a `{` or a `;`"
+formal = ["language/syntax.peg#commands", "language/syntax.peg#break"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "a `;` still needs a command after it (`nid;` and `{nid; }` are errors)"
+formal = ["language/syntax.peg#sequence"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "A line break can't stand inside a command"
+formal = ["language/syntax.peg#at", "language/syntax.peg#break"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "they take the rest of the line, as the text or the directory, so a `;` or a `}` after them is part of it"
+formal = [
+  "language/syntax.peg#text",
+  "language/syntax.peg#describe",
+  "language/syntax.peg#import",
+  "language/syntax.peg#rest",
+]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/docs/commands.md#desc hello; nid",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "none of the three can stand inside braces or before a `;`"
+formal = [
+  "language/syntax.peg#text",
+  "language/syntax.peg#describe",
+  "language/syntax.peg#import",
+  "language/syntax.peg#rest",
+]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "TAB completion offers what can come at the cursor, in every command of the line"
+ge = [
+  "cli/src/Executable/GraphEditor/CompletionSpec.hs#offers only what leaves a whole line whole",
+  "cli/src/Models/Completion.hs#offers them where a command begins",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "the names of commands"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#completes the names of commands, the REPL's own too",
+  "cli/src/Models/Completion.hs#offers the names that begin with what is typed, finished",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "the few values that some options take"
+ge = ["cli/test/completion-cases.jsonl"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "ids, files, once they are begun options and names after a `%`"
+ge = [
+  "cli/src/Models/Completion.hs#offers the nodes whose id begins with what is typed",
+  "cli/src/Models/Completion.hs#the path of :import",
+  "cli/src/Models/Completion.hs#offers only names that the path parser takes after %",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "the labels with which the path finds something, also after an `at` or a `cd` in the line, in the argument of a directive and after a `~`"
+ge = [
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#completes a path with the labels with which it matches something",
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#completes a label inside a ~ and at the nodes to which the command moves",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "The rest of the line after the cursor stays as it is, and only what fits before it is offered"
+ge = [
+  "cli/src/Executable/GraphEditor/CompletionSpec.hs#offers only what leaves a whole line whole",
+  "cli/src/Executable/GraphEditor/CompletionSpec.hs#keeps the line before what is typed",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "Completion prints no warning"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#completes past damage without a warning or an error",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "it offers all labels that are there, whatever the other sides find"
+ge = ["cli/test/completion-cases.jsonl"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "After a group it offers the labels that any side has"
+ge = [
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#offers after a group the labels that one of its sides has, and after a join those of the node where they meet",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "`ls (a & b)/@/` offers the labels of the nodes that both lead to"
+ge = [
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#offers after a group the labels that one of its sides has, and after a join those of the node where they meet",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "is read on after what is wrong, so that its end can still be completed"
+ge = [
+  "cli/src/Executable/GraphEditor/CompletionSpec.hs#reads on after what is wrong",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "are offered after a path with a directive in it (other than `%override`)"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#offers nothing for a path with a directive",
+]
+gap = "That `%override` is the exception is not shown with labels."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "after one that is refused, or after `back`, `mg`, `:i` and `d` in the same line"
+ge = [
+  "cli/test/completion-cases.jsonl",
+  "cli/src/Models/Completion.hs#nothing to complete",
+]
+gap = "The cases have a refused path, `mg` and `d`. Neither `back` nor `:i` is there."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "is offered when the candidates are not ready in about half a second"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#gives up on candidates that are not evaluated in time",
+  "cli/src/Executable/GraphEditor/Completion.hs#offers nothing after a prefix that does not finish compiling",
+]
+gap = "The tests give the wait themselves or do not measure it, so the half second is not checked."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "which includes a node file that cannot be read yet"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#does not wait for work that cannot be stopped where it is",
+]
+gap = "The test blocks a stand-in, not the read of a file."
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "Ctrl-C during it gives a new one at once"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#passes an interrupt on without waiting for such work",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "Of a path that reaches very many nodes or edges it looks at some"
+ge = [
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#reads some of the nodes of a path that reaches very many",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "a label is offered between quotes when it is not a plain word"
+ge = ["cli/src/Models/Completion.hs#quotes a label that is not a plain word"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "or begins with `--`, as options do"
+ge = [
+  "cli/src/Models/Completion.hs#quotes a label that a command would read as an option",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "In a quote that is not closed the label is completed and its quote closed"
+ge = ["cli/src/Models/Completion.hs#completes a label in a quote, closing it"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "the label continues the path to the group"
+ge = ["cli/src/Models/Completion.hs#in an open group"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "a space does not start a new path: after `ls (a ` only an operator can follow, and `/` is offered"
+ge = ["cli/src/Models/Completion.hs#offers / after a finished term"]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "it offers the files and directories whose path begins with what is typed, a `~` alone also as `~/`"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#offers the files and directories that begin with the path",
+  "cli/src/Executable/GraphEditor/Completion.hs#offers files whose name begins with ~ as well as ~/",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "Hidden files, and `./` and `../`, are offered once a `.` is typed"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#offers hidden files, . and .. once a . is typed",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
+text = "No space is added after a file"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#completes the path of :import without a space after it",
+]
+
+[[rule]]
+section = "2-queries"
+text = "A query never changes the graph by itself"
+ge = [
+  "cli/docs/commands.md#ls (@7/@8 | a)",
+  "cli/docs/commands.md#resolve a/(b & x)",
+]
+
+[[rule]]
+section = "2-queries"
+text = "prints `no targets`"
+ge = [
+  "cli/docs/commands.md#ls zz/@7",
+  "cli/test/golden/ge/path/small-rules.golden",
+]
+
+[[rule]]
+section = "2-queries"
+text = "`ls` names every node without a node file that an `@N` of its path refers to, before its result, whether or not a walk gets there"
+ge = [
+  "cli/docs/commands.md#ls zz/@7",
+  "cli/test/golden/ge/path/preview-nonexistent-node.golden",
+]
+
+[[rule]]
+section = "2-queries"
+text = "unless the side it is written in is dropped for tests that contradict each other"
+ge = ["cli/docs/commands.md#ls (@7/@8 | a)"]
+
+[[rule]]
+section = "2-queries"
+text = "The other queries say nothing about such a node: a path through it matches nothing"
+ge = ["cli/test/golden/ge/no-match/neighbours.golden"]
+
+[[rule]]
+section = "2-queries"
+text = "`tag @7 a` fails as `mk` does for a written node that does not exist"
+ge = ["cli/test/golden/ge/path/spec-tag-written-nodes.golden"]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "prints one line for each distinct way the *first walk* of the path was walked, in every alternative of a union"
+ge = [
+  "cli/docs/commands.md#ls a/c & b",
+  "cli/test/golden/ge/path/preview-selected-route.golden",
+]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "the labels of that walk and the node it ended at, followed by the node's tags and timestamp"
+ge = [
+  "cli/test/golden/ge/directives/mk-tag-targets.golden",
+  "cli/test/golden/ge/path/preview-selected-route.golden",
+]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "A reversed step is shown by its label alone, without the `~`"
+ge = ["cli/test/golden/ge/path/small-rules.golden"]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "Without a path, `ls` lists every edge out of the current node"
+ge = [
+  "cli/test/golden/ge/hello-world.golden",
+  "cli/test/golden/ge/damaged/one-shot-fsck-then-ls.golden",
+]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "Two lines can show the same labels and target when the walk went through different nodes on the way"
+ge = ["cli/docs/commands.md#ls a/c"]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "a walk that is not the first is not shown, however it went"
+ge = ["cli/docs/commands.md#ls b & a/c"]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "The time is when the node was last changed"
+ge = [
+  "cli/src/Models/Augmentation/Preview.hs#shows the modification time, without saying whether it is another",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists when nodes were last changed, and with --created when they were created",
+]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "`ls --created` shows when it was created instead"
+ge = [
+  "cli/src/Models/Augmentation/Preview.hs#shows the creation time instead",
+  "cli/test/golden/ge/path/ls-times.golden",
+]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "`ls --created --modified` shows both, in either order of the options with the creation time first"
+ge = [
+  "cli/src/Models/Augmentation/Preview.hs#shows both, the creation time first, at the same distance",
+  "cli/test/golden/ge/path/ls-times.golden",
+]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "`ls --modified` is the same as `ls`"
+formal = ["language/syntax.peg#ls", "language/syntax.peg#times"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/ls-times.golden",
+]
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "A node without a known time shows none; where only one of both is known, the other is a `-`"
+ge = [
+  "cli/src/Models/Augmentation/Preview.hs#shows both, the creation time first, at the same distance",
+]
+gap = "The case where only the creation time is known is not tested."
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "the earliest that a node has there is when it was created, and the latest when it was last changed"
+gap = "In path/ls-times.golden all times are of the same moment."
+
+[[rule]]
+section = "21-ls-and-preview"
+text = "Beside a time of the last hour, `ls` says there how many more the tree has for the node"
+ge = [
+  "cli/src/Models/Augmentation/Preview.hs#says how many more times the tree of dates has beside a recent change",
+]
+
+[[rule]]
+section = "22-cd"
+text = "`cd p` needs exactly one target and moves there"
+ge = [
+  "cli/docs/commands.md#cd a; nid",
+  "cli/test/golden/ge/directives/cd-targets.golden",
+]
+
+[[rule]]
+section = "22-cd"
+text = "otherwise it is an error naming the targets (none, or several)"
+ge = [
+  "cli/docs/commands.md#cd c",
+  "cli/docs/commands.md#ge -e 'mk q; cd zz; mk r'",
+]
+
+[[rule]]
+section = "22-cd"
+text = "the location does not change"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+
+[[rule]]
+section = "22-cd"
+text = "`nid` prints the current node"
+ge = ["cli/docs/commands.md#cd a; nid"]
+
+[[rule]]
+section = "22-cd"
+text = "`cd %origin` goes to the origin from anywhere, and `cd %system-nodes` to the root of the system nodes"
+ge = ["cli/test/golden/ge/directives/system-nodes.golden"]
+
+[[rule]]
+section = "23-rmnf"
+text = "deletes every target node, with all its edges"
+ge = ["cli/docs/commands.md#rmnf a", "cli/docs/commands.md#rmnf c"]
+
+[[rule]]
+section = "23-rmnf"
+text = "with no target it does nothing and prints nothing"
+ge = ["cli/test/golden/ge/no-match/neighbours.golden"]
+
+[[rule]]
+section = "23-rmnf"
+text = "if one is among the targets the command fails and deletes nothing, not the other targets either"
+ge = ["cli/test/golden/ge/damaged/rmnf-system-node.golden"]
+
+[[rule]]
+section = "23-rmnf"
+text = "`rmnf --dry-run p` deletes nothing and lists what `rmnf p` would delete: each target node, then each of their edges once"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#lists the nodes that rmnf would delete with their edges, each once",
+]
+
+[[rule]]
+section = "23-rmnf"
+text = "It refuses what `rmnf` refuses"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#refuses rmnf --dry-run of a system node as rmnf does",
+]
+
+[[rule]]
+section = "24-at"
+text = "expands `p` once, then runs `cmd` at each target in turn"
+ge = [
+  "cli/docs/commands.md#at * ls",
+  "cli/test/golden/ge/directives/at-targets-per-target.golden",
+]
+gap = "That `p` is expanded once is not shown by itself."
+
+[[rule]]
+section = "24-at"
+text = "none: nothing runs, silently"
+ge = ["cli/test/golden/ge/no-match/neighbours.golden"]
+
+[[rule]]
+section = "24-at"
+text = "`at p c1; c2` is `at p c1` and then `c2`, once, at the original node"
+formal = ["language/syntax.peg#at", "language/syntax.peg#sequence"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "24-at"
+text = "write `at p {c1; c2}` to run both at each target"
+formal = ["language/syntax.peg#at", "language/syntax.peg#term"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/docs/commands.md#at a {cd b; nid}",
+]
+
+[[rule]]
+section = "24-at"
+text = "are relative to the target, and their directives are expanded there"
+ge = ["cli/test/golden/ge/directives/at-targets-per-target.golden"]
+
+[[rule]]
+section = "24-at"
+text = "`at` adds no entry to it: inside `cmd`, `%history(0)` is the node `at` was run from and `%last` the node before that"
+ge = [
+  "cli/docs/commands.md#cd a; at b ls %last",
+  "cli/docs/commands.md#cd a; at b ls %history(0)",
+]
+
+[[rule]]
+section = "24-at"
+text = "Afterwards `at` restores the history"
+ge = ["cli/test/golden/ge/directives/at-restores-history.golden"]
+
+[[rule]]
+section = "24-at"
+text = "changes the history (`%history(0)` then names the node it moved to) but not the node the following commands of `cmd` run at"
+ge = [
+  "cli/docs/commands.md#at a {cd b; ls %history(0)}",
+  "cli/docs/commands.md#at a {cd b; mk q}",
+]
+
+[[rule]]
+section = "24-at"
+text = "`at` stops at the first target where `cmd` fails; what it did at the targets before stays"
+ge = [
+  "cli/test/golden/ge/damaged/one-shot-at-partly.golden",
+  "cli/docs/commands.md#ge -e 'at (a + c) {nid; cd ~a}'",
+]
+
+[[rule]]
+section = "24-at"
+text = "An `rm`, `mv` or `cp` whose path matches nothing at a target is no failure"
+ge = ["cli/test/golden/ge/no-match/at.golden", "cli/docs/commands.md#at * rm b"]
+gap = "Shown for `rm`; not looked for at `mv` and `cp`."
+
+[[rule]]
+section = "24-at"
+text = "is given once, not once per target"
+ge = ["cli/test/golden/ge/path/join-does-nothing.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "merges every node its arguments reach into one"
+ge = [
+  "cli/test/golden/ge/mg/several-arguments-several-nodes.golden",
+  "cli/test/golden/ge/mg.golden",
+]
+
+[[rule]]
+section = "25-mg"
+text = "It takes one argument or more, each of which must reach at least one node"
+ge = [
+  "cli/test/golden/ge/mg/not-single-node.golden",
+  "cli/test/golden/ge/mg/same-label.golden",
+]
+
+[[rule]]
+section = "25-mg"
+text = "the nodes must be two or more, a node reached more than once counted once"
+ge = [
+  "cli/test/golden/ge/mg/one-node.golden",
+  "cli/test/golden/ge/mg/duplicate-arguments.golden",
+]
+
+[[rule]]
+section = "25-mg"
+text = "which leaves one `foo` edge"
+ge = ["cli/test/golden/ge/mg/same-label.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "The nodes' edges are moved onto the one that survives (edges between merged nodes become loops)"
+ge = ["cli/test/golden/ge/mg-complex.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "the location is then the survivor"
+ge = [
+  "cli/test/golden/ge/mg/keep-first.golden",
+  "cli/docs/commands.md#mg c; nid",
+]
+
+[[rule]]
+section = "25-mg"
+text = "Only the edges that the survivor lacks are added to it, and its own edges and data are left as they are"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes only what mg changes: the survivor's other edges stay",
+]
+
+[[rule]]
+section = "25-mg"
+text = "which node survives doesn't depend on the arguments, and the others redirect to it"
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#moves every edge to the first node by id, wherever the other one stood",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+]
+
+[[rule]]
+section = "25-mg"
+text = "A system node (the origin, `tags`, …) is never merged away: if one of the nodes is one, it survives whatever the order of the arguments"
+ge = ["cli/test/golden/ge/mg/origin-survives.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "two system nodes, or `--keep` on another node, is an error that changes nothing"
+ge = ["cli/test/golden/ge/mg/origin-keep-error.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "`--keep` before one argument (at most one) marks the survivor, which keeps its NID and its data"
+formal = ["language/syntax.peg#kept"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/mg/keep-middle.golden",
+]
+
+[[rule]]
+section = "25-mg"
+text = "the other nodes' data is discarded with a warning"
+ge = ["cli/test/golden/ge/mg/keep-first.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "That argument must reach exactly one node"
+ge = ["cli/test/golden/ge/mg/not-single-node.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "Otherwise the first node of the first argument survives"
+ge = [
+  "cli/test/golden/ge/mg/several-arguments-several-nodes.golden",
+  "cli/docs/commands.md#mg c; nid",
+]
+
+[[rule]]
+section = "25-mg"
+text = "At most one of the nodes may then have data (an empty file is data too)"
+ge = [
+  "cli/test/golden/ge/mg/data-conflict.golden",
+  "cli/test/golden/ge/mg/empty-data.golden",
+]
+
+[[rule]]
+section = "25-mg"
+text = "the survivor takes it, whichever node it came from"
+ge = ["cli/test/golden/ge/mg/no-data-conflict.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "with data on several, nothing changes and the error suggests a `--keep`"
+ge = ["cli/test/golden/ge/mg/data-conflict.golden"]
+
+[[rule]]
+section = "25-mg"
+text = "or naming that node when its argument reaches others too"
+ge = ["cli/test/golden/ge/mg/same-label-data-conflict.golden"]
+
+[[skip]]
+section = "26-targetsp"
+why = "What `%targets(…)` means is listed in path-language.toml."
+
+[[rule]]
+section = "27-history-and-urls"
+text = "In one command line they are expanded when their command runs, so in `cd a; cd %last` the `%last` is the location before `cd a`"
+ge = [
+  "cli/docs/commands.md#cd a; cd %last; nid",
+  "cli/test/golden/ge/directives/seq-expands-in-order.golden",
+]
+
+[[rule]]
+section = "27-history-and-urls"
+text = "The import happens while the path is expanded, before the path is checked and before the command runs"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps the import of a URL on node files when its command fails",
+]
+gap = "That a refused path has imported its URL is not looked for here; the test has a command that fails."
+
+[[rule]]
+section = "27-history-and-urls"
+text = "On a graph of node files it stays even if the path is then refused or the command fails"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps the import of a URL on node files when its command fails",
+]
+gap = "A refused path is not tested, only a command that fails."
+
+[[rule]]
+section = "27-history-and-urls"
+text = "On a SQLite graph it is part of the command's one change and goes with the rest of the command if that fails"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL in the operation of the command that has it",
+]
+
+[[rule]]
+section = "27-history-and-urls"
+text = "for `at`, whose command is a change of its own at each target, the import of a URL in its path is a change of its own"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#imports a URL of at in the operation of each target, and nothing for one that fails",
+]
+gap = "The test has the URL in the command of `at`; one in the path of `at` was not confirmed."
+
+[[rule]]
+section = "27-history-and-urls"
+text = "Each distinct URL is fetched at most once per command line, however often it is written or expanded"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL once for a command line, also after its node was deleted",
+]
+
+[[rule]]
+section = "27-history-and-urls"
+text = "later uses take the node of the first import while that node exists"
+ge = [
+  "cli/src/Graph/Command.hs#reuses a cached node that exists",
+  "cli/src/Graph/Command.hs#imports again when the cached node was deleted",
+]
+
+[[rule]]
+section = "27-history-and-urls"
+text = "makes a second node of the one download"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL once for a command line, also after its node was deleted",
+  "cli/src/Graph/Command.hs#imports again when the cached node was deleted",
+]
+
+[[rule]]
+section = "27-history-and-urls"
+text = "The URL is used exactly as it is typed: for the download, as the label of its edge (on a SQLite graph in NFC, like every label) and to tell URLs apart"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL and labels its edge exactly as it was typed, in both stores",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores the fragment of a URL, and its text in NFC, but fetches it as typed",
+]
+
+[[rule]]
+section = "27-history-and-urls"
+text = "It begins with `http://` or `https://`, in any case, and a domain that isn't empty"
+formal = ["language/syntax.peg#url", "language/syntax.peg#domain"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+gap = "shared/syntax.json has no line whose domain is empty after `http://`."
+
+[[rule]]
+section = "27-history-and-urls"
+text = "letters such as `é` and brackets need no escapes"
+formal = ["language/syntax.peg#url-char"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores the fragment of a URL, and its text in NFC, but fetches it as typed",
+]
+
+[[rule]]
+section = "27-history-and-urls"
+text = "one followed by `;` or `)` needs a space before it"
+formal = ["language/syntax.peg#url", "language/syntax.peg#url-char"]
+ge = ["cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: "]
+
+[[rule]]
+section = "28-resolve"
+text = "shows how `p` resolves at the current node: the route patterns it compiles to and what each matched"
+ge = ["cli/test/golden/ge/path/resolve.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "With `--mode query`, the default, the path is resolved as every query resolves it"
+formal = ["language/syntax.peg#resolve", "language/syntax.peg#mode"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/docs/commands.md#resolve a/(b & x)",
+]
+
+[[rule]]
+section = "28-resolve"
+text = "with `--mode raw` it is resolved as written, so that the ends of the sides of a `&` need not meet"
+ge = ["cli/docs/commands.md#resolve --mode raw a/(b & x)"]
+
+[[rule]]
+section = "28-resolve"
+text = "gets a heading saying whether it matched"
+ge = ["cli/test/golden/ge/path/resolve.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "Those that matched come first, in the order that commands go through them"
+ge = [
+  "cli/test/golden/ge/path/resolve.golden",
+  "cli/test/golden/ge/path/mk-small-rules.golden",
+]
+
+[[rule]]
+section = "28-resolve"
+text = "`current` is the node the path starts at, `$0`, `$1`, … are the nodes a match is free to choose, `@id` is a node the path names"
+ge = ["cli/test/golden/ge/path/resolve.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "each step is a numbered pattern edge (`e0`, `e1`, …) with its label, `*` or regex"
+ge = ["cli/test/golden/ge/path/resolve.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "A `where` line gives the tests on vertices, if any"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "each with its solutions: a node for each variable, and the label taken by each edge whose label the pattern does not spell out"
+ge = ["cli/test/golden/ge/path/resolve.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "counted (one solution of every component), and the targets"
+ge = ["cli/test/golden/ge/path/resolve.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "After the alternatives come the nodes that resolving found missing"
+ge = ["cli/test/golden/ge/path/resolve.golden"]
+
+[[rule]]
+section = "28-resolve"
+text = "A list of more than 20 is cut short"
+
+[[rule]]
+section = "29-allp"
+text = "Every command takes it"
+ge = [
+  "cli/test/golden/ge/directives/all-tag.golden",
+  "cli/test/golden/ge/directives/all-note.golden",
+]
+gap = "Shown for `tag`, `mk` and `ls`, not for the others."
+
+[[rule]]
+section = "29-allp"
+text = "`tag #group/members/%all(*) q` tags `q` with every member, where `tag #group/members/* q` asks which one"
+ge = [
+  "cli/test/golden/ge/directives/all-tag.golden",
+  "cli/test/golden/ge/directives/all-ambiguous.golden",
+]
+
+[[rule]]
+section = "29-allp"
+text = "is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up"
+
+[[rule]]
+section = "29-allp"
+text = "again of the path that each round of expanding leaves"
+
+[[rule]]
+section = "29-allp"
+text = "a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256"
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "The edge is the *last step of the first walk*"
+ge = ["cli/docs/commands.md#rm a & b", "cli/docs/commands.md#rm b & a"]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "`rm` deletes that edge in every match; `mv` and `cp` move or copy it in every match"
+ge = ["cli/docs/commands.md#rm c", "cli/docs/commands.md#mv c @1"]
+gap = "`cp` with several matches is not shown."
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "`rn` and `cl` need exactly one *distinct first walk*: several matches that agree on the first walk are one"
+ge = [
+  "cli/docs/commands.md#rn (a & b/c) z",
+  "cli/docs/commands.md#rn (b/c & a) z",
+]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "no match is an error"
+ge = ["cli/test/golden/ge/path/edge-command-errors.golden"]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "The order of the conjuncts decides which edge that is, and so whether `rn` finds one"
+ge = [
+  "cli/test/golden/ge/path/rename-first-a.golden",
+  "cli/test/golden/ge/path/rename-first-b.golden",
+]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "A reversed step names the edge it walked: `rm ~a` at the target of an `a` edge deletes that edge"
+ge = [
+  "cli/test/golden/ge/path/rename-incoming.golden",
+  "cli/test/golden/ge/path/move-incoming.golden",
+]
+gap = "Shown for `rn`, `mv` and `cp`; `rm ~a` was not found."
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "A path whose first walk has no step (`rm (@ & a)`) is an error (`NoEdgeSelected`)"
+ge = [
+  "cli/test/golden/ge/path/remove-zero-edge-source.golden",
+  "cli/test/golden/ge/no-match/neighbours.golden",
+]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "change nothing and print a notice on stderr"
+ge = [
+  "cli/test/golden/ge/no-match/rm.golden",
+  "cli/test/golden/ge/no-match/mv.golden",
+  "cli/test/golden/ge/no-match/cp.golden",
+]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "the rest of a `;` line runs"
+ge = [
+  "cli/test/golden/ge/no-match/seq.golden",
+  "cli/docs/commands.md#rm zz; ls a",
+]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "`ge -e` exits with 0"
+ge = ["cli/test/golden/ge/one-shot/warning.golden"]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "`at p cmd` goes on to its other targets, where the path may match (the notice then names the target)"
+ge = ["cli/test/golden/ge/no-match/at.golden", "cli/docs/commands.md#at * rm b"]
+
+[[rule]]
+section = "3-the-edge-commands-rm-mv-cp-rn-cl"
+text = "A path of which some side of a union matches is a match, and prints nothing"
+ge = [
+  "cli/docs/commands.md#rm (a + zz)",
+  "cli/test/golden/ge/no-match/neighbours.golden",
+]
+
+[[rule]]
+section = "31-rm"
+text = "deletes the selected edge of every match"
+ge = ["cli/docs/commands.md#rm c", "cli/docs/commands.md#rm a/b"]
+
+[[rule]]
+section = "31-rm"
+text = "`rm --dry-run p` deletes nothing and lists the edges that `rm p` would delete, each once, also if several matches end in it"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#lists the edges that rm would delete, and deletes nothing",
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#lists an edge once that several walks end in",
+]
+
+[[rule]]
+section = "31-rm"
+text = "when the path matches nothing it gives the same notice"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#says rm --dry-run matched nothing as rm does",
+]
+
+[[rule]]
+section = "32-mv-and-cp"
+text = "moves the selected edge of every match so that it leaves from `q`'s target instead"
+ge = [
+  "cli/docs/commands.md#mv c @1",
+  "cli/test/golden/ge/path/move-selected-branch.golden",
+]
+
+[[rule]]
+section = "32-mv-and-cp"
+text = "for a reversed step, so that it arrives there"
+ge = [
+  "cli/test/golden/ge/path/move-incoming.golden",
+  "cli/test/golden/ge/path/copy-incoming.golden",
+]
+
+[[rule]]
+section = "32-mv-and-cp"
+text = "`cp p q` adds such an edge and keeps the original"
+ge = [
+  "cli/docs/commands.md#cp a/b c/@3",
+  "cli/test/golden/ge/path/copy-into-folder.golden",
+]
+
+[[rule]]
+section = "32-mv-and-cp"
+text = "`q` must reach exactly one node"
+ge = [
+  "cli/test/golden/ge/no-match/neighbours.golden",
+  "cli/docs/commands.md#mv zz qq",
+]
+
+[[rule]]
+section = "32-mv-and-cp"
+text = "is checked first: a bad `q` is an error even when `p` matches nothing"
+ge = [
+  "cli/docs/commands.md#mv zz qq",
+  "cli/test/golden/ge/no-match/neighbours.golden",
+]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "whose prefix (everything before that label) must reach exactly one node"
+ge = [
+  "cli/test/golden/ge/path/clone-to-prefix.golden",
+  "cli/test/golden/ge/path/rename-several-parents.golden",
+]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "the edge is recreated under that node with the new label, and the original is deleted (`cl` keeps it)"
+ge = ["cli/docs/commands.md#rn a z", "cli/docs/commands.md#cl a/b c/@3/z"]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "with a bare label the prefix is the current node, so `rn a z` renames `a` in place but `rn a/b z` moves the edge up to the current node"
+ge = ["cli/docs/commands.md#rn a/b z"]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "A reversed source step is the edge it walked; renamed to a forward label it is turned round, and to a reversed label (`~z`) it keeps its direction"
+ge = [
+  "cli/docs/commands.md#at a rn ~a z",
+  "cli/docs/commands.md#at a rn ~a ~z",
+  "cli/test/golden/ge/path/rename-incoming.golden",
+]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "the last step of its first walk is not a literal label (`*` or a regex: `DestinationLabelNotLiteral`), or it has no step at all (`@`: `NoDestinationLabel`)"
+ge = ["cli/test/golden/ge/path/edge-command-errors.golden"]
+gap = "A regex as the last step is not tested."
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "its prefix reaches no node, or a node test after the label fails (`NoDestinationParent`)"
+ge = [
+  "cli/test/golden/ge/path/edge-command-errors.golden",
+  "cli/test/golden/ge/path/rename-missing-destination.golden",
+]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "or it reaches several (`SeveralParents`; `--all-parents` then creates the edge under each)"
+ge = [
+  "cli/test/golden/ge/path/rename-several-parents.golden",
+  "cli/test/golden/ge/path/rename-all-parents.golden",
+  "cli/test/golden/ge/path/clone-all-parents.golden",
+]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "it matches through several alternatives of a union that would make different edges"
+ge = [
+  "cli/test/golden/ge/path/edge-command-errors.golden",
+  "cli/docs/commands.md#rn --all-parents a (c | d)/z",
+]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "A `*` in the prefix is one alternative with several parents and does work with `--all-parents`"
+ge = ["cli/docs/commands.md#rn --all-parents a */z"]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "Alternatives that come to the same edge are no error"
+ge = ["cli/test/golden/ge/path/rename-witnesses-one-parent.golden"]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "it tests the node at which the destination ends, which has to be the node at which the selected source walk ends"
+ge = [
+  "cli/docs/commands.md#rn a z/@1",
+  "cli/test/golden/ge/path/edge-command-errors.golden",
+]
+
+[[rule]]
+section = "33-rn-and-cl"
+text = "for a reversed last label it is the node the new edge leaves from, and for a reversed source step it is the source of the edge renamed"
+ge = [
+  "cli/docs/commands.md#rn a ~z/@1",
+  "cli/docs/commands.md#at @1 rn ~a z/@0",
+]
+
+[[rule]]
+section = "4-mk"
+text = "follows the edges that are there and creates the nodes and edges that are missing"
+ge = ["cli/docs/commands.md#mk a/b/c", "cli/docs/commands.md#mk x/@1/b"]
+
+[[rule]]
+section = "4-mk"
+text = "It then says how many it created; if the path already holds, that is `created 0 new nodes and 0 new edges`"
+ge = [
+  "cli/test/golden/ge/path/already-satisfied.golden",
+  "cli/docs/commands.md#mk a/b/c",
+]
+
+[[rule]]
+section = "4-mk"
+text = "`mk` does not append `/@`: the walks of a fork need not end at one node"
+ge = ["cli/docs/commands.md#mk a & b", "cli/docs/commands.md#mk (a & b)/@"]
+
+[[rule]]
+section = "4-mk"
+text = "one side is chosen for the whole path"
+ge = ["cli/test/golden/ge/path/union-mk-shared-default.golden"]
+
+[[rule]]
+section = "4-mk"
+text = "Every node `mk` creates is a new node with a new id"
+ge = ["cli/docs/commands.md#mk a/b/c"]
+
+[[rule]]
+section = "4-mk"
+text = "`mk` refuses them for their shape alone, before it reads the graph, also where the path already holds"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#but a refused path is refused also when it resolves: mk b + */*",
+  "cli/test/golden/ge/path/spec-mk-refused-whatever-the-limit.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "A step written after a join stands in every walk that comes to the join, and its distance is the greatest it has in them"
+ge = ["cli/docs/commands.md#mk (a/b & c)/@0/d/@2 & x/@0/d"]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "If there is one, it follows it. If there is none, it creates a new node and the edge to it"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/b with an a edge puts b under its node",
+  "cli/docs/commands.md#mk a/b/c",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "A step followed by `@N` goes to node `N`: along an edge if there is one, and along an edge it creates otherwise"
+ge = [
+  "cli/docs/commands.md#mk x/@1/b",
+  "cli/docs/commands.md#mk a/@2",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#write a/@1/b/@2 for node 1",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "to a node that one of them can follow an edge to, the others creating their edges to it"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a join takes a node one of its steps could follow an edge to",
+  "cli/test/golden/ge/path/walk-join-follows-or-asks.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "if none can follow an edge, to one new node"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#with none it creates one node with an edge for each step",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "The edge that one step of a join creates is never one that another step of the same join follows"
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "Two steps with the same label from the same node make one new node"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/b & a/c shares the a node",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "`mk a/b/@2` does not look for a node that already has a `b` edge to 2"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#with 1 -b-> 2, mk a/b/@2 creates 0 -a-> new1 -b-> 2",
+  "cli/test/golden/ge/path/walk-far-side-edge-not-followed.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "`mk a/b/@2 & c/b/@2` creates two nodes; write `(a & c)/@/b/@2` for one"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/b/@2 & c/b/@2 creates two nodes",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk (a & c)/@/b/@2 creates one",
+  "cli/test/golden/ge/path/walk-not-from-the-right.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "An edge that this command creates counts for a step like an edge of the graph, if the step that creates it is no further from the start of its walk than the step itself"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a & a/@2 creates only 0 -a-> 2",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/~a creates only 0 -a-> new1: it is still going left to right",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#the other way round the step follows: mk x/~x/a & a/@2",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "the first `a` is at distance 1 and does not see an edge that is created at distance 3"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a & b/~b/a/@2 creates all three: the first a is one step along, the edge is created three along",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#not an edge created further along the same route: mk a/~a/a/@2",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "The steps into a join are taken together, at the distance of the furthest of them"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a join is as far as the furthest of its steps: mk (x/y & a)/@ & a/@2",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "An edge that one of them creates counts for other steps at the distance of the step that created it"
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "Where steps might each create an edge that another of them could follow, in a circle, there is no such order, and `mk` refuses the path"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#steps that could follow each other's edges in a circle are refused",
+  "cli/test/golden/ge/path/walk-circle.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "Steps that ask for the same edge are no circle: they are taken together, and `mk a & a` creates one `a` edge"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a & a is one edge",
+  "cli/test/golden/ge/path/duplicate-conjunction-repair.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "`mk a/!{@1} & a/!{@1}` is one request, `mk a/!{@1} & a` is refused"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "A `*` or regex step follows any edge whose label matches and that counts by rule 6, existing or created"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk * & a creates only 0 -a-> new1",
+  "cli/test/golden/ge/path/walk-wildcard-follows-created.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "When it has to create an edge it has no label to create it with, and the command fails (`UnsupportedLabel`)"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a step that has to create one needs a label: mk *",
+  "cli/test/golden/ge/path/spec-mk-wildcard-label.golden",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "it does not fall back to another way of creating the path that needs no label"
+ge = [
+  "cli/test/golden/ge/path/spec-mk-alternative-label.golden",
+  "cli/docs/commands.md#mk * + a",
+]
+
+[[rule]]
+section = "41-what-a-step-does"
+text = "A way that needs a label but creates everything another way creates and more is dropped before that"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a label-needing superset of another possibility is not needed: mk a + a/*",
+  "cli/docs/commands.md#mk a + a/*",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "unless one way of creating the path is left by the rules below, it creates nothing, lists what it could create, and asks"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/b with two a edges lists both",
+  "cli/docs/commands.md#mk a/b",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "It makes no difference whether the edges are existing ones, ones this command creates, or both"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a & b & */c asks: c under the new a node or the new b node",
+  "cli/test/golden/ge/path/walk-existing-not-preferred.golden",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "write `@N` after the step for the node it should go to, or `!{@N}` for nodes it should not go to"
+ge = [
+  "cli/docs/commands.md#mk a/!{@1, @2}/b",
+  "cli/test/golden/ge/path/spec-mk-suggest-pin.golden",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "A join has a way for each node that one of its steps could go to"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#and asks when they could follow edges to different nodes",
+  "cli/test/golden/ge/path/walk-join-follows-or-asks.golden",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "The order of the steps is decided from the path alone, before the graph is read, so `mk` refuses the path"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#two a steps with different tests could follow each other's edge: mk a/!{@1}/b & a/c is refused",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "Writing the node the other `a` goes to leaves nothing to decide: `mk a/!{@1}/b & a/@1/c`"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#two a steps with different tests could follow each other's edge: mk a/!{@1}/b & a/c is refused",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "If the path already holds in some way, nothing is done"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#one that creates nothing means the path resolves",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a path that already resolves is a no-op: mk a + *",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "A way of creating the path that creates everything another way creates and more (up to the naming of new nodes) is not listed"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#not one that creates everything another creates and more",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "ways that create the same are listed once"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#equal ones count once: mk a + a/@",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a possibility is listed once, also with one much like it between its two walks",
+]
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "They are ordered by the number of nodes and edges created, then by a fixed order of their text"
+ge = [
+  "cli/test/golden/ge/path/union-mk-shared-default.golden",
+  "cli/test/golden/ge/path/tag-way-contains-another.golden",
+]
+gap = "That the order of the text is fixed is only seen in the lists of the golden tests."
+
+[[rule]]
+section = "42-when-a-step-has-several-edges-to-follow"
+text = "None means that the path cannot hold (`Unsatisfiable`"
+ge = [
+  "cli/test/golden/ge/path/mk-cannot-be-constructed.golden",
+  "cli/test/golden/ge/directives/empty-targets-note.golden",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "An ambiguous `mk` lists at most five ways and says how many more there are"
+ge = [
+  "cli/test/golden/ge/path/walk-more-than-five.golden",
+  "cli/test/golden/ge/path/chain-scoped-mk-no-spelling.golden",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "Each is shown as the walks of the path with every position at a node (existing nodes as `@N`, new nodes as `new1`, `new2`, …), then `creates:` with the edges"
+ge = [
+  "cli/docs/commands.md#mk a/b & a/c",
+  "cli/test/golden/ge/path/ambiguous-construction.golden",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "`use: mk …` with a path that creates exactly that"
+ge = [
+  "cli/src/Models/PathPattern/Suggest.hs#every line over the corpus creates exactly its possibility",
+  "cli/test/golden/ge/path/spec-mk-suggest-run.golden",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "The path is the written path with `@N` after each step that went to an existing node where it had several to go to"
+ge = [
+  "cli/src/Models/PathPattern/Suggest.hs#writes the node a step took: mk a/b with two a children",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "`!{@N, …}` naming the others after each step that went to the new one"
+ge = [
+  "cli/src/Models/PathPattern/Suggest.hs#excludes the other nodes for the created one: mk c & */b",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "It is written with `|` and `++` only (never `+`)"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+gap = "The lines of the test have no union left in them."
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "When the command ran at another node than the prompt's (inside `at`) the line is `use: at @N mk …`"
+ge = [
+  "cli/test/golden/ge/path/spec-mk-suggest-at.golden",
+  "cli/docs/commands.md#at a mk b/c",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "for `tag` it is a `tag` command"
+ge = ["cli/test/golden/ge/path/tag-sides-written-out.golden"]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "when the command was given `--max-repairs N` (5.2), the line gives it too"
+ge = ["cli/test/golden/ge/path/mk-max-repairs-is-the-commands.golden"]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "A line is only shown when running it creates exactly what it stands beside, and when it is not a path that `mk` refuses"
+ge = [
+  "cli/src/Models/PathPattern/Suggest.hs#every line over the corpus creates exactly its possibility",
+  "cli/src/Models/PathPattern/Suggest.hs#shows no line that no command runs: mk a/!{@2} & (l/a/(c & d) & b)/(e & f)",
+  "cli/src/Models/PathPattern/Suggest.hs#shows no line that would create something else: mk (a & b)/(@ + a)",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "Otherwise `(no command was found that creates just this)` is printed in its place"
+ge = ["cli/test/golden/ge/path/chain-scoped-mk-no-spelling.golden"]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "when the step could also have gone to another new node, which has no name to write"
+ge = [
+  "cli/src/Models/PathPattern/Suggest.hs#has no line where the other node is a created one: mk a & b & */c",
+  "cli/test/golden/ge/path/walk-wildcard-asks.golden",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "when the copies of a step went different ways"
+ge = [
+  "cli/src/Models/PathPattern/Suggest.hs#has no line where copies of a step went different ways: mk a/(b & c)",
+]
+
+[[rule]]
+section = "43-the-list-and-its-use-lines"
+text = "when the way's side of a `|` union has no spelling as a path without unions"
+ge = ["cli/test/golden/ge/path/chain-scoped-mk-no-spelling.golden"]
+
+[[rule]]
+section = "44-unions-in-mk"
+text = "no way of creating `mk (a + b)/(c & d)` mixes the sides between the copies"
+ge = [
+  "cli/docs/commands.md#mk (a + b)/(c & d)",
+  "cli/test/golden/ge/path/union-mk-shared-default.golden",
+]
+
+[[rule]]
+section = "44-unions-in-mk"
+text = "A `|` written in `mk` chooses per copy, and offers the mixed ways too"
+ge = ["cli/test/golden/ge/path/union-mk-shared-default.golden"]
+
+[[rule]]
+section = "44-unions-in-mk"
+text = "Where a side has several edges to follow, each is a way of its own: `mk (a/b ++ z)` with two `a` edges has three"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+
+[[rule]]
+section = "45-nodes-written-by-their-id"
+text = "a way of creating the path that would need a node `@N` that does not exist is no way"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a side of a union that needs one is no possibility; the others are",
+]
+
+[[rule]]
+section = "45-nodes-written-by-their-id"
+text = "If that leaves none, `mk` fails (`MissingNodes`) and changes nothing"
+ge = [
+  "cli/docs/commands.md#ge -e 'mk a/@7'",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#every written node that does not exist is named: mk a/@7/b/@8 & c/@2",
+  "cli/test/golden/ge/path/spec-mk-written-node.golden",
+]
+
+[[rule]]
+section = "45-nodes-written-by-their-id"
+text = "A side of a union that needs such a node is left out, and the other sides are created as if it were not written"
+ge = [
+  "cli/docs/commands.md#mk a/@7 + b",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a side of a union that needs one is no possibility; the others are",
+]
+
+[[rule]]
+section = "45-nodes-written-by-their-id"
+text = "a note names the side left out and the node, also when the path already holds, and also after the list of an ambiguous `mk`"
+ge = [
+  "cli/test/golden/ge/path/mk-left-out-side.golden",
+  "cli/test/golden/ge/path/spec-mk-written-node-other-side.golden",
+]
+
+[[rule]]
+section = "45-nodes-written-by-their-id"
+text = "This is not so for a side that `mk` refuses for its shape: that refuses the whole path"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a side with such a shape refuses the path, though another could be built: mk (c ++ b) & ~b",
+]
+
+[[rule]]
+section = "45-nodes-written-by-their-id"
+text = "A node inside `!{…}` need not exist"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a node that is only excluded is no obstacle: mk a/!{@7}",
+  "cli/docs/commands.md#mk a/!{@7}",
+]
+
+[[rule]]
+section = "45-nodes-written-by-their-id"
+text = "every node `mk` creates hangs by an edge from the graph"
+ge = [
+  "cli/test/golden/ge/path/mk-current-node-deleted.golden",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#nor is the node it stands on created",
+]
+gap = "No test states it for all paths."
+
+[[rule]]
+section = "46-tag"
+text = "is `mk p/./@T`, where `T` is the one node that `q` reaches"
+ge = [
+  "cli/docs/commands.md#tag #todo a/b",
+  "cli/test/golden/ge/path/tag-sides-written-out.golden",
+]
+
+[[rule]]
+section = "46-tag"
+text = "none or several is an error, section 2"
+ge = ["cli/test/golden/ge/path/edge-command-errors.golden"]
+
+[[rule]]
+section = "46-tag"
+text = "`tag #todo a/b` tags the target of `a/b` with `todo`, creating the tag node if needed"
+ge = ["cli/docs/commands.md#tag #todo a/b"]
+
+[[rule]]
+section = "46-tag"
+text = "estimates the size of `p` as typed (4.8), and refuses and fails as `mk` does"
+ge = [
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+  "cli/test/golden/ge/path/spec-tag-written-nodes.golden",
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#does not refuse a path at the limit, though its edges to the target are more",
+]
+
+[[rule]]
+section = "46-tag"
+text = "takes `--max-repairs N` before `p`"
+formal = ["language/syntax.peg#tag", "language/syntax.peg#repairs"]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/mk-max-repairs-is-the-commands.golden",
+]
+
+[[rule]]
+section = "46-tag"
+text = "When some match of `p` already has every end linked to `T`, `tag` changes nothing"
+ge = ["cli/test/golden/ge/path/tag-already-holds.golden"]
+
+[[rule]]
+section = "46-tag"
+text = 'Otherwise it does not choose between several ways, and lists them as `mk` does (4.3), each with the `""` edges it creates'
+ge = [
+  "cli/test/golden/ge/path/tag-several-matches.golden",
+  "cli/test/golden/ge/path/tag-sides-written-out.golden",
+]
+
+[[rule]]
+section = "46-tag"
+text = "It asks when `p` matches in several ways"
+ge = ["cli/test/golden/ge/path/tag-several-matches.golden"]
+
+[[rule]]
+section = "46-tag"
+text = "when `p` matches one way but could also be created another way"
+ge = ["cli/test/golden/ge/path/tag-prefix-holds-one-way.golden"]
+
+[[rule]]
+section = "46-tag"
+text = "when a way creates what another creates and more"
+ge = ["cli/test/golden/ge/path/tag-way-contains-another.golden"]
+
+[[rule]]
+section = "46-tag"
+text = "To tag with every match of a path, write `%all(…)`"
+ge = ["cli/test/golden/ge/directives/all-tag.golden"]
+
+[[rule]]
+section = "46-tag"
+text = "`tag` does not say how much it created"
+ge = [
+  "cli/test/golden/ge/directives/tag-history.golden",
+  "cli/docs/commands.md#tag #todo a/b",
+]
+
+[[rule]]
+section = "46-tag"
+text = "When it creates something, the target and the nodes it created get the same timestamp"
+ge = ["cli/test/golden/ge/directives/mk-tag-targets.golden"]
+
+[[rule]]
+section = "46-tag"
+text = "when it changes nothing, no timestamp is added"
+ge = ["cli/test/golden/ge/path/tag-already-holds.golden"]
+
+[[rule]]
+section = "46-tag"
+text = "On a SQLite graph several tag nodes `@tags/t` are one tag, so `tag #t q` uses the first of them by id and does not ask"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#tags with the first of several nodes that are one tag",
+]
+
+[[rule]]
+section = "46-tag"
+text = "If `T` has no node file, the edge into it is not written"
+ge = ["cli/test/golden/ge/damaged/missing-file-tag.golden"]
+
+[[rule]]
+section = "47-one-command-after-another"
+text = "It does (call these paths the *class*) when `q` begins with a step, both commands decide without asking, and the path writes no label twice and has no `*` or regex"
+ge = [
+  "cli/src/Models/PathPattern/WalkSpec.hs#leaves what mk p/q alone leaves, where no label is written twice, but for the exception",
+]
+
+[[rule]]
+section = "47-one-command-after-another"
+text = "After `mk a & b`, `mk (a & b)/@` asks at which of the two new nodes they meet"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+
+[[rule]]
+section = "47-one-command-after-another"
+text = "`mk a` cannot know that the `a` was to lead to node 2, so its node is left over"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#but not cut just before @N: mk a then mk a/@2/(a & b) leaves an extra edge",
+  "cli/test/golden/ge/path/walk-staging-cut-before-node.golden",
+]
+
+[[rule]]
+section = "47-one-command-after-another"
+text = "**A step finds an edge that `mk p` created further from the start**"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#nor when the first command adds an edge beside one that a step of its own follows",
+  "cli/docs/commands.md#mk b & c/~c/b/@4 ; mk (b & c/~c/b/@4)/b",
+]
+
+[[rule]]
+section = "47-one-command-after-another"
+text = "after which the `*` of `mk (*/a & c/b)/d` has three"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#nor when a * finds the edges that the first command created",
+]
+
+[[rule]]
+section = "47-one-command-after-another"
+text = "`mk (x & @)/i/(l & @)/@/b` decides alone, but asks after `mk (x & @)/i/(l & @)/@`"
+ge = [
+  "cli/src/Models/PathPattern/WalkSpec.hs#with no union: 1 -x-> 1, 1 -x-> 5 and (x & @)/i/(l & @)/@/b",
+]
+
+[[rule]]
+section = "47-one-command-after-another"
+text = "`mk p/q` may ask, listing the way that `mk p/q` alone takes, and beside it only ways that alone are dropped"
+ge = [
+  "cli/src/Models/PathPattern/WalkSpec.hs#leaves what mk p/q alone leaves, where no label is written twice, but for the exception",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "a refused path is refused whatever the graph holds, also where it already holds, and nothing is changed"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a refused path is refused whatever the graph holds",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#but a refused path is refused also when it resolves: mk b + */*",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "`tag` refuses the same paths"
+ge = ["cli/test/golden/ge/path/mk-refused-shapes.golden"]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "Where several shapes are found, the message is about the first of them in the order below, in the first alternative that has one"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "of how many steps its walks have over all its alternatives is more than 256"
+ge = [
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#refuses a path over the limit",
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#does not refuse a path at the limit, though its edges to the target are more",
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "it counts a union that a fork copies as if each copy took a side of its own, also a `+` or `++`"
+ge = [
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+  "cli/test/golden/ge/path/mk-refusal-as-typed.golden",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "A walk leaves a node that is not written and comes back to it"
+ge = ["cli/test/golden/ge/path/mk-refused-shapes.golden"]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "A `*` or regex step is one of several steps into a node that is not written, as in `(* & a)/@`"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a * is not one of several steps into an unnamed node: mk (~* & b)/@ is refused",
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "An alternative has more than one `*` or regex step, counting each copy that a fork makes"
+ge = [
+  "cli/docs/commands.md#mk */(a & b)",
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "Steps might each create an edge that another of them could follow (4.1, rule 7), so there is no order to take them in"
+ge = [
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+  "cli/test/golden/ge/path/walk-circle.golden",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "A step and its reverse from one node: `mk a & ~a`"
+ge = [
+  "cli/test/golden/ge/path/mk-refused-shapes.golden",
+  "cli/docs/commands.md#mk a/!{@0} & ~a/!{@0}",
+]
+gap = "The two commands, `mk a ; mk ~a`, are not run."
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "A join and another conjunct with one of its labels"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a join and a step that could follow its edge: mk (a & b)/@ & a is refused",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "A step that a fork copies, where one copy has a test: `mk i/(!{@1} & f)`"
+ge = [
+  "cli/src/Graph/PathPattern/ExecutionSpec.hs#is suggested where every copy comes the same way",
+  "cli/docs/commands.md#mk i/@/(!{@1} & f)",
+]
+gap = "The test has `p/b/(c & !{@0})`, which has a step before it."
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "at node 0, `mk (a & b)/@ & @0/a` is refused as `mk (a & b)/@ & a` is, while run at another node it is built"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#the current node is the same written by its id: mk (a & b)/@ & @0/a",
+  "cli/docs/commands.md#at @2 mk (a & b)/@ & @0/a",
+]
+
+[[rule]]
+section = "48-paths-that-mk-refuses-for-their-shape"
+text = "A side of a union that has one of these shapes refuses the whole path, though the other sides could be built"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a side with such a shape refuses the path, though another could be built: mk (c ++ b) & ~b",
+]
+
+[[skip]]
+section = "5-settings-and-limits"
+why = "An introduction: `%override` is listed in path-language.toml, the settings and limits under 4.8 and 5.2 to 5.4."
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "groups written one after the other multiply their walks"
+ge = ["cli/test/golden/ge/path/union-many-alternatives.golden"]
+gap = "The test has one group after a union. No test counts the walks of several groups."
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "It prints `^C`, and nothing else unless the line had changed the graph by then"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#says nothing when at is interrupted before it has written anything",
+  "cli/src/Executable/GraphEditor.hs#says nothing when the first command of a line is interrupted before it writes",
+]
+gap = "The printed `^C` is not checked."
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "Then a note follows for each part of the line that wrote, as after a failure (section 6), saying what stays"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#says how many commands of a line had run when it is interrupted",
+  "cli/src/Executable/GraphEditor.hs#says at which targets at had changed the graph when it is interrupted",
+  "cli/src/Executable/GraphEditor.hs#says that the interrupted command had written, also the first of a line",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "An `ls` or `at` of a URL counts as writing, since it imports the URL"
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "so does a data file that the editor of `vi` changed"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#says that vi had changed the data file when the line is interrupted",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "are written whole before the interrupt takes effect, never half"
+ge = [
+  "cli/src/DAL/Interpreters/GraphEditingSpec.hs#is written for all of them before an interrupt ends the change",
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#of a swap, at the signals ",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "`at` leaves the REPL at the node it was at, also when it is interrupted"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#leaves the REPL where it was when at is interrupted",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "A Ctrl-C at a half-typed line, or while TAB completion works, gives a new prompt"
+ge = [
+  "cli/src/Executable/GraphEditor/Completion.hs#passes an interrupt on without waiting for such work",
+  "cli/src/Executable/GraphEditor.hs#takes ctrl-c in the thread that asks, not in the session",
+]
+gap = "The tests are of the parts. None types half a line in a REPL and reads the next prompt."
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "one right after Enter stops that line's command"
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "ends at an interrupt**, by the signal, as an interrupted program does"
+ge = ["cli/src/Executable/GraphEditor.hs#ends by the signal and prints nothing"]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "prints nothing of its own but the notes above, on stderr"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#ends by the signal and prints nothing",
+  "cli/src/Executable/GraphEditor.hs#says what the line had changed, at SIGTERM and SIGHUP as at an interrupt",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "A second interrupt ends it without the notes, though not in the middle of a change"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#ends at the second Ctrl-C after what cleans up, also when it is stuck",
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#of a swap, at the signals ",
+]
+gap = "That the notes are left out at the second interrupt is not checked."
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "end `ge` as an interrupt does, with the notes and the damage warning on stderr"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#says what the line had changed, at SIGTERM and SIGHUP as at an interrupt",
+]
+gap = "The damage warning is checked for an interrupt only."
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "It ends at once where the terminal takes its output, and otherwise within about half a second"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#ends by SIGTERM in time when nothing takes what it has to say",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "A second signal ends it without those waits"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#ends at a second SIGTERM without waiting for what it has to say",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "A signal that `ge` was started ignoring (SIGHUP under `nohup`) stays ignored"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#stays when it gets a signal that it was started to ignore",
+]
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "what is queued for it is discarded, and the terminal is left discarding output"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#ends by SIGTERM in time while it writes when it leads its session and nobody reads",
+]
+gap = "The test checks that `ge` ends in time, not the flag that the terminal is left with."
+
+[[rule]]
+section = "51-what-a-path-compiles-to"
+text = "damage that the line had read past by then is still warned of"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#warns of the damage that the line had read past",
+]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "`n` edges at each of `k` steps are `n^k` walks, and every one is walked before any is dropped"
+ge = [
+  "cli/test/golden/ge/path/mk-limit-counts-walks.golden",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#walks that are not listed count",
+]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "stops with an error (`TooManyRepairs`), nothing changed, as soon as there are more than the limit"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#one under it is an error",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#stops a path with more walks at once",
+  "cli/test/golden/ge/path/spec-mk-too-many-repairs.golden",
+]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "5000, unless the option `--max-repairs N`, given before the path, says otherwise"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#stops a path with more walks at once",
+  "cli/test/golden/ge/path/mk-limit-counts-walks.golden",
+]
+gap = "The tests take the default from the code (`defaultMaxRepairs`); none would fail if it were not 5000."
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "`N` a positive number, or `unlimited`"
+formal = [
+  "language/syntax.peg#repairs",
+  "language/syntax.peg#unlimited",
+  "language/syntax.peg#positive",
+]
+ge = [
+  "cli/src/Models/Command/SyntaxSpec.hs#reads as the grammar does: ",
+  "cli/test/golden/ge/path/spec-mk-too-many-repairs.golden",
+]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "A path that already holds is found to hold whatever the limit"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#with more walks than the default",
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#with a limit of one",
+]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "Writing `@N` after a step leaves it one node to go to and divides the count"
+ge = ["cli/test/golden/ge/path/mk-limit-counts-walks.golden"]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "Steps that have one edge to follow, or none, do not multiply anything"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#a step with one edge to follow is one walk, however many there are",
+]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "The count is of walks made, not of ways listed"
+ge = [
+  "cli/src/Models/PathPattern/ResiduateSpec.hs#walks that are not listed count",
+  "cli/test/golden/ge/path/mk-limit-counts-walks.golden",
+]
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "another command reads it as a path and fails to parse"
+ge = ["cli/test/golden/ge/path/spec-mk-too-many-repairs.golden"]
+gap = "Shown for `ls`."
+
+[[rule]]
+section = "52-walks---max-repairs"
+text = "The `use:` lines of an ambiguous `mk` are confirmed within the command's limit"
+ge = [
+  "cli/src/Models/PathPattern/Suggest.hs#walks each line within the command's limit",
+]
+
+[[rule]]
+section = "53-overrideplus---p"
+text = "the innermost override wins"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#the innermost override wins, and | and ++ are unaffected",
+]
+
+[[rule]]
+section = "53-overrideplus---p"
+text = "`|` and `++` written in `p` are unaffected"
+ge = [
+  "cli/src/Models/PathPattern/CompileSpec.hs#the innermost override wins, and | and ++ are unaffected",
+]
+gap = "Only a `++` is in the test, no `|`."
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "With `label-texts = skip`, the default, it skips the label, and the command says how many labels were skipped (`label-text-missing`, or `label-text-not-readable` with what is wrong with each file)"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes on without a label text that it can't read, and says why",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "A command that changes the graph and needs one node or edge is refused if a regex skips a label in the path of it"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "Such paths are both paths of `rn` and `cl` (with `--all-parents` only the first), the last argument of `mv`, `cp` and `tag`, the path of `sd` and `swd`, an argument of `mg` with `--keep`, and the path of `mk` and the first of `tag`, outside a `%all(…)`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+]
+gap = "`cl` is tested with the label in its first path only."
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "Write the label by its id there, wait for the texts if they are only missing on this device, or write `label-texts = skip` around the regex to go on without the label"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#waits for the texts of the one place that a path leads to if it says so",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "What takes every match goes on with those it finds: `rm`, `rmnf`, `at`, the first argument of `mv` and `cp`, and the other arguments of `mg`. So does `cd`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "With `label-texts = wait` the command has the sync service download the texts that the regexes in `p` need, and waits for them"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "also for a regex inside a `%targets(…)` in `p`"
+gap = "The test has the override inside `%targets(…)`, not around it."
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "Around the whole path of an `ls`, it also waits for the texts of the labels that are listed"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "If a text doesn't come within 30 seconds"
+ge = ["cli/src/DAL/Log/Wants.hs#gives up after a while, but leaves the want"]
+gap = "The 30 seconds are not checked, nor a command that gives up."
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "if the sync service isn't running, or if nothing can bring the text (its file can't be read, or the graph isn't synced), the command fails and changes nothing"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#waits for the texts of the one place that a path leads to if it says so",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "The innermost override wins"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips labels without their texts in a regex, or waits for the texts",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "A text over 64 KiB is never read for a regex, so that label is skipped and counted too, also with `label-texts = wait`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips a label whose text is too long in a regex, and says so only there",
+]
+
+[[rule]]
+section = "54-overridelabel-texts---p"
+text = "The refusal above holds for it as well"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#skips a label whose text is too long in a regex, and says so only there",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "are not failures, nor is an `ls` that finds no targets"
+ge = [
+  "cli/test/golden/ge/one-shot/warning.golden",
+  "cli/src/Executable/GraphEditor.hs#is 0 for a command that only warns",
+  "cli/docs/commands.md#ls zz/@7",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "the error is printed on stderr (a parse error on stdout) and the next line is read"
+ge = [
+  "cli/test/golden/ge/path/spec-mk-too-many-repairs.golden",
+  "cli/test/golden/ge/mg/not-single-node.golden",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "with 0 when every command ran, with 1 when one failed or the line does not parse"
+ge = [
+  "cli/test/golden/ge/one-shot/success.golden",
+  "cli/test/golden/ge/one-shot/error.golden",
+  "cli/test/golden/ge/one-shot/parse-error.golden",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "the commands after it are not run, and what the commands before it did stays, which a note after the error says"
+ge = [
+  "cli/test/golden/ge/one-shot/seq-stops-at-error.golden",
+  "cli/docs/commands.md#ge -e 'mk q; cd zz; mk r'",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "The same holds inside the braces of an `at` block"
+ge = ["cli/docs/commands.md#ge -e 'at (a + c) {nid; cd ~a}'"]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "`at` adds a note of its own that names those targets"
+ge = [
+  "cli/test/golden/ge/damaged/one-shot-at-partly.golden",
+  "cli/docs/commands.md#ge -e 'at (a + c) {nid; cd ~a}'",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "They fail when they find or leave damage, which is for the exit code, and do not stop the line"
+ge = [
+  "cli/test/golden/ge/damaged/one-shot-fsck-then-fix.golden",
+  "cli/test/golden/ge/damaged/one-shot-fix-not-repaired.golden",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "On a SQLite graph `fsck` also fails if it couldn't check all"
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a file that can't be read",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "prints the changes instead of writing them, and leaves the node files as they were"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#says what a change would delete, then what it would write, by file name",
+]
+gap = "The tests use `-e`, not the REPL."
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "it prints a `would delete at path: …` line for each node file that it would delete, then a `would write: …` line for each that it would write, then a `delete data for …` line for the data of each node that would be deleted"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#says what a change would delete, then what it would write, by file name",
+  "cli/docs/commands.md#ge --dry-run -e 'rm a'",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "`mk` says `would create …` instead of `created …`"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#says what mk would create, and creates nothing",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "`fix --dry-run` lists the repairs and nothing more"
+ge = ["cli/test/golden/ge/damaged/fix-dry-run.golden"]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "`fix` under `ge --dry-run` lists them and then `Would write node: …` lines"
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "a later command of the line sees the graph as it was and not as the earlier ones would have left it"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#says what mk would create, and creates nothing",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "writes its standard output a line at a time, also into a pipe or a file"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#has written what the line printed when SIGTERM ends it",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "`ge -e` fails (`output-failed`) with exit status 1, and runs nothing more of the line"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#fails, and says why, when its output cannot be written",
+  "cli/src/Executable/GraphEditor.hs#does not go on with the line when what a command prints cannot be written",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "with standard error closed as well it says nothing"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#fails at once when its standard output and error are both closed",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "The REPL reports it as that command's error and reads the next line"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#reports output that could not be written as what it is",
+]
+gap = "That the REPL reads the next line is not shown."
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "`ge` ends by SIGPIPE (exit status 141 to a shell), as such a program does, and says nothing; the REPL does the same"
+ge = [
+  "cli/src/Executable/GraphEditor.hs#ends by SIGPIPE, not with success, when the reader of its output has gone",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "A standard input that is closed is the end of the input: the REPL says `Goodbye!` and ends"
+ge = ["cli/test/golden/ge/path/mk-small-rules.golden"]
+gap = "Every golden test of the REPL ends so at the end of its input; none has a standard input that is closed from the start."
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "every edge is recorded in the file of each of its two nodes"
+ge = [
+  "cli/test/golden/ge/hello-world.golden",
+  "cli/test/golden/ge/damaged/fsck-every-kind.golden",
+]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "Files that contradict each other, are missing or cannot be read are *damage*"
+ge = ["cli/test/golden/ge/damaged/fsck-every-kind.golden"]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "is refused before it writes anything if the node files it read or would write are damaged (`damaged-graph`, with a line for each finding)"
+ge = [
+  "cli/test/golden/ge/damaged/missing-file-rm.golden",
+  "cli/test/golden/ge/damaged/missing-file-cp.golden",
+  "cli/test/golden/ge/damaged/id-mismatch-mk.golden",
+]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "What a command read in any of its steps counts for every change it then makes"
+ge = [
+  "cli/test/golden/ge/damaged/one-decision-garbage.golden",
+  "cli/test/golden/ge/damaged/one-shot-decision-mg-targets-missing.golden",
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs# writes nothing past ",
+]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "The refusal is of that change only, and what the command wrote before it stays, as on a `;` line"
+ge = [
+  "cli/test/golden/ge/damaged/one-shot-at-partly.golden",
+  "cli/test/golden/ge/damaged/id-mismatch-seq.golden",
+]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "A command that only **reads** goes on and warns (`damaged-graph` too) when the command line is done"
+ge = [
+  "cli/test/golden/ge/damaged/missing-file-ls.golden",
+  "cli/test/golden/ge/damaged/one-shot-decision-at-ls-lone-record.golden",
+]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "also when the line fails or is interrupted"
+ge = [
+  "cli/src/DAL/Interpreters/GraphEditingSpec.hs#warns of the damage it read however the command line ends",
+  "cli/src/Executable/GraphEditor.hs#warns of the damage that the line had read past",
+]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "`fsck` reads every node file and lists all damage"
+ge = ["cli/test/golden/ge/damaged/fsck-every-kind.golden"]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "`fix` repairs what it can and says what it cannot"
+ge = [
+  "cli/test/golden/ge/damaged/fix-every-kind.golden",
+  "cli/test/golden/ge/damaged/fix-id-in-doubt.golden",
+]
+
+[[rule]]
+section = "7-damaged-graphs"
+text = "On a SQLite graph `fsck` checks the database, and says what helps; `fix` repairs nothing there"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#checks a graph with fsck, and says that fix is for node files",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#finds tables that aren't what the log gives:",
+]
+
+[[skip]]
+section = "8-known-rough-edges"
+why = "What the build does and what is undecided about it. None of it is a rule that a port should keep."
+
+[[skip]]
+section = "known-bugs"
+why = "Known bugs, which a port should not have."

@@ -252,5 +252,12 @@
   {"line": "ls * @000000000002", "tree": null},
   {"line": "ls !{%origin}", "tree": null},
   {"line": "ls a%origin", "tree": null},
-  {"line": "ls ~.", "tree": ["ls", ["modified"], ["~", ["label", null, "mdW7mzTB3E8C"]]]}
+  {"line": "ls ~.", "tree": ["ls", ["modified"], ["~", ["label", null, "mdW7mzTB3E8C"]]]},
+  {"line": "rmnf a", "tree": ["rmnf", false, ["label", "a"]]},
+  {"line": "set-data a", "tree": ["set-data", ["label", "a"]]},
+  {"line": "swap-data a", "tree": ["swap-data", ["label", "a"]]},
+  {"line": ":import a b", "tree": ["import", "a b"]},
+  {"line": "cl --all-parents a b", "tree": ["alias", true, ["label", "a"], ["label", "b"]]},
+  {"line": "ls http://", "tree": null},
+  {"line": "ls https://a.b/é[1]", "tree": ["ls", ["modified"], ["url", "https://a.b/é[1]"]]}
 ]

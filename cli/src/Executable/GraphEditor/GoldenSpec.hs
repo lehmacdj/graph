@@ -715,6 +715,9 @@ spec_dryRun = againIfGeIsKilled do
       unpack (decodeUtf8 out)
         `shouldContain` "would create 1 new node and 1 new edge"
       unpack (decodeUtf8 out) `shouldNotContain` "created 1 new node"
+      -- and the next command doesn't see it either
+      (_, line, _) <- runGe directory ["--dry-run", "-e", "mk a/b ; ls a/b"] ""
+      unpack (decodeUtf8 line) `shouldContain` "no targets"
       directoryAsItIs directory `shouldReturn` before
       -- and what it says when it does create them
       (_, out', _) <- runGe directory ["-e", "mk a/b"] ""

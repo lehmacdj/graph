@@ -1,0 +1,95 @@
+==========graph==========
+0 -a-> 1
+0 -a-> 2
+3 -a-> 1
+4
+5
+==========input==========
+cd a
+nid
+mk (a/b ++ z)
+mk (a/b + z)/c
+at @000000000003 mk a/!{@000000000001} & a
+at @000000000003 mk a/!{@000000000001} & a/!{@000000000001}
+at @000000000004 {mk a & b; mk (a & b)/@}
+at @000000000005 mk (* & a)/@ & */x & */y
+resolve zz | a
+resolve a/!{@000000000002}
+==========stdout==========
+g> g> @000000000000
+g> g> g> g> created 1 new node and 1 new edge
+g> created 2 new nodes and 2 new edges
+g> g> alternative 1 of 2: matched at @0
+  current -e0 "a"-> $0
+  component 1: variables $0; edges e0: 2 solutions
+    $0 = @1
+    $0 = @2
+  2 witnesses; targets: @1, @2
+alternative 2 of 2: no match
+  current -e0 "zz"-> $0
+g> alternative 1 of 1: matched at @0
+  current -e0 "a"-> $0
+  where $0 is not @2
+  component 1: variables $0; edges e0: 1 solution
+    $0 = @1
+  1 witness; targets: @1
+g> Goodbye!
+==========stderr==========
+cd needs a path that resolves to a single node
+but it resolved to: [@000000000001,@000000000002]
+This path can be created in 3 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.
+  1. @000000000000 -"a"-> @000000000001 -"b"-> new1
+    creates: @000000000001 -"b"-> new1
+    use: mk a/@000000000001/b
+  2. @000000000000 -"a"-> @000000000002 -"b"-> new1
+    creates: @000000000002 -"b"-> new1
+    use: mk a/@000000000002/b
+  3. @000000000000 -"z"-> new1
+    creates: @000000000000 -"z"-> new1
+    use: mk z
+
+This path can be created in 3 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.
+  1. @000000000000 -"a"-> @000000000001 -"b"-> new1 -"c"-> new2
+    creates: @000000000001 -"b"-> new1, new1 -"c"-> new2
+    use: mk a/@000000000001/b/c
+  2. @000000000000 -"a"-> @000000000002 -"b"-> new1 -"c"-> new2
+    creates: @000000000002 -"b"-> new1, new1 -"c"-> new2
+    use: mk a/@000000000002/b/c
+  3. @000000000000 -"z"-> new1 -"c"-> new2
+    creates: @000000000000 -"z"-> new1, new1 -"c"-> new2
+    use: mk z/c
+
+These steps could each follow an edge that another of them creates, so mk has no order to take them in: `a/!{@000000000001}` and `a`. Write the node a step should go to (/@N after it), or create them with separate commands. Nothing was changed. (CircularSuppliers)
+This path can be created in 2 ways; nothing was changed. To choose one, write @N after a step for the node it should go to, or !{@N} for nodes it should not, or keep one side of a +.
+  1. @000000000004 -"a"-> @w4P7BSd8jU2v & @000000000004 -"b"-> @w4P7BSd8jU2v
+    creates: @000000000004 -"a"-> @w4P7BSd8jU2v
+    use: at @000000000004 mk (a/@w4P7BSd8jU2v & b/@w4P7BSd8jU2v)/@
+  2. @000000000004 -"a"-> @w4VxcgSm0Js6 & @000000000004 -"b"-> @w4VxcgSm0Js6
+    creates: @000000000004 -"b"-> @w4VxcgSm0Js6
+    use: at @000000000004 mk (a/@w4VxcgSm0Js6 & b/@w4VxcgSm0Js6)/@
+
+Note: the command before this one in the line had already run; what it did stays.
+The step `*` has no label and meets `a` at a node that is not written, and mk does not use a step without a label to choose such a node. If it means the same edge as another step into the node, leave it out; otherwise write its label, or write the node where the steps meet (/@N). Nothing was changed. (WildcardJoin)
+==========graph-dump==========
+@000000000000{out=[@000000000001 via "a", @000000000002 via "a"], in=[@0daCJjMrQel8 via "origin"]}
+@000000000001{out=[], in=[@000000000000 via "a", @000000000003 via "a"]}
+@000000000002{out=[], in=[@000000000000 via "a"]}
+@000000000003{out=[@000000000001 via "a", @O8OhMSVtjevt via "a"], in=[]}
+@000000000004{out=[@w4VxcgSm0Js6 via "a", @w4P7BSd8jU2v via "b"], in=[]}
+@000000000005{out=[], in=[]}
+@0daCJjMrQel8{out=[@zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@DQ1KCJgauHiV{out=[@sYumkceKpoAh via "01"], in=[@Pqf7kGOdKJIr via "01"]}
+@O8OhMSVtjevt{out=[], in=[@sYumkceKpoAh via "00:00:00.000000000000", @000000000003 via "a"]}
+@Pqf7kGOdKJIr{out=[@DQ1KCJgauHiV via "01"], in=[@S00KkOYoVpFu via "1970"]}
+@S00KkOYoVpFu{out=[@Pqf7kGOdKJIr via "1970"], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@sYumkceKpoAh{out=[@O8OhMSVtjevt via "00:00:00.000000000000", @w4P7BSd8jU2v via "00:00:01.000000000000", @w4VxcgSm0Js6 via "00:00:01.000000000000"], in=[@DQ1KCJgauHiV via "01"]}
+@w4P7BSd8jU2v{out=[], in=[@sYumkceKpoAh via "00:00:01.000000000000", @000000000004 via "b"]}
+@w4VxcgSm0Js6{out=[], in=[@sYumkceKpoAh via "00:00:01.000000000000", @000000000004 via "a"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========
