@@ -81,6 +81,55 @@ import Testing
         #expect(try await store.nodeExists(node(1)))
     }
 
+    /// `ge` has the same cases (SQLiteGraphSpec.hs).
+    @Test func tellsAGraphWithoutItsDatabase() throws {
+        let hash = String(repeating: "ab", count: 32)
+        let blob = "blobs/ab/\(hash)"
+        let cases: [(files: [String], isMissing: Bool)] = [
+            ([], false), ([".DS_Store", "notes.json", "x.data"], false),
+            (["blobs/"], false), (["blobs"], false),
+            (["blobs/photo.jpg", "blobs/ab/x", "blobs/cd/\(hash)", "blobs/\(hash)"], false),
+            (["blobs/ab/\(hash.uppercased())"], false),
+            ([blob], true), ([blob, ".DS_Store", "notes.json"], true),
+            (["graph.sqlite3-wal", "blobs/"], true), (["graph.sqlite3-shm"], true),
+            (["graph.sqlite3-journal"], true), (["sync.lock"], true),
+            (["long-write.lock"], true), (["waiting-edit.lock"], true),
+            ([blob, "sync.lock", "000000000000.json"], false), ([blob, "0daCJjMrQel8.data"], false),
+            ([blob, "sync.lock", "graph.sqlite3"], false),
+        ]
+        for (index, (files, isMissing)) in cases.enumerated() {
+            let directory = scratch.root.appending(path: "\(index)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for name in files {
+                let file = directory.appending(path: name)
+                try FileManager.default.createDirectory(
+                    at: name.hasSuffix("/") ? file : file.deletingLastPathComponent(),
+                    withIntermediateDirectories: true)
+                if !name.hasSuffix("/") { try Data("x".utf8).write(to: file) }
+            }
+            #expect(LogStore.lacksDatabase(directory) == isMissing, "\(files)")
+            guard isMissing else { continue }
+            let before = try contents(of: directory)
+            #expect(throws: GraphStoreError.databaseMissing(directory)) {
+                try LogStore(at: directory, options: scratch.options)
+            }
+            #expect(throws: GraphStoreError.databaseMissing(directory)) {
+                try LogStore.create(at: directory, options: scratch.options)
+            }
+            #expect(try !LogStore.isFree(directory))
+            #expect(try contents(of: directory) == before)
+        }
+        #expect(!LogStore.lacksDatabase(scratch.root.appending(path: "nowhere")))
+    }
+
+    /// All that is in a directory, with the bytes of the files.
+    private func contents(of directory: URL) throws -> [String: Data?] {
+        let names = try FileManager.default.subpathsOfDirectory(atPath: directory.path)
+        return Dictionary(uniqueKeysWithValues: names.map {
+            ($0, try? Data(contentsOf: directory.appending(path: $0)))
+        })
+    }
+
     @Test func createsNothingInICloudDrive() throws {
         let drive = scratch.root.appending(path: "Library/Mobile Documents")
         try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)

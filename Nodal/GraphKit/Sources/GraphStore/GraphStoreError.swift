@@ -7,6 +7,8 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     /// The directory has no `graph.sqlite3`, or only what an interrupted
     /// creation left.
     case notAGraph(URL)
+    /// The directory is a graph's, but its `graph.sqlite3` is gone.
+    case databaseMissing(URL)
     /// Creating a graph where one already exists.
     case alreadyExists(URL)
     /// iCloud Drive would damage the database of a graph there.
@@ -59,6 +61,13 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
                 + "(\(code & 0xff == SQLITE_FULL ? "disk-full, " : "")sqlite-error \(code): \(message))"
         case .notAGraph(let url):
             return "\(url.path) is not a SQLite graph: its graph.sqlite3 is missing or empty"
+        case .databaseMissing(let url):
+            // `ge` says the same (DAL/SQLite/Database.hs).
+            return "The graph at \(url.path) can't be opened: its database, graph.sqlite3, is missing "
+                + "(database-missing). Nothing was written. Put the whole directory back from a "
+                + "backup, not only that file. Or, if the graph is synced, join it again in a new "
+                + "directory. Keep this one until all is there again, since it can hold files that "
+                + "are nowhere else"
         case .alreadyExists(let url):
             return "A graph already exists at \(url.path)"
         case .inICloudDrive(let url):

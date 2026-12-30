@@ -6,12 +6,16 @@
 //
 
 import Foundation
+import GraphLogStore
+import GraphStore
 
 actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
     private let basePath: URL
     private let filePresenterManager: FilePresenterManager
 
     init(basePath: URL, filePresenterManager: FilePresenterManager) async throws {
+        // The system nodes would make it a graph of node files.
+        guard !LogStore.lacksDatabase(basePath) else { throw GraphStoreError.databaseMissing(basePath) }
         self.basePath = basePath
         self.filePresenterManager = filePresenterManager
         metadataCache = ConcurrentCache(

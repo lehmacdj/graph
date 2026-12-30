@@ -112,6 +112,7 @@ backUpGraph source' target' = readably Backup do
   where
     absolute = fmap dropTrailingPathSeparator . makeAbsolute
     refuseOther source = do
+      refuseMissingDatabase source
       isDirectory <- doesDirectoryExist source
       isNodeFiles <- if isDirectory then doesNodeExist source nilNID else pure False
       throwIO . OtherError $

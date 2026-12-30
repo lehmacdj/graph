@@ -4,6 +4,7 @@ module DAL.SQLite.Database
   ( -- * The database
     databaseFileName,
     isSQLiteGraph,
+    refuseMissingDatabase,
     openDatabase,
     openDatabaseReadOnly,
     openConnection,
@@ -59,7 +60,9 @@ import Database.SQLite3.Bindings.Types (CError (..), encodeError)
 import Error.Interrupt (fromExceptionVia)
 import Error.UserError
 import GHC.IO.Exception (IOException (ioe_filename))
+import Models.NID
 import MyPrelude
+import System.Directory (doesPathExist, listDirectory)
 import System.Posix.Files (getFileStatus, isRegularFile)
 
 -- | The name of the database in the directory of a SQLite graph
@@ -74,6 +77,42 @@ isSQLiteGraph :: FilePath -> IO Bool
 isSQLiteGraph dir =
   (isRegularFile <$> getFileStatus (dir </> databaseFileName)) `catch` \e ->
     if isPermissionError e then throwIO e {ioe_filename = Just dir} else pure False
+
+-- | Refuse a directory that is a SQLite graph whose database is gone, and no
+-- graph of node files: it has what only a SQLite graph has beside its database.
+-- An empty @blobs@ doesn't count, since an interrupted creation can leave one
+-- without a database. GraphKit decides and says the same
+-- (GraphLogStore/LogStore.swift, GraphStore/GraphStoreError.swift).
+refuseMissingDatabase :: FilePath -> IO ()
+refuseMissingDatabase dir = do
+  let blobs = dir </> "blobs"
+      hasBlob folder = any (isBlobIn folder) <$> namesIn (blobs </> folder)
+      isOfGraph =
+        anyM (doesPathExist . (dir </>)) own
+          <||> (namesIn blobs >>= anyM hasBlob . filter ((== 2) . length))
+  -- The database is looked for after that, since another program can be creating
+  -- the graph, and node files last, since listing many takes long.
+  whenM (isOfGraph <&&> (not <$> isSQLiteGraph dir) <&&> (not . any isOfNode <$> namesIn dir))
+    $ throwIO . OtherError
+    $ "the graph at "
+      <> pack dir
+      <> " can't be opened: its database, "
+      <> pack databaseFileName
+      <> ", is missing (database-missing). Nothing was written. Put the whole"
+      <> " directory back from a backup, not only that file. Or, if the graph is"
+      <> " synced, join it again in a new directory. Keep this one until all is there"
+      <> " again, since it can hold files that are nowhere else"
+  where
+    anyM f = foldr ((<||>) . f) (pure False)
+    namesIn folder = listDirectory folder `catch` \(_ :: IOException) -> pure []
+    own =
+      map (databaseFileName <>) ["-wal", "-shm", "-journal"]
+        <> ["sync.lock", "long-write.lock", "waiting-edit.lock"]
+    isBlobIn folder name =
+      length name == 64 && folder `isPrefixOf` name && all (`elem` ("0123456789abcdef" :: String)) name
+    isOfNode name =
+      let (stem, extension) = break (== '.') name
+       in extension `elem` [".json", ".data"] && isJust (readMay ('@' : stem) :: Maybe NID)
 
 -- | A connection to the database of the graph in this directory, with the
 -- 'connectionSettings'

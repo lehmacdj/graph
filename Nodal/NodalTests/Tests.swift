@@ -7,6 +7,7 @@
 
 @testable import Nodal
 import Foundation
+import enum GraphStore.GraphStoreError
 import Testing
 
 @Test(
@@ -42,6 +43,42 @@ func fakeNID(_ n: Int, representation: String) {
         withExtendedLifetime(updates) {}
     }
     #expect(await subscribers() == 0)
+}
+
+/// Only the directory of a SQLite graph whose database is gone is refused, and nothing is written.
+@Test func aGraphWithoutItsDatabaseIsNoGraphOfNodeFiles() async throws {
+    let files = FileManager.default
+    let hash = String(repeating: "ab", count: 32)
+    let origin = "000000000000.json"
+    for (names, isRefused) in [
+        (["blobs/ab/\(hash)", "sync.lock"], true), ([], false), ([".DS_Store", "blobs/photo.jpg"], false),
+        ([origin, "sync.lock"], false),
+    ] {
+        let directory = files.temporaryDirectory.appending(path: "NoDatabaseTests-\(UUID().uuidString)")
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        for name in names {
+            let file = directory.appending(path: name)
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: file)
+        }
+        func contents() throws -> [String: Data?] {
+            Dictionary(uniqueKeysWithValues: try files.subpathsOfDirectory(atPath: directory.path).map {
+                ($0, try? Data(contentsOf: directory.appending(path: $0)))
+            })
+        }
+        let before = try contents()
+        func open() async throws {
+            _ = try await FilesystemGraphRepository(
+                basePath: directory, filePresenterManager: FilePresenterManager.shared)
+        }
+        if isRefused {
+            await #expect(throws: GraphStoreError.databaseMissing(directory)) { try await open() }
+            #expect(try contents() == before)
+        } else {
+            try await open()
+            #expect(files.fileExists(atPath: directory.appending(path: origin).path))
+        }
+    }
 }
 
 /// A graph of node files in a new temporary directory, with a node that links to a node whose

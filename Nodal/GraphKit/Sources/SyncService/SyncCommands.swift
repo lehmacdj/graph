@@ -290,6 +290,9 @@ func checkGraph(at path: String) throws {
     if access("\(path)/graph.sqlite3", F_OK) != 0, [EACCES, EPERM].contains(errno) {
         throw GraphStoreError.fileSystem(path: path, errno: errno)
     }
+    if LogStore.lacksDatabase(URL(filePath: path, directoryHint: .isDirectory)) {
+        throw GraphStoreError.databaseMissing(URL(filePath: path, directoryHint: .isDirectory))
+    }
     throw FileManager.default.fileExists(atPath: path)
         ? ServiceError.notASQLiteGraph(path) : ServiceError.noGraphDirectory(path)
 }

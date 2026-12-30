@@ -141,6 +141,41 @@ public actor LogStore {
             atPath: directory.appending(path: databaseFileName).path)
     }
 
+    /// Whether this is a SQLite graph whose database is gone, and no graph of node files: it has
+    /// what only a SQLite graph has beside its database. An empty `blobs` folder doesn't count,
+    /// since an interrupted creation can leave one without a database. `ge` decides the same
+    /// (DAL/SQLite/Database.hs).
+    public static func lacksDatabase(_ directory: URL) -> Bool {
+        func names(in folder: URL) -> [String] {
+            (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        }
+        func isBlob(_ name: String, in folder: String) -> Bool {
+            name.utf8.count == 64 && name.hasPrefix(folder)
+                && name.utf8.allSatisfy { "0123456789abcdef".utf8.contains($0) }
+        }
+        func isThere(_ name: String) -> Bool {
+            access(directory.appending(path: name).path, F_OK) == 0
+        }
+        let own = ["-wal", "-shm", "-journal"].map { databaseFileName + $0 } + [
+            EngineLock.url(forGraph: directory).lastPathComponent,
+            Announcement.Kind.longWrite.rawValue, Announcement.Kind.waitingEdit.rawValue,
+        ]
+        let blobs = directory.appending(path: "blobs")
+        guard own.contains(where: isThere)
+            || names(in: blobs).contains(where: { folder in
+                folder.utf8.count == 2
+                    && names(in: blobs.appending(path: folder)).contains { isBlob($0, in: folder) }
+            })
+        else { return false }
+        // After that, since another program can be creating the graph. Without permission to look,
+        // the database may be there.
+        guard !isThere(databaseFileName), errno == ENOENT else { return false }
+        // Last, since listing many takes long.
+        return !names(in: directory).contains { name in
+            [".json", ".data"].contains { name.hasSuffix($0) && NodeID(String(name.dropLast(5))) != nil }
+        }
+    }
+
     /// Creates a graph in a directory that is missing or empty, and not in iCloud Drive or on
     /// a network drive. It goes on with a database that an interrupted creation left without
     /// tables.
@@ -156,6 +191,8 @@ public actor LogStore {
     ) throws -> LogStore {
         try options.places.check(directory)
         if FileManager.default.fileExists(atPath: directory.path) {
+            // SQLite would delete the WAL that is left, which can hold the last edits.
+            guard !lacksDatabase(directory) else { throw GraphStoreError.databaseMissing(directory) }
             guard try hasOnlyDatabase(directory) else {
                 throw GraphStoreError.alreadyExists(directory)
             }
@@ -196,7 +233,7 @@ public actor LogStore {
     /// creation left.
     public static func isFree(_ directory: URL) throws -> Bool {
         guard FileManager.default.fileExists(atPath: directory.path) else { return true }
-        guard try hasOnlyDatabase(directory) else { return false }
+        guard try hasOnlyDatabase(directory), !lacksDatabase(directory) else { return false }
         return try !isGraph(directory) || isEmpty(openDatabase(in: directory, create: false))
     }
 
@@ -256,7 +293,10 @@ public actor LogStore {
     /// Opens an existing graph, unless it is being removed from this device. This writes
     /// nothing, and with `readOnly` nothing else does either.
     public init(at directory: URL, options: Options, readOnly: Bool = false) throws {
-        guard Self.isGraph(directory) else { throw GraphStoreError.notAGraph(directory) }
+        guard Self.isGraph(directory) else {
+            throw Self.lacksDatabase(directory)
+                ? GraphStoreError.databaseMissing(directory) : .notAGraph(directory)
+        }
         self.directory = directory
         self.options = options
         isReadOnly = readOnly

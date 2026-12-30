@@ -27,6 +27,7 @@ import DAL.SQLite.Database
     graphMaintenance,
     inMaintenance,
     isSQLiteGraph,
+    refuseMissingDatabase,
   )
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.ByteString (hGet)
@@ -407,6 +408,8 @@ graphDirInitialization program graphDir options = do
     failWith
       "a graph directory called backup is written ./backup, since ge backup\
       \ <graph> <new directory> copies a graph (graph-named-backup)"
+  -- before --new, which would make a graph of node files there
+  refuseMissingDatabase graphDir
   graphDirExists <- doesDirectoryExist graphDir
   let makesSQLiteGraph = isJust options.importNodeFiles || options.createNew && options.sqlite
   -- these say themselves what is wrong with the place

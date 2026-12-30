@@ -20,6 +20,7 @@ import DAL.SQLite.Database
     execute,
     executeScript,
     query,
+    refuseMissingDatabase,
   )
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
@@ -687,6 +688,75 @@ spec_sqliteGraph = againIfGeIsKilled do
     created `shouldBe` 0
     (found, out, _) <- ge dir ["-e", "ls a"]
     (found, "a" `B.isInfixOf` out) `shouldBe` (0, True)
+  -- GraphKit has the same cases (LogStoreTests.swift)
+  it "refuses a graph whose database is gone, and no other directory" $ inScratch \scratch -> do
+    let blobName = mconcat (List.replicate 32 "ab") :: FilePath
+        blob = "blobs/ab" </> blobName
+        make dir files = do
+          createDirectory dir
+          for_ files \name ->
+            if "/" `isSuffixOf` name
+              then createDirectoryIfMissing True (dir </> name)
+              else do
+                createDirectoryIfMissing True (takeDirectory (dir </> name))
+                writeFile (dir </> name) ("x" :: ByteString)
+        contents dir =
+          sort <$> listDirectory dir
+            >>= fmap concat . traverse \name -> do
+              let path = dir </> name
+              isDirectory <- doesDirectoryExist path
+              if isDirectory then ((path, "") :) <$> contents path else (\bytes -> [(path, bytes)]) <$> readFile path
+        missing =
+          [ [blob],
+            [blob, ".DS_Store", "notes.json"],
+            ["graph.sqlite3-wal", "blobs/"],
+            ["graph.sqlite3-shm"],
+            ["graph.sqlite3-journal"],
+            ["sync.lock"],
+            ["long-write.lock"],
+            ["waiting-edit.lock"]
+          ]
+        others =
+          [ [],
+            [".DS_Store", "notes.json", "x.data"],
+            ["blobs/"],
+            ["blobs"],
+            ["blobs/photo.jpg", "blobs/ab/x", "blobs/cd" </> blobName, "blobs" </> blobName],
+            ["blobs/ab" </> mconcat (List.replicate 32 "AB")],
+            [blob, "sync.lock", "000000000000.json"],
+            [blob, "0daCJjMrQel8.data"],
+            [blob, "sync.lock", "graph.sqlite3"]
+          ]
+    for_ (zip [0 :: Int ..] missing) \(i, files) -> do
+      let dir = scratch </> ("missing" <> show i)
+      make dir files
+      refuseMissingDatabase dir `shouldThrow` \(e :: SomeException) -> "(database-missing)" `isInfixOf` show e
+    for_ (zip [0 :: Int ..] others) \(i, files) -> do
+      let dir = scratch </> ("other" <> show i)
+      make dir files
+      refuseMissingDatabase dir
+    let dir = scratch </> "missing0"
+        new = scratch </> "new"
+    before <- contents dir
+    for_
+      [ [dir, "-e", "ls"],
+        [dir, "-e", "fsck"],
+        [dir, "-e", "fix"],
+        [dir, "--dry-run", "-e", "nid"],
+        ["--new", dir, "-e", "nid"],
+        ["--new", "--sqlite", dir, "-e", "nid"],
+        ["--import-node-files", dir, new],
+        ["backup", dir, new]
+      ]
+      \arguments -> do
+        (code, out, err) <- geNew arguments
+        (arguments, code, out) `shouldBe` (arguments, 1, "")
+        decodeUtf8 err `shouldSatisfy` (("(database-missing)" :: Text) `isInfixOf`)
+    contents dir `shouldReturn` before
+    doesPathExist new `shouldReturn` False
+    -- a new graph of node files beside files of the user
+    (code, _, _) <- geNew ["--new", scratch </> "other4", "-e", "nid"]
+    code `shouldBe` 0
   it "refuses --new --sqlite where something is" $ inScratch \scratch -> do
     writeFile (scratch </> "file") ("x" :: ByteString)
     (code, _, err) <- geNew ["--new", "--sqlite", scratch, "-e", "nid"]

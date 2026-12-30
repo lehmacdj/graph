@@ -20,7 +20,7 @@ import DAL.Log.NewGraph
 import DAL.Log.Operation (Content)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (runRawGraphWithPath)
-import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query)
+import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query, refuseMissingDatabase)
 import Data.Map.Strict qualified as Map
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime)
 import Effect.IOWrapper.FileTypeOracle (askForTypes, examineFile)
@@ -209,7 +209,8 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
     whenM ((isInterrupt e &&) . not <$> readIORef isDone) $
       sayErr "\nnothing was imported, and nothing was changed"
   where
-    noGraphAt source =
+    noGraphAt source = do
+      refuseMissingDatabase source
       failWith $ "there is no graph of node files at " <> pack source <> " (no-graph-directory)"
 
 -- | If this action fails, first run the other, which fails if the source has

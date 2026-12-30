@@ -260,6 +260,29 @@ func eventually(
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
     }
 
+    @Test func refusesAGraphWithoutItsDatabase() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        for name in ["graph.sqlite3", "graph.sqlite3-wal", "graph.sqlite3-shm"] {
+            try? FileManager.default.removeItem(atPath: mac.path("g/\(name)"))
+        }
+        try Data().write(to: URL(filePath: mac.path("g/sync.lock")))
+        let before = try FileManager.default.subpathsOfDirectory(atPath: mac.path("g")).sorted()
+        let configured = try Data(contentsOf: mac.configuration.url)
+        for words in [
+            ["status", "g"], ["add", "g"], ["add", "g"] + mac.remote, ["rebuild", "g"],
+            ["rebuild", "g", "--into", "new"],
+        ] {
+            let (status, text) = try await mac.run(words)
+            #expect(status == 1, "\(words)")
+            #expect(text.contains("(database-missing)"), "\(words): \(text)")
+        }
+        #expect(try FileManager.default.subpathsOfDirectory(atPath: mac.path("g")).sorted() == before)
+        #expect(try Data(contentsOf: mac.configuration.url) == configured)
+        #expect(!FileManager.default.fileExists(atPath: mac.path("new")))
+    }
+
     @Test func aFolderWithoutPermissionIsNoGraphOfNodeFiles() async throws {
         let mac = Mac()
         _ = try await mac.create("g")
