@@ -388,24 +388,11 @@ $ at @1 rn ~a z/@0
 
 ## 4. `mk`
 
-`mk p` makes the path hold from the current node: it walks `p` from
-left to right, follows the edges that are there and creates the nodes
-and edges that are missing. It then says how many it created; if the
-path already holds, that is `created 0 new nodes and 0 new edges`.
-`mk` does not append `/@`: the walks of a fork need not end at one
-node (`mk a & b` makes an `a` edge and a `b` edge). A `+` in `mk` is
-`++`: one side is chosen for the whole path. A path with `%never` in a
-walk cannot hold and is an error.
+`mk p` makes the path hold from the current node: it walks `p` from left to right, follows the edges that are there and creates the nodes and edges that are missing. It then says how many it created; if the path already holds, that is `created 0 new nodes and 0 new edges`. `mk` does not append `/@`: the walks of a fork need not end at one node. A `+` in `mk` is `++`: one side is chosen for the whole path. A path with `%never` in a walk cannot hold and is an error.
 
-Every node `mk` creates is a new node with a new id. It never creates
-a node whose id is written in the path: `mk a/@7` when there is no node
-7 is an error (4.5).
+Every node `mk` creates is a new node with a new id. It never creates a node whose id is written in the path: `mk a/@7` when there is no node 7 is an error (4.5).
 
-`mk` walks the path once, from left to right, and takes every step
-after the steps whose edges it might follow (4.1). Some paths have no
-such order, or are more than that walk is made for; `mk` refuses them
-for their shape alone, before it reads the graph, also where the path
-already holds, and says what to write instead (4.8).
+`mk` walks the path once, and takes every step after the steps whose edges it might follow (4.1). Some paths have no such order, or are more than that walk is made for; `mk` refuses them for their shape alone, before it reads the graph, also where the path already holds, and says what to write instead (4.8).
 
 ```ge
 graph: 0
@@ -418,154 +405,48 @@ $ mk a & b
 created 2 new nodes and 2 new edges
 + 0 -a-> O8OhMSVtjevt
 + 0 -b-> Pqf7kGOdKJIr
-$ mk a/b & a/c
-created 3 new nodes and 3 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ O8OhMSVtjevt -b-> Pqf7kGOdKJIr
-+ O8OhMSVtjevt -c-> DQ1KCJgauHiV
 $ mk (a & b)/@
 created 1 new node and 2 new edges
 + 0 -a-> O8OhMSVtjevt
 + 0 -b-> O8OhMSVtjevt
-$ mk x/@/(c & d)
-created 3 new nodes and 3 new edges
-+ 0 -x-> O8OhMSVtjevt
-+ O8OhMSVtjevt -c-> Pqf7kGOdKJIr
-+ O8OhMSVtjevt -d-> DQ1KCJgauHiV
-$ mk ~a
-created 1 new node and 1 new edge
-+ O8OhMSVtjevt -a-> 0
-$ mk a/%never
-This path cannot be constructed: each of its alternatives has a test that a
-    node already there fails (such as an @N naming another node, or %never,
-    which no node passes), and creating nodes and edges cannot change that.
-    Nothing was changed. (Unsatisfiable)
 ```
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2
-$ mk a/b
-created 0 new nodes and 0 new edges
 $ mk a/b/c
 created 1 new node and 1 new edge
 + 2 -c-> O8OhMSVtjevt
-$ mk a/(b & c)
-created 1 new node and 1 new edge
-+ 1 -c-> O8OhMSVtjevt
 $ mk a/@2
 created 0 new nodes and 1 new edge
 + 0 -a-> 2
 $ mk x/@1/b
 created 0 new nodes and 1 new edge
 + 0 -x-> 1
-$ mk a/!{@1}
-created 1 new node and 1 new edge
-+ 0 -a-> O8OhMSVtjevt
 ```
 
 ### 4.1 What a step does
 
-`mk` walks every walk of the path from its start, one step at a time.
-A step's **distance** is how many steps it is from the start of its
-walk: in `x/~x/a` the `a` is at distance 3. A step written after a
-join stands in every walk that comes to the join, and its distance is
-the greatest it has in them: in `(a/b & c)/@0/d` the `d` is at
-distance 3.
+`mk` walks every walk of the path from its start, one step at a time. A step's **distance** is how many steps it is from the start of its walk: in `x/~x/a` the `a` is at distance 3. A step written after a join stands in every walk that comes to the join, and its distance is the greatest it has in them: in `(a/b & c)/@0/d` the `d` is at distance 3.
 
-1. Standing on a node, a step looks for an edge with its label and
-   direction at that node: an edge of the graph, or one that this
-   command creates (rule 6 says which of those). If there is one, it
-   follows it. If there is none, it creates a new node and the edge to
-   it. If there are edges to several nodes, see 4.2.
-2. A step followed by `@N` goes to node `N`: along an edge if there is
-   one, and along an edge it creates otherwise. Node `N` has to exist
-   (4.5).
-3. The steps into a join (`/@` or `/!{…}`) go together: to a node
-   that one of them can follow an edge to, the others creating their
-   edges to it; or, if none can follow an edge, to one new node. The
-   edge that one step of a join creates is never one that another step
-   of the same join follows.
-4. Two steps with the same label from the same node make one new node
-   (`a/b & a/c` creates one `a` edge).
-5. Nothing is decided from the far end. With `1 -b-> 2`, `mk a/b/@2`
-   does not look for a node that already has a `b` edge to 2: it
-   creates `0 -a-> new -b-> 2`. Write `a/@1/b/@2` for node 1.
-   `mk a/b/@2 & c/b/@2` creates two nodes; write `(a & c)/@/b/@2` for
-   one.
-6. The walks of a path are walked at the same pace. An edge that this
-   command creates counts for a step like an edge of the graph, if the
-   step that creates it is no further from the start of its walk than
-   the step itself. `mk a & a/@2` creates only `0 -a-> 2`: both steps
-   are at distance 1. `mk a/~a` creates only `0 -a-> new` (the `~a`
-   walks back along it). `mk x/~x/a & a/@2` creates `0 -x-> new` and
-   `0 -a-> 2`: the `a` at distance 3 follows the edge created at
-   distance 1. But `mk a & b/~b/a/@2` creates `0 -a-> new`,
-   `0 -b-> new` and `0 -a-> 2`: the first `a` is at distance 1 and
-   does not see an edge that is created at distance 3. Nor does it in
-   `mk a/~a/a/@2`, which creates both `0 -a-> new` and `0 -a-> 2`. The
-   steps into a join are taken together, at the distance of the
-   furthest of them: they follow the edges created that far from the
-   start or nearer. An edge that one of them creates counts for other
-   steps at the distance of the step that created it.
-7. Every step is taken after the steps that might create an edge it
-   could follow, so no step has to wait for another or be taken again.
-   Where steps might each create an edge that another of them could
-   follow, in a circle, there is no such order, and `mk` refuses the
-   path (`CircularSuppliers`, 4.8): `mk a & ~a`, in which the `a` could
-   follow the edge the `~a` creates and the other way round. Steps that
-   ask for the same edge (one step each, the same label, direction,
-   distance and test, such as `!{…}`, into a node that is not written:
-   `mk a/!{@1} & a/!{@1}` is one request, `mk a/!{@1} & a` is refused)
-   are no circle: they are
-   taken together, and `mk a & a` creates one `a` edge.
-8. A `*` or regex step follows any edge whose label matches and that
-   counts by rule 6, existing or created (`mk * & a` creates only
-   `a`). When it has to create an edge it has no label to create it
-   with, and the command fails (`UnsupportedLabel`); it does not fall
-   back to another way of creating the path that needs no label. An
-   alternative of the path may have only one such step, each copy
-   counting (in `*/(a & b)` the `*` has two), and one may not be among
-   several steps into a join that is not written (4.8).
+1. Standing on a node, a step looks for an edge with its label and direction at that node: an edge of the graph, or one that this command creates (rule 6 says which of those). If there is one, it follows it. If there is none, it creates a new node and the edge to it. If there are edges to several nodes, see 4.2.
+2. A step followed by `@N` goes to node `N`: along an edge if there is one, and along an edge it creates otherwise. Node `N` has to exist (4.5).
+3. The steps into a join (`/@` or `/!{…}`) go together: to a node that one of them can follow an edge to, the others creating their edges to it; or, if none can follow an edge, to one new node. The edge that one step of a join creates is never one that another step of the same join follows.
+4. Two steps with the same label from the same node make one new node (`a/b & a/c` creates one `a` edge).
+5. Nothing is decided from the far end. With `1 -b-> 2`, `mk a/b/@2` does not look for a node that already has a `b` edge to 2: it creates `0 -a-> new -b-> 2`. Write `a/@1/b/@2` for node 1. `mk a/b/@2 & c/b/@2` creates two nodes; write `(a & c)/@/b/@2` for one.
+6. The walks of a path are walked at the same pace. An edge that this command creates counts for a step like an edge of the graph, if the step that creates it is no further from the start of its walk than the step itself:
+   - `mk a & a/@2` creates only `0 -a-> 2`: both steps are at distance 1. `mk a/~a` creates only `0 -a-> new` (the `~a` walks back along it), and `mk x/~x/a & a/@2` only `0 -x-> new` and `0 -a-> 2`.
+   - `mk a & b/~b/a/@2` creates `0 -a-> new`, `0 -b-> new` and `0 -a-> 2`: the first `a` is at distance 1 and does not see an edge that is created at distance 3. Nor does it in `mk a/~a/a/@2`.
+   - The steps into a join are taken together, at the distance of the furthest of them: they follow the edges created that far from the start or nearer, so in `mk (x/y & a)/@ & a/@2` the `x/y` and the `a` meet at node 2. An edge that one of them creates counts for other steps at the distance of the step that created it.
+7. Every step is taken after the steps that might create an edge it could follow. Where steps might each create an edge that another of them could follow, in a circle, there is no such order, and `mk` refuses the path (`CircularSuppliers`, 4.8), as in `mk a & ~a`. Steps that ask for the same edge are no circle: they are taken together, and `mk a & a` creates one `a` edge. They do when each is one step with the same label, direction, distance and test, such as `!{…}`, into a node that is not written: `mk a/!{@1} & a/!{@1}` is one request, `mk a/!{@1} & a` is refused.
+8. A `*` or regex step follows any edge whose label matches and that counts by rule 6, existing or created (`mk * & a` creates only `a`). When it has to create an edge it has no label to create it with, and the command fails (`UnsupportedLabel`); it does not fall back to another way of creating the path that needs no label. A way that needs a label but creates everything another way creates and more is dropped before that (4.2), so `mk a + a/*` creates the `a`. An alternative of the path may have only one such step, each copy counting (in `*/(a & b)` the `*` has two), and one may not be among several steps into a join that is not written (4.8).
 
 ```ge
 graph: 0, 2
-$ mk a & a/@2
-created 0 new nodes and 1 new edge
-+ 0 -a-> 2
 $ mk a/b & a/@2/c
 created 2 new nodes and 3 new edges
 + 0 -a-> 2
 + 2 -b-> O8OhMSVtjevt
 + 2 -c-> Pqf7kGOdKJIr
-$ mk a/b/@2 & c/b/@2
-created 2 new nodes and 4 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ 0 -c-> Pqf7kGOdKJIr
-+ O8OhMSVtjevt -b-> 2
-+ Pqf7kGOdKJIr -b-> 2
-$ mk (a & c)/@/b/@2
-created 1 new node and 3 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ 0 -c-> O8OhMSVtjevt
-+ O8OhMSVtjevt -b-> 2
-$ mk x/~x/a & a/@2
-created 1 new node and 2 new edges
-+ 0 -a-> 2
-+ 0 -x-> O8OhMSVtjevt
-$ mk a & b/~b/a/@2
-created 2 new nodes and 3 new edges
-+ 0 -a-> 2
-+ 0 -a-> O8OhMSVtjevt
-+ 0 -b-> Pqf7kGOdKJIr
-$ mk a/~a/a/@2
-created 1 new node and 2 new edges
-+ 0 -a-> 2
-+ 0 -a-> O8OhMSVtjevt
-$ mk (x/y & a)/@ & a/@2
-created 1 new node and 3 new edges
-+ 0 -a-> 2
-+ 0 -x-> O8OhMSVtjevt
-+ O8OhMSVtjevt -y-> 2
 $ mk (a/b & c)/@0/d/@2 & x/@0/d
 created 2 new nodes and 6 new edges
 + 0 -a-> O8OhMSVtjevt
@@ -574,48 +455,12 @@ created 2 new nodes and 6 new edges
 + 0 -d-> Pqf7kGOdKJIr
 + 0 -x-> 0
 + O8OhMSVtjevt -b-> 0
-$ mk a & a
-created 1 new node and 1 new edge
-+ 0 -a-> O8OhMSVtjevt
-$ mk a & ~a
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: `a` and `~a`. Write the node a step should go to
-    (/@N after it), or create them with separate commands. Nothing was
-    changed. (CircularSuppliers)
 ```
 
-In the last but two the `d` after the join is at distance 3 and the
-other `d` at distance 2, so the other does not see the `0 -d-> 2` that
-the first creates, and creates a node of its own.
-
-```ge
-graph: 1 -b-> 2, 0
-$ mk a/b/@2
-created 1 new node and 2 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ O8OhMSVtjevt -b-> 2
-$ mk a/@1/b/@2
-created 0 new nodes and 1 new edge
-+ 0 -a-> 1
-```
+In the last the `d` after the join is at distance 3 and the other `d` at distance 2, so the other does not see the `0 -d-> 2` that the first creates, and creates a node of its own.
 
 ```ge
 graph: 0
-$ mk a/~a
-created 1 new node and 1 new edge
-+ 0 -a-> O8OhMSVtjevt
-$ mk a/a
-created 2 new nodes and 2 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ O8OhMSVtjevt -a-> Pqf7kGOdKJIr
-$ mk * & a
-created 1 new node and 1 new edge
-+ 0 -a-> O8OhMSVtjevt
-$ mk *
-Cannot create the * edge without a label: give it a literal label. Nothing was
-    changed. (UnsupportedLabel)
-  @0 -*-> new1
-    creates: @0 -*-> new1
 $ mk * + a
 Cannot create the * edge without a label (possibility 2 below), and even with
     one this path can be created in 2 ways. mk does not choose one that needs
@@ -631,30 +476,9 @@ created 1 new node and 1 new edge
 + 0 -a-> O8OhMSVtjevt
 ```
 
-```ge
-graph: 0, 2
-$ mk */@2 & a/@2
-created 0 new nodes and 1 new edge
-+ 0 -a-> 2
-$ mk */@2/~b/@0
-Cannot create the * edge without a label: give it a literal label. Nothing was
-    changed. (UnsupportedLabel)
-  @0 -*-> @2 <-"b"- @0
-    creates: @0 -"b"-> @2, @0 -*-> @2
-```
-
-In the last command the `*` does not go along the `b` edge that the
-path creates one step further on, and has no label of its own.
-
 ### 4.2 When a step has several edges to follow
 
-If a step has edges to several nodes that it could follow, `mk` does
-not choose: it tries each, and unless one way of creating the path is
-left by the rules below (a way that creates more than another is
-dropped), it creates nothing, lists what it could create, and asks. It
-makes no difference whether the edges are existing ones, ones this
-command creates, or both. To choose, write `@N` after the step for the
-node it should go to, or `!{@N}` for nodes it should not go to.
+If a step has edges to several nodes that it could follow, `mk` does not choose: it tries each, and unless one way of creating the path is left by the rules below, it creates nothing, lists what it could create, and asks. It makes no difference whether the edges are existing ones, ones this command creates, or both. To choose, write `@N` after the step for the node it should go to, or `!{@N}` for nodes it should not go to.
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2
@@ -668,71 +492,26 @@ This path can be created in 2 ways; nothing was changed. To choose one, write
   2. @0 -"a"-> @2 -"b"-> new1
     creates: @2 -"b"-> new1
     use: mk a/@2/b
-$ mk a/@1/b
-created 1 new node and 1 new edge
-+ 1 -b-> O8OhMSVtjevt
-$ mk a/!{@1}/b
-created 1 new node and 1 new edge
-+ 2 -b-> O8OhMSVtjevt
 $ mk a/!{@1, @2}/b
 created 2 new nodes and 2 new edges
 + 0 -a-> O8OhMSVtjevt
 + O8OhMSVtjevt -b-> Pqf7kGOdKJIr
 ```
 
-An `!{@N}` on one of two steps with the same label does not always
-help. Below, the `a` that may not go to node 1 might create a node
-that the other `a` could then follow, and the other `a` might create
-an edge that the first could follow. The order of the steps is decided
-from the path alone, before the graph is read, so `mk` refuses the
-path (4.1, rule 7). Writing the node the other `a` goes to leaves
-nothing to decide:
+A join has a way for each node that one of its steps could go to: with `0 -a-> 1` and `0 -c-> 5`, `mk (a & c)/@` asks whether the two meet at 1 or at 5.
 
-```ge
-graph: 0 -a-> 1
-$ mk a/!{@1}/b & a/c
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: `a/!{@1}` and `a`. Write the node a step should
-    go to (/@N after it), or create them with separate commands. Nothing was
-    changed. (CircularSuppliers)
-$ mk a/!{@1}/b & a/@1/c
-created 3 new nodes and 3 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ 1 -c-> DQ1KCJgauHiV
-+ O8OhMSVtjevt -b-> Pqf7kGOdKJIr
-```
-
-```ge
-graph: 0 -a-> 1, 0 -c-> 5
-$ mk (a & c)/@
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @1 & @0 -"c"-> @1
-    creates: @0 -"c"-> @1
-    use: mk (a/@1 & c/@1)/@
-  2. @0 -"a"-> @5 & @0 -"c"-> @5
-    creates: @0 -"a"-> @5
-    use: mk (a/@5 & c/@5)/@
-```
+An `!{@N}` on one of two steps with the same label does not always help. In `mk a/!{@1}/b & a/c` the `a` that may not go to node 1 might create a node that the other `a` could then follow, and the other way round. The order of the steps is decided from the path alone, before the graph is read, so `mk` refuses the path (4.1, rule 7). Writing the node the other `a` goes to leaves nothing to decide: `mk a/!{@1}/b & a/@1/c`.
 
 What is listed:
 
 1. If the path already holds in some way, nothing is done.
-2. A way of creating the path that creates everything another way
-   creates and more (up to the naming of new nodes) is not listed, and
-   ways that create the same are listed once.
-3. They are ordered by the number of nodes and edges created, then by
-   a fixed order of their text.
+2. A way of creating the path that creates everything another way creates and more (up to the naming of new nodes) is not listed, and ways that create the same are listed once.
+3. They are ordered by the number of nodes and edges created, then by a fixed order of their text.
 
-One way left is what `mk` creates. Several are the error above. None
-means the path cannot hold (`mk a/%targets(zz)` when `zz` reaches
-nothing, 2.6).
+One way left is what `mk` creates. Several are the error above. None means that the path cannot hold (`Unsatisfiable`, as in `mk a/%targets(zz)` when `zz` reaches nothing, 2.6), or that it needs a written node that does not exist (`MissingNodes`, 4.5).
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 1 -b-> 3
-$ mk a/b
-created 0 new nodes and 0 new edges
 $ mk a/b & a/c
 This path can be created in 2 ways; nothing was changed. To choose one, write
     @N after a step for the node it should go to, or !{@N} for nodes it should
@@ -745,40 +524,9 @@ This path can be created in 2 ways; nothing was changed. To choose one, write
     use: mk a/@1/b & a/@2/c
 ```
 
-Steps that could follow each other's edges (rule 7 of 4.1) are not
-listed in every order: the path is refused. Below, the `c` of the
-first conjunct may not go to node 2, and the join `(a & c)/@` can go
-to node 1 along the `a` edge or to node 2 along the `c` edge; the join
-might create a `c` edge that the first `c` could follow, and the first
-`c` one that the join could follow:
-
-```ge
-graph: 0, 1, 2
-$ mk c/!{@2}/a & (a & c)/@ & a/@1 & c/@2
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: `c/!{@2}` and the node where `a` and `c` meet.
-    If a step means the same edge as a step into a node where steps meet,
-    leave it out and write what follows it after that node, as in (a & c)/@/b
-    for a/b & (a & c)/@; otherwise write the node a step should go to (/@N
-    after it), or create them with separate commands. Nothing was changed.
-    (CircularSuppliers)
-```
-
 ### 4.3 The list and its `use:` lines
 
-An ambiguous `mk` lists at most five ways and says how many more there
-are. Each is shown as the walks of the path with every position at a
-node (existing nodes as `@N`, new nodes as `new1`, `new2`, …), then
-`creates:` with the edges, then, where there is one, `use: mk …` with
-a path that creates exactly that, to be typed at the prompt. The path
-is the written path with `@N` after each step that went to an existing
-node where it had several to go to, and `!{@N, …}` naming the others
-after each step that went to the new one. When the command ran at
-another node than the prompt's (inside `at`) the line is
-`use: at @N mk …`, and for `tag` it is a `tag` command; when the
-command was given `--max-repairs N` (5.2), the line gives it too. A
-line is only shown when running it creates exactly what it stands
-beside, and when it is not a path that `mk` refuses (4.8).
+An ambiguous `mk` lists at most five ways and says how many more there are. Each is shown as the walks of the path with every position at a node (existing nodes as `@N`, new nodes as `new1`, `new2`, …), then `creates:` with the edges, then, where there is one, `use: mk …` with a path that creates exactly that, to be typed at the prompt. The path is the written path with `@N` after each step that went to an existing node where it had several to go to, and `!{@N, …}` naming the others after each step that went to the new one. It is written with `|` and `++` only (never `+`), so it means the same in every command. When the command ran at another node than the prompt's (inside `at`) the line is `use: at @N mk …`, for `tag` it is a `tag` command, and when the command was given `--max-repairs N` (5.2), the line gives it too.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 1 -b-> 3
@@ -792,67 +540,17 @@ This path can be created in 2 ways; nothing was changed. To choose one, write
   2. @1 -"b"-> @3 -"c"-> new1
     creates: @3 -"c"-> new1
     use: at @1 mk b/@3/c
-$ at a mk b/@2/c
-created 1 new node and 1 new edge
-+ 2 -c-> O8OhMSVtjevt
 ```
 
-In place of the `use:` line, `(no command was found that creates just
-this)` is printed when the step could also have gone to another new
-node, which has no name to write (`mk a & b & */c` below: `c` under the
-new `a` node or the new `b` node; write `a/c` or `b/c` instead), even
-if the path would do without a name (section 8); when
-the copies of a step went different ways (`mk a/(b & c)` with two `a`
-nodes: what is written after the one `a` applies to both copies); when
-the way's side of a `|` union has no spelling as a path without
-unions; and when the line that would be written does not create
-exactly that way, or is refused.
+A line is only shown when running it creates exactly what it stands beside, and when it is not a path that `mk` refuses (4.8). Otherwise `(no command was found that creates just this)` is printed in its place:
 
-```ge
-graph: 0
-$ mk a & b & */c
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> new1 & @0 -"b"-> new2 & @0 -"a"-> new1 -"c"-> new3
-    creates: @0 -"a"-> new1, @0 -"b"-> new2, new1 -"c"-> new3
-    (no command was found that creates just this)
-  2. @0 -"a"-> new1 & @0 -"b"-> new2 & @0 -"b"-> new2 -"c"-> new3
-    creates: @0 -"a"-> new1, @0 -"b"-> new2, new2 -"c"-> new3
-    (no command was found that creates just this)
-```
-
-```ge
-graph: 0 -a-> 1, 0 -a-> 2
-$ mk a/(b & c)
-This path can be created in 4 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @1 -"b"-> new1 & @0 -"a"-> @1 -"c"-> new2
-    creates: @1 -"b"-> new1, @1 -"c"-> new2
-    use: mk a/@1/(b & c)
-  2. @0 -"a"-> @1 -"b"-> new1 & @0 -"a"-> @2 -"c"-> new2
-    creates: @1 -"b"-> new1, @2 -"c"-> new2
-    (no command was found that creates just this)
-  3. @0 -"a"-> @2 -"b"-> new1 & @0 -"a"-> @1 -"c"-> new2
-    creates: @1 -"c"-> new2, @2 -"b"-> new1
-    (no command was found that creates just this)
-  4. @0 -"a"-> @2 -"b"-> new1 & @0 -"a"-> @2 -"c"-> new2
-    creates: @2 -"b"-> new1, @2 -"c"-> new2
-    use: mk a/@2/(b & c)
-```
-
-Suggested paths are written with `|` and `++` only (never `+`), so
-they mean the same in every command.
+- when the step could also have gone to another new node, which has no name to write, even if the path would do without a name (section 8). In `mk a & b & */c` on an empty graph the `c` could go under the new `a` node or the new `b` node; write `a/c` or `b/c` instead;
+- when the copies of a step went different ways, as in `mk a/(b & c)` with two `a` nodes: what is written after the one `a` applies to both copies;
+- when the way's side of a `|` union has no spelling as a path without unions.
 
 ### 4.4 Unions in `mk`
 
-A `+` is `++`: no way of creating `mk (a + b)/(c & d)` mixes the sides
-between the copies, so on an empty graph there is one way per side,
-and `mk` asks which; on a graph where a side has several edges to
-follow, each is a way of its own (`mk (a/b ++ z)` with two `a` edges
-has three). A `|` written in `mk` chooses per copy, and offers the
-mixed ways too:
+A `+` is `++`: no way of creating `mk (a + b)/(c & d)` mixes the sides between the copies, so on an empty graph there is one way per side, and `mk` asks which. A `|` written in `mk` chooses per copy, and offers the mixed ways too: `mk (a | b)/(c & d)` has four, among them `a/c & b/d` and `b/c & a/d`. Where a side has several edges to follow, each is a way of its own: `mk (a/b ++ z)` with two `a` edges has three.
 
 ```ge
 graph: 0
@@ -866,57 +564,11 @@ This path can be created in 2 ways; nothing was changed. To choose one, write
   2. @0 -"b"-> new1 -"c"-> new2 & @0 -"b"-> new1 -"d"-> new3
     creates: @0 -"b"-> new1, new1 -"c"-> new2, new1 -"d"-> new3
     use: mk b/(c & d)
-$ mk (a | b)/(c & d)
-This path can be created in 4 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> new1 -"c"-> new2 & @0 -"a"-> new1 -"d"-> new3
-    creates: @0 -"a"-> new1, new1 -"c"-> new2, new1 -"d"-> new3
-    use: mk a/(c & d)
-  2. @0 -"b"-> new1 -"c"-> new2 & @0 -"b"-> new1 -"d"-> new3
-    creates: @0 -"b"-> new1, new1 -"c"-> new2, new1 -"d"-> new3
-    use: mk b/(c & d)
-  3. @0 -"a"-> new1 -"c"-> new2 & @0 -"b"-> new3 -"d"-> new4
-    creates: @0 -"a"-> new1, @0 -"b"-> new3, new1 -"c"-> new2, new3 -"d"->
-    new4
-    use: mk a/c & b/d
-  4. @0 -"b"-> new1 -"c"-> new2 & @0 -"a"-> new3 -"d"-> new4
-    creates: @0 -"a"-> new3, @0 -"b"-> new1, new1 -"c"-> new2, new3 -"d"->
-    new4
-    use: mk b/c & a/d
-```
-
-```ge
-graph: 0 -a-> 1, 0 -a-> 2
-$ mk (a/b ++ z)
-This path can be created in 3 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @1 -"b"-> new1
-    creates: @1 -"b"-> new1
-    use: mk a/@1/b
-  2. @0 -"a"-> @2 -"b"-> new1
-    creates: @2 -"b"-> new1
-    use: mk a/@2/b
-  3. @0 -"z"-> new1
-    creates: @0 -"z"-> new1
-    use: mk z
 ```
 
 ### 4.5 Nodes written by their id
 
-`mk` gives every node it creates a new id. A node that the path writes
-as `@N` has to exist already: a way of creating the path that would
-need a node `@N` that does not exist is no way. If that leaves none,
-`mk` fails, names the nodes and changes nothing; `ge -e` exits with 1.
-A side of a union that needs such a node is left out, and the other
-sides are created as if it were not written; a note names the side
-left out and the node, also when the path already holds, and also
-after the list of an ambiguous `mk` (it is not added to the
-`MissingNodes` error, which names the nodes itself). This is not so for
-a side that `mk` refuses for its shape: that refuses the whole path
-(4.8). A node inside `!{…}` need not exist: it only says where a step
-may not go.
+`mk` gives every node it creates a new id. A node that the path writes as `@N` has to exist already: a way of creating the path that would need a node `@N` that does not exist is no way. If that leaves none, `mk` fails (`MissingNodes`) and changes nothing. A side of a union that needs such a node is left out, and the other sides are created as if it were not written; a note names the side left out and the node, also when the path already holds, and also after the list of an ambiguous `mk`. This is not so for a side that `mk` refuses for its shape: that refuses the whole path (4.8). A node inside `!{…}` need not exist: it only says where a step may not go.
 
 ```ge
 graph: 0
@@ -925,112 +577,41 @@ This path needs @7, which does not exist, and a node with a written id is
     never created: mk gives every new node a new id. Nothing was changed.
     (MissingNodes)
 [exit code 1]
-$ mk a/@7/b/@8
-This path needs @7, @8, which do not exist, and a node with a written id is
-    never created: mk gives every new node a new id. Nothing was changed.
-    (MissingNodes)
-$ mk @7/x
-This path needs @7, which does not exist, and a node with a written id is
-    never created: mk gives every new node a new id. Nothing was changed.
-    (MissingNodes)
 $ mk a/@7 + b
 created 1 new node and 1 new edge
 Note: mk left out `a/@7`, which needs @7: that node does not exist, and a node
     with a written id is never created.
 + 0 -b-> O8OhMSVtjevt
-$ mk (a/@7 | b)
-created 1 new node and 1 new edge
-Note: mk left out `a/@7`, which needs @7: that node does not exist, and a node
-    with a written id is never created.
-+ 0 -b-> O8OhMSVtjevt
-$ mk a/@7 + b/@8
-This path needs @7, @8, which do not exist, and a node with a written id is
-    never created: mk gives every new node a new id. Nothing was changed.
-    (MissingNodes)
 $ mk a/!{@7}
 created 1 new node and 1 new edge
 + 0 -a-> O8OhMSVtjevt
-$ mk b ; mk a/@7 + b
-created 1 new node and 1 new edge
-created 0 new nodes and 0 new edges
-Note: mk left out `a/@7`, which needs @7: that node does not exist, and a node
-    with a written id is never created.
-+ 0 -b-> O8OhMSVtjevt
 ```
 
-Since every walk starts at a node that exists, every node `mk` creates
-hangs by an edge from the graph. `mk` had an option `--allow-orphans`
-for nodes that would not; it is gone, and the parser says so:
-
-```ge
-graph: 0
-$ mk --allow-orphans @7/x
-<interactive>:1:20:
-  |
-1 | mk --allow-orphans @7/x
-  |                    ^
-mk has no --allow-orphans any more: every node that mk creates is connected to
-    the graph, so write mk <path>
-```
+Since every walk starts at a node that exists, every node `mk` creates hangs by an edge from the graph.
 
 ### 4.6 `tag`
 
-`tag p q` (or `t p q`) is `mk p/./@T`, where `T` is the one node that `q` reaches (none or several is an error, section 2): it creates what is missing for `p` followed by a membership edge into `T` to hold. (`.` is the label of membership, [path-language.md](path-language.md#12-labels-that-are-nodes); in node files it is stored, and shown, as `""`.) It reads `+` in `p` as `++`, takes `--max-repairs N` before `p` as `mk` does (5.2), estimates the size of `p` as typed (4.8), and refuses and fails as `mk` does (4.8, and for a written node that does not exist, 4.5), each message saying `tag` where `mk`'s says `mk`. So when some match of `p` already has every end linked to `T`, `tag` changes nothing. Otherwise it does not choose: when `p` matches in several ways, or matches one way but could also be created another way (with `0 -a-> 1`, `0 -a-> 3` and `1 -x-> 8`, `tag a/x t` could link `8` or create an `x` edge from `3`), or has a way that creates what another creates and more (4.2 leaves that way out for `mk p`, but with the `""` edges of each, neither contains the other, so `tag (a/b ++ a/b/c) t` asks), nothing is changed and the ways are listed as `mk`'s are (4.3), each with the `""` edges it creates and a `use: tag … @T` line. `#t` is `@<tags>/t`, so `tag #todo a/b` tags the target of `a/b` with `todo`, creating the tag node if needed. To tag with every match of a path, where `tag` would ask which one, write `%all(…)`: `tag #group/members/%all(*) q` (2.9). On a SQLite graph several tag nodes `@tags/t` are one tag, so `tag #t q` uses the first of them by id and does not ask. `tag` does not say how much it created. When it creates something, the target and the nodes it created get the same timestamp; when it changes nothing, no timestamp is added. If `T` has no node file, the edge into it is not written ([damaged-graphs.md](damaged-graphs.md)).
+`tag p q` (or `t p q`) is `mk p/./@T`, where `T` is the one node that `q` reaches (none or several is an error, section 2): it creates what is missing for `p` followed by a membership edge into `T` to hold. (`.` is the label of membership, [path-language.md](path-language.md#12-labels-that-are-nodes); in node files it is stored, and shown, as `""`.) `#t` is `@<tags>/t`, so `tag #todo a/b` tags the target of `a/b` with `todo`, creating the tag node if needed.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2
 $ tag #todo a/b
 + O8OhMSVtjevt -""-> 2
 + pbYxBO6fzBQV -todo-> O8OhMSVtjevt
-$ tag #todo *
-+ O8OhMSVtjevt -""-> 1
-+ pbYxBO6fzBQV -todo-> O8OhMSVtjevt
 ```
 
-```ge
-graph: 0 -a-> 1, 0 -b-> 2, 0 -t-> 9, 0 -a-> 3
-$ tag (b | a) t
-This path can be created in 3 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @1 -""-> @9
-    creates: @1 -""-> @9
-    use: tag a/@1 @9
-  2. @0 -"a"-> @3 -""-> @9
-    creates: @3 -""-> @9
-    use: tag a/@3 @9
-  3. @0 -"b"-> @2 -""-> @9
-    creates: @2 -""-> @9
-    use: tag b @9
-$ tag b t
-+ 2 -""-> 9
-$ tag b t ; tag b t
-+ 2 -""-> 9
-$ tag a/@1 t
-+ 1 -""-> 9
-$ tag a/x t
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @1 -"x"-> new1 -""-> @9
-    creates: @1 -"x"-> new1, new1 -""-> @9
-    use: tag a/@1/x @9
-  2. @0 -"a"-> @3 -"x"-> new1 -""-> @9
-    creates: @3 -"x"-> new1, new1 -""-> @9
-    use: tag a/@3/x @9
-$ tag a/@7 t
-This path needs @7, which does not exist, and a node with a written id is
-    never created: tag gives every new node a new id. Nothing was changed.
-    (MissingNodes)
-```
+- **As in `mk`**: it reads `+` in `p` as `++`, takes `--max-repairs N` before `p` (5.2), estimates the size of `p` as typed (4.8), and refuses and fails as `mk` does (4.5, 4.8).
+- **When it changes nothing.** When some match of `p` already has every end linked to `T`, `tag` changes nothing.
+- **When it asks.** Otherwise it does not choose between several ways, and lists them as `mk` does (4.3), each with the `""` edges it creates. It asks when `p` matches in several ways; when `p` matches one way but could also be created another way (with `0 -a-> 1`, `0 -a-> 3` and `1 -x-> 8`, `tag a/x t` could link `8` or create an `x` edge from `3`); and when a way creates what another creates and more: 4.2 leaves that way out for `mk p`, but with the `""` edges of each, neither contains the other, so `tag (a/b ++ a/b/c) t` asks. To tag with every match of a path, write `%all(…)`: `tag #group/members/%all(*) q` (2.9).
+- **What it says and dates.** `tag` does not say how much it created. When it creates something, the target and the nodes it created get the same timestamp; when it changes nothing, no timestamp is added.
+- On a SQLite graph several tag nodes `@tags/t` are one tag, so `tag #t q` uses the first of them by id and does not ask.
+- If `T` has no node file, the edge into it is not written ([damaged-graphs.md](damaged-graphs.md)).
 
 ### 4.7 One command after another
 
-`mk p` and then `mk p/q` usually leaves what `mk p/q` alone leaves, but
-not always. It does when `q` begins with a step, both commands decide
-without asking, and the path writes no label twice and has no `*` or
-regex, with one documented exception (the last example below).
-Outside that, these break it:
+`mk p` and then `mk p/q` usually leaves what `mk p/q` alone leaves, but not always. It does (call these paths the *class*) when `q` begins with a step, both commands decide without asking, and the path writes no label twice and has no `*` or regex, with one exception (below). Outside that, it can differ, for example in these two ways.
+
+**The path is cut just before an `@N` or a join `@`.** After `mk a & b`, `mk (a & b)/@` asks at which of the two new nodes they meet. And `mk a` cannot know that the `a` was to lead to node 2, so its node is left over:
 
 ```ge
 graph: 0, 2
@@ -1048,33 +629,7 @@ created 2 new nodes and 3 new edges
 + 2 -b-> w4P7BSd8jU2v
 ```
 
-`mk a` cannot know that the `a` was to lead to node 2 (the cut is just
-before `@2`), so its node is left over.
-
-```ge
-graph: 0 -a-> 0, 3
-$ mk a/a/@3/a
-created 1 new node and 2 new edges
-+ 0 -a-> 3
-+ 3 -a-> O8OhMSVtjevt
-$ mk a/a/@3 ; mk a/a/@3/a
-created 0 new nodes and 1 new edge
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @3 -"a"-> @3 -"a"-> @3
-    creates: @3 -"a"-> @3
-    use: mk a/@3/a/@3/a
-  2. @0 -"a"-> @0 -"a"-> @3 -"a"-> new1
-    creates: @3 -"a"-> new1
-    use: mk a/@0/a/@3/a
-Note: the command before this one in the line had already run; what it did
-    stays.
-+ 0 -a-> 3
-```
-
-The first command adds `0 -a-> 3` beside the `0 -a-> 0` that its own
-first step follows; after it the first `a` has two edges.
+**A step finds an edge that `mk p` created further from the start**, and which the step did not see then (4.1, rule 6). With `0 -a-> 0`, `mk a/a/@3` adds `0 -a-> 3`, after which the first `a` of `mk a/a/@3/a` has two edges to follow, and it asks. With `0 -c-> 0`, `mk */a & c/b` adds an `a` and a `b` edge, after which the `*` of `mk (*/a & c/b)/d` has three. And below, the first `b` creates a node of its own beside the `0 -b-> 4`; the second command finds both edges, going along `0 -b-> 4` creates less, and nothing is put under the first command's node:
 
 ```ge
 graph: 0, 4
@@ -1094,192 +649,17 @@ created 1 new node and 1 new edge
 + 4 -b-> w4P7BSd8jU2v
 ```
 
-The first `b` is at distance 1 and does not see the `0 -b-> 4` created
-at distance 3, so it creates a node of its own. The second command
-finds both `b` edges in the graph; going along `0 -b-> 4` creates
-less, and nothing is put under the first command's node.
-
-```ge
-graph: 0 -c-> 0
-$ mk (*/a & c/b)/d
-created 4 new nodes and 4 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ 0 -b-> DQ1KCJgauHiV
-+ DQ1KCJgauHiV -d-> sYumkceKpoAh
-+ O8OhMSVtjevt -d-> Pqf7kGOdKJIr
-$ mk */a & c/b ; mk (*/a & c/b)/d
-created 2 new nodes and 2 new edges
-This path can be created in 3 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"c"-> @0 -"a"-> @O8OhMSVtjevt -"d"-> new1 & @0 -"c"-> @0 -"b"->
-    @Pqf7kGOdKJIr -"d"-> new2
-    creates: @O8OhMSVtjevt -"d"-> new1, @Pqf7kGOdKJIr -"d"-> new2
-    use: mk (*/@0/a & c/b)/d
-  2. @0 -"a"-> @O8OhMSVtjevt -"a"-> new1 -"d"-> new2 & @0 -"c"-> @0 -"b"->
-    @Pqf7kGOdKJIr -"d"-> new3
-    creates: @O8OhMSVtjevt -"a"-> new1, @Pqf7kGOdKJIr -"d"-> new3, new1 -"d"->
-    new2
-    use: mk (*/@O8OhMSVtjevt/a & c/b)/d
-  3. @0 -"b"-> @Pqf7kGOdKJIr -"a"-> new1 -"d"-> new2 & @0 -"c"-> @0 -"b"->
-    @Pqf7kGOdKJIr -"d"-> new3
-    creates: @Pqf7kGOdKJIr -"a"-> new1, @Pqf7kGOdKJIr -"d"-> new3, new1 -"d"->
-    new2
-    use: mk (*/@Pqf7kGOdKJIr/a & c/b)/d
-Note: the command before this one in the line had already run; what it did
-    stays.
-+ 0 -a-> O8OhMSVtjevt
-+ 0 -b-> Pqf7kGOdKJIr
-```
-
-Alone, the `*` has one edge to follow, the loop: the `b` edge is
-created further from the start. The first command creates `0 -a-> new`
-and `0 -b-> new`, and after it the `*` has three.
-
-One more case is inside the class, and is the documented exception to
-it: both commands decide alone, `q` is the step `b`, no label is
-written twice, and there is no `*`. Yet after `mk p` the second command
-asks:
-
-```ge
-graph: 0 -x-> 0, 0 -x-> 5
-$ mk (x & @)/i/(l & @)/@/b
-created 2 new nodes and 3 new edges
-+ 0 -i-> O8OhMSVtjevt
-+ O8OhMSVtjevt -b-> Pqf7kGOdKJIr
-+ O8OhMSVtjevt -l-> O8OhMSVtjevt
-$ mk (x & @)/i/(l & @)/@ ; mk (x & @)/i/(l & @)/@/b
-created 1 new node and 2 new edges
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"x"-> @0 -"i"-> @O8OhMSVtjevt -"l"-> @O8OhMSVtjevt -"b"-> new1 & @0
-    -"x"-> @0 -"i"-> @O8OhMSVtjevt -"b"-> new1 & @0 -"i"-> @O8OhMSVtjevt
-    -"l"-> @O8OhMSVtjevt -"b"-> new1 & @0 -"i"-> @O8OhMSVtjevt -"b"-> new1
-    creates: @O8OhMSVtjevt -"b"-> new1
-    use: mk (x/@0 & @)/i/(l & @)/@/b
-  2. @0 -"x"-> @5 -"i"-> new1 -"l"-> new1 -"b"-> new2 & @0 -"x"-> @5 -"i"->
-    new1 -"b"-> new2 & @0 -"i"-> @O8OhMSVtjevt -"l"-> new1 -"b"-> new2 & @0
-    -"i"-> new1 -"b"-> new2
-    creates: @0 -"i"-> new1, @5 -"i"-> new1, @O8OhMSVtjevt -"l"-> new1, new1
-    -"b"-> new2, new1 -"l"-> new1
-    (no command was found that creates just this)
-Note: the command before this one in the line had already run; what it did
-    stays.
-+ 0 -i-> O8OhMSVtjevt
-+ O8OhMSVtjevt -l-> O8OhMSVtjevt
-```
-
-Alone, `mk p/q` also has a way in which the `x` goes to node 5, an `i`
-from there creates a node, and the join goes to that node; it creates
-everything the way that is kept creates and more, up to the naming of
-new nodes, and is dropped (4.2, "What is listed"). After the first
-command the node of the kept way exists, and an existing node is never
-renamed, so the larger way no longer contains the other and both are
-listed. That is the exception, and the whole of it: after `mk p`,
-`mk p/q` may ask, listing the way the law asks for and beside it only
-ways that alone are dropped, each of which, with what `mk p` created
-(its nodes counted as new), creates everything `mk p/q` alone creates
-and more. The cases found take a step that the product copies so that
-one copy goes into a join and the other past it (`i/(l & @)/@`), a
-conjunct `@` (or the current node) beside it, and something that has
-several edges to follow or a union. Of about ten million cuts of
-generated paths in the class, one was this exception. `mk` stays as it
-is: the designer has accepted the exception (2026-10-15).
+**The exception** is inside the class: with `0 -x-> 0` and `0 -x-> 5`, `mk (x & @)/i/(l & @)/@/b` decides alone, but asks after `mk (x & @)/i/(l & @)/@`. Alone, it also has a way in which the `x` goes to node 5, which creates everything the way that is kept creates and more, and is dropped (4.2). After the first command the node of the kept way exists, and an existing node is never renamed, so the larger way no longer contains the other and both are listed. That is the whole of the exception: `mk p/q` may ask, listing the way that `mk p/q` alone takes, and beside it only ways that alone are dropped. The cases found take a step that the product copies so that one copy goes into a join and the other past it (`i/(l & @)/@`), a conjunct `@` (or the current node) beside it, and something that has several edges to follow or a union. They are very rare among generated paths, and the exception is accepted.
 
 ### 4.8 Paths that `mk` refuses for their shape
 
-`mk` refuses five shapes of path. It finds them in the path as written
-(the first) or in what the path compiles to (the other four), before it
-reads the graph: a refused path is refused whatever the graph holds,
-also where it already holds, nothing is changed, and `ge -e` exits
-with 1. `tag` refuses the same paths with the same messages, which say
-`tag`. Where several shapes are found, the message is about the first
-of them in the order below, in the first alternative that has one.
-Every message says what to write instead.
+`mk` refuses five shapes of path. It finds them in the path as written (the first) or in what the path compiles to (the other four), before it reads the graph: a refused path is refused whatever the graph holds, also where it already holds, and nothing is changed. `tag` refuses the same paths. Where several shapes are found, the message is about the first of them in the order below, in the first alternative that has one.
 
-1. **Too large** (`ExpansionTooLarge`). An estimate, from the path as
-   written, of how many steps its walks have over all its alternatives
-   is more than 256. The estimate counts high: it counts a union that
-   a fork copies as if each copy took a side of its own, also a `+` or
-   `++`, whose copies all take the same side. So
-   `(a ++ b)/(c & d & e & f & g)` is refused, and
-   `a/(c & d & e & f & g) ++ b/(c & d & e & f & g)`, which means the
-   same, is not. Write the union outside, keep one side of it, or
-   create the path with several commands.
-2. **Back to a node** (`ReturnsToMeetingPoint`). A walk leaves a node
-   that is not written and comes back to it: in `a/@/(@ & a)/@` the
-   walk `a/a` ends where it began, at the `a` target. Write the node,
-   if it exists (`a/@2/(@ & a)/@2`), or create it first and write its
-   id in a second command.
-3. **`*` into a join** (`WildcardJoin`). A `*` or regex step is one of
-   several steps into a node that is not written, as in `(* & a)/@`.
-   Write its label, or the node (`(* & a)/@2`), or leave the `*` out if
-   it means the same edge as another of the steps.
-4. **Several `*`** (`SeveralWildcards`). An alternative has more than
-   one `*` or regex step, counting each copy that a fork makes:
-   `*/a & */c`, and also `*/(a & b)`, which is `*/a & */b`. Write the
-   labels, or, where the walks are to go on from one edge, a join
-   after the `*`: `*/@/(a & b)`.
-5. **A circle** (`CircularSuppliers`). Steps might each create an edge
-   that another of them could follow (4.1, rule 7), so there is no
-   order to take them in. Write the node a step goes to (`/@N` after
-   it); where a step means the same edge as a step into a join, leave
-   it out and write what follows it after the join; or create the
-   steps with separate commands.
-
-```ge
-graph: 0, 2
-$ mk a/@/(@ & a)/@
-This path leaves an unnamed node and comes back to it: `a/a` returns to the
-    node that `a` reaches, and mk does not build a route that visits an
-    unnamed node twice. Write a node that exists there both times, as in
-    a/@N/a/@N, or create the node first and use its id in a second command.
-    Nothing was changed. (ReturnsToMeetingPoint)
-$ mk a/@2/(@ & a)/@2
-created 0 new nodes and 2 new edges
-+ 0 -a-> 2
-+ 2 -a-> 2
-$ mk (* & a)/@
-The step `*` has no label and meets `a` at a node that is not written, and mk
-    does not use a step without a label to choose such a node. If it means the
-    same edge as another step into the node, leave it out; otherwise write its
-    label, or write the node where the steps meet (/@N). Nothing was changed.
-    (WildcardJoin)
-$ mk (* & a)/@2
-created 0 new nodes and 1 new edge
-+ 0 -a-> 2
-$ mk (a & b)/@ & a
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: the node where `a` and `b` meet and `a`. If a
-    step means the same edge as a step into a node where steps meet, leave it
-    out and write what follows it after that node, as in (a & c)/@/b for a/b &
-    (a & c)/@; otherwise write the node a step should go to (/@N after it), or
-    create them with separate commands. Nothing was changed.
-    (CircularSuppliers)
-$ mk (a & b)/@
-created 1 new node and 2 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ 0 -b-> O8OhMSVtjevt
-$ mk (a ++ b)/(c & d & e & f & g)
-This path is too large for mk: its size, estimated from the path as written,
-    is more than the limit of 256 route steps over all its alternatives. The
-    estimate counts a + or ++ union that the product rule copies as if each
-    copy took a side of its own, though the copies all take the same side.
-    Written with its + and ++ unions outside the rest of the path, as in a/(c
-    & d) ++ b/(c & d) for (a ++ b)/(c & d), the path means the same and its
-    estimate is within the limit. Write it so, keep one side of each union, or
-    create the path with several commands. Nothing was changed.
-    (ExpansionTooLarge)
-$ tag (a & b)/@ & a @2
-These steps could each follow an edge that another of them creates, so tag has
-    no order to take them in: the node where `a` and `b` meet and `a`. If a
-    step means the same edge as a step into a node where steps meet, leave it
-    out and write what follows it after that node, as in (a & c)/@/b for a/b &
-    (a & c)/@; otherwise write the node a step should go to (/@N after it), or
-    create them with separate commands. Nothing was changed.
-    (CircularSuppliers)
-```
+1. **Too large** (`ExpansionTooLarge`). An estimate, from the path as written, of how many steps its walks have over all its alternatives is more than 256. The estimate counts high: it counts a union that a fork copies as if each copy took a side of its own, also a `+` or `++`, whose copies all take the same side. So `(a ++ b)/(c & d & e & f & g)` is refused, and `a/(c & d & e & f & g) ++ b/(c & d & e & f & g)`, which means the same, is not. Write the union outside, keep one side of it, or create the path with several commands.
+2. **Back to a node** (`ReturnsToMeetingPoint`). A walk leaves a node that is not written and comes back to it: in `a/@/(@ & a)/@` the walk `a/a` ends where it began, at the `a` target. Write the node, if it exists (`a/@2/(@ & a)/@2`), or create it first and write its id in a second command.
+3. **`*` into a join** (`WildcardJoin`). A `*` or regex step is one of several steps into a node that is not written, as in `(* & a)/@`. Write its label, or the node (`(* & a)/@2`), or leave the `*` out if it means the same edge as another of the steps.
+4. **Several `*`** (`SeveralWildcards`). An alternative has more than one `*` or regex step, counting each copy that a fork makes: `*/a & */c`, and also `*/(a & b)`, which is `*/a & */b`. Write the labels, or, where the walks are to go on from one edge, a join after the `*`: `*/@/(a & b)`.
+5. **A circle** (`CircularSuppliers`). Steps might each create an edge that another of them could follow (4.1, rule 7), so there is no order to take them in. Write the node a step goes to (`/@N` after it); where a step means the same edge as a step into a join, leave it out and write what follows it after the join; or create the steps with separate commands.
 
 ```ge
 graph: 0 -x-> 1
@@ -1293,76 +673,25 @@ $ mk */@/(a & b)
 created 2 new nodes and 2 new edges
 + 1 -a-> O8OhMSVtjevt
 + 1 -b-> Pqf7kGOdKJIr
-$ mk */a & */c
-This path has more than one * or regex step in one alternative: `*` and `*`.
-    mk builds a path with at most one. Write the labels you mean; if steps
-    from one node are meant to be one step, write it once, with a join after
-    it for what continues from it, as in */@/(a & b) for */a & */b. Nothing
-    was changed. (SeveralWildcards)
 ```
 
-Some refusals of a circle may surprise; the designer has accepted
-them. Each is shown with what to write instead:
+Some refusals of a circle may surprise; they are accepted:
 
-- A step and its reverse from one node: `mk a & ~a` (`a` could follow
-  the edge that `~a` creates, and the other way round). Write
-  `mk a/!{@0} & ~a/!{@0}`, if neither is to be a loop, or create them
-  with two commands, `mk a ; mk ~a`.
-- A join and another conjunct with one of its labels:
-  `mk a/b & (a & c)/@`. If the `a` of `a/b` is meant to be the join's,
-  write `mk (a & c)/@/b`; otherwise create them with two commands.
-- A step that a fork copies, where one copy has a test:
-  `mk i/(!{@1} & f)` is `i/!{@1} & i/f`, two `i` steps that might
-  each follow the other's edge. Write the join after the step,
-  `mk i/@/(!{@1} & f)`, for one `i` edge.
-- The current node written by its id: at node 0,
-  `mk (a & b)/@ & @0/a` is refused as `mk (a & b)/@ & a` is, while
-  run at another node it is built. Write the node the `a` goes to
-  (`mk (a & b)/@ & @0/a/@2`).
+- A step and its reverse from one node: `mk a & ~a` (`a` could follow the edge that `~a` creates, and the other way round). Write `mk a/!{@0} & ~a/!{@0}`, if neither is to be a loop, or create them with two commands, `mk a ; mk ~a`.
+- A join and another conjunct with one of its labels: `mk a/b & (a & c)/@`. If the `a` of `a/b` is meant to be the join's, write `mk (a & c)/@/b`; otherwise create them with two commands.
+- A step that a fork copies, where one copy has a test: `mk i/(!{@1} & f)` is `i/!{@1} & i/f`, two `i` steps that might each follow the other's edge. Write the join after the step, `mk i/@/(!{@1} & f)`, for one `i` edge.
+- The current node written by its id: at node 0, `mk (a & b)/@ & @0/a` is refused as `mk (a & b)/@ & a` is, while run at another node it is built. Write the node the `a` goes to (`mk (a & b)/@ & @0/a/@2`).
 
 ```ge
 graph: 0, 2
-$ mk a & ~a
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: `a` and `~a`. Write the node a step should go to
-    (/@N after it), or create them with separate commands. Nothing was
-    changed. (CircularSuppliers)
 $ mk a/!{@0} & ~a/!{@0}
 created 2 new nodes and 2 new edges
 + 0 -a-> O8OhMSVtjevt
 + Pqf7kGOdKJIr -a-> 0
-$ mk a/b & (a & c)/@
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: `a` and the node where `a` and `c` meet. If a
-    step means the same edge as a step into a node where steps meet, leave it
-    out and write what follows it after that node, as in (a & c)/@/b for a/b &
-    (a & c)/@; otherwise write the node a step should go to (/@N after it), or
-    create them with separate commands. Nothing was changed.
-    (CircularSuppliers)
-$ mk (a & c)/@/b
-created 2 new nodes and 3 new edges
-+ 0 -a-> O8OhMSVtjevt
-+ 0 -c-> O8OhMSVtjevt
-+ O8OhMSVtjevt -b-> Pqf7kGOdKJIr
-$ mk i/(!{@1} & f)
-The step `i` is written once, but the product rule copies it into 2 walks, and
-    its copies `i/!{@1}` and `i` could each follow an edge that another of
-    them creates, so mk has no order to take them in. If the walks are to go
-    on from one edge of it, write a join after it: i/@/(!{@1} & f). Otherwise
-    write the node it should go to after it (/@N), or create the walks with
-    separate commands. Nothing was changed. (CircularSuppliers)
 $ mk i/@/(!{@1} & f)
 created 2 new nodes and 2 new edges
 + 0 -i-> O8OhMSVtjevt
 + O8OhMSVtjevt -f-> Pqf7kGOdKJIr
-$ mk (a & b)/@ & @0/a
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: the node where `a` and `b` meet and `@0/a`. If a
-    step means the same edge as a step into a node where steps meet, leave it
-    out and write what follows it after that node, as in (a & c)/@/b for a/b &
-    (a & c)/@; otherwise write the node a step should go to (/@N after it), or
-    create them with separate commands. Nothing was changed.
-    (CircularSuppliers)
 $ at @2 mk (a & b)/@ & @0/a
 created 2 new nodes and 3 new edges
 + 0 -a-> Pqf7kGOdKJIr
@@ -1370,24 +699,7 @@ created 2 new nodes and 3 new edges
 + 2 -b-> O8OhMSVtjevt
 ```
 
-A side of a union that has one of these shapes refuses the whole
-path, though the other sides could be built: `mk (c ++ b) & ~b` is
-refused for the side `b`, where `mk c & ~b` is built. (A side that
-needs a written node that does not exist is left out instead, 4.5.)
-Delete the side.
-
-```ge
-graph: 0
-$ mk (c ++ b) & ~b
-These steps could each follow an edge that another of them creates, so mk has
-    no order to take them in: `b` and `~b`. Write the node a step should go to
-    (/@N after it), or create them with separate commands. Nothing was
-    changed. (CircularSuppliers)
-$ mk c & ~b
-created 2 new nodes and 2 new edges
-+ 0 -c-> O8OhMSVtjevt
-+ Pqf7kGOdKJIr -b-> 0
-```
+A side of a union that has one of these shapes refuses the whole path, though the other sides could be built: `mk (c ++ b) & ~b` is refused for the side `b`, where `mk c & ~b` is built. (A side that needs a written node that does not exist is left out instead, 4.5.) Delete the side.
 
 ## 5. Settings and limits
 
