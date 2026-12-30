@@ -8,6 +8,15 @@ app = ["Nodal/NodalTests/GraphJoiningTests.swift#listsOnlyGraphs"]
 
 [[rule]]
 section = "local-database"
+text = "**The database is gone** if a directory has no node files, but something that only a SQLite graph has beside its database: a `-wal`, `-shm` or `-journal` of it, one of the lock files, or a blob under its hash."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph whose database is gone, and no other directory"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#tellsAGraphWithoutItsDatabase",
+  "Nodal/NodalTests/Tests.swift#aGraphWithoutItsDatabaseIsNoGraphOfNodeFiles",
+]
+
+[[rule]]
+section = "local-database"
 text = "Then every program refuses the directory without writing (`database-missing`)"
 ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph whose database is gone, and no other directory"]
 app = [
