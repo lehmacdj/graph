@@ -460,7 +460,7 @@ app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#marks",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
 ]
-gap = "That such a mark keeps an engine away, and what ge says of it, isn't tried."
+gap = "What ge says of such a mark isn't tried."
 
 [[rule]]
 section = "sync-configuration"
