@@ -1,22 +1,8 @@
 # The path language
 
-A path describes walks through the graph: from the node the command runs
-at, along edges chosen by their labels, to the nodes the walks end at.
-The commands that take a path are `ls` (`preview`), `cd`, `mk`, `rm`,
-`rmnf`, `mv`, `cp`, `rn`, `cl` (`clone`, `alias`), `tag` (`t`), `at` and
-`mg`. This document is the language: its syntax,
-what each operator means, which paths are refused or warned about and
-what to write instead, and the laws that hold. What each command does
-with a path is in [commands.md](commands.md); how a path is compiled and
-run is in [path-route-ir.md](path-route-ir.md).
+A path describes walks through the graph: from the node the command runs at, along edges chosen by their labels, to the nodes the walks end at. This document is the language: its syntax, what each operator means, which paths are refused or warned about and what to write instead, and the laws that hold. What each command does with a path is in [commands.md](commands.md); how a path is compiled and run is in [path-route-ir.md](path-route-ir.md).
 
-Every example in this document was run on the build it is checked in
-with; [check-examples.py](check-examples.py) runs them again. An
-example block names a graph and then shows commands and what `ge`
-printed. **Every `$` line runs on a fresh copy of the block's
-graph**: nothing an earlier `$` line did carries over. Where an example
-depends on an earlier command, the commands are written on one `$` line
-with `;` between them.
+An example names a graph and shows commands with what `ge` printed; [check-examples.py](check-examples.py) runs them all again. **Every `$` line runs on a fresh copy of the block's graph**: nothing an earlier `$` line did carries over, so commands that depend on each other are written on one line with `;` between them.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2
@@ -26,53 +12,37 @@ $ cd a; ls b
 b @2
 ```
 
-Node `0` is the node the command runs at. Nodes are named by their NID,
-twelve base62 characters; the examples use nodes whose NIDs are small
-numbers padded with zeros, written and shown as `@2`, and a node that a
-command creates gets a fresh NID, shown in full. Output is shown as
-printed, without colours and without the timestamp column of `ls`;
-errors and warnings (printed on stderr) follow the output. Lines
-beginning with `+` or `-` list the edges a command created or deleted.
-Long lines are wrapped with a four-space indent.
+Node `0` is the node the command runs at. Nodes are named by their NID, twelve base62 characters; the examples use small numbers padded with zeros, written and shown as `@2`, and a node that a command creates gets a fresh NID, shown in full. The timestamps of `ls` are left out, errors and warnings follow the output, and lines beginning with `+` or `-` list the edges a command created or deleted. Long lines are wrapped with a four-space indent.
 
 ## 1. Syntax
 
-A path is built from steps and node tests with the operators below,
-listed from the one that binds tightest to the loosest.
+A path is built from steps and node tests with the operators below, listed from the one that binds tightest to the loosest.
 
 | form | meaning | example |
 |---|---|---|
 | `label` | a step along an edge with this label, out of the node (1.1) | `a`, `"a b"` |
 | `label@N`, `*@N`, `.` | a step along an edge whose label is this node (1.2) | `"a b"@000000000002`, `.` |
 | `*` | a step along any edge | `*/b` |
-| `regex:"…"`, `regex:'…'` | a step along an edge whose label matches the regex | `regex:"^a"` |
+| `regex:"…"`, `regex:'…'` | a step along an edge whose label matches the regex (1.1) | `regex:"^a"` |
 | `#t` | the node of the tag `t`: short for `@<tags>/t`, where `<tags>` is the node that holds the tags. The nodes tagged `t` are one step further, `#t/.` (2.6) | `#todo`, `#"to do"` |
-| `@` | stay: the node the walk is at; where several walks arrive, one node for all | `x/@/(c & d)` |
-| `@N` | the node with NID `N`: a root at the start of a walk, a test of the node reached elsewhere | `@000000000002/a`, `a/@000000000002` |
+| `@` | stay: the node the walk is at; where several walks arrive, one node for all (2.5) | `x/@/(c & d)` |
+| `@N` | the node with NID `N`: a root at the start of a walk, a test of the node reached elsewhere (2.6) | `@000000000002/a`, `a/@000000000002` |
 | `%origin`, `%system-nodes` | two nodes that every graph has: short for `@000000000000`, the origin, and `@0daCJjMrQel8`, the root of the system nodes (2.6) | `%origin/a`, `a/%origin` |
-| `!{@N, @M}` | any node but these (a trailing comma is allowed, an empty list is not) | `a/!{@000000000001}/b` |
-| `%never` | matches nothing | `a \| %never` |
+| `!{@N, @M}` | any node but these (a trailing comma is allowed, an empty list is not) (2.7) | `a/!{@000000000001}/b` |
+| `%never` | matches nothing (2.9) | `a \| %never` |
 | `~p` | the reverse of `p`: every step against its edge, in the opposite order (binds tightest; `~~a` is a parse error) | `~a`, `~(a/b)` |
 | `p/q` | sequence: `q` from where `p` ends (left associative) | `a/b/c` |
 | `p & q` | fork: both, from the same node (left associative; `(p & q) & r` is one fork of three) | `a & b/c` |
 | `p \| q` | union: every walk that goes through it takes one side, each on its own (2.9) | `(a \| b)/(c & d)` |
 | `p ++ q` | union: one side is taken, the same for the whole path (2.9) | `(a ++ b)/(c & d)` |
-| `p + q` | union, read as `\|` or `++` by the command | `ls a + b` |
+| `p + q` | union, read as `\|` or `++` by the command (2.9) | `ls a + b` |
 | `(p)` | grouping | `a/(b & c)` |
 
-The three union operators have the lowest precedence. A chain of one of
-them associates to the left; two different ones cannot be mixed without
-parentheses (`a + b | c` is a parse error, 3.3; write `(a + b) | c`).
-Whitespace (spaces and tabs, not line breaks: a line break ends a
-command, [commands.md](commands.md#1-which-commands-take-paths)) is allowed around every
-operator and inside `!{…}`; two paths side by side (`ls a b`) are a
-parse error. The `[path|…|]` quasi-quoter in the Haskell code joins its
-lines into one. So `~a/b & c | d` is
-`((~a)/b & c) | d`: reversal binds to the step, `/` before `&`, `&`
-before the union.
+So `~a/b & c | d` is `((~a)/b & c) | d`. The three union operators have the lowest precedence. A chain of one of them associates to the left; two different ones cannot be mixed without parentheses (`a + b | c` is a parse error, 3.3; write `(a + b) | c`).
 
-Directives are expanded when the command runs, relative to the node and
-the history at that moment:
+Spaces and tabs are allowed around every operator and inside `!{…}`. A line break ends a command ([commands.md](commands.md#1-which-commands-take-paths)); the `[path|…|]` quasi-quoter in the Haskell code joins its lines into one. Two paths side by side (`ls a b`) are a parse error.
+
+Directives are expanded when the command runs, relative to the node and the history at that moment:
 
 | form | expands to |
 |---|---|
@@ -86,27 +56,9 @@ the history at that moment:
 
 ### 1.1 Labels, quoting and regexes
 
-A label is written as a *plain word*: letters, digits and the
-characters `-`, `.`, `_` and `'`, with nothing else. So `a.b`, `12` and
-`it's` are labels, and `'a'` is the label with the apostrophes in it.
-Only a `.` alone is something else (1.2): the label `.` is written `"."`.
-Any other label is written between double quotes, where the escapes of
-a Haskell character literal are interpreted (`"a\tb"` has a tab,
-`"\233"` is `é`); a string's `\&` and gaps are not, and are refused.
-`""` is the empty label. A regex is written
-`regex:"…"` or `regex:'…'`: either quote may delimit it, backslashes
-inside are kept as written for the regex, and the regex cannot contain
-its own delimiter. It is a Perl-compatible regex (PCRE) and it is searched for
-in the label: `regex:"a"` matches every label with an `a` in it, and
-`regex:"^a$"` the label `a` alone. `^` is the start of the label and
-`$` its very end, also when the label ends in a newline (`(?m)` in the
-regex makes them the start and end of each line). The regex is matched
-against the bytes of the label in UTF-8, so `.` is one byte and does
-not match an `é`, which is two; `(*UTF8)` at the start of the regex
-makes it match characters. The parser's message for a regex that does not compile is
-unhelpful (`regex:"["` fails with "unexpected ':'"), as is the one for
-an `@` followed by more than twelve base62 characters (the last example
-below has thirteen).
+A label is written as a *plain word*: letters, digits and the characters `-`, `.`, `_` and `'`, with nothing else. So `a.b`, `12` and `it's` are labels, and `'a'` is the label with the apostrophes in it. Only a `.` alone is something else (1.2): the label `.` is written `"."`.
+
+Any other label is written between double quotes, where the escapes of a Haskell character literal are interpreted (`"a\tb"` has a tab, `"\233"` is `é`); a string's `\&` and gaps are refused. `""` is the empty label.
 
 ```ge
 graph: 0 -a-> 1, 0 -'a'-> 2, 0 -a.b-> 3, 0 -"a b"-> 4, 0 -12-> 5, 0 -""-> 6
@@ -120,6 +72,23 @@ $ ls "a b"
 "a b" @4
 $ ls ""
 "" @6
+```
+
+A regex is a Perl-compatible regex (PCRE), written `regex:"…"` or `regex:'…'`. Backslashes inside are kept for the regex, and it cannot contain its own delimiter. It is searched for in the label: `regex:"a"` matches every label with an `a` in it, and `regex:"^a$"` the label `a` alone. `$` is the very end of the label, also when that ends in a newline; with `(?m)` in the regex, `^` and `$` are the start and end of each line. The regex is matched against the bytes of the label in UTF-8, so `.` is one byte and does not match an `é`, which is two; `(*UTF8)` at the start of the regex makes it match characters.
+
+```ge
+graph: 0 -é-> 1, 0 -ab-> 2, 0 -a-> 3
+$ ls regex:"^.$"
+a @3
+$ ls regex:"(*UTF8)^.$"
+a @3
+é @1
+```
+
+`~~a` is a parse error. The parser's messages for a regex that does not compile and for an `@` followed by more than twelve base62 characters are unhelpful:
+
+```ge
+graph: 0 -a-> 1, 0 -'a'-> 2, 0 -a.b-> 3, 0 -"a b"-> 4, 0 -12-> 5, 0 -""-> 6
 $ ls ~~a
 <interactive>:1:5:
   |
@@ -145,40 +114,19 @@ unexpected 'a'
 expecting "++", '&', '+', '/', ';', '|', end of input, or end of line
 ```
 
-```ge
-graph: 0 -é-> 1, 0 -ab-> 2, 0 -a-> 3
-$ ls regex:"^.$"
-a @3
-$ ls regex:"^..$"
-ab @2
-é @1
-$ ls regex:"(*UTF8)^.$"
-a @3
-é @1
-```
-
 ### 1.2 Labels that are nodes
 
-In a graph kept in a log (`DAL.Log`), the label of an edge is a node,
-and a text finds the labels indexed under it, or else the plain label
-with that text. Three forms name the node itself:
+In a graph kept in a log (`DAL.Log`), the label of an edge is a node, and a text finds the labels indexed under it, or else the plain label with that text. Three forms name the node itself:
 
-- `text@N` is the label `N`, which must have this text (as its text, as
-  a name or as an index key); otherwise the path is refused.
+- `text@N` is the label `N`, which must have this text (as its text, as a name or as an index key); otherwise the path is refused.
 - `*@N` is the label `N`, whatever its texts are.
-- `.` is the label of membership, which links what is tagged to its tag:
-  `tag p q` creates a `.` edge, and the nodes tagged `t` are `#t/.`.
+- `.` is the label of membership: `tag p q` creates a `.` edge from the node of `p`, the tag, to the node of `q`. So the nodes tagged `t` are `#t/.`, and `~.` leads from a node to its tags.
 
-Nothing may stand between the text or `*` and the `@`: `a/@N` and `a @N`
-are not the label `N`.
+Nothing may stand between the text or `*` and the `@`: `a/@N` and `a @N` are not the label `N`.
 
-`ls` writes each label as typing it back needs: a text alone where it
-finds that label and no other label of the listing is shown by the same
-text, and `text@N` or `*@N` otherwise.
+`ls` writes each label as typing it back needs: a text alone where it finds that label and no other label of the listing is shown by the same text, and `text@N` or `*@N` otherwise.
 
-In a graph of node files a label is a text, and `.` is the empty label,
-which is how those graphs store membership; `ls` shows it as `""`. A label
-written by the id of any other node is refused there:
+In a graph of node files a label is a text, and `.` is the empty label, which is how those graphs store membership; `ls` shows it as `""`. A label written by the id of any other node is refused there.
 
 ```ge
 graph: 0 -a-> 1, 1 -""-> 2
@@ -192,22 +140,7 @@ a/"" @2
 
 ### 2.1 A walk
 
-The simplest path is a sequence of steps. `a/b/c` walks an `a` edge out
-of the node the command runs at, then a `b` edge out of the node
-reached, then a `c` edge. A query (`ls` and the other reading commands)
-finds every node such a walk can end at:
-
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 2 -c-> 9
-$ ls a/b/c
-a/b/c @9
-$ ls a/b
-a/b @2
-```
-
-`ls` prints one line for each way the walk was taken: the labels it
-walked and the node it reached ([commands.md](commands.md#21-ls-and-preview)).
-Where several edges carry the label, the walk may take any of them:
+`a/b/c` walks an `a` edge out of the node the command runs at, then a `b` edge out of the node reached, then a `c` edge. A query (`ls` and the other reading commands) finds every node such a walk can end at. `ls` prints one line for each way to walk there: the labels and the node reached ([commands.md](commands.md#21-ls-and-preview)).
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 1 -c-> 9, 2 -c-> 9
@@ -216,53 +149,29 @@ a/c @9
 a/c @9
 ```
 
-Two lines, because there are two ways to walk `a/c` to `9`.
-
 ### 2.2 Reversal
 
-`~a` walks an `a` edge backwards: from its target to its source. `~`
-reverses a whole path, so `~(a/b/c)` is `~c/~b/~a`: the same steps,
-backwards and in the opposite order. `at @N cmd` runs a command at
-another node:
+`~a` walks an `a` edge backwards, from its target to its source. `~` reverses a whole path: `~(a/b/c)` is `~c/~b/~a`, `~(p & q)` is `~p & ~q`, and `~(p | q)` is `~p | ~q`, for the other unions too. `at @N cmd` runs a command at another node:
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 2 -c-> 9
-$ at @9 ls ~c/~b/~a
-c/b/a @0
 $ at @9 ls ~(a/b/c)
 c/b/a @0
-$ ls a/~a
-a/a @0
 ```
 
-The last finds the nodes from which an `a` edge leads to a node that an
-`a` edge from `0` reaches. `~` passes through `&` and the unions:
-`~(p & q)` is `~p & ~q`, and `~(p | q)` is `~p | ~q`. A node test (`@`,
-`@N`, `!{…}`) is not changed by `~`, but it takes its place in the
-reversed sequence: `~(a/@1/b)` is `~b/@1/~a`. So an `@N` that ended a
-path starts its reverse, where it is a root (2.6), and an `@N` that
-started a path ends its reverse, where it is a test; the reversal law
-(4.12) is about paths without `@N` for that reason.
+A node test (`@`, `@N`, `!{…}`) is not changed by `~`, but takes its place in the reversed sequence: `~(a/@1/b)` is `~b/@1/~a`. So an `@N` that ended a path starts its reverse, where it is a root (2.6), and one that started a path ends its reverse, where it is a test. The reversal law (4.12) is about paths without `@N` for that reason.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2
 $ at @2 ls ~(a/@1/b)
 b/a @0
-$ at @2 ls ~b/@1/~a
-b/a @0
-$ ls a/@1
-a @1
-$ at @1 ls ~(a/@1)
-a @0
 $ at @2 ls ~(@0/a/b)
 b/a @0
 ```
 
 ### 2.3 Forks
 
-`a & b` is two walks from the same node: an `a` edge and a `b` edge.
-What a fork requires of its walks' ends depends on the command. A query
-needs all the walks of the path to end at the same node (2.10):
+`a & b` is two walks from the same node: an `a` edge and a `b` edge. A query needs all the walks of the path to end at one node; `mk` does not (2.10).
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 1, 0 -c-> 2
@@ -270,91 +179,47 @@ $ ls a & b
 a @1
 $ ls a & c
 no targets
-$ ls (a & b) & c
-no targets
-$ ls a & (b & c)
-no targets
 ```
 
-`&` regroups: `(a & b) & c`, `a & (b & c)` and `a & b & c` are one
-fork of three walks, so a fork is a flat list of *conjuncts*, which
-this document calls a *group*. The order of the conjuncts is the order
-of the walks, and the first walk is the one the edge commands act on
-([commands.md](commands.md#3-the-edge-commands-rm-mv-cp-rn-cl)).
+`&` regroups: `(a & b) & c`, `a & (b & c)` and `a & b & c` are one fork of three walks, so a fork is a flat list of *conjuncts*, which this document calls a *group*. The order of the conjuncts is the order of the walks, and the first walk is the one the edge commands act on ([commands.md](commands.md#3-the-edge-commands-rm-mv-cp-rn-cl)).
 
 ### 2.4 Sequencing a fork: the product rule
 
-When a fork is followed by more path, each of its walks continues
-separately. `(a & b)/c` is `a/c & b/c`: an `a` walk continued by a
-`c`, and a `b` walk continued by its own `c`.
+When a fork is followed by more path, each of its walks continues separately: `(a & b)/c` is `a/c & b/c`, with a `c` of its own for each. `(a & b)/@/c` makes `a` and `b` meet before `c` (2.5).
 
 ```ge
 graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -c-> 9
 $ ls (a & b)/c
 a/c @9
-$ ls a/c & b/c
-a/c @9
 $ ls (a & b)/@/c
 no targets
 ```
 
-The third form makes `a` and `b` meet before `c` (2.5); the first does
-not, and finds `9` although `a` and `b` end at different nodes.
-
-Two forks in a row multiply out. `(a & b)/(c & d)` is four walks
-written apart,
-
-    a/c & a/d & b/c & b/d
-
-each a walk of its own: the `a` of `a/c` and the `a` of `a/d` are
-walked independently, so they may take different `a` edges. The one
-`a` that was written stands in two walks of the written-out path, and
-each of the two is a *copy* of it: multiplying out copies what is
-written once. This is the *product rule*: a group followed by a group,
-with only steps between them, is every conjunct of the one continued by
-every conjunct of the other, each pair a separately written walk. (A
-`|` union between the two groups is copied into each walk as a step
-would be, and each copy takes a side on its own. Whether the walks are
-then still written apart depends on what the sides of that union are:
-4.6 has the condition.) The graph below has no `a`
-node with both a `c` and a `d`, and the path finds `9` all the same:
+Two forks in a row multiply out. `(a & b)/(c & d)` is the four walks `a/c & a/d & b/c & b/d`. The one `a` that was written stands in two of them, and each of the two is a *copy* of it, walked independently, so they may take different `a` edges. This is the *product rule*: a group followed by a group, with only steps between them, is every conjunct of the one continued by every conjunct of the other, each pair a separately written walk. A `|` union between the two groups is copied into each walk as a step is, and each copy takes a side on its own; 4.6 says when the walks are then still written apart. Below, no `a` node has both a `c` and a `d`, and the path finds `9` all the same:
 
 ```ge
 graph: 0 -a-> 1, 1 -c-> 9, 0 -a-> 3, 3 -d-> 9, 0 -b-> 2, 2 -c-> 9, 2 -d-> 9
 $ ls (a & b)/(c & d)
 a/c @9
-$ ls a/c & a/d & b/c & b/d
-a/c @9
 $ ls (a & b)/@/(c & d)
 no targets
 ```
 
-A fork inside a conjunct is multiplied out the same way when the
-conjunct has no `@`, `@N` or `!{…}` of its own: `a/(b & c) & d` is
-`a/b & a/c & d`, three walks with two independent `a`:
+A fork inside a conjunct is multiplied out the same way when the conjunct has no `@`, `@N` or `!{…}` of its own: `a/(b & c) & d` is `a/b & a/c & d`, with two independent `a`.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 9, 0 -a-> 2, 2 -c-> 9, 0 -d-> 9
 $ ls a/(b & c) & d
 a/b @9
-$ ls a/b & a/c & d
-a/b @9
 $ ls a/@/(b & c) & d
 no targets
 ```
 
-So, without joins, a path is simply the list of walks it multiplies out
-to, and each walk is independent of the others. Joins are what make
-walks share nodes. (The messages of `ge` call a walk of the written-out
-path a *route*.)
+So, without joins, a path is the list of walks it multiplies out to, each independent of the others. Joins are what make walks share nodes. (The messages of `ge` call a walk of the written-out path a *route*.)
 
 ### 2.5 Joins
 
-`@` written after a step is a *join*: the walks that arrive at it along
-its sequence must be at one node there, and everything that follows
-leaves from that one node. The most common use is to pin a node for
-several continuations. `x/@/(c & d)` is one `x` edge whose target has
-both a `c` and a `d`, where `x/(c & d)` is `x/c & x/d`, two `x` edges:
+`@` is a *join*: the walks that arrive at it along its sequence must be at one node there, and everything that follows leaves from that one node. Its most common use is to pin a node for several continuations: `x/@/(c & d)` is one `x` edge whose target has both a `c` and a `d`, where `x/(c & d)` is `x/c & x/d`, two `x` edges. After a fork, it makes the walks of the fork meet, as in `(a & b)/@/c` (2.4).
 
 ```ge
 graph: 0 -x-> 1, 1 -c-> 9, 0 -x-> 2, 2 -d-> 9
@@ -364,105 +229,47 @@ $ ls x/@/(c & d)
 no targets
 ```
 
+**A join governs the sequence it is written in.** Call a sequence at one level of nesting a *chain*: `x/@/w/(c & d)` is one chain of the segments `x`, `@`, `w` and the group `(c & d)`; each conjunct of a group is a chain of its own; parentheses without `&` make no chain (`a/(b/c)` is the chain `a/b/c`). A *join of a chain* is one written in that chain itself, not one inside a conjunct of a group in it. The joins written in a chain cut it into *stretches*: a stretch is the part of a chain between two joins written in it, or between such a join and an end of the chain. Forks multiply out within a stretch, and not across its ends.
+
+**Leaving a join.** After `x/@`, every continuation in the chain leaves from the one `x` target, however far away the fork is. `x/@/w/(c & d)` has one `x` and two `w`, since the `w` is after the join and the fork copies it:
+
 ```ge
-graph: 0 -x-> 1, 1 -c-> 9, 0 -x-> 2, 2 -d-> 9, 0 -x-> 3, 3 -c-> 9, 3 -d-> 9
-$ ls x/(c & d)
-x/c @9
-x/c @9
-$ ls x/@/(c & d)
-x/c @9
+graph: 0 -x-> 1, 1 -w-> 2, 2 -c-> 9, 1 -w-> 3, 3 -d-> 9
+$ ls x/@/w/(c & d)
+x/w/c @9
+$ ls x/@/w/@/(c & d)
+no targets
 ```
 
-Written after a fork, a join makes the walks of the fork meet:
-`(a & b)/@/c` is an `a` and a `b` that end at the same node, and one
-`c` from there (the graph of 2.4 found nothing for it).
+**A join inside a conjunct** is a join of that conjunct's chain only. The product rule copies the conjunct whole, with its join, so each copy has a join of its own: `(p & q)/(x/@/w & y)` is `p/x/@/w & p/y & q/x/@/w & q/y`, with one `x` target for `p`'s walk and another for `q`'s. In `(p & q)/x/@/w` the `x` is in the outer chain, and both must reach one `x` target:
 
-**A join governs the sequence it is written in.** Call a sequence at one
-level of nesting a *chain*: `x/@/w/(c & d)` is one chain of the
-segments `x`, `@`, `w` and the group `(c & d)`; each conjunct of a group
-is a chain of its own; parentheses without `&` make no chain (`a/(b/c)`
-is the chain `a/b/c`). A join belongs to the chain it stands in, and
-cuts it: what is before the join is not copied by a fork after it in
-the same chain, and what arrives along the chain meets at it. So a
-*join of a chain* is one written in that chain itself, not one inside a
-conjunct of a group in it. The joins written in a chain cut it into
-*stretches*: a stretch is the part of a chain between two joins written
-in it, or between such a join and an end of the chain. Forks multiply
-out within a stretch, and not across its ends.
+```ge
+graph: 0 -p-> 1, 0 -q-> 2, 1 -x-> 3, 3 -w-> 9, 2 -x-> 4, 4 -w-> 9, 1 -y-> 9, 2 -y-> 9
+$ ls (p & q)/(x/@/w & y)
+p/x/w @9
+$ ls (p & q)/x/@/w
+no targets
+```
 
-- *Leaving.* After `x/@`, every continuation in the chain leaves from
-  the one `x` target, however far away the fork is: `x/@/w/(c & d)` has
-  one `x` and two `w` (the `w` is after the join, so the fork copies
-  it):
+So a join in an earlier group does not stop the copying either. `(x/@/w & b)/(c & d)` is `x/@/w/c & x/@/w/d & b/c & b/d`, two `x` walks, each with a join that one walk arrives at and one leaves: the `@` does nothing here. To have one `x` for both continuations without making `b` meet it, write the join in the chain that forks, `x/@/w/(c & d) & b/(c & d)`. A join of the outer chain between the two groups, `(x/@/w & b)/@/(c & d)`, makes `x/@/w` and `b` meet first.
 
-  ```ge
-  graph: 0 -x-> 1, 1 -w-> 2, 2 -c-> 9, 1 -w-> 3, 3 -d-> 9
-  $ ls x/@/w/(c & d)
-  x/w/c @9
-  $ ls x/@/w/@/(c & d)
-  no targets
-  ```
+```ge
+graph: 0 -x-> 1, 1 -w-> 2, 2 -c-> 9, 0 -x-> 3, 3 -w-> 4, 4 -d-> 9, 0 -b-> 5, 5 -c-> 9, 5 -d-> 9
+$ ls (x/@/w & b)/(c & d)
+x/w/c @9
+$ ls x/@/w/(c & d) & b/(c & d)
+no targets
+```
 
-- *Inside a conjunct.* A join inside a conjunct is a join of that
-  conjunct's chain only. The product rule copies the conjunct whole,
-  with its join, so each copy has a join of its own:
-  `(p & q)/(x/@/w & y)` is `p/x/@/w & p/y & q/x/@/w & q/y`, with one
-  `x` target for `p`'s walk and another for `q`'s. Compare
-  `(p & q)/x/@/w`, where `x` is in the outer chain and `p` and `q`
-  must reach one `x` target:
+When the `@` that does nothing begins or ends the copied conjunct, as in `(x/@ & b)/(c & d)`, it looks like the pin it is in `x/@/(c & d)`, and the command warns (3.2).
 
-  ```ge
-  graph: 0 -p-> 1, 0 -q-> 2, 1 -x-> 3, 3 -w-> 9, 2 -x-> 4, 4 -w-> 9, 1 -y-> 9, 2 -y-> 9
-  $ ls (p & q)/(x/@/w & y)
-  p/x/w @9
-  $ ls p/x/@/w & p/y & q/x/@/w & q/y
-  p/x/w @9
-  $ ls (p & q)/x/@/w
-  no targets
-  ```
+**Joins written one after another are one join.** `a/@/@` is `a/@`, `a/@/!{@N}` is one join that also excludes `N`, and `a/@/@N` and `a/!{@M}/@N`, for `M` other than `N`, are one join that tests for node `N`, so each counts as the `@N` does (2.6, 3.1). Tests that contradict each other let nothing pass: `a/!{@N}/@N` finds nothing, and as a side of a union it is no side (4.3).
 
-- *A join in an earlier group does not stop the copying.* The product
-  rule copies `x/@/w` whole for `c` and for `d` in
-  `(x/@/w & b)/(c & d)`, which is `x/@/w/c & x/@/w/d & b/c & b/d`: two
-  `x` walks, each with a join that one walk arrives at and one leaves,
-  so the `@` does nothing here. To have one `x` for both continuations
-  without making `b` meet it, write the join in the chain that forks:
-  `x/@/w/(c & d) & b/(c & d)`. A join of the outer chain between the
-  two groups, `(x/@/w & b)/@/(c & d)`, makes `x/@/w` and `b` meet first.
-
-  ```ge
-  graph: 0 -x-> 1, 1 -w-> 2, 2 -c-> 9, 0 -x-> 3, 3 -w-> 4, 4 -d-> 9, 0 -b-> 5, 5 -c-> 9, 5 -d-> 9
-  $ ls (x/@/w & b)/(c & d)
-  x/w/c @9
-  $ ls x/@/w/c & x/@/w/d & b/c & b/d
-  x/w/c @9
-  $ ls x/@/w/(c & d) & b/(c & d)
-  no targets
-  $ ls (x/@/w & b)/@/(c & d)
-  no targets
-  ```
-
-  When the `@` that does nothing begins or ends the copied conjunct, as
-  in `(x/@ & b)/(c & d)`, it looks like the pin it is in `x/@/(c & d)`
-  and the command warns (3.2).
-
-- Joins written one after another are one join: `a/@/@` is `a/@`,
-  `a/@/!{@N}` is one join that also excludes `N`, and `a/@/@N` and
-  `a/!{@M}/@N`, for `M` other than `N`, are one join that tests for
-  node `N`, so each counts as the `@N` does (2.6, 3.1). Tests that
-  contradict each other let nothing pass: `a/!{@N}/@N` finds nothing,
-  and as a side of a union it is no side (4.3).
-
-The product rule and joins together define what any path without unions
-means: multiply out every group whose conjuncts have no join of their
-own, copy a conjunct with a join whole, and let every join hold
-together the walks of its chain that reach it.
+The product rule and joins together define what any path without unions means: multiply out every group whose conjuncts have no join of their own, copy a conjunct with a join whole, and let every join hold together the walks of its chain that reach it.
 
 ### 2.6 Fixed nodes
 
-`@N` names a node. At the start of a walk it is a *root*: the walk
-starts there instead of at the current node. After a step it is a
-*test*: the walk must have reached that node.
+`@N` names a node. At the start of a walk it is a *root*: the walk starts there instead of at the current node. After a step it is a *test*: the walk must have reached that node. `@1 & a` is a walk of no steps that starts at `1`, and an `a` walk from the current node.
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 9
@@ -474,13 +281,9 @@ $ ls b/@1/c
 no targets
 $ ls @1 & a
 @1
-$ ls @1 & b
-no targets
 ```
 
-`@1 & a` is the fixed node `1` (a walk of no steps that starts there)
-and an `a` walk from the current node; the query needs them to end at
-the same node. `@/@1` tests that the node the walk is at is `1`:
+`@/@1` tests that the node the walk is at is `1`:
 
 ```ge
 graph: 0 -a-> 1
@@ -490,30 +293,17 @@ $ at @1 ls @/@1
 @1
 ```
 
-The product rule is literal for a conjunct that is only `@`:
-`(a & @)/(@7 & d)` is `a/@7 & a/d & @/@7 & @/d`, where `@/@7` tests
-the current node rather than jumping to `7`, so from `0` it finds
-nothing. The `@` joins nothing here, but it is what makes `@7` a test,
-so the path cannot be written without it, and no warning is given
-(3.2):
+This holds for copies too. `(a & @)/(@7 & d)` is `a/@7 & a/d & @/@7 & @/d`, where `@/@7` tests the current node rather than jumping to `7`, so from `0` it finds nothing. The `@` joins nothing here, but the path cannot be written without it, so no warning is given (3.2).
 
 ```ge
 graph: 0 -a-> 7, 0 -d-> 7, 7 -d-> 7
 $ ls (a & @)/(@7 & d)
 no targets
-$ ls a/@7 & a/d & @/@7 & @/d
-no targets
 ```
 
-`@N` is a join like `@`: walks that arrive at it along its chain are
-at node `N`, so they are at one node. It differs from `@` in one
-respect for the rule of 3.1: copies of it are all the same node.
+`@N` is a join like `@`: walks that arrive at it along its chain are at one node, `N`. For the rule of 3.1 it differs in that all copies of it are the same node.
 
-`#t` is the node of the tag `t`: `@<tags>/t`, a fixed node and one step
-from it. `tag #t p` links that node to the target of `p`, which must
-be one node, with an edge whose label is empty
-([commands.md](commands.md#46-tag)), so the nodes tagged `t` are
-`#t/.`:
+`#t` is the node of the tag `t`: `@<tags>/t`, a fixed node and one step from it. `tag #t p` links that node to the target of `p`, which must be one node, with a membership edge (1.2, [commands.md](commands.md#46-tag)), so the nodes tagged `t` are `#t/.`:
 
 ```ge
 graph: 0 -a-> 1
@@ -524,61 +314,39 @@ todo/"" @1 #todo
 + pbYxBO6fzBQV -todo-> O8OhMSVtjevt
 ```
 
-`%origin` and `%system-nodes` mean the same as the ids of these two nodes
-written with `@`, wherever a path can stand, and messages show them as
-those ids. The other system nodes have no such name, but
-`%system-nodes` leads to them, so `%system-nodes/tags` is the node that
-holds the tags. `!{…}` and `label@N` take ids, not paths, so the names
-can't be written there.
+`%origin` and `%system-nodes` mean the same as the ids of these two nodes written with `@`, wherever a path can stand, and messages show them as those ids. The other system nodes have no such name, but `%system-nodes` leads to them: `%system-nodes/tags` is the node that holds the tags. `!{…}` and `label@N` take ids, not paths, so the names can't be written there.
 
 ```ge
 graph: 0 -a-> 1, 1 -c-> 2
-$ cd a; ls %origin/a
-a @1
 $ cd a; ls ~a/%origin
 a @0
-$ cd a; mk x/%origin
-created 0 new nodes and 1 new edge
-+ 1 -x-> 0
 $ ls %system-nodes/tags
 tags @pbYxBO6fzBQV
 ```
 
 ### 2.7 Exclusion
 
-`!{@N, @M}` passes any node but those listed. On a single walk it is a
-filter; at the start of a path it tests the current node:
+`!{@N, @M}` passes any node but those listed. On a single walk it is a filter; at the start of a path it tests the current node:
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 1 -c-> 9, 2 -c-> 9
 $ ls a/!{@1}/c
 a/c @9
-$ ls a/!{@1, @2}/c
-no targets
 $ ls !{@0}/a
 no targets
-$ ls !{@1}/a
-a @1
-a @2
 ```
 
-Where several walks arrive at it along its chain it is a join with a
-test, like `@`: `(a & b)/!{@5}/c` needs `a` and `b` to meet, at a node
-other than `5`.
+Where several walks arrive at it along its chain it is a join with a test: `(a & b)/!{@5}/c` needs `a` and `b` to meet, at a node other than `5`. To filter each walk without a meeting, write it in each: `a/!{@5}/c & b/!{@5}/c`.
 
 ```ge
 graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -c-> 9
 $ ls (a & b)/!{@5}/c
 no targets
-$ ls (a & b)/(!{@5}/c & !{@5}/c)
-a/c @9
 ```
 
 ### 2.8 Any label and regexes
 
-`*` steps along an edge with any label and `regex:"…"` along one whose
-label matches (1.1 for the quoting). A label that is not a plain word
-is shown quoted in the output:
+`*` steps along an edge with any label and `regex:"…"` along one whose label matches (1.1). `ls` shows a label that is not a plain word between quotes.
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2, 0 -ab-> 3, 0 -"a b"-> 4
@@ -593,92 +361,39 @@ a @1
 ab @3
 $ ls regex:'^a.$'
 ab @3
-$ ls "a b"
-"a b" @4
 ```
 
-A `*` or regex step chooses one edge; a fork copies the step and each
-copy chooses on its own, so in a query `*` behaves as the `|` union of
-all labels (4.5).
+A fork copies such a step and each copy chooses its edge on its own, so in a query `*` behaves as the `|` union of all labels (4.5).
 
 ### 2.9 Unions
 
-A union offers two or more *sides*; a walk through it takes one. The
-three union operators differ in who chooses when the union is copied.
+A union offers two or more *sides*; a walk through it takes one. The three union operators differ in who chooses when the union is copied.
 
-**`|` chooses in every copy.** In `(a | b)/(c & d)` the fork copies the
-union into the `c` walk and the `d` walk, and each copy picks a side on
-its own. One way to pick is `a/c & b/d`, so the path finds `9` here:
+**`|` chooses in every copy.** In `(a | b)/(c & d)` the fork copies the union into the `c` walk and the `d` walk, and each copy picks a side on its own. Every way for the copies to pick is an *alternative* of the path, here `a/(c & d)`, `a/c & b/d`, `b/c & a/d` and `b/(c & d)`, and a query finds what any alternative finds.
+
+**`++` chooses once for the whole path.** `(a ++ b)/(c & d)` is `a/(c & d) ++ b/(c & d)`: both copies take the same side.
 
 ```ge
 graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -d-> 9
 $ ls (a | b)/(c & d)
 a/c @9
-$ ls a/c & b/d
-a/c @9
 $ ls (a ++ b)/(c & d)
 no targets
 ```
 
-Every way for the copies to pick is an *alternative* of the path:
-`(a | b)/(c & d)` has four, `a/(c & d)`, `a/c & b/d`, `b/c & a/d` and
-`b/(c & d)`, and a query finds what any alternative finds. Alternatives
-multiply: a `|` of `k` sides that a fork copies into `n` walks has up
-to `k^n` of them. Nothing limits that number in a query (3.4).
+**`+` is one of the two, by command.** In a query (`ls`, `preview`, `cd`, `rm`, `rmnf`, `mv`, `cp`, `rn`, `cl`, `at`, `mg`, the target of `tag`, a `%targets(…)`) it is `|`; in a construction (`mk`, the path `tag` builds) it is `++`, so `mk (a + b)/(c & d)` offers one way of creating the path for each side, and not `a/c & b/d` ([commands.md](commands.md#4-mk)). `%override({plus = shared}, p)` reads every `+` in `p` as `++`, and `plus = relational` as `|`, in any command.
 
-**`++` chooses once for the whole path.** `(a ++ b)/(c & d)` is
-`a/(c & d) ++ b/(c & d)`: both copies take the same side, so it found
-nothing above.
-
-**`+` is one of the two, by command.** In a query (`ls`, `preview`,
-`cd`, `rm`, `rmnf`, `mv`, `cp`, `rn`, `cl`, `at`, `mg`, the target of
-`tag`, a `%targets(…)`) it is `|`; in a construction (`mk`, the path
-`tag` builds) it is `++`. `%override({plus = shared}, p)` reads every
-`+` in `p` as `++`, and `plus = relational` as `|`, in any command:
+The argument of a `%targets(…)` is a query of its own, in which `+` starts again as `|`. An `%override` around the `%targets(…)` governs the union of nodes it becomes, not the `+` inside its argument; only an `%override` written inside the argument reaches that:
 
 ```ge
 graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -d-> 9
-$ ls (a + b)/(c & d)
-a/c @9
-$ ls %override({plus = shared}, (a + b)/(c & d))
-no targets
-$ mk (a + b)/(c & d)
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @1 -"c"-> @9 & @0 -"a"-> @1 -"d"-> new1
-    creates: @1 -"d"-> new1
-    use: mk a/(c & d)
-  2. @0 -"b"-> @2 -"c"-> new1 & @0 -"b"-> @2 -"d"-> @9
-    creates: @2 -"c"-> new1
-    use: mk b/(c & d)
-```
-
-`mk` reads `+` as `++`, so it offers one way of creating the path per side and does not
-offer to create `a/c & b/d` ([commands.md](commands.md#4-mk)). The
-argument of a `%targets(…)` is a query of its own, in which `+` starts
-again as `|`: an `%override` around the `%targets(…)` governs the union
-of nodes it becomes, not the `+` inside its argument, which only an
-`%override` written inside the argument reaches:
-
-```ge
-graph: 0 -a-> 1, 1 -c-> 9, 0 -b-> 2, 2 -d-> 9
-$ ls %targets((a + b)/(c & d))
-@9
 $ ls %override({plus = shared}, %targets((a + b)/(c & d)))
 @9
 $ ls %targets(%override({plus = shared}, (a + b)/(c & d)))
 no targets
 ```
 
-**A side is read where the union stands.** A side's steps continue the
-chain the union is in, and a join in a side is a join of that chain: in
-`(x/@ | zz)/(c & d)` the copies that take `x/@` share one `x` target,
-as they would with `x/@` written there. The graph below has two `x`
-edges and no `zz`: `(x | zz)/(c & d)` finds `9` with two `x` walks,
-`(x/@ | zz)/(c & d)` finds nothing, since the copies that take `x/@`
-must take one `x`, and `(x | x/@)/(c & d)` finds `9` through the
-alternative in which the `c` copy takes `x` and the `d` copy `x/@`:
+**A side is read where the union stands.** A side's steps continue the chain the union is in, and a join in a side is a join of that chain. In `(x/@ | zz)/(c & d)` the copies that take `x/@` share one `x` target, as they would with `x/@` written there:
 
 ```ge
 graph: 0 -x-> 1, 1 -c-> 9, 0 -x-> 2, 2 -d-> 9
@@ -686,57 +401,13 @@ $ ls (x | zz)/(c & d)
 x/c @9
 $ ls (x/@ | zz)/(c & d)
 no targets
-$ ls (x | x/@)/(c & d)
-x/c @9
 ```
 
-A side with a fork is copied like any other side; its conjuncts are
-multiplied out with the rest of the chain by the product rule, and a
-fork in a side can make the path refused (3.1).
+A side with a fork is copied like any other side; its conjuncts are multiplied out with the rest of the chain by the product rule, and a fork in a side can make the path refused (3.1).
 
-**Every side that is written is a side of its own.** A union has as
-many sides as are written in it, for `|` and for `++`. Nothing makes
-two sides one: not being written the same, not meaning the same where
-the union stands, not differing only in an `@` that does nothing there.
-So a union is not a set of its sides, and `p | p` is not always `p`
-(4.2).
+**Every side that is written is a side of its own**, for `|` and for `++`. Nothing makes two sides one: not being written the same, not meaning the same where the union stands, not differing only in an `@` that does nothing there. So `p | p` is not always `p` (4.2). A union written as a side is its sides: `p | (q | r)` has three, and `a/@ | (a/@ ++ a/@)` two, one of them a `++` that is chosen once.
 
-What a copy of a `|` takes is a side. The copies that take the same
-side share that side's joins, as they would with the side written in
-place of the union, and copies that take different sides share nothing
-of them. So for a join written once in the own chain of each side, a
-union of `n` sides gives at most `n` nodes, however many copies of that
-union take them, and writing a joined side once more is how to ask for
-one node more. (Two things are another matter, both below: a join
-inside a conjunct of a group in the side, which is copied with that
-conjunct; and a union in a conjunct that a product copies, where each
-copy of the conjunct has a union of its own.) Below,
-`a/@/(d & e)` needs one `a` target with both a `d` and an `e`, and
-there is none; with the side written twice, the `d` copy can take one
-side and the `e` copy the other, each side with an `a` target of its
-own. A side that differs only by a leading `@`, which does nothing
-there, is a side all the same. A `++` is chosen once for the whole
-path, and either choice of `a/@ ++ a/@` is `a/@/(d & e)`:
-
-```ge
-graph: 0 -a-> 1, 1 -d-> 9, 0 -a-> 2, 2 -e-> 9
-$ ls a/(d & e)
-a/d @9
-$ ls a/@/(d & e)
-no targets
-$ ls (a/@ | a/@)/(d & e)
-a/d @9
-$ ls (a/@ | @/a/@)/(d & e)
-a/d @9
-$ ls (a/@ ++ a/@)/(d & e)
-no targets
-$ ls (a | a/@)/(d & e)
-a/d @9
-```
-
-Two sides are at most two nodes. Where three continuations each need an
-`a` target of their own, two sides are not enough and three are; where
-two targets are enough, two sides are:
+The copies that take the same side share that side's joins, as they would with the side written in place of the union, and copies that take different sides share nothing of them. So for a join written once in the own chain of each side, a `|` of `n` sides gives at most `n` nodes, however many copies of that union take them, and writing a joined side once more is how to ask for one node more. A `++` gives one, since the whole path takes one side. Below, three continuations each need an `a` target of their own, so two sides are not enough:
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 0 -a-> 3, 1 -d-> 9, 2 -e-> 9, 3 -f-> 9
@@ -744,81 +415,28 @@ $ ls (a/@ | a/@)/(d & e & f)
 no targets
 $ ls (a/@ | a/@ | a/@)/(d & e & f)
 a/d @9
-$ ls (a/@ | (a/@ | a/@))/(d & e & f)
-a/d @9
 $ ls (a/@ | (a/@ ++ a/@))/(d & e & f)
 no targets
 ```
 
-```ge
-graph: 0 -a-> 1, 0 -a-> 2, 1 -d-> 9, 1 -e-> 9, 2 -f-> 9
-$ ls a/@/(d & e & f)
-no targets
-$ ls (a/@ | a/@)/(d & e & f)
-a/d @9
-```
+(Two things are another matter: a join inside a conjunct of a group in the side, which is copied with that conjunct, as in `((a/@ & z) | (a/@ & z))/(d & e & f)`; and a union in a conjunct that a product copies, below.)
 
-A union written as a side is its sides: `p | (q | r)` and `(p | q) | r`
-are the three sides `p`, `q` and `r` (the third example above), where
-`a/@ | (a/@ ++ a/@)` has two, one of them a `++` that is chosen once.
-The order in which sides are written never matters, nor how they are
-grouped (4.2).
-
-A joined side holds together every copy that takes it, whatever those
-copies took before it. Below, a copy that came through `a` and one that
-came through `b` both take `c/@` and must then be at one `c` target;
-with that side written twice they can take one each:
+A joined side holds together every copy that takes it, whatever those copies took before it, a side of another union or a conjunct of a fork. Below, a copy that came through `a` and one that came through `b` both take `c/@` and must then be at one `c` target; with that side written twice they can take one each:
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2, 1 -c-> 3, 2 -c-> 4, 3 -d-> 9, 4 -e-> 9
-$ ls (a | b)/c/(d & e)
-a/c/d @9
-$ ls (a | b)/c/@/(d & e)
-no targets
 $ ls (a | b)/(c/@ | k)/(d & e)
 no targets
 $ ls (a | b)/(c/@ | c/@)/(d & e)
 a/c/d @9
 ```
 
-It is the same after a fork: `(p & q)/a/@/b` makes the walks of `p`
-and `q` meet at one `a` target, and `(p & q)/(a/@ | a/@)/b` lets each
-take a side.
+**What copies a union.** A union comes to stand in several walks in two ways, and the two differ.
 
-```ge
-graph: 0 -p-> 1, 0 -q-> 2, 1 -a-> 3, 2 -a-> 4, 3 -b-> 9, 4 -b-> 9
-$ ls (p & q)/a/@/b
-no targets
-$ ls (p & q)/(a/@ | a/@)/b
-p/a/b @9
-$ ls (p & q)/(a/@ ++ a/@)/b
-no targets
-```
+- *A fork in its stretch.* A group before or after the union in its stretch (2.5) copies it as it would copy a step written there. These are copies of the one union: each takes a side on its own, and those that take the same side share that side's joins. Everything above is about such copies.
+- *A product that copies the conjunct it stands in.* A union in a conjunct is copied with the conjunct, like a join there (2.5), and each copy of the conjunct then has a union of its own, as if the conjunct had been written once for each: the copies of the one choose apart from those of the other, and two that take the same joined side are still two walks, each with a join of its own. So `n` sides are at most `n` nodes in each copy of the conjunct, not in all of them together.
 
-**What copies a union.** A union comes to stand in several walks in two
-ways, and the two differ.
-
-- *A fork in its stretch.* A group before or after the union in its
-  stretch (2.5) copies it as it would copy a step written there. These
-  are copies of the one union: each takes a side on its own, and those
-  that take the same side share that side's joins. Everything above is
-  about such copies.
-- *A product that copies the conjunct it stands in.* A union in a
-  conjunct is copied with the conjunct, like a join there (2.5), and
-  each copy of the conjunct then has a union of its own, as if the
-  conjunct had been written once for each: the copies of the one choose
-  apart from those of the other, and two that take the same joined side
-  are still two walks, each with a join of its own. So `n` sides are at
-  most `n` nodes in each copy of the conjunct, not in all of them
-  together.
-
-Below, `(p & q)/(a/@ | k)/d` has one union, in the outer chain: the
-walks of `p` and of `q` both take `a/@` (there is no `k` edge) and must
-meet at one `a` target, which they do not. In
-`(p & q)/((a/@ | k)/d & z)` the union stands in a conjunct that
-`(p & q)` copies, so the path is
-`p/(a/@ | k)/d & p/z & q/(a/@ | k)/d & q/z`, with two unions and an
-`a` target for each:
+Below, `(p & q)/(a/@ | k)/d` has one union, in the outer chain: the walks of `p` and of `q` both take `a/@` and must meet at one `a` target, which they do not. In `(p & q)/((a/@ | k)/d & z)` the union stands in a conjunct that `(p & q)` copies, so the path is `p/(a/@ | k)/d & p/z & q/(a/@ | k)/d & q/z`, with two unions and an `a` target for each:
 
 ```ge
 graph: 0 -p-> 1, 0 -q-> 2, 1 -a-> 3, 2 -a-> 4, 3 -d-> 9, 4 -d-> 9, 1 -z-> 9, 2 -z-> 9
@@ -826,76 +444,23 @@ $ ls (p & q)/(a/@ | k)/d
 no targets
 $ ls (p & q)/((a/@ | k)/d & z)
 p/a/d @9
-$ ls p/(a/@ | k)/d & p/z & q/(a/@ | k)/d & q/z
-p/a/d @9
 ```
 
-Likewise two sides are not enough for the three continuations below
-that each need an `a` target of their own, and as a conjunct that
-`(d & e & f)` copies, `(a/@ | a/@)` is three unions of two sides. The
-third path has the `@` inside a conjunct of each side: the product
-copies that conjunct for `d`, for `e` and for `f`, so the copies that
-take one side have three `a` targets between them, and the warning
-says that the `@` joins nothing (3.2):
+*Nothing copies* a union when no fork stands in its stretch (no group, and no union with an `&` in a side), and no other fork stands in the stretch of a group or union that it is written inside. A join in a side of a union ends that union's stretch for the walks that take the side (section 4), so a union written in such a side after its join is past the forks before the join. So nothing copies `(x | y)` in `q/((x | y)/k & z)`, nor in `(g & h)/(s/@/(x | y) | o)`, whose walks come to it through the `@` of the side; in `((x | y)/k & z)/(c & d)` the group `(c & d)` does copy it, since it stands in the stretch of the group the union is written in. A union that nothing copies is gone through once, and it makes no difference whether it is written `|`, `++` or `+` (4.9), nor whether a side of it is written twice (4.2).
 
-```ge
-graph: 0 -a-> 1, 0 -a-> 2, 0 -a-> 3, 1 -d-> 9, 2 -e-> 9, 3 -f-> 9, 0 -z-> 4, 4 -d-> 9, 4 -e-> 9, 4 -f-> 9
-$ ls (a/@ | a/@)/(d & e & f)
-no targets
-$ ls ((a/@ | a/@) & z)/(d & e & f)
-a/d @9
-$ ls ((a/@ & z) | (a/@ & z))/(d & e & f)
-a/d @9
-Warning: the @ that ends `a/@` does nothing here: `(d & e & f)` copies `a/@`
-    whole, once for each of its conjuncts, so the @ joins nothing and pins
-    nothing. An @ pins only in the chain it is written in, as in x/@/(c & d):
-    leave this one out, or write out what it should join. The same holds for
-    one more @ in this path. (JoinDoesNothing)
-```
-
-*Nothing copies* a union when no fork stands in its stretch (no group,
-and no union with an `&` in a side), and no other fork stands in the
-stretch of a group or union that it is written inside. A join in a side
-of a union ends that union's stretch for the walks that take the side
-(section 4), so a union written in such a side after its join is past
-the forks before the join. So in `q/((x | y)/k & z)` nothing copies
-`(x | y)`, nor in `(g & h)/(s/@/(x | y) | o)`, whose walks come to
-`(x | y)` through the `@` of the side `s/@/(x | y)`; and in
-`((x | y)/k & z)/(c & d)` the group `(c & d)` does copy it, since it
-stands in the stretch of the group the union is written in. Such a
-union is gone through once. It
-then makes no difference whether it is written `|`, `++` or `+` (4.9),
-nor whether a side of it is written twice (4.2).
-
-**`%never` matches nothing.** As a side it is the empty side: `a | %never`
-is `a`, and a `%targets(p)` that finds nothing expands to `%never`. As
-a step it makes its whole walk fail, and with it every fork and
-sequence it is in: `a & %never`, `a/%never` and `%never/a` find
-nothing, and `(a & %never) | a` is `a`.
+**`%never` matches nothing.** As a side it is the empty side (4.3). As a step it makes its whole walk fail, and with it every fork and sequence it is in: `a & %never`, `a/%never` and `%never/a` find nothing.
 
 ```ge
 graph: 0 -a-> 1
-$ ls a | %never
-a @1
-$ ls a & %never
-no targets
-$ ls a/%never
-no targets
 $ ls (a & %never) | a
 a @1
 ```
 
-**`%targets(p)` is a `+` union of nodes.** In a query each copy may
-pick a different target; with `%override({plus = shared}, …)` the
-whole path picks one; in `mk` it picks one.
+**`%targets(p)` is a `+` union of nodes**, and `%never` where `p` finds nothing. So in a query each copy may pick a different target; with `%override({plus = shared}, …)` around it, and in `mk`, the whole path picks one.
 
 ```ge
 graph: 0 -t-> 1, 0 -t-> 2, 1 -x-> 9, 2 -y-> 9
 $ ls %targets(t)/(x & y)
-x @9
-$ ls (@1 | @2)/(x & y)
-x @9
-$ ls @1/x & @2/y
 x @9
 $ ls %override({plus = shared}, %targets(t)/(x & y))
 no targets
@@ -903,69 +468,34 @@ no targets
 
 ### 2.10 What a query adds
 
-A path is *relative* when every walk of it starts at the node the
-command runs at: nothing that can start a walk elsewhere (`@N`,
-`%origin`, `%system-nodes`, `#t`, a `%targets(…)`, `%history(n)`,
-`%last` or a URL) stands at the start of a walk, which is the start of
-the path, or of a conjunct or a union side that itself stands there.
-Where a walk starts is read with every `~` applied (2.2): `~(a/@1)` is
-`@1/~a`, whose `@1` starts the walk, so it is not relative, though the
-`@1` is written after a step. Further on in a walk such a thing is a test of the node reached (2.6), and the
-path is relative all the same, as `a/(@1 | b)` is. A relative path
-starts at
-the current node as if `@/` were written before it; and a query appends
-`/@`, so that all the walks of the path end at one node, which is the
-target. That is why `ls a & b` finds nothing when `a` and `b` end apart,
-while `mk a & b` is satisfied by an `a` edge and a `b` edge wherever
-they lead:
+A path is *relative* when every walk of it starts at the node the command runs at: nothing that can start a walk elsewhere (`@N`, `%origin`, `%system-nodes`, `#t`, a `%targets(…)`, `%history(n)`, `%last` or a URL) stands at the start of a walk, which is the start of the path, or of a conjunct or a union side that itself stands there. Where a walk starts is read with every `~` applied (2.2): `~(a/@1)` is `@1/~a`, so it is not relative. Further on in a walk such a thing is a test of the node reached (2.6), and the path is relative all the same, as `a/(@1 | b)` is.
+
+A relative path starts at the current node as if `@/` were written before it; and a query appends `/@`, so that all the walks of the path end at one node, which is the target. That is why `ls a & b` finds nothing when `a` and `b` end apart, while `mk a & b` is satisfied by an `a` edge and a `b` edge wherever they lead:
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2
 $ ls a & b
 no targets
-$ ls (a & b)/@
-no targets
 $ mk a & b
 created 0 new nodes and 0 new edges
 ```
 
-(`mk` created nothing, and said so: the path already holds.) For
-a path that is not relative, writing `@/` in front is not the same
-thing: it turns an `@N` that starts a walk from a root into a test
-(2.6), where a query leaves it a root:
+For a path that is not relative, writing `@/` in front is not the same thing: it turns an `@N` that starts a walk from a root into a test, where a query leaves it a root:
 
 ```ge
 graph: 0 -a-> 2, 1 -b-> 2
 $ ls a & @1/b
 a @2
-$ ls (a & @1/b)/@
-a @2
 $ ls @/(a & @1/b)
 no targets
 ```
 
-The two implicit joins are what the reversal law is about (4.12).
-
 ### 2.11 `%all(p)`: every match
 
-A `*` is the `|` of all labels (4.5): a walk through it takes one edge.
-So where a step has several edges to follow, `mk` and `tag` ask which
-([commands.md](commands.md#42-when-a-step-has-several-edges-to-follow)).
-`%all(p)` is for meaning all of them: it is the fork of every match of
-the query `p`, from the node the walk is at.
+Where a step has several edges to follow, `mk` and `tag` ask which ([commands.md](commands.md#42-when-a-step-has-several-edges-to-follow)). `%all(p)` is for meaning all of them: it is the fork of every match of the query `p`, from the node the walk is at. The second command below is what the first is expanded to:
 
 ```ge
 graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
-$ tag g/m/* t
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"g"-> @1 -"m"-> @2 -"x"-> @3 -""-> @9
-    creates: @3 -""-> @9
-    use: tag g/m/*/@3 @9
-  2. @0 -"g"-> @1 -"m"-> @2 -"y"-> @4 -""-> @9
-    creates: @4 -""-> @9
-    use: tag g/m/*/@4 @9
 $ tag g/m/%all(*) t
 + 3 -""-> 9
 + 4 -""-> 9
@@ -974,37 +504,15 @@ $ tag g/m/@2/(x/@3 & y/@4) t
 + 4 -""-> 9
 ```
 
-The third command is what the second is expanded to before anything
-else is done with the path. The rule:
+The rule:
 
-- A `%all(p)` is expanded when the command runs, after the other
-  directives of the path, from the graph as it is then. The path with
-  every `%all(…)` expanded is from then on the path that was typed: it
-  is what a refusal quotes and what a `use:` line is made of.
-- After a walk, `w/%all(p)` is, for each node `N` that `w` ends at as a
-  query, `w/@N/(r1 & r2 & …)`, where the `r` are the matches of `p` from
-  `N`, each a route with the node after every step written. With one
-  such node that is the path; with several it is the `++` of them, so a
-  command that creates asks which, as it does for any step with several
-  edges to follow. A node at which `p` matches nothing is left out.
-- At the start of a path, of a conjunct or of a union side that stands
-  there, `%all(p)` is the fork of the matches of `p` as `ls p` finds
-  them, each from its own root.
-- Where nothing matches at all, it is `%never`. A copy that matches
-  nothing makes the alternative it stands in `%never`; the other
-  alternatives of the path are not touched by that. If that leaves no
-  alternative, and the command then fails, its error ends with a note
-  naming each `%all(…)` that matched nothing. If an alternative is
-  left, there is no note: what the command then does, or fails with,
-  is about the alternatives that are left.
-- `p` is a query of its own, as the argument of a `%targets(…)` is: a
-  `+` in it is `|`, and a `%all(…)` in it is expanded from the node that
-  `p` is matched from.
+- A `%all(p)` is expanded when the command runs, after the other directives of the path, from the graph as it is then. The path with every `%all(…)` expanded is from then on the path that was typed: it is what a refusal quotes and what a `use:` line is made of.
+- After a walk, `w/%all(p)` is, for each node `N` that `w` ends at as a query, `w/@N/(r1 & r2 & …)`, where the `r` are the matches of `p` from `N`, each a route with the node after every step written. With one such node that is the path; with several it is the `++` of them, so a command that creates asks which, as it does for any step with several edges to follow. A node at which `p` matches nothing is left out.
+- At the start of a path, of a conjunct or of a union side that stands there, `%all(p)` is the fork of the matches of `p` as `ls p` finds them, each from its own root.
+- Where nothing matches at all, it is `%never`, and so is the alternative that the copy stands in; the other alternatives of the path are not touched by that. If that leaves no alternative, and the command then fails, its error ends with a note naming each `%all(…)` that matched nothing. If an alternative is left, there is no note.
+- `p` is a query of its own, as the argument of a `%targets(…)` is: a `+` in it is `|`, and a `%all(…)` in it is expanded from the node that `p` is matched from.
 
-So where the `%all` stands decides what "every" ranges over.
-`g/m/%all(*)` is every edge of the one node that `g/m` ends at, and
-asks when `g/m` ends at two; `%all(g/m/*)` is every match of `g/m/*`,
-whatever nodes they pass through:
+So where the `%all` stands decides what "every" ranges over. `a/%all(*)` is every edge of the one node that `a` ends at, and asks when `a` ends at two; `%all(a/*)` is every match of `a/*`, whatever nodes they pass through:
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 1 -w-> 5, 2 -y-> 4, 0 -t-> 9
@@ -1018,35 +526,17 @@ This path can be created in 2 ways; nothing was changed. To choose one, write
   2. @0 -"a"-> @1 -"w"-> @5 -""-> @9 & @0 -"a"-> @1 -"x"-> @3 -""-> @9
     creates: @3 -""-> @9, @5 -""-> @9
     use: tag (a/@1/(w/@5 & x/@3)) @9
-$ tag a/@1/%all(*) t
-+ 3 -""-> 9
-+ 5 -""-> 9
 $ tag %all(a/*) t
 + 3 -""-> 9
 + 4 -""-> 9
 + 5 -""-> 9
-$ tag a/%all(zz) t
-This path cannot be constructed: each of its alternatives has a test that a
-    node already there fails (such as an @N naming another node, or %never,
-    which no node passes), and creating nodes and edges cannot change that.
-    Nothing was changed. (Unsatisfiable)
-Note: %all("zz") at line 1, columns 7-15 matched no nodes, so it expanded to
-    %never.
 ```
 
-**The product rule copies a `%all(…)` as it copies a step, and each
-copy is expanded for the walk it stands in.** `(g & h)/m/%all(*)` is
-`g/m/%all(*) & h/m/%all(*)`, each expanded at its own `m` node; and what
-follows a `%all(…)` continues every route of it, so a second `%all(…)`
-is expanded once for each route of the first:
+**The product rule copies a `%all(…)` as it copies a step, and each copy is expanded for the walk it stands in.** `(g & h)/m/%all(*)` is `g/m/%all(*) & h/m/%all(*)`, each expanded at its own `m` node. What follows a `%all(…)` continues every route of it, so in `a/%all(*)/b/%all(*)` the second is expanded once for each route of the first; a walk at which it matches nothing makes its whole alternative `%never`.
 
 ```ge
 graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
 $ tag (g & h)/m/%all(*) t
-+ 3 -""-> 9
-+ 4 -""-> 9
-+ 7 -""-> 9
-$ tag %all((g | h)/m/*) t
 + 3 -""-> 9
 + 4 -""-> 9
 + 7 -""-> 9
@@ -1056,21 +546,17 @@ created 2 new nodes and 2 new edges
 + 4 -k-> Pqf7kGOdKJIr
 ```
 
+A fork whose walks meet before the `%all(…)` gives it one walk, and it is expanded for the node where they meet: `(g & h)/m/@/%all(*)`. A union before it gives each alternative of the path a copy of its own. A fork after it copies it, so where the walk before it ends at several nodes, each copy has a `++` of its own and chooses on its own:
+
 ```ge
-graph: 0 -a-> 1, 1 -x-> 2, 1 -y-> 3, 2 -b-> 4, 3 -b-> 5, 4 -p-> 6, 5 -q-> 7, 0 -t-> 9
-$ tag a/%all(*)/b/%all(*) t
-+ 6 -""-> 9
-+ 7 -""-> 9
+graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 2 -y-> 4, 3 -c-> 9, 4 -d-> 9
+$ ls a/%all(*)/(c & d)
+a/x/c @9
+$ ls a/@/%all(*)/(c & d)
+no targets
 ```
 
-A walk at which an inner `%all(…)` matches nothing makes the whole path
-`%never`: with a child of `a` that has no `b`, the last command fails
-and changes nothing.
-
-In a query a `%all(…)` is a fork like any other, so all its routes have
-to end at one node (2.10). `ls g/m/%all(*)` finds nothing where `x` and
-`y` end apart, and `ls g/m/%all(*)/.` finds what every one of them is
-tagged with:
+In a query a `%all(…)` is a fork like any other, so all its routes have to end at one node (2.10). `ls g/m/%all(*)` finds nothing where they end apart, `ls g/m/%all(*)/.` finds what is tagged with every one of them, and `ls g/m/%all(*)/~.` the tags that they all have:
 
 ```ge
 graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
@@ -1082,118 +568,19 @@ g/m/x/"" @9
 + 4 -""-> 9
 ```
 
-**Which walk a copy stands in** is what the product rule says of a
-step written in its place, and nothing else. So a fork whose walks
-meet before the `%all(…)` gives it one walk, and it is expanded for
-the node where they meet; a union before it gives each alternative of
-the path a copy of its own, expanded for the walk of that alternative;
-and a fork after it copies it as it copies a step (`a/%all(*)/(c & d)`
-is `a/%all(*)/c & a/%all(*)/d`), so that where the walk before it ends
-at several nodes, each copy has a `++` of its own and chooses on its
-own:
+The path that a `%all(…)` leaves is *written apart*: a `++` of the alternatives of the path as typed, each a path without unions with its walks written out as the product rule multiplies them, and in it each `%all(…)` expanded.
+
+**Where it is refused.** A path with a `%all(…)` is refused where the same path with a step in place of the `%all(…)` is refused (3.1), with the same message, and for `mk` and `tag` where that path is too large ([commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)). Two refusals are its own:
+
+- A `%all(…)` under a `~` (`AllUnderReversal`), as in `~(g/%all(*))`: the `~` would make it the first step of the walk it ends. Write the `~` on the steps. A `~` around what stands before it is no hindrance, as below.
+- A path with an alternative that is no path without unions (`AllNotWrittenApart`), which then cannot be written apart. Such an alternative needs a `|` union with an `@` or `!{…}` in a side, and walks that take different sides of it and share a walk before it, as in `(g/@ | h)/((m & m)/@/%all(*) & k)`. Write `++` for that union, or write the `%all(…)` in each side.
 
 ```ge
 graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
-$ tag (g & g)/m/@/%all(*) t
-+ 3 -""-> 9
-+ 4 -""-> 9
-$ tag (g & h)/m/@/%all(*) t
-This path cannot be constructed: each of its alternatives has a test that a
-    node already there fails (such as an @N naming another node, or %never,
-    which no node passes), and creating nodes and edges cannot change that.
-    Nothing was changed. (Unsatisfiable)
-Note: %all(*) at line 1, columns 17-24 matched no nodes, so it expanded to
-    %never.
-$ tag (g + h)/m/%all(*) t
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"h"-> @5 -"m"-> @6 -"z"-> @7 -""-> @9
-    creates: @7 -""-> @9
-    use: tag h/m/@6/z/@7 @9
-  2. @0 -"g"-> @1 -"m"-> @2 -"x"-> @3 -""-> @9 & @0 -"g"-> @1 -"m"-> @2 -"y"->
-    @4 -""-> @9
-    creates: @3 -""-> @9, @4 -""-> @9
-    use: tag (g/m/@2/(x/@3 & y/@4)) @9
-```
-
-```ge
-graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 1 -w-> 5, 2 -y-> 4, 0 -t-> 9
-$ tag a/%all(*)/(c & d) t
-This path can be created in 4 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @2 -"y"-> @4 -"c"-> new1 -""-> @9 & @0 -"a"-> @2 -"y"-> @4
-    -"d"-> new2 -""-> @9
-    creates: @4 -"c"-> new1, @4 -"d"-> new2, new1 -""-> @9, new2 -""-> @9
-    use: tag (a/@2/y/@4/c & a/@2/y/@4/d) @9
-  2. @0 -"a"-> @1 -"w"-> @5 -"c"-> new1 -""-> @9 & @0 -"a"-> @1 -"x"-> @3
-    -"c"-> new2 -""-> @9 & @0 -"a"-> @2 -"y"-> @4 -"d"-> new3 -""-> @9
-    creates: @3 -"c"-> new2, @4 -"d"-> new3, @5 -"c"-> new1, new1 -""-> @9,
-    new2 -""-> @9, new3 -""-> @9
-    use: tag (a/@1/(w/@5 & x/@3)/c & a/@2/y/@4/d) @9
-  3. @0 -"a"-> @2 -"y"-> @4 -"c"-> new1 -""-> @9 & @0 -"a"-> @1 -"w"-> @5
-    -"d"-> new2 -""-> @9 & @0 -"a"-> @1 -"x"-> @3 -"d"-> new3 -""-> @9
-    creates: @3 -"d"-> new3, @4 -"c"-> new1, @5 -"d"-> new2, new1 -""-> @9,
-    new2 -""-> @9, new3 -""-> @9
-    use: tag (a/@2/y/@4/c & a/@1/(w/@5 & x/@3)/d) @9
-  4. @0 -"a"-> @1 -"w"-> @5 -"c"-> new1 -""-> @9 & @0 -"a"-> @1 -"x"-> @3
-    -"c"-> new2 -""-> @9 & @0 -"a"-> @1 -"w"-> @5 -"d"-> new3 -""-> @9 & @0
-    -"a"-> @1 -"x"-> @3 -"d"-> new4 -""-> @9
-    creates: @3 -"c"-> new2, @3 -"d"-> new4, @5 -"c"-> new1, @5 -"d"-> new3,
-    new1 -""-> @9, new2 -""-> @9, new3 -""-> @9, new4 -""-> @9
-    use: tag (a/@1/(w/@5 & x/@3)/c & a/@1/(w/@5 & x/@3)/d) @9
-```
-
-The path that a `%all(…)` leaves is *written apart*: a `++` of the
-alternatives of the path as typed, each a path without unions with its
-walks written out as the product rule multiplies them, and in it each
-`%all(…)` expanded. That is the path the `use:` lines above are made
-of, and the path that a later refusal quotes.
-
-**Where it is refused.** A path with a `%all(…)` is refused where the
-same path with a step in place of the `%all(…)` is refused (3.1), with
-the same message, and for `mk` and `tag` where that path is too large
-([commands.md](commands.md#48-paths-that-mk-refuses-for-their-shape)).
-Two refusals are its own:
-
-- A `%all(…)` under a `~` (`AllUnderReversal`): the `~` would make it
-  the first step of the walk it ends. Write the `~` on the steps. A
-  `~` around what stands before it is no hindrance:
-  `~(~g & ~h)/m/%all(*)` is `(g & h)/m/%all(*)`.
-- A path with an alternative that is no path without unions
-  (`AllNotWrittenApart`), which then cannot be written apart. Such an
-  alternative needs a `|` union with an `@` or `!{…}` in a side, and
-  walks that take different sides of it and share a walk before it.
-  Write `++` for that union, or write the `%all(…)` in each side.
-
-```ge
-graph: 0 -g-> 1, 1 -m-> 2, 2 -x-> 3, 2 -y-> 4, 0 -h-> 5, 5 -m-> 6, 6 -z-> 7, 0 -t-> 9
-$ mk ~(g/%all(*))
-A %all(…) cannot stand under a ~: write the ~ on the steps before it and inside
-    of it instead. (AllUnderReversal)
 $ tag ~(~g & ~h)/m/%all(*) t
 + 3 -""-> 9
 + 4 -""-> 9
 + 7 -""-> 9
-$ mk (g & h)/(m/@/%all(*)/(e & f) & d)
-This path would copy a meeting point, which has no clear meaning, so the
-    command was not run. In `m/@/%all(*)/(e & f)` several walks meet at the `@`
-    or leave it, and `(g & h)` would copy it, once for each of its conjuncts:
-    it stands next to the group `(m/@/%all(*)/(e & f) & d)` with no join of
-    their chain between the two. If the walks should come together between the
-    two groups, put a join between them: `(g & h)/@/(m/@/%all(*)/(e & f) & d)`.
-    Otherwise write the copies out, one conjunct for each pair:
-    `g/m/@/%all(*)/(e & f) & g/d & h/m/@/%all(*)/(e & f) & h/d`.
-    (CopiedMeetingPoint)
-$ ls (g/@ | h)/((m & m)/@/%all(*) & k)
-A %all(…) is expanded for each walk that comes to it, and no path without
-    unions was found for an alternative of this path, to tell its walks apart
-    by: a | union in it has a side with an @ or !{…}, and walks that take
-    different sides of it share a step. Write ++ for that union, or write the
-    %all(…) inside each of its sides. (AllNotWrittenApart)
-$ ls (g/@ ++ h)/((m & m)/@/%all(*) & k)
-no targets
 ```
 
 ## 3. Refused and warned paths
