@@ -10,7 +10,8 @@
 # Run it outside the sandbox. The end of the output is the result, and the exit
 # code 0 if they landed, 3 if a dry run passed, 2 for wrong usage; after any
 # other, main is as it was, or the result says that someone else moved it too. It
-# never pushes.
+# never pushes. On top of what lands comes a commit with the reading list of
+# rules and tests (verification/reading_list.py), if that changed.
 #
 # Copies of the commits are tested in a jj workspace of its own,
 # tmp/landing/ws in the default workspace, and land as they are. What the
@@ -57,10 +58,11 @@ finish() {
   echo
   if [[ $landed ]]; then
     status=0
-    echo "LANDED: main is $(titles main)"
+    printf 'LANDED: main is %s\n' "$(titles main)"
+    [[ $tip == "$tested" ]] || echo "with your last commit below it: $(titles "$tested")"
   elif [[ $published ]]; then
     status=1
-    echo "LANDED, BUT main ISN'T THE TESTED COMMIT $tested." \
+    echo "LANDED, BUT main ISN'T THE TESTED COMMIT $tip." \
       "Someone moved it without tmp/merge.lock: jj bookmark list main"
   elif [[ $passed_dry ]]; then
     status=3
@@ -93,13 +95,16 @@ look_at_commits() {
   refuse 'description(exact:"") | description(regex:"^wip:")' "wip"
   refuse 'empty()' "empty"
   refuse 'merges()' "with several parents"
+  refuse 'files("docs/reading-list")' \
+    "with changes of docs/reading-list, which only this script writes"
   echo "to land:"
   titles "$set"
   below=$(titles "main..($set) ~ ($set)")
   [[ -z $below ]] || printf 'NOT INCLUDED, though below them:\n%s\n' "$below"
 }
 
-# Makes $tested, the last of the copies on top of $base, and checks it out.
+# Makes $tested, the last of the copies on top of $base, and checks it out. main
+# moves to $tip, which can have the reading list on top of that.
 copy() {
   local commit bad pin module=$ws/cli/haskeline
   if [[ ! -e $ws/.jj ]]; then
@@ -123,6 +128,7 @@ copy() {
   bad=$(titles "empty() & $base..$tested")
   [[ -z $bad ]] || stop "main has these changes already: $bad"
   tree=$(g rev-parse "$tested^{tree}").$self
+  tip=$tested
 
   # jj leaves submodules alone.
   pin=$(g rev-parse -q --verify "$tested:cli/haskeline") || return 0
@@ -212,6 +218,7 @@ check_quickly() {
       "${haskell[@]}"
   fi
   must rules '' python3 -B verification/check_rules.py
+  must reading-list '' python3 -B verification/reading_list.py
   must docs '' python3 -B docs/check-docs.py
 }
 
@@ -302,6 +309,15 @@ keep_results() { # <commit tested before>
 
 # ---- landing
 
+write_reading_list() {
+  local changed
+  must reading-list '' python3 -B verification/reading_list.py --write
+  changed=$(w diff --name-only docs/reading-list)
+  [[ $changed ]] || return 0
+  w commit -m "Update the reading list" docs/reading-list
+  tip=$(ids 'landing@-')
+}
+
 # Runs jj on top of the operation $op, and makes the result $op. Nobody sees it
 # before it is integrated, so a merge is there as a whole or not at all.
 try() {
@@ -333,8 +349,8 @@ prepare() {
 
   op=$before
   # (Skips the originals, if they are there.)
-  try rebase --skip-emptied -s "roots($above)" -d "$tested"
-  try bookmark move main --to "$tested"
+  try rebase --skip-emptied -s "roots($above)" -d "$tip"
+  try bookmark move main --to "$tip"
   bad=$(titles "conflicts() & $above" --at-op "$op")
   [[ -z $bad ]] || stop "in the default workspace, this would conflict: $bad"
 
@@ -369,7 +385,7 @@ land() {
     j op integrate "$op"
     published=1
     found=$(ids main) || true
-    [[ $found != "$tested" ]] || landed=1
+    [[ $found != "$tip" ]] || landed=1
     printf '%s\n' "$originals" > "$state/originals"
     j workspace update-stale \
       || warnings+="run this in $repo: jj workspace update-stale"$'\n'
@@ -436,6 +452,7 @@ main() {
     test_copies
     last=$tested
     [[ -z $dry ]] || { passed_dry=1; exit; }
+    write_reading_list
     land
   done
 }

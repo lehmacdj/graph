@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests merge.sh in throwaway jj repositories that need no build: a stub is its
-# suite "verification". What it leaves is in the directory that it names. Two minutes.
+# suite "verification". What it leaves is in the directory that it names. A few minutes.
 set -euo pipefail
 
 merge_sh=$(cd "$(dirname "$0")" && pwd -P)/merge.sh
@@ -9,12 +9,13 @@ cd "$top"
 echo "in $top"
 REAL_JJ=$(command -v jj)
 export REAL_JJ PATH=$top/bin:$PATH JJ_CONFIG=$top/jj.toml TLA2TOOLS=/dev/null
-export RUNS=$top/runs IN_SUITE='' WHEN_PREPARING='' WHEN_LANDING='' repo=''
+export RUNS=$top/runs IN_SUITE='' WHEN_LISTED='' WHEN_PREPARING='' WHEN_LANDING='' repo=''
 printf '[user]\nname = "Test"\nemail = "test@example.com"\n' > jj.toml
 mkdir bin
 for tool in lean java timeout; do ln -s /usr/bin/true "bin/$tool"; done
 cat > bin/jj << 'EOF'
 #!/usr/bin/env bash
+[[ "$*" != *"commit -m"* ]] || eval "$WHEN_LISTED"
 [[ "$*" != *"bookmark move"* ]] || eval "$WHEN_PREPARING"
 [[ "$*" != *"op integrate"* || "$*" == *--help* ]] || eval "$WHEN_LANDING"
 exec "$REAL_JJ" "$@"
@@ -23,6 +24,16 @@ cat > check.sh << 'EOF'
 echo run >> "$RUNS"
 eval "$IN_SUITE"
 echo "Ran 1 test"
+EOF
+# Its rules are the files docs/rule*.
+cat > reading_list.py << 'EOF'
+import pathlib, sys
+rules = sorted(path.name for path in pathlib.Path("docs").glob("rule*"))
+if "rule-unreadable" in rules:
+    sys.exit("docs/rule-unreadable:1: error: can't read it")
+if rules and sys.argv[1:] == ["--write"]:
+    pathlib.Path("docs/reading-list").mkdir(exist_ok=True)
+    pathlib.Path("docs/reading-list/README.md").write_text(" ".join(rules))
 EOF
 # Lands a commit with the given file by hand, but only once.
 cat > arrive << 'EOF'
@@ -52,7 +63,7 @@ new() { # <name> [private]
   cp "$merge_sh" scripts/
   printf '#!/bin/sh\nshift; exec "$@"\n' > scripts/slot.py
   chmod +x scripts/slot.py
-  cp "$top/check.sh" verification/
+  cp "$top/check.sh" "$top/reading_list.py" verification/
   touch verification/check_rules.py docs/check-docs.py
   echo tmp > .gitignore
   seq 100 > verification/öld
@@ -189,5 +200,47 @@ commit next touch docs/next
 merge 0
 main_is base,next, "priv: mine,,"
 is "$(titles "$original & ::visible_heads()")" feature, "original of what was undone"
+
+new reading-list private
+list="Update the reading list"
+commit rule touch docs/rule
+merge 3 --dry-run
+main_is base, "priv: mine,,"
+merge 0
+main_is "base,rule,$list," "priv: mine,,"
+is "$(cat docs/reading-list/README.md)" rule "the list"
+is "$(jj diff -r main --name-only)" docs/reading-list/README.md "files of the list"
+commit other touch docs/other
+merge 0
+main_is "base,rule,$list,other," "priv: mine,,"
+bash "$top/arrive" docs/rule-by-hand &> "$top/out"
+commit next touch docs/next
+merge 0
+main_is "base,rule,$list,other,arrived,next,$list," "priv: mine,,"
+is "$(cat docs/reading-list/README.md)" "rule rule-by-hand" "the next list"
+
+new rule-arrives private
+IN_SUITE="bash '$top/arrive' docs/rule" merge 0
+main_is "base,arrived,feature,$list," "priv: mine,,"
+runs 1
+
+new main-moves-after-the-list private
+commit rule touch docs/rule verification/feature
+WHEN_LISTED="(bash '$top/arrive' docs/other)" merge 0
+main_is "base,arrived,rule,$list," "priv: mine,,"
+is "$(titles "description(substring:'$list')")" "$list," "lists"
+runs 1
+
+new unreadable-test private
+commit unreadable touch docs/rule-unreadable
+merge 1
+grep -q "docs/rule-unreadable:1: error" "$top/out" || fail "another reason"
+runs 0
+
+new list-by-hand private
+mkdir ../w/docs/reading-list
+commit by-hand touch docs/reading-list/README.md
+merge 1
+grep -q "only this script writes" "$top/out" || fail "another reason"
 
 echo "all passed"

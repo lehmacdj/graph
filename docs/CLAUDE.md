@@ -6,6 +6,7 @@
 - `storage-sync-next/open-questions.md` lists what the owner still has to answer. `python3 docs/check-docs.py --choices` lists what agents chose, with the places in the chapters.
 - `ideas-for-later.md` holds ideas for features that nobody has designed, in a sentence or two each. Put such an idea there, and no rule or condition for it into the chapters.
 - `storage-sync-verification.md` holds the evidence and what is left to check. It states no rules.
+- `reading-list/` shows the owner each rule with the tests that check it. `scripts/merge.sh` writes it on `main` when it lands commits. Never edit or regenerate it: on other lines it may be out of date, and commits that touch it are refused.
 
 ## Changing the specification
 
