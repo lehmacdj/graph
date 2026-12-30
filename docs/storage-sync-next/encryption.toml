@@ -1309,9 +1309,13 @@ gap = "The failed look is checked without tracing later uploads."
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "The bucket's credential comes in the same way, and then the device joins."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#needsCredentials"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#needsCredentials",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#joinsWithNothingTyped",
+  "Nodal/NodalTests/GraphJoiningTests.swift#joinsWithNothingTyped",
+]
 ge = "-"
-gap = "On a new device, the bucket still has to be typed."
+gap = "Only with a fake Keychain."
 
 [[rule]]
 section = "keys-on-devices"

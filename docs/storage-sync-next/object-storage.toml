@@ -454,7 +454,7 @@ ge = "-"
 section = "what-a-provider-must-offer"
 text = "The devices of one Apple Account share one credential"
 ge = "-"
-gap = "Decided on 2026-12-30. The programs still keep one item for each device."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#joinsWithNothingTyped"]
 
 [[rule]]
 section = "what-a-provider-must-offer"

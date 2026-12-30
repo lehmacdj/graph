@@ -68,7 +68,6 @@ class NodalUITests: XCTestCase {
         enterBucket(at: root.absoluteString)
         app.buttons["Continue"].firstMatch.tap()
         app.buttons[graph].firstMatch.tap()
-        enter("notes", in: "Name")
         app.buttons["Join"].firstMatch.tap()
         try checkHidden("Key code", in: app)
         add(XCTAttachment(screenshot: app.screenshot()))

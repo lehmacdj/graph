@@ -94,11 +94,32 @@ public struct SyncSetup: Sendable {
     /// The ids of the graphs that the bucket has under the prefix, as the names of the objects
     /// say. Whether one can be joined is for `find`.
     public func graphs(in bucket: any ObjectStore) async throws -> [GraphID] {
+        try await names(in: bucket).compactMap(\.graph)
+    }
+
+    /// The same, with the graphs under each prefix that is one level below this one, for a user who
+    /// hasn't named a prefix. What lies deeper isn't looked at, since a bucket can hold anything.
+    public func graphsAndBelow(
+        in bucket: any ObjectStore
+    ) async throws -> [(graph: GraphID, remote: SyncRemote)] {
+        let names = try await names(in: bucket)
+        var found = names.compactMap { name in name.graph.map { (graph: $0, remote: remote) } }
+        for name in names where name.graph == nil && !name.text.isEmpty {
+            var below = self
+            below.remote.prefix = (remote.prefix.isEmpty ? "" : remote.prefix + "/") + name.text
+            found += try await below.graphs(in: bucket).map { ($0, below.remote) }
+        }
+        return found
+    }
+
+    /// The names that are like directories under the prefix.
+    private func names(
+        in bucket: any ObjectStore
+    ) async throws -> [(text: String, graph: GraphID?)] {
         let start = remote.prefix.isEmpty ? "" : remote.prefix + "/"
-        return try await bucket.listAll(prefix: start, delimiter: "/").commonPrefixes.compactMap {
-            let name = $0.dropFirst(start.count).dropLast()
-            guard let graph = GraphID(hex: String(name)), graph.hex == name else { return nil }
-            return graph
+        return try await bucket.listAll(prefix: start, delimiter: "/").commonPrefixes.map {
+            let name = String($0.dropFirst(start.count).dropLast())
+            return (name, GraphID(hex: name).flatMap { $0.hex == name ? $0 : nil })
         }
     }
 

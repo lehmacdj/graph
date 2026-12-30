@@ -616,6 +616,15 @@ gap = "Only the repair and the merge are tried."
 
 [[rule]]
 section = "settings-in-the-app"
+text = "the app offers that bucket and the graphs in it, so that nothing has to be typed"
+ge = "-"
+app = [
+  "Nodal/NodalTests/GraphJoiningTests.swift#joinsWithNothingTyped",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#saysWhichGraphsThereAre",
+]
+
+[[rule]]
+section = "settings-in-the-app"
 text = "The app stores the credentials only after the bucket has accepted them"
 ge = "-"
 app = [

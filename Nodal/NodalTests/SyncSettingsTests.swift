@@ -751,8 +751,9 @@ struct SlowBucket: ObjectStore {
                 endpoint: root.appending(path: "sealed").absoluteString, bucket: "b", prefix: ""),
             CredentialsEntry())
         await joining.task?.value
-        joining.path.append(.graph(graph))
-        joining.join(graph, as: "notes", in: root, code: "")
+        let found = FoundGraph(graph, at: joining.remote)
+        joining.path.append(.graph(found))
+        joining.join(found, as: "notes", in: root, code: "")
         await joining.task?.value
         #expect(joining.isKeyMissing, "\(joining.problem ?? "no problem")")
 

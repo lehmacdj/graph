@@ -7,6 +7,7 @@
 
 import Foundation
 import GraphLogStore
+import GraphStore
 
 /// Where a graph that the app opens lives.
 enum GraphLocation: Hashable {
@@ -68,6 +69,14 @@ enum AppGraphs {
             throw InvalidName(name: name)
         }
         return url(named: trimmed, in: directory)
+    }
+
+    /// A name to begin with for a graph that comes from this place, whose own name isn't in the bucket.
+    static func unusedName(for remote: RemoteOptions, in directory: URL = newGraphs) -> String {
+        let name = remote.prefix.split(separator: "/").last.map(String.init) ?? remote.bucket
+        let names = [name] + (2...99).map { "\(name) \($0)" }
+        return names.first { !FileManager.default.fileExists(atPath: url(named: $0, in: directory).path) }
+            ?? name
     }
 
     /// Creates a new local graph.

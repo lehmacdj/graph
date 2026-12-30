@@ -1,6 +1,6 @@
 /// Where a graph syncs, as a configuration entry names it and as given on the
 /// command line: `--endpoint`, `--bucket`, `--prefix` and optionally `--region`.
-public struct RemoteOptions: Codable, Sendable, Equatable {
+public struct RemoteOptions: Codable, Sendable, Hashable {
     public var endpoint: String
     public var bucket: String
     public var prefix: String
@@ -18,6 +18,8 @@ public struct RemoteOptions: Codable, Sendable, Equatable {
     public static func == (one: RemoteOptions, other: RemoteOptions) -> Bool {
         one.parts.map { Array($0.utf8) } == other.parts.map { Array($0.utf8) }
     }
+
+    public func hash(into hasher: inout Hasher) { hasher.combine(parts.map { Array($0.utf8) }) }
 
     private var parts: [String] { [endpoint, bucket, prefix, region] }
 }

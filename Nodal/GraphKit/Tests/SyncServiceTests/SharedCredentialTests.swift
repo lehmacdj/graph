@@ -88,6 +88,105 @@ private final class GuardedBucket: Sendable {
         }
     }
 
+    // MARK: Joining
+
+    /// The other device has the key and the credentials from iCloud Keychain.
+    @Test func joinsWithNothingTyped() async throws {
+        let bucket = GuardedBucket(one), keychain = FakeKeychain()
+        let mac = mac(bucket, keychain), other = self.mac(bucket, keychain, like: mac)
+        let nothing = try await other.run(["join", "new"])
+        #expect(nothing.status == 1 && nothing.text.contains("(needs-remote)"))
+        deliver(one, to: keychain)
+        let none = try await other.run(["join", "new"])
+        #expect(none.status == 1 && none.text.contains("(which-graph)"))
+        #expect(!FileManager.default.fileExists(atPath: other.path("new")))
+
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["add", "g"] + words(prefix: "main")).status == 0)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        let graph = try await store.graphID()
+        #expect(try other.context.knownBuckets()
+            == [RemoteOptions(endpoint: id.endpoint, bucket: id.bucket, prefix: "")])
+        try await other.whileServing {
+            let joined = try await other.run(["join", "new"])
+            #expect(joined.status == 0, "\(joined.text)")
+            #expect(joined.text.hasSuffix("Read the history. \(other.path("new")) is complete\n"))
+        }
+        let copy = try other.store("new")
+        #expect(try await copy.nodes() == store.nodes())
+        #expect(try await copy.syncState().place
+            == GraphPlace(graph, SyncRemote(endpoint: id.endpoint, bucket: id.bucket, prefix: "main")))
+    }
+
+    /// Nothing is chosen for the user, who can take one of the commands.
+    @Test func saysWhichGraphsThereAre() async throws {
+        let bucket = GuardedBucket(one), keychain = FakeKeychain()
+        deliver(one, to: keychain)
+        let mac = mac(bucket, keychain), graphs = [GraphID.random(), .random(), .random()]
+        for (graph, prefix) in zip(graphs, ["", "main/", "a/b/"]) {
+            try await bucket.objects.put("\(prefix)\(graph.hex)/devices/v1/directory", .data(Data([1])))
+        }
+        try await bucket.objects.put("/x", .data(Data([1])))
+        let remote = RemoteOptions(endpoint: id.endpoint, bucket: id.bucket, prefix: "")
+        var main = remote
+        main.prefix = "main"
+        #expect(try await GraphJoin(from: remote, mac.context).graphsAndBelow()
+            == [FoundGraph(graphs[0], at: remote), FoundGraph(graphs[1], at: main)])
+        let several = try await mac.run(["join", "new"])
+        #expect(several.status == 1 && several.text.contains("(which-graph)"))
+        #expect(several.text.contains(
+            "ge sync join \(mac.path("new")) \(graphs[1].hex) \(main.arguments)"), "\(several.text)")
+        // One that the listing doesn't show has to be named with its place.
+        #expect(try await mac.run(["join", "new", graphs[2].hex]).text.contains("(which-graph)"))
+        #expect(try await mac.run(["join", "new", graphs[1].hex]).text.contains("(invalid-directory)"))
+    }
+
+    /// What a bucket has that can't be asked, nobody knows.
+    @Test func joinsNothingIfABucketCannotBeAsked() async throws {
+        let open = InMemoryObjectStore(), closed = GuardedBucket(nil), graph = GraphID.random()
+        let mac = Mac {
+            $0.bucket = { $0.bucket == "open" ? open : try closed.open($0, $1) }
+        }
+        for bucket in ["closed", "open"] {
+            mac.credentials.save(one, for: BucketID(endpoint: id.endpoint, bucket: bucket))
+        }
+        let empty = try await mac.run(["join", "new"])
+        #expect(empty.status == 1 && empty.text.contains("The other buckets"), "\(empty.text)")
+        try await open.put("p/\(graph.hex)/devices/v1/directory", .data(Data([1])))
+        let place = RemoteOptions(endpoint: id.endpoint, bucket: "open", prefix: "p")
+        for words in [[], [graph.hex]] {
+            let one = try await mac.run(["join", "new"] + words)
+            #expect(one.status == 1 && one.text.contains("(which-graph)"))
+            #expect(one.text.contains("\(id.endpoint) bucket closed: "), "\(one.text)")
+            #expect(one.text.contains("InvalidAccessKeyId"))
+            #expect(one.text.contains(
+                "ge sync join \(mac.path("new")) \(graph.hex) \(place.arguments)"), "\(one.text)")
+        }
+        #expect(!FileManager.default.fileExists(atPath: mac.path("new")))
+        // The answer is about the place that was given.
+        let given = try await mac.run(
+            ["join", "new", "--endpoint", id.endpoint, "--bucket", "open", "--prefix", "other"])
+        #expect(given.status == 1 && given.text.contains("bucket open prefix other"), "\(given.text)")
+        #expect(!given.text.contains("on this Mac"))
+    }
+
+    /// The item doesn't say in which region a bucket is.
+    @Test func regionOfAKnownBucket() throws {
+        let mac = Mac()
+        let amazon = BucketID(endpoint: "https://S3.eu-west-1.amazonaws.com", bucket: "b")
+        for bucket in [amazon, id] { mac.credentials.save(one, for: bucket) }
+        #expect(try mac.context.knownBuckets().map(\.region) == ["eu-west-1", "auto"])
+        try mac.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: mac.path("g"),
+                ConfiguredGraph(testGraph, remote: RemoteOptions(
+                    endpoint: id.endpoint, bucket: id.bucket, prefix: "p", region: "r"))))
+        }
+        #expect(try mac.context.knownBuckets().map(\.region) == ["eu-west-1", "r"])
+    }
+
     // MARK: Entering
 
     /// The bucket checks what is stored, and some buckets refuse requests that name another region.

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GraphEncryption
 import GraphLogStore
 import GraphStore
 import GraphSync
@@ -65,11 +66,12 @@ import Testing
         #expect(joining.isWorking)
         await joining.task?.value
         #expect(joining.path == [.graphs])
-        #expect(Set(joining.found) == Set(ids))
+        #expect(Set(joining.found.map(\.graph)) == Set(ids))
 
-        joining.path.append(.graph(ids[0]))
+        let first = FoundGraph(ids[0], at: remote)
+        joining.path.append(.graph(first))
         func join(_ name: String, _ code: String) async {
-            joining.join(ids[0], as: name, in: parent, code: code)
+            joining.join(first, as: name, in: parent, code: code)
             await joining.task?.value
         }
         await join("a/b", "")
@@ -97,6 +99,83 @@ import Testing
         let state = try await GraphSyncState(of: store, entry?.graph)
         #expect(state.summary()?.hasPrefix("Reading the history: 0") == true)
         try await whileSyncing(context) { try await store.historyProgress() == nil }
+    }
+
+    /// The key and the credentials came from iCloud Keychain.
+    @Test func joinsWithNothingTyped() async throws {
+        let (store, code) = try await syncedGraph("one")
+        let found = FoundGraph(
+            try await store.graphID(),
+            at: RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p"))
+        let keys = InMemoryGraphKeyStore(), credentials = InMemoryCredentialStore()
+        await keys.add(GraphKeys(graph: found.graph, key: try GraphKey(code: code)))
+        var context = context("here", keys)
+        context.credentials = credentials
+        let files = remote
+        context.bucket = { remote, credentials in
+            _ = try credentials()
+            guard remote.bucket == "b" else {
+                throw ObjectStoreError.http(status: 403, code: "AccessDenied", message: nil, request: "GET x")
+            }
+            return try files.objectStore(credentials: credentials)
+        }
+        let joining = GraphJoining(context: context) { nil }
+        await joining.lookInKnownBuckets()
+        #expect(joining.known?.isEmpty == true)
+
+        for bucket in ["b", "closed"] {
+            credentials.save(
+                S3Credentials(accessKeyID: "id", secretAccessKey: "hush"),
+                for: BucketID(endpoint: found.remote.endpoint, bucket: bucket))
+        }
+        await joining.lookInKnownBuckets()
+        #expect(joining.known?.map(\.graphs) == [[found], nil])
+        #expect(joining.known?.first?.problem == nil)
+        #expect(joining.known?.last?.problem?.contains("AccessDenied") == true)
+
+        let name = AppGraphs.unusedName(for: found.remote, in: parent)
+        #expect(name == "p")
+        joining.join(found, as: name, in: parent, code: "")
+        await joining.task?.value
+        let directory = AppGraphs.url(named: "p", in: parent)
+        #expect(joining.joined == .init(directory: directory, note: nil), "\(joining.problem ?? "")")
+        #expect(AppGraphs.unusedName(for: found.remote, in: parent) == "p 2")
+    }
+
+    @Test func aSlowBucketHoldsUpNoOther() async throws {
+        let slow = SlowBucket(), other = InMemoryObjectStore()
+        var context = context("here")
+        for bucket in ["a", "b"] {
+            try context.credentials.save(
+                S3Credentials(accessKeyID: "id", secretAccessKey: "hush"),
+                for: BucketID(endpoint: "https://e.example", bucket: bucket))
+        }
+        context.bucket = { remote, _ -> any ObjectStore in remote.bucket == "a" ? slow : other }
+        let joining = GraphJoining(context: context) { nil }
+        let look = Task { await joining.lookInKnownBuckets() }
+        try await eventually("the other one") { joining.known?.last?.graphs == [] }
+        #expect(joining.known?.map(\.graphs) == [nil, []])
+        await slow.gate.open()
+        await look.value
+        #expect(joining.known?.map(\.graphs) == [[], []])
+    }
+
+    /// The user went back while the bucket was asked. It accepts the credentials, but too late.
+    @Test func goingBackStopsTheLook() async throws {
+        let slow = SlowBucket()
+        var context = context("here")
+        context.bucket = { _, _ in slow }
+        let joining = GraphJoining(context: context) { nil }
+        joining.path = [.storage]
+        joining.look(
+            in: RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: ""),
+            CredentialsEntry(accessKeyID: "id", secret: "hush"))
+        try await eventually("it asks") { await slow.gate.asked == 1 }
+        joining.path = []
+        await slow.gate.open()
+        await joining.task?.value
+        #expect(joining.path == [] && joining.problem == nil && !joining.isWorking)
+        #expect(try context.credentials.buckets().isEmpty)
     }
 
     @Test func storesOnlyAcceptedCredentials() async throws {
@@ -138,11 +217,11 @@ import Testing
         let joining = GraphJoining(context: context) { "Turned it on" }
         joining.look(in: remote, CredentialsEntry())
         await joining.task?.value
-        joining.join(graph, as: "x", in: folders[0], code: code)
+        joining.join(FoundGraph(graph, at: remote), as: "x", in: folders[0], code: code)
         await joining.task?.value
         #expect(joining.problem?.contains("(target-in-icloud)") == true)
         #expect(joining.joined == nil && AppGraphs.list(in: folders[0]) == [])
-        joining.join(graph, as: "x", in: folders[1], code: code)
+        joining.join(FoundGraph(graph, at: remote), as: "x", in: folders[1], code: code)
         await joining.task?.value
         let note = joining.joined?.note
         #expect(note?.contains("(protected-folder)") == true)
@@ -154,7 +233,7 @@ import Testing
         joining.look(in: remote, CredentialsEntry())
         await joining.task?.value
         #expect(joining.found == [] && joining.path == [.graphs])
-        joining.join(.random(), as: "x", in: parent, code: "")
+        joining.join(FoundGraph(.random(), at: remote), as: "x", in: parent, code: "")
         await joining.task?.value
         #expect(joining.problem?.contains("(graph-not-found)") == true)
         joining.path = []
@@ -174,7 +253,7 @@ import Testing
         #expect(joining.path == [] && joining.problem == nil && !joining.isWorking)
         joining.look(in: remote, CredentialsEntry())
         await joining.task?.value
-        joining.join(try await store.graphID(), as: "x", in: parent, code: code)
+        joining.join(FoundGraph(try await store.graphID(), at: remote), as: "x", in: parent, code: code)
         joining.stop()
         await joining.task?.value
         #expect(joining.joined == nil && joining.problem == nil && !joining.isWorking)

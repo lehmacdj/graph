@@ -12,11 +12,12 @@ public struct Invocation: Sendable, Equatable {
         case setCredentials(bucket: BucketID? = nil, region: String? = nil, accessKeyID: String?)
         /// Without a remote, the configured one.
         case add(directory: String, remote: RemoteOptions?, isAgreed: Bool = false)
-        /// Makes the directory a device of this graph. `merge` is needed when
-        /// it holds a graph already.
-        case join(
-            directory: String, graphID: GraphID, remote: RemoteOptions?, merge: Bool = false,
-            isAgreed: Bool = false)
+        /// Makes the directory a device of this graph. Without a graph or a remote, the buckets
+        /// whose credentials are here have to hold exactly one that fits.
+        case join(directory: String, graphID: GraphID?, remote: RemoteOptions?)
+        /// The same for a directory that holds a graph already.
+        case merge(
+            directory: String, graphID: GraphID, remote: RemoteOptions?, isAgreed: Bool = false)
         /// Every configured graph, or this one only.
         case status(directory: String?)
         /// Dismisses the notices of the graph in this directory.
@@ -92,8 +93,9 @@ public struct Invocation: Sendable, Equatable {
                   sync the graph in <dir>, switching a local graph to synced; the remote
                   options can be left out if the graph is synced already; --yes also if
                   another graph is configured there
-          join <dir> <graph id> [<remote options>]
-                  make <dir>, which is missing or empty, a new device of that graph
+          join <dir> [<graph id>] [<remote options>]
+                  make <dir>, which is missing or empty, a new device of that graph; what
+                  is left out is looked for in the buckets whose credentials are here
           join --merge <dir> <graph id> [<remote options>] [--yes]
                   merge the graph in <dir> into that graph, which can't be undone
           status [<dir>]
@@ -154,7 +156,8 @@ public struct Invocation: Sendable, Equatable {
             options: ["--endpoint", "--bucket", "--region", "--access-key-id"]),
         "add": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
         "join": Spec(
-            positionals: ["<dir>", "<graph id>"], options: remote, flags: ["--merge", "--yes"]),
+            positionals: ["<dir>"], optionalPositionals: ["<graph id>"], options: remote,
+            flags: ["--merge", "--yes"]),
         "status": Spec(optionalPositionals: ["<dir>"]),
         "dismiss": Spec(positionals: ["<dir>"]),
         "repair": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
@@ -252,18 +255,25 @@ public struct Invocation: Sendable, Equatable {
                 directory: positionals[0], remote: try remoteOptions(options, command),
                 isAgreed: flags.contains("--yes"))
         case "join":
-            let hex = positionals[1].lowercased()
-            guard let id = GraphID(hex: hex) else {
-                throw .usage(
-                    "join needs a graph id of 32 hexadecimal digits, not \(positionals[1])")
+            var graph: GraphID?
+            if let given = positionals.dropFirst().first {
+                graph = GraphID(hex: given.lowercased())
+                if graph == nil {
+                    throw .usage("join needs a graph id of 32 hexadecimal digits, not \(given)")
+                }
             }
-            if flags.contains("--yes"), !flags.contains("--merge") {
+            let remote = try remoteOptions(options, command)
+            if flags.contains("--merge") {
+                // It can't be undone, so nothing is chosen for the user.
+                guard let graph else { throw .usage("join --merge needs a graph id\n\n\(usage)") }
+                parsed = .merge(
+                    directory: positionals[0], graphID: graph, remote: remote,
+                    isAgreed: flags.contains("--yes"))
+            } else if flags.contains("--yes") {
                 throw .usage("join takes --yes only with --merge\n\n\(usage)")
+            } else {
+                parsed = .join(directory: positionals[0], graphID: graph, remote: remote)
             }
-            parsed = .join(
-                directory: positionals[0], graphID: id,
-                remote: try remoteOptions(options, command), merge: flags.contains("--merge"),
-                isAgreed: flags.contains("--yes"))
         case "status": parsed = .status(directory: positionals.first)
         case "dismiss": parsed = .dismiss(directory: positionals[0])
         case "repair":

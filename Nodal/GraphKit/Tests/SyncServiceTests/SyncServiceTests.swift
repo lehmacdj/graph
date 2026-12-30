@@ -68,7 +68,10 @@ func temporaryDirectory() -> URL {
         #expect(try Invocation.parse(["join", "g", graph.hex.uppercased()] + remoteWords)
             .command == .join(directory: "g", graphID: graph, remote: remote))
         #expect(try Invocation.parse(["join", "--merge", "g", graph.hex, "--yes"]).command
-            == .join(directory: "g", graphID: graph, remote: nil, merge: true, isAgreed: true))
+            == .merge(directory: "g", graphID: graph, remote: nil, isAgreed: true))
+        #expect(try Invocation.parse(["join", "g"]).command
+            == .join(directory: "g", graphID: nil, remote: nil))
+        #expect(throws: ServiceError.self) { try Invocation.parse(["join", "--merge", "g"]) }
         #expect(try Invocation.parse(["rebuild", "g"]).command == .rebuild(directory: "g"))
         #expect(try Invocation.parse(["repair", "g"]).command == .repair(directory: "g"))
         #expect(try Invocation.parse(["repair", "g", "--yes"] + remoteWords).command

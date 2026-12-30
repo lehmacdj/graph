@@ -3,6 +3,29 @@ import GraphLogStore
 import GraphStore
 import GraphSync
 
+/// A graph that is in a bucket.
+public struct FoundGraph: Hashable, Sendable {
+    public let graph: GraphID
+    public let remote: RemoteOptions
+
+    public init(_ graph: GraphID, at remote: RemoteOptions) {
+        self.graph = graph
+        self.remote = remote
+    }
+}
+
+extension ServiceContext {
+    /// The buckets whose credentials this device has, without a prefix, so that a user who joins a
+    /// graph needs to type nothing. This reads no secret.
+    public func knownBuckets() throws -> [RemoteOptions] {
+        // Without it, only a region can be missing.
+        let configuration = (try? configuration.load()) ?? ServiceConfiguration()
+        return try credentials.buckets().sorted { $0.account < $1.account }.map {
+            configuration.remote(SyncRemote(endpoint: $0.endpoint, bucket: $0.bucket, prefix: ""))
+        }
+    }
+}
+
 /// Makes directories new devices of the graphs in a bucket
 /// (docs/storage-sync-next/rebuilding-and-recovery.md, New devices). `ge sync join` and the app
 /// run the same code.
@@ -23,6 +46,15 @@ public struct GraphJoin: Sendable {
 
     /// The ids of the graphs under the prefix.
     public func graphs() async throws -> [GraphID] { try await setup.graphs(in: bucket) }
+
+    /// Those under the prefix, and under each prefix one level below.
+    public func graphsAndBelow() async throws -> [FoundGraph] {
+        try await setup.graphsAndBelow(in: bucket).map { found in
+            var remote = remote
+            remote.prefix = found.remote.prefix
+            return FoundGraph(found.graph, at: remote)
+        }
+    }
 
     /// Creates the device and configures it. The engine reads the history then, and until
     /// `LogStore.historyProgress` is nil, the graph is incomplete. A refusal and a cancellation

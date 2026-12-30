@@ -41,6 +41,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     /// A graph that is not configured, without remote options.
     /// - Parameter unreadable: why the graph's entry can't be read, if it has one.
     case needsRemote(String, unreadable: String? = nil)
+    /// A join that doesn't say which graph, or where it is, when nothing shows that exactly one fits.
+    /// - Parameter at: the place that was given, or nil if it looked into the known buckets.
+    /// - Parameter unasked: the buckets that couldn't be asked, each with the reason.
+    case whichGraph(String, at: RemoteOptions?, found: [FoundGraph], unasked: [String])
     /// The configuration has an entry for the graph that nobody can go by.
     case unreadableEntry(String, reason: String, isBucketKnown: Bool)
     /// There is no terminal to ask on.
@@ -134,6 +138,27 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "\(reason), and nothing else says which bucket the graph syncs with. So this needs "
                 + "--endpoint, --bucket and --prefix, and --region if the bucket needs another one than "
                 + "auto (needs-remote)"
+        case .whichGraph(let directory, let place, let found, let unasked):
+            var lines: [String] = []
+            if !unasked.isEmpty {
+                lines = ["These buckets couldn't be asked for their graphs:"] + unasked.map { "  \($0)" }
+            }
+            if found.isEmpty {
+                let places = place.map { "\($0.remote), and one level below," }
+                    ?? (unasked.isEmpty ? "The buckets" : "The other buckets")
+                        + " whose credentials are on this Mac"
+                lines.append("\(places) have no such graph. ge sync status on a device that syncs it "
+                    + "shows its id, endpoint, bucket and prefix, which this then needs (which-graph)")
+            } else {
+                lines.append(found.count > 1
+                    ? "There are several graphs. Say which one to join (which-graph):"
+                    : "So there may be more graphs than this one. To join it (which-graph):")
+                lines += found.map { found in
+                    "  " + shellCommand(
+                        "ge sync join", shellQuoted(directory), found.graph.hex, found.remote.arguments)
+                }
+            }
+            return lines.joined(separator: "\n")
         case .needsRemote(let directory, nil):
             return "\(directory) isn't configured yet, so this needs --endpoint, --bucket and "
                 + "--prefix, and --region if the bucket needs another one than auto (needs-remote)"

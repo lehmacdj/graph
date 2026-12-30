@@ -18,10 +18,20 @@ import SyncService
 @Observable
 final class GraphJoining {
     enum Step: Hashable {
+        /// Which storage, if it isn't one of the known buckets.
+        case storage
         /// Which of those in the storage.
         case graphs
         /// What it is called here.
-        case graph(GraphID)
+        case graph(FoundGraph)
+    }
+
+    /// A bucket whose credentials this device has.
+    struct KnownBucket {
+        let remote: RemoteOptions
+        /// Nil until the bucket has answered.
+        var graphs: [FoundGraph]?
+        var problem: String?
     }
 
     struct Joined: Equatable {
@@ -30,11 +40,19 @@ final class GraphJoining {
         let note: String?
     }
 
-    /// The steps after the storage.
+    /// The steps after the first one, which shows the known buckets, or asks for the storage.
     var path: [Step] = [] {
-        didSet { forget() }
+        didSet {
+            forget()
+            // The user went back.
+            if path.count < oldValue.count { stop() }
+        }
     }
-    private(set) var found: [GraphID] = []
+    /// Nil until this has looked which ones there are.
+    private(set) var known: [KnownBucket]?
+    private(set) var found: [FoundGraph] = []
+    /// Where `found` was found.
+    private(set) var remote = RemoteOptions.empty
     private(set) var isWorking = false
     private(set) var problem: String?
     /// Whether this device lacks the graph's key, so that its code is asked for.
@@ -43,7 +61,6 @@ final class GraphJoining {
 
     @ObservationIgnored private let context: ServiceContext
     @ObservationIgnored private let startService: @MainActor () async -> String?
-    @ObservationIgnored private var remote = RemoteOptions.empty
     @ObservationIgnored private(set) var task: Task<Void, Never>?
 
     init(
@@ -57,6 +74,42 @@ final class GraphJoining {
     /// The access key id that is stored for a bucket.
     func accessKeyID(for remote: RemoteOptions) throws -> String? { try context.accessKeyID(for: remote) }
 
+    /// Looks for the graphs in each bucket whose credentials this device has, so that the user needs to
+    /// type nothing. A second look shows what the first one has found until it is done.
+    func lookInKnownBuckets() async {
+        do {
+            known = try context.knownBuckets().map { remote in
+                known?.first { $0.remote == remote } ?? KnownBucket(remote: remote)
+            }
+        } catch {
+            (known, problem) = ([], describe(error))
+        }
+        let remotes = (known ?? []).map(\.remote)
+        // At the same time, so that one that doesn't answer holds up no other.
+        await withTaskGroup { group in
+            for remote in remotes {
+                group.addTask { [context] in
+                    do {
+                        return (remote, Result<_, any Error>.success(
+                            try await Self.graphs(in: remote, .init(), context)))
+                    } catch {
+                        return (remote, .failure(error))
+                    }
+                }
+            }
+            for await (remote, answer) in group {
+                if Task.isCancelled { return }
+                guard let index = known?.firstIndex(where: { $0.remote == remote }) else { continue }
+                switch answer {
+                case .success(let graphs): known?[index] = KnownBucket(remote: remote, graphs: graphs)
+                case .failure(let error):
+                    known?[index].problem = SyncAdvice.app.adapted(
+                        describe(error), of: AppGraphs.directory)
+                }
+            }
+        }
+    }
+
     /// Looks for the graphs in the storage. Credentials that were entered are stored if it accepts them.
     func look(in remote: RemoteOptions, _ entry: CredentialsEntry) {
         self.remote = remote
@@ -65,17 +118,17 @@ final class GraphJoining {
             let graphs = try await Self.graphs(in: remote, entry, context)
             try Task.checkCancellation()
             found = graphs
-            path = [.graphs]
+            path.append(.graphs)
         }
     }
 
     /// - Parameter parent: where the graph's directory is created.
     /// - Parameter code: the graph's key code, or an empty text.
-    func join(_ graph: GraphID, as name: String, in parent: URL, code: String) {
+    func join(_ graph: FoundGraph, as name: String, in parent: URL, code: String) {
         run(at: AppGraphs.url(named: name, in: parent)) { [self] in
             let directory = try AppGraphs.validated(name, in: parent)
             let losses = try await Self.join(
-                graph, in: remote, at: directory, code: code.isEmpty ? nil : code, context
+                graph, at: directory, code: code.isEmpty ? nil : code, context
             ).map { SyncAdvice.app.adapted($0, of: directory) }
             let notes = ([context.places.warning(for: directory)] + losses + [await startService()])
                 .compactMap(\.self)
@@ -88,19 +141,19 @@ final class GraphJoining {
 
     @concurrent private nonisolated static func graphs(
         in remote: RemoteOptions, _ entry: CredentialsEntry, _ context: ServiceContext
-    ) async throws -> [GraphID] {
+    ) async throws -> [FoundGraph] {
         if !entry.isEmpty(for: remote) {
             try await context.saveCredentials(
                 for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
         }
-        return try await GraphJoin(from: remote, context).graphs()
+        return try await GraphJoin(from: remote, context).graphsAndBelow()
     }
 
     @concurrent private nonisolated static func join(
-        _ graph: GraphID, in remote: RemoteOptions, at directory: URL, code: String?,
-        _ context: ServiceContext
+        _ graph: FoundGraph, at directory: URL, code: String?, _ context: ServiceContext
     ) async throws -> [String] {
-        try await GraphJoin(from: remote, context).join(graph, at: directory, code: code).losses
+        try await GraphJoin(from: graph.remote, context).join(graph.graph, at: directory, code: code)
+            .losses
     }
 
     private func forget() { (problem, isKeyMissing) = (nil, false) }

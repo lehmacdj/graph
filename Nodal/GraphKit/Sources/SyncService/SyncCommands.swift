@@ -21,9 +21,9 @@ struct SyncCommands {
             try await setCredentials(for: bucket, region: region, accessKeyID: accessKeyID)
         case .add(let directory, let remote, let isAgreed):
             try await actions(directory).add(remote, isAgreed: isAgreed)
-        case .join(let directory, let graph, let remote, merge: true, let isAgreed):
+        case .merge(let directory, let graph, let remote, let isAgreed):
             try await actions(directory).merge(into: graph, remote: remote, isAgreed: isAgreed)
-        case .join(let directory, let graph, let remote, merge: false, _):
+        case .join(let directory, let graph, let remote):
             try await join(directory, graph: graph, remote: remote)
         case .status(let directory): return try await status(directory)
         case .dismiss(let directory): try await actions(directory).dismissNotices()
@@ -126,20 +126,24 @@ struct SyncCommands {
     // MARK: Joining
 
     private func join(
-        _ directory: String, graph: GraphID, remote given: RemoteOptions?
+        _ directory: String, graph: GraphID?, remote given: RemoteOptions?
     ) async throws {
         let path = path(directory)
         let url = URL(filePath: path, directoryHint: .isDirectory)
-        let configuration = try context.configuration.load()
-        guard let remote = given ?? configuration.graph(directory: path)?.remote else {
-            throw configuration.needsRemote(path)
-        }
-        try remote.checkEndpoint()
+        let place = try given ?? context.configuration.load().graph(directory: path)?.remote
+        try place?.checkEndpoint()
         // Before it asks for anything.
         try context.places.check(url)
-        guard try await askForCredentials(remote) else {
-            throw ServiceError.noCredentials(remote.bucketID)
+        // Known buckets have some.
+        if let place, try await !askForCredentials(place) {
+            throw ServiceError.noCredentials(place.bucketID)
         }
+        let found = if let graph, let place {
+            FoundGraph(graph, at: place)
+        } else {
+            try await find(graph, at: place, for: path)
+        }
+        let (graph, remote) = (found.graph, found.remote)
         let (store, isNew, losses) = try await GraphJoin(from: remote, context)
             .join(graph, at: url)
         // An earlier join can have ended without its command.
@@ -153,6 +157,29 @@ struct SyncCommands {
             state.maintenance == .joining ? try await store.historyProgress()?.description : nil
         }
         if isDone { say("Read the history. \(path) is complete") }
+    }
+
+    /// The only graph that a join can mean which doesn't name the graph or its place. Without a place,
+    /// it looks into the buckets whose credentials are here. If one of them can't be asked, nobody
+    /// knows whether a graph is the only one.
+    private func find(
+        _ graph: GraphID?, at place: RemoteOptions?, for path: String
+    ) async throws -> FoundGraph {
+        let remotes = try place.map { [$0] } ?? context.knownBuckets()
+        if remotes.isEmpty { throw try context.configuration.load().needsRemote(path) }
+        var found: [FoundGraph] = [], unasked: [String] = []
+        for remote in remotes {
+            do {
+                found += try await GraphJoin(from: remote, context).graphsAndBelow()
+                    .filter { graph == nil || $0.graph == graph }
+            } catch let error as ObjectStoreError where place == nil {
+                unasked.append("\(remote.remote): \(describe(error))")
+            }
+        }
+        guard found.count == 1, unasked.isEmpty else {
+            throw ServiceError.whichGraph(path, at: place, found: found, unasked: unasked)
+        }
+        return found[0]
     }
 
     // MARK: Status
