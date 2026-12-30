@@ -1,7 +1,6 @@
 -- | The laws of the path language (docs/path-language.md, section 4, and
--- what 2.9 and 2.10 state as laws; the table of docs/path-route-ir.md,
--- "Laws and the tests that pin them", says which test is for which),
--- each pinned three ways:
+-- what 2.9 and 2.10 state as laws), each under its number and pinned three
+-- ways:
 --
 -- 1. a property on random paths inside the condition the document
 --    states, compared at the level the law claims: what 'compilePath'

@@ -1,7 +1,7 @@
 -- | Tests for "Models.PathPattern.Compile": the examples and the laws in
--- docs/path-language.md (docs/path-route-ir.md says which test is for which
--- law), and the compiler as it was before relational unions, with an
--- interpreter of its terms, as a reference that shares no code with it.
+-- docs/path-language.md that "Models.PathPattern.LawsSpec" doesn't have, and
+-- the compiler as it was before relational unions, with an interpreter of its
+-- terms, as a reference that shares no code with it.
 --
 -- 'compilePath' compiles every path, also one that no command runs
 -- because a product in it would copy a meeting point ('checkCopies').
@@ -1271,8 +1271,12 @@ spec_compileUnionMonotone = describe "a union side never removes targets" do
         | r <- (resolveFrom corpusCurrent g (PathQuery (foldMap (.alternatives) qs))).resolutions
         ]
 
--- | Adding a side to a union never removes targets, for random paths with
--- joins in random contexts, on a sample of the corpus graphs.
+-- | The laws of docs/path-language.md that have no condition, for random paths
+-- with joins, in one of seven small contexts (4.1 in none): sequencing regroups
+-- (4.1), the sides of a union come in any order and grouping, and @p | p@ is
+-- @p@ where @p@ has no join of its chain and no @++@ (4.2), a side @%never@ is
+-- none (4.3), and adding a side never removes an alternative, nor so a target
+-- on a sample of the corpus graphs (4.4).
 spec_compileUnionMonotoneRandom :: Spec
 spec_compileUnionMonotoneRandom =
   it "union laws on random paths with joins" do
@@ -2016,7 +2020,7 @@ spec_compileOracle = describe "compiled patterns agree with the interpreter" do
 -- * Chain-scoped joins
 
 -- | A path without relational unions compiles exactly as the compiler
--- before unions compiled it, outside two classes (law K); inside them it
+-- before unions compiled it, outside two classes; inside them it
 -- is the product written out, which the reference with the two changes
 -- gives. Route 0 has the same steps everywhere.
 spec_compileUnionFree :: Spec
@@ -2212,7 +2216,7 @@ spec_compileUnionFree = describe "paths without | compile as before" do
       ]
 
 -- | Two adjacent conjunctions are their product, every conjunct copied
--- whole with its joins and its unions (law H): the alternatives are those
+-- whole with its joins and its unions (4.6): the alternatives are those
 -- of the product written out, also inside a longer path.
 spec_compileProduct :: Spec
 spec_compileProduct = describe "adjacent conjunctions are their product" do
@@ -2339,7 +2343,7 @@ spec_compileProduct = describe "adjacent conjunctions are their product" do
         (P.:/ [path| t/@/(u & v) |])
       ]
 
--- | Reversal (law I): a relative path without an @\@N@ reaches @t@ from
+-- | Reversal (4.12): a relative path without an @\@N@ reaches @t@ from
 -- @c@ exactly when its reverse reaches @c@ from @t@, as queries.
 spec_compileReversal :: Spec
 spec_compileReversal = describe "the reverse of a path is its converse" do
@@ -2501,7 +2505,7 @@ spec_compileReversal = describe "the reverse of a path is its converse" do
               (1, P.Backwards <$> genRelative (n - 1))
             ]
 
--- | A union is the choices its routes make and nothing else (law J): the
+-- | A union is the choices its routes make and nothing else (2.9): the
 -- alternatives of @C[p | q]@ in which no route chose @q@ are exactly
 -- those of @C[p]@, routes in the same order. The side @q@ has a step no
 -- other part of the path has on each of its routes, which tells the
@@ -2608,7 +2612,7 @@ spec_compileUnionIsItsChoices =
               (1, (P.:++) <$> genPath k <*> genPath (n - k))
             ]
 
--- | Writing a conjunct twice changes nothing a query finds (law L):
+-- | Writing a conjunct twice changes nothing a query finds (4.10):
 -- @P/(q & q)@ reaches what @P/q@ reaches, when @q@ has no @\@@ or
 -- @!{…}@ in its own chain or @P@ has one output. (A join of @q@'s chain
 -- is, in @P/q@, a join of the chain @P@ is in, where all the outputs of
