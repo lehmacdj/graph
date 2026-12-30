@@ -350,9 +350,10 @@ ge = [
 
 [[rule]]
 section = "1-which-commands-take-paths"
-text = "the parts of it that can't be read are skipped, with a warning that names each (`unreadable-files`)"
+text = "Links are followed. The parts of it that can't be read are skipped, with a warning that names each (`unreadable-files`), and so are links to what isn't there (`broken-link`) or back to a directory that they are in (`directory-cycle`), and pipes, sockets and the like (`not-a-file`)."
 ge = [
   "cli/src/Executable/GraphEditor/GoldenSpec.hs#imports what it can read, and says readably what it skipped",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#names the links that lead nowhere or back, and what is no file, and imports the rest",
 ]
 
 [[rule]]

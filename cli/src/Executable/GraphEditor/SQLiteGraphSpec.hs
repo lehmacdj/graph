@@ -60,7 +60,7 @@ import System.Directory.ExtendedAttributes (extendedAttributes)
 import System.Environment (getEnvironment)
 import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
-import System.Posix.Files (createLink, createSymbolicLink, fileMode, getFileStatus, modificationTimeHiRes, setFileMode, setFileSize)
+import System.Posix.Files (createLink, createNamedPipe, createSymbolicLink, fileMode, getFileStatus, modificationTimeHiRes, setFileMode, setFileSize)
 import System.Posix.IO
   ( OpenFileFlags (..),
     OpenMode (ReadWrite),
@@ -1018,6 +1018,33 @@ spec_sqliteGraph = againIfGeIsKilled do
       (code, _, err) <- ge dir ["-e", ":import " <> scratch </> "nowhere"]
       (code, contains "(unreadable-directory)" err) `shouldBe` (1, True)
       sqliteContents dir `shouldReturn` graph
+  it "names the links that lead nowhere or back, and what is no file, and imports the rest" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          files = scratch </> "files"
+          other = scratch </> "other"
+          sub = files </> "sub"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      for_ [sub, other] (createDirectoryIfMissing True)
+      for_ [(sub </> "a", "one"), (other </> "b", "two")] \(file, content) ->
+        writeFile file (content :: ByteString)
+      for_ [("nowhere", "broken"), ("..", "loop"), ("/dev/null", "device"), (other, "linked"), ("a", "same")] \(target, name) ->
+        createSymbolicLink target (sub </> name)
+      createNamedPipe (sub </> "pipe") 0o644
+      (code, _, err) <- ge dir ["-e", ":import " <> files]
+      code `shouldBe` 0
+      sort (drop 1 (lines (decodeUtf8 err)))
+        `shouldBe` [ "- sub/broken: it is a link to what isn't there (broken-link)",
+                     "- sub/device: it is neither a file nor a directory (not-a-file)",
+                     "- sub/loop: it leads back to a directory that it is in (directory-cycle)",
+                     "- sub/pipe: it is neither a file nor a directory (not-a-file)" :: Text
+                   ]
+      decodeUtf8 err `shouldSatisfy` (("(unreadable-files)" :: Text) `isInfixOf`)
+      sort . map snd <$> dataIn dir `shouldReturn` ["one", "two"]
+      (_, listed, _) <- ge dir ["-e", "ls files/sub/*"]
+      let hasLabel name = ((name :: Text) `isInfixOf`) (decodeUtf8 listed)
+      -- (shown when it fails)
+      (listed, map hasLabel ["loop", "linked"]) `shouldBe` (listed, [False, True])
   it "keeps the creation time of a node that an :import uses again" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

@@ -37,7 +37,7 @@ import Models.NID
 import MyPrelude
 import System.Directory.Tree hiding (readDirectory)
 import System.FilePath qualified as FilePath
-import System.Posix.Files (deviceID, fileID, fileSize)
+import System.Posix.Files (FileStatus, deviceID, fileID, fileSize)
 
 -- | A file or directory to import, with its dates
 data ImportTree a
@@ -53,12 +53,11 @@ data ImportTree a
 --   could then write at the same time, and an edit would be lost.
 -- * Files larger than what it can hold in a node. Node files have no such limit.
 refuseUnfitFiles ::
-  (Members [FileSystem, RawGraph, Error UserError] effs) => FilePath -> Eff effs ()
-refuseUnfitFiles base =
+  (Members [RawGraph, Error UserError] effs) => [(FilePath, FileStatus)] -> Eff effs ()
+refuseUnfitFiles files =
   getGraphStore >>= \case
     NodeFiles -> pure ()
     SQLiteStore g -> do
-      files <- statusOfFiles base
       refuse
         [path | (path, status) <- files, (deviceID status, fileID status) `elem` g.openFiles]
         "part of the database of this graph, which is open"
@@ -87,7 +86,9 @@ readImport ::
   FilePath ->
   Eff effs (ImportTree Imported)
 readImport base = do
-  listed <- readDirectory base
+  found <- readDirectory base
+  refuseUnfitFiles (Foldable.toList found)
+  let listed = fst <$> found
   contents <- readFiles base (Foldable.toList listed)
   let next = \case
         content : later -> (later, content)

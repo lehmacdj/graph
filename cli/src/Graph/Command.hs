@@ -2807,7 +2807,6 @@ runCommand' open = \case
     -- the path as the user writes it, with a ~ for the home directory
     expanded <- subsumeUserError @IOError (expandHome (untry homeDirectory) fp)
     fp' <- subsumeUserError @IOError . untry $ canonicalizePath expanded
-    refuseUnfitFiles fp'
     tree <- readImport fp'
     editing . subsumeUserError @Missing . withTypeTree $ addDirectories tree nilNID
     changeLocation nilNID

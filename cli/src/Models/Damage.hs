@@ -128,7 +128,10 @@ readFailure e
 -- | Why something could not be done to a file (to read it, to write it, to
 -- remove it): first in words, then with the whole path of the file and the code.
 fileFailure :: String -> IOError -> String
-fileFailure doing e = inWords <> asTheSystemSaid e
+fileFailure doing e
+  -- one of ge's own, which says it all
+  | isUserError e = ioeGetErrorString e
+  | otherwise = inWords <> asTheSystemSaid e
   where
     inWords
       | isPermissionError e = "there is no permission to " <> doing <> " it"
