@@ -146,11 +146,11 @@ private final class LockableCredentialStore: CredentialStore {
         }
         return stored.load(for: bucket)
     }
+    func buckets() -> [BucketID] { stored.buckets() }
     func accessKeyID(for bucket: BucketID) -> String? { stored.accessKeyID(for: bucket) }
     func save(_ credentials: S3Credentials, for bucket: BucketID) {
         stored.save(credentials, for: bucket)
     }
-    func delete(for bucket: BucketID) { stored.delete(for: bucket) }
 }
 
 /// Waits until this holds. The engines look for changes of others when the configuration
@@ -325,7 +325,9 @@ func eventually(
     /// A Keychain that refuses this program, as one without the entitlement: nothing changes.
     @Test func keychainRefuses() async throws {
         let keychain = FakeKeychain(failure: errSecMissingEntitlement)
+        let bucket = InMemoryObjectStore()
         let mac = Mac {
+            $0.bucket = { _, _ in bucket }
             $0.keys = KeychainGraphKeyStore(keychain: keychain)
             $0.credentials = KeychainCredentialStore(keychain: keychain)
         }
@@ -440,7 +442,7 @@ func eventually(
 
     /// On Azure, only the SAS is asked for, in any of its forms, also without a terminal.
     @Test func credentialsOfAzure() async throws {
-        let mac = Mac()
+        let container = InMemoryObjectStore(), mac = Mac { $0.bucket = { _, _ in container } }
         let bucket = BucketID(endpoint: Self.azure[1], bucket: "graphs")
         let expected = S3Credentials(
             accessKeyID: "mac-2026-12",
@@ -657,7 +659,11 @@ func eventually(
         let store = try await mac.create("g")
         // Nothing listens there.
         let options = ["--endpoint", "azure+http://127.0.0.1:9", "--bucket", "graphs"]
-        _ = try await mac.run(["set-credentials"] + options, answers: [Self.sas])
+        let remote = RemoteOptions(endpoint: options[1], bucket: options[3], prefix: "p")
+        let refused = try await mac.run(["set-credentials"] + options, answers: [Self.sas]).text
+        #expect(refused.contains("(credentials-not-accepted)") && !refused.contains("FAKE"))
+        mac.credentials.save(
+            try remote.credentials(accessKeyID: nil, secret: Self.sas), for: remote.bucketID)
         let added = try await mac.run(["add", "g"] + options + ["--prefix", "p"])
         #expect(added.text.contains("(NSURLErrorDomain "))
         try await mac.whileServing {
@@ -1874,7 +1880,7 @@ func eventually(
             #expect(unasked.text.contains("(needs-confirmation)"))
             let declined = try await mac.run(words, answers: ["n"])
             #expect(declined.status == 1)
-            for part in ["when it next connects", "rejoin as a new device", "revoke its credential"] {
+            for part in ["when it next connects", "rejoin as a new device", "revoke the bucket's credential"] {
                 #expect(unasked.text.contains(part))
                 #expect(declined.text.contains(part))
             }

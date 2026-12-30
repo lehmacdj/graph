@@ -103,7 +103,7 @@ import Testing
             mac.credentials.save(old, for: remote.bucketID)
             wasHeld.withLock { $0 = false }
             let task = Task { [context = mac.context] in
-                try await context.saveAcceptedCredentials(
+                try await context.saveCredentials(
                     for: remote, accessKeyID: "new", secret: "hush")
             }
             try await eventually("the request") { wasHeld.withLock { $0 } }
@@ -121,12 +121,12 @@ import Testing
         let other = Mac { $0.bucket = { _, _ in refusing } }
         other.credentials.save(old, for: remote.bucketID)
         await #expect(throws: refusal) {
-            try await other.context.saveAcceptedCredentials(
+            try await other.context.saveCredentials(
                 for: remote, accessKeyID: "new", secret: "hush")
         }
         #expect(other.credentials.load(for: remote.bucketID) == old)
         // The id and the secret change together.
-        try await other.context.saveAcceptedCredentials(for: remote, accessKeyID: "new", secret: "hush")
+        try await other.context.saveCredentials(for: remote, accessKeyID: "new", secret: "hush")
         #expect(other.credentials.load(for: remote.bucketID)
             == S3Credentials(accessKeyID: "new", secretAccessKey: "hush"))
     }

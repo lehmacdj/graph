@@ -310,7 +310,7 @@ extension LogStore {
         }
         // While it looks into the bucket, where nobody answers.
         let far = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
-        try mac.context.saveCredentials(for: far, accessKeyID: "a", secret: "s")
+        mac.credentials.save(.init(accessKeyID: "a", secretAccessKey: "s"), for: far.bucketID)
         isCutShort.withLock { $0 = true }
         await expectNothing { try await actions.configure(far) }
         isCutShort.withLock { $0 = false }
@@ -344,31 +344,31 @@ extension LogStore {
 
     // MARK: Credentials
 
-    @Test func storesEnteredCredentials() throws {
-        let mac = Mac()
+    @Test func storesEnteredCredentials() async throws {
+        let bucket = InMemoryObjectStore(), mac = Mac { $0.bucket = { _, _ in bucket } }
         let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
         #expect(remote.asksForAccessKeyID)
-        #expect(throws: ServiceError.emptyAccessKeyID) {
-            try mac.context.saveCredentials(for: remote, accessKeyID: " ", secret: "s")
+        await #expect(throws: ServiceError.emptyAccessKeyID) {
+            try await mac.context.saveCredentials(for: remote, accessKeyID: " ", secret: "s")
         }
-        #expect(throws: ServiceError.emptySecret) {
-            try mac.context.saveCredentials(for: remote, accessKeyID: "id", secret: "\n")
+        await #expect(throws: ServiceError.emptySecret) {
+            try await mac.context.saveCredentials(for: remote, accessKeyID: "id", secret: "\n")
         }
         #expect(try mac.context.accessKeyID(for: remote) == nil)
-        try mac.context.saveCredentials(for: remote, accessKeyID: " id ", secret: " secret\n")
+        try await mac.context.saveCredentials(for: remote, accessKeyID: " id ", secret: " secret\n")
         #expect(try mac.context.accessKeyID(for: remote) == "id")
         #expect(mac.credentials.load(for: remote.bucketID)?.secretAccessKey == "secret")
     }
 
-    @Test func takesOnlyASASForAzure() throws {
-        let mac = Mac()
+    @Test func takesOnlyASASForAzure() async throws {
+        let bucket = InMemoryObjectStore(), mac = Mac { $0.bucket = { _, _ in bucket } }
         let remote = RemoteOptions(
             endpoint: "https://account.blob.core.windows.net", bucket: "graphs", prefix: "p")
         #expect(!remote.asksForAccessKeyID)
-        #expect(throws: AzureSASError.unreadable) {
-            try mac.context.saveCredentials(for: remote, accessKeyID: nil, secret: "x")
+        await #expect(throws: AzureSASError.unreadable) {
+            try await mac.context.saveCredentials(for: remote, accessKeyID: nil, secret: "x")
         }
-        try mac.context.saveCredentials(
+        try await mac.context.saveCredentials(
             for: remote, accessKeyID: nil, secret: "?si=phone&sv=2024-11-04&sr=c&sig=abc%3D")
         #expect(try mac.context.accessKeyID(for: remote) == "phone")
     }
@@ -398,7 +398,8 @@ extension LogStore {
         #expect(app(RecoveryError.notConfigured(directory)).contains("ge sync") == false)
         let missing = app(ServiceError.noCredentials(
             BucketID(endpoint: "https://e", bucket: "a b")))
-        #expect(missing == "No credentials for bucket a b are stored on this device. “Credentials” in "
+        #expect(missing == "No credentials for bucket a b are stored on this device. If another "
+            + "of your devices has them, iCloud Keychain brings them. Otherwise “Credentials” in "
             + "the sync settings stores them (no-credentials)")
         let graph = GraphID.random()
         let exists = app(GraphAlreadyExists(

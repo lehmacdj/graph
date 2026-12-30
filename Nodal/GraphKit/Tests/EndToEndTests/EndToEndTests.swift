@@ -923,9 +923,9 @@ private func suspend(_ service: Process, syncing store: LogStore) async throws {
         #expect(try await device.run(["repair", "g"]).status == 1)
 
         let set = try await device.run(
-            ["set-credentials", "--access-key-id", "AK", "--endpoint", "https://e", "--bucket", "b"],
+            ["set-credentials", "--access-key-id", "AK"] + device.remote.prefix(4),
             input: "s3cr3t\n")
-        #expect(set.status == 0)
+        #expect(set.status == 0, "\(set.text)")
         #expect(set.text == "Stored the credentials AK for bucket b in "
             + "\(device.root.appending(path: "credentials.json").path)\n")
 

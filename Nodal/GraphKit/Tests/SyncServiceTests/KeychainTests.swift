@@ -40,8 +40,18 @@ final class FakeKeychain: Keychain {
     }
 
     private func call(
-        _ query: [CFString: Any], _ body: (inout State) -> OSStatus
+        _ query: [CFString: Any], setting attributes: [CFString: Any] = [:],
+        _ body: (inout State) -> OSStatus
     ) -> OSStatus {
+        // SecItem.h: "Items stored or obtained using the kSecAttrSynchronizable key may not also
+        // specify a kSecAttrAccessible value which is incompatible with syncing".
+        let ofThisDevice = [
+            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ] as [String]
+        if query[kSecAttrSynchronizable] as? Bool == true,
+            let accessible = attributes[kSecAttrAccessible] as? String,
+            ofThisDevice.contains(accessible) { return errSecParam }
         guard query[kSecClass] as? String == kSecClassGenericPassword as String,
             query[kSecUseDataProtectionKeychain] as? Bool == true,
             query[kSecAttrAccessGroup] as? String == "YJTZ9H869C.io.github.lehmacdj.graph",
@@ -73,7 +83,7 @@ final class FakeKeychain: Keychain {
     }
 
     func add(_ item: [CFString: Any]) -> OSStatus {
-        call(item) { state in
+        call(item, setting: item) { state in
             guard let account = item[kSecAttrAccount] as? String else { return errSecParam }
             state.beforeAdd?(&state.items)
             state.beforeAdd = nil
@@ -88,19 +98,20 @@ final class FakeKeychain: Keychain {
     }
 
     func update(_ query: [CFString: Any], to attributes: [CFString: Any]) -> OSStatus {
-        call(query) { state in
+        call(query, setting: attributes) { state in
             let names = state.items.keys.filter { matches(query, $0) }
             for name in names { state.items[name]?.set(attributes) }
             return names.isEmpty ? errSecItemNotFound : errSecSuccess
         }
     }
+}
 
-    func delete(_ query: [CFString: Any]) -> OSStatus {
-        call(query) { state in
-            let names = state.items.keys.filter { matches(query, $0) }
-            for name in names { state.items[name] = nil }
-            return names.isEmpty ? errSecItemNotFound : errSecSuccess
-        }
+extension FakeKeychain.Name {
+    /// Of a bucket's credentials.
+    init(_ bucket: BucketID, isSynchronizable: Bool = true) {
+        self.init(
+            service: "io.github.lehmacdj.graph-syncd", account: "\(bucket.endpoint) \(bucket.bucket)",
+            isSynchronizable: isSynchronizable)
     }
 }
 
@@ -116,17 +127,18 @@ final class FakeKeychain: Keychain {
     @Test func credentialsItem() throws {
         #expect(try credentials.load(for: bucket) == nil)
         #expect(try credentials.accessKeyID(for: bucket) == nil)
-        try credentials.delete(for: bucket)
+        #expect(try credentials.buckets().isEmpty)
         try credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "s1"), for: bucket)
         let name = FakeKeychain.Name(
             service: "io.github.lehmacdj.graph-syncd", account: "https://e.example graphs",
-            isSynchronizable: false)
+            isSynchronizable: true)
         #expect(keychain.state.withLock { $0.items } == [name: .init(
             data: Data("s1".utf8), generic: Data("AK".utf8),
-            accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String,
+            accessible: kSecAttrAccessibleAfterFirstUnlock as String,
             label: "graph-syncd object storage")])
 
         #expect(try credentials.accessKeyID(for: bucket) == "AK")
+        #expect(try credentials.buckets() == [bucket])
         #expect(keychain.state.withLock { $0.secretsRead }.isEmpty)
         #expect(try credentials.load(for: bucket)
             == S3Credentials(accessKeyID: "AK", secretAccessKey: "s1"))
@@ -143,15 +155,32 @@ final class FakeKeychain: Keychain {
         #expect(try credentials.load(for: bucket) == new)
         #expect(try credentials.accessKeyID(for: other) == "OK")
 
-        try credentials.delete(for: bucket)
+        let late = BucketID(endpoint: "https://e.example", bucket: "late")
+        keychain.state.withLock {
+            $0.beforeAdd = { $0[.init(late)] = .init(data: Data("x".utf8)) }
+        }
+        try credentials.save(new, for: late)
+        #expect(try credentials.load(for: late) == new)
+        #expect(Set(try credentials.buckets()) == [bucket, other, late])
+    }
+
+    /// An item that stays on this device, as test versions stored it, is another one.
+    @Test func itemOfThisDeviceDoesNotCount() throws {
+        let old = FakeKeychain.Name(bucket, isSynchronizable: false)
+        let item = FakeKeychain.Item(
+            data: Data("old".utf8), generic: Data("OLD".utf8),
+            accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        keychain.state.withLock { $0.items[old] = item }
         #expect(try credentials.load(for: bucket) == nil)
-        #expect(try credentials.accessKeyID(for: other) == "OK")
-        let name = FakeKeychain.Name(
-            service: "io.github.lehmacdj.graph-syncd", account: "https://e.example graphs",
-            isSynchronizable: false)
-        keychain.state.withLock { $0.beforeAdd = { $0[name] = .init(data: Data("x".utf8)) } }
-        try credentials.save(new, for: bucket)
-        #expect(try credentials.load(for: bucket) == new)
+        #expect(try credentials.accessKeyID(for: bucket) == nil)
+        #expect(try credentials.buckets().isEmpty)
+        let new = S3Credentials(accessKeyID: "AK", secretAccessKey: "s1")
+        for _ in 1...2 {
+            try credentials.save(new, for: bucket)
+            #expect(try credentials.load(for: bucket) == new)
+            #expect(try credentials.buckets() == [bucket])
+        }
+        #expect(keychain.state.withLock { $0.items[old] } == item)
     }
 
     /// The item is the one of encryption.md, Keys on devices.
@@ -172,14 +201,17 @@ final class FakeKeychain: Keychain {
         #expect(keychain.state.withLock { $0.items } == [name: item])
     }
 
-    /// iCloud Keychain would delete the key on every device.
-    @Test func credentialsGoWithoutTheKey() async throws {
+    /// iCloud Keychain would delete the key on every device, so no call deletes anything.
+    @Test func credentialsLeaveTheKey() throws {
         let key = GraphKeys(graph: .random(), key: try .random())
         try keys.add(key)
         let before = keychain.state.withLock { $0.items }
-        try credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: "s1"), for: bucket)
-        try credentials.delete(for: bucket)
-        #expect(keychain.state.withLock { $0.items } == before)
+        for secret in ["s1", "s2"] {
+            try credentials.save(S3Credentials(accessKeyID: "AK", secretAccessKey: secret), for: bucket)
+        }
+        var after = keychain.state.withLock { $0.items }
+        after[.init(bucket)] = nil
+        #expect(after == before)
         #expect(try keys.items(of: key.graph) == [key.id: key.key.bytes])
     }
 
@@ -228,7 +260,7 @@ final class FakeKeychain: Keychain {
             { _ = try credentials.load(for: bucket) },
             { _ = try credentials.accessKeyID(for: bucket) },
             { try credentials.save(.init(accessKeyID: "A", secretAccessKey: "s"), for: bucket) },
-            { try credentials.delete(for: bucket) },
+            { _ = try credentials.buckets() },
             { _ = try keys.items(of: key.graph) },
             { try keys.add(key) },
         ]

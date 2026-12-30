@@ -90,6 +90,13 @@ func temporaryDirectory() -> URL {
             == .setCredentials(accessKeyID: nil))
         #expect(try Invocation.parse(["set-credentials", "--bucket", "b", "--endpoint", "e"]).command
             == .setCredentials(bucket: BucketID(endpoint: "e", bucket: "b"), accessKeyID: nil))
+        #expect(try Invocation.parse(
+            ["set-credentials", "--bucket", "b", "--endpoint", "e", "--region", "r"]).command
+            == .setCredentials(
+                bucket: BucketID(endpoint: "e", bucket: "b"), region: "r", accessKeyID: nil))
+        #expect(throws: ServiceError.self) {
+            try Invocation.parse(["set-credentials", "--region", "r"])
+        }
         #expect(try Invocation.parse(["print-plist", "--bundle-program", "Contents/MacOS/x"])
             .command == .printPlist(bundleProgram: "Contents/MacOS/x"))
         #expect(try Invocation.parse(["--help"]).command == .help)
@@ -534,10 +541,7 @@ func temporaryDirectory() -> URL {
         #expect(try store.accessKeyID(for: other) == "BK")
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions]
         #expect(mode as? Int == 0o600)
-        try store.delete(for: one)
-        try store.delete(for: one)
-        #expect(try store.load(for: one) == nil)
-        #expect(try store.accessKeyID(for: other) == "BK")
+        #expect(Set(try store.buckets()) == [one, other])
     }
 
     @Test func fileOfKeys() throws {

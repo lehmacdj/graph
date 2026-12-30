@@ -41,8 +41,6 @@ struct SyncScreen: View {
                         if remote.needsCredentials {
                             CredentialsSection(
                                 settings: settings, details: details, remote: remote, entry: $enteredCredentials)
-                                // a problem is about one bucket
-                                .id([remote.endpoint, remote.bucket])
                         }
                     }
                     #if targetEnvironment(macCatalyst)
@@ -73,11 +71,20 @@ struct SyncScreen: View {
         .onChange(of: settings.action?.phase) { if settings.action?.phase == .done { enteredCode = "" } }
         // their fields go, or are for another bucket
         .onChange(of: settings.details.loaded?.isKeyNeeded) { enteredCode = "" }
-        .onChange(of: settings.details.loaded?.remote) { enteredCredentials = CredentialsEntry() }
+        .onChange(of: settings.details.loaded?.remote) { forgetCredentials() }
+        // not in their section, which goes when it is scrolled away
+        .onChange(of: settings.isSaving) {
+            if !settings.isSaving, settings.savingProblem == nil { enteredCredentials = CredentialsEntry() }
+        }
         .clearingSecrets {
             enteredCode = ""
-            enteredCredentials = CredentialsEntry()
+            forgetCredentials()
         }
+    }
+
+    private func forgetCredentials() {
+        settings.stopSaving()
+        enteredCredentials = CredentialsEntry()
     }
 }
 
@@ -206,24 +213,19 @@ private struct CredentialsSection: View {
     let details: SyncSettings.Details
     let remote: RemoteOptions
     @Binding var entry: CredentialsEntry
-    @State private var problem: String?
 
     var body: some View {
         Section("Credentials") {
             CredentialsFields(remote: remote, savedID: details.accessKeyID, entry: $entry)
-            if let problem = problem ?? details.credentialsProblem {
+                .disabled(settings.isSaving)
+            if let problem = settings.savingProblem ?? details.credentialsProblem {
                 Text(settings.adapted(problem)).foregroundStyle(.red)
             }
-            Button("Save") {
-                do {
-                    try settings.save(entry, for: remote)
-                    entry = CredentialsEntry()
-                    problem = nil
-                } catch {
-                    problem = describe(error)
-                }
+            HStack {
+                Button("Save") { settings.save(entry, for: remote) }
+                    .disabled(settings.isSaving || entry.isEmpty(for: remote))
+                if settings.isSaving { ProgressView() }
             }
-            .disabled(entry.isEmpty(for: remote))
         }
     }
 }

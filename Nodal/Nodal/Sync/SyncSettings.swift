@@ -22,6 +22,8 @@ final class SyncSettings: Identifiable {
         var status: SyncStatus
         /// Of the sync configuration.
         var entry: GraphConfiguration?
+        /// The bucket that the configuration names, or the one that the graph remembers.
+        var remote: RemoteOptions?
         /// What `ge sync status` says and no other section shows.
         var lines: [String]
         var keepsAllFiles: Bool
@@ -31,12 +33,6 @@ final class SyncSettings: Identifiable {
         var credentialsProblem: String?
 
         var isSynced: Bool { state.mode == .synced }
-        /// The bucket that the configuration names, or the one that the graph remembers.
-        var remote: RemoteOptions? {
-            entry?.remote ?? state.remote.map {
-                RemoteOptions(endpoint: $0.endpoint, bucket: $0.bucket, prefix: $0.prefix)
-            }
-        }
         /// Whether "Resume" has something to do.
         var isStopped: Bool { entry?.graph.isStopped == true }
         var isKeyNeeded = false
@@ -48,12 +44,16 @@ final class SyncSettings: Identifiable {
     private(set) var details: Loading<Details> = .loading
     /// The one that is shown.
     var action: SyncAction?
+    /// Whether the bucket is being asked if it accepts credentials, and why they weren't stored.
+    private(set) var isSaving = false
+    private(set) var savingProblem: String?
 
     /// Called when the graph has become another one, so that it has to be opened again.
     @ObservationIgnored private let onNewGraph: @MainActor (URL) -> Void
     @ObservationIgnored private let startService: @MainActor () async -> String?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var mustLoadAgain = false
+    @ObservationIgnored private(set) var saving: Task<Void, Never>?
 
     init(
         store: LogStore, context: ServiceContext = .app,
@@ -130,8 +130,10 @@ final class SyncSettings: Identifiable {
         let path = store.directory.path
         let configuration = try context.configuration.load()
         let entry = configuration.graph(directory: path)
+        let state = try await store.syncState()
         var details = Details(
-            state: try await store.syncState(), status: try await store.syncStatus(), entry: entry,
+            state: state, status: try await store.syncStatus(), entry: entry,
+            remote: entry?.remote ?? state.remote.map { configuration.remote($0) },
             lines: try await GraphStatus.lines(of: path, configuration, advice: .app),
             keepsAllFiles: try await store.keepsAllFiles())
         details.isKeyNeeded = try await store.notices()
@@ -270,11 +272,26 @@ final class SyncSettings: Identifiable {
 
     // MARK: Credentials
 
-    /// Stores what was entered as it is, also without a connection.
-    func save(_ entry: CredentialsEntry, for remote: RemoteOptions) throws {
-        try context.saveCredentials(
-            for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
-        load()
+    /// Stores what was entered once the bucket has accepted it, since all of the user's devices get it.
+    func save(_ entry: CredentialsEntry, for remote: RemoteOptions) {
+        guard !isSaving else { return }
+        (isSaving, savingProblem) = (true, nil)
+        saving = Task {
+            do {
+                try await context.saveCredentials(
+                    for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
+                load()
+            } catch {
+                if !Task.isCancelled { savingProblem = describe(error) }
+            }
+            isSaving = false
+        }
+    }
+
+    /// Forgets the credentials that the bucket hasn't accepted yet.
+    func stopSaving() {
+        saving?.cancel()
+        savingProblem = nil
     }
 
     /// The access key id that is stored for a bucket, which can be another one than the graph's.
@@ -289,7 +306,7 @@ private extension GraphActions {
     /// Stores what was entered before an action, if anything was, once the bucket has accepted it.
     func save(_ entry: CredentialsEntry, for remote: RemoteOptions) async throws {
         if entry.isEmpty(for: remote) { return }
-        try await saveAcceptedCredentials(
+        try await saveCredentials(
             for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
     }
 }

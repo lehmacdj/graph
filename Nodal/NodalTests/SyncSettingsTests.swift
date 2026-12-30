@@ -16,6 +16,52 @@ import SwiftUI
 import SyncService
 import Testing
 
+/// A bucket that lists its objects only once its gate is open, also for a request that was cancelled.
+struct SlowBucket: ObjectStore {
+    actor Gate {
+        private(set) var asked = 0
+        private var isOpen = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func pass() async {
+            asked += 1
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        }
+
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
+    let gate = Gate()
+    var objects: any ObjectStore = InMemoryObjectStore()
+
+    func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable () -> Void
+    ) async throws -> WriteResult {
+        try await objects.put(key, content, if: condition, onProgress: onProgress)
+    }
+    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
+        try await objects.get(key, unless: known, limit: limit)
+    }
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        try await objects.get(key, range: range, of: etag)
+    }
+    func head(_ key: String) async throws -> ObjectInfo? { try await objects.head(key) }
+    func delete(_ key: String) async throws { try await objects.delete(key) }
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?, maxKeys: Int?
+    ) async throws -> ListPage {
+        await gate.pass()
+        return try await objects.list(
+            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+            continuationToken: continuationToken, maxKeys: maxKeys)
+    }
+}
+
 /// Never with the real Keychain.
 @MainActor
 @Suite struct SyncSettingsTests {
@@ -380,19 +426,27 @@ import Testing
     // MARK: Secrets
 
     @Test func keepsNoSecret() async throws {
-        let store = try await graph("g")
-        let settings = await settings(store)
+        let store = try await graph("g"), objects = InMemoryObjectStore()
+        var context = context
+        context.bucket = { _, credentials in
+            _ = try credentials()
+            return objects
+        }
+        let settings = SyncSettings(store: store, context: context, onNewGraph: { _ in }) { nil }
+        await settings.load().value
         let bucket = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
         #expect(CredentialsFields.state(bucket, savedID: try settings.accessKeyID(for: bucket))
             == "Not set: enter the access key id and secret of your bucket")
-        #expect(throws: ServiceError.emptySecret) {
-            try settings.save(CredentialsEntry(accessKeyID: "me", secret: ""), for: bucket)
-        }
-        try settings.save(CredentialsEntry(accessKeyID: "me", secret: "hush"), for: bucket)
+        settings.save(CredentialsEntry(accessKeyID: "me", secret: ""), for: bucket)
+        await settings.saving?.value
+        #expect(settings.savingProblem?.contains("(empty-secret)") == true)
+        settings.save(CredentialsEntry(accessKeyID: "me", secret: "hush"), for: bucket)
+        await settings.saving?.value
+        #expect(settings.savingProblem == nil)
         #expect(credentials.load(for: BucketID(endpoint: "https://localhost:1", bucket: "b"))?
             .secretAccessKey == "hush")
         #expect(CredentialsFields.state(bucket, savedID: try settings.accessKeyID(for: bucket))
-            == "Saved on this device for me; leave empty to keep them")
+            == "Saved for me; leave empty to keep them")
         settings.configure(bucket)
         #expect(try await end(settings) == .done)
         #expect(settings.details.loaded?.accessKeyID == "me")
@@ -402,7 +456,7 @@ import Testing
         #expect(!shown.contains("hush"))
     }
 
-    /// The forms before an action. The one that only stores them doesn't go to the bucket.
+    /// All of the user's devices get what is stored.
     @Test func beginsOnlyWithAcceptedCredentials() async throws {
         let remote = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
         let account = BucketID(endpoint: remote.endpoint, bucket: remote.bucket)
@@ -432,10 +486,55 @@ import Testing
             #expect(credentials.load(for: account) == old)
             #expect(settings.details.loaded?.isSynced == false)
         }
+        settings.save(wrong, for: remote)
+        await settings.saving?.value
+        #expect(settings.savingProblem?.contains("403") == true)
+        #expect(credentials.load(for: account) == old)
         settings.configure(remote, CredentialsEntry(accessKeyID: "new", secret: "good"))
         #expect(try await end(settings) == .done)
         #expect(credentials.load(for: account)?.accessKeyID == "new")
         #expect(settings.details.loaded?.isSynced == true)
+    }
+
+    /// The app went to the background while the bucket was asked. It accepts them, but too late.
+    @Test func hiddenScreenStoresNoCredentials() async throws {
+        let remote = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        let bucket = SlowBucket()
+        var context = context
+        context.bucket = { _, _ in bucket }
+        let store = try await graph("g")
+        let graph = try await store.graphID()
+        try context.configuration.change {
+            $0.set(GraphConfiguration(directory: store.directory.path, ConfiguredGraph(graph, remote: remote)))
+        }
+        let settings = SyncSettings(store: store, context: context)
+        await settings.load().value
+        settings.save(CredentialsEntry(accessKeyID: "new", secret: "good"), for: remote)
+        try await eventually("it asks") { await bucket.gate.asked == 1 }
+        #expect(settings.isSaving)
+        let phase = Phase()
+        let screen = SyncScreen(settings: settings).environment(\.dynamicTypeSize, .xSmall)
+        try await showing(InPhase(phase: phase, content: screen)) { window in
+            _ = try await field("Secret access key", in: window)
+            #expect(settings.saving?.isCancelled == false)
+            phase.value = .background
+            try await eventually("it stops") { settings.saving?.isCancelled == true }
+        }
+        await bucket.gate.open()
+        await settings.saving?.value
+        #expect(!settings.isSaving && settings.savingProblem == nil)
+        #expect(credentials.buckets().isEmpty)
+    }
+
+    /// A graph that was synced and has no entry any more still has its bucket, and its region.
+    @Test func findsTheRegionWithoutAnEntry() async throws {
+        let store = try await graph("g")
+        let key = GraphKeys(graph: try await store.graphID(), key: try .random())
+        await keys.add(key)
+        _ = try await store.switchToSynced(
+            with: SyncRemote(endpoint: "https://s3.eu-west-1.amazonaws.com", bucket: "b", prefix: "p"),
+            key: key.id)
+        #expect(await settings(store).details.loaded?.remote?.region == "eu-west-1")
     }
 
     @Test func asksAzureOnlyForASAS() {
@@ -462,7 +561,7 @@ import Testing
             func load(for bucket: BucketID) throws -> S3Credentials? { throw Locked() }
             func accessKeyID(for bucket: BucketID) throws -> String? { throw Locked() }
             func save(_ credentials: S3Credentials, for bucket: BucketID) throws { throw Locked() }
-            func delete(for bucket: BucketID) throws { throw Locked() }
+            func buckets() throws -> [BucketID] { throw Locked() }
         }
         var context = context
         context.credentials = Store()

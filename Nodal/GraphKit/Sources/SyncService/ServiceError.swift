@@ -16,6 +16,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     /// The configuration, or a file of keys or credentials.
     case file(path: String, reason: String)
     case noCredentials(BucketID)
+    /// What a user has entered can't be tried, or the bucket refuses it.
+    case credentialsNotAccepted(BucketID, reason: String)
     /// `set-credentials` without a bucket, when the graphs that need credentials don't use
     /// one and the same. These are theirs.
     case whichBucket([BucketID])
@@ -77,8 +79,12 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .file(let path, let reason):
             return "Can't use the file \(path): \(reason) (unusable-file)"
         case .noCredentials(let bucket):
-            return "No credentials for bucket \(bucket.bucket) are stored on this Mac. "
+            return "No credentials for bucket \(bucket.bucket) are stored on this Mac. If another of "
+                + "your devices has them, iCloud Keychain brings them. Otherwise "
                 + "\(shellCommand("ge sync set-credentials", bucket.arguments)) stores them (no-credentials)"
+        case .credentialsNotAccepted(let bucket, let reason):
+            return "These credentials weren't stored, since all of your devices would use them, and "
+                + "bucket \(bucket.bucket) didn't accept them: \(reason) (credentials-not-accepted)"
         case .whichBucket(let buckets):
             if buckets.isEmpty {
                 return "No configured graph needs credentials, so set-credentials needs --endpoint "

@@ -90,7 +90,7 @@ final class GraphJoining {
         in remote: RemoteOptions, _ entry: CredentialsEntry, _ context: ServiceContext
     ) async throws -> [GraphID] {
         if !entry.isEmpty(for: remote) {
-            try await context.saveAcceptedCredentials(
+            try await context.saveCredentials(
                 for: remote, accessKeyID: entry.accessKeyID(for: remote), secret: entry.secret)
         }
         return try await GraphJoin(from: remote, context).graphs()

@@ -17,8 +17,8 @@ struct SyncCommands {
                 bundleProgram: bundleProgram ?? LaunchAgent.embeddedProgram,
                 arguments: context.agentArguments)
             say(String(decoding: data, as: UTF8.self))
-        case .setCredentials(let bucket, let accessKeyID):
-            try setCredentials(for: bucket, accessKeyID: accessKeyID)
+        case .setCredentials(let bucket, let region, let accessKeyID):
+            try await setCredentials(for: bucket, region: region, accessKeyID: accessKeyID)
         case .add(let directory, let remote, let isAgreed):
             try await actions(directory).add(remote, isAgreed: isAgreed)
         case .join(let directory, let graph, let remote, merge: true, let isAgreed):
@@ -74,31 +74,37 @@ struct SyncCommands {
 
     // MARK: Credentials
 
-    private func setCredentials(for given: BucketID?, accessKeyID: String?) throws {
-        if let given {
-            try RemoteOptions(endpoint: given.endpoint, bucket: given.bucket, prefix: "")
-                .checkEndpoint()
-            return try storeCredentials(for: given, accessKeyID: accessKeyID)
-        }
-        let buckets = try context.configuration.load().bucketsWithCredentials
+    private func setCredentials(
+        for given: BucketID?, region: String?, accessKeyID: String?
+    ) async throws {
+        let configuration = given == nil
+            ? try context.configuration.load()
+            // Without it, credentials can be stored all the same.
+            : (try? context.configuration.load()) ?? ServiceConfiguration()
+        let buckets = given.map { [$0] } ?? configuration.bucketsWithCredentials
         guard buckets.count == 1 else { throw ServiceError.whichBucket(buckets) }
-        try storeCredentials(for: buckets[0], accessKeyID: accessKeyID)
+        var remote = configuration.remote(
+            SyncRemote(endpoint: buckets[0].endpoint, bucket: buckets[0].bucket, prefix: ""))
+        if let region { remote.region = region }
+        try remote.checkEndpoint()
+        try await storeCredentials(for: remote, accessKeyID: accessKeyID)
     }
 
     /// Asks for the credentials of a bucket that needs some and has none.
     /// - Returns: false if it still has none, since there is no terminal.
-    private func askForCredentials(_ remote: RemoteOptions) throws -> Bool {
+    private func askForCredentials(_ remote: RemoteOptions) async throws -> Bool {
         guard remote.needsCredentials,
             try context.credentials.accessKeyID(for: remote.bucketID) == nil
         else { return true }
         guard context.isInteractive else { return false }
         say("No credentials for bucket \(remote.bucket) are stored on this Mac yet.")
-        try storeCredentials(for: remote.bucketID, accessKeyID: nil)
+        try await storeCredentials(for: remote, accessKeyID: nil)
         return true
     }
 
-    private func storeCredentials(for bucket: BucketID, accessKeyID given: String?) throws {
-        let remote = RemoteOptions(endpoint: bucket.endpoint, bucket: bucket.bucket, prefix: "")
+    private func storeCredentials(
+        for remote: RemoteOptions, accessKeyID given: String?
+    ) async throws {
         var id = given
         if id == nil, remote.asksForAccessKeyID {
             guard context.isInteractive else { throw ServiceError.accessKeyIDNeeded }
@@ -108,8 +114,13 @@ struct SyncCommands {
         }
         let secret = context.readSecret(
             remote.asksForAccessKeyID ? "Secret access key: " : "Shared access signature (SAS): ")
-        let stored = try context.saveCredentials(for: remote, accessKeyID: id, secret: secret)
-        say("Stored the credentials \(stored) for bucket \(bucket.bucket) in \(context.credentialsPlace)")
+        do {
+            let stored = try await context.saveCredentials(for: remote, accessKeyID: id, secret: secret)
+            say("Stored the credentials \(stored) for bucket \(remote.bucket) in "
+                + context.credentialsPlace)
+        } catch let error as ObjectStoreError {
+            throw ServiceError.credentialsNotAccepted(remote.bucketID, reason: describe(error))
+        }
     }
 
     // MARK: Joining
@@ -126,7 +137,7 @@ struct SyncCommands {
         try remote.checkEndpoint()
         // Before it asks for anything.
         try context.places.check(url)
-        guard try askForCredentials(remote) else {
+        guard try await askForCredentials(remote) else {
             throw ServiceError.noCredentials(remote.bucketID)
         }
         let (store, isNew, losses) = try await GraphJoin(from: remote, context)

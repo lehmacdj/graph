@@ -9,7 +9,6 @@ protocol Keychain: Sendable {
     func copyMatching(_ query: [CFString: Any]) -> (status: OSStatus, result: Any?)
     func add(_ item: [CFString: Any]) -> OSStatus
     func update(_ query: [CFString: Any], to attributes: [CFString: Any]) -> OSStatus
-    func delete(_ query: [CFString: Any]) -> OSStatus
 }
 
 private struct SystemKeychain: Keychain {
@@ -24,29 +23,30 @@ private struct SystemKeychain: Keychain {
     func update(_ query: [CFString: Any], to attributes: [CFString: Any]) -> OSStatus {
         SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
     }
-
-    func delete(_ query: [CFString: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
 }
 
 /// The generic passwords of one service, in the access group that Nodal (iOS and Mac
 /// Catalyst) and `graph-syncd.app` share through their `keychain-access-groups` entitlement.
 /// A program without the group in its entitlements gets `errSecMissingEntitlement`.
+///
+/// iCloud Keychain carries them to the user's other devices, and changing or deleting one does so
+/// on all of them. So nothing here deletes any. While iCloud Keychain is off, they are items of this
+/// device only, for which every call works the same.
 private struct SharedPasswords {
     /// `$(AppIdentifierPrefix)io.github.lehmacdj.graph`.
     static let accessGroup = "YJTZ9H869C.io.github.lehmacdj.graph"
 
     let keychain: any Keychain
     let service: String
-    /// Whether iCloud Keychain carries the items to the user's other devices. A query finds
-    /// only items for which this is the same.
-    let isSynchronizable: Bool
 
     func query(_ account: String? = nil) -> [CFString: Any] {
         var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
             kSecAttrAccessGroup: Self.accessGroup,
-            kSecAttrSynchronizable: isSynchronizable,
+            // Part of an item's identity. Without it, a query finds only items that stay on this
+            // device, and with it only the others.
+            kSecAttrSynchronizable: true,
             // Ignored on iOS and Mac Catalyst. graph-syncd.app needs it to leave the
             // file-based login keychain alone.
             kSecUseDataProtectionKeychain: true,
@@ -92,7 +92,7 @@ private struct SharedPasswords {
     }
 }
 
-/// The credentials of each bucket as one item, which stays on this device
+/// The credentials of each bucket as one item, for all of the user's devices
 /// (docs/storage-sync-next/commands-and-configuration.md, Credentials).
 public struct KeychainCredentialStore: CredentialStore {
     private let passwords: SharedPasswords
@@ -101,7 +101,12 @@ public struct KeychainCredentialStore: CredentialStore {
 
     init(keychain: any Keychain) {
         passwords = SharedPasswords(
-            keychain: keychain, service: "io.github.lehmacdj.graph-syncd", isSynchronizable: false)
+            keychain: keychain, service: "io.github.lehmacdj.graph-syncd")
+    }
+
+    public func buckets() throws -> [BucketID] {
+        try passwords.accounts(for: "look which credentials are stored")
+            .compactMap(BucketID.init(account:))
     }
 
     public func load(for bucket: BucketID) throws -> S3Credentials? {
@@ -130,37 +135,29 @@ public struct KeychainCredentialStore: CredentialStore {
             kSecAttrGeneric: Data(credentials.accessKeyID.utf8),
             kSecValueData: Data(credentials.secretAccessKey.utf8),
             kSecAttrLabel: "graph-syncd object storage",
-            // Readable by the launch agent and by background refresh after the first unlock;
-            // never carried to another device.
-            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            // Readable by the launch agent and by background refresh after the first unlock.
+            kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlock,
         ]
         let query = passwords.query(bucket.account), keychain = passwords.keychain
         var status = keychain.update(query, to: attributes)
         if status == errSecItemNotFound {
             status = keychain.add(query.merging(attributes) { $1 })
-            // Another program has just added one.
+            // Another program has just added one, or iCloud Keychain has brought it.
             if status == errSecDuplicateItem { status = keychain.update(query, to: attributes) }
         }
         try passwords.check(status, "store the credentials")
     }
-
-    public func delete(for bucket: BucketID) throws {
-        let status = passwords.keychain.delete(passwords.query(bucket.account))
-        if status != errSecItemNotFound { try passwords.check(status, "remove the credentials") }
-    }
 }
 
-/// The key of each graph as one item, which iCloud Keychain carries to the user's other
-/// devices (docs/storage-sync-next/encryption.md, Keys on devices). Nothing here deletes or
-/// changes one, since that would happen on every device.
+/// The key of each graph as one item, for all of the user's devices
+/// (docs/storage-sync-next/encryption.md, Keys on devices). Nothing here changes one.
 public struct KeychainGraphKeyStore: GraphKeyStore {
     private let passwords: SharedPasswords
 
     public init() { self.init(keychain: SystemKeychain()) }
 
     init(keychain: any Keychain) {
-        passwords = SharedPasswords(
-            keychain: keychain, service: "io.github.lehmacdj.graph.key", isSynchronizable: true)
+        passwords = SharedPasswords(keychain: keychain, service: "io.github.lehmacdj.graph.key")
     }
 
     private static func account(_ graph: GraphID, _ id: KeyID) -> String {

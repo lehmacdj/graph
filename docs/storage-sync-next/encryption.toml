@@ -1311,7 +1311,7 @@ section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "The bucket's credential comes in the same way, and then the device joins."
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#needsCredentials"]
 ge = "-"
-gap = "Decided on 2026-12-30. The programs still keep one item for each device."
+gap = "On a new device, the bucket still has to be typed."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1355,8 +1355,8 @@ gap = "The mock checks refusal to overwrite an inconsistent item."
 [[rule]]
 section = "keys-on-devices"
 text = "The bucket's credential is a synchronizable item too"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem", "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#itemOfThisDeviceDoesNotCount"]
 ge = "-"
-gap = "Decided on 2026-12-30. The programs still keep one item for each device."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1379,7 +1379,7 @@ gap = "Not with `--force`, and no rejoin."
 [[rule]]
 section = "keys-on-devices"
 text = "Version 1 has no action that deletes a graph's key."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsGoWithoutTheKey"]
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsLeaveTheKey"]
 ge = "-"
 
 [[rule]]

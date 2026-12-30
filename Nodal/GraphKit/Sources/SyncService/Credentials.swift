@@ -17,22 +17,29 @@ public struct BucketID: Hashable, Sendable {
     /// What its credentials are stored under.
     var account: String { "\(endpoint) \(bucket)" }
 
+    init?(account: String) {
+        let parts = account.split(separator: " ", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return nil }
+        self.init(endpoint: parts[0], bucket: parts[1])
+    }
+
     /// The options that name it on a command line.
     var arguments: String {
         "--endpoint \(shellQuoted(endpoint)) --bucket \(shellQuoted(bucket))"
     }
 }
 
-/// Where the object-storage credentials are kept, for each bucket.
+/// Where the object-storage credentials are kept, for each bucket. Nothing removes any, since they
+/// are those of all the user's devices.
 public protocol CredentialStore: Sendable {
-    /// nil if none are stored. Only engines read the secret.
+    /// The buckets that have some, in any order. This reads no secret.
+    func buckets() throws -> [BucketID]
+    /// nil if none are stored. Only engines read the secret, and what looks into the bucket itself.
     func load(for bucket: BucketID) throws -> S3Credentials?
     /// The access key id of the stored credentials, without reading the
     /// secret (to show it); nil if none are stored.
     func accessKeyID(for bucket: BucketID) throws -> String?
     func save(_ credentials: S3Credentials, for bucket: BucketID) throws
-    /// Removes stored credentials; not an error if there are none.
-    func delete(for bucket: BucketID) throws
 }
 
 /// Credentials in a JSON file that only its owner can read, for tests and for builds that
@@ -48,6 +55,10 @@ public struct FileCredentialStore: CredentialStore {
 
     public init(url: URL) {
         file = LockedFile(url: url, empty: [:], mode: 0o600)
+    }
+
+    public func buckets() throws -> [BucketID] {
+        try file.load().keys.compactMap(BucketID.init(account:))
     }
 
     public func load(for bucket: BucketID) throws -> S3Credentials? {
@@ -66,8 +77,6 @@ public struct FileCredentialStore: CredentialStore {
                 accessKeyID: credentials.accessKeyID, secretAccessKey: credentials.secretAccessKey)
         }
     }
-
-    public func delete(for bucket: BucketID) throws { try file.change { $0[bucket.account] = nil } }
 }
 
 /// Credentials in memory, for tests.
@@ -76,6 +85,7 @@ public final class InMemoryCredentialStore: CredentialStore {
 
     public init() {}
 
+    public func buckets() -> [BucketID] { stored.withLock { Array($0.keys) } }
     public func load(for bucket: BucketID) -> S3Credentials? { stored.withLock { $0[bucket] } }
     public func accessKeyID(for bucket: BucketID) -> String? { load(for: bucket)?.accessKeyID }
     public func save(_ credentials: S3Credentials, for bucket: BucketID) {

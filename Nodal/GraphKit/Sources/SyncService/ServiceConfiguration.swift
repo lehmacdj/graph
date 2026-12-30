@@ -325,13 +325,20 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         try unknown.encode(to: encoder)
     }
 
-    /// The options that name a bucket which a graph's database records. That has no region, so
-    /// this takes the one of a graph in the same bucket.
-    func remote(_ recorded: SyncRemote) -> RemoteOptions {
+    /// The options that name a bucket which something else than an entry records, such as a graph's
+    /// database. Only entries have regions, so this takes the one of a graph in the same bucket, or
+    /// the one that Amazon's endpoint names.
+    public func remote(_ recorded: SyncRemote) -> RemoteOptions {
         var remote = RemoteOptions(
             endpoint: recorded.endpoint, bucket: recorded.bucket, prefix: recorded.prefix)
         let same = graphs.first { $0.remote.bucketID == remote.bucketID }
-        if let same { remote.region = same.region }
+        if let same {
+            remote.region = same.region
+        } else if let host = URL(string: remote.endpoint)?.host()?.lowercased(),
+            let name = host.wholeMatch(of: /s3\.([a-z0-9-]+)\.amazonaws\.com/)
+        {
+            remote.region = String(name.1)
+        }
         return remote
     }
 

@@ -9,7 +9,7 @@ public struct Invocation: Sendable, Equatable {
         case help
         /// Without a bucket, that of the configured graphs. Without an id, asked for on a
         /// terminal.
-        case setCredentials(bucket: BucketID? = nil, accessKeyID: String?)
+        case setCredentials(bucket: BucketID? = nil, region: String? = nil, accessKeyID: String?)
         /// Without a remote, the configured one.
         case add(directory: String, remote: RemoteOptions?, isAgreed: Bool = false)
         /// Makes the directory a device of this graph. `merge` is needed when
@@ -81,9 +81,11 @@ public struct Invocation: Sendable, Equatable {
         service comes with the Nodal app.
 
         commands:
-          set-credentials [--endpoint <url> --bucket <name>] [--access-key-id <id>]
-                  store the credentials of a bucket in the Keychain, by default of the
-                  one that the graphs use; the secret access key is asked for on a
+          set-credentials [--endpoint <url> --bucket <name> [--region <region>]]
+                          [--access-key-id <id>]
+                  store the credentials of a bucket in the Keychain, once the bucket
+                  accepts them, by default of the one that the graphs use; iCloud Keychain
+                  brings them to your other devices; the secret access key is asked for on a
                   terminal, or read from standard input; on Azure, it is a shared
                   access signature (SAS), which has its id in it
           add <dir> [<remote options>] [--yes]
@@ -124,15 +126,16 @@ public struct Invocation: Sendable, Equatable {
         remote options:
           --endpoint <url> --bucket <name> --prefix <prefix> [--region <region>]
 
-        Buckets on Cloudflare R2, Amazon S3 and Azure Blob Storage, and a credential for
-        each device: infra/buckets in the repository makes them (infra/README.md). Without it:
-          - give each device a credential of its own, with rights to read, write and list, but
-            not to delete where the provider can do that (R2 can't)
+        Buckets on Cloudflare R2, Amazon S3 and Azure Blob Storage, and the credential that
+        your devices share: infra/buckets in the repository makes them (infra/README.md).
+        Without it:
+          - make one credential for the bucket, with rights to read, write and list, but not to
+            delete where the provider can do that (R2 can't)
           - on Azure, the endpoint is https://<account>.blob.core.windows.net, the bucket is a
             container, and the credential is a SAS from a stored access policy of the
             container. The storage account must allow access with its key, and have no
             hierarchical namespace. Never use the name of a deleted policy again, since that
-            would let the old device in
+            would let in whoever has the old credential
         """
     }
 
@@ -147,7 +150,8 @@ public struct Invocation: Sendable, Equatable {
 
     private static let specs: [String: Spec] = [
         "help": Spec(),
-        "set-credentials": Spec(options: ["--endpoint", "--bucket", "--access-key-id"]),
+        "set-credentials": Spec(
+            options: ["--endpoint", "--bucket", "--region", "--access-key-id"]),
         "add": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
         "join": Spec(
             positionals: ["<dir>", "<graph id>"], options: remote, flags: ["--merge", "--yes"]),
@@ -237,11 +241,12 @@ public struct Invocation: Sendable, Equatable {
             var bucket: BucketID?
             switch (options["--endpoint"], options["--bucket"]) {
             case (let endpoint?, let name?): bucket = BucketID(endpoint: endpoint, bucket: name)
-            case (nil, nil): break
+            case (nil, nil) where options["--region"] == nil: break
             case (nil, _): throw .usage("\(command) needs --endpoint with --bucket")
             case (_, nil): throw .usage("\(command) needs --bucket with --endpoint")
             }
-            parsed = .setCredentials(bucket: bucket, accessKeyID: options["--access-key-id"])
+            parsed = .setCredentials(
+                bucket: bucket, region: options["--region"], accessKeyID: options["--access-key-id"])
         case "add":
             parsed = .add(
                 directory: positionals[0], remote: try remoteOptions(options, command),

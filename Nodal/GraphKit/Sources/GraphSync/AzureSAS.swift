@@ -2,7 +2,7 @@ import Foundation
 
 /// A shared access signature (SAS) of Azure Blob Storage: a query that gives access to a
 /// container. It must name a stored access policy of the container (`si`), since only such a
-/// SAS can be revoked for one device.
+/// SAS can be revoked by itself.
 ///
 /// https://learn.microsoft.com/en-us/rest/api/storageservices/create-service-sas
 public struct AzureSAS: Sendable, Equatable {
@@ -91,7 +91,7 @@ public enum AzureSASError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "(not-a-sas)"
         case .accountKey:
             "That looks like an access key of the storage account, which gives access to all of it "
-                + "and can't be revoked for one device. What is wanted is a shared access signature "
+                + "and can't be revoked by itself. What is wanted is a shared access signature "
                 + "(SAS) for the container, made from a stored access policy: it looks like "
                 + "si=<policy>&sv=<version>&sr=c&sig=<signature>, or is a URL that ends so "
                 + "(account-key-not-sas)"
@@ -100,8 +100,8 @@ public enum AzureSASError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + "account of the endpoint (sas-for-another-container)"
         case .noPolicy:
             "That SAS names no stored access policy (si), so it could be revoked only by changing "
-                + "the key of the whole storage account. Make a policy for this device on the "
-                + "container, and a SAS from it (sas-without-policy)"
+                + "the key of the whole storage account. Make a policy on the container, and "
+                + "a SAS from it (sas-without-policy)"
         case .notForAContainer:
             "That SAS is not for a whole container (sr=c), so syncing can't work with it "
                 + "(sas-not-for-container)"

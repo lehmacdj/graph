@@ -15,7 +15,7 @@ public struct GraphActions: Sendable {
     let store: LogStore
     /// Asks for the credentials of a bucket that needs some and has none. False if it still
     /// has none.
-    var askForCredentials: @Sendable (RemoteOptions) throws -> Bool
+    var askForCredentials: @Sendable (RemoteOptions) async throws -> Bool
 
     public init(_ store: LogStore, _ context: ServiceContext) {
         self.store = store
@@ -121,19 +121,19 @@ public struct GraphActions: Sendable {
     }
 
     /// The bucket that an action goes to, and has to read first.
-    private func requireCredentials(_ remote: RemoteOptions) throws {
-        guard try askForCredentials(remote) else {
+    private func requireCredentials(_ remote: RemoteOptions) async throws {
+        guard try await askForCredentials(remote) else {
             throw ServiceError.noCredentials(remote.bucketID)
         }
     }
 
     /// Stores credentials that were entered for an action, once the bucket has accepted them.
-    public func saveAcceptedCredentials(
+    public func saveCredentials(
         for remote: RemoteOptions, accessKeyID: String?, secret: String
     ) async throws {
         progress("Trying the credentials")
         try await context.interruptible("Nothing was changed") { [context] in
-            try await context.saveAcceptedCredentials(
+            _ = try await context.saveCredentials(
                 for: remote, accessKeyID: accessKeyID, secret: secret)
         }
     }
@@ -157,7 +157,7 @@ public struct GraphActions: Sendable {
             }
             let asked = graph.remote.bucketID
             // Nobody waits for the user's answer, and the switch looks into the bucket with it.
-            hasCredentials = try askForCredentials(graph.remote)
+            hasCredentials = try await askForCredentials(graph.remote)
             // Another program that adds the graph meanwhile waits, and then sees what this did.
             (graph, state, replaced, isAdded) = try await changeConfiguration { [agreed] configuration in
                 let (graph, state, replaced) = try await whatToAdd(given, configuration)
@@ -364,7 +364,7 @@ public struct GraphActions: Sendable {
             else { throw try await lacksEntry(configuration) }
             // It says at once if it isn't one.
             _ = try GraphKey(code: code)
-            try requireCredentials(remote)
+            try await requireCredentials(remote)
             progress("Looking which key the graph has")
             try await context.interruptible("Nothing was changed") { [context] in
                 let bucket = try context.openBucket(remote)
@@ -392,7 +392,7 @@ public struct GraphActions: Sendable {
         try context.places.check(store.directory)
         try configured?.graph.checkNothingWaits(store.directory)
         try configured?.graph.checkNotStopped(store.directory)
-        try requireCredentials(remote)
+        try await requireCredentials(remote)
         // Soon, but also if it fails after it has replaced the entry.
         var hasWarned = false
         defer { if !hasWarned { warnOfLosses(since: configuration) } }
@@ -451,7 +451,7 @@ public struct GraphActions: Sendable {
         to new: RemoteOptions, warning: String? = nil, isAgreed: Bool
     ) async throws {
         try new.checkEndpoint()
-        try requireCredentials(new)
+        try await requireCredentials(new)
         let graph = try await store.syncState().graph
         let origin = try await leave(
             isAgreed: isAgreed, prompt: warning.map { _ in "Go on without that? [y/N] " },
@@ -593,8 +593,9 @@ public struct GraphActions: Sendable {
             """
             The device \(try await store.label(of: device)) stops syncing \(path) when it next \
             connects. It keeps the changes made there since, and can rejoin as a new device.
-            Retiring it doesn't remove its access. If you give it away, erase it or revoke its \
-            credential for the bucket.
+            Retiring it doesn't remove its access. If you give it away, erase it. If it was lost or \
+            stolen, revoke the bucket's credential, which all your devices share, then take the \
+            device out of your Apple Account, and only then enter a new credential.
             """, isAgreed: isAgreed)
         try await ask(.retire(device))
     }
@@ -824,7 +825,7 @@ public struct GraphActions: Sendable {
     /// What to say if a bucket holds other graphs, but not this one, which was then probably
     /// merged into one of them.
     private func otherGraphs(than graph: GraphID, at remote: RemoteOptions) async throws -> String? {
-        try requireCredentials(remote)
+        try await requireCredentials(remote)
         progress("Looking which graphs are in \(remote.remote)")
         let found = try await context.interruptible("Nothing was changed") { [context] in
             try await GraphJoin(from: remote, context).graphs()

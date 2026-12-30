@@ -33,15 +33,18 @@ struct CredentialsFields: View {
     let savedID: String?
     @Binding var entry: CredentialsEntry
 
+    /// iCloud Keychain replaces those of the other devices with what is entered here.
+    static let sharing = "All your devices with iCloud Keychain use them."
+
     static func state(_ remote: RemoteOptions, savedID: String?) -> String {
-        if let savedID { return "Saved on this device for \(savedID); leave empty to keep them" }
+        if let savedID { return "Saved for \(savedID); leave empty to keep them" }
         return remote.asksForAccessKeyID
             ? "Not set: enter the access key id and secret of your bucket"
             : "Not set: enter the shared access signature (SAS) of your container"
     }
 
     var body: some View {
-        Text(Self.state(remote, savedID: savedID))
+        Text("\(Self.state(remote, savedID: savedID)). \(Self.sharing)")
             .font(.callout)
             .foregroundStyle(.secondary)
         if remote.asksForAccessKeyID {
