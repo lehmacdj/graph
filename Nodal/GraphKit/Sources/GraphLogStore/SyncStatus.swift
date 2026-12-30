@@ -59,6 +59,13 @@ public struct SyncStatus: Sendable, Equatable {
     }
 }
 
+/// See `LogStore.statusVersion`.
+public struct StatusVersion: Sendable, Equatable {
+    fileprivate var numbers: [Int64?]
+    fileprivate var values: [[String]]
+    fileprivate var devices: [DeviceRecord]
+}
+
 extension LogStore {
     public func clockOffset() throws -> Int64? {
         try read { try tables.syncState(SyncStateKey.clockOffset)?.int64 }
@@ -118,6 +125,34 @@ extension LogStore {
                     }
                     return (rank($0), -$0.record.seen) < (rank($1), -$1.record.seen)
                 })
+        }
+    }
+
+    /// Differs whenever `syncStatus` can say something else, except by a clock or by files. This
+    /// reads only little, so that whoever shows the status needn't read it for each sign of the
+    /// engine's progress.
+    public func statusVersion() throws -> StatusVersion {
+        let ofProgress = [
+            SyncStateKey.lastLook, SyncStateKey.lookRequested, SyncStateKey.lookAnswer,
+            SyncStateKey.activity, SyncStateKey.uploadProgress,
+        ]
+        let devices = try devices()
+        return try read {
+            StatusVersion(
+                numbers: try [
+                    "SELECT max(n) FROM change", "SELECT max(n) FROM segment",
+                    "SELECT count(*) FROM change WHERE not_sent = 1",
+                    "SELECT count(*) FROM change WHERE state = 1 AND state IN (1, 2)",
+                    "SELECT count(*) FROM change WHERE state = 2 AND state IN (1, 2)",
+                ].map { try db.row($0)![0].int64 },
+                values: try db.rows(
+                    """
+                    SELECT key, quote(value) FROM meta
+                    UNION ALL SELECT key, quote(value) FROM sync_state
+                      WHERE key NOT IN (SELECT value FROM json_each(?))
+                    """, ["[\(ofProgress.map { "\"\($0)\"" }.joined(separator: ","))]"]
+                ).map { [$0.text(0), $0.text(1)] },
+                devices: devices)
         }
     }
 

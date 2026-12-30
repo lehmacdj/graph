@@ -54,6 +54,8 @@ final class SyncSettings: Identifiable {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var mustLoadAgain = false
     @ObservationIgnored private(set) var saving: Task<Void, Never>?
+    /// Of the large files that go up or come down now, by hash, if they have one.
+    private(set) var fileNames: [String: String] = [:]
     /// While the user waits for a look into the bucket.
     private var look: Task<Void, Never>?
     var isLooking: Bool { look != nil }
@@ -138,10 +140,12 @@ final class SyncSettings: Identifiable {
         let configuration = try context.configuration.load()
         let entry = configuration.graph(directory: path)
         let state = try await store.syncState()
+        // it reads the whole log, and edits would wait for the store of the app
+        let status = try await LogStore(at: store.directory, options: .app, readOnly: true).syncStatus()
         var details = Details(
-            state: state, status: try await store.syncStatus(), entry: entry,
+            state: state, status: status, entry: entry,
             remote: entry?.remote ?? state.remote.map { configuration.remote($0) },
-            lines: try await GraphStatus.lines(of: path, configuration, advice: .app),
+            lines: try await GraphStatus.lines(of: path, configuration, advice: .app, status: status),
             keepsAllFiles: try await store.keepsAllFiles())
         details.isKeyNeeded = try await store.notices()
             .contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
@@ -158,6 +162,19 @@ final class SyncSettings: Identifiable {
             }
         }
         return details
+    }
+
+    /// By hash, those of which ``fileNames`` has the names.
+    var largeFiles: [String] {
+        guard let activity = status.state?.activity else { return [] }
+        return [activity.sending, activity.receiving].compactMap(\.self).flatMap(\.large).map(\.hash)
+    }
+
+    func nameFiles() async {
+        let store = store
+        var names: [String: String] = [:]
+        for hash in largeFiles { names[hash] = try? await store.nameOfFile(hash) }
+        if !Task.isCancelled { fileNames = names }
     }
 
     // MARK: Looking into the bucket

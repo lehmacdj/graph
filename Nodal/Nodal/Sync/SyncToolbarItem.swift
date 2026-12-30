@@ -5,8 +5,10 @@
 //  Created by Devin Lehmacher on 12/26/26.
 //
 
+import GraphLogStore
 import GraphSync
 import SwiftUI
+import SyncService
 
 /// How the open graph syncs, as one symbol in the toolbar of every screen of it, which shows the
 /// details (docs/storage-sync-next/commands-and-configuration.md, Settings in the app).
@@ -80,6 +82,28 @@ extension SyncSettings {
     }
 }
 
+extension EngineActivity {
+    struct Row: Identifiable, Equatable {
+        var id: String
+        var title: String
+        /// Such as "120 of 800 MB".
+        var progress: String
+    }
+
+    /// The files on their way: how many, and each of the large ones.
+    /// - Parameter names: by hash. A file can have none.
+    func rows(names: [String: String]) -> [Row] {
+        [("Sending", sending), ("Receiving", receiving)].flatMap { verb, files -> [Row] in
+            guard let files else { return [] }
+            let large = files.large.map {
+                Row(id: verb + $0.hash, title: "\(verb) \(names[$0.hash] ?? "a file")", progress: $0.size.shown)
+            }
+            if files.all == 1, !large.isEmpty { return large }
+            return [Row(id: verb, title: "\(verb) files", progress: "\(files.done) of \(files.all)")] + large
+        }
+    }
+}
+
 private struct SyncStatusButton: View {
     let settings: SyncSettings
     let showSettings: () -> Void
@@ -135,7 +159,20 @@ private struct SyncDetails: View {
                 Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
             }
             .font(.callout)
+            if let activity = settings.status.state?.activity {
+                let rows = activity.rows(names: settings.fileNames)
+                if !rows.isEmpty {
+                    Section("Now") {
+                        ForEach(rows) { LabeledContent($0.title, value: $0.progress) }
+                    }
+                }
+            }
             Section {
+                if let lastLook = settings.status.state?.lastLook {
+                    TimelineView(.everyMinute) { _ in
+                        LabeledContent("Last looked", value: GraphSyncState.ago(lastLook))
+                    }
+                }
                 Button {
                     settings.lookNow()
                 } label: {
@@ -153,10 +190,22 @@ private struct SyncDetails: View {
                     Text(problem).foregroundStyle(.red).textSelection(.enabled)
                 }
             }
+            if let status = settings.details.loaded?.status {
+                let others = status.devices.filter { !$0.isOwn && $0.record.retired == nil }
+                if !others.isEmpty {
+                    Section("Other devices") {
+                        TimelineView(.everyMinute) { _ in
+                            ForEach(others, id: \.record.device) { Text(GraphStatus.line(of: $0, status)) }
+                        }
+                    }
+                }
+            }
             Button("Sync settings", systemImage: "gearshape", action: showSettings)
         }
+        .onChange(of: settings.status.revision, initial: true) { settings.load() }
+        .task(id: settings.largeFiles) { await settings.nameFiles() }
         .onDisappear { settings.stopLooking() }
-        .frame(idealWidth: 380, idealHeight: 320)
+        .frame(idealWidth: 380, idealHeight: 440)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }

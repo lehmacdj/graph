@@ -59,6 +59,25 @@ import UIKit
         try await eventually(status, "the pause") { $0.state?.pausedSince == since }
     }
 
+    /// Whoever shows more reads the whole log for it, so the engine's progress is no reason.
+    @Test func asksForDetailsOnlyIfTheyMayHaveChanged() async throws {
+        let status = GraphSyncStatus(store: store, configuration: configuration)
+        try await eventually(status, "the first state") { $0.revision == 1 }
+        let other = try LogStore(at: store.directory, options: .app)
+        for look in 1...3 {
+            try await other.setActivity(EngineActivity(nextTry: Int64(look)))
+            try await other.recordLook(began: Int64(look) * 1_000)
+            try await eventually(status, "the look") {
+                $0.state?.lastLook == Date(timeIntervalSince1970: Double(look))
+            }
+        }
+        #expect(status.revision == 1)
+        try await other.write { _ = try $0.createNode() }
+        try await eventually(status, "the change") { $0.revision == 2 }
+        try await other.setLastErrors(["no network (test)"])
+        try await eventually(status, "the error") { $0.revision == 3 }
+    }
+
     /// An engine that stops writes nothing.
     @Test func noticesThatTheEngineStops() async throws {
         let remote = RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p")
@@ -147,6 +166,26 @@ import UIKit
         for indicator in SyncIndicator.allCases {
             #expect(UIImage(systemName: indicator.symbol) != nil, "\(indicator.symbol)")
         }
+    }
+
+    @Test func listsTheFilesOnTheirWay() {
+        typealias Row = EngineActivity.Row
+        func file(_ hash: String) -> EngineActivity.File {
+            .init(hash: hash, size: .init(done: 120_000_000, all: 800_000_000))
+        }
+        func rows(_ activity: EngineActivity) -> [Row] { activity.rows(names: ["a": "video"]) }
+        let video = Row(id: "Sendinga", title: "Sending video", progress: "120 of 800 MB")
+
+        #expect(rows(.init()) == [])
+        #expect(rows(.init(sending: .init(done: 0, all: 1, large: [file("a")]))) == [video])
+        #expect(
+            rows(
+                .init(
+                    sending: .init(done: 4, all: 12, large: [file("a")]),
+                    receiving: .init(done: 0, all: 1, large: [file("b")]))) == [
+                Row(id: "Sending", title: "Sending files", progress: "4 of 12"), video,
+                Row(id: "Receivingb", title: "Receiving a file", progress: "120 of 800 MB"),
+            ])
     }
 
     @Test func keepsTheLastStateIfItCantBeRead() async throws {

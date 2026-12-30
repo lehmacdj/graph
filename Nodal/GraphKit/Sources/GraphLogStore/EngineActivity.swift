@@ -1,4 +1,6 @@
 import Foundation
+import GraphEncryption
+import GraphLog
 
 /// What an engine sends and receives at one moment, and when it tries again what has failed, for
 /// whoever shows how a graph syncs. It is only shown: an engine goes on if it can't write it.
@@ -63,6 +65,23 @@ extension LogStore {
             try? JSONDecoder().decode(RecordedActivity.self, from: Data($0.utf8))
         }
         return recorded.flatMap { $0.isCurrent ? $0.activity : nil } ?? EngineActivity()
+    }
+
+    /// Files have no names, so this is what a link to a node with this file as its data is called.
+    /// - Parameter hash: in hexadecimal digits.
+    public func nameOfFile(_ hash: String) throws -> String? {
+        guard let hash = ContentHash(hex: hash) else { return nil }
+        return try read {
+            // anything can link to a node, and one of its names is enough
+            let labels = try db.rows(
+                """
+                SELECT DISTINCT l FROM edge WHERE o IN (SELECT n FROM data WHERE hash = ?) LIMIT 100
+                """, [hash]
+            ).compactMap { NodeID($0.text(0)) }.filter { SystemNodes.labelNames[$0] == nil }
+            return try LabelReader(tables: tables, blobs: blobs).labels(Set(labels)).values
+                .filter { $0.shownText?.isEmpty == false }
+                .min { GraphLabel.isListed($0, before: $1) }?.shownText
+        }
     }
 
     /// Writes nothing if it is the same.

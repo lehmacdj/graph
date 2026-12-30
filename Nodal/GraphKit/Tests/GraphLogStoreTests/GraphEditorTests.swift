@@ -49,6 +49,21 @@ import Testing
         #expect(try await Set(store.view(of: node(2)).neighborsModified.keys) == [node(1)])
     }
 
+    @Test func nameOfAFile() async throws {
+        let video = DataContent.inline(Data("a video".utf8))
+        let hash = ContentHash(of: Data("a video".utf8)).hex
+        #expect(try await store.nameOfFile(hash) == nil)
+        try await store.edit { try $0.setData(video, of: node(2)) }
+        try await store.edit { try $0.addTag("films", to: node(2)) }
+        #expect(try await store.nameOfFile(hash) == nil)
+        try await store.edit { graph in
+            for text in ["", "film", "clip"] { try graph.insertEdge(from: node(1), .text(text), to: node(2)) }
+        }
+        #expect(try await store.nameOfFile(hash) == "clip")
+        try await store.edit { try $0.setData(.inline(Data("another".utf8)), of: node(2)) }
+        #expect(try await store.nameOfFile(hash) == nil)
+    }
+
     // MARK: System nodes
 
     @Test func systemNodes() async throws {

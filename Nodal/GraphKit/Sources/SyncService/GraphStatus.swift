@@ -21,8 +21,10 @@ public enum GraphStatus {
     /// - Parameter advice: for whom the lines say what to do. The app shows the problems, the place,
     ///   the ids, the devices and `GraphSyncState.line` by themselves, so its lines are without
     ///   what those say.
+    /// - Parameter status: if somebody has just read it, since that reads the whole log.
     public static func lines(
-        of path: String, _ configuration: ServiceConfiguration, advice: SyncAdvice
+        of path: String, _ configuration: ServiceConfiguration, advice: SyncAdvice,
+        status: SyncStatus? = nil
     ) async throws -> [String] {
         let entry = configuration.graph(directory: path)
         let unreadable = configuration.unreadable(directory: path)
@@ -42,7 +44,7 @@ public enum GraphStatus {
         let store = try LogStore(at: directory, options: .service, readOnly: true)
         let state = try await store.syncState()
         var short = try await GraphSyncState(of: store, configuration)
-        let status = try await store.syncStatus()
+        let status = if let status { status } else { try await store.syncStatus() }
         // The app's own count can miss changes that wait.
         short.unsent = status.unsent
         if isWhole {

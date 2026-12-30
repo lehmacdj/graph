@@ -20,9 +20,17 @@ final class GraphSyncStatus {
     private(set) var state: GraphSyncState?
     /// Why the latest state couldn't be read. Then `state` is the one before.
     private(set) var problem: String?
-    /// Goes up whenever it was read, also if the state is the same, since more than that can have
-    /// changed.
+    /// Goes up when something may have changed that ``SyncSettings/details`` hold, which are read
+    /// from the whole log. The engine's progress is only in the `state`.
     private(set) var revision = 0
+    @ObservationIgnored private var contents: Contents?
+
+    /// What the `revision` goes by.
+    private struct Contents: Equatable {
+        var state: GraphSyncState
+        var entry: GraphConfiguration?
+        var version: StatusVersion
+    }
 
     /// The graph that the store was when it was read last.
     @ObservationIgnored private var graph: GraphID?
@@ -53,33 +61,37 @@ final class GraphSyncStatus {
             Task { for await _ in configurationChanges { new.yield() } },
             Task { for await _ in engineStarts { new.yield() } },
             Task { [weak self] in
-                func read() async throws -> GraphSyncState {
-                    try await GraphSyncState(of: store, configuration.load())
+                func read() async throws -> Contents {
+                    let configuration = try configuration.load()
+                    return Contents(
+                        state: try await GraphSyncState(of: store, configuration),
+                        entry: configuration.graph(directory: store.directory.path),
+                        version: try await store.statusVersion())
                 }
                 // an engine that stops writes nothing
                 var engine: Task<Void, Never>?
                 defer { engine?.cancel() }
                 for await _ in news {
-                    let result: Result<GraphSyncState, any Error>
+                    let result: Result<Contents, any Error>
                     do {
-                        var state = try await read()
+                        var contents = try await read()
                         // the engine of an app in the background stops
                         if self?.isInBackground == true { continue }
-                        self?.follow(state.graph)
-                        if state.awaitsEngine, self?.state?.awaitsEngine != true {
+                        self?.follow(contents.state.graph)
+                        if contents.state.awaitsEngine, self?.state?.awaitsEngine != true {
                             try await Task.sleep(for: patience)
-                            state = try await read()
+                            contents = try await read()
                             if self?.isInBackground == true { continue }
-                            self?.follow(state.graph)
+                            self?.follow(contents.state.graph)
                         }
-                        if state.isRunning {
+                        if contents.state.isRunning {
                             engine?.cancel()
                             engine = Task {
                                 try? await EngineLock.waitUntilFree(graph: store.directory)
                                 if !Task.isCancelled { new.yield() }
                             }
                         }
-                        result = .success(state)
+                        result = .success(contents)
                     } catch is CancellationError {
                         return
                     } catch {
@@ -107,15 +119,19 @@ final class GraphSyncStatus {
         if let old, old != new { onNewGraph() }
     }
 
-    private func show(_ result: Result<GraphSyncState, any Error>) {
-        revision += 1
+    private func show(_ result: Result<Contents, any Error>) {
         switch result {
-        case .success(let new):
-            if state != new { state = new }
+        case .success(var new):
+            if state != new.state { state = new.state }
             if problem != nil { problem = nil }
+            (new.state.activity, new.state.lastLook) = (EngineActivity(), nil)
+            if new == contents { return }
+            contents = new
         case .failure(let error):
             problem = describe(error)
+            contents = nil
         }
+        revision += 1
     }
 }
 
