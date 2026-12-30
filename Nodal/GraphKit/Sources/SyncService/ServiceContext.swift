@@ -55,7 +55,7 @@ public struct ServiceContext: Sendable {
     /// What the service calls this device in the bucket, and itself.
     var deviceName: @Sendable () -> String = hostName
     var program = ServiceContext.serviceProgram
-    /// How the service opens graphs.
+    /// How the service and the commands open graphs.
     var storeOptions = LogStore.Options.service
     /// The service's pause before it tries again what failed.
     var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }

@@ -56,6 +56,9 @@ public actor LogStore {
         var betweenTries: @Sendable () async throws -> Void = {
             try await Task.sleep(for: .milliseconds(10))
         }
+        /// How long whoever waits for an engine gives another one to take over from the last. Tests
+        /// whose service runs, but may begin late on a busy machine, give more.
+        var handOver = Duration.seconds(1)
         /// The free space of the volume of a directory, in bytes, if it says.
         var availableSpace: @Sendable (URL) -> Int64? = Options.volumeSpace
 

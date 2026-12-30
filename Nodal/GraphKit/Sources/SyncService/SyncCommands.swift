@@ -63,7 +63,7 @@ struct SyncCommands {
         let path = path(directory)
         try checkGraph(at: path)
         let url = URL(filePath: path, directoryHint: .isDirectory)
-        return actions(try LogStore(at: url, options: .service))
+        return actions(try LogStore(at: url, options: context.storeOptions))
     }
 
     private func actions(_ store: LogStore) -> GraphActions {

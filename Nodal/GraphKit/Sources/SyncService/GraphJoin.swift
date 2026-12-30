@@ -40,7 +40,7 @@ public struct GraphJoin: Sendable {
         let path = realPath(directory.path)
         return try await context.configuration.change({ configuration in
             let joining = try await setup.checkJoin(
-                graph, at: directory, in: bucket, code: code, options: .service)
+                graph, at: directory, in: bucket, code: code, options: context.storeOptions)
             try Task.checkCancellation()
             var entry = ConfiguredGraph(graph, remote: remote)
             let old = configuration.graph(directory: path)
@@ -71,7 +71,7 @@ public struct GraphJoin: Sendable {
                 // entry until the graph is there, such as a join of another one into the directory.
                 try context.configuration.flush()
                 let store = try await setup.create(
-                    graph, key: key, at: directory, options: .service)
+                    graph, key: key, at: directory, options: context.storeOptions)
                 return (store, true, losses)
             }
         })

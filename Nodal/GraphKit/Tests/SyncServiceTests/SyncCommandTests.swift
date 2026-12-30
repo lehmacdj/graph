@@ -43,6 +43,7 @@ final class Mac: Sendable {
     let credentials = InMemoryCredentialStore()
     private let printed = Mutex("")
     private let answers = Mutex<[String]>([])
+    private let isServing = Mutex(false)
     /// A test can change how the commands and the service behave.
     let adjust: @Sendable (inout ServiceContext) -> Void
 
@@ -84,6 +85,9 @@ final class Mac: Sendable {
         onOutput: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> (status: Int32, text: String) {
         var context = context
+        // The service of a test can begin late on a busy machine. A command that gave up on it
+        // after a second would end with status 0 before its work is done.
+        if isServing.withLock({ $0 }) { context.storeOptions.handOver = .seconds(60) }
         let text = Mutex("")
         context.output = { line in
             text.withLock { $0 += line + "\n" }
@@ -116,6 +120,8 @@ final class Mac: Sendable {
     func whileServing<T: Sendable>(_ body: () async throws -> T) async throws -> T {
         let (ends, end) = AsyncStream.makeStream(of: Void.self)
         let service = Task { [context] in try await ServiceRunner(context: context).run(until: ends) }
+        isServing.withLock { $0 = true }
+        defer { isServing.withLock { $0 = false } }
         let result: Result<T, any Error>
         do {
             result = .success(try await body())
@@ -1045,6 +1051,39 @@ func eventually(
         #expect(try await mac.run(["join", "h", graph] + mac.remote).text.contains("(merge-needed)"))
         #expect(try await mac.run(["join", ".", graph] + mac.remote).text
             .contains("(directory-not-empty)"))
+    }
+
+    /// As on a busy machine, the service learns of the new graph after two seconds. The command
+    /// still waits for it, so that a test can look at the graph then.
+    @Test func joinWaitsForASlowService() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let other = Mac(bucketOf: mac) { context in
+            let configuration = context.configuration
+            context.fileChanges = { _ in AsyncStream(Void.self) { _ in } }
+            context.notifications = {
+                AsyncStream { news in
+                    let task = Task {
+                        while try configuration.load().graphs.isEmpty {
+                            try await Task.sleep(for: .milliseconds(10))
+                        }
+                        try await Task.sleep(for: .seconds(2))
+                        news.yield()
+                    }
+                    news.onTermination = { _ in task.cancel() }
+                }
+            }
+        }
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        let graph = try await store.graphID().hex
+        let joined = try await other.whileServing {
+            try await other.run(["join", "g", graph] + mac.remote)
+        }
+        #expect(joined.status == 0 && joined.text.contains("is complete"), "\(joined.text)")
+        #expect(try await other.store("g").nodes() == store.nodes())
     }
 
     @Test func twoMacsSync() async throws {

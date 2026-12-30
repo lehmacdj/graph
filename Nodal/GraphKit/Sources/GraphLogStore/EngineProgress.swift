@@ -39,7 +39,7 @@ extension LogStore {
     ) async throws -> EngineWait<Result> {
         let (events, event) = AsyncStream.makeStream(of: WaitEvent.self)
         let changes = await store.changes()
-        let directory = store.directory
+        let (directory, handOver) = (store.directory, store.options.handOver)
         let watches = [
             Task {
                 for await _ in changes { event.yield(.changed) }
@@ -48,7 +48,7 @@ extension LogStore {
                 repeat {
                     try await EngineLock.waitUntilFree(graph: directory)
                     // Another one may be about to take over.
-                    try await Task.sleep(for: .seconds(1))
+                    try await Task.sleep(for: handOver)
                 } while try EngineLock.isHeld(graph: directory)
                 event.yield(.noEngine)
             },
