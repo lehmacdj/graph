@@ -153,7 +153,7 @@
 
 <b>They never hold a whole blob of more than 1 MiB in memory.</b>
 
-- ge: [imports files that are larger than its memory, on a graph of …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1430)
+- ge: [imports files that are larger than its memory, on a graph of …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1433)
 - ge: [tells the contents of data apart without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L367)
 - app: **no test**
 - Not checked: Only for imports and lists of versions, with files of 20 MB and more, and not for the app.

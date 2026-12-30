@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-2098 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1868 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -20,7 +20,7 @@
 
 </details>
 
-<details><summary>cli/src/DAL/Interpreters/GraphEditingSpec.hs: 81 of 81</summary>
+<details><summary>cli/src/DAL/Interpreters/GraphEditingSpec.hs: 79 of 81</summary>
 
 
 **run graph editing transactionally**
@@ -49,7 +49,6 @@
 - [says that it wrote nothing when no file could be written](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L452)
 - [writes the data of the other nodes, and says whose it couldn't](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L474)
 - [is not deleted if the node that it is for could not get it](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L518)
-- [is written for all of them before an interrupt ends the change](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L542)
 - [is written if an interrupt arrives when the node files are, as by …](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L568)
 - [is copied to a node without data, and replaces other data](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L594)
 - [isn't written if the file has changed since it was hashed](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L610)
@@ -84,7 +83,6 @@
 - [warns of the damage it read when it fails for another reason](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L953)
 - [warns when the command line is done, and of all the damage at once](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L962)
 - [doesn't warn of the damage that the command line is refused for](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L984)
-- [warns of the damage it read however the command line ends](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L993)
 - [still warns of damage that a refusal doesn't name](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L1016)
 - [writes nothing once one of its steps has read past a lone record](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L1047)
 - [writes nothing in a dry run either](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L1050)
@@ -427,7 +425,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/Completion.hs: 28 of 29</summary>
+<details><summary>cli/src/Executable/GraphEditor/Completion.hs: 17 of 29</summary>
 
 
 **complete with**
@@ -435,26 +433,19 @@
 - [completes an id with one @](../../cli/src/Executable/GraphEditor/Completion.hs#L143)
 - [adds no space after the / that a term needs](../../cli/src/Executable/GraphEditor/Completion.hs#L145)
 - [quotes a label that has to be, in a quote typed or not](../../cli/src/Executable/GraphEditor/Completion.hs#L147)
-- [completes the path of :import without a space after it](../../cli/src/Executable/GraphEditor/Completion.hs#L157)
 - [lists a file path as its last component](../../cli/src/Executable/GraphEditor/Completion.hs#L161)
 - [puts no part of an escape in the line for several candidates](../../cli/src/Executable/GraphEditor/Completion.hs#L168)
 - [lists the whole candidates whose common part it cuts](../../cli/src/Executable/GraphEditor/Completion.hs#L186)
 - [leaves a file path with backslashes whole](../../cli/src/Executable/GraphEditor/Completion.hs#L190)
-- [completes the names of commands, the REPL's own too](../../cli/src/Executable/GraphEditor/Completion.hs#L195)
 
 **file paths with prefix**
 
-- [offers the files and directories that begin with the path](../../cli/src/Executable/GraphEditor/Completion.hs#L288)
-- [offers hidden files, . and .. once a . is typed](../../cli/src/Executable/GraphEditor/Completion.hs#L295)
 - [reads a \~ as the home directory, keeping it as typed](../../cli/src/Executable/GraphEditor/Completion.hs#L300)
-- [offers files whose name begins with \~ as well as \~/](../../cli/src/Executable/GraphEditor/Completion.hs#L304)
 - [offers \~/ once where a directory is called \~ too](../../cli/src/Executable/GraphEditor/Completion.hs#L309)
 - [offers nothing when the home directory can't be found](../../cli/src/Executable/GraphEditor/Completion.hs#L314)
 
 **graph lookups**
 
-- [offers nothing for a path with a directive](../../cli/src/Executable/GraphEditor/Completion.hs#L320)
-- [completes past damage without a warning or an error](../../cli/src/Executable/GraphEditor/Completion.hs#L342)
 - [offers no node for a file that is not named after one](../../cli/src/Executable/GraphEditor/Completion.hs#L365)
 - [offers no node when the graph's directory can't be listed](../../cli/src/Executable/GraphEditor/Completion.hs#L371)
 - [finds a composed label of a SQLite graph by decomposed characters](../../cli/src/Executable/GraphEditor/Completion.hs#L376)
@@ -464,15 +455,11 @@
 **completion function**
 
 - [completes a prefix that compiles at once](../../cli/src/Executable/GraphEditor/Completion.hs#L587)
-- [offers nothing after a prefix that does not finish compiling](../../cli/src/Executable/GraphEditor/Completion.hs#L590)
-- [gives up on candidates that are not evaluated in time](../../cli/src/Executable/GraphEditor/Completion.hs#L615)
 - [runs the work unmasked, so that it can be stopped](../../cli/src/Executable/GraphEditor/Completion.hs#L620)
-- [does not wait for work that cannot be stopped where it is](../../cli/src/Executable/GraphEditor/Completion.hs#L653)
-- [passes an interrupt on without waiting for such work](../../cli/src/Executable/GraphEditor/Completion.hs#L658)
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/CompletionSpec.hs: 10 of 10</summary>
+<details><summary>cli/src/Executable/GraphEditor/CompletionSpec.hs: 7 of 10</summary>
 
 
 **completion cases**
@@ -482,21 +469,18 @@
 
 **completion in lines**
 
-- [offers only what leaves a whole line whole](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L155)
-- [reads on after what is wrong](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L163)
 - [ends on any text, with work that grows with its length](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L175)
 
 **completion properties**
 
 - [offers the label that is typed, and only labels that begin with that](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L210)
 - [offers labels that the command reads as themselves](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L221)
-- [keeps the line before what is typed](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L233)
 - [offers the same of the labels that begin as it asks for](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L240)
 - [offers no candidate twice](../../cli/src/Executable/GraphEditor/CompletionSpec.hs#L242)
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs: 46 of 54</summary>
+<details><summary>cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs: 43 of 54</summary>
 
 - [after edits, and leaves the directory as it is](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L169)
 - [in a new graph, to which it adds no system nodes](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L178)
@@ -504,9 +488,6 @@
 - [while another program writes, for which it doesn't wait](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L190)
 - [in changes that wait, are only named, or are invalid](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L194)
 - [where a synced graph lacks files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L211)
-- [an invalid change that was applied](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L240)
-- [an index that lacks a row](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L244)
-- [many, of which it names a few](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L274)
 - […, which has to go before a rebuild… can go on…](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L316)
 - [many indexes, of which it names a few](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L343)
 - [an invalid change with a device id that is too short](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L353)
@@ -547,7 +528,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/GoldenSpec.hs: 59 of 60</summary>
+<details><summary>cli/src/Executable/GraphEditor/GoldenSpec.hs: 43 of 60</summary>
 
 - [named only while it runs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L566)
 
@@ -557,100 +538,81 @@
 
 **dry run**
 
-- [says what a change would delete, then what it would write, by file name](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L651)
 - [says what opening the graph would add, and adds nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L690)
-- [says what mk would create, and creates nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L709)
 
 **one decision**
 
-- [… writes nothing past …, also in a dry run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L771)
-- [… writes nothing once it has read both files of the lone record …, also in a dry run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L790)
-- [a command of several steps is not refused for what its own steps wrote](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L796)
-- [… ends in a dry run as it does in the real run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L836)
+- [… writes nothing once it has read both files of the lone record …, also in a dry run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L793)
+- [a command of several steps is not refused for what its own steps wrote](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L799)
+- [… ends in a dry run as it does in the real run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L839)
 
 **unusable node files**
 
-- [is read as a node without edges, with a warning](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L900)
-- [is not written, over or through](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L913)
-- [opens a graph whose origin is …, with a warning](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L924)
-- [still uses a symbolic link to a node file as that node file](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L936)
-
-**remove dry run**
-
-- [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L955)
-- [lists an edge once that several walks end in](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L963)
-- [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L969)
-- [says rm --dry-run matched nothing as rm does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L980)
-- [refuses rmnf --dry-run of a system node as rmnf does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L985)
+- [is read as a node without edges, with a warning](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L903)
+- [is not written, over or through](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L916)
+- [opens a graph whose origin is …, with a warning](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L927)
+- [still uses a symbolic link to a node file as that node file](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L939)
 
 **kept files of deleted node**
 
-- [lists the kept files that a dry run would delete with a node, and deletes them](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L992)
+- [lists the kept files that a dry run would delete with a node, and deletes them](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L995)
 
 **write failures**
 
-- [refuses a change that can't write a node file, and writes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1022)
-- [refuses a change that can't create a node file, and writes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1042)
-- [says that a node was deleted although its data could not be removed](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1065)
+- [refuses a change that can't write a node file, and writes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1025)
+- [refuses a change that can't create a node file, and writes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1045)
+- [says that a node was deleted although its data could not be removed](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1068)
 
 **unreadable data**
 
-- […, ……, no data at 1](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1134)
-- [takes a link that leads nowhere for data that can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1141)
-- [swaps no data if one of the two files can't be written](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1150)
-- [of a swap](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1171)
-- [of a merge](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1179)
-- [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1240)
-- [of a merge, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1246)
-- [and ends while nothing is changed yet, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1258)
-- [of another program that changes it meanwhile](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1264)
-- [imports nothing if data that the import would replace can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1269)
-- [shows the data that it can read, and warns of the rest](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1282)
-- [keeps the origin's data when --new makes the origin's lost file again](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1287)
+- […, ……, no data at 1](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1137)
+- [takes a link that leads nowhere for data that can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1144)
+- [swaps no data if one of the two files can't be written](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1153)
+- [of a swap](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1174)
+- [of a merge](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1182)
+- [of a merge, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1249)
+- [and ends while nothing is changed yet, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1261)
+- [of another program that changes it meanwhile](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1267)
+- [imports nothing if data that the import would replace can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1272)
+- [shows the data that it can read, and warns of the rest](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1285)
+- [keeps the origin's data when --new makes the origin's lost file again](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1290)
 
 **no graph directory**
 
-- [says readably that there is no graph where the directory is not](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1303)
-- [says that a file is not a directory](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1309)
-- [says it in the REPL too, before any prompt](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1322)
+- [says readably that there is no graph where the directory is not](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1306)
+- [says that a file is not a directory](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1312)
+- [says it in the REPL too, before any prompt](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1325)
 
 **import unreadable**
 
-- [fails, saying readably why, when the directory can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1344)
-- [imports what it can read, and says readably what it skipped](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1363)
-- [sends no control characters of file names to the terminal](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1396)
-- [reads a \~ at the start of the path as the home directory](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1407)
+- [sends no control characters of file names to the terminal](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1399)
 
 **read ge process**
 
-- [runs a test again if ge was killed in it, but not for good](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1467)
-- [ends the run, and what it started, at a timeout around it](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1478)
+- [runs a test again if ge was killed in it, but not for good](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1470)
+- [ends the run, and what it started, at a timeout around it](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1481)
 
 **editor**
 
-- [runs an EDITOR with arguments and quotes the way a shell does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1503)
-- [passes the file to the editor as one argument, unread by the shell](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1507)
-- [says readably that the editor failed, with its exit status](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1511)
-- [runs VISUAL rather than EDITOR when both are set](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1520)
-- [says when VISUAL and EDITOR are set but empty, and vim runs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1527)
-- [says readably that there is no such editor](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1545)
-- [advice is true](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1551)
-- [integration](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1579)
+- [passes the file to the editor as one argument, unread by the shell](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1510)
+- [says readably that there is no such editor](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1548)
+- [advice is true](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1554)
+- [integration](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1582)
 
 **parse golden test**
 
-- [parses every section](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1586)
-- [keeps a graph dump without a final newline](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1603)
-- [round-trips a rendered golden test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1607)
-- [round-trips output that ends in the middle of a line](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1620)
-- [reads the exit code](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1633)
-- [leaves out an exit code of 0](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1641)
-- [round-trips a one-shot test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1657)
-- [rejects …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1705)
+- [parses every section](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1589)
+- [keeps a graph dump without a final newline](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1606)
+- [round-trips a rendered golden test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1610)
+- [round-trips output that ends in the middle of a line](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1623)
+- [reads the exit code](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1636)
+- [leaves out an exit code of 0](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1644)
+- [round-trips a one-shot test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1660)
+- [rejects …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1708)
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 40 of 156</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 156</summary>
 
 
 **sqlite graph**
@@ -668,12 +630,8 @@
 - [writes each line of what it says at once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L651)
 - [refuses --new --sqlite where something is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L690)
 - [refuses a dry run that would create a SQLite graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L695)
-- [checks a graph with fsck, and says that fix is for node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L701)
 - [stores no blob in a dry run, of an import or a URL](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L805)
-- [fetches a URL once for a command line, also after its node was deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L864)
-- [imports what it can read of a directory and names the rest, and fails without the directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1001)
 - [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1021)
-- [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1296)
 - [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1312)
 - [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1373)
 - [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1456)
@@ -742,7 +700,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor.hs: 60 of 60</summary>
+<details><summary>cli/src/Executable/GraphEditor.hs: 37 of 60</summary>
 
 
 **with default quit parser**
@@ -756,7 +714,6 @@
 - [reports an exception](../../cli/src/Executable/GraphEditor.hs#L847)
 - [reports an error call](../../cli/src/Executable/GraphEditor.hs#L852)
 - [leaves an interrupt to the REPL](../../cli/src/Executable/GraphEditor.hs#L856)
-- [reports output that could not be written as what it is](../../cli/src/Executable/GraphEditor.hs#L868)
 - [leaves output whose reader has gone to the program, which ends](../../cli/src/Executable/GraphEditor.hs#L876)
 
 **repl**
@@ -767,7 +724,6 @@
 - [cleans up and ends at a signal also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1057)
 - [ends by a signal that arrives as what it stops ends, or after](../../cli/src/Executable/GraphEditor.hs#L1068)
 - [ends by a signal that arrives before all of its handlers are installed](../../cli/src/Executable/GraphEditor.hs#L1072)
-- [ends at the second Ctrl-C after what cleans up, also when it is stuck](../../cli/src/Executable/GraphEditor.hs#L1076)
 - [runs the handler of an interrupt as unmasked as what was interrupted](../../cli/src/Executable/GraphEditor.hs#L1081)
 - [keeps its session when an interrupt reaches it between two requests](../../cli/src/Executable/GraphEditor.hs#L1092)
 - [passes an interrupt that a request does not handle to whoever asked](../../cli/src/Executable/GraphEditor.hs#L1111)
@@ -775,23 +731,16 @@
 - [tells whoever asks a session that has ended](../../cli/src/Executable/GraphEditor.hs#L1124)
 - [tells whoever waits for a session when it ends](../../cli/src/Executable/GraphEditor.hs#L1129)
 - [does not run a request that was given up before the session took it](../../cli/src/Executable/GraphEditor.hs#L1140)
-- [takes ctrl-c in the thread that asks, not in the session](../../cli/src/Executable/GraphEditor.hs#L1158)
 - [has the session stop what it does for someone who is stopped waiting](../../cli/src/Executable/GraphEditor.hs#L1200)
 - [gets every line from the session, whenever the session answers](../../cli/src/Executable/GraphEditor.hs#L1211)
 - [leaves nothing of a turn around the turns after it](../../cli/src/Executable/GraphEditor.hs#L1250)
 
 **interrupted command**
 
-- [says at which targets at had changed the graph when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1433)
 - [names the target that at was writing at when the interrupt arrived](../../cli/src/Executable/GraphEditor.hs#L1436)
-- [says nothing when at is interrupted before it has written anything](../../cli/src/Executable/GraphEditor.hs#L1441)
 - [says nothing when at is interrupted in a command that changes nothing](../../cli/src/Executable/GraphEditor.hs#L1443)
 - [names only the targets at which something was written](../../cli/src/Executable/GraphEditor.hs#L1445)
-- [leaves the REPL where it was when at is interrupted](../../cli/src/Executable/GraphEditor.hs#L1452)
-- [says how many commands of a line had run when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1456)
-- [says that the interrupted command had written, also the first of a line](../../cli/src/Executable/GraphEditor.hs#L1463)
 - [says that a command by itself had written when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1467)
-- [says nothing when the first command of a line is interrupted before it writes](../../cli/src/Executable/GraphEditor.hs#L1469)
 - [says nothing when the commands that had run changed nothing](../../cli/src/Executable/GraphEditor.hs#L1471)
 - [says both of an at in a line](../../cli/src/Executable/GraphEditor.hs#L1477)
 - [names a target once when an at in the command has named it](../../cli/src/Executable/GraphEditor.hs#L1480)
@@ -799,33 +748,19 @@
 
 **interrupt signal**
 
-- [ends by the signal and prints nothing](../../cli/src/Executable/GraphEditor.hs#L1627)
-- [warns of the damage that the line had read past](../../cli/src/Executable/GraphEditor.hs#L1631)
-- [says what the line had changed, at SIGTERM and SIGHUP as at an interrupt](../../cli/src/Executable/GraphEditor.hs#L1652)
-- [ends by SIGTERM in time when nothing takes what it has to say](../../cli/src/Executable/GraphEditor.hs#L1676)
-- [fails, and says why, when its output cannot be written](../../cli/src/Executable/GraphEditor.hs#L1698)
-- [ends by SIGPIPE, not with success, when the reader of its output has gone](../../cli/src/Executable/GraphEditor.hs#L1714)
-- [fails at once when its standard output and error are both closed](../../cli/src/Executable/GraphEditor.hs#L1758)
-- [does not go on with the line when what a command prints cannot be written](../../cli/src/Executable/GraphEditor.hs#L1776)
-- [has written what the line printed when SIGTERM ends it](../../cli/src/Executable/GraphEditor.hs#L1799)
-- [says that vi had changed the data file when the line is interrupted](../../cli/src/Executable/GraphEditor.hs#L1807)
 - [says nothing of vi when the editor has not changed the data file](../../cli/src/Executable/GraphEditor.hs#L1818)
 - [is interrupted in vi, and does not fail, when the wait for the editor fails](../../cli/src/Executable/GraphEditor.hs#L1825)
 - [ends at a signal at once also while it collects garbage](../../cli/src/Executable/GraphEditor.hs#L1847)
-- [stays when it gets a signal that it was started to ignore](../../cli/src/Executable/GraphEditor.hs#L1860)
-- [ends at a second SIGTERM without waiting for what it has to say](../../cli/src/Executable/GraphEditor.hs#L1875)
 - [ends by SIGTERM in time at its prompt when it leads its session and nobody reads](../../cli/src/Executable/GraphEditor.hs#L1957)
-- [ends by SIGTERM in time while it writes when it leads its session and nobody reads](../../cli/src/Executable/GraphEditor.hs#L1961)
 
 **exit code of errors**
 
 - [is 0 for a command that succeeds](../../cli/src/Executable/GraphEditor.hs#L1975)
 - [is 1 for a command that fails](../../cli/src/Executable/GraphEditor.hs#L1977)
-- [is 0 for a command that only warns](../../cli/src/Executable/GraphEditor.hs#L1980)
 
 </details>
 
-<details><summary>cli/src/Graph/Command.hs: 14 of 20</summary>
+<details><summary>cli/src/Graph/Command.hs: 12 of 20</summary>
 
 
 **confirm or cancel**
@@ -835,8 +770,6 @@
 **reuse or import**
 
 - [imports an uncached URL](../../cli/src/Graph/Command.hs#L720)
-- [reuses a cached node that exists](../../cli/src/Graph/Command.hs#L722)
-- [imports again when the cached node was deleted](../../cli/src/Graph/Command.hs#L725)
 
 **as typed**
 
@@ -1080,7 +1013,7 @@
 
 </details>
 
-<details><summary>cli/src/Graph/PathPattern/ExecutionSpec.hs: 46 of 46</summary>
+<details><summary>cli/src/Graph/PathPattern/ExecutionSpec.hs: 39 of 46</summary>
 
 
 **construct path reads**
@@ -1112,21 +1045,12 @@
 
 - [reads a node once for all of its labels, and once for each that a step names](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L274)
 - [asks what is known only of the labels that begin as is typed, unless another step takes any](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L279)
-- [reads some of the nodes of a path that reaches very many](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L294)
 - [reads some of the nodes also when each label leads to many others](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L304)
 - [offers a label also where others lead to nodes that a later step reads](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L313)
 - [tries a label at each of many nodes](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L328)
-- [completes a path with the labels with which it matches something](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L334)
-- [offers after a group the labels that one of its sides has, and after a join those of the node where they meet](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L341)
 - [offers around a loop only the labels of a node that the loop returns to](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L352)
 - [doesn't go through all matches of a path](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L356)
 - [looks at all of a small graph, however many steps a path has](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L364)
-- [completes a label inside a \~ and at the nodes to which the command moves](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L374)
-
-**tag size**
-
-- [does not refuse a path at the limit, though its edges to the target are more](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L481)
-- [refuses a path over the limit](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L487)
 
 **refusal advice**
 
@@ -1139,7 +1063,6 @@
 - [does not say that a + made \| by an %override is moved out with the same meaning](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L573)
 - [advises no !{…}, only the node to go to or separate commands](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L582)
 - [is said without trying rewrites of the path for each node written](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L599)
-- [is suggested where every copy comes the same way](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L612)
 - [is not suggested where it would make walks meet that come different ways](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L615)
 - [is suggested where the walks before the step meet at a join written before it](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L619)
 - [is not suggested for a path typed inside an %override(…)](../../cli/src/Graph/PathPattern/ExecutionSpec.hs#L624)
@@ -1258,15 +1181,6 @@
 
 </details>
 
-<details><summary>cli/src/Models/Augmentation/Preview.hs: 4 of 4</summary>
-
-- [shows the modification time, without saying whether it is another](../../cli/src/Models/Augmentation/Preview.hs#L112)
-- [shows the creation time instead](../../cli/src/Models/Augmentation/Preview.hs#L115)
-- [shows both, the creation time first, at the same distance](../../cli/src/Models/Augmentation/Preview.hs#L118)
-- [says how many more times the tree of dates has beside a recent change](../../cli/src/Models/Augmentation/Preview.hs#L125)
-
-</details>
-
 <details><summary>cli/src/Models/Command/Parse.hs: 3 of 3</summary>
 
 - [parse: …](../../cli/src/Models/Command/Parse.hs#L713)
@@ -1282,36 +1196,24 @@
 
 </details>
 
-<details><summary>cli/src/Models/Completion.hs: 32 of 37</summary>
+<details><summary>cli/src/Models/Completion.hs: 20 of 37</summary>
 
 - [looks up the path before the label](../../cli/src/Models/Completion.hs#L308)
 - [looks up the labels after a node that is written as a name](../../cli/src/Models/Completion.hs#L311)
-- [looks up the path through a closed group](../../cli/src/Models/Completion.hs#L344)
-- [offers / after a finished term](../../cli/src/Models/Completion.hs#L350)
-- [offers / after an empty label in quotes](../../cli/src/Models/Completion.hs#L357)
-- [reads no operator in a quote or a regex](../../cli/src/Models/Completion.hs#L368)
 - [offers / after a closed quote, which finishes the label](../../cli/src/Models/Completion.hs#L432)
 - [offers candidates for each of the paths](../../cli/src/Models/Completion.hs#L476)
 - [offers only candidates that parse in place, as the label](../../cli/src/Models/Completion.hs#L479)
 - [offers a label by its id, and one without a text before a text is typed](../../cli/src/Models/Completion.hs#L487)
 - [completes a word up to the cursor as it is written, though others need quotes](../../cli/src/Models/Completion.hs#L501)
-- [quotes a label that a command would read as an option](../../cli/src/Models/Completion.hs#L507)
 - [offers a label that parses back, quoted or not](../../cli/src/Models/Completion.hs#L515)
 - [offers / after a term that is not a label](../../cli/src/Models/Completion.hs#L525)
 - [offers no label](../../cli/src/Models/Completion.hs#L530)
-- [offers the names that begin with what is typed, finished](../../cli/src/Models/Completion.hs#L551)
-- [offers them where a command begins](../../cli/src/Models/Completion.hs#L556)
 - [offers none where a command does not begin](../../cli/src/Models/Completion.hs#L561)
 - [offers no path where a command begins](../../cli/src/Models/Completion.hs#L564)
-- [completes the name, not a path, before a space](../../cli/src/Models/Completion.hs#L583)
-- [lists a path as its last component](../../cli/src/Models/Completion.hs#L586)
-- [completes no path where no command begins](../../cli/src/Models/Completion.hs#L589)
 - [offers the names that begin with what is typed](../../cli/src/Models/Completion.hs#L594)
-- [offers only names that the path parser takes after %](../../cli/src/Models/Completion.hs#L617)
 - [offers no name in a label or a quote](../../cli/src/Models/Completion.hs#L628)
 - [offers no name in a regex or a URL](../../cli/src/Models/Completion.hs#L633)
 - [offers names in a path after another argument](../../cli/src/Models/Completion.hs#L637)
-- [offers the nodes whose id begins with what is typed](../../cli/src/Models/Completion.hs#L647)
 - [leaves one @ before the id it completes](../../cli/src/Models/Completion.hs#L654)
 - [completes a path when no node's id begins with it](../../cli/src/Models/Completion.hs#L657)
 - [completes the @ of a path when there is no node](../../cli/src/Models/Completion.hs#L660)
@@ -1749,7 +1651,7 @@
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/ResiduateSpec.hs: 120 of 129</summary>
+<details><summary>cli/src/Models/PathPattern/ResiduateSpec.hs: 74 of 129</summary>
 
 
 **alternative resolves**
@@ -1767,77 +1669,43 @@
 
 **walk examples**
 
-- [mk a & a/@2 creates only 0 -a-\> 2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L319)
-- [mk a/\~a creates only 0 -a-\> new1: it is still going left to right](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L321)
 - [mk a/a stays a chain of two](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L323)
-- [mk a & a is one edge](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L325)
-- [mk a/b & a/c shares the a node](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L327)
 - [mk a/b & a/@2/c puts b and c under node 2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L330)
 - [mk a/\~a/b puts b under the current node](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L333)
 - [mk a/\~a & b/\~b & c/\~c creates three edges](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L335)
-- [mk a/b with an a edge puts b under its node](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L338)
 - [a reverse step into a written node has no choice: mk \~a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L340)
 - [an edge to an excluded node does not count: mk a/!{@1}](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L344)
 - [unions are tried on their own: mk a + b asks](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L347)
 - [mk a/\~a + (zz & a/\~a) creates 0 -a-\> new1, either way round](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L349)
 - [two new nodes are not one: mk (a & b) + ((a & b)/@ & c) asks](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L352)
-- [a possibility is listed once, also with one much like it between its two walks](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L360)
 - [mk (a & a/@3)/\~x/(a + b) with 0 -x-\> 3 creates 0 -a-\> 3](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L366)
 - [mk (a ++ b) & (b/c & b/@2/c) creates 0 -b-\> 2 and c under 2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L369)
 - [an unsatisfiable test cannot be constructed](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L372)
-- [mk a/b/@2 & c/b/@2 creates two nodes](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L375)
-- [mk (a & c)/@/b/@2 creates one](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L379)
-- [with 1 -b-\> 2, mk a/b/@2 creates 0 -a-\> new1 -b-\> 2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L382)
-- [write a/@1/b/@2 for node 1](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L385)
 - [mk (a/b & b)/@2 creates the three edges](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L388)
 - [mk (\~b/b & \~a/b)/@ creates two sources](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L391)
-- [mk a/b with two a edges lists both](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L396)
 - [does nothing once one of them has b, and mk a/b/c lists two](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L398)
-- [two a steps with different tests could follow each other's edge: mk a/!{@1}/b & a/c is refused](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L403)
-- [a side with such a shape refuses the path, though another could be built: mk (c ++ b) & \~b](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L412)
-- [the current node is the same written by its id: mk (a & b)/@ & @0/a](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L415)
 - [mk a/@2/x & a/@3/y & a/z puts z under 2 or under 3](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L419)
 - [mk (a \| a/@2)/(a & b) lists two](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L424)
 - [mk a/b & c/\~c with 0 -a-\> 0 and 0 -a-\> 4 lists two](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L426)
 - [mk (a & \~a/a)/@ with 0 -a-\> 2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L429)
 - [each choice is walked on its own: mk a/b & a/b/c lists two of four walks](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L434)
-- [a join takes a node one of its steps could follow an edge to](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L437)
-- [and asks when they could follow edges to different nodes](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L439)
-- [with none it creates one node with an edge for each step](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L442)
-- [a join and a step that could follow its edge: mk (a & b)/@ & a is refused](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L444)
-- [not one that creates everything another creates and more](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L449)
-- [equal ones count once: mk a + a/@](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L453)
-- [one that creates nothing means the path resolves](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L455)
 - [independent ends may already coincide](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L458)
-- [every written node that does not exist is named: mk a/@7/b/@8 & c/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L463)
 - [also a node the path starts at: mk @7/x](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L465)
-- [a node that is only excluded is no obstacle: mk a/!{@7}](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L467)
-- [a side of a union that needs one is no possibility; the others are](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L469)
 - [a path that resolves does nothing, whatever another side writes](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L475)
-- [nor is the node it stands on created](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L477)
-- [mk a & b/\~b/a/@2 creates all three: the first a is one step along, the edge is created three along](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L483)
-- [the other way round the step follows: mk x/\~x/a & a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L486)
 - [the distance is counted along the route, also past a written node](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L490)
 - [mk a/(b & \~a/a/@2) creates a node for a and puts b under it](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L494)
-- [a join is as far as the furthest of its steps: mk (x/y & a)/@ & a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L497)
 - [the join's w and a lone w could follow each other's edge: mk (x/y/z & w)/@ & w is refused](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L502)
-- [not an edge created further along the same route: mk a/\~a/a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L506)
 - [a step back does not follow an edge created further along: mk a/@2 & (a & b)/!{@0} & \~b & c/@0/\~b/@3](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L515)
 - [on a path of three long routes over a graph with loops](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L521)
 - [an edge another step finds does not make that step one of its creators](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L539)
-- [steps that could follow each other's edges in a circle are refused](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L547)
 - [whatever the graph holds, and with a step beside them](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L561)
-- [mk \* & a creates only 0 -a-\> new1](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L567)
 - [mk a/\~\* creates only a](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L569)
-- [mk a & b & \*/c asks: c under the new a node or the new b node](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L571)
 - [mk c & \*/b with 0 -a-\> 1 asks](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L576)
 - [mk \*/b & c/\~c with 0 -a-\> 2 asks](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L581)
 - [a regex step walks back along a created edge: mk a/\~regex with b given](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L583)
 - [mk a/c/@ & \*/c/@ with b given creates only the a route](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L586)
-- [a step that has to create one needs a label: mk \*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L589)
 - [also between two written nodes: mk \*/@2/\~b/@0 does not go along the b edge created after it](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L591)
 - [but along one created at its own distance, whichever is written first](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L595)
-- [a \* is not one of several steps into an unnamed node: mk (\~\* & b)/@ is refused](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L599)
 - [mk a/\*/@5 with 0 -a-\> 2 and 6 -x-\> 5 needs a label for 2 -\*-\> 5](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L607)
 - [the label error names the step that needs a label](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L616)
 - [a wildcard edge needs a label from the chooser](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L618)
@@ -1846,9 +1714,6 @@
 - [an alternative lacking a label is an error, not dropped: mk a + \*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L626)
 - [whichever alternative comes first: mk \* + a](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L628)
 - [a regex alternative lacking a label is an error: mk a + regex](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L630)
-- [a path that already resolves is a no-op: mk a + \*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L635)
-- [but a refused path is refused also when it resolves: mk b + \*/\*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L640)
-- [a label-needing superset of another possibility is not needed: mk a + a/\*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L643)
 - [an existing edge for \* avoids the label: mk \* & a](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L646)
 - [the error lists every possibility: mk c/d + c/e + \*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L649)
 - [a plain wildcard lists only its own possibility: mk a/\*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L653)
@@ -1857,9 +1722,6 @@
 - [chooser-supplied labels are unaffected: mk a + \*](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L664)
 - [a chooser's label is used](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L676)
 - [leaves what mk p/q alone leaves: mk a then mk a/b/\~b/c](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L682)
-- [but not cut just before @N: mk a then mk a/@2/(a & b) leaves an extra edge](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L690)
-- [nor when the first command adds an edge beside one that a step of its own follows](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L696)
-- [nor when a \* finds the edges that the first command created](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L703)
 - [at the same pace the rest of the path creates no edge that a step of the prefix follows](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L709)
 - [a variable without a bound vertex is an internal error](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L716)
 
@@ -1883,41 +1745,27 @@
 **repairs limit**
 
 - [at the limit the possibilities are those without one](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1185)
-- [one under it is an error](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1190)
-- [walks that are not listed count](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1193)
-- [a step with one edge to follow is one walk, however many there are](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1199)
 - [nothing is done twice: a path with one walk passes a limit of one](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1207)
 - [a refused path is refused whatever the limit](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1218)
 - [nor do steps back along created edges multiply them](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1223)
-- [stops a path with more walks at once](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1232)
 - [allows one with fewer](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1237)
 - [no limit allows the first](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1242)
-- [with more walks than the default](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1249)
-- [with a limit of one](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1261)
 - [on random paths and graphs](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L1267)
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/Suggest.hs: 17 of 17</summary>
+<details><summary>cli/src/Models/PathPattern/Suggest.hs: 9 of 17</summary>
 
 
 **suggest path**
 
-- [writes the node a step took: mk a/b with two a children](../../cli/src/Models/PathPattern/Suggest.hs#L424)
-- [walks each line within the command's limit](../../cli/src/Models/PathPattern/Suggest.hs#L427)
 - [keeps the alternative: mk a + b](../../cli/src/Models/PathPattern/Suggest.hs#L438)
 - [keeps the alternative of an expanded %targets](../../cli/src/Models/PathPattern/Suggest.hs#L441)
 - [keeps an @ alternative: mk (a & b)/(@ + c)](../../cli/src/Models/PathPattern/Suggest.hs#L446)
 - [writes a node this command creates: mk a/@2/x & a/@3/y & a/z](../../cli/src/Models/PathPattern/Suggest.hs#L449)
-- [excludes the other nodes for the created one: mk c & \*/b](../../cli/src/Models/PathPattern/Suggest.hs#L456)
 - [writes a join once for each step into it: mk (a & c)/@](../../cli/src/Models/PathPattern/Suggest.hs#L462)
-- [has no line where the other node is a created one: mk a & b & \*/c](../../cli/src/Models/PathPattern/Suggest.hs#L467)
-- [has no line where copies of a step went different ways: mk a/(b & c)](../../cli/src/Models/PathPattern/Suggest.hs#L471)
 - [writes the same lines whatever order the sides are written in: mk (x & y)/(a/@ \| a \| b)](../../cli/src/Models/PathPattern/Suggest.hs#L474)
-- [shows no line that no command runs: mk a/!{@2} & (l/a/(c & d) & b)/(e & f)](../../cli/src/Models/PathPattern/Suggest.hs#L478)
-- [shows no line that would create something else: mk (a & b)/(@ + a)](../../cli/src/Models/PathPattern/Suggest.hs#L487)
 - [chooses among many written + without enumerating them](../../cli/src/Models/PathPattern/Suggest.hs#L494)
-- [every line over the corpus creates exactly its possibility](../../cli/src/Models/PathPattern/Suggest.hs#L504)
 
 **render surface path**
 
@@ -1936,7 +1784,7 @@
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/WalkSpec.hs: 33 of 36</summary>
+<details><summary>cli/src/Models/PathPattern/WalkSpec.hs: 31 of 36</summary>
 
 
 **walk laws**
@@ -1948,9 +1796,7 @@
 
 **walk staging**
 
-- [leaves what mk p/q alone leaves, where no label is written twice, but for the exception](../../cli/src/Models/PathPattern/WalkSpec.hs#L439)
 - [is tried on cuts of every kind](../../cli/src/Models/PathPattern/WalkSpec.hs#L444)
-- [with no union: 1 -x-\> 1, 1 -x-\> 5 and (x & @)/i/(l & @)/@/b](../../cli/src/Models/PathPattern/WalkSpec.hs#L472)
 - [on a graph with no edges: ((a \| !{@2}) & @)/i/(l & @)/@/b](../../cli/src/Models/PathPattern/WalkSpec.hs#L474)
 - [the same with ((a \| @) & @)](../../cli/src/Models/PathPattern/WalkSpec.hs#L476)
 - [the same with ++](../../cli/src/Models/PathPattern/WalkSpec.hs#L478)
@@ -2223,12 +2069,9 @@
 
 </details>
 
-<details><summary>cli/test/golden/ge/damaged: 126 of 127</summary>
+<details><summary>cli/test/golden/ge/damaged: 109 of 127</summary>
 
 - [fix damaged system node](../../cli/test/golden/ge/damaged/fix-damaged-system-node.golden#L1)
-- [fix dry run](../../cli/test/golden/ge/damaged/fix-dry-run.golden#L1)
-- [fix every kind](../../cli/test/golden/ge/damaged/fix-every-kind.golden#L1)
-- [fix id in doubt](../../cli/test/golden/ge/damaged/fix-id-in-doubt.golden#L1)
 - [fix missing origin](../../cli/test/golden/ge/damaged/fix-missing-origin.golden#L1)
 - [fix missing system node](../../cli/test/golden/ge/damaged/fix-missing-system-node.golden#L1)
 - [fix then edit](../../cli/test/golden/ge/damaged/fix-then-edit.golden#L1)
@@ -2237,7 +2080,6 @@
 - [fix unparsable empty](../../cli/test/golden/ge/damaged/fix-unparsable-empty.golden#L1)
 - [fix unparsable origin](../../cli/test/golden/ge/damaged/fix-unparsable-origin.golden#L1)
 - [fix unparsable system node](../../cli/test/golden/ge/damaged/fix-unparsable-system-node.golden#L1)
-- [fsck every kind](../../cli/test/golden/ge/damaged/fsck-every-kind.golden#L1)
 - [fsck stray data](../../cli/test/golden/ge/damaged/fsck-stray-data.golden#L1)
 - [fsck then fix line](../../cli/test/golden/ge/damaged/fsck-then-fix-line.golden#L1)
 - [fsck undamaged](../../cli/test/golden/ge/damaged/fsck-undamaged.golden#L1)
@@ -2246,27 +2088,18 @@
 - [id mismatch fix](../../cli/test/golden/ge/damaged/id-mismatch-fix.golden#L1)
 - [id mismatch ls](../../cli/test/golden/ge/damaged/id-mismatch-ls.golden#L1)
 - [id mismatch mg](../../cli/test/golden/ge/damaged/id-mismatch-mg.golden#L1)
-- [id mismatch mk](../../cli/test/golden/ge/damaged/id-mismatch-mk.golden#L1)
 - [id mismatch rmnf](../../cli/test/golden/ge/damaged/id-mismatch-rmnf.golden#L1)
-- [id mismatch seq](../../cli/test/golden/ge/damaged/id-mismatch-seq.golden#L1)
 - [missing file at](../../cli/test/golden/ge/damaged/missing-file-at.golden#L1)
-- [missing file cp](../../cli/test/golden/ge/damaged/missing-file-cp.golden#L1)
 - [missing file fsck fix](../../cli/test/golden/ge/damaged/missing-file-fsck-fix.golden#L1)
-- [missing file ls](../../cli/test/golden/ge/damaged/missing-file-ls.golden#L1)
 - [missing file mg](../../cli/test/golden/ge/damaged/missing-file-mg.golden#L1)
 - [missing file mk](../../cli/test/golden/ge/damaged/missing-file-mk.golden#L1)
 - [missing file rm union](../../cli/test/golden/ge/damaged/missing-file-rm-union.golden#L1)
-- [missing file rm](../../cli/test/golden/ge/damaged/missing-file-rm.golden#L1)
 - [missing file rmnf data](../../cli/test/golden/ge/damaged/missing-file-rmnf-data.golden#L1)
 - [missing file rn](../../cli/test/golden/ge/damaged/missing-file-rn.golden#L1)
-- [missing file tag](../../cli/test/golden/ge/damaged/missing-file-tag.golden#L1)
-- [one decision garbage](../../cli/test/golden/ge/damaged/one-decision-garbage.golden#L1)
 - [one decision lone record](../../cli/test/golden/ge/damaged/one-decision-lone-record.golden#L1)
 - [one decision missing](../../cli/test/golden/ge/damaged/one-decision-missing.golden#L1)
 - [one decision undamaged](../../cli/test/golden/ge/damaged/one-decision-undamaged.golden#L1)
-- [one shot at partly](../../cli/test/golden/ge/damaged/one-shot-at-partly.golden#L1)
 - [one shot cd then rmnf garbage](../../cli/test/golden/ge/damaged/one-shot-cd-then-rmnf-garbage.golden#L1)
-- [one shot decision at ls lone record](../../cli/test/golden/ge/damaged/one-shot-decision-at-ls-lone-record.golden#L1)
 - [one shot decision at rmnf garbage](../../cli/test/golden/ge/damaged/one-shot-decision-at-rmnf-garbage.golden#L1)
 - [one shot decision at rmnf lone last hop](../../cli/test/golden/ge/damaged/one-shot-decision-at-rmnf-lone-last-hop.golden#L1)
 - [one shot decision at rmnf lone record](../../cli/test/golden/ge/damaged/one-shot-decision-at-rmnf-lone-record.golden#L1)
@@ -2276,20 +2109,16 @@
 - [one shot decision mg second garbage](../../cli/test/golden/ge/damaged/one-shot-decision-mg-second-garbage.golden#L1)
 - [one shot decision mg second missing](../../cli/test/golden/ge/damaged/one-shot-decision-mg-second-missing.golden#L1)
 - [one shot decision mg targets garbage](../../cli/test/golden/ge/damaged/one-shot-decision-mg-targets-garbage.golden#L1)
-- [one shot decision mg targets missing](../../cli/test/golden/ge/damaged/one-shot-decision-mg-targets-missing.golden#L1)
 - [one shot decision rmnf targets garbage](../../cli/test/golden/ge/damaged/one-shot-decision-rmnf-targets-garbage.golden#L1)
 - [one shot decision rmnf targets lone record](../../cli/test/golden/ge/damaged/one-shot-decision-rmnf-targets-lone-record.golden#L1)
 - [one shot decision rmnf targets missing](../../cli/test/golden/ge/damaged/one-shot-decision-rmnf-targets-missing.golden#L1)
 - [one shot fix in command damage read before](../../cli/test/golden/ge/damaged/one-shot-fix-in-command-damage-read-before.golden#L1)
 - [one shot fix in command files read before](../../cli/test/golden/ge/damaged/one-shot-fix-in-command-files-read-before.golden#L1)
-- [one shot fix not repaired](../../cli/test/golden/ge/damaged/one-shot-fix-not-repaired.golden#L1)
 - [one shot fix then ls](../../cli/test/golden/ge/damaged/one-shot-fix-then-ls.golden#L1)
 - [one shot fix unparsable origin](../../cli/test/golden/ge/damaged/one-shot-fix-unparsable-origin.golden#L1)
 - [one shot fix](../../cli/test/golden/ge/damaged/one-shot-fix.golden#L1)
 - [one shot fsck damage](../../cli/test/golden/ge/damaged/one-shot-fsck-damage.golden#L1)
 - [one shot fsck missing origin](../../cli/test/golden/ge/damaged/one-shot-fsck-missing-origin.golden#L1)
-- [one shot fsck then fix](../../cli/test/golden/ge/damaged/one-shot-fsck-then-fix.golden#L1)
-- [one shot fsck then ls](../../cli/test/golden/ge/damaged/one-shot-fsck-then-ls.golden#L1)
 - [one shot fsck undamaged](../../cli/test/golden/ge/damaged/one-shot-fsck-undamaged.golden#L1)
 - [one shot fsck unparsable origin](../../cli/test/golden/ge/damaged/one-shot-fsck-unparsable-origin.golden#L1)
 - [one shot id mismatch vi](../../cli/test/golden/ge/damaged/one-shot-id-mismatch-vi.golden#L1)
@@ -2354,14 +2183,9 @@
 
 </details>
 
-<details><summary>cli/test/golden/ge/data: 6 of 11</summary>
+<details><summary>cli/test/golden/ge/data: 1 of 11</summary>
 
-- [set data at](../../cli/test/golden/ge/data/set-data-at.golden#L1)
-- [set data not single node](../../cli/test/golden/ge/data/set-data-not-single-node.golden#L1)
-- [set data replaces](../../cli/test/golden/ge/data/set-data-replaces.golden#L1)
 - [set data same node](../../cli/test/golden/ge/data/set-data-same-node.golden#L1)
-- [set data](../../cli/test/golden/ge/data/set-data.golden#L1)
-- [swap data not single node](../../cli/test/golden/ge/data/swap-data-not-single-node.golden#L1)
 
 </details>
 
@@ -2378,155 +2202,75 @@
 
 </details>
 
-<details><summary>cli/test/golden/ge: 3 of 3</summary>
+<details><summary>cli/test/golden/ge/mg: 3 of 16</summary>
 
-- [hello world](../../cli/test/golden/ge/hello-world.golden#L1)
-- [mg complex](../../cli/test/golden/ge/mg-complex.golden#L1)
-- [mg](../../cli/test/golden/ge/mg.golden#L1)
-
-</details>
-
-<details><summary>cli/test/golden/ge/import: 1 of 1</summary>
-
-- [import twice](../../cli/test/golden/ge/import/import-twice.golden#L1)
-
-</details>
-
-<details><summary>cli/test/golden/ge/mg: 10 of 16</summary>
-
-- [data conflict](../../cli/test/golden/ge/mg/data-conflict.golden#L1)
 - [directives](../../cli/test/golden/ge/mg/directives.golden#L1)
-- [empty data](../../cli/test/golden/ge/mg/empty-data.golden#L1)
 - [keep dataless](../../cli/test/golden/ge/mg/keep-dataless.golden#L1)
 - [keep last](../../cli/test/golden/ge/mg/keep-last.golden#L1)
-- [no data conflict](../../cli/test/golden/ge/mg/no-data-conflict.golden#L1)
-- [origin survives](../../cli/test/golden/ge/mg/origin-survives.golden#L1)
-- [same label data conflict](../../cli/test/golden/ge/mg/same-label-data-conflict.golden#L1)
-- [same label](../../cli/test/golden/ge/mg/same-label.golden#L1)
-- [several arguments several nodes](../../cli/test/golden/ge/mg/several-arguments-several-nodes.golden#L1)
 
 </details>
 
-<details><summary>cli/test/golden/ge/no-match: 7 of 7</summary>
+<details><summary>cli/test/golden/ge/no-match: 1 of 7</summary>
 
-- [at](../../cli/test/golden/ge/no-match/at.golden#L1)
-- [cp](../../cli/test/golden/ge/no-match/cp.golden#L1)
-- [mv](../../cli/test/golden/ge/no-match/mv.golden#L1)
-- [neighbours](../../cli/test/golden/ge/no-match/neighbours.golden#L1)
-- [rm](../../cli/test/golden/ge/no-match/rm.golden#L1)
-- [seq](../../cli/test/golden/ge/no-match/seq.golden#L1)
 - [success](../../cli/test/golden/ge/no-match/success.golden#L1)
 
 </details>
 
-<details><summary>cli/test/golden/ge/one-shot: 6 of 6</summary>
+<details><summary>cli/test/golden/ge/path: 54 of 132</summary>
 
-- [error](../../cli/test/golden/ge/one-shot/error.golden#L1)
-- [parse error](../../cli/test/golden/ge/one-shot/parse-error.golden#L1)
-- [seq stops at error](../../cli/test/golden/ge/one-shot/seq-stops-at-error.golden#L1)
-- [success](../../cli/test/golden/ge/one-shot/success.golden#L1)
-- [vi deleted current node](../../cli/test/golden/ge/one-shot/vi-deleted-current-node.golden#L1)
-- [warning](../../cli/test/golden/ge/one-shot/warning.golden#L1)
-
-</details>
-
-<details><summary>cli/test/golden/ge/path: 96 of 131</summary>
-
-- [already satisfied](../../cli/test/golden/ge/path/already-satisfied.golden#L1)
-- [ambiguous construction](../../cli/test/golden/ge/path/ambiguous-construction.golden#L1)
 - [at alternative current fixed](../../cli/test/golden/ge/path/at-alternative-current-fixed.golden#L1)
 - [at alternative fixed tail](../../cli/test/golden/ge/path/at-alternative-fixed-tail.golden#L1)
 - [at alternative right](../../cli/test/golden/ge/path/at-alternative-right.golden#L1)
 - [chain scoped mk empty](../../cli/test/golden/ge/path/chain-scoped-mk-empty.golden#L1)
-- [chain scoped mk no spelling](../../cli/test/golden/ge/path/chain-scoped-mk-no-spelling.golden#L1)
 - [chain scoped mk union repairs](../../cli/test/golden/ge/path/chain-scoped-mk-union-repairs.golden#L1)
-- [clone all parents](../../cli/test/golden/ge/path/clone-all-parents.golden#L1)
-- [clone long name](../../cli/test/golden/ge/path/clone-long-name.golden#L1)
 - [clone missing destination](../../cli/test/golden/ge/path/clone-missing-destination.golden#L1)
 - [clone several parents](../../cli/test/golden/ge/path/clone-several-parents.golden#L1)
 - [clone zero edge first](../../cli/test/golden/ge/path/clone-zero-edge-first.golden#L1)
-- [copy into folder](../../cli/test/golden/ge/path/copy-into-folder.golden#L1)
 - [copy to prefix](../../cli/test/golden/ge/path/copy-to-prefix.golden#L1)
 - [copy zero edge source](../../cli/test/golden/ge/path/copy-zero-edge-source.golden#L1)
-- [describe keeps existing data](../../cli/test/golden/ge/path/describe-keeps-existing-data.golden#L1)
 - [duplicate conjunction existing](../../cli/test/golden/ge/path/duplicate-conjunction-existing.golden#L1)
-- [duplicate conjunction repair](../../cli/test/golden/ge/path/duplicate-conjunction-repair.golden#L1)
 - [equivalent alternative repairs](../../cli/test/golden/ge/path/equivalent-alternative-repairs.golden#L1)
 - [explicit shared prefix](../../cli/test/golden/ge/path/explicit-shared-prefix.golden#L1)
 - [floating continuations](../../cli/test/golden/ge/path/floating-continuations.golden#L1)
 - [independent prefix](../../cli/test/golden/ge/path/independent-prefix.golden#L1)
 - [joined construction](../../cli/test/golden/ge/path/joined-construction.golden#L1)
-- [ls times](../../cli/test/golden/ge/path/ls-times.golden#L1)
-- [mk current node deleted](../../cli/test/golden/ge/path/mk-current-node-deleted.golden#L1)
-- [mk left out side](../../cli/test/golden/ge/path/mk-left-out-side.golden#L1)
-- [mk limit counts walks](../../cli/test/golden/ge/path/mk-limit-counts-walks.golden#L1)
-- [mk refusal as typed](../../cli/test/golden/ge/path/mk-refusal-as-typed.golden#L1)
 - [mk refusal targets beside union](../../cli/test/golden/ge/path/mk-refusal-targets-beside-union.golden#L1)
 - [mk refusal targets inner unions](../../cli/test/golden/ge/path/mk-refusal-targets-inner-unions.golden#L1)
-- [move selected branch](../../cli/test/golden/ge/path/move-selected-branch.golden#L1)
 - [move zero edge source](../../cli/test/golden/ge/path/move-zero-edge-source.golden#L1)
-- [preview nonexistent node](../../cli/test/golden/ge/path/preview-nonexistent-node.golden#L1)
-- [preview selected route](../../cli/test/golden/ge/path/preview-selected-route.golden#L1)
 - [redundant start join repairs](../../cli/test/golden/ge/path/redundant-start-join-repairs.golden#L1)
-- [remove zero edge source](../../cli/test/golden/ge/path/remove-zero-edge-source.golden#L1)
 - [rename incoming all parents](../../cli/test/golden/ge/path/rename-incoming-all-parents.golden#L1)
 - [rename incoming several parents](../../cli/test/golden/ge/path/rename-incoming-several-parents.golden#L1)
-- [rename incoming](../../cli/test/golden/ge/path/rename-incoming.golden#L1)
 - [rename loop first](../../cli/test/golden/ge/path/rename-loop-first.golden#L1)
-- [rename missing destination](../../cli/test/golden/ge/path/rename-missing-destination.golden#L1)
 - [rename pinned parent](../../cli/test/golden/ge/path/rename-pinned-parent.golden#L1)
-- [rename several parents](../../cli/test/golden/ge/path/rename-several-parents.golden#L1)
 - [rename union destination](../../cli/test/golden/ge/path/rename-union-destination.golden#L1)
-- [rename witnesses one parent](../../cli/test/golden/ge/path/rename-witnesses-one-parent.golden#L1)
 - [rename zero edge first](../../cli/test/golden/ge/path/rename-zero-edge-first.golden#L1)
 - [spec mk allow orphans gone](../../cli/test/golden/ge/path/spec-mk-allow-orphans-gone.golden#L1)
-- [spec mk alternative label](../../cli/test/golden/ge/path/spec-mk-alternative-label.golden#L1)
 - [spec mk extends prefix](../../cli/test/golden/ge/path/spec-mk-extends-prefix.golden#L1)
 - [spec mk fixed tail](../../cli/test/golden/ge/path/spec-mk-fixed-tail.golden#L1)
 - [spec mk label with other repair](../../cli/test/golden/ge/path/spec-mk-label-with-other-repair.golden#L1)
 - [spec mk many repairs](../../cli/test/golden/ge/path/spec-mk-many-repairs.golden#L1)
 - [spec mk no suggestion](../../cli/test/golden/ge/path/spec-mk-no-suggestion.golden#L1)
 - [spec mk pin alternative](../../cli/test/golden/ge/path/spec-mk-pin-alternative.golden#L1)
-- [spec mk refused whatever the limit](../../cli/test/golden/ge/path/spec-mk-refused-whatever-the-limit.golden#L1)
 - [spec mk right evidence](../../cli/test/golden/ge/path/spec-mk-right-evidence.golden#L1)
 - [spec mk shared prefix](../../cli/test/golden/ge/path/spec-mk-shared-prefix.golden#L1)
-- [spec mk suggest at](../../cli/test/golden/ge/path/spec-mk-suggest-at.golden#L1)
-- [spec mk suggest pin](../../cli/test/golden/ge/path/spec-mk-suggest-pin.golden#L1)
-- [spec mk suggest run](../../cli/test/golden/ge/path/spec-mk-suggest-run.golden#L1)
-- [spec mk written node other side](../../cli/test/golden/ge/path/spec-mk-written-node-other-side.golden#L1)
 - [spec mk written nodes union](../../cli/test/golden/ge/path/spec-mk-written-nodes-union.golden#L1)
 - [spec rename a first](../../cli/test/golden/ge/path/spec-rename-a-first.golden#L1)
 - [spec rename copied guard](../../cli/test/golden/ge/path/spec-rename-copied-guard.golden#L1)
 - [spec rm copied guard](../../cli/test/golden/ge/path/spec-rm-copied-guard.golden#L1)
-- [spec tag written nodes](../../cli/test/golden/ge/path/spec-tag-written-nodes.golden#L1)
-- [tag already holds](../../cli/test/golden/ge/path/tag-already-holds.golden#L1)
 - [tag ambiguous prefix](../../cli/test/golden/ge/path/tag-ambiguous-prefix.golden#L1)
-- [tag independent prefixes](../../cli/test/golden/ge/path/tag-independent-prefixes.golden#L1)
-- [tag prefix holds one way](../../cli/test/golden/ge/path/tag-prefix-holds-one-way.golden#L1)
-- [tag sides written out](../../cli/test/golden/ge/path/tag-sides-written-out.golden#L1)
-- [tag way contains another](../../cli/test/golden/ge/path/tag-way-contains-another.golden#L1)
 - [text keeps existing data](../../cli/test/golden/ge/path/text-keeps-existing-data.golden#L1)
 - [union witness order](../../cli/test/golden/ge/path/union-witness-order.golden#L1)
 - [walk back along created edge](../../cli/test/golden/ge/path/walk-back-along-created-edge.golden#L1)
 - [walk chain](../../cli/test/golden/ge/path/walk-chain.golden#L1)
-- [walk circle](../../cli/test/golden/ge/path/walk-circle.golden#L1)
 - [walk created edge same pace](../../cli/test/golden/ge/path/walk-created-edge-same-pace.golden#L1)
 - [walk created edge same route](../../cli/test/golden/ge/path/walk-created-edge-same-route.golden#L1)
-- [walk existing not preferred](../../cli/test/golden/ge/path/walk-existing-not-preferred.golden#L1)
-- [walk far side edge not followed](../../cli/test/golden/ge/path/walk-far-side-edge-not-followed.golden#L1)
 - [walk far side written](../../cli/test/golden/ge/path/walk-far-side-written.golden#L1)
 - [walk follows created edge](../../cli/test/golden/ge/path/walk-follows-created-edge.golden#L1)
-- [walk join follows or asks](../../cli/test/golden/ge/path/walk-join-follows-or-asks.golden#L1)
 - [walk join for one node](../../cli/test/golden/ge/path/walk-join-for-one-node.golden#L1)
 - [walk later step follows earlier](../../cli/test/golden/ge/path/walk-later-step-follows-earlier.golden#L1)
-- [walk more than five](../../cli/test/golden/ge/path/walk-more-than-five.golden#L1)
-- [walk not from the right](../../cli/test/golden/ge/path/walk-not-from-the-right.golden#L1)
 - [walk out and back twice](../../cli/test/golden/ge/path/walk-out-and-back-twice.golden#L1)
-- [walk staging cut before node](../../cli/test/golden/ge/path/walk-staging-cut-before-node.golden#L1)
 - [walk step outside circle waits](../../cli/test/golden/ge/path/walk-step-outside-circle-waits.golden#L1)
-- [walk wildcard asks](../../cli/test/golden/ge/path/walk-wildcard-asks.golden#L1)
 - [walk wildcard between written nodes](../../cli/test/golden/ge/path/walk-wildcard-between-written-nodes.golden#L1)
-- [walk wildcard follows created](../../cli/test/golden/ge/path/walk-wildcard-follows-created.golden#L1)
 - [walk written nodes ask](../../cli/test/golden/ge/path/walk-written-nodes-ask.golden#L1)
 
 </details>
