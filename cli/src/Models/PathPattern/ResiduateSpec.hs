@@ -409,6 +409,13 @@ spec_walkExamples = describe "what mk creates" do
         `shouldBe` Creates ["0 -a-> new1", "1 -c-> new3", "new1 -b-> new2"]
       mk g "a/!{@1}/(b & c)"
         `shouldBe` Creates ["0 -a-> new1", "new1 -b-> new2", "new1 -c-> new3"]
+    it "a side with such a shape refuses the path, though another could be built: mk (c ++ b) & ~b" do
+      mk empty' "(c ++ b) & ~b" `shouldBe` Refuses "CircularSuppliers"
+      mk empty' "c & ~b" `shouldBe` Creates ["0 -c-> new1", "new2 -b-> 0"]
+    it "the current node is the same written by its id: mk (a & b)/@ & @0/a" do
+      mk empty' "(a & b)/@ & @0/a" `shouldBe` Refuses "CircularSuppliers"
+      mk (graphOf [1] []) "(a & b)/@ & @1/a"
+        `shouldBe` Creates ["0 -a-> new1", "0 -b-> new1", "1 -a-> new2"]
     it "mk a/@2/x & a/@3/y & a/z puts z under 2 or under 3" $
       mk (graphOf [2, 3] []) "a/@2/x & a/@3/y & a/z"
         `shouldMatchPossibilities` [ ["0 -a-> 2", "0 -a-> 3", "2 -x-> new1", "2 -z-> new3", "3 -y-> new2"],
@@ -587,6 +594,7 @@ spec_walkExamples = describe "what mk creates" do
         `shouldBe` NeedsLabel [["0 -b-> 2", "0 -*-> 2", "2 -x-> new1"]]
     it "but along one created at its own distance, whichever is written first" do
       mk (graphOf [2] []) "*/@2 & a/@2" `shouldBe` Creates ["0 -a-> 2"]
+      mk (graphOf [2] []) "(* & a)/@2" `shouldBe` Creates ["0 -a-> 2"]
       mk (graphOf [2] []) "a/@2 & */@2" `shouldBe` Creates ["0 -a-> 2"]
     it "a * is not one of several steps into an unnamed node: mk (~* & b)/@ is refused" do
       let g = graphOf [7] [(0, "b", 7)]
@@ -692,6 +700,12 @@ spec_walkExamples = describe "what mk creates" do
       mk g "a/a/@3" `shouldBe` Creates ["0 -a-> 3"]
       mk (having g "a/a/@3") "a/a/@3/a"
         `shouldMatchPossibilities` [["3 -a-> 3"], ["3 -a-> new1"]]
+    it "nor when a * finds the edges that the first command created" do
+      let g = graphOf [] [(0, "c", 0)]
+      mk g "(*/a & c/b)/d"
+        `shouldBe` Creates ["0 -a-> new1", "0 -b-> new3", "new1 -d-> new2", "new3 -d-> new4"]
+      mk g "*/a & c/b" `shouldBe` Creates ["0 -a-> new1", "0 -b-> new2"]
+      possibilities (mk (having g "*/a & c/b") "(*/a & c/b)/d") `shouldBe` 3
     it "at the same pace the rest of the path creates no edge that a step of the prefix follows" do
       -- an exception when a created edge counted whenever it was created
       let g = graphOf [3] []

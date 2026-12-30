@@ -695,6 +695,8 @@ test_parseCommand =
       parseFails "at *\nnid",
       parseFails "tag a\nb",
       parseFails "ls (a &\nb)",
+      -- a } is part of the text too, so nothing closes the block
+      parseFails "at a {desc foo}",
       -- the rest of the line is the text, not the rest of the input
       "desc hello; nid\nsi"
         `parsesTo` Seq (twoElemList (Describe "hello; nid") (ShowImage Nothing) []),

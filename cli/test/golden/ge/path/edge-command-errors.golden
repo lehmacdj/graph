@@ -13,8 +13,12 @@ cl a *
 rn a zz/y
 rn a (y + z)
 cl a %targets(c)/z
+rn --all-parents a %targets(c)/z
+rn a z/@000000000002
+tag a zz
+tag a c
 ==========stdout==========
-g> g> g> g> g> g> g> g> g> g> Goodbye!
+g> g> g> g> g> g> g> g> g> g> g> g> g> g> Goodbye!
 ==========stderr==========
 rn needs its first path to select one edge, but the path matched nothing; nothing was changed. (NoSourceEdge)
 rn needs its first path to select one edge, but it selects 2, one for each way the path matched; nothing was changed. Write @N after a step for the node it should go to, so that the path matches one way. (SeveralSourceEdges)
@@ -25,6 +29,12 @@ The destination of cl must end in a literal label, the label of the new edge, no
 rn found no node to put the new edge under: the path of its destination before the last label reaches no node, or a node test after that label fails; nothing was changed. (NoDestinationParent)
 The destination of rn would make different edges through different alternatives (sides of a union, or nodes of a %targets(…)); choose one. Nothing was changed. (SeveralDestinations)
 The destination of cl would make different edges through different alternatives (sides of a union, or nodes of a %targets(…)); choose one. Nothing was changed. (SeveralDestinations)
+The destination of rn would make different edges through different alternatives (sides of a union, or nodes of a %targets(…)); choose one. Nothing was changed. (SeveralDestinations)
+rn found no node to put the new edge under: the path of its destination before the last label reaches no node, or a node test after that label fails; nothing was changed. (NoDestinationParent)
+the last argument of tag needs a path that resolves to a single node
+but it resolved to: []
+the last argument of tag needs a path that resolves to a single node
+but it resolved to: [@000000000003,@000000000004]
 ==========graph-dump==========
 @000000000000{out=[@000000000001 via "a", @000000000003 via "c", @000000000004 via "c"], in=[@0daCJjMrQel8 via "origin"]}
 @000000000001{out=[@000000000002 via "b"], in=[@000000000000 via "a"]}

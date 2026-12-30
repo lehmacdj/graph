@@ -17,6 +17,10 @@ mv @ c
 mv a @000000000099
 cp @000000000099/x c
 rm a/b + zz
+at zz nid
+at @000000000099 nid
+rmnf zz
+cd @000000000099
 ==========stdout==========
 g> g> g> g> g> <interactive>:1:5:
   |
@@ -25,7 +29,7 @@ g> g> g> g> g> <interactive>:1:5:
 unexpected end of input
 expecting "!{", "%all(", "%history(", "%last", "%never", "%origin", "%override(", "%system-nodes", "%targets(", "%{", "http://", "https://", '#', '(', '*', '@', '~', <transition>, @<nid>, or regex:"<regex>"
 
-g> g> g> g> g> g> g> g> g> g> Goodbye!
+g> g> g> g> g> g> g> g> g> g> g> g> g> g> Goodbye!
 ==========stderr==========
 rm deletes the edge that the first walk of its path ends in, but that walk has no step, as in (@ & a); nothing was changed. Put the side with the edge first. (NoEdgeSelected)
 rm deletes the edge that the first walk of its path ends in, but that walk has no step, as in (@ & a); nothing was changed. Put the side with the edge first. (NoEdgeSelected)
@@ -45,6 +49,8 @@ mv moves the edge that the first walk of its path ends in, but that walk has no 
 the last argument of mv needs a path that resolves to a single node
 but it resolved to: []
 the first argument of cp (@000000000099 / "x") matched nothing; nothing was changed.
+cd needs a path that resolves to a single node
+but it resolved to: []
 ==========graph-dump==========
 @000000000000{out=[@000000000001 via "a", @000000000003 via "c"], in=[@0daCJjMrQel8 via "origin"]}
 @000000000001{out=[], in=[@000000000000 via "a"]}
