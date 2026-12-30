@@ -60,7 +60,7 @@ An envelope is a 53-byte header followed by the sealed body. The header, chunk s
 - **Object key.** `hmac(E, kind ‖ salt)`, with the kind as one byte and `E` the encryption key of the graph key.
 - **Framed plaintext.** The content length `L` as an 8-byte big-endian unsigned integer, then the content (`L` bytes), then zero bytes up to the padded length `P = padmé(L + 8)`.
 - **Chunks.** The framed plaintext is cut into chunks of 65,536 bytes. The last chunk holds the remaining 1 to 65,536 bytes.
-- **Sealing.** Chunk `i` (from 0) is sealed with ChaCha20-Poly1305 under the object key. The nonce is `i` as an 11-byte big-endian integer, followed by the byte `1` for the last chunk and `0` for every other. The associated data is the 53 header bytes.
+- **Sealing.** Chunk `i` (from 0) is sealed with ChaCha20-Poly1305 under the object key. The nonce is `i` as an 11-byte big-endian integer, followed by the byte `1` for the last chunk and `0` for every other. The associated data is the 53 header bytes. [OPEN: object-name-in-associated-data]
 - **Body.** The sealed chunks in order, each its ciphertext followed by its tag. An envelope is `53 + P + 16·⌈P / 65536⌉` bytes.
 
 **Padding** is Padmé. For `n ≥ 2`, `padmé(n)` rounds `n` up to a multiple of `2^(e − s)`, where `e = ⌊log₂ n⌋` and `s = ⌊log₂ e⌋ + 1`. It adds at most 12% (about 3% from 64 KiB up), and leaves about `log₂ log₂ n` bits of a length visible. The format fixes it, so writers have no choice.
