@@ -29,6 +29,7 @@ import DAL.SQLite.Database
     isSQLiteGraph,
   )
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
+import Data.ByteString (hGet)
 import Data.Time (getCurrentTime, getCurrentTimeZone)
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
@@ -84,7 +85,7 @@ import System.Directory
     listDirectory,
     removePathForcibly,
   )
-import System.Environment (getEnvironment)
+import System.Environment (getEnvironment, getExecutablePath)
 import System.Environment qualified as Environment
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.Exit (ExitCode (..), exitWith)
@@ -98,15 +99,10 @@ import System.Posix.IO
     fdToHandle,
     fdWrite,
     setFdOption,
+    stdOutput,
   )
 import System.Posix.IO.ByteString (fdRead)
-import System.Posix.Process
-  ( ProcessStatus (Exited, Terminated),
-    exitImmediately,
-    forkProcess,
-    getProcessID,
-    getProcessStatus,
-  )
+import System.Posix.Process (exitImmediately, getProcessID)
 import System.Posix.Signals qualified as Signals
 import System.Posix.Terminal (getTerminalName, openPseudoTerminal)
 import System.Posix.Types (ProcessID)
@@ -118,6 +114,7 @@ import System.Process.Typed
     getExitCode,
     getPid,
     getStderr,
+    getStdout,
     nullStream,
     proc,
     setEnv,
@@ -126,8 +123,10 @@ import System.Process.Typed
     setStdout,
     useHandleClose,
     useHandleOpen,
+    waitExitCode,
     withProcessTerm,
   )
+import System.Process.Typed qualified as Process
 import System.Random (initStdGen, mkStdGen)
 import Utils.Testing hiding (once)
 import Utils.Testing.TempGraph
@@ -883,222 +882,202 @@ spec_reportingFailure = do
 -- | What a prompt of 'spec_repl' is answered with.
 data Answer = Typed String | CtrlC
 
+-- | What a process does that 'spec_repl' sends signals to
+data SignalledChild
+  = HandlesSignal
+  | ReadsLine
+  | RunsProgram
+  | -- | makes the directory, and removes it when it cleans up
+    CleansUp FilePath
+  | IsSignalled Moment Signals.Signal
+  | IsSignalledAsItInstallsHandlers
+  | IsStuckAfterCleaningUp
+  deriving (Show, Read)
+
+-- | When a process gets a signal that comes too late to stop anything
+data Moment = AsCleaningUpEnds | AfterCleaningUp | AsProgramEnds | AfterProgram
+  deriving (Show, Read, Enum, Bounded)
+
+-- | The test program, given the arguments that it was started with: the tests, or
+-- the process that 'spec_repl' starts it again for.
+--
+-- That process isn't a fork of the one that runs the tests ('forkProcess'). A
+-- fork of a program with several threads can crash in GHC's runtime, and once
+-- one did, so did the next ones of the same program.
+testsOrSignalledChild :: IO () -> [String] -> IO ()
+testsOrSignalledChild tests = \case
+  [argument, child]
+    | argument == signalledChildArgument ->
+        maybe (fail ("no such child: " <> child)) runSignalledChild (readMay child)
+  _ -> tests
+
+signalledChildArgument :: String
+signalledChildArgument = "--signalled-child"
+
+-- | Be the child: its main thread does what is to be signalled while another
+-- thread allocates, so that the runtime collects garbage all the time. It writes
+-- to its standard output each time that it is ready for a signal, and then
+-- sleeps, as the thread of the REPL does while a line is read. Without
+-- 'holdNoSignals', a signal that arrived during a collection was held for the
+-- main thread until it woke: in the REPL a Ctrl-C until the next line was
+-- entered, whose command it then stopped, and a SIGTERM at the prompt was not
+-- acted on at all.
+runSignalledChild :: SignalledChild -> IO ()
+runSignalledChild child = do
+  holdNoSignals
+  -- as in a program that a shell started: the tests may have been started
+  -- ignoring SIGHUP (nohup)
+  for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \s ->
+    Signals.installHandler s Signals.Default Nothing
+  _ <- forkIO (churn 0)
+  case child of
+    HandlesSignal -> do
+      -- ready again in the handler
+      _ <- Signals.installHandler Signals.sigUSR2 (Signals.Catch isReady) Nothing
+      isReady >> asleep
+    ReadsLine -> forever do
+      -- with the interpreter of the REPL: the line is read under its handler
+      -- of the interrupt signal, and the child is ready again under a new one
+      -- once the interrupt has stopped the reading
+      let noSession :: H.InputT IO x -> IO x
+          noSession _ = fail "no session"
+      E.try @H.Interrupt . runEff . runReadlineAsking noSession . withInterrupt $
+        liftIO (isReady >> asleep)
+    RunsProgram -> do
+      writes <- newGraphWrites
+      endingBySignal endingAllowance writes (isReady >> asleep)
+    CleansUp made ->
+      cleaningUpAtSignal $
+        bracket_ (createDirectoryIfMissing False made) (removePathForcibly made) (isReady >> asleep)
+    IsSignalled moment signal -> do
+      writes <- newGraphWrites
+      let raised = Signals.raiseSignal signal
+          program = endingBySignal endingAllowance writes
+      isReady
+      case moment of
+        AsCleaningUpEnds -> cleaningUpAtSignal raised
+        AfterCleaningUp -> cleaningUpAtSignal (pure ()) >> raised
+        AsProgramEnds -> program raised
+        AfterProgram -> program (pure ()) >> raised
+      asleep
+    IsSignalledAsItInstallsHandlers -> do
+      -- while other threads install handlers all the time, so that installing
+      -- one has to wait, which an exception could interrupt
+      replicateM_ 8 . forkIO . forever $
+        Signals.installHandler Signals.sigUSR1 Signals.Default Nothing
+      _ <- forkIO do
+        let untilInstalled =
+              whenM ((== nullFunPtr) <$> systemHandler Signals.sigINT) $
+                yield >> untilInstalled
+        untilInstalled
+        -- to the process, as one from outside is. What 'raiseSignal'
+        -- sends is for the calling thread alone: macOS shows the handler
+        -- while installing it still blocks the signal, and a signal to
+        -- this thread was then held for good
+        Signals.signalProcess Signals.sigINT =<< getProcessID
+      isReady
+      cleaningUpAtSignal asleep
+    IsStuckAfterCleaningUp -> do
+      _ <- Signals.installHandler Signals.sigINT (Signals.Catch (pure ())) Nothing
+      isReady
+      cleaningUpAtSignal (pure ())
+      Signals.raiseSignal Signals.sigINT
+      Signals.raiseSignal Signals.sigINT
+      exitImmediately (ExitFailure 3)
+  where
+    isReady = void (fdWrite stdOutput "r")
+    asleep :: IO a
+    asleep = forever (threadDelay 3600000000)
+    churn :: Int -> IO ()
+    churn k = do
+      kept <- newIORef [k .. k + 20000]
+      readIORef kept >>= evaluate . sum . reverse >>= \sum' ->
+        when (sum' < 0) (fail "negative")
+      churn (k + 1)
+
+-- | Send the signal to a process that a test started, unless it has ended
+sendSignal :: Signals.Signal -> Process stdin stdout stderr -> IO ()
+sendSignal signal running =
+  getPid running >>= traverse_ (void . tryAny . Signals.signalProcess signal)
+
+-- | The exit code of a process that the signal ended
+by :: Signals.Signal -> ExitCode
+by signal = ExitFailure (negate (fromIntegral signal))
+
 spec_repl :: Spec
 spec_repl = do
-  -- A process of its own, forked from this one, whose main thread runs the
-  -- given action while another thread allocates, so that the runtime
-  -- collects garbage all the time. The action is given what tells this
-  -- process that the child is ready for a signal; it then sleeps, as the
-  -- thread of the REPL does while a line is read. Without 'holdNoSignals', a
-  -- signal that arrived during a collection was held for the main thread until
-  -- it woke: in the REPL a Ctrl-C until the next line was entered, whose
-  -- command it then stopped, and a SIGTERM at the prompt was not acted on at
-  -- all. Once the child is ready, the test gets its id and what waits for it
-  -- to be ready again (each wait a minute long, for a busy machine); the child
-  -- is gone afterwards. A child that is not ready at first is replaced, twice at
-  -- most: a process forked from this one inherits what other threads here
-  -- held at that moment (the table of signal handlers, which installing a
-  -- handler takes) and can wait for it for good.
-  let inACollectingChild :: (IO () -> IO ()) -> (ProcessID -> IO Bool -> IO a) -> IO a
-      inACollectingChild inChild test = tries (3 :: Int)
-        where
-          tries n = do
-            (readEnd, writeEnd) <- createPipe
-            for_ [readEnd, writeEnd] \fd -> setFdOption fd CloseOnExec True
-            -- nothing of this process's output for the child to write again
-            hFlush stdout >> hFlush stderr
-            pid <- forkProcess do
-              let churn :: Int -> IO ()
-                  churn k = do
-                    kept <- newIORef [k .. k + 20000]
-                    readIORef kept >>= evaluate . sum . reverse >>= \sum' ->
-                      when (sum' < 0) (fail "negative")
-                    churn (k + 1)
-              holdNoSignals
-              _ <- forkIO (churn 0)
-              inChild (void (fdWrite writeEnd "r"))
-            let ready =
-                  timeout 60000000 (threadWaitRead readEnd >> fdRead readEnd 1) <&> \case
-                    Just "r" -> True
-                    _ -> False
-                gone = do
-                  -- one that has ended and been waited for is not signalled:
-                  -- its number may be another process's by now
-                  tryAny (getProcessStatus False False pid) >>= \case
-                    Right Nothing -> do
-                      void . tryAny $ Signals.signalProcess Signals.sigKILL pid
-                      void . tryAny $ getProcessStatus True False pid
-                    _ -> pure ()
-                  closeFd readEnd >> closeFd writeEnd
-            started <- ready `onException` gone
-            if started
-              then test pid ready `finally` gone
-              else do
-                gone
-                if n > 1
-                  then tries (n - 1)
-                  else assertFailure "a child was not ready, three times"
+  -- Once the child is ready for a signal, the test gets it and what waits for
+  -- it to be ready again (each wait a minute long, for a busy machine). The
+  -- child is gone afterwards.
+  let withChild :: SignalledChild -> (Process () Handle () -> IO Bool -> IO a) -> IO a
+      withChild child test = do
+        self <- getExecutablePath
+        -- on one core at a time, as ge runs (see "System.OneCapabilitySpec")
+        let config =
+              proc self ["+RTS", "-N1", "-RTS", signalledChildArgument, show child]
+                & setStdin nullStream
+                & setStdout Process.createPipe
+        withProcessTerm config \running -> flip finally (sendSignal Signals.sigKILL running) do
+          let ready = (== Just "r") <$> timeout 60000000 (hGet (getStdout running) 1)
+          unlessM ready $ do
+            ended <- getExitCode running
+            assertFailure ("the child was not ready; its exit code: " <> show ended)
+          test running ready
       -- the signal 20 to 50 ms after the child is ready, the given number of
       -- times, each when the child is ready again: the number of the first
       -- signal after which it was not, if there is one
-      eachHandled :: Signals.Signal -> Int -> ProcessID -> IO Bool -> IO (Maybe Int)
-      eachHandled signal times pid ready = go 1
+      eachHandled :: Signals.Signal -> Int -> Process () Handle () -> IO Bool -> IO (Maybe Int)
+      eachHandled signal times running ready = go 1
         where
           go n
             | n > times = pure Nothing
             | otherwise = do
                 threadDelay (pacing n)
-                Signals.signalProcess signal pid
+                sendSignal signal running
                 ready >>= bool (pure (Just n)) (go (n + 1))
+      -- how the child ended; were the signal lost, nothing would end it
+      ends :: Process stdin stdout stderr -> IO (Maybe ExitCode)
+      ends = timeout 60000000 . waitExitCode
       pacing :: Int -> Int
       pacing n = [20000, 35000, 50000] `unsafeIndex` (n `mod` 3)
-      asleep :: IO a
-      asleep = forever (threadDelay 3600000000)
   it "handles a signal at once also while the runtime collects garbage" $
-    -- the child says in the handler that it is ready again
-    inACollectingChild
-      ( \isReady -> do
-          _ <- Signals.installHandler Signals.sigUSR2 (Signals.Catch isReady) Nothing
-          isReady >> asleep
-      )
-      (eachHandled Signals.sigUSR2 40)
-      `shouldReturn` Nothing
+    withChild HandlesSignal (eachHandled Signals.sigUSR2 40) `shouldReturn` Nothing
   it "has Ctrl-C handled at once while a line is read, also while the runtime collects garbage" $
-    -- with the interpreter of the REPL: the line is read under its handler
-    -- of the interrupt signal, and the child is ready again under a new one
-    -- once the interrupt has stopped the reading
-    inACollectingChild
-      ( \isReady -> forever do
-          let noSession :: H.InputT IO x -> IO x
-              noSession _ = fail "no session"
-          E.try @H.Interrupt . runEff . runReadlineAsking noSession . withInterrupt $
-            liftIO (isReady >> asleep)
-      )
-      (eachHandled Signals.sigINT 40)
-      `shouldReturn` Nothing
-  it "ends by SIGTERM and SIGHUP at once also while the runtime collects garbage" do
-    -- with what ge ends by at these signals, each in a child of its own; it
-    -- ends by the signal, or with the exit status that stands for it when
-    -- the signal could not be raised at once
-    let endsBy signal pid _ = do
-          threadDelay (pacing (fromIntegral pid))
-          Signals.signalProcess signal pid
-          join <$> timeout 60000000 (getProcessStatus True False pid)
-        ended signal = \case
-          Just (Terminated s _) -> s == signal
-          Just (Exited (ExitFailure code)) -> code == 128 + fromIntegral signal
-          _ -> False
-        -- the first that did not end so, if one did not
-        firstNotEnded [] = pure Nothing
-        firstNotEnded (signal : signals) = do
-          outcome <-
-            inACollectingChild
-              ( \isReady -> do
-                  -- as in a program that a shell started: this process may
-                  -- have been started ignoring SIGHUP (nohup), and has
-                  -- handlers of its own
-                  for_ [Signals.sigTERM, Signals.sigHUP] \s ->
-                    Signals.installHandler s Signals.Default Nothing
-                  writes <- newGraphWrites
-                  endingBySignal endingAllowance writes (isReady >> asleep)
-              )
-              (endsBy signal)
-          if ended signal outcome
-            then firstNotEnded signals
-            else pure (Just (signal, outcome))
-    firstNotEnded [s | _ <- [1 :: Int .. 15], s <- [Signals.sigTERM, Signals.sigHUP]]
-      `shouldReturn` Nothing
+    withChild ReadsLine (eachHandled Signals.sigINT 40) `shouldReturn` Nothing
+  it "ends by SIGTERM and SIGHUP at once also while the runtime collects garbage" $
+    -- by the signal, or with the exit status that stands for it when the
+    -- signal could not be raised at once
+    for_ [(n, s) | n <- [1 :: Int .. 15], s <- [Signals.sigTERM, Signals.sigHUP]] \(n, signal) -> do
+      outcome <- withChild RunsProgram \running _ -> do
+        threadDelay (pacing n)
+        sendSignal signal running
+        ends running
+      outcome
+        `shouldSatisfy` (`elem` [Just (by signal), Just (ExitFailure (128 + fromIntegral signal))])
   it "cleans up and ends at a signal also while the runtime collects garbage" $
-    -- the signal is sent while an import or a backup copies in other threads.
-    -- Were it held for the main thread, nothing would end the child, so once
-    -- the child is told that the signal was sent, it gives up after so many
-    -- more collections.
+    -- the signal is sent while an import or a backup copies in other threads
     for_ [(n, s) | n <- [1 :: Int .. 5], s <- [Signals.sigINT, Signals.sigTERM, Signals.sigHUP]] \(n, signal) ->
-      withSystemTempDirectory "signal" \dir ->
-        bracket createPipe (\(sent, tell) -> closeFd sent >> closeFd tell) \(sent, tell) -> do
-          let made = dir </> "made"
-          outcome <-
-            inACollectingChild
-              ( \isReady -> do
-                  for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \s ->
-                    Signals.installHandler s Signals.Default Nothing
-                  _ <- forkIO do
-                    _ <- fdRead sent 1
-                    replicateM_ 1000 performMajorGC
-                    exitImmediately (ExitFailure 3)
-                  cleaningUpAtSignal $
-                    bracket_ (createDirectoryIfMissing False made) (removePathForcibly made) (isReady >> asleep)
-              )
-              \pid _ -> do
-                threadDelay (pacing n)
-                Signals.signalProcess signal pid
-                _ <- fdWrite tell "s"
-                getProcessStatus True False pid
-          remains <- doesPathExist made
-          (outcome, remains) `shouldBe` (Just (Terminated signal False), False)
-  it "ends by a signal that arrives as what it stops ends, or after" do
-    writes <- newGraphWrites
-    let -- the signal, and time for it to be passed on, counted in work
-        raised signal = Signals.raiseSignal signal >> replicateM_ 1000 performMajorGC
-        ways :: [(String, Signals.Signal -> IO ())]
-        ways =
-          [ ("as what cleans up ends", cleaningUpAtSignal . Signals.raiseSignal),
-            ("after what cleans up", \signal -> cleaningUpAtSignal (pure ()) >> raised signal),
-            ("as the program ends", endingBySignal endingAllowance writes . Signals.raiseSignal),
-            ("after the program", \signal -> endingBySignal endingAllowance writes (pure ()) >> raised signal)
-          ]
-    for_ [(way, s) | way <- ways, s <- [Signals.sigTERM, Signals.sigHUP]] \((name, run), signal) -> do
-      outcome <-
-        inACollectingChild
-          ( \isReady -> do
-              _ <- Signals.installHandler signal Signals.Default Nothing
-              isReady
-              run signal
-              replicateM_ 1000 performMajorGC
-              exitImmediately (ExitFailure 3)
-          )
-          (\pid _ -> getProcessStatus True False pid)
-      (name, outcome) `shouldBe` (name, Just (Terminated signal False))
+      withSystemTempDirectory "signal" \dir -> do
+        let made = dir </> "made"
+        outcome <- withChild (CleansUp made) \running _ -> do
+          threadDelay (pacing n)
+          sendSignal signal running
+          ends running
+        remains <- doesPathExist made
+        (outcome, remains) `shouldBe` (Just (by signal), False)
+  it "ends by a signal that arrives as what it stops ends, or after" $
+    for_ [(m, s) | m <- [minBound .. maxBound], s <- [Signals.sigTERM, Signals.sigHUP]] \(moment, signal) -> do
+      outcome <- withChild (IsSignalled moment signal) (const . ends)
+      (show moment, outcome) `shouldBe` (show moment, Just (by signal))
   it "ends by a signal that arrives before all of its handlers are installed" $
-    -- while other threads install handlers all the time, so that installing
-    -- one has to wait, which an exception could interrupt
     for_ [1 :: Int .. 5] \_ ->
-      inACollectingChild
-        ( \isReady -> do
-            for_ [Signals.sigINT, Signals.sigTERM, Signals.sigHUP] \s ->
-              Signals.installHandler s Signals.Default Nothing
-            replicateM_ 8 . forkIO . forever $
-              Signals.installHandler Signals.sigUSR1 Signals.Default Nothing
-            _ <- forkIO do
-              let untilInstalled =
-                    whenM ((== nullFunPtr) <$> systemHandler Signals.sigINT) $
-                      yield >> untilInstalled
-              untilInstalled
-              -- to the process, as one from outside is. What 'raiseSignal'
-              -- sends is for the calling thread alone: macOS shows the handler
-              -- while installing it still blocks the signal, and a signal to
-              -- this thread was then held for good
-              Signals.signalProcess Signals.sigINT =<< getProcessID
-            isReady
-            cleaningUpAtSignal asleep
-        )
-        -- were the signal lost, nothing would end the child
-        (\pid _ -> join <$> timeout 60000000 (getProcessStatus True False pid))
-        `shouldReturn` Just (Terminated Signals.sigINT False)
+      withChild IsSignalledAsItInstallsHandlers (const . ends)
+        `shouldReturn` Just (by Signals.sigINT)
   it "ends at the second Ctrl-C after what cleans up, also when it is stuck" $
     -- the handler before is given back for one signal, as the runtime has its
     -- own: the next ends a program that no exception reaches
-    inACollectingChild
-      ( \isReady -> do
-          _ <- Signals.installHandler Signals.sigINT (Signals.Catch (pure ())) Nothing
-          isReady
-          cleaningUpAtSignal (pure ())
-          Signals.raiseSignal Signals.sigINT
-          Signals.raiseSignal Signals.sigINT
-          exitImmediately (ExitFailure 3)
-      )
-      (\pid _ -> getProcessStatus True False pid)
-      `shouldReturn` Just (Terminated Signals.sigINT False)
+    withChild IsStuckAfterCleaningUp (const . ends)
+      `shouldReturn` Just (by Signals.sigINT)
   it "runs the handler of an interrupt as unmasked as what was interrupted" do
     -- with the interpreter of the REPL: under a handler that ran masked, a
     -- command would not see the next Ctrl-C
@@ -1600,7 +1579,6 @@ spec_interruptSignal = againIfGeIsKilled do
                 <*> (fromStrict <$> readFile errFile)
       asIs (arguments, environment) = ("ge", arguments, environment)
       interruptedWhen = signalledWhen Signals.sigINT
-      by signal = ExitFailure (negate (fromIntegral signal))
       bySigINT = by Signals.sigINT
       -- whether the directory has a file more than when this was first
       -- asked: a command of the line has created a node
@@ -1931,8 +1909,8 @@ spec_interruptSignal = againIfGeIsKilled do
   -- Returned is how ge ended, by itself or by the signal, and if not by the
   -- signal, what the terminal still held.
   --
-  -- Perl makes the session and then becomes ge: a process forked from this one
-  -- would have what other threads here held at that moment (see 'spec_repl').
+  -- Perl makes the session and then becomes ge: a fork of this process could
+  -- crash (see 'testsOrSignalledChild').
   let leadingItsSession :: [String] -> IO (Maybe ExitCode, ByteString)
       leadingItsSession arguments =
         withEmptyTempGraph \dir -> withSystemTempDirectory "ge-data" \dataHome -> do
@@ -1969,16 +1947,14 @@ spec_interruptSignal = againIfGeIsKilled do
                 setFdOption terminal NonBlockingRead True
                 either (const "") id <$> tryAny (fdRead terminal 4096)
           withProcessTerm leader \running -> flip finally closing do
-            let sending signal =
-                  getPid running >>= traverse_ (void . tryAny . Signals.signalProcess signal)
             -- once it has written to the terminal, and a moment more for
             -- it to get to where it waits
             _ <- timeout 60000000 (threadWaitRead terminal)
             threadDelay 500000
-            sending Signals.sigTERM
+            sendSignal Signals.sigTERM running
             ended <- timeout 60000000 (waitForGe running)
             said <- if ended == fst byTERM then pure "" else unread
-            when (isNothing ended) $ closing >> sending Signals.sigKILL
+            when (isNothing ended) $ closing >> sendSignal Signals.sigKILL running
             pure (ended, said)
       byTERM = (Just (by Signals.sigTERM), "")
   it "ends by SIGTERM in time at its prompt when it leads its session and nobody reads" $
