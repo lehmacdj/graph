@@ -3598,18 +3598,14 @@ spec_compileCopiedMeetingPoints = describe "a product may not copy a meeting poi
             )
             (mkQCGen 20261102)
             30
-        -- each path with what the rule says, and what the quick test
-        -- of the docs says
-        worked = [(p, handRefuses p, shortcutRefuses p) | p <- cases]
-        refused = [p | (p, True, _) <- worked]
+        -- each path with what the rule says
+        worked = [(p, handRefuses p) | p <- cases]
+        refused = [p | (p, True) <- worked]
     length refused `shouldSatisfy` (> 800)
-    length [() | (_, False, _) <- drop 2500 worked] `shouldSatisfy` (> 300)
+    length [() | (_, False) <- drop 2500 worked] `shouldSatisfy` (> 300)
     length (filter (any (\case P.Union {} -> True; _ -> False) . universe') refused)
       `shouldSatisfy` (> 200)
-    -- the quick test is no definition: it misses some and refuses others
-    length [() | (_, True, False) <- worked] `shouldSatisfy` (> 80)
-    length [() | (_, False, True) <- worked] `shouldSatisfy` (> 20)
-    forM_ worked \(p, refuse, _) ->
+    forM_ worked \(p, refuse) ->
       (show p, isLeft (checkCopies p)) `shouldBe` (show p, refuse)
   it "refuses a meeting point in a side of a union, and one deep in a copied conjunct" do
     -- (each tells a wrong check from the right one where the random
@@ -4296,20 +4292,8 @@ data Written
 -- The rule is worked on the product written out, round by round
 -- ('product'').
 handRefuses :: P.Path -> Bool
-handRefuses = handRule False
-
--- | The quick test of the docs, which is no definition: two groups next
--- to each other, and in one of them a conjunct with a join of its own
--- that has, at any depth, a conjunct with a @/\@@ or @!{…}@ and a fork.
--- It misses walks that a conjunct of the other group holds together,
--- and refuses where a join of the conjunct stands between the fork and
--- the @/\@@.
-shortcutRefuses :: P.Path -> Bool
-shortcutRefuses = handRule True
-
-handRule :: Bool -> P.Path -> Bool
-handRule shortcut =
-  maybe False (any (if shortcut then chain' else product' . map (False,)) . readings)
+handRefuses =
+  maybe False (any (product' . map (False,)) . readings)
     . written
     . pushBackwards
   where
@@ -4416,29 +4400,9 @@ handRule shortcut =
       WGroup cs -> [[WGroup (concatMap flat ks)] | ks <- traverse readings cs]
       WUnion relational sides -> concatMap readings sides <> [[WStep] | relational]
       x -> [[x]]
-    -- a chain apart: each of its stretches, with no group around it
-    chain' :: [Written] -> Bool
-    chain' = any (stretch False) . stretches
-    stretches c = case break isJoin c of
-      (s, []) -> [s]
-      (s, _ : rest) -> s : stretches rest
     isJoin = \case
       WJoin _ -> True
       _ -> False
-    -- a stretch, and whether a group is around it
-    stretch around s =
-      let groups = [cs | WGroup cs <- s]
-          copied = around || length groups >= 2
-       in or
-            [ if any isJoin k
-                then (copied && meeting k) || chain' k
-                else stretch copied k
-            | cs <- groups,
-              k <- cs
-            ]
-    meeting k =
-      (or [True | WJoin (Except _) <- k] && or [True | WGroup _ <- k])
-        || or [meeting k' | WGroup cs <- k, k' <- cs]
 
 -- | Every side of a union that is written is a side of its own, for @|@
 -- and for @++@: no two are one side, whether they are written the same,

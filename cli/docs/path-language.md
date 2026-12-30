@@ -1241,46 +1241,9 @@ chain starts at, and `(@/(a & b) & c)/(d & e)` is refused all the same
 To apply the rule by hand, write the products out, or picture them. If
 an `@` or `!{…}` that you wrote once appears more than once, and in
 some copy more than one walk comes into it or goes out of it, the path
-is refused. For the common case there is a quicker test. It is a
-shortcut and not the rule, and it can be wrong either way: it lets
-through some paths that are refused, and it stops at some that run.
-The kinds of path it is known to get wrong are listed after it; where
-it matters, write the products out.
-
-1. Find two groups with nothing but steps and unions between them in
-   their chain: no `@`, `@N` or `!{…}` written in that chain (one in a
-   side of a union between them does not count). (A group inside a
-   conjunct that has no join of its own counts as standing where that
-   conjunct's group stands. A side of a union whose end facing the
-   other group is an `&` counts as a group; a join of the side between
-   its `&` and that end keeps it from counting.) No such pair: the
-   shortcut says the path runs.
-2. In either group, find a conjunct with an `@` or `!{…}` and an `&`
-   next to it: in the same conjunct, at its own level, with no join
-   between the two. Found: the shortcut says the path is refused.
-3. Not found: the shortcut says the path runs.
-
-Refused, where the shortcut says it runs:
-
-- A conjunct of one group holds several walks together behind an `@N`,
-  and a conjunct of the other group has an `@` or `!{…}` facing it, as
-  in `(@1/(c & e) & b)/(x/@/w & d)`: `x/@/w` is one walk, but its copy
-  for `@1/(c & e)` is `@1/(c & e)/x/@/w`, in which `c/x` and `e/x` meet
-  at the `@`.
-- The meeting point lies in a group nested in the conjunct, past a join
-  of that conjunct, as in `(a & b)/(k/@1/(m/@/(e & f) & z) & d)`: the
-  conjunct `k/@1/(m/@/(e & f) & z)` is copied for `a` and for `b` with
-  everything in it, and `e` and `f` leave each copy of the `@`.
-- The `&` next to the `@` is in a side of a union, as in
-  `(a & b)/(((c & y) | k)/@/e & d)`.
-
-Run, where the shortcut says it is refused:
-
-- The `@` or `!{…}` stands right next to an `@N` and is one join with
-  it, as in `(a & b)/((c & y)/@/@1/e & d)`.
-- A `++` union stands between the two groups and each of its sides has
-  a join, as in `(a & b)/(x/@ ++ w/@)/((c & y)/@/e & d)`: each choice
-  puts a join of the chain between the groups.
+is refused. A conjunct is copied with everything in it, so the meeting
+point may lie deep inside, past a join of that conjunct, and the `&`
+next to it may be in a side of a union:
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2
@@ -1303,10 +1266,6 @@ This path would copy a meeting point, which has no clear meaning, so the
     groups, put a join between them: `(a & b)/@/((c & y | k)/@/e & d)`.
     Otherwise write the copies out, one conjunct for each pair.
     (CopiedMeetingPoint)
-$ ls (a & b)/((c & y)/@/@1/e & d)
-no targets
-$ ls (a & b)/(x/@ ++ w/@)/((c & y)/@/e & d)
-no targets
 ```
 
 The error names the conjunct, the join and the group that would copy
