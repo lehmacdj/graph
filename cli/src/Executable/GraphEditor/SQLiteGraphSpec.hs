@@ -1380,6 +1380,31 @@ spec_sqliteGraph = againIfGeIsKilled do
       _ <- ge dir ["-e", "mk s/name/n"]
       vi "s/name" "Author\\012"
       ("Author" `elem`) <$> contents `shouldReturn` True
+  it "says that data which vi or text stored is no text for a label" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          vi path bytes =
+            geWith [("EDITOR", "sh -c 'printf \"" <> bytes <> "\" > $0'")] dir ["-e", "at " <> path <> " vi"]
+          warnsOf :: Text -> (Int, ByteString, ByteString) -> IO ()
+          warnsOf why (code, _, err) = do
+            code `shouldBe` 0
+            for_ ["(label-not-text)", why] \part ->
+              decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
+          stores bytes = withLogGraph "ge test" (pure ()) dir \g ->
+            query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob bytes]
+              `shouldReturn` [[SQLInteger 1]]
+          label name = show plainLabelsNID <> "/" <> name
+          decomposed = "cafe\204\129" :: ByteString
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a; mk b; mk c; mk s"]
+      vi (label "a") "cafe\\314\\201\\012" >>= warnsOf "NFC"
+      stores decomposed
+      vi (label "b") "x\\000y" >>= warnsOf "U+0000"
+      stores "x\0y"
+      vi (label "c") "\\377" >>= warnsOf "UTF-8"
+      stores "\255"
+      ge dir ["-e", "at s text name ne\769e"] >>= warnsOf "NFC"
+      -- other data may be anything
+      vi "s" "cafe\\314\\201" `shouldReturn` (0, "", "")
   it "sets the data that vi edited also when the graph is rebuilt meanwhile" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

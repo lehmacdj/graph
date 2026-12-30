@@ -9,6 +9,7 @@ import DAL.FileSystemOperations.Metadata
 import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlobs)
 import DAL.Log.Check (checkSQLiteGraph)
 import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
+import DAL.Log.Labels (whyNoLabelText)
 import DAL.Log.Operation (contentHash)
 import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
@@ -2282,6 +2283,7 @@ editingCopyOfData g n version = do
         -- what another device wrote since then stays, in conflict with it
         replaceSeen edited = do
           writeDataOver n seen edited
+          traverse_ (warnOfNoLabelText n) edited
           now <- getDataContents n
           let others = filter ((/= (contentHash <$> edited)) . (.hash)) now
           unless (null others) . warnText $
@@ -2322,6 +2324,23 @@ editingCopyOfData g n version = do
         (Right (Just failure), Just e) -> throwError (OtherError failure.message <> e)
         (Right (Just failure), Nothing) -> throwError (failedAfterSaving failure)
         (Right Nothing, _) -> traverse_ throwError saved
+
+-- | Say so if the user has given a label this data for its text, and no typed text
+-- finds the label by it
+warnOfNoLabelText ::
+  (LabelledReading effs, Warn UserError :> effs) =>
+  NID -> ByteString -> Eff effs ()
+warnOfNoLabelText n bytes =
+  for_ (whyNoLabelText bytes) \why ->
+    whenM (labelsAreNodes <&&> holdsTextOfLabel n) . warnText $
+      "warning: the data of "
+        <> tshow n
+        <> " was stored as it is, but it is the text of a label, and "
+        <> why
+        <> ", so no typed text finds the label by it, and lists may show the label's id"
+        <> " instead; "
+        <> geCommand ("at " <> tshow n <> " vi")
+        <> " edits it again (label-not-text)"
 
 -- | The current node's data, or a version of it, to show it. A deletion can't
 -- be shown.
@@ -2704,6 +2723,7 @@ runCommand' open = \case
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
           (transitionsFreshVia nid label)
       writeRawData vNid bytes
+      warnOfNoLabelText vNid bytes
       traverse_ (givingType vNid) evidence
   Describe d -> runCommand' open (Text (ById Nothing descriptionLabelNID) d)
   At p0 c -> do

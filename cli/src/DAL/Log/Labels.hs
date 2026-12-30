@@ -23,6 +23,7 @@ module DAL.Log.Labels
 
     -- * Writing
     plainLabelFor,
+    whyNoLabelText,
     ensureSystemNodes,
     lacksSystemNodes,
 
@@ -241,6 +242,15 @@ labelInfos tx ns =
       | otherwise = case eitherDecodeUtf8 bytes of
           Right text | toNFC text == text -> LabelText text
           _ -> NotText
+
+-- | Why no typed text finds a label with these bytes for its text, if none does
+whyNoLabelText :: ByteString -> Maybe Text
+whyNoLabelText bytes = case eitherDecodeUtf8 bytes of
+  Left _ -> Just "it isn't UTF-8"
+  Right text
+    | '\0' `elem` text -> Just "it has the character U+0000 in it"
+    | toNFC text /= text -> Just "its characters aren't composed as in typed text (NFC)"
+    | otherwise -> Nothing
 
 -- | The plain label for a text, for a new edge: the first one by id, and a new
 -- one if there is none, whose id the action gives, and

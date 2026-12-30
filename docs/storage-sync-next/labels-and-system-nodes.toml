@@ -961,6 +961,12 @@ app = "-"
 
 [[rule]]
 section = "label-texts-on-a-device"
+text = "When `vi` or `text` stores such data as the text of a label, or a text with U+0000, `ge` warns that no typed text finds the label by it (`label-not-text`)."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says that data which vi or text stored is no text for a label"]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
 text = "For characters that both know, they must agree"
 formal = ["label-texts.json#normalization"]
 
