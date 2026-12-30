@@ -1349,7 +1349,8 @@ created 1 new node and 1 new edge
 In place of the `use:` line, `(no command was found that creates just
 this)` is printed when the step could also have gone to another new
 node, which has no name to write (`mk a & b & */c` below: `c` under the
-new `a` node or the new `b` node; write `a/c` or `b/c` instead); when
+new `a` node or the new `b` node; write `a/c` or `b/c` instead), even
+if the path would do without a name (section 8); when
 the copies of a step went different ways (`mk a/(b & c)` with two `a`
 nodes: what is written after the one `a` applies to both copies); when
 the way's side of a `|` union has no spelling as a path without
@@ -2372,6 +2373,11 @@ Each item says what the build does and what is pending or undecided.
   line ("no command was found that creates just this") because its
   alternative has no spelling as a path (4.3), besides the reasons that
   no path can express.
+- So can one with a step that could also have gone to another new node,
+  since `ge` then looks no further. At a node without edges the second
+  way of `mk (a & b/x & */x) + q` has no `use:` line, though
+  `mk a & b/x & */x` creates exactly that: the way through the new `a`
+  node creates more, and is dropped.
 - `mk` refuses some paths that it could build (4.8), and the designer
   has accepted that: a step and its reverse from one node
   (`mk a & ~a`), a join beside another conjunct with one of its labels
