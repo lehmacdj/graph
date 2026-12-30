@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Makes the buckets for ge sync, and a credential for each device. README.md
-# says how to use it.
+# Makes the buckets for ge sync, and the credential that all devices of an Apple
+# Account share. README.md says how to use it, and what to do after a theft.
 #
 # OpenTofu makes the buckets. The credentials are made here, with the API of the
-# provider, and the provider's own list of them is the only one: so a device can
-# be cut off from any computer, also if the state of OpenTofu is lost.
+# provider, and the provider's own list of them is the only one: so one can be
+# revoked from any computer, also if the state of OpenTofu is lost.
 # shellcheck disable=SC2016 # What is in single quotes is for jq.
 set -euo pipefail
 # With these, OpenTofu would log secrets.
@@ -15,13 +15,17 @@ usage() {
 usage: buckets <r2|s3|azure> <command>
 
   apply             make the bucket, or bring it in line with the configuration
-  add <device>      make a credential for a device, put it into 1Password and
-                    print the ge sync commands. For a device that has one, only
-                    print them. The device "test" stands for the separate bucket
-                    of the tests
-  revoke <device>   cut a device off; "test" removes the test bucket
-  replace <device>  cut a device off, and make it a new credential
-  devices           list the devices, with the ids of their credentials
+  add <name>        make a credential, put it into 1Password and print the ge
+                    sync commands. If there is one of that name, only print
+                    them. One, such as "shared", serves all devices of your
+                    Apple Account: iCloud Keychain brings it to them. "test"
+                    stands for the separate bucket of the tests
+  revoke <name>     end it, for every device that uses it; "test" removes the
+                    test bucket. After a theft: revoke, then take the stolen
+                    device out of your Apple Account, and only then add
+  replace <name>    end it, and make a new one at once. Not after a theft, since
+                    the stolen device could get that too
+  devices           list the credentials, with their ids
   plan              show what apply would do
   import            tell OpenTofu about a bucket that exists, if its state is lost
   init              go to tofu init, with what follows
@@ -344,7 +348,7 @@ make_credential() {
   local credential item
   if [[ $provider == azure && $(grep -c . <<<"$policies") -ge 5 ]]; then
     unfinished=
-    die "a container on Azure has at most five access policies, and it has: $(tr '\n' ' ' <<<"$policies"). Revoke a device first"
+    die "a container on Azure has at most five access policies, and it has: $(tr '\n' ' ' <<<"$policies"). Revoke one first"
   fi
   credential=$("create_credential_$provider")
   item=$(printf '%s' "$credential" |
@@ -386,14 +390,16 @@ END
   if [[ $provider == azure ]]; then id=; fi
   cat <<END
 
-On $device, if it is a Mac with the 1Password CLI:
+Store it on one device, and iCloud Keychain brings it to your others. On a Mac
+with the 1Password CLI:
   op read "op://Personal/$item/credential" |
     ge sync set-credentials --endpoint $endpoint --bucket $bucket$id
 Elsewhere, copy the credential from 1Password when ge sync or the app asks.
 
-Then sync a graph from its first device, or join it from another one:
+Then sync a graph from its first device, or join it from another one, which looks
+for it in the bucket:
   ge sync add <dir> $options
-  ge sync join <dir> <graph id> $options
+  ge sync join <dir>
 END
 }
 
@@ -438,7 +444,7 @@ revoke() {
     delete_credential
     echo "$device is cut off: $cloud has no credential of it any more."
   else
-    echo "$cloud had no credential of $device already. If the device uses another account, revoke it there."
+    echo "$cloud had no credential of $device already. If it belongs to another account, revoke it there."
   fi
   if [[ $device == test ]]; then
     unfinished="test is cut off, but its bucket is not known to be gone. Run this again."
@@ -498,7 +504,7 @@ case $command in
   add | revoke | replace)
     device=${1:-}
     if [[ $# != 1 || ! $device =~ ^[a-z][a-z0-9-]{0,30}$ ]]; then
-      die "name one device, with 1 to 31 of a-z, 0-9 and -, a letter first"
+      die "give one name, with 1 to 31 of a-z, 0-9 and -, a letter first"
     fi
     title=graph-sync-$provider-$device
     ;;

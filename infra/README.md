@@ -1,6 +1,6 @@
 # Buckets for `ge sync`
 
-This makes object storage for syncing graphs, on Cloudflare R2, Amazon S3 or Azure Blob Storage: one private bucket, and one credential for each device. You need only one provider, and R2 is the default choice. Everything goes through the script `buckets`. It makes the bucket with [OpenTofu](https://opentofu.org), and the credentials with the API of the provider.
+This makes object storage for syncing graphs, on Cloudflare R2, Amazon S3 or Azure Blob Storage: one private bucket, and one credential, which all your devices share. You need only one provider, and R2 is the default choice. Everything goes through the script `buckets`. It makes the bucket with [OpenTofu](https://opentofu.org), and the credentials with the API of the provider.
 
 ## From nothing to a synced graph, on R2
 
@@ -17,11 +17,11 @@ This makes object storage for syncing graphs, on Cloudflare R2, Amazon S3 or Azu
 4. Create the token that makes the others. You have to be a Super Administrator of the account, or have its role API Token Provisioning. In your profile, under API Tokens, choose Create Token and then a custom token. Give it two permissions, and limit it to your account: Account, Workers R2 Storage, Edit; and Account, Account API Tokens, Edit. If the second one isn't offered there, make an account token with the same two instead: Manage account, Settings, Access management, Account API tokens, Create token. Cloudflare's pages name the permission, but don't say which of the two lists has it. **This token can make tokens with other rights in the account,** so keep it only in 1Password.
 5. In the 1Password app, make an item of the type API Credential in the vault Personal, with the title `graph-sync-admin-r2`. Put the token into its field `credential`.
 6. Copy `r2/example.env.tpl` to `r2/.env.tpl`, and fill in the account id, which the R2 page shows.
-7. Make the bucket, and then the credential of this Mac. `apply` shows what it will do and asks first:
+7. Make the bucket, and then the credential. Its name, here `shared`, is only for you. `apply` shows what it will do and asks first:
 
    ```
    ./buckets r2 apply
-   ./buckets r2 add mac
+   ./buckets r2 add shared
    ```
 
 8. It ends with the commands to run, which look like this:
@@ -32,35 +32,44 @@ This makes object storage for syncing graphs, on Cloudflare R2, Amazon S3 or Azu
    ge sync add ~/Graphs/main --endpoint https://….r2.cloudflarestorage.com --bucket graphs --prefix main
    ```
 
-For another device, run `./buckets r2 add phone`. Then use the `ge sync join` command that it prints, or enter the values in the app and copy the credential from 1Password.
+**That is all for every device of your Apple Account.** iCloud Keychain brings them the credential, as it brings the keys of the graphs. On another one, choose "Join a synced graph…" in the app and tap the graph, or run `ge sync join <dir>`. Without iCloud Keychain, or on a device of another Apple Account, enter the same credential there.
 
-## Devices
+## Credentials
 
 These work the same for `r2`, `s3` and `azure`:
 
 | To | Run |
 |---|---|
-| add a device | `./buckets r2 add phone` |
-| **cut off a lost or stolen device** | `./buckets r2 revoke phone` |
-| replace the credential of a device | `./buckets r2 replace phone`, then store the new one on the device |
-| see the commands for a device again | `./buckets r2 add phone` |
-| list the devices | `./buckets r2 devices` |
+| make the credential | `./buckets r2 add shared` |
+| see the commands for it again | `./buckets r2 add shared` |
+| **end it, after a theft** | `./buckets r2 revoke shared`, and then [the other steps](#a-lost-or-stolen-device) |
+| replace it, if no device was stolen | `./buckets r2 replace shared`, then store the new one on one device |
+| list the credentials | `./buckets r2 devices` |
 
-The provider's own list of the credentials is the only one, and the script asks for it each time. So these commands work on every computer that has this directory, a filled in `.env.tpl` and 1Password, also if the bucket was made elsewhere. `revoke` says "is cut off" only once that list has no credential of the device any more. If it can't get the list, it says so and fails.
+The provider's own list of the credentials is the only one, and the script asks for it each time. So these commands work on every computer that has this directory, a filled in `.env.tpl` and 1Password, also if the bucket was made elsewhere. `revoke` says "is cut off" only once that list has no credential of that name any more. If it can't get the list, it says so and fails.
 
 If a command stops halfway, for whatever reason, run the same command again. It looks at what there is, and does the rest or says what to run.
 
-No command makes, changes or deletes the credential of a device that you didn't name. One that you disabled in the browser stays disabled.
+No command makes, changes or deletes a credential that you didn't name. One that you disabled in the browser stays disabled.
 
-Revoking is only the first step for a [lost or stolen device](../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device). AWS says that a change of IAM can take a while to reach all its servers.
+After `revoke` or `replace`, no device can sync until it has the new credential. They keep their edits and send them then. AWS says that a change of IAM can take a while to reach all its servers.
 
-After `replace`, the device can't sync until it has the new credential. It keeps its edits and sends them then.
+You can give a device a credential of its own, under another name, if it isn't in your Apple Account. Between devices that share iCloud Keychain, the one that was entered last replaces the other.
+
+## A lost or stolen device
+
+The order matters, and [the specification](../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device) says why:
+
+1. `./buckets r2 revoke shared`. On Azure, then also `./buckets azure unlock`.
+2. Take the device out of your Apple Account, in Find My or in the account's list of devices. Until then, iCloud Keychain gives it every new credential too. So don't use `replace`, which makes one at once.
+3. Only then `./buckets r2 add shared`, and enter the new credential on one of your devices.
+4. Go on with the steps of the specification: retire the device, and replace the key of each graph.
 
 **Without this Mac,** revoke in the browser, and run `revoke` later too:
 
-- R2: in the dashboard, under Manage account, Settings, Access management, Account API tokens, delete `graph-sync-<device>`.
-- S3: in the IAM console, delete the user `graph-sync-<device>`, and not only its access key. With the key, a thief can make temporary credentials, which go on working for up to 36 hours without it.
-- Azure: in the portal, open the container, then Access policy. Delete the policy `<device>-<date>-<8 letters or digits>`, such as `mac-2026-12-27-80506a92`. `mac-2-2026-12-27-b56c7839` is another device, `mac-2`. If the page has a Save button, the policy is only gone after you press it. Open the page again to see that it is.
+- R2: in the dashboard, under Manage account, Settings, Access management, Account API tokens, delete `graph-sync-shared`.
+- S3: in the IAM console, delete the user `graph-sync-shared`, and not only its access key. With the key, a thief can make temporary credentials, which go on working for up to 36 hours without it.
+- Azure: in the portal, open the container, then Access policy. Delete the policy `shared-<date>-<8 letters or digits>`, such as `shared-2026-12-27-80506a92`. `shared-2-2026-12-27-b56c7839` is another credential, `shared-2`. If the page has a Save button, the policy is only gone after you press it. Open the page again to see that it is.
 
 ## Amazon S3
 
@@ -69,7 +78,7 @@ After `replace`, the device can't sync until it has the new credential. It keeps
 3. In 1Password, make an API Credential `graph-sync-admin-s3` in Personal, with the access key id as `username` and the secret as `credential`. **This key can do everything in the AWS account,** since it can give itself any right. You can deactivate it in the console while you don't need it.
 4. Copy `s3/example.env.tpl` to `s3/.env.tpl` and fill it in.
 5. `./buckets s3 apply`
-6. `./buckets s3 add mac`
+6. `./buckets s3 add shared`
 
 ## Azure Blob Storage
 
@@ -77,12 +86,12 @@ After `replace`, the device can't sync until it has the new credential. It keeps
 2. Run `az login` as an Owner of the subscription. `az account list --output table` shows the id of each subscription.
 3. Copy `azure/example.env.tpl` to `azure/.env.tpl` and fill it in. The location needs availability zones.
 4. `./buckets azure apply`, which makes the storage account and the container.
-5. `./buckets azure add mac`. A new credential can take 30 seconds to work.
+5. `./buckets azure add shared`. A new credential can take 30 seconds to work.
 6. `az logout`
 
 Do steps 2 and 6 around every use of `./buckets azure`.
 
-**At most five devices** can use one container. The script refuses a sixth.
+A container can have five credentials at a time. The script refuses a sixth.
 
 **Never make an access policy by hand with the name of a deleted one.** That would let the old credential in again, also on a stolen device. The script chooses each name itself, with the date and random digits, so it can't happen there.
 
@@ -98,10 +107,10 @@ The credentials work for about ten years. Changing the key of the storage accoun
 | `tofu destroy`, or a setting that would replace the bucket | refused | refused | refused |
 | Deleting the bucket elsewhere | refused unless it is empty | refused unless it is empty | the account has a lock, and a deleted container can be restored for 365 days |
 
-- **If a stolen device is a worry, choose S3 or Azure.** On R2, it can delete what is in the bucket until you revoke it. On the others it can't.
-- On every provider, a stolen device can read the bucket, overwrite objects and store more of them, which costs money, until you revoke it.
-- **On Azure, it can also lock objects,** with a lease that never ends. The right to write includes that. Such a lease stays after you revoke the device, and stops all others from writing the object. `ge sync` then says that the object is locked. After `revoke`, run `./buckets azure unlock`, which ends all leases. `ge sync` itself never uses one.
-- On S3, the credentials allow only the ordinary storage class, so that nobody can move objects to an archive where they can't be read. On Azure, an account with three data centers, as here, has no such archive. The credentials that an earlier version of this script made on S3 don't have this limit: `replace` gives a device a new one.
+- **If a stolen device is a worry, choose S3 or Azure.** On R2, it can delete what is in the bucket until you revoke the credential. On the others it can't.
+- On every provider, a stolen device can read the bucket, overwrite objects and store more of them, which costs money, until you revoke the credential.
+- **On Azure, it can also lock objects,** with a lease that never ends. The right to write includes that. Such a lease stays after you revoke the credential, and stops all others from writing the object. `ge sync` then says that the object is locked. After `revoke`, run `./buckets azure unlock`, which ends all leases. `ge sync` itself never uses one.
+- On S3, the credentials allow only the ordinary storage class, so that nobody can move objects to an archive where they can't be read. On Azure, an account with three data centers, as here, has no such archive. The credentials that an earlier version of this script made on S3 don't have this limit: `replace` makes a new one.
 - R2 has no permission between "read only" and "read, write and delete", and keeps no old versions. Until you revoke it, a stolen credential can empty the bucket. `ge sync repair` then puts back what your devices hold.
 - R2 has bucket locks, which could stop this for some names. They aren't used, since they also refuse to write an object again that is there already, and `ge sync` does that when it tries an upload again.
 - On Azure, blobs have no soft delete, since versions protect them already. It would only help against an administrator who deletes single versions.
@@ -117,7 +126,7 @@ The credentials work for about ten years. Changing the key of the storage accoun
 | Administrator's credential for R2 or S3 | 1Password. `op run` gives it to OpenTofu, `aws` or a short script around `curl` as an environment variable while that runs |
 | Administrator's sign-in for Azure | in `~/.azure`, **as a plain file**, from `az login` until `az logout`. The Azure CLI encrypts it only on Windows |
 | Passphrase of the state | 1Password, item `graph-sync-state` |
-| Credential of a device | 1Password, item `graph-sync-<provider>-<device>`, and the Keychain of the device |
+| Credential of the bucket | 1Password, item `graph-sync-<provider>-shared`, and iCloud Keychain, so every device of the Apple Account |
 | Keys of the Azure storage account | the state, and Azure |
 
 The state is `<provider>/terraform.tfstate`. OpenTofu writes it only encrypted (AES-GCM, with a key from the passphrase), and git ignores it. The script passes secrets through pipes, never as arguments, and prints none. `tofu state pull` would print those in the state, so don't run it by hand.
@@ -157,6 +166,6 @@ Azure uses ZRS, with copies in three data centers. LRS would keep them in one, f
 - `./buckets r2 plan` shows what `apply` would do.
 - To update a provider, run `./buckets r2 init -upgrade`, then `tofu providers lock -platform=darwin_arm64 -platform=linux_amd64` in its directory, `./test`, and `./buckets r2 plan`. Commit `.terraform.lock.hcl`.
 
-Each provider is a configuration of its own, so using one needs no account at the others. The credentials aren't in OpenTofu. It would know only those in its own state, so a device couldn't be cut off without that file, and it would keep their secrets there. For Azure's access policies, OpenTofu has no provider that can make them.
+Each provider is a configuration of its own, so using one needs no account at the others. The credentials aren't in OpenTofu. It would know only those in its own state, so none could be revoked without that file, and it would keep their secrets there. For Azure's access policies, OpenTofu has no provider that can make them.
 
 An earlier version did have the credentials for R2 and S3 in the state. They go on working. The next `apply` makes OpenTofu forget them ("… to forget"), without deleting them.

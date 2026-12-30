@@ -356,7 +356,7 @@ for provider in r2 s3; do
   [[ $(item $provider-mac username) != "$mac" ]] || fail "nothing was replaced"
 
   refuses yes usage "$provider" output -json credentials
-  refuses yes "name one device" "$provider" add 'x"y'
+  refuses yes "give one name" "$provider" add 'x"y'
   refuses yes "nothing more" "$provider" apply -refresh-only
   echo "$provider passes"
 done
