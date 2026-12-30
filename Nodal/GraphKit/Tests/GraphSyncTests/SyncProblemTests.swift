@@ -191,6 +191,23 @@ import Testing
             == "Getting the graph, 30% read")
         #expect(line { $0.history = HistoryProgress(read: 0, total: 0) } == "Getting the graph")
         #expect(line { $0.isSynced = false } == "Not synced")
+        typealias Files = EngineActivity.Files
+        let large = Files(done: 0, all: 2, size: .init(done: 120_400_000, all: 800_000_000))
+        let small = Files(done: 4, all: 12, size: .init(done: 5_000, all: 90_000))
+        #expect(line { ($0.unsent, $0.activity.sending) = (1, large) }
+            == "Sending 1 change, 120 of 800 MB")
+        #expect(line { ($0.unsent, $0.activity.sending) = (3, small) }
+            == "Sending 3 changes, 4 of 12 files")
+        // Files that a repair brings back, and that no change waits for.
+        #expect(line { $0.activity.sending = small } == "Sending files, 4 of 12 files")
+        #expect(line { ($0.isRepairing, $0.activity.sending) = (true, large) }
+            == "Repairing the bucket, 120 of 800 MB")
+        #expect(line { $0.activity.receiving = Files(done: 40, all: 300) }
+            == "Receiving files, 40 of 300")
+        #expect(line { ($0.unsent, $0.activity) = (1, .init(sending: large, receiving: large)) }
+            == "Sending 1 change, 120 of 800 MB")
+        #expect(EngineActivity.Size(done: 1_250_000, all: 4_000_000).shown == "1.2 of 4.0 MB")
+        #expect(EngineActivity.Size(done: 0, all: 12_000_000_000).shown == "0 of 12 GB")
         #expect(line { ($0.isSynced, $0.unreadableEntry) = (false, "x") }
             == "The sync configuration can't be read")
         #expect(line { $0.isRebuilding = true }
@@ -213,6 +230,18 @@ import Testing
         #expect(line { $0.lastErrors = [offline] } == "No connection")
         #expect(line { ($0.lastErrors, $0.unsent) = ([offline], 3) }
             == "No connection, 3 unsynced changes")
+        for (seconds, retry) in [
+            (240, "retry in 4 minutes"), (181, "retry in 4 minutes"), (61, "retry in 2 minutes"),
+            (60, "retry within a minute"), (3_600, "retry in an hour"),
+        ] {
+            let time = Int64((Self.now.timeIntervalSince1970 + Double(seconds)) * 1_000)
+            #expect(line { ($0.lastErrors, $0.unsent, $0.activity.nextTry) = ([offline], 3, time) }
+                == "No connection. 3 unsynced changes, \(retry)")
+            #expect(line { ($0.lastErrors, $0.activity.nextTry) = ([offline], time) }
+                == "No connection, \(retry)")
+            #expect(line { $0.activity.nextTry = time } == "Up to date, 1 minute ago")
+        }
+        #expect(line { ($0.lastErrors, $0.activity.nextTry) = ([offline], 1) } == "No connection")
         #expect(line { ($0.lastErrors, $0.unsent) = (["something (x)"], 100_000) }
             == "Syncing failed, at least 100000 unsynced changes")
         #expect(line { ($0.lastErrors, $0.history) = ([offline], HistoryProgress(read: 1, total: 2)) }

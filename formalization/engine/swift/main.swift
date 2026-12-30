@@ -185,7 +185,7 @@ final class Requests: ObjectStore, @unchecked Sendable {
 
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult {
         try await request(key) {
             try await bucket.put(key, content, if: condition, onProgress: onProgress)

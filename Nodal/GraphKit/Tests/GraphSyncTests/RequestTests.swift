@@ -764,7 +764,7 @@ private actor SlowEntry: GraphEntry {
             while hangs.value, key.contains("/blobs/") {
                 if isMoving {
                     clock.advance(by: .seconds(30))
-                    onProgress()
+                    onProgress(1)
                 }
                 try await Task.sleep(for: .milliseconds(5))
             }

@@ -115,6 +115,7 @@ public actor SyncEngine {
     private var discoveryFailed = false
     /// The request for a look that this cycle has still to answer.
     private var askedLook: Int64?
+    private let activity: ActivityReport
 
     /// What there was to send at one moment. A file that is done can make a change
     /// ready, so it counts like a new change.
@@ -161,6 +162,7 @@ public actor SyncEngine {
             store: store, keyStore: keys, bucket: bucket, prefix: remote.prefix,
             retries: options.retries)
         self.options = options
+        activity = ActivityReport(store, options)
     }
 
     // MARK: One cycle
@@ -420,7 +422,9 @@ public actor SyncEngine {
                     remote: remote, store: store, cache: options.cache,
                     requestsInFlight: options.fetchesInFlight, now: options.now,
                     problem: problems[.downloads]?.first
-                ) { [cycleSignals] in cycleSignals.continuation.yield() },
+                ) { [cycleSignals] in
+                    cycleSignals.continuation.yield()
+                } filesBegan: { [activity] in activity.filesChanged() },
                 repair: BucketRepair(
                     remote: remote, store: store, files: files, mostFiles: options.filesOfRepair))
             // The discovery that is due now says whether the bucket can be read.
@@ -939,6 +943,12 @@ public actor SyncEngine {
             }
             group.addTask { await self.runWants() }
             group.addTask { await self.runFiles() }
+            group.addTask { [activity] in
+                await activity.run {
+                    (sending: await self.parts?.files.activity,
+                     receiving: await self.parts?.transfers.activity)
+                }
+            }
             await runCycles()
             group.cancelAll()
         }
@@ -992,10 +1002,29 @@ public actor SyncEngine {
             }
             current = nil
             if isLast || newerDatabase != nil { return }
+            try? await activity.setNextTry(in: await nextTry(after: cycle).map { $0 - options.now() })
             wantSignals.continuation.yield()
             fileSignals.continuation.yield()
             timer = alarm(cycle.next, cycleSignals.continuation)
         }
+    }
+
+    /// When something is tried again that has failed. Nil if nothing has, or if only the user can help.
+    private func nextTry(after cycle: Cycle) async -> ContinuousClock.Instant? {
+        if cycle.next == nil { return nil }
+        var times: [ContinuousClock.Instant?] = []
+        for (work, errors) in problems where !errors.isEmpty {
+            switch work {
+            case .database, .updating, .applying: times.append(cycle.next)
+            case .discovery: times.append(nextDiscovery)
+            case .downloads: times.append(await parts?.transfers.nextRetry ?? nextDiscovery)
+            case .upload: times.append(uploadTime())
+            case .files: times.append(await parts?.files.nextRetry)
+            case .repair: times.append(nextRepair)
+            case .rejoining: break
+            }
+        }
+        return times.compactMap(\.self).min()
     }
 
     private func runWants() async {
@@ -1007,6 +1036,7 @@ public actor SyncEngine {
             // pinned files don't come. Only the database can fail here, and it is asked
             // again when it changes.
             timer = alarm(try? await serveWants(), wantSignals.continuation)
+            activity.filesChanged()
         }
     }
 
@@ -1018,7 +1048,9 @@ public actor SyncEngine {
         for await _ in fileSignals.stream {
             timer?.cancel()
             // Only the database can fail here. Each cycle gives a signal too.
-            guard let (files, _) = try? await startFiles() else { continue }
+            let started = try? await startFiles()
+            activity.filesChanged()
+            guard let (files, _) = started else { continue }
             timer = alarm(await files.nextRetry, fileSignals.continuation)
         }
     }

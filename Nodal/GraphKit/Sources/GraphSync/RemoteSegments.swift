@@ -182,6 +182,8 @@ struct ObjectParts: Sendable {
     private var opener: EnvelopeOpener
     private var start: Int64 = 0
 
+    var progress: EngineActivity.Size { .init(done: start, all: info.size) }
+
     init(_ name: ObjectName, of info: ObjectInfo, partSize: Int64, keys: GraphKeys) throws {
         (self.name, self.info, self.partSize) = (name, info, partSize)
         opener = try EnvelopeOpener(name: name, length: Int(info.size), keys: keys)

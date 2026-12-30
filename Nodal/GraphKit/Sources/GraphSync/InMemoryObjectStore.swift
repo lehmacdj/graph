@@ -82,7 +82,7 @@ public actor InMemoryObjectStore: ObjectStore {
 
     public func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) throws -> WriteResult {
         try perform(.put, key) {
             let current = objects[key]

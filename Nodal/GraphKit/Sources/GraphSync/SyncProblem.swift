@@ -279,8 +279,10 @@ extension GraphSyncState {
         }
         guard isSynced else { return problem?.short ?? "Not synced" }
         if let problem {
-            let separator = problem.short.contains(",") ? ". " : ", "
-            return [problem.short, unsynced].compactMap(\.self).joined(separator: separator)
+            let rest = [unsynced, problem.code == "sync-error" ? retry(now) : nil].compactMap(\.self)
+            if rest.isEmpty { return problem.short }
+            let separator = rest.count > 1 || problem.short.contains(",") ? ". " : ", "
+            return problem.short + separator + rest.joined(separator: ", ")
         }
         if work == nil, missing > 0 {
             return "The bucket lacks \(Self.changes(missing)) that this device holds"
@@ -296,14 +298,37 @@ extension GraphSyncState {
             return "Getting the graph" + (history.percent.map { ", \($0)% read" } ?? "")
         }
         if isRepairing {
-            return ["Repairing the bucket", unsynced].compactMap(\.self).joined(separator: ", ")
+            return ["Repairing the bucket", unsynced, activity.sending.map(Self.progress)]
+                .compactMap(\.self).joined(separator: ", ")
         }
-        if let unsent, unsent > 0 { return "Sending \(Self.changes(unsent))" }
+        if let unsent, unsent > 0 {
+            return ["Sending \(Self.changes(unsent))", activity.sending.map(Self.progress)]
+                .compactMap(\.self).joined(separator: ", ")
+        }
+        if let files = activity.sending { return "Sending files, \(Self.progress(files))" }
+        if let files = activity.receiving { return "Receiving files, \(Self.progress(files))" }
         return lastLook == nil && lastSynced == nil ? "Not synced yet" : nil
     }
 
     private var unsynced: String? {
         unsent.flatMap { $0 == 0 ? nil : Self.changes($0, "unsynced") }
+    }
+
+    /// Such as "120 of 800 MB", or "4 of 12 files" if they are small, or "4 of 12" if nobody knows how
+    /// large they are.
+    private static func progress(_ files: EngineActivity.Files) -> String {
+        guard let size = files.size else { return "\(files.done) of \(files.all)" }
+        return size.all < 1_000_000
+            ? "\(files.done) of \(files.all) file\(files.all == 1 ? "" : "s")" : size.shown
+    }
+
+    private func retry(_ now: Date) -> String? {
+        guard let time = activity.nextTry else { return nil }
+        let wait = Double(time) / 1_000 - now.timeIntervalSince1970
+        if wait <= 0 { return nil }
+        let minutes = Int((wait / 60).rounded(.up))
+        return minutes == 1 ? "retry within a minute"
+            : minutes < 60 ? "retry in \(minutes) minutes" : "retry in an hour"
     }
 
     /// Such as "yesterday, 23:10".
@@ -328,6 +353,19 @@ extension GraphSyncState {
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = Locale(identifier: "en_US")
         return formatter.localizedString(for: date, relativeTo: now)
+    }
+}
+
+extension EngineActivity.Size {
+    /// Both in the unit of the whole, such as "120 of 800 MB".
+    public var shown: String {
+        let (unit, name) = all >= 1_000_000_000 ? (1e9, "GB") : (1e6, "MB")
+        let digits = Double(all) / unit < 10 ? 1 : 0
+        func shown(_ bytes: Int64) -> String {
+            (Double(bytes) / unit).formatted(
+                .number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US")))
+        }
+        return "\(shown(done)) of \(shown(all)) \(name)"
     }
 }
 

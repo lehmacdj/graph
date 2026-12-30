@@ -1,4 +1,6 @@
 import GraphEncryption
+import GraphLogStore
+import Synchronization
 
 /// The files that `FileUploads` knows. Whenever one ends, the engine asks which is next and
 /// what is wrong, and there can be very many. So the answers are kept as the files change,
@@ -14,6 +16,8 @@ struct FilesToUpload {
         var isOfRepair = false
         var outcome: Outcome?
         var upload: Task<Void, Never>?
+        /// How much of it has gone up, while that is known.
+        var sent: SentBytes?
         var failure: Failure?
         var failures = 0
         /// After a failure, it isn't tried before this.
@@ -36,7 +40,32 @@ struct FilesToUpload {
         }
     }
 
+    /// Grows while a request sends a file.
+    final class SentBytes: Sendable {
+        private let value = Mutex<Int64>(0)
+        var bytes: Int64 { value.withLock { $0 } }
+        func set(_ bytes: Int64) { value.withLock { $0 = bytes } }
+    }
+
+    struct Total: Equatable {
+        var files = 0
+        var bytes: Int64 = 0
+
+        static func += (total: inout Total, file: File) {
+            total.files += 1
+            total.bytes += file.size
+        }
+        static func -= (total: inout Total, file: File) {
+            total.files -= 1
+            total.bytes -= file.size
+        }
+    }
+
     private(set) var all: [ContentHash: File] = [:]
+    /// Those that aren't settled.
+    private(set) var left = Total()
+    /// Those that were settled since somebody began to count.
+    var done = Total()
     private(set) var inFlight: Set<ContentHash> = []
     /// Why files failed, each with the first change that names it. A failure stays until the
     /// file is settled, also while it is tried again.
@@ -63,6 +92,11 @@ struct FilesToUpload {
                 default: break
                 }
             }
+            if let old, old.outcome == nil {
+                left -= old
+                if let newValue, newValue.outcome != nil { done += newValue }
+            }
+            if let newValue, newValue.outcome == nil { left += newValue }
             keep(\.inFlight) { $0.upload != nil }
             keep(\.ofRepair, \.isOfRepair)
             keep(\.unneeded) { $0.outcome != nil && $0.changes.isEmpty }

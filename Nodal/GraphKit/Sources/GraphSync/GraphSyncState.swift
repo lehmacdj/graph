@@ -28,6 +28,8 @@ public struct GraphSyncState: Sendable, Equatable {
     /// How many changes the bucket lacks that this device has and that count as sent, by the last
     /// complete listing, also if the user dismissed the notice of them.
     public var missing = 0
+    /// Empty while no engine runs.
+    public var activity = EngineActivity()
     /// Whether the bucket is being repaired. The upload of a first sync, which works like that,
     /// doesn't count.
     public var isRepairing = false
@@ -87,6 +89,7 @@ public struct GraphSyncState: Sendable, Equatable {
         notices = try await store.notices()
         guard isSynced else { return }
         isRunning = try entry?.isStopped != true && EngineLock.isHeld(graph: store.directory)
+        if isRunning { activity = try await store.activity() }
         lastSynced = try await store.devices().first { $0.device == state.device }.map {
             Date(timeIntervalSince1970: Double($0.seen) / 1_000)
         }

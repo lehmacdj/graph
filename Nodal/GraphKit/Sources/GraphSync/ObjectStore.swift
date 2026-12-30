@@ -106,10 +106,10 @@ public protocol ObjectStore: Sendable {
     /// Writes an object if `condition` holds, checked atomically with the
     /// write.
     /// - Parameter onProgress: called when a part of the content has been sent, by a
-    ///   store for which that takes time.
+    ///   store for which that takes time, with the number of bytes that have been.
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult
     /// Reads an object, unless it is still the version `known`. Of one with
     /// more bytes than `limit`, if there is a limit, it gives only the size. A
@@ -139,13 +139,13 @@ extension ObjectStore {
     public func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition
     ) async throws -> WriteResult {
-        try await put(key, content, if: condition, onProgress: {})
+        try await put(key, content, if: condition) { _ in }
     }
 
     /// Writes an object whatever is there, and gives its new version.
     @discardableResult
     public func put(
-        _ key: String, _ content: ObjectContent, onProgress: @escaping @Sendable () -> Void = {}
+        _ key: String, _ content: ObjectContent, onProgress: @escaping @Sendable (Int64) -> Void = { _ in }
     ) async throws -> ETag {
         switch try await put(key, content, if: .none, onProgress: onProgress) {
         case .written(let etag): return etag

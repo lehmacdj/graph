@@ -223,12 +223,31 @@ actor FileUploads {
     /// larger than this, only one is uploaded at a time, and the others pass it.
     static let largeSize: Int64 = 16 * 1_024 * 1_024
 
+    /// What is under way, with all that waits. Nil while nothing is.
+    var activity: EngineActivity.Files? {
+        if files.inFlight.isEmpty { return nil }
+        var sent = files.done.bytes
+        var large: [EngineActivity.File] = []
+        for hash in files.inFlight.sorted() {
+            guard let file = files[hash] else { continue }
+            // An envelope is a little larger than its content.
+            let size = EngineActivity.Size(done: min(file.sent?.bytes ?? 0, file.size), all: file.size)
+            sent += size.done
+            if file.size > Self.smallSize { large.append(.init(hash: hash.hex, size: size)) }
+        }
+        return EngineActivity.Files(
+            done: files.done.files, all: files.done.files + files.left.files,
+            size: .init(done: sent, all: files.done.bytes + files.left.bytes), large: large)
+    }
+
     /// Begins with as many files as may be in flight. To be called again after
     /// each progress.
     /// - Returns: false if none are in flight, so that there is nothing to do.
     @discardableResult
     func startDue() -> Bool {
         guard !isStopped else { return !files.inFlight.isEmpty }
+        // Between two large files, none is in flight. A file that can't be read may stay for ever.
+        if files.inFlight.isEmpty, files.left.files == blocked.count { files.done = .init() }
         let now = options.now()
         while files.inFlight.count < options.filesInFlight, let next = files.next(at: now) {
             start(next)
@@ -286,10 +305,12 @@ actor FileUploads {
     // MARK: One file
 
     private func start(_ hash: ContentHash) {
+        let sent = FilesToUpload.SentBytes()
+        files[hash]?.sent = sent
         files[hash]?.upload = Task {
             let result: Result<Outcome, any Error>
             do {
-                result = .success(try await upload(hash))
+                result = .success(try await upload(hash, sent))
             } catch {
                 result = .failure(error)
             }
@@ -303,7 +324,7 @@ actor FileUploads {
             files[hash] = file
             settleRepair(of: hash)
         }
-        file.upload = nil
+        (file.upload, file.sent) = (nil, nil)
         switch result {
         case .success(let outcome):
             (file.outcome, file.failure, file.retry) = (outcome, nil, nil)
@@ -324,11 +345,13 @@ actor FileUploads {
         onProgress()
     }
 
-    private func upload(_ hash: ContentHash) async throws -> Outcome {
+    private func upload(
+        _ hash: ContentHash, _ sent: FilesToUpload.SentBytes
+    ) async throws -> Outcome {
         let isListed = try await store.hasListedBlob(tag(hash))
         if isListed == true { return .inBucket }
         if isListed == nil, try await remote.has(hash) { return .inBucket }
-        if try await remote.upload(hash, from: blobs, cache: options.cache) {
+        if try await remote.upload(hash, from: blobs, cache: options.cache, onSent: sent.set) {
             try await store.addUploadedBlob(tag(hash))
             return .inBucket
         }

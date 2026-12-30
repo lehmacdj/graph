@@ -135,6 +135,8 @@ enum SyncStateKey {
     static let lookRequested = "look_requested"
     /// See `LookAnswer`.
     static let lookAnswer = "look_answer"
+    /// See `EngineActivity`.
+    static let activity = "activity"
     /// See `UnusableObjects`.
     static let unusableObjects = "unusable_objects"
     /// Changes, as ranges of their numbers in JSON.

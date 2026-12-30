@@ -95,7 +95,7 @@ final class Bucket: ObjectStore {
 
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult {
         let size = switch content {
         case .data(let data): data.count

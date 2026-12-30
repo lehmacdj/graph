@@ -855,6 +855,66 @@ import Testing
         #expect(isAsked.value && begun.value == 40)
     }
 
+    /// It was waiting for its turn as a pinned one.
+    @Test(.timeLimit(.minutes(5))) func countsAFileOnceThatAClientWantsToo() async throws {
+        let store = try makeStore()
+        let hashes = try await pin(Self.small(3), in: store)
+        let front = HookedStore(bucket), begun = Shared<[String]>([]), isHeld = Shared(true)
+        front.before { _, key in
+            begun.change { $0.append(key) }
+            while isHeld.value { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        let transfers = transfers(store, front, requestsInFlight: 1)
+        let task = Task { try await transfers.serveWants() }
+        while begun.value.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await transfers.activity?.all == 3)
+        let wanted = try #require(hashes.first { key($0) != begun.value[0] })
+        try await store.want(wanted)
+        while begun.value.count < 2 { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(await transfers.activity?.all == 3)
+        isHeld.change { $0 = false }
+        #expect(try await task.value == nil)
+    }
+
+    /// With each file that ends, those that clients ask for are taken out of all that wait.
+    @Test func takesOutAFileWithoutLookingAtTheOthers() {
+        struct File: Hashable {
+            let number: Int
+            let comparisons: Shared<Int>
+
+            static func == (a: Self, b: Self) -> Bool {
+                a.comparisons.change { $0 += 1 }
+                return a.number == b.number
+            }
+            func hash(into hasher: inout Hasher) { hasher.combine(number) }
+        }
+        let comparisons = Shared(0), all = 10_000
+        var waiting = WaitingFiles((1...all).map { File(number: $0, comparisons: comparisons) })
+        var came: [Int] = []
+        while let file = waiting.popFirst() {
+            came.append(file.number)
+            waiting.remove(File(number: all + 1, comparisons: comparisons))
+            if file.number == 1 { waiting.remove(File(number: 3, comparisons: comparisons)) }
+            #expect(waiting.count == all - came.count - 1)
+        }
+        #expect(came == (1...all).filter { $0 != 3 })
+        #expect(comparisons.value < 10 * all, "\(comparisons.value)")
+    }
+
+    /// The time that is shown with why pinned files don't come.
+    @Test func whenPinnedOnesAreTriedAgain() async throws {
+        let store = try makeStore(), start = ContinuousClock.now
+        _ = try await pin(Self.small(1), in: store)
+        let front = HookedStore(bucket)
+        front.before { _, _ in
+            throw ObjectStoreError.http(status: 503, code: "SlowDown", message: "", request: "GET")
+        }
+        let transfers = transfers(store, front, now: { start })
+        #expect(try await transfers.serveWants() == start + .seconds(30))
+        #expect(await transfers.problem != nil)
+        #expect(await transfers.nextRetry == start + .seconds(30))
+    }
+
     /// If the disk is slow, only so many files wait there for being stored.
     @Test func fewWaitForASlowDisk() async throws {
         let store = try makeStore()
@@ -1061,7 +1121,7 @@ private struct DamagingStore: ObjectStore {
 
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult { try await bucket.put(key, content, if: condition) }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
         let result = try await bucket.get(key, unless: known, limit: limit)
@@ -1096,7 +1156,7 @@ private struct ReplacingStore: ObjectStore {
 
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult { try await bucket.put(key, content, if: condition) }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
         try await bucket.get(key, unless: known, limit: limit)

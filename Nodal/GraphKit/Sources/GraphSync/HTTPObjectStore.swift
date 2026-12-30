@@ -85,7 +85,7 @@ extension HTTPObjectStore {
 
     package func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult {
         let body = switch content {
         case .data(let data): data
@@ -253,7 +253,7 @@ package struct HTTPTransport: Sendable {
     /// - Returns: also whether the answer has its whole body.
     func send(
         _ request: URLRequest, content: ObjectContent? = nil, limit: Int64,
-        describedAs description: String, onProgress: @escaping @Sendable () -> Void = {}
+        describedAs description: String, onProgress: @escaping @Sendable (Int64) -> Void = { _ in }
     ) async throws -> (HTTPAnswer, isWhole: Bool) {
         let delegate = RequestDelegate(onProgress: onProgress)
         var data: Data?
@@ -311,7 +311,7 @@ package struct HTTPTransport: Sendable {
 
     func send(
         _ request: URLRequest, content: ObjectContent? = nil, describedAs description: String,
-        onProgress: @escaping @Sendable () -> Void = {}
+        onProgress: @escaping @Sendable (Int64) -> Void = { _ in }
     ) async throws -> HTTPAnswer {
         try await send(
             request, content: content, limit: .max, describedAs: description,
@@ -380,14 +380,14 @@ private final class FlatXMLCollector: NSObject, XMLParserDelegate {
 /// Follows how the content of one request is sent, and keeps the request where it is: a
 /// redirect could take what it has to another host, and no service that works sends one.
 private final class RequestDelegate: NSObject, URLSessionTaskDelegate {
-    private let onProgress: @Sendable () -> Void
+    private let onProgress: @Sendable (Int64) -> Void
 
-    init(onProgress: @escaping @Sendable () -> Void) { self.onProgress = onProgress }
+    init(onProgress: @escaping @Sendable (Int64) -> Void) { self.onProgress = onProgress }
 
     func urlSession(
         _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
         totalBytesSent: Int64, totalBytesExpectedToSend: Int64
-    ) { onProgress() }
+    ) { onProgress(totalBytesSent) }
 
     func urlSession(
         _ session: URLSession, task: URLSessionTask,

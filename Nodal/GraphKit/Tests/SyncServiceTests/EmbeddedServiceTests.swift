@@ -86,7 +86,7 @@ private final class HangingBucket: ObjectStore {
 
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult {
         if hangs.withLock({ $0 }) {
             isHanging.withLock { $0 = true }

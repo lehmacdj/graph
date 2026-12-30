@@ -14,16 +14,19 @@ extension RemoteGraph {
     /// - Returns: false if there is no intact file of it here. That includes one
     ///   that changes again and again while it is sealed.
     /// - Parameter isIntact: for tests, which change the file right after it.
+    /// - Parameter onSent: called with the number of bytes that have been sent.
     func upload(
         _ blob: ContentHash, from blobs: ContentStore, cache: URL,
-        isIntact: (@Sendable (ContentHash) throws -> Bool)? = nil
+        isIntact: (@Sendable (ContentHash) throws -> Bool)? = nil,
+        onSent: @escaping @Sendable (Int64) -> Void = { _ in }
     ) async throws -> Bool {
         let isIntact = isIntact ?? blobs.isIntact
         for _ in 1...2 {
             guard try isIntact(blob) else { return false }
             do {
                 try await putSealed(
-                    blobs.url(for: blob), as: .blob(keys.blobTag(blob)), cache: cache)
+                    blobs.url(for: blob), as: .blob(keys.blobTag(blob)), cache: cache,
+                    onSent: onSent)
                 return true
             } catch SealingError.contentChanged {
                 // Whether that is damage is for another look at the file to say.
@@ -33,11 +36,14 @@ extension RemoteGraph {
     }
 
     /// Seals a file into another, and uploads that.
-    func putSealed(_ file: URL, as name: ObjectName, cache: URL) async throws {
+    func putSealed(
+        _ file: URL, as name: ObjectName, cache: URL,
+        onSent: @escaping @Sendable (Int64) -> Void = { _ in }
+    ) async throws {
         let sealed = cache.appending(path: "sealed-\(UUID().uuidString)")
         defer { unlink(sealed.path) }
         try seal(file, to: sealed, as: name)
-        try await put(.file(sealed), as: name)
+        try await put(.file(sealed), as: name, onSent: onSent)
     }
 
     private func seal(_ file: URL, to sealed: URL, as name: ObjectName) throws {
@@ -53,11 +59,17 @@ extension RemoteGraph {
 
     /// Writes an object whose name holds one plaintext, so it may be sent again
     /// when it isn't clear whether it arrived.
-    func put(_ content: ObjectContent, as name: ObjectName) async throws {
+    func put(
+        _ content: ObjectContent, as name: ObjectName,
+        onSent: @escaping @Sendable (Int64) -> Void = { _ in }
+    ) async throws {
         var attempt = 0
         while true {
             do {
-                try await store.put(key(name), content, onProgress: onProgress)
+                try await store.put(key(name), content) { [onProgress] in
+                    onProgress()
+                    onSent($0)
+                }
                 return
             } catch let error as ObjectStoreError where error.mayHaveWritten {
                 attempt += 1
@@ -65,6 +77,28 @@ extension RemoteGraph {
                 try await retries.pause(attempt)
             }
         }
+    }
+}
+
+/// Files in their order, of which any can be taken out. There can be very many, so nothing here walks
+/// through them.
+struct WaitingFiles<Hash: Hashable> {
+    /// The first one last, with those that were taken out.
+    private var order: [Hash] = []
+    private var left: Set<Hash> = []
+
+    init(_ hashes: [Hash] = []) { (order, left) = (hashes.reversed(), Set(hashes)) }
+
+    var count: Int { left.count }
+    var isEmpty: Bool { left.isEmpty }
+
+    mutating func remove(_ hash: Hash) { left.remove(hash) }
+
+    mutating func popFirst() -> Hash? {
+        while let hash = order.popLast() {
+            if left.remove(hash) != nil { return hash }
+        }
+        return nil
     }
 }
 
@@ -97,6 +131,9 @@ public actor BlobTransfers {
     /// Why pinned files don't come, for the graph's status, as nobody waits for one of them.
     private(set) var problem: (any Error)?
     private let problemBeganOrEnded: @Sendable () -> Void
+    /// What is under way.
+    private(set) var activity: EngineActivity.Files?
+    private let filesBegan: @Sendable () -> Void
     private var pinned = PinnedFiles()
 
     /// - Parameter requestsInFlight: how many requests are made at once, or twice as many while
@@ -112,7 +149,8 @@ public actor BlobTransfers {
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
-        problem: (any Error)? = nil, problemBeganOrEnded: @escaping @Sendable () -> Void = {}
+        problem: (any Error)? = nil, problemBeganOrEnded: @escaping @Sendable () -> Void = {},
+        filesBegan: @escaping @Sendable () -> Void = {}
     ) {
         self.remote = remote
         self.store = store
@@ -120,6 +158,14 @@ public actor BlobTransfers {
         self.requestsInFlight = requestsInFlight
         (self.now, self.sleep) = (now, sleep)
         (self.problem, self.problemBeganOrEnded) = (problem, problemBeganOrEnded)
+        self.filesBegan = filesBegan
+    }
+
+    /// When the first of the pinned files that didn't come is asked for again. Nil if that waits for
+    /// `goOn`.
+    var nextRetry: ContinuousClock.Instant? {
+        failuresInARow >= Discovery.failuresInARow
+            ? nil : failures.keys.compactMap { retries[$0] }.min()
     }
 
     /// The bucket has answered a discovery. The next `serveWants` asks for pinned files again.
@@ -170,10 +216,12 @@ public actor BlobTransfers {
     /// - Returns: when to call this again because of blobs that failed.
     public func serveWants() async throws -> ContinuousClock.Instant? {
         let changes = await store.changes()
+        defer { activity = nil }
         return try await withThrowingTaskGroup(of: Event.self) { group in
             // What is wanted and isn't under way, the first one last. There can be very many
             // pinned ones, so they aren't all read again after each download.
-            var (asked, waiting): ([BlobWant], [BlobWant]) = ([], [])
+            var asked: [BlobWant] = []
+            var waiting = WaitingFiles<ContentHash>()
             // When the first of the clients' files that failed is due, if nothing is answered before.
             var nextAsked: ContinuousClock.Instant?
             // For which of these times there is an alarm. Those for others still ring.
@@ -189,6 +237,9 @@ public actor BlobTransfers {
             var begun: Set<ContentHash> = []
             var arrived: [Download] = []
             var (isStoring, isListening, hasChanged) = (false, false, true)
+            // For `activity`.
+            var countOfStored = 0
+            var sizes: [ContentHash: EngineActivity.Size] = [:]
 
             func request(_ download: Download) {
                 requested.insert(download.hash)
@@ -227,6 +278,7 @@ public actor BlobTransfers {
                 underWay.remove(hash)
                 ofClients.remove(hash)
                 begun.remove(hash)
+                sizes[hash] = nil
             }
 
             while true {
@@ -244,6 +296,8 @@ public actor BlobTransfers {
                         .filter { !ofClients.contains($0.hash) }
                     asked = wants.filter(isDue).reversed()
                     nextAsked = wants.filter { !isDue($0) }.compactMap { retries[$0.hash] }.min()
+                    // They count once.
+                    for want in asked { waiting.remove(want.hash) }
                 }
                 while ofClients.intersection(requested).count < requestsInFlight,
                     let hash = asked.popLast()?.hash
@@ -289,6 +343,15 @@ public actor BlobTransfers {
                         return .due(nextAsked)
                     }
                 }
+                let isFirst = activity == nil
+                activity = EngineActivity.Files(
+                    done: countOfStored,
+                    all: countOfStored + underWay.count + waiting.count
+                        + asked.count { !underWay.contains($0.hash) },
+                    large: begun.sorted().compactMap { hash in
+                        sizes[hash].map { .init(hash: hash.hex, size: $0) }
+                    })
+                if isFirst { filesBegan() }
                 switch try await group.next()! {
                 case .changed: (isListening, hasChanged) = (false, true)
                 case .due(let time): if alarm == time { alarm = nil }
@@ -300,6 +363,7 @@ public actor BlobTransfers {
                 case .answered(let download, nil):
                     let hash = download.hash
                     requested.remove(hash)
+                    sizes[hash] = download.progress
                     if download.wasAnswered {
                         answers += 1
                         if nextAsked != nil { hasChanged = true }
@@ -327,6 +391,7 @@ public actor BlobTransfers {
                             (retries[hash], unanswered[hash]) = (nil, nil)
                             (failuresInARow, self.failures) = (0, [:])
                             say(nil)
+                            countOfStored += 1
                         }
                     }
                 }
@@ -336,7 +401,7 @@ public actor BlobTransfers {
 
     /// The next pinned file that isn't under way.
     private func nextWanted(
-        _ waiting: inout [BlobWant], except underWay: Set<ContentHash>
+        _ waiting: inout WaitingFiles<ContentHash>, except underWay: Set<ContentHash>
     ) async throws -> ContentHash? {
         while true {
             if waiting.isEmpty {
@@ -346,11 +411,11 @@ public actor BlobTransfers {
                 retries = retries.filter { hashes.contains($0.key) }
                 unanswered = unanswered.filter { hashes.contains($0.key) }
                 failures = failures.filter { hashes.contains($0.key) }
-                waiting = wants.filter { isDue($0) && !underWay.contains($0.hash) }.reversed()
-                if waiting.isEmpty { return nil }
+                waiting = WaitingFiles(
+                    wants.filter { isDue($0) && !underWay.contains($0.hash) }.map(\.hash))
             }
+            guard let hash = waiting.popFirst() else { return nil }
             // Nobody may want it any more, or a client has got it meanwhile, or was told an error.
-            let hash = waiting.removeLast().hash
             if !underWay.contains(hash), let want = try await store.want(for: hash), isDue(want) {
                 return hash
             }
@@ -427,6 +492,7 @@ private struct Download: Sendable {
     init(_ hash: ContentHash) { self.hash = hash }
 
     var isLarge: Bool { parts != nil }
+    var progress: EngineActivity.Size? { parts?.progress }
 
     /// Makes the next request, and writes what it brings.
     /// - Parameter isWaitedFor: whether somebody is to know at once that the bucket can't be

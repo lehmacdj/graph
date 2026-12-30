@@ -11,7 +11,7 @@ extension GraphSyncState {
             of: store, configuration.graph(directory: path)?.graph,
             unreadableEntry: configuration.unreadable(directory: path)?.reason)
         // No engine runs without an entry, so a recovery holds the lock.
-        if !isConfigured, unreadableEntry == nil { isRunning = false }
+        if !isConfigured, unreadableEntry == nil { (isRunning, activity) = (false, EngineActivity()) }
     }
 }
 

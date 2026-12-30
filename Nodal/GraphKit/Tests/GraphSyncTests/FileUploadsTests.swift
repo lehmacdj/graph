@@ -50,7 +50,7 @@ import Testing
             defer { following.cancel() }
             for seconds in [0, 0, 29, 1] {
                 clock.advance(by: .seconds(seconds))
-                onProgress()
+                onProgress(1)
                 // Only the first and the last are to be noted.
                 let count = seconds == 1 ? 2 : 1
                 if seconds == 29 { try await Task.sleep(for: .milliseconds(100)) }
@@ -305,6 +305,38 @@ import Testing
         #expect(await uploads.progress == 6)
         #expect(most.value.all <= 3)
         #expect(most.value.large == 1)
+    }
+
+    /// Until nothing is left that can go up, also if one file goes up after the other.
+    @Test(.timeLimit(.minutes(5))) func countsWhatWasSent() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 3)
+        var change: Int64 = 0
+        func add(size: Int) async throws -> ContentHash {
+            change += 1
+            let content = try device.store.content(Data(repeating: UInt8(change), count: size))
+            try await uploads.add(change, waitingFor: [content.hash!])
+            return content.hash!
+        }
+        let said = Shared<[String]>([])
+        front.before { request, _ in
+            guard request == .put, let files = await uploads.activity else { return }
+            said.change { $0.append("\(files.done) of \(files.all)") }
+        }
+        for _ in 1...3 { _ = try await add(size: Int(FileUploads.largeSize) + 1) }
+        await uploads.serve()
+        #expect(said.value == ["0 of 3", "1 of 3", "2 of 3"])
+
+        said.change { $0 = [] }
+        let unreadable = device.store.blobs.url(for: try await add(size: 2_000)).path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: unreadable)
+        await uploads.serve()
+        #expect(await uploads.blocked.count == 1)
+        for _ in 1...2 {
+            _ = try await add(size: 2_000)
+            await uploads.serve()
+        }
+        #expect(said.value == ["0 of 2", "0 of 2"])
     }
 
     /// Files begin in the order of the first change that names them, and those of one change

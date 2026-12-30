@@ -99,12 +99,14 @@ enum LocalServiceKind: CaseIterable {
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file)
         let start = ContinuousClock.now
-        let times = Shared<[Duration]>([])
-        try await server.client().put("k", isFile ? .file(file) : .data(data)) {
+        let times = Shared<[Duration]>([]), sent = Shared<[Int64]>([])
+        try await server.client().put("k", isFile ? .file(file) : .data(data)) { bytes in
             times.change { $0.append(.now - start) }
+            sent.change { $0.append(bytes) }
         }
         #expect(times.value.count > 2)
         #expect(times.value[0] < (.now - start) / 2)
+        #expect(sent.value == sent.value.sorted() && sent.value.last == 12_000_000)
     }
 
     /// Answers that say nothing of what became of the object.

@@ -76,7 +76,7 @@ final class EngineBucket: ObjectStore {
 
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult {
         try await request { try await $0.put(key, content, if: condition, onProgress: onProgress) }
     }

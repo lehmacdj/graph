@@ -55,7 +55,7 @@ extension LogStore {
             alarm?.cancel()
         }
         var last: (problem: String?, left: Left, repair: RepairProgress?)?
-        var lastLook: Int64?
+        var lastNews: (Int64?, EngineActivity) = (nil, EngineActivity())
         var looks = 0
         event.yield(.changed)
         for await next in events {
@@ -75,10 +75,10 @@ extension LogStore {
                 return .tooLong(
                     problem: problem ?? "The sync service doesn't say what is in its way")
             }
-            // An engine that only looks into the bucket again and again doesn't get on.
-            let look = try await store.syncState().lastLook
-            defer { lastLook = look }
-            if next == .changed, let last, last == (problem, left, repair), look != lastLook {
+            // An engine that only looks into the bucket and tries again doesn't get on.
+            let news = (try await store.syncState().lastLook, try await store.activity())
+            defer { lastNews = news }
+            if next == .changed, let last, last == (problem, left, repair), news != lastNews {
                 continue
             }
             last = (problem, left, repair)

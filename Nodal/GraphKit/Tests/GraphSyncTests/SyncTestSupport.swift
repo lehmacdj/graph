@@ -112,8 +112,8 @@ func testOptions(
 final class HookedStore: ObjectStore {
     typealias Request = InMemoryObjectStore.Request
     typealias Hook = @Sendable (Request, String) async throws -> Void
-    /// Gets the key, and what says that a part has been sent.
-    typealias Sending = @Sendable (String, @Sendable () -> Void) async throws -> Void
+    /// Gets the key, and what says how many bytes have been sent.
+    typealias Sending = @Sendable (String, @Sendable (Int64) -> Void) async throws -> Void
 
     let bucket: InMemoryObjectStore
     /// Not a tuple, whose closures would be wrapped once more by each access, until
@@ -156,7 +156,7 @@ final class HookedStore: ObjectStore {
 
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable () -> Void
+        onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult {
         let sending = hooks.withLock { $0.sending }
         return try await perform(.put, key) {

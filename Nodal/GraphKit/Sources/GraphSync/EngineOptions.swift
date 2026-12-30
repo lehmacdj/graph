@@ -25,6 +25,11 @@ public struct EngineOptions: Sendable {
     /// Called by `SyncEngine.run` after each cycle, whatever came of it, before the next one. When
     /// the engine is to stop, its task is cancelled.
     public var didCycle: @Sendable () async -> Void = {}
+    /// How long files have to be under way until other programs learn of them, and then until they
+    /// learn again how far they are.
+    public var activityPause: @Sendable () async throws -> Void = {
+        try await Task.sleep(for: .seconds(10))
+    }
     public var now: @Sendable () -> ContinuousClock.Instant = { .now }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
