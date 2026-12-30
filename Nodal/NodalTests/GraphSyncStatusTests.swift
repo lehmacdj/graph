@@ -151,7 +151,7 @@ import UIKit
         #expect(indicator { ($0.lastLook, $0.unsent) = (nil, 0) } == .active)
         #expect(indicator { $0.unsent = 2 } == .active)
         #expect(indicator { $0.history = HistoryProgress(read: 1, total: 2) } == .active)
-        #expect(indicator { $0.isRepairing = true } == .active)
+        #expect(indicator { ($0.repair, $0.lastSynced) = (.reading, .now) } == .active)
         #expect(indicator { $0.missing = 1 } == .waits)
         #expect(indicator { ($0.lastErrors, $0.unsent) = ([offline], 2) } == .waits)
         #expect(indicator { ($0.pausedSince, $0.isRunning) = (.now, false) } == .waits)

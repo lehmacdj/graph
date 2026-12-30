@@ -118,6 +118,29 @@ import Testing
         await engine.value
     }
 
+    /// A first sync sends in the same way, and nobody has asked for a repair there.
+    @Test(.timeLimit(.minutes(5))) func whatARepairSendsIsSaidAsSending() async throws {
+        let running = try await device(), store = running.device.store
+        _ = try await running.device.engine.completeCycle()
+        let content = try store.content(Data(count: 5_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        try await store.requestRepair()
+        #expect(try await GraphSyncState(of: store, nil).line([]) == "Repairing the bucket, 1 unsynced change")
+        let isHeld = Shared(true)
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            while isHeld.value { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        let engine = Task { await running.device.engine.run() }
+        defer { engine.cancel() }
+        try await eventually { try await store.syncState().repair == .sending }
+        #expect(try await GraphSyncState(of: store, nil).line([]) == "Sending 1 change")
+        isHeld.change { $0 = false }
+        try await eventually { try await store.syncState().repair == nil }
+        await running.device.engine.stop()
+        await engine.value
+    }
+
     @Test(.timeLimit(.minutes(5))) func shortUploadsAreNotSaid() async throws {
         let running = try await device()
         for i in 0..<5 {

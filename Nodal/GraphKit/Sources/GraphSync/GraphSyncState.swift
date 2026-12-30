@@ -30,9 +30,13 @@ public struct GraphSyncState: Sendable, Equatable {
     public var missing = 0
     /// Empty while no engine runs.
     public var activity = EngineActivity()
-    /// Whether the bucket is being repaired. The upload of a first sync, which works like that,
-    /// doesn't count.
-    public var isRepairing = false
+    /// How far a repair of the bucket is.
+    public var repair: RepairStage?
+    /// Whether the bucket is being repaired, except while changes are sent for that: the upload of
+    /// a first sync works in the same way, and nothing says which of the two it is.
+    public var isRepairing: Bool {
+        lastSynced != nil && (repair == .reading || repair == .sending && unsent == 0)
+    }
     public var isConfigured = false
     /// Why the graph's configuration entry can't be read, such as "it has no bucket". Then
     /// the graph doesn't count as configured.
@@ -93,12 +97,12 @@ public struct GraphSyncState: Sendable, Equatable {
         lastSynced = try await store.devices().first { $0.device == state.device }.map {
             Date(timeIntervalSince1970: Double($0.seen) / 1_000)
         }
-        isRepairing = state.repair != nil && lastSynced != nil
         history = try await store.historyProgress()
         // By the index, since the app reads this after each change of the database, and an exact
         // count reads the whole table. `ge sync status` has that.
         unsent = try await store.unsentChanges().count
         missing = try await store.missingChangesHeld()
+        repair = state.repair
         clockOffset = try await store.clockOffset()
         if notices.contains(where: { $0.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") }) {
             invalidChanges = try await store.invalidChanges()

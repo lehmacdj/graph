@@ -181,9 +181,13 @@ import Testing
         #expect(line { ($0.lastLook, $0.lastSynced) = (nil, nil) } == "Not synced yet")
         #expect(line { $0.unsent = 1 } == "Sending 1 change")
         #expect(line { $0.unsent = 100_000 } == "Sending at least 100000 changes")
-        #expect(line { $0.isRepairing = true } == "Repairing the bucket")
-        #expect(line { ($0.isRepairing, $0.unsent) = (true, 2) }
+        #expect(line { $0.repair = .reading } == "Repairing the bucket")
+        #expect(line { ($0.repair, $0.unsent) = (.reading, 2) }
             == "Repairing the bucket, 2 unsynced changes")
+        // The two go by the same count, whoever made it.
+        #expect(line { ($0.repair, $0.unsent) = (.sending, 2) } == "Sending 2 changes")
+        #expect(line { $0.repair = .sending } == "Repairing the bucket")
+        #expect(line { ($0.repair, $0.lastSynced) = (.sending, nil) } == "Up to date, 1 minute ago")
         #expect(line { $0.missing = 2 } == "The bucket lacks 2 changes that this device holds")
         #expect(line { ($0.missing, $0.unsent) = (1, 1) } == "Sending 1 change")
         #expect(line { $0.history = HistoryProgress(read: 0) } == "Getting the graph")
@@ -200,7 +204,7 @@ import Testing
             == "Sending 3 changes, 4 of 12 files")
         // Files that a repair brings back, and that no change waits for.
         #expect(line { $0.activity.sending = small } == "Sending files, 4 of 12 files")
-        #expect(line { ($0.isRepairing, $0.activity.sending) = (true, large) }
+        #expect(line { ($0.repair, $0.activity.sending) = (.reading, large) }
             == "Repairing the bucket, 120 of 800 MB")
         #expect(line { $0.activity.receiving = Files(done: 40, all: 300) }
             == "Receiving files, 40 of 300")
