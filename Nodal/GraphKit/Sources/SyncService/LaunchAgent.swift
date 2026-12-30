@@ -13,6 +13,14 @@ public enum LaunchAgent {
     /// The executable launchd runs, relative to the app's bundle.
     public static let embeddedProgram = "\(embeddedBundle)/Contents/MacOS/graph-syncd"
 
+    /// Whether the copy of the app in `bundle` may turn the service on or off
+    /// and change `ProgramLink`. macOS has one registration for all copies of
+    /// the app, so any other copy, such as one that Xcode started, would take
+    /// the service away from the installed one.
+    public static func isOwned(byAppAt bundle: URL) -> Bool {
+        bundle.standardizedFileURL.path == "/Applications/Nodal.app"
+    }
+
     /// The agent's property list, for a plist embedded in
     /// `Contents/Library/LaunchAgents` and registered with
     /// `SMAppService.agent(plistName:)`: `BundleProgram` is relative to the

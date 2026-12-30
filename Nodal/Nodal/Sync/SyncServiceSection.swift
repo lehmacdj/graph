@@ -18,15 +18,10 @@ struct SyncServiceSection: View {
 
     var body: some View {
         Section {
-            Text(Self.text(status))
-            if let problem { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
-            if status == .requiresApproval {
-                Button("Open Login Items in System Settings") { SMAppService.openSystemSettingsLoginItems() }
-            }
-            if [.enabled, .requiresApproval].contains(status) {
-                Button("Turn off") { change { try await SyncServiceAgent.turnOff() } }
+            if let refusal = SyncServiceAgent.refusal {
+                Text(refusal)
             } else {
-                Button("Turn on") { change { try await SyncServiceAgent.turnOn() } }
+                controls
             }
         } header: {
             Text("Sync service")
@@ -36,6 +31,19 @@ struct SyncServiceSection: View {
         .disabled(isWorking)
         // the user can have been in System Settings
         .onChange(of: scenePhase) { status = SyncServiceAgent.status }
+    }
+
+    @ViewBuilder private var controls: some View {
+        Text(Self.text(status))
+        if let problem { Text(problem).foregroundStyle(.red).textSelection(.enabled) }
+        if status == .requiresApproval {
+            Button("Open Login Items in System Settings") { SMAppService.openSystemSettingsLoginItems() }
+        }
+        if [.enabled, .requiresApproval].contains(status) {
+            Button("Turn off") { change { try await SyncServiceAgent.turnOff() } }
+        } else {
+            Button("Turn on") { change { try await SyncServiceAgent.turnOn() } }
+        }
     }
 
     static func text(_ status: SMAppService.Status) -> String {

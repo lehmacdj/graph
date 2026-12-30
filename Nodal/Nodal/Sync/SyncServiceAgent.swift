@@ -18,6 +18,15 @@ enum SyncServiceAgent {
 
     static var status: SMAppService.Status { service.status }
 
+    /// Why this copy of the app leaves the service alone. Nil in the one that owns it, and only that one
+    /// may call what changes the service or the link.
+    static let refusal: String? = LaunchAgent.isOwned(byAppAt: Bundle.main.bundleURL)
+        ? nil
+        : """
+            This copy of Nodal runs from \(Bundle.main.bundleURL.deletingLastPathComponent().path). Only \
+            the one in /Applications turns the sync service on or off.
+            """
+
     /// Also points the link that `ge sync` runs at the service.
     static func turnOn() async throws {
         try pointLink()
@@ -35,11 +44,11 @@ enum SyncServiceAgent {
         try removeLink()
     }
 
-    /// The app can have been moved since the service was turned on.
+    /// The link can still point into another copy of the app.
     static func updateLinkOnLaunch() async {
         // not as the host of unit tests, which must never touch the agent or the link
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-        guard status == .enabled else { return }
+        guard refusal == nil, status == .enabled else { return }
         do {
             try pointLink()
         } catch {
@@ -64,6 +73,7 @@ enum SyncServiceStart {
     /// What is said before. Nil if there is nothing to turn on.
     static var announcement: String? {
         #if targetEnvironment(macCatalyst)
+        if let refusal = SyncServiceAgent.refusal { return refusal }
         if SyncServiceAgent.status == .enabled { return nil }
         return """
             This also turns on the sync service, which syncs all your graphs in the background, also while \
@@ -79,6 +89,7 @@ enum SyncServiceStart {
         #if targetEnvironment(macCatalyst)
         // not as the host of unit tests, which must never touch the agent or the link
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return nil }
+        if let refusal = SyncServiceAgent.refusal { return refusal }
         if SyncServiceAgent.status == .enabled { return nil }
         var problem: (any Error)?
         do { try await SyncServiceAgent.turnOn() } catch { problem = error }

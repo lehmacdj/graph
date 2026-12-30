@@ -608,6 +608,20 @@ final class FakeLaunchctl: Launchctl {
         }
     }
 
+    @Test(arguments: [
+        ("/Applications/Nodal.app", true),
+        ("/Applications/Nodal.app/", true),
+        ("/Applications/Old/../Nodal.app", true),
+        ("/Applications/Nodal 2.app", false),
+        ("/Users/me/Applications/Nodal.app", false),
+        ("/Users/me/DerivedData/Build/Products/Debug-maccatalyst/Nodal.app", false),
+        // where macOS runs an app that it doesn't trust yet
+        ("/private/var/folders/x/T/AppTranslocation/1/d/Nodal.app", false),
+    ])
+    func onlyTheInstalledAppOwnsTheService(path: String, owns: Bool) {
+        #expect(LaunchAgent.isOwned(byAppAt: URL(filePath: path)) == owns)
+    }
+
     @Test func programLink() throws {
         let root = temporaryDirectory()
         let link = root.appending(path: "support/program")
