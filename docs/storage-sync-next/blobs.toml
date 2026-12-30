@@ -852,13 +852,16 @@ ge = "-"
 [[rule]]
 section = "fetching"
 text = "Before it renames the file, the last chunk must have opened, the padding must be valid, and the content's hash must match."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#contentOfAnotherName",
+]
 formal = [
   "encryption.json#nonzero-padding",
   "encryption.json#blob-under-another-name",
 ]
 ge = "-"
-gap = "The vectors check rejection, not the rename boundary."
+gap = "For the padding, the vectors check rejection, not the rename boundary."
 
 [[rule]]
 section = "fetching"

@@ -287,6 +287,20 @@ import Testing
         #expect(files?.allObjects.contains { "\($0)".contains(".tmp-") } == false)
     }
 
+    /// Whole objects with the right key, in one request and in parts, but of other content.
+    @Test(arguments: [2_000, 9_000_000]) func contentOfAnotherName(size: Int) async throws {
+        let store = try makeStore()
+        let hash = ContentHash(of: Data(repeating: 1, count: size))
+        let other = try await upload(Self.large.prefix(size))
+        let object = try #require(await bucket.object(key(other)))
+        try await bucket.put(key(hash), .data(object))
+        try await store.want(hash)
+        #expect(try await transfers(store, bucket).serveWants() != nil)
+        #expect(try await store.want(for: hash)?.error?.contains("blob-damaged") == true)
+        #expect(!store.blobs.contains(hash))
+        #expect(temporaryFiles(of: store) == [])
+    }
+
     /// Somebody is to be told of a failure, and not of a stop.
     @Test func stoppedDownload() async throws {
         let store = try makeStore()
