@@ -194,8 +194,8 @@ private struct SyncDetails: View {
                 let others = status.devices.filter { !$0.isOwn && $0.record.retired == nil }
                 if !others.isEmpty {
                     Section("Other devices") {
-                        TimelineView(.everyMinute) { _ in
-                            ForEach(others, id: \.record.device) { Text(GraphStatus.line(of: $0, status)) }
+                        ForEach(others, id: \.record.device) { device in
+                            TimelineView(.everyMinute) { _ in Text(GraphStatus.line(of: device, status)) }
                         }
                     }
                 }
