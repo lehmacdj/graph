@@ -1,6 +1,6 @@
 # Encryption
 
-[The chapter](../storage-sync-next/encryption.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/encryption.md) · [All documents](README.md)
 
 <details><summary>34 of 269 rules have no test</summary>
 
@@ -85,7 +85,7 @@
 - **Nothing checks this.**
 - Not checked: The tests read SQLite directly but do not distinguish protocol encryption from platform protection.
 
-## [Primitives](../storage-sync-next/encryption.md#primitives)
+## [Primitives](../../docs/storage-sync-next/encryption.md#primitives)
 
 Format version 1 encrypts with <b>ChaCha20-Poly1305 (RFC 8439: 32-byte key, 12-byte nonce, 16-byte tag)</b>.
 
@@ -133,7 +133,7 @@ It derives keys and names with <b>HKDF (RFC 5869) and HMAC (RFC 2104), both with
 - shared case: [name key](../../docs/storage-sync-vectors/encryption.json#L7)
 - Not checked: Known outputs check the bytes for the specified derivations only.
 
-## [Graph keys](../storage-sync-next/encryption.md#graph-keys)
+## [Graph keys](../../docs/storage-sync-next/encryption.md#graph-keys)
 
 <a name="no-test-9"></a>A graph key is <b>32 bytes from the system's cryptographic random source</b>.
 
@@ -184,7 +184,7 @@ its name key, <b>`N = hkdf(K, G, "io.github.lehmacdj.graph v1 object names", 32)
 - shared case: [name key](../../docs/storage-sync-vectors/encryption.json#L7)
 - shared case: [other graphs](../../docs/storage-sync-vectors/encryption.json#L9)
 
-## [Names](../storage-sync-next/encryption.md#names)
+## [Names](../../docs/storage-sync-next/encryption.md#names)
 
 The content tag of an object of kind `k` with plaintext content `C` is <b>`hmac(N, k ‖ C)`, with `k` as one byte</b>.
 
@@ -209,7 +209,7 @@ The blob tag of the blob whose SHA-256 content hash is `H` is <b>`hmac(N, 2 ‖ 
 - app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
 - shared case: [blob several chunks](../../docs/storage-sync-vectors/encryption.json#L371) – 300 KiB in five chunks, the last one partial.
 
-## [Object kinds](../storage-sync-next/encryption.md#object-kinds)
+## [Object kinds](../../docs/storage-sync-next/encryption.md#object-kinds)
 
 The kind numbers 1 to 8 are: <b>1 segment, 2 blob</b>, 3 reserved (unused in version 1), 4 reserved (unused in version 1), 5 device …
 
@@ -242,7 +242,7 @@ The kind numbers 1 to 8 are: <b>1 segment, 2 blob</b>, 3 reserved (unused in ver
 - app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L81)
 - Not checked: Two blob writes check freshness without establishing the source for every kind.
 
-## [Envelope](../storage-sync-next/encryption.md#envelope)
+## [Envelope](../../docs/storage-sync-next/encryption.md#envelope)
 
 An envelope is <b>a 53-byte header followed by the sealed body</b>.
 
@@ -329,7 +329,7 @@ For `n ≥ 2`, <b>`padmé(n)` rounds `n` up to a multiple of `2^(e − s)`</b>, 
 - shared case: [padme](../../docs/storage-sync-vectors/encryption.json#L25)
 - Not checked: The pairs begin at eight, the smallest framed length.
 
-## [Opening an envelope](../storage-sync-next/encryption.md#opening-an-envelope)
+## [Opening an envelope](../../docs/storage-sync-next/encryption.md#opening-an-envelope)
 
 A reader opens an envelope against the kind that its name implies, and <b>checks in this order</b>:
 
@@ -479,7 +479,7 @@ But <b>a reader never tries keys</b>.
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129) – With a wrong key, everything good in the bucket looks like junk.
 - Not checked: The final key selection does not reveal all attempts.
 
-## [Sealing and opening in pieces](../storage-sync-next/encryption.md#sealing-and-opening-in-pieces)
+## [Sealing and opening in pieces](../../docs/storage-sync-next/encryption.md#sealing-and-opening-in-pieces)
 
 <b>Every envelope can be sealed and opened one chunk at a time.</b>
 
@@ -607,7 +607,7 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 - app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L705)
 
-## [Finding the key](../storage-sync-next/encryption.md#finding-the-key)
+## [Finding the key](../../docs/storage-sync-next/encryption.md#finding-the-key)
 
 An engine needs the graph's key from the Keychain (see Keys on devices) <b>before it discovers, uploads or writes statuses</b>.
 
@@ -705,7 +705,7 @@ While the engine lacks the key, it does not sync the graph: <b>uploads, download
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129)
 - Not checked: The notice prefix is checked without the iCloud explanation.
 
-## [Keys in a repair](../storage-sync-next/encryption.md#keys-in-a-repair)
+## [Keys in a repair](../../docs/storage-sync-next/encryption.md#keys-in-a-repair)
 
 A repair <b>uploads under the graph's own id and seals everything with the graph's key `K`</b>, found by the rules above.
 
@@ -726,7 +726,7 @@ Because `E` and `N` are derived directly from `(K, G)`, even if the bucket lost 
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129)
 - Not checked: No repair is asked for.
 
-## [Keys when a graph is first synced, joined or merged](../storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
+## [Keys when a graph is first synced, joined or merged](../../docs/storage-sync-next/encryption.md#keys-when-a-graph-is-first-synced-joined-or-merged)
 
 In its local step, `ge sync add` <b>checks the Keychain for existing `<graph id hex>.*` items</b> (verifying each item's derived key id).
 
@@ -962,7 +962,7 @@ A merge uploads the source graph's changes from this device's plaintext log, <b>
 - app: [needs credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L72)
 - Not checked: Decided on 2026-12-30. The programs still keep one item for each device.
 
-## [Keys on devices](../storage-sync-next/encryption.md#keys-on-devices)
+## [Keys on devices](../../docs/storage-sync-next/encryption.md#keys-on-devices)
 
 Each graph key is <b>one generic password item in the data protection keychain</b> (`kSecUseDataProtectionKeychain`):
 
@@ -1194,7 +1194,7 @@ The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says inst
 - ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1133)
 - app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L518)
 
-## [A lost or stolen device](../storage-sync-next/encryption.md#a-lost-or-stolen-device)
+## [A lost or stolen device](../../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device)
 
 <b>Revoke the bucket credential at the provider.</b>
 
@@ -1288,7 +1288,7 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 
 - **Nothing checks this.**
 
-## [Lost keys](../storage-sync-next/encryption.md#lost-keys)
+## [Lost keys](../../docs/storage-sync-next/encryption.md#lost-keys)
 
 <b>Until then its engine reports `key needed`, and its edits wait in the database.</b>
 
@@ -1343,7 +1343,7 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 - ge: **no test**
 - app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1224)
 
-## [What encryption protects against](../storage-sync-next/encryption.md#what-encryption-protects-against)
+## [What encryption protects against](../../docs/storage-sync-next/encryption.md#what-encryption-protects-against)
 
 Without the graph's key, <b>nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket</b>.
 

@@ -1,6 +1,6 @@
 # Data model
 
-[The chapter](../storage-sync-next/data-model.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/data-model.md) · [All documents](README.md)
 
 <details><summary>2 of 14 rules have no test</summary>
 
@@ -18,7 +18,7 @@
 
 </details>
 
-## [Scope](../storage-sync-next/data-model.md#scope)
+## [Scope](../../docs/storage-sync-next/data-model.md#scope)
 
 Blob contents are partial: <b>a device downloads a blob when it is needed, or on request for offline use</b> (see Blobs).
 
@@ -31,7 +31,7 @@ Blob contents are partial: <b>a device downloads a blob when it is needed, or on
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L954) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - shared case: [docs/storage-sync-vectors/encryption.json](../../docs/storage-sync-vectors/encryption.json)
 
-## [The graph and its log](../storage-sync-next/data-model.md#the-graph-and-its-log)
+## [The graph and its log](../../docs/storage-sync-next/data-model.md#the-graph-and-its-log)
 
 <b>An edge is a plain set member, with no count and no attributes</b>: data about an edge is modelled with ordinary nodes.
 
@@ -71,7 +71,7 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 
 - **Nothing checks this.**
 
-## [Labels are nodes](../storage-sync-next/data-model.md#labels-are-nodes)
+## [Labels are nodes](../../docs/storage-sync-next/data-model.md#labels-are-nodes)
 
 <b>Every label is a node, and any node may label an edge.</b>
 
@@ -83,7 +83,7 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 - app: [long label texts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L284)
 - Not checked: No test has a second device fetch the text of a label.
 
-## [Comparing ids and text](../storage-sync-next/data-model.md#comparing-ids-and-text)
+## [Comparing ids and text](../../docs/storage-sync-next/data-model.md#comparing-ids-and-text)
 
 <b>Node ids, and texts whose content is present, are compared exactly, as sequences of code points</b> (equivalently, as UTF-8 bytes).
 

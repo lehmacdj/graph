@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-2316 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+2098 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -825,7 +825,7 @@
 
 </details>
 
-<details><summary>cli/src/Graph/Command.hs: 15 of 20</summary>
+<details><summary>cli/src/Graph/Command.hs: 14 of 20</summary>
 
 
 **confirm or cancel**
@@ -846,7 +846,6 @@
 
 - [says that a union was written with + only where a + or a %targets(…) was](../../cli/src/Graph/Command.hs#L1245)
 - [advises ++ or plus = shared for a + only where that makes it a ++](../../cli/src/Graph/Command.hs#L1272)
-- [says that a + is \| inside %targets(…), and advises nothing for it there](../../cli/src/Graph/Command.hs#L1313)
 - [finds a union inside an & under \~](../../cli/src/Graph/Command.hs#L1317)
 
 **system node error**
@@ -1072,22 +1071,12 @@
 
 </details>
 
-<details><summary>cli/src/Graph/PathPattern/AllOf.hs: 14 of 14</summary>
+<details><summary>cli/src/Graph/PathPattern/AllOf.hs: 4 of 14</summary>
 
 - [leaves a path without %all as it is](../../cli/src/Graph/PathPattern/AllOf.hs#L415)
-- [is the fork of the matches at the start of a path](../../cli/src/Graph/PathPattern/AllOf.hs#L418)
-- [pins the node the walk is at, and chooses among several](../../cli/src/Graph/PathPattern/AllOf.hs#L420)
 - [has the matches in the order of a listing, whatever ids the labels have](../../cli/src/Graph/PathPattern/AllOf.hs#L424)
-- [expands for each walk of a fork before it](../../cli/src/Graph/PathPattern/AllOf.hs#L438)
-- [expands for the node where the walks of a fork meet](../../cli/src/Graph/PathPattern/AllOf.hs#L443)
-- [expands for each side of a union before it, as an alternative of its own](../../cli/src/Graph/PathPattern/AllOf.hs#L446)
 - [expands for the node a path starts at after an @, written or not](../../cli/src/Graph/PathPattern/AllOf.hs#L449)
-- [expands a second %all for each walk of the first](../../cli/src/Graph/PathPattern/AllOf.hs#L454)
-- [notes a %all that matched nothing only if nothing of the path is left](../../cli/src/Graph/PathPattern/AllOf.hs#L457)
 - [takes no label that is written for a marked step](../../cli/src/Graph/PathPattern/AllOf.hs#L468)
-- [refuses a %all under a \~](../../cli/src/Graph/PathPattern/AllOf.hs#L473)
-- [refuses where an alternative is no path without unions](../../cli/src/Graph/PathPattern/AllOf.hs#L475)
-- [quotes a marked step as the %all it stands for](../../cli/src/Graph/PathPattern/AllOf.hs#L478)
 
 </details>
 
@@ -1192,10 +1181,9 @@
 
 </details>
 
-<details><summary>cli/src/Graph/TextLabels.hs: 2 of 4</summary>
+<details><summary>cli/src/Graph/TextLabels.hs: 1 of 4</summary>
 
 - [keeps the text of a label](../../cli/src/Graph/TextLabels.hs#L131)
-- [has a text for . and the other system labels](../../cli/src/Graph/TextLabels.hs#L139)
 
 </details>
 
@@ -1287,25 +1275,21 @@
 
 </details>
 
-<details><summary>cli/src/Models/Command/SyntaxSpec.hs: 3 of 3</summary>
+<details><summary>cli/src/Models/Command/SyntaxSpec.hs: 2 of 3</summary>
 
 - [has the shared cases](../../cli/src/Models/Command/SyntaxSpec.hs#L26)
-- [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
 - [reads the random lines as the grammar does](../../cli/src/Models/Command/SyntaxSpec.hs#L31)
 
 </details>
 
-<details><summary>cli/src/Models/Completion.hs: 37 of 37</summary>
+<details><summary>cli/src/Models/Completion.hs: 32 of 37</summary>
 
-- [named only while it runs](../../cli/src/Models/Completion.hs#L285)
 - [looks up the path before the label](../../cli/src/Models/Completion.hs#L308)
 - [looks up the labels after a node that is written as a name](../../cli/src/Models/Completion.hs#L311)
 - [looks up the path through a closed group](../../cli/src/Models/Completion.hs#L344)
 - [offers / after a finished term](../../cli/src/Models/Completion.hs#L350)
 - [offers / after an empty label in quotes](../../cli/src/Models/Completion.hs#L357)
-- [named only while it runs](../../cli/src/Models/Completion.hs#L361)
 - [reads no operator in a quote or a regex](../../cli/src/Models/Completion.hs#L368)
-- [named only while it runs](../../cli/src/Models/Completion.hs#L399)
 - [offers / after a closed quote, which finishes the label](../../cli/src/Models/Completion.hs#L432)
 - [offers candidates for each of the paths](../../cli/src/Models/Completion.hs#L476)
 - [offers only candidates that parse in place, as the label](../../cli/src/Models/Completion.hs#L479)
@@ -1315,12 +1299,10 @@
 - [offers a label that parses back, quoted or not](../../cli/src/Models/Completion.hs#L515)
 - [offers / after a term that is not a label](../../cli/src/Models/Completion.hs#L525)
 - [offers no label](../../cli/src/Models/Completion.hs#L530)
-- [named only while it runs](../../cli/src/Models/Completion.hs#L534)
 - [offers the names that begin with what is typed, finished](../../cli/src/Models/Completion.hs#L551)
 - [offers them where a command begins](../../cli/src/Models/Completion.hs#L556)
 - [offers none where a command does not begin](../../cli/src/Models/Completion.hs#L561)
 - [offers no path where a command begins](../../cli/src/Models/Completion.hs#L564)
-- [named only while it runs](../../cli/src/Models/Completion.hs#L569)
 - [completes the name, not a path, before a space](../../cli/src/Models/Completion.hs#L583)
 - [lists a path as its last component](../../cli/src/Models/Completion.hs#L586)
 - [completes no path where no command begins](../../cli/src/Models/Completion.hs#L589)
@@ -1417,10 +1399,9 @@
 
 </details>
 
-<details><summary>cli/src/Models/HistorySpec.hs: 2 of 2</summary>
+<details><summary>cli/src/Models/HistorySpec.hs: 1 of 2</summary>
 
 - [push history](../../cli/src/Models/HistorySpec.hs#L13)
-- [back in time](../../cli/src/Models/HistorySpec.hs#L28)
 
 </details>
 
@@ -1453,19 +1434,17 @@
 
 </details>
 
-<details><summary>cli/src/Models/Path/Parse.hs: 8 of 10</summary>
+<details><summary>cli/src/Models/Path/Parse.hs: 6 of 10</summary>
 
 
 **render label**
 
 - [reads back as the label](../../cli/src/Models/Path/Parse.hs#L124)
-- [quotes only a label that is not a plain word](../../cli/src/Models/Path/Parse.hs#L127)
 - [reads back as a path of one label](../../cli/src/Models/Path/Parse.hs#L130)
 - [named only while it runs](../../cli/src/Models/Path/Parse.hs#L135)
 
 **p directive**
 
-- [named only while it runs](../../cli/src/Models/Path/Parse.hs#L588)
 - [parse: …](../../cli/src/Models/Path/Parse.hs#L631)
 - [parse fails: …](../../cli/src/Models/Path/Parse.hs#L635)
 - [parse fails saying …: …](../../cli/src/Models/Path/Parse.hs#L639)
@@ -1498,19 +1477,12 @@
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/CompileSpec.hs: 178 of 178</summary>
+<details><summary>cli/src/Models/PathPattern/CompileSpec.hs: 92 of 178</summary>
 
 
 **compile alternatives**
 
 - [named only while it runs](../../cli/src/Models/PathPattern/CompileSpec.hs#L63)
-
-**alternatives apart**
-
-- [named only while it runs](../../cli/src/Models/PathPattern/CompileSpec.hs#L84)
-- [copies of a step are written once each](../../cli/src/Models/PathPattern/CompileSpec.hs#L92)
-- [has nothing for an alternative that is no path without unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L98)
-- [a step right after a starting @ that is left out is told from one that starts](../../cli/src/Models/PathPattern/CompileSpec.hs#L100)
 
 **compile equivalences**
 
@@ -1518,8 +1490,6 @@
 
 **compile at alternatives**
 
-- [(@ + b)/@2 does not reach 2 without a b edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L137)
-- [(@ + a)/@2 reaches 2 along a](../../cli/src/Models/PathPattern/CompileSpec.hs#L139)
 - [(@ + b)/@1 reaches the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L142)
 
 **compile per copy choice**
@@ -1527,8 +1497,6 @@
 - [\*/(c & d)/@ reaches 3](../../cli/src/Models/PathPattern/CompileSpec.hs#L164)
 - [(a \| b \| c \| d)/(c & d)/@ reaches 3](../../cli/src/Models/PathPattern/CompileSpec.hs#L166)
 - [(a \| b)/@/(c & d)/@ chooses once, so reaches nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L168)
-- [(a ++ b ++ c ++ d)/(c & d)/@ chooses once, so reaches nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L170)
-- [(\~c & \~d)/(\~a \| \~b) from 3 reaches 0 along both](../../cli/src/Models/PathPattern/CompileSpec.hs#L172)
 
 **compile union regressions**
 
@@ -1540,13 +1508,11 @@
 **compile joined sides**
 
 - [((a & b)/@ \| c)/(x & y) has 4 alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L229)
-- [a/(@1 \| @2)/(x & y) lets each copy choose its node](../../cli/src/Models/PathPattern/CompileSpec.hs#L231)
 - [a/(@1 ++ @2)/(x & y) chooses one node](../../cli/src/Models/PathPattern/CompileSpec.hs#L238)
 
 **compile join before union**
 
 - [(b & a)/(@/(@ \| c))](../../cli/src/Models/PathPattern/CompileSpec.hs#L246)
-- [\~((@ \| \~c)/@/(\~b & \~a))](../../cli/src/Models/PathPattern/CompileSpec.hs#L248)
 - [(b & a)/(x/@/(d \| c/@))](../../cli/src/Models/PathPattern/CompileSpec.hs#L250)
 - [the union's sides are still chosen by each copy after the join](../../cli/src/Models/PathPattern/CompileSpec.hs#L252)
 
@@ -1559,9 +1525,6 @@
 - [@/a is a where nothing forks after the @](../../cli/src/Models/PathPattern/CompileSpec.hs#L293)
 - [p \| @/p is two sides when p forks, and then no command runs it](../../cli/src/Models/PathPattern/CompileSpec.hs#L301)
 - [an unjoined side and a joined one differ](../../cli/src/Models/PathPattern/CompileSpec.hs#L310)
-- [a test repeated after an @ side](../../cli/src/Models/PathPattern/CompileSpec.hs#L313)
-- [a test that an @N side already passes](../../cli/src/Models/PathPattern/CompileSpec.hs#L322)
-- [but @/@N, which tests the current node, is not the root @N](../../cli/src/Models/PathPattern/CompileSpec.hs#L332)
 - [and conjuncts in another order are another side, as their routes are](../../cli/src/Models/PathPattern/CompileSpec.hs#L337)
 
 **compile root join**
@@ -1585,12 +1548,6 @@
 - [a side with several outputs left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L531)
 - [random unions of three to six sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L534)
 
-**compile shared walks**
-
-- [for copies made by two conjunctions](../../cli/src/Models/PathPattern/CompileSpec.hs#L639)
-- [for copies a union with a conjunction makes](../../cli/src/Models/PathPattern/CompileSpec.hs#L667)
-- [writing out the conjunctions of random paths](../../cli/src/Models/PathPattern/CompileSpec.hs#L689)
-
 **compile choices written out**
 
 - [an @ conjunct that chooses an @N side tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L770)
@@ -1601,7 +1558,6 @@
 
 - [a leading @ in a root conjunct, alone or as a side of a union](../../cli/src/Models/PathPattern/CompileSpec.hs#L843)
 - [@N and !{…} at the root, and a conjunction nested in another](../../cli/src/Models/PathPattern/CompileSpec.hs#L854)
-- [a join right after another join](../../cli/src/Models/PathPattern/CompileSpec.hs#L867)
 
 **compile interchangeable prefixes**
 
@@ -1614,21 +1570,6 @@
 - [a conjunct that cannot be satisfied leaves nothing, wherever it is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L1178)
 - [a route that can only choose one side settles it for the others](../../cli/src/Models/PathPattern/CompileSpec.hs#L1187)
 - [a union of targets after a join has its targets for alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1196)
-- [joins that contradict each other where written leave no chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L1204)
-
-**compile override**
-
-- [lowers + to \|](../../cli/src/Models/PathPattern/CompileSpec.hs#L1216)
-- [lowers + to ++](../../cli/src/Models/PathPattern/CompileSpec.hs#L1219)
-- [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1222)
-
-**compile union monotone**
-
-- [named only while it runs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1231)
-
-**compile union monotone random**
-
-- [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1283)
 
 **compile wild is union**
 
@@ -1636,31 +1577,13 @@
 
 **compile examples**
 
-- [a/(b & c) copies the unjoined prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1488)
-- [(a \| b)/(c & d) chooses a side for each copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L1495)
-- [a/@/(b & c) shares the joined prefix and its edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1505)
-- [(a & b)/(c & d) distributes prefix-major](../../cli/src/Models/PathPattern/CompileSpec.hs#L1512)
 - [(a & b)/@ & c](../../cli/src/Models/PathPattern/CompileSpec.hs#L1515)
 - [appending /@ to (a & b)/@ & c joins every output](../../cli/src/Models/PathPattern/CompileSpec.hs#L1523)
-- [x/(@ & a)/@ copies x and keeps the zero-hop route first](../../cli/src/Models/PathPattern/CompileSpec.hs#L1531)
-- [x/(a & @)/@ puts the a route first](../../cli/src/Models/PathPattern/CompileSpec.hs#L1538)
 - [x/@/(@ & a)/@ shares x, so a is a loop](../../cli/src/Models/PathPattern/CompileSpec.hs#L1545)
 - [(@ & a)/@ is a loop on current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1552)
-- [(\* & \*)/@ has two independent edges](../../cli/src/Models/PathPattern/CompileSpec.hs#L1555)
 - [\*/@/(b & c) shares the wildcard edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1558)
-- [a & a has independent occurrences](../../cli/src/Models/PathPattern/CompileSpec.hs#L1565)
-- [@N at the root is a fixed vertex and every @N is one vertex](../../cli/src/Models/PathPattern/CompileSpec.hs#L1568)
-- [@N & a are independent roots](../../cli/src/Models/PathPattern/CompileSpec.hs#L1571)
-- [joining current with @N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1574)
 - [an @ alternative joins, so (@ + a)/@N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1580)
 - [an @ alternative on the right joins the prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1585)
-- [!{...} tests a variable](../../cli/src/Models/PathPattern/CompileSpec.hs#L1596)
-- [exclusions meet](../../cli/src/Models/PathPattern/CompileSpec.hs#L1599)
-- [contradictory fixed nodes drop the alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L1605)
-- [a fixed node that is excluded drops the alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L1608)
-- [\~(a/b) reverses the sequence and flips each step](../../cli/src/Models/PathPattern/CompileSpec.hs#L1611)
-- [\~ keeps node specs in place](../../cli/src/Models/PathPattern/CompileSpec.hs#L1614)
-- [%never compiles to no alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1617)
 - [Show prints the helper syntax (a node spec joins, sharing a)](../../cli/src/Models/PathPattern/CompileSpec.hs#L1619)
 
 **compile oracle**
@@ -1672,25 +1595,17 @@
 **compile union free**
 
 - [outside the two classes exactly as before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2047)
-- [everywhere as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2052)
 - [route 0 has the steps it had](../../cli/src/Models/PathPattern/CompileSpec.hs#L2055)
 - [the class is met, and changes what a path compiles to](../../cli/src/Models/PathPattern/CompileSpec.hs#L2063)
-- [the examples of the two classes](../../cli/src/Models/PathPattern/CompileSpec.hs#L2070)
-- [a leading @ keeps its conjunct together, as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2117)
 
 **compile product**
 
 - [random conjunctions with joins, unions and conjuncts without a step](../../cli/src/Models/PathPattern/CompileSpec.hs#L2246)
 - [with the routes in the same order when no conjunct forks or chooses](../../cli/src/Models/PathPattern/CompileSpec.hs#L2252)
-- [the unions in the copies of a conjunct are different unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L2255)
-- [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2266)
 - [a shared union is chosen before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2287)
 
 **compile reversal**
 
-- [on random paths and graphs](../../cli/src/Models/PathPattern/CompileSpec.hs#L2363)
-- [the example that failed before chain-scoped joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L2378)
-- [a conjunct that forks and joins, and its reverse, which starts with @](../../cli/src/Models/PathPattern/CompileSpec.hs#L2398)
 - [between two groups such a conjunct is refused, as is its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L2419)
 
 **compile union is its choices**
@@ -1701,32 +1616,21 @@
 
 **compile repeated conjunct**
 
-- [P/(q & q) reaches what P/q reaches](../../cli/src/Models/PathPattern/CompileSpec.hs#L2640)
-- [sealed, q & q finds what q finds, in every context](../../cli/src/Models/PathPattern/CompileSpec.hs#L2649)
-- [but not when q joins the outputs of P](../../cli/src/Models/PathPattern/CompileSpec.hs#L2677)
 - [(b & @)/@1 and (b & @)/(@1 & @1)](../../cli/src/Models/PathPattern/CompileSpec.hs#L2682)
 
 **compile chain scoped**
 
-- [a join stops the copying of what is before it in its chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L2749)
 - [a leading @ is a join: the forks of its conjunct meet at the next](../../cli/src/Models/PathPattern/CompileSpec.hs#L2751)
-- [the copies of a union that choose a joined side share its walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L2774)
 - [conjuncts in another order are another side](../../cli/src/Models/PathPattern/CompileSpec.hs#L2780)
 - [one walk for a route inside a joined conjunct and one outside it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2791)
 - [the routes of an alternative are listed as its spelling lists them](../../cli/src/Models/PathPattern/CompileSpec.hs#L2807)
 - [an alternative that starts with a side that is only @ is spelled without it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2818)
 - [routes that cross over at a shared join end where a route ends](../../cli/src/Models/PathPattern/CompileSpec.hs#L2825)
 - [nesting a joined conjunction after a union changes nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L2843)
-- [a join in a conjunct merges only within that copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2866)
-- [a join in a conjunct of a left group does not stop its copying](../../cli/src/Models/PathPattern/CompileSpec.hs#L2883)
 - [a side's conjunction keeps its own joins, copy by copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2897)
-- [what follows the join of a shared side is still copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L2904)
-- [an @N after a conjunct that is only @ tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L2910)
-- [a union before a join in a left conjunct chooses in every copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2920)
 
 **compile copies**
 
-- [(p & q)/r is p/r & q/r, and r/(p & q) is r/p & r/q](../../cli/src/Models/PathPattern/CompileSpec.hs#L2955)
 - [a copy is chosen once only when no other union can tell its routes apart](../../cli/src/Models/PathPattern/CompileSpec.hs#L2970)
 - [the routes of a joined conjunct in a joined conjunct are listed as written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2978)
 - [two unions with conjunctions copy each other](../../cli/src/Models/PathPattern/CompileSpec.hs#L2995)
@@ -1743,131 +1647,36 @@
 
 **compile copied meeting points**
 
-- [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3341)
-- [names the conjunct, the join, the copier and what to write](../../cli/src/Models/PathPattern/CompileSpec.hs#L3359)
-- [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3397)
 - [gives each union it reads with its place in the path](../../cli/src/Models/PathPattern/CompileSpec.hs#L3408)
-- [a \| keeps no two groups apart, whatever joins its sides have](../../cli/src/Models/PathPattern/CompileSpec.hs#L3428)
-- [a ++ is its choices: refused when one of them is](../../cli/src/Models/PathPattern/CompileSpec.hs#L3448)
-- [runs a path with a join of the chain between the groups](../../cli/src/Models/PathPattern/CompileSpec.hs#L3454)
-- [runs a meeting point that nothing copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3459)
-- [runs a join that is no meeting point, though copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3467)
-- [the leading @ of a conjunct that forks is refused where it is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3479)
-- [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3484)
-- [does not warn where the @ is inside, is not copied, or is a test](../../cli/src/Models/PathPattern/CompileSpec.hs#L3514)
-- [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3526)
-- [the side with a join of its own is one walk, whatever is before the join](../../cli/src/Models/PathPattern/CompileSpec.hs#L3562)
-- [is the same for a path and its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L3585)
-- [is the hand rule, with every way to read the unions written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L3592)
-- [refuses a meeting point in a side of a union, and one deep in a copied conjunct](../../cli/src/Models/PathPattern/CompileSpec.hs#L3610)
-- [refuses a join that a neighbouring conjunct brings several walks to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3617)
-- [looks at where the walks are, not at how the conjunct is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L3667)
-- [reads a \| union as one step inside a conjunct too](../../cli/src/Models/PathPattern/CompileSpec.hs#L3678)
 - [refuses a \| of two joined sides before walks that an @N holds, though nothing is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3698)
 - [the results that made the rule: an @ on one walk that is no no-op](../../cli/src/Models/PathPattern/CompileSpec.hs#L3723)
-- [no alternative of a path that is run has a join in two copies with a fork at one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3750)
-- [an @ that is warned about does nothing: without it the path compiles the same](../../cli/src/Models/PathPattern/CompileSpec.hs#L3807)
 - [does bounded work, however much the path would compile to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3852)
 
 **compile every side**
 
-- [routes that pick different sides share nothing of them](../../cli/src/Models/PathPattern/CompileSpec.hs#L4429)
-- [routes that pick the same side share its joins: n sides, at most n nodes](../../cli/src/Models/PathPattern/CompileSpec.hs#L4442)
-- [a union written as a side is its sides, and %never is no side](../../cli/src/Models/PathPattern/CompileSpec.hs#L4462)
-- [p \| p is p where p has no join of its chain, or one route goes through](../../cli/src/Models/PathPattern/CompileSpec.hs#L4474)
 - [the review's examples give one result in every order and grouping of their sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L4561)
-- [the order and the grouping of sides never matter](../../cli/src/Models/PathPattern/CompileSpec.hs#L4592)
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/LawsSpec.hs: 58 of 58</summary>
+<details><summary>cli/src/Models/PathPattern/LawsSpec.hs: 7 of 58</summary>
 
-
-**law side twice**
-
-- [p \| p finds what p finds where nothing copies the union](../../cli/src/Models/PathPattern/LawsSpec.hs#L922)
-- [also where a join in its side cuts the union off from a fork outside](../../cli/src/Models/PathPattern/LawsSpec.hs#L929)
-- [not where a fork stands in its stretch](../../cli/src/Models/PathPattern/LawsSpec.hs#L954)
-- [nor where a join in a side of another union is taken to end the stretch](../../cli/src/Models/PathPattern/LawsSpec.hs#L967)
-- [nor where a product copies the conjunct the union stands in](../../cli/src/Models/PathPattern/LawsSpec.hs#L983)
-- [nor where a union with an & in a side is not taken for a fork](../../cli/src/Models/PathPattern/LawsSpec.hs#L993)
-- [p ++ p compiles to what p compiles to, in every context](../../cli/src/Models/PathPattern/LawsSpec.hs#L1000)
 
 **law empty side**
 
-- [p ++ %never, %never ++ p, p \| %never and %never \| p compile to what p compiles to](../../cli/src/Models/PathPattern/LawsSpec.hs#L1021)
 - [a side that is not empty is another matter: p ++ q does not compile to p](../../cli/src/Models/PathPattern/LawsSpec.hs#L1037)
 - [the example of the document: (a \| b \| %never)/(c & d)](../../cli/src/Models/PathPattern/LawsSpec.hs#L1043)
-- [as a step, %never makes its walk fail](../../cli/src/Models/PathPattern/LawsSpec.hs#L1053)
 
 **law wild**
 
-- [a path with \* finds what it finds with the \| of the labels of the graph](../../cli/src/Models/PathPattern/LawsSpec.hs#L1106)
-- [and not what it finds with their ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L1110)
-- [4.9: a \| b finds what the regex of the two finds, in every context](../../cli/src/Models/PathPattern/LawsSpec.hs#L1118)
 - [and a ++ b does not](../../cli/src/Models/PathPattern/LawsSpec.hs#L1128)
-
-**law product**
-
-- [across steps and \| unions whose sides have no join, & or ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L1492)
-- [the examples of the document](../../cli/src/Models/PathPattern/LawsSpec.hs#L1496)
-- [not with a join in a side](../../cli/src/Models/PathPattern/LawsSpec.hs#L1504)
-- [not with an & in a side](../../cli/src/Models/PathPattern/LawsSpec.hs#L1512)
-- [not with a ++ in a side](../../cli/src/Models/PathPattern/LawsSpec.hs#L1538)
-- [not for a conjunct that forks without a join, which is multiplied out first](../../cli/src/Models/PathPattern/LawsSpec.hs#L1549)
-- [not across a ++, which is chosen before](../../cli/src/Models/PathPattern/LawsSpec.hs#L1574)
-- [not with a join between the groups, at which the walks meet](../../cli/src/Models/PathPattern/LawsSpec.hs#L1580)
-- [for a conjunct that forks in a side of a union, with its join in that side](../../cli/src/Models/PathPattern/LawsSpec.hs#L1588)
-- [not where the join is in another side of the union than the fork](../../cli/src/Models/PathPattern/LawsSpec.hs#L1603)
-- [nor where the fork stands next to a union with a join in every side](../../cli/src/Models/PathPattern/LawsSpec.hs#L1649)
-- [which forks need a join, and which joins hold a fork together](../../cli/src/Models/PathPattern/LawsSpec.hs#L1679)
-
-**law left distribution**
-
-- [where A and B have no join of their chain, and C none and no ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L1954)
-- [not where A has a join and C forks](../../cli/src/Models/PathPattern/LawsSpec.hs#L1959)
-- [not where C has a join of its chain](../../cli/src/Models/PathPattern/LawsSpec.hs#L1969)
-- [not where C has a ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L1988)
-
-**law right distribution**
-
-- [where R has no join of its chain and no ++, and P and Q no join if R has an &](../../cli/src/Models/PathPattern/LawsSpec.hs#L1998)
-- [not where R has a join of its chain, at its end or earlier](../../cli/src/Models/PathPattern/LawsSpec.hs#L2006)
-- [not where R has a ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L2025)
-- [not where R has an & and P a join of its chain](../../cli/src/Models/PathPattern/LawsSpec.hs#L2032)
-
-**law unions and sequencing**
-
-- [a ++ union distributes over / both ways, in every context](../../cli/src/Models/PathPattern/LawsSpec.hs#L2122)
-- [a \| union does not](../../cli/src/Models/PathPattern/LawsSpec.hs#L2132)
-- [a union that nothing copies finds the same written \| or ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L2141)
-- [not where a fork stands in its stretch](../../cli/src/Models/PathPattern/LawsSpec.hs#L2163)
-- [nor where a product copies the conjunct the union stands in](../../cli/src/Models/PathPattern/LawsSpec.hs#L2167)
-- [nor where a join in a side of another union is taken to end the stretch](../../cli/src/Models/PathPattern/LawsSpec.hs#L2179)
-- [nor where a union with an & in a side is not taken for a fork](../../cli/src/Models/PathPattern/LawsSpec.hs#L2185)
 
 **law conjunct twice**
 
-- [sealed, q & q finds what q finds in every context, where both are run](../../cli/src/Models/PathPattern/LawsSpec.hs#L2285)
 - [no pair is known to differ for a q that is not relative, nor where one path is refused](../../cli/src/Models/PathPattern/LawsSpec.hs#L2292)
-- [a whole query is sealed: ls (q & q) finds what ls q finds, for every q](../../cli/src/Models/PathPattern/LawsSpec.hs#L2309)
-- [sealed, a q that is not relative means something else](../../cli/src/Models/PathPattern/LawsSpec.hs#L2313)
-- [not without the seal, next to a group](../../cli/src/Models/PathPattern/LawsSpec.hs#L2319)
-
-**law relative**
-
-- [ls P finds what ls @/P finds, for relative P with \~ and @N](../../cli/src/Models/PathPattern/LawsSpec.hs#L2406)
-- [what is relative](../../cli/src/Models/PathPattern/LawsSpec.hs#L2420)
-- [not for a path that is not relative](../../cli/src/Models/PathPattern/LawsSpec.hs#L2427)
-- [nor for one that is relative only as written, before its \~ is applied](../../cli/src/Models/PathPattern/LawsSpec.hs#L2434)
 
 **law sides and nodes**
 
-- [in every alternative, however many routes take the sides](../../cli/src/Models/PathPattern/LawsSpec.hs#L2617)
 - [the union is every way to give each continuation a side](../../cli/src/Models/PathPattern/LawsSpec.hs#L2628)
-- [the examples of the document](../../cli/src/Models/PathPattern/LawsSpec.hs#L2633)
-- [not for a join inside a conjunct of a group in the side](../../cli/src/Models/PathPattern/LawsSpec.hs#L2655)
-- [nor over the copies of a conjunct that the union stands in](../../cli/src/Models/PathPattern/LawsSpec.hs#L2673)
 
 **law order of alternatives**
 
@@ -1876,7 +1685,7 @@
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/MatchSpec.hs: 35 of 35</summary>
+<details><summary>cli/src/Models/PathPattern/MatchSpec.hs: 32 of 35</summary>
 
 
 **reading once**
@@ -1885,10 +1694,6 @@
 - [has every label once it has the direction, but not the other direction](../../cli/src/Models/PathPattern/MatchSpec.hs#L94)
 - [asks once whether a node is there](../../cli/src/Models/PathPattern/MatchSpec.hs#L97)
 - [gives a node with all that was read of it](../../cli/src/Models/PathPattern/MatchSpec.hs#L100)
-
-**match oracle**
-
-- [named only while it runs](../../cli/src/Models/PathPattern/MatchSpec.hs#L116)
 
 **pattern components**
 
@@ -1935,9 +1740,7 @@
 - [the last hops come in the order of the walks, also if a join spans a fixed node](../../cli/src/Models/PathPattern/MatchSpec.hs#L613)
 - [a & a has k \* k witnesses stored as 2k partials](../../cli/src/Models/PathPattern/MatchSpec.hs#L618)
 - [(a & a)/@ is one component](../../cli/src/Models/PathPattern/MatchSpec.hs#L625)
-- [(\* & \*)/@ chooses labels independently](../../cli/src/Models/PathPattern/MatchSpec.hs#L632)
 - [\*/@/(b & c) makes one label choice for the shared step](../../cli/src/Models/PathPattern/MatchSpec.hs#L637)
-- [a route through a fixed node spans two components](../../cli/src/Models/PathPattern/MatchSpec.hs#L643)
 - [x/(@ & a)/@ has final edges x and a, route 0 selecting x](../../cli/src/Models/PathPattern/MatchSpec.hs#L651)
 - [x/(a & @)/@ selects a](../../cli/src/Models/PathPattern/MatchSpec.hs#L662)
 - [components follow first appearance; witnesses are component-major](../../cli/src/Models/PathPattern/MatchSpec.hs#L669)
@@ -1946,17 +1749,13 @@
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/ResiduateSpec.hs: 128 of 129</summary>
+<details><summary>cli/src/Models/PathPattern/ResiduateSpec.hs: 120 of 129</summary>
 
 
 **alternative resolves**
 
 - [unless a node of another route than the first is missing](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L78)
 - [if any of its matches has all of its nodes](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L85)
-
-**residuation properties**
-
-- [named only while it runs](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L95)
 
 **missing labels act as fresh labels**
 
@@ -2018,13 +1817,11 @@
 - [nor is the node it stands on created](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L477)
 - [mk a & b/\~b/a/@2 creates all three: the first a is one step along, the edge is created three along](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L483)
 - [the other way round the step follows: mk x/\~x/a & a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L486)
-- [whichever route is written first: mk a/@2 & x/\~x/a](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L488)
 - [the distance is counted along the route, also past a written node](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L490)
 - [mk a/(b & \~a/a/@2) creates a node for a and puts b under it](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L494)
 - [a join is as far as the furthest of its steps: mk (x/y & a)/@ & a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L497)
 - [the join's w and a lone w could follow each other's edge: mk (x/y/z & w)/@ & w is refused](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L502)
 - [not an edge created further along the same route: mk a/\~a/a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L506)
-- [nor one into a node that is placed from where the step goes: mk (a/x & a)/!{@5}](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L509)
 - [a step back does not follow an edge created further along: mk a/@2 & (a & b)/!{@0} & \~b & c/@0/\~b/@3](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L515)
 - [on a path of three long routes over a graph with loops](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L521)
 - [an edge another step finds does not make that step one of its creators](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L539)
@@ -2068,11 +1865,7 @@
 
 **labels that are nodes**
 
-- [uses the plain label that there is](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L730)
 - [creates the plain label if the text finds none](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L732)
-- [prefers the one label that isn't plain](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L734)
-- [doesn't choose from several that aren't plain](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L736)
-- [follows an edge with any label that the text finds](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L739)
 - [doesn't follow an edge with another label](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L743)
 - [needs no label for an edge that is there](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L745)
 - [asks which edge to follow when twins lead to two nodes](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L748)
@@ -2080,7 +1873,6 @@
 **design examples**
 
 - […: mk …](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L904)
-- [a refused path is refused whatever the graph holds](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L910)
 - [there are 65 built and 33 refused](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L915)
 
 **select matches reference**
@@ -2144,16 +1936,14 @@
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/WalkSpec.hs: 36 of 36</summary>
+<details><summary>cli/src/Models/PathPattern/WalkSpec.hs: 33 of 36</summary>
 
 
 **walk laws**
 
-- [hold on random paths and graphs that mk builds](../../cli/src/Models/PathPattern/WalkSpec.hs#L242)
 - [hold on paths built so that steps follow edges of other routes](../../cli/src/Models/PathPattern/WalkSpec.hs#L246)
 - [hold on paths that write no label twice](../../cli/src/Models/PathPattern/WalkSpec.hs#L249)
 - [a conjunct that shares no label and no node with the rest changes nothing](../../cli/src/Models/PathPattern/WalkSpec.hs#L252)
-- [a path that mk builds is still one with the sides of & and of unions swapped](../../cli/src/Models/PathPattern/WalkSpec.hs#L263)
 - [the generators give paths that mk builds often enough to mean something](../../cli/src/Models/PathPattern/WalkSpec.hs#L272)
 
 **walk staging**
@@ -2177,7 +1967,6 @@
 - [the relay: no first step sees the loop created two steps further along](../../cli/src/Models/PathPattern/WalkSpec.hs#L705)
 - [the relay at the same pace: each first step follows the loop the next route creates](../../cli/src/Models/PathPattern/WalkSpec.hs#L708)
 - [the result does not depend on the order of the routes](../../cli/src/Models/PathPattern/WalkSpec.hs#L711)
-- [on random routes: any order of the routes gives the same](../../cli/src/Models/PathPattern/WalkSpec.hs#L717)
 - [and a path that is refused is refused in any order, by the same bans](../../cli/src/Models/PathPattern/WalkSpec.hs#L724)
 
 **walk cost counted**
@@ -2232,9 +2021,8 @@
 
 </details>
 
-<details><summary>cli/src/MyPrelude/Regex.hs: 4 of 4</summary>
+<details><summary>cli/src/MyPrelude/Regex.hs: 3 of 4</summary>
 
-- [takes $ for the very end of the text, also when a newline ends it](../../cli/src/MyPrelude/Regex.hs#L104)
 - [takes ^ for the start of the text only](../../cli/src/MyPrelude/Regex.hs#L109)
 - [takes a newline in the middle of the text for no end](../../cli/src/MyPrelude/Regex.hs#L112)
 - [compiles one pattern to one regex, shown as it is written](../../cli/src/MyPrelude/Regex.hs#L115)
@@ -2352,7 +2140,7 @@
 
 </details>
 
-<details><summary>cli/src/Utils/Parsing.hs: 7 of 7</summary>
+<details><summary>cli/src/Utils/Parsing.hs: 6 of 7</summary>
 
 - [pRegex shownAndParsedAgain](../../cli/src/Utils/Parsing.hs#L113)
 - [command emptyStillRequiresSpace](../../cli/src/Utils/Parsing.hs#L119)
@@ -2360,10 +2148,6 @@
 - [command unterminated](../../cli/src/Utils/Parsing.hs#L125)
 - [command incomplete](../../cli/src/Utils/Parsing.hs#L128)
 - [command spaceTerminated](../../cli/src/Utils/Parsing.hs#L131)
-
-**custom parse errors**
-
-- [incomplete NID](../../cli/src/Utils/Parsing.hs#L139)
 
 </details>
 
@@ -2581,33 +2365,16 @@
 
 </details>
 
-<details><summary>cli/test/golden/ge/directives: 25 of 27</summary>
+<details><summary>cli/test/golden/ge/directives: 8 of 27</summary>
 
-- [all after start](../../cli/test/golden/ge/directives/all-after-start.golden#L1)
-- [all ambiguous](../../cli/test/golden/ge/directives/all-ambiguous.golden#L1)
-- [all nested](../../cli/test/golden/ge/directives/all-nested.golden#L1)
-- [all note](../../cli/test/golden/ge/directives/all-note.golden#L1)
-- [all tag](../../cli/test/golden/ge/directives/all-tag.golden#L1)
-- [at last history](../../cli/test/golden/ge/directives/at-last-history.golden#L1)
-- [at restores history](../../cli/test/golden/ge/directives/at-restores-history.golden#L1)
-- [at targets per target](../../cli/test/golden/ge/directives/at-targets-per-target.golden#L1)
-- [cd targets](../../cli/test/golden/ge/directives/cd-targets.golden#L1)
 - [cl last](../../cli/test/golden/ge/directives/cl-last.golden#L1)
-- [empty targets note](../../cli/test/golden/ge/directives/empty-targets-note.golden#L1)
 - [mg targets](../../cli/test/golden/ge/directives/mg-targets.golden#L1)
 - [mk from last](../../cli/test/golden/ge/directives/mk-from-last.golden#L1)
-- [mk splice error](../../cli/test/golden/ge/directives/mk-splice-error.golden#L1)
-- [mk tag targets](../../cli/test/golden/ge/directives/mk-tag-targets.golden#L1)
 - [mk targets ambiguous](../../cli/test/golden/ge/directives/mk-targets-ambiguous.golden#L1)
-- [mk targets shared](../../cli/test/golden/ge/directives/mk-targets-shared.golden#L1)
-- [mk targets](../../cli/test/golden/ge/directives/mk-targets.golden#L1)
 - [mv last](../../cli/test/golden/ge/directives/mv-last.golden#L1)
 - [rm targets](../../cli/test/golden/ge/directives/rm-targets.golden#L1)
 - [rmnf last](../../cli/test/golden/ge/directives/rmnf-last.golden#L1)
 - [rn targets destination](../../cli/test/golden/ge/directives/rn-targets-destination.golden#L1)
-- [seq expands in order](../../cli/test/golden/ge/directives/seq-expands-in-order.golden#L1)
-- [tag history](../../cli/test/golden/ge/directives/tag-history.golden#L1)
-- [targets many](../../cli/test/golden/ge/directives/targets-many.golden#L1)
 
 </details>
 
@@ -2663,7 +2430,7 @@
 
 </details>
 
-<details><summary>cli/test/golden/ge/path: 123 of 129</summary>
+<details><summary>cli/test/golden/ge/path: 96 of 131</summary>
 
 - [already satisfied](../../cli/test/golden/ge/path/already-satisfied.golden#L1)
 - [ambiguous construction](../../cli/test/golden/ge/path/ambiguous-construction.golden#L1)
@@ -2672,51 +2439,36 @@
 - [at alternative right](../../cli/test/golden/ge/path/at-alternative-right.golden#L1)
 - [chain scoped mk empty](../../cli/test/golden/ge/path/chain-scoped-mk-empty.golden#L1)
 - [chain scoped mk no spelling](../../cli/test/golden/ge/path/chain-scoped-mk-no-spelling.golden#L1)
-- [chain scoped mk noop](../../cli/test/golden/ge/path/chain-scoped-mk-noop.golden#L1)
 - [chain scoped mk union repairs](../../cli/test/golden/ge/path/chain-scoped-mk-union-repairs.golden#L1)
-- [chain scoped queries](../../cli/test/golden/ge/path/chain-scoped-queries.golden#L1)
-- [chain scoped rm](../../cli/test/golden/ge/path/chain-scoped-rm.golden#L1)
 - [clone all parents](../../cli/test/golden/ge/path/clone-all-parents.golden#L1)
 - [clone long name](../../cli/test/golden/ge/path/clone-long-name.golden#L1)
 - [clone missing destination](../../cli/test/golden/ge/path/clone-missing-destination.golden#L1)
 - [clone several parents](../../cli/test/golden/ge/path/clone-several-parents.golden#L1)
 - [clone zero edge first](../../cli/test/golden/ge/path/clone-zero-edge-first.golden#L1)
-- [copied meeting point](../../cli/test/golden/ge/path/copied-meeting-point.golden#L1)
 - [copy into folder](../../cli/test/golden/ge/path/copy-into-folder.golden#L1)
 - [copy to prefix](../../cli/test/golden/ge/path/copy-to-prefix.golden#L1)
 - [copy zero edge source](../../cli/test/golden/ge/path/copy-zero-edge-source.golden#L1)
 - [describe keeps existing data](../../cli/test/golden/ge/path/describe-keeps-existing-data.golden#L1)
 - [duplicate conjunction existing](../../cli/test/golden/ge/path/duplicate-conjunction-existing.golden#L1)
 - [duplicate conjunction repair](../../cli/test/golden/ge/path/duplicate-conjunction-repair.golden#L1)
-- [edge command errors](../../cli/test/golden/ge/path/edge-command-errors.golden#L1)
 - [equivalent alternative repairs](../../cli/test/golden/ge/path/equivalent-alternative-repairs.golden#L1)
 - [explicit shared prefix](../../cli/test/golden/ge/path/explicit-shared-prefix.golden#L1)
 - [floating continuations](../../cli/test/golden/ge/path/floating-continuations.golden#L1)
-- [independent construction](../../cli/test/golden/ge/path/independent-construction.golden#L1)
 - [independent prefix](../../cli/test/golden/ge/path/independent-prefix.golden#L1)
-- [join does nothing](../../cli/test/golden/ge/path/join-does-nothing.golden#L1)
 - [joined construction](../../cli/test/golden/ge/path/joined-construction.golden#L1)
 - [ls times](../../cli/test/golden/ge/path/ls-times.golden#L1)
-- [mk cannot be constructed](../../cli/test/golden/ge/path/mk-cannot-be-constructed.golden#L1)
 - [mk current node deleted](../../cli/test/golden/ge/path/mk-current-node-deleted.golden#L1)
 - [mk left out side](../../cli/test/golden/ge/path/mk-left-out-side.golden#L1)
 - [mk limit counts walks](../../cli/test/golden/ge/path/mk-limit-counts-walks.golden#L1)
-- [mk max repairs is the commands](../../cli/test/golden/ge/path/mk-max-repairs-is-the-commands.golden#L1)
 - [mk refusal as typed](../../cli/test/golden/ge/path/mk-refusal-as-typed.golden#L1)
 - [mk refusal targets beside union](../../cli/test/golden/ge/path/mk-refusal-targets-beside-union.golden#L1)
 - [mk refusal targets inner unions](../../cli/test/golden/ge/path/mk-refusal-targets-inner-unions.golden#L1)
-- [mk refused shapes](../../cli/test/golden/ge/path/mk-refused-shapes.golden#L1)
 - [move selected branch](../../cli/test/golden/ge/path/move-selected-branch.golden#L1)
 - [move zero edge source](../../cli/test/golden/ge/path/move-zero-edge-source.golden#L1)
-- [preview converges output](../../cli/test/golden/ge/path/preview-converges-output.golden#L1)
 - [preview nonexistent node](../../cli/test/golden/ge/path/preview-nonexistent-node.golden#L1)
 - [preview selected route](../../cli/test/golden/ge/path/preview-selected-route.golden#L1)
-- [preview splice](../../cli/test/golden/ge/path/preview-splice.golden#L1)
-- [quoted label and isolated node](../../cli/test/golden/ge/path/quoted-label-and-isolated-node.golden#L1)
 - [redundant start join repairs](../../cli/test/golden/ge/path/redundant-start-join-repairs.golden#L1)
 - [remove zero edge source](../../cli/test/golden/ge/path/remove-zero-edge-source.golden#L1)
-- [rename first a](../../cli/test/golden/ge/path/rename-first-a.golden#L1)
-- [rename first b](../../cli/test/golden/ge/path/rename-first-b.golden#L1)
 - [rename incoming all parents](../../cli/test/golden/ge/path/rename-incoming-all-parents.golden#L1)
 - [rename incoming several parents](../../cli/test/golden/ge/path/rename-incoming-several-parents.golden#L1)
 - [rename incoming](../../cli/test/golden/ge/path/rename-incoming.golden#L1)
@@ -2727,7 +2479,6 @@
 - [rename union destination](../../cli/test/golden/ge/path/rename-union-destination.golden#L1)
 - [rename witnesses one parent](../../cli/test/golden/ge/path/rename-witnesses-one-parent.golden#L1)
 - [rename zero edge first](../../cli/test/golden/ge/path/rename-zero-edge-first.golden#L1)
-- [resolve](../../cli/test/golden/ge/path/resolve.golden#L1)
 - [spec mk allow orphans gone](../../cli/test/golden/ge/path/spec-mk-allow-orphans-gone.golden#L1)
 - [spec mk alternative label](../../cli/test/golden/ge/path/spec-mk-alternative-label.golden#L1)
 - [spec mk extends prefix](../../cli/test/golden/ge/path/spec-mk-extends-prefix.golden#L1)
@@ -2742,11 +2493,8 @@
 - [spec mk suggest at](../../cli/test/golden/ge/path/spec-mk-suggest-at.golden#L1)
 - [spec mk suggest pin](../../cli/test/golden/ge/path/spec-mk-suggest-pin.golden#L1)
 - [spec mk suggest run](../../cli/test/golden/ge/path/spec-mk-suggest-run.golden#L1)
-- [spec mk too many repairs](../../cli/test/golden/ge/path/spec-mk-too-many-repairs.golden#L1)
 - [spec mk written node other side](../../cli/test/golden/ge/path/spec-mk-written-node-other-side.golden#L1)
-- [spec mk written node](../../cli/test/golden/ge/path/spec-mk-written-node.golden#L1)
 - [spec mk written nodes union](../../cli/test/golden/ge/path/spec-mk-written-nodes-union.golden#L1)
-- [spec query join all](../../cli/test/golden/ge/path/spec-query-join-all.golden#L1)
 - [spec rename a first](../../cli/test/golden/ge/path/spec-rename-a-first.golden#L1)
 - [spec rename copied guard](../../cli/test/golden/ge/path/spec-rename-copied-guard.golden#L1)
 - [spec rm copied guard](../../cli/test/golden/ge/path/spec-rm-copied-guard.golden#L1)
@@ -2755,14 +2503,9 @@
 - [tag ambiguous prefix](../../cli/test/golden/ge/path/tag-ambiguous-prefix.golden#L1)
 - [tag independent prefixes](../../cli/test/golden/ge/path/tag-independent-prefixes.golden#L1)
 - [tag prefix holds one way](../../cli/test/golden/ge/path/tag-prefix-holds-one-way.golden#L1)
-- [tag several matches](../../cli/test/golden/ge/path/tag-several-matches.golden#L1)
 - [tag sides written out](../../cli/test/golden/ge/path/tag-sides-written-out.golden#L1)
 - [tag way contains another](../../cli/test/golden/ge/path/tag-way-contains-another.golden#L1)
 - [text keeps existing data](../../cli/test/golden/ge/path/text-keeps-existing-data.golden#L1)
-- [union many alternatives](../../cli/test/golden/ge/path/union-many-alternatives.golden#L1)
-- [union mixed operators](../../cli/test/golden/ge/path/union-mixed-operators.golden#L1)
-- [union mk shared default](../../cli/test/golden/ge/path/union-mk-shared-default.golden#L1)
-- [union query per copy](../../cli/test/golden/ge/path/union-query-per-copy.golden#L1)
 - [union witness order](../../cli/test/golden/ge/path/union-witness-order.golden#L1)
 - [walk back along created edge](../../cli/test/golden/ge/path/walk-back-along-created-edge.golden#L1)
 - [walk chain](../../cli/test/golden/ge/path/walk-chain.golden#L1)
@@ -2785,9 +2528,6 @@
 - [walk wildcard between written nodes](../../cli/test/golden/ge/path/walk-wildcard-between-written-nodes.golden#L1)
 - [walk wildcard follows created](../../cli/test/golden/ge/path/walk-wildcard-follows-created.golden#L1)
 - [walk written nodes ask](../../cli/test/golden/ge/path/walk-written-nodes-ask.golden#L1)
-- [warning once same path](../../cli/test/golden/ge/path/warning-once-same-path.golden#L1)
-- [warning once same text](../../cli/test/golden/ge/path/warning-once-same-text.golden#L1)
-- [warning twice two texts](../../cli/test/golden/ge/path/warning-twice-two-texts.golden#L1)
 
 </details>
 

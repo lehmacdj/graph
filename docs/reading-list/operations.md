@@ -1,6 +1,6 @@
 # Operations
 
-[The chapter](../storage-sync-next/operations.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/operations.md) · [All documents](README.md)
 
 <details><summary>8 of 153 rules have no test</summary>
 
@@ -70,7 +70,7 @@
 
 - app: [unknown changes are passed on](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L56)
 
-## [Mapping commands to changes](../storage-sync-next/operations.md#mapping-commands-to-changes)
+## [Mapping commands to changes](../../docs/storage-sync-next/operations.md#mapping-commands-to-changes)
 
 <b>One command is one change</b>, and so is one user action in the app.
 
@@ -107,7 +107,7 @@ So <b>a failed command leaves nothing in the log</b>.
 
 - ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1651)
 
-## [Encoding](../storage-sync-next/operations.md#encoding)
+## [Encoding](../../docs/storage-sync-next/operations.md#encoding)
 
 Each field states its own type where it is defined, and <b>a known field of another type makes its change invalid</b>.
 
@@ -125,7 +125,7 @@ Encoders use the deterministic encoding of RFC 8949 section 4.2.1: <b>shortest f
 
 - shared case: [operations](../../docs/storage-sync-vectors/operations.json#L10)
 
-## [Decoding](../storage-sync-next/operations.md#decoding)
+## [Decoding](../../docs/storage-sync-next/operations.md#decoding)
 
 That means <b>definite lengths</b>, arguments in shortest form, map keys sorted bytewise and unique, valid UTF-8, …
 
@@ -265,7 +265,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 - shared case: [unknown key with text kind](../../docs/storage-sync-vectors/operations.json#L1880) – The same with a malformed kind.
 - shared case: [unknown key without kind](../../docs/storage-sync-vectors/operations.json#L1872) – Without a kind, the keys that no action uses are unknown.
 
-## [The operation map](../storage-sync-next/operations.md#the-operation-map)
+## [The operation map](../../docs/storage-sync-next/operations.md#the-operation-map)
 
 <b>format version: `1`</b>
 
@@ -461,7 +461,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 - app: **no test**
 - Not checked: No test renames a device.
 
-## [The id of a change](../storage-sync-next/operations.md#the-id-of-a-change)
+## [The id of a change](../../docs/storage-sync-next/operations.md#the-id-of-a-change)
 
 `A` is <b>the SHA-256 hash of the encoded actions, one after another, without the header of their array</b>.
 
@@ -508,7 +508,7 @@ The id is <b>the first 16 bytes of the SHA-256 hash of the change's map</b>, enc
 - app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1229)
 - shared case: [operations without an id](../../docs/storage-sync-vectors/operations.json#L3406) – An array, no bytes and a cut operation between two valid ones, which apply.
 
-## [The import flag](../storage-sync-next/operations.md#the-import-flag)
+## [The import flag](../../docs/storage-sync-next/operations.md#the-import-flag)
 
 The import flag says that <b>the change's clock counts for no node's times</b>.
 
@@ -534,7 +534,7 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 - shared case: [conflict with an import](../../docs/storage-sync-vectors/merge.json#L1880) – The time of an import counts for no node's times, but for the order of the contents, like that of any other change.
 
-## [Actions](../storage-sync-next/operations.md#actions)
+## [Actions](../../docs/storage-sync-next/operations.md#actions)
 
 <b>An action is a map whose key 0 is its kind</b>:
 
@@ -586,7 +586,7 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 - shared case: [kind 0](../../docs/storage-sync-vectors/operations.json#L1576) – The reserved action kind.
 
-### [Tags and lists of tags](../storage-sync-next/operations.md#tags-and-lists-of-tags)
+### [Tags and lists of tags](../../docs/storage-sync-next/operations.md#tags-and-lists-of-tags)
 
 A tag names what one action created: the id of its change, and <b>the action's index in it, counted from 0</b>. In a list of tags it is encoded as `[change id (bytes(16)), index (uint)]`.
 
@@ -659,7 +659,7 @@ Removed tags and replaces lists <b>may name tags and data versions that have not
 - shared case: [replaces another node](../../docs/storage-sync-vectors/merge.json#L1960)
 - Not checked: Deletion checks are not compared.
 
-### [Add node](../storage-sync-next/operations.md#add-node)
+### [Add node](../../docs/storage-sync-next/operations.md#add-node)
 
 The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)]`</b>.
 
@@ -716,7 +716,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 - shared case: [file modified too large](../../docs/storage-sync-vectors/operations.json#L2659) – It is below 2^63.
 - shared case: [file modified below smallest](../../docs/storage-sync-vectors/operations.json#L2652) – It is a wall time.
 
-### [Set data](../storage-sync-next/operations.md#set-data)
+### [Set data](../../docs/storage-sync-next/operations.md#set-data)
 
 <b>A `null` hash is a deletion, which is a version like any other.</b>
 
@@ -791,7 +791,7 @@ It also holds for <b>copies by hash: `mg`, `sd p`, `swd p` and `split` take the 
 - app: **no test**
 - Not checked: New content is checked, but copies by hash and the current-hash exception are not.
 
-## [Limits](../storage-sync-next/operations.md#limits)
+## [Limits](../../docs/storage-sync-next/operations.md#limits)
 
 The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes)</b>, so that no program has to read or check an item as a stream.
 

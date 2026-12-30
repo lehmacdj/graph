@@ -1,6 +1,6 @@
 # Imports, types and migration
 
-[The chapter](../storage-sync-next/imports-types-and-migration.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/imports-types-and-migration.md) · [All documents](README.md)
 
 <details><summary>4 of 81 rules have no test</summary>
 
@@ -28,7 +28,7 @@
 
 </details>
 
-## [URL imports](../storage-sync-next/imports-types-and-migration.md#url-imports)
+## [URL imports](../../docs/storage-sync-next/imports-types-and-migration.md#url-imports)
 
 <b>A URL import is part of the change of the command that names it, so a command that fails leaves nothing of it in the log.</b>
 
@@ -50,7 +50,7 @@
 
 - **Nothing checks this.**
 
-### [Where imported URLs are stored](../storage-sync-next/imports-types-and-migration.md#where-imported-urls-are-stored)
+### [Where imported URLs are stored](../../docs/storage-sync-next/imports-types-and-migration.md#where-imported-urls-are-stored)
 
 <b>The node labelled `https` holds both http and https URLs.</b>
 
@@ -87,7 +87,7 @@ If the content of a URL changed, <b>a new import keeps the old edge beside the n
 
 - ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1749)
 
-## [Directory imports](../storage-sync-next/imports-types-and-migration.md#directory-imports)
+## [Directory imports](../../docs/storage-sync-next/imports-types-and-migration.md#directory-imports)
 
 <b>The creation time of a new node is the creation date of its file or folder.</b>
 
@@ -101,7 +101,7 @@ If the content of a URL changed, <b>a new import keeps the old edge beside the n
 
 - ge: [refuses :import of the open graph's own database, by whatever path, before it opens a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1084)
 
-## [Reusing a node with the same content](../storage-sync-next/imports-types-and-migration.md#reusing-a-node-with-the-same-content)
+## [Reusing a node with the same content](../../docs/storage-sync-next/imports-types-and-migration.md#reusing-a-node-with-the-same-content)
 
 <b>The same place comes first: the node that the edge leads to already.</b>
 
@@ -116,7 +116,7 @@ If the content of a URL changed, <b>a new import keeps the old edge beside the n
 
 - ge: [gives imports their types, and finds a node with the content and the type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L186)
 
-## [Media types and file extensions](../storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions)
+## [Media types and file extensions](../../docs/storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions)
 
 <b>A member of a node directly under `mime-types` has no type.</b>
 
@@ -158,7 +158,7 @@ For a type without a node, the table counts for its own edges, so that <b>a type
 - ge: [finds the same type before and after its node is made](../../cli/src/Graph/TypeTree.hs#L433)
 - app: **no test**
 
-### [Text without a final newline](../storage-sync-next/imports-types-and-migration.md#text-without-a-final-newline)
+### [Text without a final newline](../../docs/storage-sync-next/imports-types-and-migration.md#text-without-a-final-newline)
 
 <a name="no-test-2"></a>The user can give it to any text, and <b>no program finds it from the content</b>.
 
@@ -184,7 +184,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 
 - ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1335)
 
-### [Who writes types](../storage-sync-next/imports-types-and-migration.md#who-writes-types)
+### [Who writes types](../../docs/storage-sync-next/imports-types-and-migration.md#who-writes-types)
 
 <b>Whoever first gives a node its data also writes its type, in the same change.</b>
 
@@ -208,7 +208,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 
 - ge: [gives none to what holds a label's name, or by sd or swd](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L95)
 
-### [How a type is found](../storage-sync-next/imports-types-and-migration.md#how-a-type-is-found)
+### [How a type is found](../../docs/storage-sync-next/imports-types-and-migration.md#how-a-type-is-found)
 
 <b>The content says what kind of file it is, and the extension says which one exactly.</b>
 
@@ -254,7 +254,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 - app: [types](../../Nodal/GraphKit/Tests/GraphLogStoreTests/MediaTypeTests.swift#L38)
 - other check: [check types, in formalization/import/check.py](../../formalization/import/check.py#L564)
 
-### [Reading types](../storage-sync-next/imports-types-and-migration.md#reading-types)
+### [Reading types](../../docs/storage-sync-next/imports-types-and-migration.md#reading-types)
 
 <b>What the content is counts more than the stated type</b>, which is for what the content can't tell, such as data that has not been downloaded.
 
@@ -272,7 +272,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 - app: [copies are not the graphs file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L29) – Whoever saves over the copy leaves the graph's file as it is.
 - app: [data in the database and in a file](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L179)
 
-### [When a file changes](../storage-sync-next/imports-types-and-migration.md#when-a-file-changes)
+### [When a file changes](../../docs/storage-sync-next/imports-types-and-migration.md#when-a-file-changes)
 
 <b>A command of `ge` that sets a node's data corrects its types in the same change, but only where the content leaves no doubt.</b>
 
@@ -295,7 +295,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 - ge: [lists the files whose types don't fit, with commands that correct them](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L425)
 
-## [Importing node files](../storage-sync-next/imports-types-and-migration.md#importing-node-files)
+## [Importing node files](../../docs/storage-sync-next/imports-types-and-migration.md#importing-node-files)
 
 <b>The source is never changed, down to the modes and dates of its files.</b>
 
@@ -472,7 +472,7 @@ So where a tag leads to a node only by edges with labels of their own, <b>the im
 - ge: [writes a long list to a file beside the new graph](../../cli/src/Graph/Import/NodeFilesSpec.hs#L416)
 - other check: [check report, in formalization/import/check.py](../../formalization/import/check.py#L291)
 
-## [Node-file graphs until the migration](../storage-sync-next/imports-types-and-migration.md#node-file-graphs-until-the-migration)
+## [Node-file graphs until the migration](../../docs/storage-sync-next/imports-types-and-migration.md#node-file-graphs-until-the-migration)
 
 <b>`name`, and any other label that is not plain · refused</b>
 

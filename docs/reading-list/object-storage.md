@@ -1,6 +1,6 @@
 # Object storage
 
-[The chapter](../storage-sync-next/object-storage.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/object-storage.md) · [All documents](README.md)
 
 <details><summary>17 of 147 rules have no test</summary>
 
@@ -47,7 +47,7 @@
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1021) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
 
-## [Layout](../storage-sync-next/object-storage.md#layout)
+## [Layout](../../docs/storage-sync-next/object-storage.md#layout)
 
 <b>Everything for a graph lives under `<prefix>/<graph id hex>/`.</b>
 
@@ -123,7 +123,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 - **Nothing checks this.**
 
-## [Content-named objects and bookkeeping objects](../storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects)
+## [Content-named objects and bookkeeping objects](../../docs/storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects)
 
 <b>The name of a content-named object never holds two different plaintexts</b>.
 
@@ -149,7 +149,7 @@ A retried upload may put different bytes with the same plaintext there, because 
 - model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 - Not checked: The model assumes a readable initial object and two writers.
 
-## [What a provider must offer](../storage-sync-next/object-storage.md#what-a-provider-must-offer)
+## [What a provider must offer](../../docs/storage-sync-next/object-storage.md#what-a-provider-must-offer)
 
 <a name="no-test-4"></a><b>The default provider is Cloudflare R2</b>, through its S3 API.
 
@@ -411,7 +411,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 
 - **Nothing checks this.**
 
-## [Conditional writes](../storage-sync-next/object-storage.md#conditional-writes)
+## [Conditional writes](../../docs/storage-sync-next/object-storage.md#conditional-writes)
 
 <b>Every write of a status or of the directory is conditional.</b>
 
@@ -497,7 +497,7 @@ For a directory addition, <b>add the id to the directory as read again</b>.
 
 - app: [directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L426)
 
-## [Segments](../storage-sync-next/object-storage.md#segments)
+## [Segments](../../docs/storage-sync-next/object-storage.md#segments)
 
 Its plaintext is a <b>deterministically encoded CBOR array of exactly six elements</b>:
 
@@ -593,7 +593,7 @@ A reader fetches a segment with <b>one `GET`, or with ranged `GET`s so that an i
 
 - app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1036) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 
-### [How readers check a segment](../storage-sync-next/object-storage.md#how-readers-check-a-segment)
+### [How readers check a segment](../../docs/storage-sync-next/object-storage.md#how-readers-check-a-segment)
 
 A name whose <b>first position is 0 or greater than its last, or whose last is 2^63 or more</b>, is not a segment.
 

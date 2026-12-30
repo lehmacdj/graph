@@ -1,6 +1,6 @@
 # Labels and system nodes
 
-[The chapter](../storage-sync-next/labels-and-system-nodes.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/labels-and-system-nodes.md) · [All documents](README.md)
 
 <details><summary>8 of 118 rules have no test</summary>
 
@@ -32,7 +32,7 @@
 
 </details>
 
-## [Kinds of labels](../storage-sync-next/labels-and-system-nodes.md#kinds-of-labels)
+## [Kinds of labels](../../docs/storage-sync-next/labels-and-system-nodes.md#kinds-of-labels)
 
 <b>The kind and texts of a label are worked out from the current state at every read. Nothing records them on an edge</b>, so nothing needs repair when an operation or a text arrives late, or when a text is edited.
 
@@ -51,7 +51,7 @@ What makes a node a semantic label is <b>being used as a label without being a p
 - ge: [uses the first of the plain labels with one text](../../cli/src/DAL/Log/LabelsSpec.hs#L181)
 - app: **no test**
 
-## [Plain labels](../storage-sync-next/labels-and-system-nodes.md#plain-labels)
+## [Plain labels](../../docs/storage-sync-next/labels-and-system-nodes.md#plain-labels)
 
 <b>An edge `plain-labels -P-> R` with `R ≠ P` makes nothing a plain label.</b>
 
@@ -141,7 +141,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 
 - app: [removal with a label in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L583) – The app shows a label in conflict in a row of its own. Removing that edge, or one with a text of it, must not take the other rows along.
 
-## [Semantic labels](../storage-sync-next/labels-and-system-nodes.md#semantic-labels)
+## [Semantic labels](../../docs/storage-sync-next/labels-and-system-nodes.md#semantic-labels)
 
 <a name="no-test-2"></a><b>A name is never a plain label node.</b>
 
@@ -158,7 +158,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 - ge: [finds a label by its keys, and not by its names](../../cli/src/DAL/Log/LabelsSpec.hs#L192)
 - app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L504) – A label with a name of its own, found under a key.
 
-## [The label index](../storage-sync-next/labels-and-system-nodes.md#the-label-index)
+## [The label index](../../docs/storage-sync-next/labels-and-system-nodes.md#the-label-index)
 
 <b>A reader counts an entry only when its key is a plain label whose data it knows (the hash is enough) and its sink is not a plain label.</b>
 
@@ -206,7 +206,7 @@ If two devices index two labels under one text, <b>a construction with that text
 - ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3406)
 - app: [key deleted concurrently](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L556) – The text would lead to a label whose key nobody can see any more. If the key's text was changed too, its data outlives the deletion.
 
-## [System nodes](../storage-sync-next/labels-and-system-nodes.md#system-nodes)
+## [System nodes](../../docs/storage-sync-next/labels-and-system-nodes.md#system-nodes)
 
 <b>Every program takes its table from this file, so that all use the same ids and texts.</b>
 
@@ -283,7 +283,7 @@ When a program ensures a hierarchy label, it creates the node and its membership
 - ge: [lists all that stops an import at once, before it reads data](../../cli/src/Graph/Import/NodeFilesSpec.hs#L159)
 - other check: [check refusal, in formalization/import/check.py](../../formalization/import/check.py#L176) – What an import without a terminal says: each kind with its number
 
-### [System labels](../storage-sync-next/labels-and-system-nodes.md#system-labels)
+### [System labels](../../docs/storage-sync-next/labels-and-system-nodes.md#system-labels)
 
 <b>If the label has keys in the index and the canonical name is no longer one of them, the user has renamed it. It is then shown by its first key in code point order.</b>
 
@@ -324,7 +324,7 @@ As in any step, <b>a bare text in a label position finds a system label only thr
 - ge: [finds the system labels that are indexed](../../cli/src/DAL/Log/LabelsSpec.hs#L213)
 - app: [texts of the hierarchy](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L87)
 
-### [The hierarchy](../storage-sync-next/labels-and-system-nodes.md#the-hierarchy)
+### [The hierarchy](../../docs/storage-sync-next/labels-and-system-nodes.md#the-hierarchy)
 
 <b>`system-nodes` links directly to each other system node, with an edge labelled by its name. There are five exceptions</b>: `system-edges` links to the system labels, `historical-special-nodes` links …
 
@@ -353,7 +353,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 - **Nothing checks this.**
 
-### [Naming system nodes in `ge`](../storage-sync-next/labels-and-system-nodes.md#naming-system-nodes-in-ge)
+### [Naming system nodes in `ge`](../../docs/storage-sync-next/labels-and-system-nodes.md#naming-system-nodes-in-ge)
 
 <b>Each means the same as the node's id written with `@`, in every path and in both kinds of graphs.</b>
 
@@ -364,7 +364,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 - ge: [pPath, in cli/src/Models/Path/Parse.hs](../../cli/src/Models/Path/Parse.hs#L414)
 
-## [Membership, tags, descriptions and lists](../storage-sync-next/labels-and-system-nodes.md#membership-tags-descriptions-and-lists)
+## [Membership, tags, descriptions and lists](../../docs/storage-sync-next/labels-and-system-nodes.md#membership-tags-descriptions-and-lists)
 
 <b>Every writer writes it, and readers of SQLite graphs count only the member label as membership</b>, so `x/.` finds every member.
 
@@ -436,7 +436,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 - app: [a list is the union of its list nodes](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L645) – Two devices may each create a list node of the same list.
 - app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L894)
 
-## [Typing labels](../storage-sync-next/labels-and-system-nodes.md#typing-labels)
+## [Typing labels](../../docs/storage-sync-next/labels-and-system-nodes.md#typing-labels)
 
 <b>A typed text is converted to NFC and hashed.</b>
 
@@ -523,7 +523,7 @@ When `mk` or `tag` creates a plain label, <b>it prints `created 1 plain label` i
 
 - ge: [says how many plain labels a command created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2086)
 
-## [Label texts on a device](../storage-sync-next/labels-and-system-nodes.md#label-texts-on-a-device)
+## [Label texts on a device](../../docs/storage-sync-next/labels-and-system-nodes.md#label-texts-on-a-device)
 
 <b>A text may have any length, and none is refused for its length.</b>
 
@@ -646,7 +646,7 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 
 - shared case: [normalization](../../docs/storage-sync-vectors/label-texts.json#L3)
 
-## [Deleting a label node](../storage-sync-next/labels-and-system-nodes.md#deleting-a-label-node)
+## [Deleting a label node](../../docs/storage-sync-next/labels-and-system-nodes.md#deleting-a-label-node)
 
 <b>`rmnf` of a label node also removes every edge it labels.</b>
 

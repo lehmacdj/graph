@@ -1,6 +1,6 @@
 # Data conflicts in use
 
-[The chapter](../storage-sync-next/data-conflicts-in-use.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/data-conflicts-in-use.md) · [All documents](README.md)
 
 <details><summary>6 of 59 rules have no test</summary>
 
@@ -24,7 +24,7 @@
 
 </details>
 
-## [What is a conflict](../storage-sync-next/data-conflicts-in-use.md#what-is-a-conflict)
+## [What is a conflict](../../docs/storage-sync-next/data-conflicts-in-use.md#what-is-a-conflict)
 
 <b>A node's data is in conflict when its current versions have two or more different contents.</b>
 
@@ -51,7 +51,7 @@ It is not part of the format: <b>every device stores all the current versions, a
 - app: [data in conflict](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L281)
 - app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L336)
 
-## [Naming and showing a version](../storage-sync-next/data-conflicts-in-use.md#naming-and-showing-a-version)
+## [Naming and showing a version](../../docs/storage-sync-next/data-conflicts-in-use.md#naming-and-showing-a-version)
 
 <b>`ge` prints 6 hex digits, or as many more as it needs to tell the node's contents apart.</b>
 
@@ -126,7 +126,7 @@ What is shown with a version: <b>the device's name, the time it was written, and
 - shared case: [conflict with an import](../../docs/storage-sync-vectors/merge.json#L1880) – The time of an import counts for no node's times, but for the order of the contents, like that of any other change.
 - Not checked: The vector covers merging, not the list.
 
-## [`ge`](../storage-sync-next/data-conflicts-in-use.md#ge)
+## [`ge`](../../docs/storage-sync-next/data-conflicts-in-use.md#ge)
 
 <b>A command that needs the data of a node whose data is in conflict fails before it changes anything, unless it is given a version.</b>
 
@@ -228,7 +228,7 @@ Resolving <b>writes a version with the chosen content, or a deletion, that repla
 - ge: [cli/test/golden/ge/data/set-data-version.golden](../../cli/test/golden/ge/data/set-data-version.golden)
 - ge: [cli/test/golden/ge/data/set-data-deleted.golden](../../cli/test/golden/ge/data/set-data-deleted.golden)
 
-## [The app](../storage-sync-next/data-conflicts-in-use.md#the-app)
+## [The app](../../docs/storage-sync-next/data-conflicts-in-use.md#the-app)
 
 <b>Each content has a row with its device, time and size, and a preview</b>: the first lines of a text, or a thumbnail of an image that is on the device.
 
@@ -267,7 +267,7 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 - app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L597) – Otherwise a version would stay, and with it the node.
 
-## [Nodes that dropped out of view](../storage-sync-next/data-conflicts-in-use.md#nodes-that-dropped-out-of-view)
+## [Nodes that dropped out of view](../../docs/storage-sync-next/data-conflicts-in-use.md#nodes-that-dropped-out-of-view)
 
 <b>The node still exists, but the deletion removed the edges that led to it.</b>
 
@@ -284,7 +284,7 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 - **Nothing checks this.**
 
-## [Garbage collection](../storage-sync-next/data-conflicts-in-use.md#garbage-collection)
+## [Garbage collection](../../docs/storage-sync-next/data-conflicts-in-use.md#garbage-collection)
 
 <b>It only lists them.</b>
 

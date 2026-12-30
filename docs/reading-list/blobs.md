@@ -1,6 +1,6 @@
 # Blobs
 
-[The chapter](../storage-sync-next/blobs.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/blobs.md) · [All documents](README.md)
 
 <details><summary>16 of 133 rules have no test</summary>
 
@@ -53,7 +53,7 @@
 - ge: [stores several, also the same one twice, or none if one can't be written](../../cli/src/DAL/Log/Blobs.hs#L481)
 - app: **no test**
 
-## [The local store](../storage-sync-next/blobs.md#the-local-store)
+## [The local store](../../docs/storage-sync-next/blobs.md#the-local-store)
 
 <a name="no-test-1"></a><b>Write to a temporary file in `blobs/`.</b>
 
@@ -169,7 +169,7 @@
 - ge: [refuses :import while the graph can't be written, before it reads a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1045)
 - Not checked: Only local file import is checked.
 
-## [Inline content and references](../storage-sync-next/blobs.md#inline-content-and-references)
+## [Inline content and references](../../docs/storage-sync-next/blobs.md#inline-content-and-references)
 
 <b>A set-data may carry its content inline, of any size that the item cap allows</b> (see Operations: Limits).
 
@@ -226,7 +226,7 @@
 - ge: **no test**
 - app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L799) – Only a file that is here or that the bucket has may be named.
 
-## [Uploading](../storage-sync-next/blobs.md#uploading)
+## [Uploading](../../docs/storage-sync-next/blobs.md#uploading)
 
 <b>A blob that a change names must be uploaded before the segment that holds the change, so that a device that gets the change can fetch its blob.</b>
 
@@ -345,7 +345,7 @@ Only the changes that need this file wait, since uploading them without it would
 
 - app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
 
-### [Blobs the remote lacks](../storage-sync-next/blobs.md#blobs-the-remote-lacks)
+### [Blobs the remote lacks](../../docs/storage-sync-next/blobs.md#blobs-the-remote-lacks)
 
 <b>The repair also puts back lost blobs, those whose changes are still in the bucket included</b> (see Rebuilding and recovery: The repair).
 
@@ -399,7 +399,7 @@ Only the changes that need this file wait, since uploading them without it would
 - app: [flush sends small files](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L130) – A longer note is a file too, and a flush sends it. It doesn't wait for a large file.
 - Not checked: The three numeric limits are unchecked.
 
-## [Large blobs](../storage-sync-next/blobs.md#large-blobs)
+## [Large blobs](../../docs/storage-sync-next/blobs.md#large-blobs)
 
 <a name="no-test-4"></a><b>Version 1 doesn't chunk data.</b>
 
@@ -427,7 +427,7 @@ Only the changes that need this file wait, since uploading them without it would
 
 - **Nothing checks this.**
 
-## [Wants and pins](../storage-sync-next/blobs.md#wants-and-pins)
+## [Wants and pins](../../docs/storage-sync-next/blobs.md#wants-and-pins)
 
 <b>The app shows it as available remotely until it arrives.</b>
 
@@ -659,7 +659,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 - ge: **no test**
 - app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L81)
 
-## [Fetching](../storage-sync-next/blobs.md#fetching)
+## [Fetching](../../docs/storage-sync-next/blobs.md#fetching)
 
 <b>The engine looks for a blob under `blobs/v1/<blob tag hex>`, computed with the graph's name key.</b>
 
@@ -717,7 +717,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 
 - **Nothing checks this.**
 
-## [Collection and eviction](../storage-sync-next/blobs.md#collection-and-eviction)
+## [Collection and eviction](../../docs/storage-sync-next/blobs.md#collection-and-eviction)
 
 <a name="no-test-16"></a><b>Version 1 keeps all data and all blobs.</b>
 

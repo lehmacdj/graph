@@ -1,6 +1,6 @@
 # Identifiers and clocks
 
-[The chapter](../storage-sync-next/identifiers-and-clocks.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/identifiers-and-clocks.md) · [All documents](README.md)
 
 <details><summary>7 of 71 rules have no test</summary>
 
@@ -24,7 +24,7 @@
 
 </details>
 
-## [Identifiers](../storage-sync-next/identifiers-and-clocks.md#identifiers)
+## [Identifiers](../../docs/storage-sync-next/identifiers-and-clocks.md#identifiers)
 
 Node id, or NID: <b>12 base62 characters</b> (`0`–`9`, `A`–`Z`, `a`–`z`), compared exactly.
 
@@ -157,7 +157,7 @@ A database takes another graph id in only one case: <b>when it merges into anoth
 
 - app: [merges](../../Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#L68)
 
-## [Integers](../storage-sync-next/identifiers-and-clocks.md#integers)
+## [Integers](../../docs/storage-sync-next/identifiers-and-clocks.md#integers)
 
 <b>Every unsigned integer of format version 1 is below 2^63</b>, so that it fits SQLite's signed 64-bit `INTEGER` exactly.
 
@@ -221,7 +221,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 - shared case: [counter 2^32](../../docs/storage-sync-vectors/operations.json#L2344) – The counter is below 2^32.
 - shared case: [time counter 2^32](../../docs/storage-sync-vectors/operations.json#L2610) – The counter is below 2^32 here too.
 
-## [The hybrid logical clock](../storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock)
+## [The hybrid logical clock](../../docs/storage-sync-next/identifiers-and-clocks.md#the-hybrid-logical-clock)
 
 <b>Every change carries a timestamp `(wall, counter)`</b> from a hybrid logical clock (HLC).
 
@@ -287,7 +287,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 - app: [change that is held](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L902) – A change that the database holds, because it wrote it or received it before.
 - shared case: [twice](../../docs/storage-sync-vectors/merge.json#L6041) – The device has it already the second time.
 
-## [What the clock is for](../storage-sync-next/identifiers-and-clocks.md#what-the-clock-is-for)
+## [What the clock is for](../../docs/storage-sync-next/identifiers-and-clocks.md#what-the-clock-is-for)
 
 <b>A change is applied when it arrives, whatever its timestamp.</b>
 
@@ -312,7 +312,7 @@ A command may read it, though: where data is in conflict, <b>`split` leaves the 
 - proof: [half is enough](../../formalization/lean/Clock.lean#L316)
 - Not checked: Lean's runs have no limits of wall times, which matter only in the last millisecond.
 
-## [Drift](../storage-sync-next/identifiers-and-clocks.md#drift)
+## [Drift](../../docs/storage-sync-next/identifiers-and-clocks.md#drift)
 
 <b>`maxDrift` is 60 seconds</b>.
 

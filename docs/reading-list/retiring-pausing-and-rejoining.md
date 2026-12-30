@@ -1,6 +1,6 @@
 # Retiring, pausing and rejoining
 
-[The chapter](../storage-sync-next/retiring-pausing-and-rejoining.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md) · [All documents](README.md)
 
 <details><summary>4 of 118 rules have no test</summary>
 
@@ -40,7 +40,7 @@
 
 - **Nothing checks this.**
 
-## [Requests end with their command](../storage-sync-next/retiring-pausing-and-rejoining.md#requests-end-with-their-command)
+## [Requests end with their command](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#requests-end-with-their-command)
 
 <b>A request to retire a device or to rejoin is carried out only while the program that asked still waits for it.</b>
 
@@ -126,7 +126,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 - app: [waits through a move](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L481) – The command goes on waiting, since it hasn't seen the short pause of a move. What was asked for in the old bucket isn't done in the new one.
 - app: [open when the graph is merged](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1407) – The engine hasn't got to the request when the graph is merged. It goes, and nothing is carried out in the target.
 
-## [Retiring another device](../storage-sync-next/retiring-pausing-and-rejoining.md#retiring-another-device)
+## [Retiring another device](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#retiring-another-device)
 
 <b>The user picks a device on the sync page of any device, or runs `ge sync retire <dir> <device>` on a Mac.</b>
 
@@ -191,7 +191,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - app: [while the target uploads](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L316)
 
-## [Retiring this device](../storage-sync-next/retiring-pausing-and-rejoining.md#retiring-this-device)
+## [Retiring this device](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#retiring-this-device)
 
 <b>`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good.</b>
 
@@ -372,7 +372,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - app: [retires in the old bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L613) – Another device has moved the graph, which this one can't know. The user learns where its last edits are, and how they get to the others.
 
-## [A retired device](../storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device)
+## [A retired device](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#a-retired-device)
 
 <b>A device learns that its own id is retired from its own status: at start, when a status write is refused, or at a discovery.</b>
 
@@ -422,7 +422,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2738)
 
-## [Rejoining](../storage-sync-next/retiring-pausing-and-rejoining.md#rejoining)
+## [Rejoining](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#rejoining)
 
 <b>A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or "Rejoin as a new device" on its sync page.</b>
 
@@ -540,7 +540,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - app: [paused meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1602)
 
-## [Pausing](../storage-sync-next/retiring-pausing-and-rejoining.md#pausing)
+## [Pausing](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#pausing)
 
 <b>`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again.</b>
 

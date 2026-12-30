@@ -1,6 +1,6 @@
 # Discovery and upload
 
-[The chapter](../storage-sync-next/discovery-and-upload.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/discovery-and-upload.md) · [All documents](README.md)
 
 <details><summary>10 of 132 rules have no test</summary>
 
@@ -33,7 +33,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159) – A log is listed only when its status shows something new. Then everything in it is read, also what isn't announced yet.
 
-## [Discovery](../storage-sync-next/discovery-and-upload.md#discovery)
+## [Discovery](../../docs/storage-sync-next/discovery-and-upload.md#discovery)
 
 <a name="no-test-1"></a><b>Reads the directory with a conditional `GET`.</b>
 
@@ -163,7 +163,7 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 - proof: [joined holds](../../formalization/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
 - proof: [listed holds](../../formalization/lean/Join.lean#L95) – A listing finds every change that was in a segment which it doesn't leave out when it began.
 
-### [The complete listing](../storage-sync-next/discovery-and-upload.md#the-complete-listing)
+### [The complete listing](../../docs/storage-sync-next/discovery-and-upload.md#the-complete-listing)
 
 <b>Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions.</b>
 
@@ -204,7 +204,7 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 - app: [only the status counts exactly](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L236) – The app reads its state after each change of the database, so that doesn't read the table.
 - app: [mended once a day](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L163)
 
-### [What the bucket lacks](../storage-sync-next/discovery-and-upload.md#what-the-bucket-lacks)
+### [What the bucket lacks](../../docs/storage-sync-next/discovery-and-upload.md#what-the-bucket-lacks)
 
 <b>a change that this device holds, isn't marked as not sent, and is in no listed segment</b>;
 
@@ -306,7 +306,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 - app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1032)
 
-### [When discovery runs](../storage-sync-next/discovery-and-upload.md#when-discovery-runs)
+### [When discovery runs](../../docs/storage-sync-next/discovery-and-upload.md#when-discovery-runs)
 
 <a name="no-test-6"></a><b>when the app comes to the foreground, or the service starts;</b>
 
@@ -343,7 +343,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - Not checked: The tests do not check discovery requests while paused.
 
-### [The occasional format check](../storage-sync-next/discovery-and-upload.md#the-occasional-format-check)
+### [The occasional format check](../../docs/storage-sync-next/discovery-and-upload.md#the-occasional-format-check)
 
 <b>With each complete listing, the engine also lists the graph root `<prefix>/<graph id hex>/`, `ops/`, `blobs/` and `devices/`, each with delimiter `/`, and `devices/v1/`</b> (see Devices and the directory: The directory).
 
@@ -369,7 +369,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 - app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
 - Not checked: Simultaneous upgrade causes are unchecked.
 
-## [Upload](../storage-sync-next/discovery-and-upload.md#upload)
+## [Upload](../../docs/storage-sync-next/discovery-and-upload.md#upload)
 
 <b>Changes are committed locally at once, and only uploads are batched.</b>
 
@@ -626,7 +626,7 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 - app: [repairs more files than the bound](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L116) – The bucket lost all files of one change, for which the bound alone has too few rounds. This device may have none of them, or fail to upload them.
 
-## [Writing the status](../storage-sync-next/discovery-and-upload.md#writing-the-status)
+## [Writing the status](../../docs/storage-sync-next/discovery-and-upload.md#writing-the-status)
 
 <b>Besides announcing changes, a device writes its status: - when it joins, or takes a new device id, after its directory entry, with `If-None-Match: *`;</b>
 

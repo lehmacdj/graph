@@ -1,6 +1,6 @@
 # Rebuilding and recovery
 
-[The chapter](../storage-sync-next/rebuilding-and-recovery.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/rebuilding-and-recovery.md) · [All documents](README.md)
 
 <details><summary>20 of 342 rules have no test</summary>
 
@@ -44,7 +44,7 @@
 
 - app: [of a graph and its copy](../../Nodal/GraphKit/Tests/GraphSyncTests/MergedFactsTests.swift#L20) – A graph was copied while it was local. The original was synced, both went on, and now the copy is merged into the original.
 
-## [The repair](../storage-sync-next/rebuilding-and-recovery.md#the-repair)
+## [The repair](../../docs/storage-sync-next/rebuilding-and-recovery.md#the-repair)
 
 <b>`ge sync repair <dir>`, or "Repair the bucket" on the app's sync page, puts back into the bucket every change and every file that this device holds and the bucket lacks.</b>
 
@@ -279,7 +279,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 - **Nothing checks this.**
 
-## [New devices](../storage-sync-next/rebuilding-and-recovery.md#new-devices)
+## [New devices](../../docs/storage-sync-next/rebuilding-and-recovery.md#new-devices)
 
 <b>`ge sync join <dir> <graph id>`, or the app, creates a new device in a directory that is missing or empty.</b>
 
@@ -397,7 +397,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 - app: [lost segment](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L213) – Neither a damaged segment nor a missing one holds up the join. It says what is missing, and after a repair all is there.
 
-## [The place of a graph](../storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph)
+## [The place of a graph](../../docs/storage-sync-next/rebuilding-and-recovery.md#the-place-of-a-graph)
 
 <a name="no-test-4"></a><b>The configuration entry names the place that its directory syncs with</b> (see Commands and configuration: Sync configuration).
 
@@ -685,7 +685,7 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 
 - **Nothing checks this.**
 
-## [Merging graphs](../storage-sync-next/rebuilding-and-recovery.md#merging-graphs)
+## [Merging graphs](../../docs/storage-sync-next/rebuilding-and-recovery.md#merging-graphs)
 
 <b>The source may be local, or synced with another place, in the same bucket or elsewhere.</b>
 
@@ -832,7 +832,7 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 
-## [Moving a graph](../storage-sync-next/rebuilding-and-recovery.md#moving-a-graph)
+## [Moving a graph](../../docs/storage-sync-next/rebuilding-and-recovery.md#moving-a-graph)
 
 <b>On one device, the owner runs `ge sync repair <dir>` with the remote options of the new bucket, or changes the object storage settings in the app.</b>
 
@@ -1012,7 +1012,7 @@ The command also says what may stay behind: <b>what other devices have sent to t
 
 - app: [merges without a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1545)
 
-## [Backups](../storage-sync-next/rebuilding-and-recovery.md#backups)
+## [Backups](../../docs/storage-sync-next/rebuilding-and-recovery.md#backups)
 
 <b>It is a database with its whole log, and holds every file that the device had.</b>
 
@@ -1188,7 +1188,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 - app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1185) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
 
-## [Rebuilding](../storage-sync-next/rebuilding-and-recovery.md#rebuilding)
+## [Rebuilding](../../docs/storage-sync-next/rebuilding-and-recovery.md#rebuilding)
 
 <b>A rebuild computes the tables again from the device's own log, after a bug has damaged them.</b>
 
@@ -1536,7 +1536,7 @@ The program never drops a change silently: it goes by the highest number that a 
 - ge: [says where it looked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L264)
 - Not checked: Only the general sync launcher is checked.
 
-## [Running a recovery](../storage-sync-next/rebuilding-and-recovery.md#running-a-recovery)
+## [Running a recovery](../../docs/storage-sync-next/rebuilding-and-recovery.md#running-a-recovery)
 
 <b>The program that runs a recovery holds the graph's engine lock during its local step.</b>
 

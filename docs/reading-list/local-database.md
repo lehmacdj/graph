@@ -1,6 +1,6 @@
 # Local database
 
-[The chapter](../storage-sync-next/local-database.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/local-database.md) · [All documents](README.md)
 
 <details><summary>3 of 94 rules have no test</summary>
 
@@ -48,7 +48,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 - ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L419)
 - ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L442)
 
-## [Connections and transactions](../storage-sync-next/local-database.md#connections-and-transactions)
+## [Connections and transactions](../../docs/storage-sync-next/local-database.md#connections-and-transactions)
 
 <b>`ge`, the sync service and the app hold the same SQLite, compiled from the source that sqlite.org releases, which is never patched.</b>
 
@@ -182,7 +182,7 @@ Apart from that, <b>only the program that creates or migrates a database changes
 - app: [a backlog is applied in several transactions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L825) – A backlog holds up other writers only for a moment at a time. The segment counts as read with the last of its changes.
 - Not checked: The test counts transactions and measures no time.
 
-## [Durability](../storage-sync-next/local-database.md#durability)
+## [Durability](../../docs/storage-sync-next/local-database.md#durability)
 
 <b>Each transaction that writes a change of this device commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs.</b>
 
@@ -205,7 +205,7 @@ In the other direction, <b>it flushes a changed configuration file before it com
 - app: [entry is flushed first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L286) – The database would outlast an entry that a power failure takes.
 - app: [file that can not be flushed](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L196) – Without a request on stable storage, a power failure could take the database to a place that no entry names. So no engine starts, and nothing has happened.
 
-## [Schema](../storage-sync-next/local-database.md#schema)
+## [Schema](../../docs/storage-sync-next/local-database.md#schema)
 
 <b>Programs for it refuse databases of versions 1 to 3, which held only test data, all with the code `prototype-database`.</b>
 
@@ -343,7 +343,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
 
-### [Sync state](../storage-sync-next/local-database.md#sync-state)
+### [Sync state](../../docs/storage-sync-next/local-database.md#sync-state)
 
 INTEGER: <b>when the engine last finished a complete listing and had read every segment in it</b>.
 
@@ -448,7 +448,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 - app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
 - Not checked: Only the format check is tried.
 
-## [The log](../storage-sync-next/local-database.md#the-log)
+## [The log](../../docs/storage-sync-next/local-database.md#the-log)
 
 <b>Those tables are a function of the set of applied changes and can be rebuilt from it.</b>
 
@@ -474,7 +474,7 @@ So <b>any device, and any copy of its directory, can bring back what the bucket 
 - app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1093) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L188)
 
-## [Modes](../storage-sync-next/local-database.md#modes)
+## [Modes](../../docs/storage-sync-next/local-database.md#modes)
 
 <b>Every write makes a change in both modes, and the writer posts the change notification in both</b>, since another program may have the graph open.
 

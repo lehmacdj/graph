@@ -1,6 +1,6 @@
 # Merge semantics
 
-[The chapter](../storage-sync-next/merge-semantics.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/merge-semantics.md) · [All documents](README.md)
 
 <details><summary>1 of 44 rules have no test</summary>
 
@@ -22,7 +22,7 @@
 
 </details>
 
-## [State is a function of the operations](../storage-sync-next/merge-semantics.md#state-is-a-function-of-the-operations)
+## [State is a function of the operations](../../docs/storage-sync-next/merge-semantics.md#state-is-a-function-of-the-operations)
 
 <b>The state of a graph is a function of its set of changes, whatever order they were applied in.</b>
 
@@ -48,7 +48,7 @@
 - proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [created first](../../docs/storage-sync-vectors/merge.json#L2949) – The creation time is the earliest of all add-nodes, the modification time the latest change.
 
-## [Adds, removals and tombstones](../storage-sync-next/merge-semantics.md#adds-removals-and-tombstones)
+## [Adds, removals and tombstones](../../docs/storage-sync-next/merge-semantics.md#adds-removals-and-tombstones)
 
 <b>A listed tag is killed wherever it is, whatever node or edge the listing action names.</b>
 
@@ -65,7 +65,7 @@
 - proof: [receiveAll holds](../../formalization/lean/Graph.lean#L530)
 - shared case: [tag that never arrives](../../docs/storage-sync-vectors/merge.json#L475) – It stays as a tombstone.
 
-## [Edges](../storage-sync-next/merge-semantics.md#edges)
+## [Edges](../../docs/storage-sync-next/merge-semantics.md#edges)
 
 <b>An edge `(source, label, sink)` exists while at least one of its tags is live.</b>
 
@@ -84,7 +84,7 @@
 - shared case: [concurrent renames](../../docs/storage-sync-vectors/merge.json#L572) – Both new edges stay.
 - shared case: [concurrent moves](../../docs/storage-sync-vectors/merge.json#L640) – The same for its ends.
 
-## [Explicit adds and ensure writes](../storage-sync-next/merge-semantics.md#explicit-adds-and-ensure-writes)
+## [Explicit adds and ensure writes](../../docs/storage-sync-next/merge-semantics.md#explicit-adds-and-ensure-writes)
 
 An add that the user asks for, such as inserting an edge or adding a node, <b>writes a fresh tag even when the fact already exists</b>.
 
@@ -104,7 +104,7 @@ A command that rearranges facts (merging, renaming, moving or deduplicating) <b>
 - app: **no test**
 - model: [formalization/test\_commands.py](../../formalization/test_commands.py)
 
-## [Node existence](../storage-sync-next/merge-semantics.md#node-existence)
+## [Node existence](../../docs/storage-sync-next/merge-semantics.md#node-existence)
 
 <b>That includes the label of a live edge</b>, but not a node that has nothing but deletions of its data.
 
@@ -116,7 +116,7 @@ A command that rearranges facts (merging, renaming, moving or deduplicating) <b>
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
 
-## [Deleting a node](../storage-sync-next/merge-semantics.md#deleting-a-node)
+## [Deleting a node](../../docs/storage-sync-next/merge-semantics.md#deleting-a-node)
 
 <b>a remove-edge for every live incident edge, in both directions;</b>
 
@@ -142,7 +142,7 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 
 - shared case: [deleted before all arrived](../../docs/storage-sync-vectors/merge.json#L970) – The deleting device lacked an earlier change, which brings the node back.
 
-## [Node data](../storage-sync-next/merge-semantics.md#node-data)
+## [Node data](../../docs/storage-sync-next/merge-semantics.md#node-data)
 
 <b>Each set-data lists the versions it replaces, so the current versions are a function of the operations applied.</b>
 
@@ -188,7 +188,7 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 
 - shared case: [deletion](../../docs/storage-sync-vectors/merge.json#L1254)
 
-## [Node times](../storage-sync-next/merge-semantics.md#node-times)
+## [Node times](../../docs/storage-sync-next/merge-semantics.md#node-times)
 
 <b>The date of an imported file (key 6) doesn't count.</b>
 
@@ -212,7 +212,7 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 
 - shared case: [node removed](../../docs/storage-sync-vectors/merge.json#L802) – Its times stay.
 
-## [Label text and twins](../storage-sync-next/merge-semantics.md#label-text-and-twins)
+## [Label text and twins](../../docs/storage-sync-next/merge-semantics.md#label-text-and-twins)
 
 <b>Every writer converts label text to Unicode NFC before writing it.</b>
 

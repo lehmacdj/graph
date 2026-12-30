@@ -1,6 +1,6 @@
 # Writing and applying changes
 
-[The chapter](../storage-sync-next/writing-and-applying-changes.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/writing-and-applying-changes.md) · [All documents](README.md)
 
 <details><summary>9 of 109 rules have no test</summary>
 
@@ -36,7 +36,7 @@ A change is written, and applied on every other device, <b>whole and in one tran
 - app: [undoes only the change that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1127) – A change that fails half-way leaves nothing of itself.
 - Not checked: Rollback is checked without observing intermediate reads.
 
-## [Writing a change](../storage-sync-next/writing-and-applying-changes.md#writing-a-change)
+## [Writing a change](../../docs/storage-sync-next/writing-and-applying-changes.md#writing-a-change)
 
 It makes the <b>checks every write transaction makes</b> (see Local database: Connections and transactions).
 
@@ -164,7 +164,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 
 - app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161) – The app goes to the background and comes back. What it sent at last is announced.
 
-## [Applying a change](../storage-sync-next/writing-and-applying-changes.md#applying-a-change)
+## [Applying a change](../../docs/storage-sync-next/writing-and-applying-changes.md#applying-a-change)
 
 <a name="no-test-2"></a><b>Only the engine applies received changes and retries those that wait.</b>
 
@@ -186,7 +186,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773) – A change applies whatever is missing before it, and only once.
 - Not checked: The old position model waits for gaps.
 
-### [Receiving](../storage-sync-next/writing-and-applying-changes.md#receiving)
+### [Receiving](../../docs/storage-sync-next/writing-and-applying-changes.md#receiving)
 
 A fetched segment reaches the database <b>only once it has opened whole and passed its checks</b> (see Object storage: Segments).
 
@@ -247,7 +247,7 @@ If a segment is too much for one transaction of about a second, <b>its changes g
 - app: [a backlog is applied in several transactions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L825) – A backlog holds up other writers only for a moment at a time. The segment counts as read with the last of its changes.
 - Not checked: An interrupted batch excludes early marking but does not pin the last commit boundary.
 
-### [The steps](../storage-sync-next/writing-and-applying-changes.md#the-steps)
+### [The steps](../../docs/storage-sync-next/writing-and-applying-changes.md#the-steps)
 
 <b>Apply the change's actions in array order</b>, each as `Store.act` in Graph.lean says.
 
@@ -304,7 +304,7 @@ Until that transaction commits, <b>other processes read the state before the cha
 - ge: **no test**
 - app: [readers see the graph before](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#L14)
 
-## [After an upgrade](../storage-sync-next/writing-and-applying-changes.md#after-an-upgrade)
+## [After an upgrade](../../docs/storage-sync-next/writing-and-applying-changes.md#after-an-upgrade)
 
 After an upgrade, the engine <b>classifies the changes in state 2 again and applies those that the new program knows</b>, by the ordinary rules.
 
@@ -326,7 +326,7 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 
 - app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L750)
 
-## [Long transactions](../storage-sync-next/writing-and-applying-changes.md#long-transactions)
+## [Long transactions](../../docs/storage-sync-next/writing-and-applying-changes.md#long-transactions)
 
 <b>A large change is one that is larger than the item cap.</b>
 
@@ -416,7 +416,7 @@ A program that both runs the engine and reads the graph, such as the iOS app, <b
 
 - app: [readers see the graph before](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#L14)
 
-## [Waiting writers](../storage-sync-next/writing-and-applying-changes.md#waiting-writers)
+## [Waiting writers](../../docs/storage-sync-next/writing-and-applying-changes.md#waiting-writers)
 
 Long writes are announced <b>through a lock file, `<graph>/long-write.lock`</b>.
 
@@ -584,7 +584,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 - ge: **no test**
 - app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1772)
 
-## [Tombstones](../storage-sync-next/writing-and-applying-changes.md#tombstones)
+## [Tombstones](../../docs/storage-sync-next/writing-and-applying-changes.md#tombstones)
 
 A tombstone records that a tag was killed whose change hasn't been applied yet, so that <b>a late add of that tag stays dead</b>.
 

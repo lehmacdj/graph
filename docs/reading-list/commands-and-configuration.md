@@ -1,6 +1,6 @@
 # Commands and configuration
 
-[The chapter](../storage-sync-next/commands-and-configuration.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/commands-and-configuration.md) · [All documents](README.md)
 
 <details><summary>16 of 89 rules have no test</summary>
 
@@ -35,7 +35,7 @@
 
 </details>
 
-## [Opening and creating graphs](../storage-sync-next/commands-and-configuration.md#opening-and-creating-graphs)
+## [Opening and creating graphs](../../docs/storage-sync-next/commands-and-configuration.md#opening-and-creating-graphs)
 
 If two programs create a graph in one place at once, <b>the first one's graph is never changed</b>.
 
@@ -57,7 +57,7 @@ It can't notice <b>a mistake in `ge`'s own merge rules, a last change that vanis
 - ge: [loses sight of the last changes,, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L554)
 - Not checked: Only the change that vanished is tried.
 
-## [How `ge` behaves](../storage-sync-next/commands-and-configuration.md#how-ge-behaves)
+## [How `ge` behaves](../../docs/storage-sync-next/commands-and-configuration.md#how-ge-behaves)
 
 Each command is one transaction and one change, <b>in local and synced graphs alike. Each command in a `;` sequence is one, and so is each target of `at p cmd`</b> (see Operations).
 
@@ -113,7 +113,7 @@ To say why nothing syncs, <b>`ge` reads the service's configuration file, only w
 - ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2625)
 - Not checked: That it doesn't read the file while an engine runs isn't checked.
 
-## [What `ge` and the app show](../storage-sync-next/commands-and-configuration.md#what-ge-and-the-app-show)
+## [What `ge` and the app show](../../docs/storage-sync-next/commands-and-configuration.md#what-ge-and-the-app-show)
 
 <b>Lists show a node's modification time.</b>
 
@@ -135,7 +135,7 @@ Plain labels with the same text <b>are one group in the app, also while the text
 - app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L426)
 - Not checked: The text is on the device in the test.
 
-## [`ge sync`](../storage-sync-next/commands-and-configuration.md#ge-sync)
+## [`ge sync`](../../docs/storage-sync-next/commands-and-configuration.md#ge-sync)
 
 <a name="no-test-4"></a><b>The CLI never runs an engine, and never reads a credential or a key.</b>
 
@@ -256,7 +256,7 @@ Devices that have been silent for 30 days <b>are shown as inactive</b>.
 
 - app: [silent devices](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1869) – The user is to see that nothing came from it for long, and nothing more happens to it.
 
-## [Credentials](../storage-sync-next/commands-and-configuration.md#credentials)
+## [Credentials](../../docs/storage-sync-next/commands-and-configuration.md#credentials)
 
 <b>They are stored for each bucket</b>, which is an endpoint and a bucket name, so graphs in one bucket share them.
 
@@ -290,7 +290,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 - **Nothing checks this.**
 - Not checked: Decided on 2026-12-30. The programs still keep one item for each device.
 
-## [Sync configuration](../storage-sync-next/commands-and-configuration.md#sync-configuration)
+## [Sync configuration](../../docs/storage-sync-next/commands-and-configuration.md#sync-configuration)
 
 <b>Two paths name the same graph if they lead to the same directory, and one directory has only one entry</b>;
 
@@ -379,7 +379,7 @@ A program that changes the file <b>holds a lock on it from reading to saving, so
 
 - app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2337)
 
-## [Settings in the app](../storage-sync-next/commands-and-configuration.md#settings-in-the-app)
+## [Settings in the app](../../docs/storage-sync-next/commands-and-configuration.md#settings-in-the-app)
 
 Before "Enable sync" or joining a graph <b>turns the sync service on, the app says so</b>.
 

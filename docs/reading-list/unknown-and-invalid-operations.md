@@ -1,6 +1,6 @@
 # Unknown and invalid operations
 
-[The chapter](../storage-sync-next/unknown-and-invalid-operations.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/unknown-and-invalid-operations.md) · [All documents](README.md)
 
 <details><summary>4 of 40 rules have no test</summary>
 
@@ -20,7 +20,7 @@
 
 </details>
 
-## [How a reader classifies a change](../storage-sync-next/unknown-and-invalid-operations.md#how-a-reader-classifies-a-change)
+## [How a reader classifies a change](../../docs/storage-sync-next/unknown-and-invalid-operations.md#how-a-reader-classifies-a-change)
 
 <b>it has no id · it is skipped, with a notice</b> (see Object storage: How readers check a segment)
 
@@ -65,7 +65,7 @@ This also holds when <b>the broken field is the kind of an action that has an un
 - app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773) – A change applies whatever is missing before it, and only once.
 - Not checked: The older position model blocks later changes of the same device.
 
-## [Invalid operations](../storage-sync-next/unknown-and-invalid-operations.md#invalid-operations)
+## [Invalid operations](../../docs/storage-sync-next/unknown-and-invalid-operations.md#invalid-operations)
 
 <b>Validity depends only on the change's own bytes, never on the graph's state</b>, so every conforming reader that knows everything in the bytes agrees on it.
 
@@ -143,7 +143,7 @@ If the check was wrong, <b>the updated program uploads the change as it is</b>.
 
 - **Nothing checks this.**
 
-## [Unknown operations wait](../storage-sync-next/unknown-and-invalid-operations.md#unknown-operations-wait)
+## [Unknown operations wait](../../docs/storage-sync-next/unknown-and-invalid-operations.md#unknown-operations-wait)
 
 A change that a reader doesn't fully know is <b>kept as its bytes and applied whole after an upgrade</b>.
 
@@ -194,7 +194,7 @@ After the upgrade, <b>the engine adds an `applied after update` notice, which sa
 
 - **Nothing checks this.**
 
-## [Changing the format later](../storage-sync-next/unknown-and-invalid-operations.md#changing-the-format-later)
+## [Changing the format later](../../docs/storage-sync-next/unknown-and-invalid-operations.md#changing-the-format-later)
 
 <a name="no-test-3"></a><b>Anything permanent can change only with a new format version</b>, which older readers keep but don't apply until they are upgraded.
 

@@ -1,6 +1,6 @@
 # Processes on one device
 
-[The chapter](../storage-sync-next/processes-on-one-device.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/processes-on-one-device.md) · [All documents](README.md)
 
 <details><summary>17 of 87 rules have no test</summary>
 
@@ -40,7 +40,7 @@
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L954) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - Not checked: The Mac Catalyst app is absent from this run.
 
-## [The database is the channel](../storage-sync-next/processes-on-one-device.md#the-database-is-the-channel)
+## [The database is the channel](../../docs/storage-sync-next/processes-on-one-device.md#the-database-is-the-channel)
 
 <a name="no-test-1"></a><b>The database is the only channel between processes. There are no other message formats, sockets or XPC interfaces.</b>
 
@@ -123,7 +123,7 @@
 - app: [interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L285) – Interrupted while it waits, it gives up like after a timeout.
 - app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L314)
 
-## [One engine per database](../storage-sync-next/processes-on-one-device.md#one-engine-per-database)
+## [One engine per database](../../docs/storage-sync-next/processes-on-one-device.md#one-engine-per-database)
 
 <b>The process with an exclusive `flock` on `<graph>/sync.lock` is the engine.</b>
 
@@ -234,7 +234,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 - ge: [runs the program that GRAPH\_SYNCD names, or else the link's](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L255)
 
-## [What the engine reconciles](../storage-sync-next/processes-on-one-device.md#what-the-engine-reconciles)
+## [What the engine reconciles](../../docs/storage-sync-next/processes-on-one-device.md#what-the-engine-reconciles)
 
 <a name="no-test-7"></a><b>The engine doesn't answer requests.</b>
 
@@ -274,7 +274,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129) – With a wrong key, everything good in the bucket looks like junk.
 - app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1271) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
 
-## [The macOS service](../storage-sync-next/processes-on-one-device.md#the-macos-service)
+## [The macOS service](../../docs/storage-sync-next/processes-on-one-device.md#the-macos-service)
 
 <a name="no-test-8"></a><b>The service comes only with the app, and there is no standalone installation.</b>
 
@@ -424,7 +424,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 - app: [interrupted join beside the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2528) – The service makes nothing where there is no graph, so the join can be repeated.
 
-## [The iOS app](../storage-sync-next/processes-on-one-device.md#the-ios-app)
+## [The iOS app](../../docs/storage-sync-next/processes-on-one-device.md#the-ios-app)
 
 <b>On iOS, each graph directory is in the app's own Application Support directory, never in iCloud Drive.</b>
 

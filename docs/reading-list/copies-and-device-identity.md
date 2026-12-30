@@ -1,6 +1,6 @@
 # Copies and device identity
 
-[The chapter](../storage-sync-next/copies-and-device-identity.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/copies-and-device-identity.md) · [All documents](README.md)
 
 <details><summary>3 of 16 rules have no test</summary>
 

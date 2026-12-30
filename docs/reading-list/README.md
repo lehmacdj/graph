@@ -1,10 +1,10 @@
 # The rules and their tests
 
-What storage and sync promise, and what checks it. Each rule is in bold, in its sentence of the specification. Below it are the tests of ge and of the app with its sync engine. A shared case is one that the tests of both read. What follows a dash is the test's own comment.
+What storage and sync and the language of paths promise, and what checks it. Each rule is in bold, in its sentence of the document. Below it are the tests of ge and of the app with its sync engine. A shared case is one that the tests of both read. What follows a dash is the test's own comment.
 
 “No test” counts the rules that no test of either program checks. A few of them have a proof or a model.
 
-| Chapter | Rules | No test |
+| Document | Rules | No test |
 | --- | ---: | ---: |
 | [Data model](data-model.md) | 14 | 2 |
 | [Identifiers and clocks](identifiers-and-clocks.md) | 71 | 7 |
@@ -28,8 +28,9 @@ What storage and sync promise, and what checks it. Each rule is in bold, in its 
 | [Data conflicts in use](data-conflicts-in-use.md) | 59 | 6 |
 | [Imports, types and migration](imports-types-and-migration.md) | 81 | 4 |
 | [Commands and configuration](commands-and-configuration.md) | 89 | 16 |
-| **All** | **2331** | **221** |
+| [The path language](path-language.md) | 279 | 1 |
+| **All** | **2610** | **222** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 2316, among them those for paths and commands.
+[Tests that no rule names](tests-that-no-rule-names.md): 2098.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

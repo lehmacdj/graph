@@ -1,6 +1,6 @@
 # Devices and the directory
 
-[The chapter](../storage-sync-next/devices-and-the-directory.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/devices-and-the-directory.md) · [All documents](README.md)
 
 <details><summary>19 of 107 rules have no test</summary>
 
@@ -44,7 +44,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 - app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L624) – What a refused upload left, and a log without a status.
 
-## [The status object](../storage-sync-next/devices-and-the-directory.md#the-status-object)
+## [The status object](../../docs/storage-sync-next/devices-and-the-directory.md#the-status-object)
 
 <b>A status is an envelope of kind 5 at `devices/v1/<device hex>`.</b>
 
@@ -236,7 +236,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 - app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L624)
 
-## [Who writes a status](../storage-sync-next/devices-and-the-directory.md#who-writes-a-status)
+## [Who writes a status](../../docs/storage-sync-next/devices-and-the-directory.md#who-writes-a-status)
 
 A status is written only in two ways, and <b>always with a conditional write</b> (see Object storage: Conditional writes):
 
@@ -268,7 +268,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 - app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L782) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 
-## [The directory](../storage-sync-next/devices-and-the-directory.md#the-directory)
+## [The directory](../../docs/storage-sync-next/devices-and-the-directory.md#the-directory)
 
 <b>The directory is an envelope of kind 6 at `devices/v1/directory`.</b>
 
@@ -417,7 +417,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 - app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
 - app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L505) – A bucket that refuses every write, as if others were faster each time.
 
-## [Device names](../storage-sync-next/devices-and-the-directory.md#device-names)
+## [Device names](../../docs/storage-sync-next/devices-and-the-directory.md#device-names)
 
 <b>A device's name is element 5 of its status.</b>
 

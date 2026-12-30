@@ -1,6 +1,6 @@
 # Commands that rearrange facts
 
-[The chapter](../storage-sync-next/commands-that-rearrange-facts.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/commands-that-rearrange-facts.md) · [All documents](README.md)
 
 <details><summary>10 of 99 rules have no test</summary>
 
@@ -39,7 +39,7 @@
 - ge: [writes only what rn and mv change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1941)
 - Not checked: The actions of `split`, `sd` and `swd` are not looked at.
 
-## [Rules for every command](../storage-sync-next/commands-that-rearrange-facts.md#rules-for-every-command)
+## [Rules for every command](../../docs/storage-sync-next/commands-that-rearrange-facts.md#rules-for-every-command)
 
 <b>Each command is one transaction and one change</b> (see Changes).
 
@@ -83,7 +83,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 - app: [creates a plain label once](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L270)
 - app: [system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L54)
 
-## [`rn`, `cl`, `mv`, `cp` and `dd`](../storage-sync-next/commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd)
+## [`rn`, `cl`, `mv`, `cp` and `dd`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd)
 
 `rn p q` <b>removes the selected edge and adds the destination edge, or one for each parent with `--all-parents`</b>.
 
@@ -155,7 +155,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 - app: **no test**
 - Not checked: The model numbers the targets in one order, but no test runs `dd` on two devices.
 
-## [`mg`](../storage-sync-next/commands-that-rearrange-facts.md#mg)
+## [`mg`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#mg)
 
 <b>It moves what its writer saw, and nothing that arrives for `a` later.</b>
 
@@ -243,7 +243,7 @@ It <b>writes one add-node of `b` that carries `a`'s creation time</b>, and so th
 
 - ge: [leads the stub of an earlier merge to the new survivor](../../cli/src/DAL/Log/MergeSpec.hs#L149)
 
-### [A node that was already merged](../storage-sync-next/commands-that-rearrange-facts.md#a-node-that-was-already-merged)
+### [A node that was already merged](../../docs/storage-sync-next/commands-that-rearrange-facts.md#a-node-that-was-already-merged)
 
 <b>If none of the nodes that `a` leads to is part of the merge, `mg` refuses and lists them.</b>
 
@@ -262,7 +262,7 @@ If `a` also led to nodes in another branch of a fork, they stay nodes of their o
 - ge: [refuses a stub without what it was merged into, and settles a fork](../../cli/src/DAL/Log/MergeSpec.hs#L136)
 - Not checked: The test looks at the plan and not at what is printed.
 
-### [Data in `mg`](../storage-sync-next/commands-that-rearrange-facts.md#data-in-mg)
+### [Data in `mg`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#data-in-mg)
 
 <b>`mg` writes a set-data with that content that replaces the survivor's current versions, even if the survivor already has the content</b>.
 
@@ -325,7 +325,7 @@ With `--keep`, <b>the warning also names the types of the discarded data that st
 
 - ge: [says which types of discarded data mg --keep leaves](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L484)
 
-### [`mg` on labels](../storage-sync-next/commands-that-rearrange-facts.md#mg-on-labels)
+### [`mg` on labels](../../docs/storage-sync-next/commands-that-rearrange-facts.md#mg-on-labels)
 
 <b>A plain label may be merged only into a twin.</b>
 
@@ -340,7 +340,7 @@ One case is allowed: <b>finishing a merge, where a stub that has reappeared is m
 - ge: [moves every edge to the first node by id, wherever the other one stood](../../cli/src/DAL/Log/MergeSpec.hs#L21)
 - ge: [gives the survivor what both semantic labels have](../../cli/src/DAL/Log/MergeSpec.hs#L107)
 
-### [Large merges](../storage-sync-next/commands-that-rearrange-facts.md#large-merges)
+### [Large merges](../../docs/storage-sync-next/commands-that-rearrange-facts.md#large-merges)
 
 <b>Above 10,000 edges, `mg` states the size and asks before it starts, outside any transaction.</b>
 
@@ -356,7 +356,7 @@ One case is allowed: <b>finishing a merge, where a stub that has reappeared is m
 
 - ge: [asks before it merges a node with very many edges, unless told not to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2988)
 
-## [Stubs](../storage-sync-next/commands-that-rearrange-facts.md#stubs)
+## [Stubs](../../docs/storage-sync-next/commands-that-rearrange-facts.md#stubs)
 
 Where a node is expected, <b>the id of a stub resolves to its survivor, at read time only. Nothing is written.</b>
 
@@ -443,7 +443,7 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 - ge: [marks a stub when the creation of its label arrives after the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3394)
 - app: **no test**
 
-## [`split`](../storage-sync-next/commands-that-rearrange-facts.md#split)
+## [`split`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#split)
 
 <b>The current node keeps the content `v`, or the oldest content if none is given.</b>
 
@@ -518,7 +518,7 @@ Some edges stay on the original only and are not copied: <b>`merged-into` edges 
 - app: **no test**
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
-## [`sd` and `swd`](../storage-sync-next/commands-that-rearrange-facts.md#sd-and-swd)
+## [`sd` and `swd`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#sd-and-swd)
 
 `sd ^3fa2c1` <b>sets the data to that version of the current node, and `sd ^deleted` removes the data</b>.
 
@@ -553,7 +553,7 @@ After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leav
 
 - ge: [corrects a type that fitted the old data and contradicts the new, in one change](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L242)
 
-## [`rmnf`](../storage-sync-next/commands-that-rearrange-facts.md#rmnf)
+## [`rmnf`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#rmnf)
 
 `rmnf` <b>removes every edge of each target node, its node tags, and every edge it labels, and deletes its data</b> (see Merge semantics).
 

@@ -1,6 +1,6 @@
 # Compaction and snapshots
 
-[The chapter](../storage-sync-next/compaction-and-snapshots.md) · [All chapters](README.md)
+[The document](../../docs/storage-sync-next/compaction-and-snapshots.md) · [All documents](README.md)
 
 <details><summary>3 of 9 rules have no test</summary>
 
@@ -32,7 +32,7 @@
 - model: [go and repair, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L760) – With losses, and then one repair by each device, and by each backup of a database that someone opens again. Meanwhile devices write, merge and repair, and writes land late.
 - Not checked: The model bounds histories and assumes repairs can finish.
 
-## [What the format keeps open](../storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open)
+## [What the format keeps open](../../docs/storage-sync-next/compaction-and-snapshots.md#what-the-format-keeps-open)
 
 <b>Version 1 ignores the directory and reads every segment under `ops/v1/` itself.</b>
 
