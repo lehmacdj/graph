@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/local-database.md) · [All documents](README.md)
 
-<details><summary>2 of 100 rules have no test</summary>
+<details><summary>2 of 101 rules have no test</summary>
 
 - It is built with the options that the release has by default, never with options of our own. [↓](#no-test-1)
 - A program raises `user_version` before older ones would misread its edits. It does so in the transaction in which it first writes a change that programs … [↓](#no-test-2)
@@ -25,10 +25,16 @@
 - ge: [creates a SQLite graph with --new --sqlite, and opens it as one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L154)
 - app: [lists only graphs](../../Nodal/NodalTests/GraphJoiningTests.swift#L264) – What an interrupted creation leaves isn't shown as a graph, and its name can be used.
 
-<b>Then every program refuses the directory without writing (`database-missing`)</b>, since new system nodes would make it a node-file graph and hide the loss.
+<b>The database is gone if a directory has no node files, but something that only a SQLite graph has beside its database: a `-wal`, `-shm` or `-journal` of it, one of the lock files, or a blob under its hash.</b>
 
 - ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L692) – GraphKit has the same cases (LogStoreTests.swift)
 - app: [tells a graph without its database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L85) – `ge` has the same cases (SQLiteGraphSpec.hs).
+- app: [a graph without its database is no graph of node files](../../Nodal/NodalTests/Tests.swift#L49) – Only the directory of a SQLite graph whose database is gone is refused, and nothing is written.
+
+<b>Then every program refuses the directory without writing (`database-missing`)</b>, since new system nodes would make it a node-file graph and hide the loss.
+
+- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L692)
+- app: [tells a graph without its database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L85)
 - app: [refuses a graph without its database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L263)
 
 So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`</b>, and a network drive with `target-on-network-drive`.
@@ -178,7 +184,7 @@ Apart from that, <b>only the program that creates or migrates a database changes
 
 <b>A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction.</b>
 
-- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3274)
+- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3280)
 - Not checked: Nothing looks whether the wait for a blob holds a lock.
 
 <b>A transaction holds the write lock for at most about a second</b>, except for the long transactions listed under Long transactions (see Writing …

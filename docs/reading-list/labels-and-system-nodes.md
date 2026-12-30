@@ -203,7 +203,7 @@ If two devices index two labels under one text, <b>a construction with that text
 
 <b>An entry whose key was deleted concurrently has no effect.</b>
 
-- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3548)
+- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3584)
 - app: [key deleted concurrently](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L588) – The text would lead to a label whose key nobody can see any more. If the key's text was changed too, its data outlives the deletion.
 
 ## [System nodes](../../docs/storage-sync-next/labels-and-system-nodes.md#system-nodes)
@@ -312,7 +312,7 @@ Because `merged-into` is a system label, <b>an edge that a user writes with the 
 
 <b>A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain.</b>
 
-- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3559)
+- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3595)
 - app: **no test**
 
 `*` means any edge, and <b>`mk` never creates an edge for it</b>.
@@ -369,7 +369,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 <b>Every writer writes it, and readers of SQLite graphs count only the member label as membership</b>, so `x/.` finds every member.
 
 - ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2992)
-- ge: [lists a node with every name of the tags that it is a member of](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3385)
+- ge: [lists a node with every name of the tags that it is a member of](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3421)
 - app: [tags and lists](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L440)
 - app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L940)
 

@@ -2,18 +2,14 @@
 
 [The document](../../docs/storage-sync-next/commands-that-rearrange-facts.md) · [All documents](README.md)
 
-<details><summary>10 of 99 rules have no test</summary>
+<details><summary>6 of 99 rules have no test</summary>
 
-- Its plain label node, if it must be created, is created in the same change. [↓](#no-test-1)
-- The results follow from add-wins edges: [↓](#no-test-2)
-- Two devices that run the same `rn` leave one edge with two tags. [↓](#no-test-3)
-- So every redirect that `mg` writes leads to a smaller id or to a system node, and merges can't form a cycle. [↓](#no-test-4)
-- It adds the edge `a -merged-into-> b` as an explicit add, even if the edge exists already. [↓](#no-test-5)
-- Apart from the first two rows, the results are visible and can be finished by hand: [↓](#no-test-6)
-- Inline content is copied from the source, so no blob is read. [↓](#no-test-7)
-- A version argument is allowed only if it names the node's value. [↓](#no-test-8)
-- An edge it removes stays on the new node, whose copy has its own tag. [↓](#no-test-9)
-- Two devices that split the same conflict each make their own new nodes. The duplicates are accepted, nothing is lost, and the user can merge them. [↓](#no-test-10)
+- The results follow from add-wins edges: [↓](#no-test-1)
+- Two devices that run the same `rn` leave one edge with two tags. [↓](#no-test-2)
+- So every redirect that `mg` writes leads to a smaller id or to a system node, and merges can't form a cycle. [↓](#no-test-3)
+- It adds the edge `a -merged-into-> b` as an explicit add, even if the edge exists already. [↓](#no-test-4)
+- Apart from the first two rows, the results are visible and can be finished by hand: [↓](#no-test-5)
+- Two devices that split the same conflict each make their own new nodes. The duplicates are accepted, nothing is lost, and the user can merge them. [↓](#no-test-6)
 
 </details>
 
@@ -59,8 +55,8 @@ For each edge it takes away, <b>a remove-edge action that lists every live tag o
 
 For data, <b>set-data actions that replace exactly the versions that the writer saw</b>.
 
-- ge: [says before the editor starts which versions saving will replace](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3251)
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
+- ge: [says before the editor starts which versions saving will replace](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3257)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3199)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L702) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A rearranging command never removes and adds again a fact that stays</b>, and never sets data to the value a node already has when its data is not in conflict.
@@ -115,7 +111,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 `dd l` takes the targets of the `l` edges of the current node, <b>in node id order</b>.
 
-- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3523)
+- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3559)
 - Not checked: No test says which target gets which number.
 
 <b>With fewer targets, it writes nothing.</b>
@@ -130,11 +126,11 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 - model: [dedup and removal](../../formalization/test_commands.py#L304)
 - Not checked: In ge it is checked for `rn` and `mv` only.
 
-<a name="no-test-1"></a><b>Its plain label node, if it must be created, is created in the same change.</b>
+<b>Its plain label node, if it must be created, is created in the same change.</b>
 
-- **Nothing checks this.**
+- ge: [makes a new label in the change that renames an edge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3391)
 
-<a name="no-test-2"></a><b>The results follow from add-wins edges</b>:
+<a name="no-test-1"></a><b>The results follow from add-wins edges</b>:
 
 - ge: **no test**
 - app: **no test**
@@ -142,7 +138,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 - model: [moves under each other](../../formalization/test_commands.py#L311)
 - Not checked: It is checked in the model only, and not with two copies of a graph that ge changes.
 
-<a name="no-test-3"></a><b>Two devices that run the same `rn` leave one edge with two tags.</b>
+<a name="no-test-2"></a><b>Two devices that run the same `rn` leave one edge with two tags.</b>
 
 - ge: **no test**
 - app: **no test**
@@ -151,7 +147,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 <b>Two concurrent runs of `dd` that saw the same targets give the same numbering.</b>
 
-- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3523)
+- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3559)
 - app: **no test**
 - Not checked: The model numbers the targets in one order, but no test runs `dd` on two devices.
 
@@ -181,7 +177,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: [gives the survivor the data, or that of the node to keep](../../cli/src/DAL/Log/MergeSpec.hs#L48)
 
-<a name="no-test-4"></a>So every redirect that `mg` writes leads to a smaller id or to a system node, and <b>merges can't form a cycle</b>.
+<a name="no-test-3"></a>So every redirect that `mg` writes leads to a smaller id or to a system node, and <b>merges can't form a cycle</b>.
 
 - ge: **no test**
 - app: **no test**
@@ -226,7 +222,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1743)
 
-<a name="no-test-5"></a>It adds the edge `a -merged-into-> b` <b>as an explicit add, even if the edge exists already</b>.
+<a name="no-test-4"></a>It adds the edge `a -merged-into-> b` <b>as an explicit add, even if the edge exists already</b>.
 
 - ge: **no test**
 - model: [opposite settlements](../../formalization/test_commands.py#L449) – Two devices settle a fork in opposite directions. Each removes the edge that the other one only leaves alone.
@@ -267,7 +263,7 @@ If `a` also led to nodes in another branch of a fork, they stay nodes of their o
 <b>`mg` writes a set-data with that content that replaces the survivor's current versions, even if the survivor already has the content</b>.
 
 - ge: [gives the survivor the data, or that of the node to keep](../../cli/src/DAL/Log/MergeSpec.hs#L48)
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3199)
 - model: [keeping different data](../../formalization/test_commands.py#L525)
 - model: [data that a merge keeps](../../formalization/test_commands.py#L538) – Every pair of merges with --keep, on graphs with one content per node. The content that each kept still shows.
 
@@ -298,7 +294,7 @@ Without `--keep`, <b>at most one of the nodes may have data. An empty file is da
 
 If the survivor is not that node, <b>`mg` writes a set-data on the survivor with the same hash and size, and with the inline content if the source has it</b>.
 
-- ge: [writes the size that a version has, whatever the length of its damaged file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3308)
+- ge: [writes the size that a version has, whatever the length of its damaged file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3314)
 - ge: [merges nodes whose data isn't on this device, moving it by its hash](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1760)
 - ge: [gives the survivor the data, or that of the node to keep](../../cli/src/DAL/Log/MergeSpec.hs#L48)
 
@@ -314,7 +310,7 @@ Twins have the same data, so there is nothing to choose, and <b>`mg` refuses `--
 
 - ge: [merges nodes whose data isn't on this device, moving it by its hash](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1760)
 - ge: [gives the survivor the data, or that of the node to keep](../../cli/src/DAL/Log/MergeSpec.hs#L48)
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3199)
 - model: [merge and edit](../../formalization/test_commands.py#L489)
 
 If the data of any of the nodes is in conflict, <b>`mg` fails with `data-conflict`, with or without `--keep`</b>.
@@ -392,7 +388,7 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 <b>Deleting the survivor instead removes the redirects into it, like all its edges.</b>
 
-- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3660)
+- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3696)
 
 <b>There a stub's id names the stub itself when another argument is its survivor, or one of the candidates at a cycle or a fork.</b>
 
@@ -431,7 +427,7 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 - ge: [marks a stub that has something new, until the merge is finished](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3035)
 - app: **no test**
 
-<a name="no-test-6"></a><b>Apart from the first two rows, the results are visible and can be finished by hand</b>:
+<a name="no-test-5"></a><b>Apart from the first two rows, the results are visible and can be finished by hand</b>:
 
 - ge: **no test**
 - app: **no test**
@@ -441,27 +437,27 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 <b>Then the stub regains its membership edge and text, and has reappeared.</b>
 
-- ge: [marks a stub when the creation of its label arrives after the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3536)
+- ge: [marks a stub when the creation of its label arrives after the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3572)
 - app: **no test**
 
 ## [`split`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#split)
 
 <b>The current node keeps the content `v`, or the oldest content if none is given.</b>
 
-- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3338)
+- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3344)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 - Not checked: No test splits with a version.
 
 <b>Its set-data replaces every current version.</b>
 
-- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3338)
+- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3344)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 <b>Each other content becomes the data of a new node with a random id: an add-node, and a set-data that replaces nothing.</b>
 
-- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3338)
+- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3344)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
 - app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L336)
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
@@ -474,46 +470,49 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 <b>Edges that the node labels are not copied.</b>
 
-- ge: [leaves the edges that a node labels to it when it is split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3350)
+- ge: [leaves the edges that a node labels to it when it is split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3356)
 - app: **no test**
 
-<a name="no-test-7"></a><b>Inline content is copied from the source, so no blob is read.</b>
+<b>Inline content is copied from the source, so no blob is read.</b>
 
-- **Nothing checks this.**
+- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3344)
+- app: **no test**
 
 <b>`split ^deleted` is refused with `deleted-version`. If only one content is not a deletion, `split` changes nothing and fails with `nothing-to-split`.</b>
 
-- ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3358)
+- ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3364)
 - app: **no test**
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 On a node whose data is not in conflict, <b>`split` creates one new node with a random id, the same data if there is any, and copies of every edge into and out of the node</b>.
 
-- ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3358)
+- ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3364)
 - ge: [copies the types to the nodes that split makes](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L675)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
 
-<a name="no-test-8"></a><b>A version argument is allowed only if it names the node's value.</b>
+<b>A version argument is allowed only if it names the node's value.</b>
 
-- **Nothing checks this.**
+- ge: [copies a node without a conflict, and takes only the name of its value](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3371)
 
 Some edges stay on the original only and are not copied: <b>`merged-into` edges in either direction, and index entries</b>.
 
-- ge: [gives a copy no entry of the index, also in a dualized graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3365)
+- ge: [gives a copy no entry of the index, also in a dualized graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3401)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
 - model: [split and redirects](../../formalization/test_commands.py#L495) – 5 was merged into 1, and 1 is split. 5 still means one node.
 
 <b>`split` refuses a plain label with `split-plain-label`, with or without a conflict.</b>
 
-- ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3358)
+- ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3364)
 - app: [split refuses plain labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L930)
 - Not checked: The label in the tests has no conflict.
 
-<a name="no-test-9"></a><b>An edge it removes stays on the new node, whose copy has its own tag.</b>
+<b>An edge it removes stays on the new node, whose copy has its own tag.</b>
 
-- **Nothing checks this.**
+- ge: [copies a node without a conflict, and takes only the name of its value](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3371)
+- app: **no test**
+- Not checked: The edge is removed after the split, not by another device.
 
-<a name="no-test-10"></a><b>Two devices that split the same conflict each make their own new nodes. The duplicates are accepted, nothing is lost</b>, and the user can merge them.
+<a name="no-test-6"></a><b>Two devices that split the same conflict each make their own new nodes. The duplicates are accepted, nothing is lost</b>, and the user can merge them.
 
 - ge: **no test**
 - app: **no test**
@@ -523,8 +522,8 @@ Some edges stay on the original only and are not copied: <b>`merged-into` edges 
 
 `sd ^3fa2c1` <b>sets the data to that version of the current node, and `sd ^deleted` removes the data</b>.
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3188)
-- ge: [removes the data in conflict](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3237)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3194)
+- ge: [removes the data in conflict](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3243)
 - ge: [cli/test/golden/ge/data/set-data-deleted.golden](../../cli/test/golden/ge/data/set-data-deleted.golden)
 
 <b>It is refused if that node has no data</b>, so that a mistyped path can't remove data.
@@ -539,17 +538,17 @@ Some edges stay on the original only and are not copied: <b>`merged-into` edges 
 
 <b>Each writes the hash, the size and any inline content, so neither needs a download.</b>
 
-- ge: [writes the size that a version has, whatever the length of its damaged file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3308)
+- ge: [writes the size that a version has, whatever the length of its damaged file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3314)
 - ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L356)
 - Not checked: Only `mg` is tried with a file that is missing. `split` is unchecked.
 
 <b>Then every write resolves the conflict.</b>
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3188)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3194)
 
 `sd` can't know which versions the user saw in an earlier list, so <b>on a conflict it prints each content that it replaces, with its device and time</b>.
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3188)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3194)
 
 After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leaves no doubt</b>, such as a PNG that became an MP3 (see Imports, types and migration: When a file changes).
 
@@ -574,5 +573,5 @@ After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leav
 
 <b>`rmnf` of a node whose data is in conflict goes ahead, and its deletion replaces every current version that it saw.</b>
 
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3199)
 - app: **no test**

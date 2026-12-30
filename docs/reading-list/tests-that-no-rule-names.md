@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1901 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1900 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -612,7 +612,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 160</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 163</summary>
 
 
 **sqlite graph**
@@ -656,24 +656,24 @@
 
 **versions in commands**
 
-- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3293)
-- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3328)
+- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3299)
+- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3334)
 
 **going to a hub**
 
-- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3423)
+- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3459)
 
 **memory of matches**
 
-- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3453)
+- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3489)
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3685)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3721)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3715)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3751)
 
 </details>
 
@@ -3197,11 +3197,10 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/Tests.swift: 6 of 6</summary>
+<details><summary>Nodal/NodalTests/Tests.swift: 5 of 6</summary>
 
 - [fake NID](../../Nodal/NodalTests/Tests.swift#L21)
 - [a subscriber of a file is forgotten when it stops](../../Nodal/NodalTests/Tests.swift#L27)
-- [a graph without its database is no graph of node files](../../Nodal/NodalTests/Tests.swift#L49)
 - [a missing node file that is needed is reported](../../Nodal/NodalTests/Tests.swift#L121)
 - [a tag of node files](../../Nodal/NodalTests/Tests.swift#L133)
 - [a node with a missing child file is shown](../../Nodal/NodalTests/Tests.swift#L161)

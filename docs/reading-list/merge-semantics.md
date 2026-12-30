@@ -166,7 +166,7 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 <b>A set-data replaces exactly the versions of its node that its writer saw.</b>
 
 - ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L215)
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3199)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L702) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A write that would not change the value writes nothing, provided the node is not in conflict.</b>
@@ -179,7 +179,7 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 
 <b>Resolving a conflict writes one new version with the chosen content, or a deletion, that replaces all the versions the writer saw.</b>
 
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3199)
 - app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L662)
 - shared case: [conflict resolved](../../docs/storage-sync-vectors/merge.json#L1606) – One version replaces both.
 - shared case: [resolved twice](../../docs/storage-sync-vectors/merge.json#L1659) – Two devices resolve a conflict in opposite ways, which is a conflict again.

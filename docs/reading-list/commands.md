@@ -257,7 +257,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 … <b>`^deleted` is the only one that a graph of node files has</b> …
 
 - ge: [cli/test/golden/ge/data/set-data-version.golden](../../cli/test/golden/ge/data/set-data-version.golden)
-- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3376)
+- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3412)
 
 <b>`swd p` (`swap-data`) exchanges the current node's data with that of the one node `p` reaches</b>; either may have none.
 

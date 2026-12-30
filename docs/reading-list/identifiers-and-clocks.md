@@ -299,7 +299,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 A command may read it, though: where data is in conflict, <b>`split` leaves the oldest content on the node</b>.
 
-- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3338)
+- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3344)
 
 <b>A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time.</b>
 
