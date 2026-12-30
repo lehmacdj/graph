@@ -495,7 +495,12 @@ struct Statuses: Sendable {
         try await loseAChange(of: a)
         try await a.cycle()
         #expect(try await a.store.missingChangesHeld() == 1)
-        if isDismissed { #expect(try await a.store.dismissNotices() > 0) }
+        if isDismissed {
+            #expect(try await a.store.dismissNotices() > 0)
+            // That hides only the notice.
+            #expect(try await GraphSyncState(of: a.store, a.entry).line([])
+                == "The bucket lacks 1 change that this device holds")
+        }
         await #expect {
             try await a.perform(.retireThis(isForced: false))
         } throws: {

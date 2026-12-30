@@ -129,6 +129,8 @@ enum SyncStateKey {
     /// How many segments the history has that this device reads.
     static let joiningTotal = "joining_total"
     static let lastListing = "listed_ms"
+    /// When the last complete look into the bucket began.
+    static let lastLook = "looked_ms"
     /// See `UnusableObjects`.
     static let unusableObjects = "unusable_objects"
     /// Changes, as ranges of their numbers in JSON.

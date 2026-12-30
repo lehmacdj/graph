@@ -88,7 +88,7 @@ warningsOf dir now s
               <> " configures it (not-configured)"
           ]
       | otherwise =
-          [ "nothing syncs this graph now"
+          [ "sync isn't running"
               <> waiting
               <> command "status"
               <> " says more (sync-service-not-running)"
@@ -147,7 +147,7 @@ warningsOf dir now s
     waiting'
       -- it isn't known then (see 'syncState')
       | s.unsent == 0 = ""
-      | otherwise = "; " <> counted s.unsent "waits" "wait" <> " to be sent"
+      | otherwise = "; " <> counted s.unsent "unsynced "
     clock =
       [ "this device's clock is "
           <> tshow (abs ms `div` 1000)
@@ -184,7 +184,11 @@ warningsOf dir now s
     notice text =
       text
         <> ( if isInvalid text
-               then "; " <> counted s.invalidChanges "is" "are" <> " invalid (invalid-changes)"
+               then
+                 "; "
+                   <> counted s.invalidChanges ""
+                   <> (if s.invalidChanges == 1 then " is" else " are")
+                   <> " invalid (invalid-changes)"
                else ""
            )
         <> ". "
@@ -193,10 +197,12 @@ warningsOf dir now s
     day = pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
     command = commandWith ""
     commandWith options name = commandOf name dir options
-    counted n one several =
+    counted n kind =
       (if n == mostUnsentCounted then "at least " else "")
         <> tshow n
-        <> (if n == 1 then " change " <> one else " changes " <> several)
+        <> " "
+        <> kind
+        <> (if n == 1 then "change" else "changes")
 
 commandOf :: Text -> Text -> Text -> Text
 commandOf name dir options = shellCommand ("ge sync " <> name <> " " <> shellWord dir <> options)

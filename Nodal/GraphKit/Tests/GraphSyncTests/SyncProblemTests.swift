@@ -155,71 +155,119 @@ import Testing
     @Test func rebuilding() async throws {
         let store = try LogStore.create(
             at: temporaryGraphDirectory(), graph: testGraph, options: .test())
-        #expect(try await GraphSyncState(of: store, nil).summary() == nil)
+        #expect(try await GraphSyncState(of: store, nil).line([]) == "Not synced")
         try await store.run("INSERT INTO meta (key, value) VALUES ('maintenance', 'rebuilding')")
-        #expect(try await GraphSyncState(of: store, nil).summary()
-            == "The graph is being rebuilt. It is incomplete until this is done.")
+        #expect(try await GraphSyncState(of: store, nil).line([])
+            == "The graph is being rebuilt. It is incomplete until this is done")
+    }
+
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)  // 08:00 in UTC
+
+    private func line(_ change: (inout GraphSyncState) -> Void) -> String {
+        var state = GraphSyncState(nil)
+        (state.isConfigured, state.isRunning, state.unsent) = (true, true, 0)
+        (state.lastSynced, state.lastLook) = (Self.now - 90_000, Self.now - 65)
+        change(&state)
+        let problems = state.problems(
+            of: URL(filePath: "/g"), advice: .app, now: Self.now, timeZone: .gmt)
+        return state.line(problems, now: Self.now)
+    }
+
+    @Test func saysWhatGoesOnInOneLine() {
+        #expect(line { _ in } == "Up to date, 1 minute ago")
+        #expect(line { $0.lastLook = Self.now - 59 } == "Up to date, just now")
+        #expect(line { $0.lastLook = Self.now - 7_200 } == "Up to date, 2 hours ago")
+        #expect(line { $0.lastLook = nil } == "Up to date")
+        #expect(line { ($0.lastLook, $0.lastSynced) = (nil, nil) } == "Not synced yet")
+        #expect(line { $0.unsent = 1 } == "Sending 1 change")
+        #expect(line { $0.unsent = 100_000 } == "Sending at least 100000 changes")
+        #expect(line { $0.isRepairing = true } == "Repairing the bucket")
+        #expect(line { ($0.isRepairing, $0.unsent) = (true, 2) }
+            == "Repairing the bucket, 2 unsynced changes")
+        #expect(line { $0.missing = 2 } == "The bucket lacks 2 changes that this device holds")
+        #expect(line { ($0.missing, $0.unsent) = (1, 1) } == "Sending 1 change")
+        #expect(line { $0.history = HistoryProgress(read: 0) } == "Getting the graph")
+        #expect(line { $0.history = HistoryProgress(read: 3, total: 10) }
+            == "Getting the graph, 30% read")
+        #expect(line { $0.history = HistoryProgress(read: 0, total: 0) } == "Getting the graph")
+        #expect(line { $0.isSynced = false } == "Not synced")
+        #expect(line { ($0.isSynced, $0.unreadableEntry) = (false, "x") }
+            == "The sync configuration can't be read")
+        #expect(line { $0.isRebuilding = true }
+            == "The graph is being rebuilt. It is incomplete until this is done")
+        #expect(line { ($0.isRebuilding, $0.isRunning) = (true, false) }
+            == "Sync isn't running. The graph is being rebuilt. It is incomplete until this is done")
+    }
+
+    @Test func saysWhatIsInTheWayInOneLine() {
+        let offline = "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        #expect(line { $0.isRunning = false } == "Sync isn't running")
+        #expect(line { ($0.isRunning, $0.unsent) = (false, 2) }
+            == "Sync isn't running, 2 unsynced changes")
+        #expect(line { ($0.isConfigured, $0.isRunning, $0.unsent) = (false, false, 1) }
+            == "Syncing isn't set up on this device, 1 unsynced change")
+        #expect(line { ($0.isRunning, $0.pausedSince, $0.unsent) = (false, Self.now - 3_600, 2) }
+            == "Paused since today, 07:00. 2 unsynced changes")
+        #expect(line { ($0.isRetired, $0.unsent) = (true, 2) }
+            == "This device is retired, 2 unsynced changes")
+        #expect(line { $0.lastErrors = [offline] } == "No connection")
+        #expect(line { ($0.lastErrors, $0.unsent) = ([offline], 3) }
+            == "No connection, 3 unsynced changes")
+        #expect(line { ($0.lastErrors, $0.unsent) = (["something (x)"], 100_000) }
+            == "Syncing failed, at least 100000 unsynced changes")
+        #expect(line { ($0.lastErrors, $0.history) = ([offline], HistoryProgress(read: 1, total: 2)) }
+            == "No connection")
+        // News keeps nothing from syncing.
+        #expect(line { $0.notices = ["retired: x"] } == "Up to date, 1 minute ago")
+        #expect(line { $0.notices = ["retired: x", "file missing: y"] } == "File missing")
+    }
+
+    @Test(arguments: [
+        ("offline (NSURLErrorDomain -1009)", "No connection"),
+        ("timeout (NSURLErrorDomain -1001)", "No connection"),
+        ("unknown host (NSURLErrorDomain -1003)", "No connection"),
+        ("refused (NSURLErrorDomain -1004)", "Bucket offline"),
+        ("timeout (HTTP 408, RequestTimeout)", "Bucket offline"),
+        ("slow down (HTTP 429)", "Bucket offline"),
+        ("slow down (HTTP 503, SlowDown)", "Bucket offline"),
+        ("no access (HTTP 403, AccessDenied)", "Syncing failed"),
+        ("untrusted (NSURLErrorDomain -1202)", "Syncing failed"),
+        ("\(NotAllSent())", "Not everything is sent yet"),
+    ]) func tellsTheConnectionFromTheBucket(error: String, short: String) {
+        #expect(line { $0.lastErrors = [error] } == short)
     }
 
     @Test func inShort() {
         var state = GraphSyncState(nil)
-        let now = Date(timeIntervalSince1970: 1_800_000_000)  // 08:00 in UTC
-        #expect(state.summary(now: now) == "Not synced yet")
-        state.history = HistoryProgress(read: 2, total: 5)
-        #expect(state.summary(now: now) == "Reading the history: 2 of 5 segments. The graph is "
-            + "incomplete until this is done.")
-        state.isRebuilding = true
-        for isSynced in [true, false] {
-            state.isSynced = isSynced
-            #expect(state.summary(now: now)
-                == "The graph is being rebuilt. It is incomplete until this is done.")
-        }
-        state.isRebuilding = false
-        #expect(state.summary(now: now) == nil)
-        (state.isSynced, state.history) = (true, nil)
-        state.lastSynced = now - 30
-        state.unsent = 0
-        #expect(state.summary(now: now) == "Synced just now")
-        state.lastSynced = now - 300
-        state.unsent = 1
-        #expect(state.summary(now: now) == "1 change to send, synced 5 minutes ago")
-        state.isRepairing = true
-        #expect(state.summary(now: now)
-            == "Repairing the bucket, 1 change to send, synced 5 minutes ago")
-        state.isRepairing = false
-        state.unsent = 100_000
-        #expect(state.summary(now: now) == "At least 100000 changes to send, synced 5 minutes ago")
-
+        let now = Self.now
         func problems() -> [SyncProblem] {
             state.problems(of: URL(filePath: "/g"), advice: .app, now: now, timeZone: .gmt)
         }
         #expect(problems().map(\.short) == ["Syncing isn't set up on this device"])
         state.isConfigured = true
-        #expect(problems().map(\.short) == ["Nothing syncs this graph"])
         for (hours, day) in [(1.0, "today, 07:00"), (9, "yesterday, 23:00"), (33, "2027-01-13, 23:00")] {
             state.pausedSince = now - hours * 3600
             #expect(problems().map(\.short) == ["Paused since \(day)"])
         }
-        #expect(state.summary(now: now) == "At least 100000 changes to send")
-        state.unsent = 0
-        #expect(state.summary(now: now) == nil)
         state.isRunning = true
         state.lastErrors = ["Object storage refused GET: Slow down (HTTP 503, SlowDown)"]
-        #expect(problems().map(\.short) == ["Object storage isn't available now"])
+        #expect(problems().map(\.short) == ["Bucket offline"])
         state.lastErrors.append(
             "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)")
         #expect(problems().map(\.short) == ["No connection"])
         state.failingSince = now - 86_400
         #expect(problems().map(\.short) == ["No connection for more than a day"])
         #expect(problems().map(\.kind) == [.repair])
+        state.lastErrors.removeLast()
+        #expect(problems().map(\.short) == ["Bucket offline for more than a day"])
         state.failingSince = now - 86_399
         #expect(problems().map(\.kind) == [.waits])
         state.notices = ["retired: x", "file missing: y"]
-        #expect(problems().map(\.short) == ["No connection", "A device was retired", "File missing"])
+        #expect(problems().map(\.short) == ["Bucket offline", "A device was retired", "File missing"])
+        #expect(problems().map(\.isNews) == [false, true, false])
         #expect(GraphSyncState.first(of: problems())?.short == "File missing")
         state.notices = []
         state.lastErrors = ["\(NotAllSent())"]
-        #expect(problems().map(\.short) == ["Not everything is sent yet"])
         #expect(problems().map(\.kind) == [.waits])
         state.lastErrors = ["something (x)"]
         state.clockOffset = -31_000

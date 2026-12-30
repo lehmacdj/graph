@@ -153,8 +153,8 @@ struct DataDownloads: Sendable {
             .notSyncing)
     }
     private static let noEngine = DataProblem(
-        "This data isn't on this device, and nothing syncs this graph now. "
-            + "It is downloaded once syncing runs again (sync-service-not-running)", .waits)
+        "This data isn't on this device, and sync isn't running. "
+            + "It is downloaded once sync runs again (sync-service-not-running)", .waits)
     private static let takesLong = DataProblem(
         "The data hasn't arrived yet. The download goes on, and the data is shown when it is here "
             + "(blob-download-timeout)", .waits)

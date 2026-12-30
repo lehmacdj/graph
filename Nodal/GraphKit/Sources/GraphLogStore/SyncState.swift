@@ -36,6 +36,8 @@ public struct SyncState: Sendable {
     public var failingSince: Int64?
     /// When the last complete listing ended, in milliseconds.
     public var lastListing: Int64?
+    /// When the last look that read all that was new in the bucket began, in milliseconds.
+    public var lastLook: Int64?
     /// By this device's clock, in milliseconds.
     public var now: Int64
     /// The largest number that a change has.
@@ -101,12 +103,22 @@ extension LogStore {
                     .split(separator: "\n").map(String.init) ?? [],
                 failingSince: try tables.syncState(SyncStateKey.failingSince)?.int64,
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
+                lastLook: try tables.syncState(SyncStateKey.lastLook)?.int64,
                 now: options.now(),
                 newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0,
                 version: try ["PRAGMA data_version", "SELECT total_changes()"].map {
                     try db.row($0)!.int(0)
                 })
         }
+    }
+
+    /// Records a complete look into the bucket.
+    /// - Parameter began: what came into the bucket after that may not be here.
+    public func recordLook(began: Int64) async throws {
+        try await transaction(by: .engine) {
+            try tables.setSyncState(SyncStateKey.lastLook, began)
+        }
+        tellOtherPrograms()
     }
 
     /// Records which key the graph's objects are sealed with. Only for one that

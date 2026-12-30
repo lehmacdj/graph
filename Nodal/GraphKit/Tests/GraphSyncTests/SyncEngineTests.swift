@@ -426,6 +426,70 @@ extension LogStore {
         #expect(!cycle.hasDiscovered)
     }
 
+    /// The status in the bucket is as old as the last change, which may be long ago.
+    @Test func saysWhenItLookedLast() async throws {
+        let device = try await TestDevice(front, clock)
+        func line() async throws -> String {
+            var state = try await GraphSyncState(of: device.store, nil)
+            state.isConfigured = true
+            let now = Date(timeIntervalSince1970: Double(clock.wall) / 1_000)
+            return state.line(
+                state.problems(of: device.store.directory, advice: .app, now: now), now: now)
+        }
+        #expect(try await line() == "Not synced yet")
+        _ = try await device.engine.completeCycle()
+        #expect(try await line() == "Up to date, just now")
+        for _ in 1...3 {
+            clock.advance(by: .seconds(3_600))
+            #expect(try await line() == "Up to date, 1 hour ago")
+            #expect(await device.engine.cycle().hasDiscovered)
+            #expect(try await line() == "Up to date, just now")
+        }
+        // It looks, and can't.
+        let looked = try await device.store.syncState().lastLook
+        front.before { _, _ in
+            throw ObjectStoreError.transport(
+                code: URLError.notConnectedToInternet.rawValue, description: "offline", request: "GET")
+        }
+        clock.advance(by: .seconds(3_600))
+        _ = await device.engine.cycle()
+        #expect(try await device.store.syncState().lastLook == looked)
+        #expect(try await line() == "No connection")
+        front.before(nil)
+        // Something came while it looked, which the next look finds.
+        let began = clock.wall
+        front.after { [clock] _, _ in clock.advance(by: .seconds(1)) }
+        _ = await device.engine.cycle(.now)
+        #expect(clock.wall > began)
+        #expect(try await device.store.syncState().lastLook == began)
+    }
+
+    @Test func sendsAlthoughTheTimeOfALookCantBeWritten() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        try await device.store.run(
+            """
+            CREATE TRIGGER refuse BEFORE INSERT ON sync_state WHEN NEW.key = 'looked_ms'
+            BEGIN SELECT RAISE(ABORT, 'refused'); END
+            """)
+        let looked = try await device.store.syncState().lastLook
+        clock.advance(by: .seconds(1))
+        try await device.addNode()
+        #expect(await device.engine.cycle(.now).errors == [])
+        #expect(try await device.store.syncState().lastLook == looked)
+        #expect(try await device.store.unsentChanges().count == 0)
+    }
+
+    /// Of a graph in another bucket, nobody has looked yet.
+    @Test func forgetsTheLastLookIntoAnotherBucket() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        #expect(try await device.store.syncState().lastLook != nil)
+        try await device.store.move(
+            to: SyncRemote(endpoint: "https://other.example", bucket: "b", prefix: ""))
+        #expect(try await device.store.syncState().lastLook == nil)
+    }
+
     /// A cycle with nothing to do makes no request and no commit. Otherwise the
     /// engine would wake itself for ever.
     @Test func restsWhenNothingIsDue() async throws {
@@ -1136,6 +1200,24 @@ extension LogStore {
         }
         guard case .tooLong(let problem) = wait else { throw CancellationError() }
         #expect(problem.contains("doesn't say"))
+    }
+
+    /// An engine that finds nothing new, again and again, doesn't get on with anything.
+    @Test(.timeLimit(.minutes(5))) func looksDontKeepACommandWaiting() async throws {
+        let device = try await TestDevice(front, clock)
+        defer { withExtendedLifetime(device) {} }
+        let other = try LogStore(at: device.store.directory, options: .test())
+        let looks = Task {
+            for look in 1... {
+                try await other.recordLook(began: Int64(look))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        defer { looks.cancel() }
+        let wait = try await LogStore.waitForEngine(of: device.store, patience: .seconds(1)) {
+            (EngineProgress<Void>.waiting(problem: "refused"), left: 1)
+        }
+        guard case .tooLong("refused") = wait else { throw CancellationError() }
     }
 
     /// Nothing tells the wait of a change here. It finds what the engine has done before

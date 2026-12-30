@@ -95,15 +95,13 @@ private struct SyncStatusSection: View {
     var body: some View {
         Section("Status") {
             Group {
+                // it says how long ago something was
+                TimelineView(.everyMinute) { _ in Text(settings.statusLine) }
                 if let problem = settings.status.problem {
-                    Text("Can't read the sync status: \(settings.adapted(problem))").foregroundStyle(.red)
+                    Text(settings.adapted(problem)).foregroundStyle(.red)
                 }
                 ForEach(Array(settings.problems.enumerated()), id: \.offset) { _, problem in
                     Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
-                }
-                if let state = settings.status.state {
-                    // it says how long ago the last sync was
-                    TimelineView(.everyMinute) { _ in if let text = state.summary() { Text(text) } }
                 }
                 ForEach(Array(details.lines.enumerated()), id: \.offset) { _, line in row(line) }
                 if settings.status.state?.notices.isEmpty == false {

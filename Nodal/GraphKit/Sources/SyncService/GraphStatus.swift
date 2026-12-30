@@ -10,6 +10,8 @@ extension GraphSyncState {
         try await self.init(
             of: store, configuration.graph(directory: path)?.graph,
             unreadableEntry: configuration.unreadable(directory: path)?.reason)
+        // No engine runs without an entry, so a recovery holds the lock.
+        if !isConfigured, unreadableEntry == nil { isRunning = false }
     }
 }
 
@@ -17,7 +19,7 @@ extension GraphSyncState {
 /// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`).
 public enum GraphStatus {
     /// - Parameter advice: for whom the lines say what to do. The app shows the problems, the place,
-    ///   the ids, the devices and `GraphSyncState.summary` by themselves, so its lines are without
+    ///   the ids, the devices and `GraphSyncState.line` by themselves, so its lines are without
     ///   what those say.
     public static func lines(
         of path: String, _ configuration: ServiceConfiguration, advice: SyncAdvice
@@ -28,21 +30,26 @@ public enum GraphStatus {
         var lines: [String] = []
         func say(_ line: String) { lines.append(line) }
         let isWhole = advice == .ge
-        if isWhole, let entry { say("remote: \(entry.remote.remote)") }
+        let remote = isWhole ? entry.map { "remote: \($0.remote.remote)" } : nil
         if entry?.graph.isStopped == true || unreadable != nil,
             !FileManager.default.fileExists(atPath: path)
         {
-            return lines + GraphSyncState(entry?.graph, unreadableEntry: unreadable?.reason)
+            return [remote].compactMap(\.self) + GraphSyncState(entry?.graph, unreadableEntry: unreadable?.reason)
                 .problems(of: directory, advice: advice).map { "problem: \($0.text)" }
                 + ["the directory is gone, so there is nothing to sync"]
         }
         if let entry { try checkGraph(of: entry) } else { try checkGraph(at: path) }
         let store = try LogStore(at: directory, options: .service, readOnly: true)
         let state = try await store.syncState()
-        let short = try await GraphSyncState(of: store, configuration)
+        var short = try await GraphSyncState(of: store, configuration)
         let status = try await store.syncStatus()
+        // The app's own count can miss changes that wait.
+        short.unsent = status.unsent
         if isWhole {
-            for problem in short.problems(of: store.directory, advice: advice) {
+            let problems = short.problems(of: store.directory, advice: advice)
+            if state.mode == .synced { say(short.line(problems)) }
+            if let remote { say(remote) }
+            for problem in problems {
                 // The line about the engine says that, and this is what says more.
                 if problem.code == "sync-service-not-running" { continue }
                 say("problem: \(problem.text)")
@@ -80,7 +87,7 @@ public enum GraphStatus {
     ) async throws -> [String] {
         var lines: [String] = []
         if isWhole, let history = try await store.historyProgress() { lines.append(history.description) }
-        if isWhole, state.maintenance == .rebuilding {
+        if isWhole, state.mode == .local, state.maintenance == .rebuilding {
             lines.append("The graph is being rebuilt. It is incomplete until this is done")
         }
         if status.isLongWriteRunning { lines.append("a large change is being written") }

@@ -42,6 +42,8 @@ import UIKit
 
         // as the engine records it, in another program
         let other = try LogStore(at: store.directory, options: .app)
+        try await other.recordLook(began: 2_000)
+        try await eventually(status, "the look") { $0.state?.lastLook == Date(timeIntervalSince1970: 2) }
         try await other.setLastErrors(["no network (test)"])
         try await eventually(status, "the error") { $0.state?.lastError == "no network (test)" }
 
@@ -111,9 +113,12 @@ import UIKit
     @Test func hasASymbolForEachState() {
         func indicator(_ entry: ConfiguredGraph? = nil, _ change: (inout GraphSyncState) -> Void) -> SyncIndicator {
             var state = GraphSyncState(entry)
-            (state.isConfigured, state.isRunning) = (true, true)
+            (state.isConfigured, state.isRunning, state.lastLook) = (true, true, .now)
             change(&state)
-            return SyncIndicator(state, problems: state.problems(of: directory, advice: .app))
+            let problems = state.problems(of: directory, advice: .app)
+            let indicator = SyncIndicator(state, problems: problems)
+            #expect((indicator == .upToDate) == state.line(problems).hasPrefix("Up to date"))
+            return indicator
         }
         let offline = "offline (NSURLErrorDomain -1009)"
 
@@ -122,9 +127,13 @@ import UIKit
         #expect(indicator { $0.isSynced = false } == .onlyHere)
         #expect(indicator { ($0.isSynced, $0.isRebuilding) = (false, true) } == .active)
         #expect(indicator { _ in } == .upToDate)
+        #expect(indicator { ($0.lastLook, $0.lastSynced) = (nil, .now) } == .upToDate)
+        // an empty graph before the first look
+        #expect(indicator { ($0.lastLook, $0.unsent) = (nil, 0) } == .active)
         #expect(indicator { $0.unsent = 2 } == .active)
         #expect(indicator { $0.history = HistoryProgress(read: 1, total: 2) } == .active)
         #expect(indicator { $0.isRepairing = true } == .active)
+        #expect(indicator { $0.missing = 1 } == .waits)
         #expect(indicator { ($0.lastErrors, $0.unsent) = ([offline], 2) } == .waits)
         #expect(indicator { ($0.pausedSince, $0.isRunning) = (.now, false) } == .waits)
         #expect(indicator { $0.isRunning = false } == .needsHelp)

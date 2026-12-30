@@ -624,8 +624,10 @@ public actor SyncEngine {
         }
         isReceiving = true
         defer { isReceiving = false }
+        var began: Int64?
         do {
-            let isRepair = try await store.syncState().repair == .reading
+            let state = try await store.syncState()
+            let isRepair = state.repair == .reading
             if isRepair {
                 try await parts.repair.beginAgain()
                 await parts.uploader.forgetFailures()
@@ -646,6 +648,9 @@ public actor SyncEngine {
             }
             (discoveryFailed, wrongKey) = (false, nil)
             cycle.hasDiscovered = true
+            // One that finds out that this device is retired reads no further.
+            let isRetired = try await store.syncState().isRetired
+            if report.failures.isEmpty, !report.isListingUnfinished, !isRetired { began = state.now }
         } catch {
             try rethrowCancellation(error)
             wrongKey = error as? WrongGraphKey ?? wrongKey
@@ -660,6 +665,8 @@ public actor SyncEngine {
             ? Self.shortestInterval : min(interval * 2, Self.longestInterval)
         changeAtDiscovery = newest
         nextDiscovery = options.now() + interval
+        // It is only shown, so uploads don't depend on it.
+        if let began { try? await store.recordLook(began: began) }
     }
 
     // MARK: When to upload

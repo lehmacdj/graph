@@ -95,6 +95,8 @@ public struct SyncProblem: Sendable, Equatable {
     public var text: String
     /// What is wrong in a few words, without a code.
     public var short: String
+    /// Whether nothing is wrong, such as that a device was retired.
+    public var isNews: Bool { code == "sync-notice" && kind == .waits }
 }
 
 extension GraphSyncState {
@@ -116,7 +118,7 @@ extension GraphSyncState {
         // Nothing at 0, which can be wrong.
         let waiting = isSynced
             ? unsent.flatMap {
-                $0 > 0 ? "; \(Self.changes($0)) \($0 == 1 ? "waits" : "wait") to be sent" : nil
+                $0 > 0 ? "; \(Self.changes($0, "unsynced"))" : nil
             } ?? "" : ""
         // Both need no engine to be known, and so a local graph has them too.
         if let origin {
@@ -168,8 +170,8 @@ extension GraphSyncState {
                     "this graph is synced, but syncing isn't set up for it on this device\(waiting). "
                     + todo("add", "configures it"))
             } else {
-                add("sync-service-not-running", .repair, "Nothing syncs this graph",
-                    "nothing syncs this graph now\(waiting)"
+                add("sync-service-not-running", .repair, "Sync isn't running",
+                    "sync isn't running\(waiting)"
                     // the sync settings are what shows this
                     + (advice == .ge ? ". " + todo("status", "says more") : ""))
             }
@@ -195,13 +197,13 @@ extension GraphSyncState {
                 !isStopped && now.timeIntervalSince($0) >= 86_400 ? $0 : nil
             }
             let isPassing = lastErrors.allSatisfy(Self.isPassing)
-            let isOffline = lastErrors.contains { $0.contains(/\(NSURLErrorDomain -\d+\)$/) }
+            let isOffline = lastErrors.contains(where: Self.isAboutTheConnection)
             add("sync-error", isPassing && longSince == nil ? .waits : .repair,
                 (!isPassing ? "Syncing failed"
                     : isOffline ? "No connection"
                     : lastErrors.contains(where: NotAllSent.isOne)
                     ? (longSince == nil ? "Not everything is sent yet" : "Not everything was sent")
-                    : "Object storage isn't available" + (longSince == nil ? " now" : ""))
+                    : "Bucket offline")
                     + (longSince == nil ? "" : " for more than a day"),
                 (longSince.map {
                     "syncing the graph has failed for more than a day, since \($0.shown(in: timeZone))"
@@ -241,6 +243,12 @@ extension GraphSyncState {
             ? passingStatuses.contains(number) : passingCodes.contains { $0.rawValue == number }
     }
 
+    /// Whether it is this device that isn't connected. A host that refuses is there.
+    private static func isAboutTheConnection(_ error: String) -> Bool {
+        guard let code = error.firstMatch(of: /\(NSURLErrorDomain (-\d+)\)$/) else { return false }
+        return Int(code.1) != URLError.Code.cannotConnectToHost.rawValue
+    }
+
     private static let passingCodes: [URLError.Code] = [
         .timedOut, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
         .networkConnectionLost, .notConnectedToInternet, .internationalRoamingOff, .callIsActive, .dataNotAllowed,
@@ -248,8 +256,9 @@ extension GraphSyncState {
     /// Request timeout, too many requests, and what a server answers that is in trouble.
     private static let passingStatuses: Set = [408, 429, 500, 502, 503, 504]
 
-    private static func changes(_ number: Int) -> String {
-        (number == LogStore.mostUnsentCounted ? "at least " : "") + "\(number) change\(number == 1 ? "" : "s")"
+    private static func changes(_ number: Int, _ kind: String = "") -> String {
+        (number == LogStore.mostUnsentCounted ? "at least " : "") + "\(number) "
+            + (kind.isEmpty ? "" : "\(kind) ") + "change\(number == 1 ? "" : "s")"
     }
 
     // MARK: In short
@@ -259,18 +268,41 @@ extension GraphSyncState {
         problems.first { $0.kind == .repair } ?? problems.first
     }
 
-    /// What goes on or waits, and when this device last synced, such as "2 changes to send, synced
-    /// 5 minutes ago". For a graph that is paused only what waits, and nil if nothing does. For a new
-    /// device how far it has read the history. Of a graph that only this device has, only that it is being
-    /// rebuilt.
-    public func summary(now: Date = .now) -> String? {
-        if isRebuilding { return "The graph is being rebuilt. It is incomplete until this is done." }
-        if !isSynced { return nil }
-        if let history { return history.description }
-        let waiting = unsent.flatMap { $0 > 0 ? "\(Self.changes($0)) to send" : nil }
-        if pausedSince != nil, !isRunning { return waiting?.capitalizedFirst }
-        let synced = lastSynced.map { "synced \(Self.ago($0, now: now))" } ?? "not synced yet"
-        return [isRepairing ? "repairing the bucket" : nil, waiting, synced].compactMap(\.self).joined(separator: ", ").capitalizedFirst
+    /// What goes on, or else what is in its way.
+    /// - Parameter problems: those of this state.
+    public func line(_ problems: [SyncProblem], now: Date = .now) -> String {
+        let problem = Self.first(of: problems.filter { !$0.isNews })
+        if isRebuilding {
+            return [problem?.short, "The graph is being rebuilt", "It is incomplete until this is done"]
+                .compactMap(\.self).joined(separator: ". ")
+        }
+        guard isSynced else { return problem?.short ?? "Not synced" }
+        if let problem {
+            let separator = problem.short.contains(",") ? ". " : ", "
+            return [problem.short, unsynced].compactMap(\.self).joined(separator: separator)
+        }
+        if work == nil, missing > 0 {
+            return "The bucket lacks \(Self.changes(missing)) that this device holds"
+        }
+        // An older engine doesn't say when it looked.
+        return work ?? "Up to date" + (lastLook.map { ", \(Self.ago($0, now: now))" } ?? "")
+    }
+
+    /// What is still to be done if no problem is in the way. Nil if the graph is up to date. The
+    /// app's symbol goes by it too, so that it never says something else than the line.
+    public var work: String? {
+        if let history {
+            return "Getting the graph" + (history.percent.map { ", \($0)% read" } ?? "")
+        }
+        if isRepairing {
+            return ["Repairing the bucket", unsynced].compactMap(\.self).joined(separator: ", ")
+        }
+        if let unsent, unsent > 0 { return "Sending \(Self.changes(unsent))" }
+        return lastLook == nil && lastSynced == nil ? "Not synced yet" : nil
+    }
+
+    private var unsynced: String? {
+        unsent.flatMap { $0 == 0 ? nil : Self.changes($0, "unsynced") }
     }
 
     /// Such as "yesterday, 23:10".

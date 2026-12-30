@@ -72,10 +72,10 @@ import Testing
         #expect(await b.engine.cycle(.now).error != nil)
         let progress = try #require(try await b.store.historyProgress())
         #expect(progress == HistoryProgress(read: 2, total: 5))
-        #expect("\(progress)" == "Reading the history: 2 of 5 segments. "
-            + "The graph is incomplete until this is done.")
+        #expect("\(progress)" == "Reading the history: 2 of 5 segments")
+        #expect(progress.percent == 40)
         #expect("\(HistoryProgress(read: 12_400, total: 72_926))"
-            .hasPrefix("Reading the history: 12,400 of 72,926 segments."))
+            == "Reading the history: 12,400 of 72,926 segments")
         // Another program sees the same.
         let other = try LogStore(at: b.store.directory, options: .test())
         #expect(try await other.historyProgress() == progress)

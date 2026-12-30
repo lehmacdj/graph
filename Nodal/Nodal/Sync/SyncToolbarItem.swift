@@ -30,22 +30,21 @@ enum SyncIndicator: CaseIterable {
     case onlyHere
     case upToDate
     case active
-    /// It can go on by itself, or the user has stopped it.
+    /// It can go on by itself, or the user has stopped it, or knows what the bucket lacks.
     case waits
     case needsHelp
 
     init(_ state: GraphSyncState?, problems: [SyncProblem], isReadable: Bool = true) {
         guard isReadable else { self = .needsHelp; return }
         guard let state else { self = .unknown; return }
-        // news, such as that a device was retired, doesn't keep anything from syncing
-        let problem = GraphSyncState.first(of: problems.filter { !($0.code == "sync-notice" && $0.kind == .waits) })
+        let problem = GraphSyncState.first(of: problems.filter { !$0.isNews })
         self = switch problem?.kind {
         case .repair: .needsHelp
         case .waits, .notSyncing: .waits
         case nil where state.isRebuilding: .active
         case nil where !state.isSynced: .onlyHere
-        case nil where state.history != nil || state.isRepairing || (state.unsent ?? 0) > 0: .active
-        case nil: .upToDate
+        case nil where state.work != nil: .active
+        case nil: state.missing == 0 ? .upToDate : .waits
         }
     }
 
@@ -74,13 +73,10 @@ extension SyncSettings {
         SyncIndicator(status.state, problems: problems, isReadable: status.problem == nil)
     }
 
-    /// The most important problem and what goes on, in a few words.
+    /// What goes on, or what is in its way.
     var statusLine: String {
         if status.problem != nil { return "Can't read the sync status" }
-        guard let state = status.state else { return "Reading the sync status" }
-        let line = [GraphSyncState.first(of: problems)?.short, state.summary()]
-            .compactMap(\.self).joined(separator: ". ")
-        return line.isEmpty ? "Not synced" : line
+        return status.state?.line(problems) ?? "Reading the sync status"
     }
 }
 

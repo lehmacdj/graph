@@ -93,8 +93,8 @@
         {
           "code": "move-pending",
           "kind": "repair",
-          "ge": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it, and its log has the reason if that takes long; 2 changes wait to be sent (move-pending)",
-          "app": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it; 2 changes wait to be sent (move-pending)"
+          "ge": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it, and its log has the reason if that takes long; 2 unsynced changes (move-pending)",
+          "app": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it; 2 unsynced changes (move-pending)"
         }
       ]
     },
@@ -126,8 +126,8 @@
         {
           "code": "move-pending",
           "kind": "repair",
-          "ge": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it, and its log has the reason if that takes long; 2 changes wait to be sent (move-pending)",
-          "app": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it; 2 changes wait to be sent (move-pending)"
+          "ge": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it, and its log has the reason if that takes long; 2 unsynced changes (move-pending)",
+          "app": "a merge of this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, which syncs with https://e bucket b prefix p, into graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q isn't finished yet. The sync service finishes it; 2 unsynced changes (move-pending)"
         }
       ]
     },
@@ -238,8 +238,8 @@
         {
           "code": "graph-paused",
           "kind": "notSyncing",
-          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
-          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. “Resume” in the sync settings starts it again (graph-paused)"
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. “Resume” in the sync settings starts it again (graph-paused)"
         }
       ]
     },
@@ -260,8 +260,8 @@
         {
           "code": "recovery-unfinished",
           "kind": "notSyncing",
-          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
-          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
+          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 unsynced change. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 unsynced change. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
         }
       ]
     },
@@ -303,26 +303,26 @@
         {
           "code": "move-pending",
           "kind": "notSyncing",
-          "ge": "a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. `ge sync resume '/graphs/my notes'` starts syncing again, which finishes it; 2 changes wait to be sent (move-pending)",
-          "app": "a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. “Resume” in the sync settings starts syncing again, which finishes it; 2 changes wait to be sent (move-pending)"
+          "ge": "a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. `ge sync resume '/graphs/my notes'` starts syncing again, which finishes it; 2 unsynced changes (move-pending)",
+          "app": "a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. “Resume” in the sync settings starts syncing again, which finishes it; 2 unsynced changes (move-pending)"
         },
         {
           "code": "graph-paused",
           "kind": "notSyncing",
-          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
-          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. “Resume” in the sync settings starts it again (graph-paused)"
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. “Resume” in the sync settings starts it again (graph-paused)"
         },
         {
           "code": "recovery-unfinished",
           "kind": "notSyncing",
-          "ge": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05; 2 changes wait to be sent. If the rebuild was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
-          "app": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05; 2 changes wait to be sent. If the rebuild was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
+          "ge": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05; 2 unsynced changes. If the rebuild was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05; 2 unsynced changes. If the rebuild was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
         },
         {
           "code": "recovery-unfinished",
           "kind": "notSyncing",
-          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 2 changes wait to be sent. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
-          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 2 changes wait to be sent. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
+          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 2 unsynced changes. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 2 unsynced changes. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
         }
       ]
     },
@@ -355,8 +355,8 @@
         {
           "code": "unreadable-entry",
           "kind": "repair",
-          "ge": "the sync configuration has an entry for this graph that can't be read, since it has no bucket; 2 changes wait to be sent. `ge sync add '/graphs/my notes'` replaces it (unreadable-entry)",
-          "app": "the sync configuration has an entry for this graph that can't be read, since it has no bucket; 2 changes wait to be sent. “Enable sync” in the sync settings replaces it (unreadable-entry)"
+          "ge": "the sync configuration has an entry for this graph that can't be read, since it has no bucket; 2 unsynced changes. `ge sync add '/graphs/my notes'` replaces it (unreadable-entry)",
+          "app": "the sync configuration has an entry for this graph that can't be read, since it has no bucket; 2 unsynced changes. “Enable sync” in the sync settings replaces it (unreadable-entry)"
         }
       ]
     },
@@ -399,8 +399,8 @@
         {
           "code": "sync-service-not-running",
           "kind": "repair",
-          "ge": "nothing syncs this graph now; 12345 changes wait to be sent. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
-          "app": "nothing syncs this graph now; 12345 changes wait to be sent (sync-service-not-running)"
+          "ge": "sync isn't running; 12345 unsynced changes. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
+          "app": "sync isn't running; 12345 unsynced changes (sync-service-not-running)"
         }
       ]
     },
@@ -415,8 +415,8 @@
         {
           "code": "sync-service-not-running",
           "kind": "repair",
-          "ge": "nothing syncs this graph now; at least 100000 changes wait to be sent. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
-          "app": "nothing syncs this graph now; at least 100000 changes wait to be sent (sync-service-not-running)"
+          "ge": "sync isn't running; at least 100000 unsynced changes. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
+          "app": "sync isn't running; at least 100000 unsynced changes (sync-service-not-running)"
         }
       ]
     },
@@ -543,8 +543,8 @@
         {
           "code": "graph-paused",
           "kind": "notSyncing",
-          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
-          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 changes wait to be sent. “Resume” in the sync settings starts it again (graph-paused)"
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. “Resume” in the sync settings starts it again (graph-paused)"
         },
         {
           "code": "sync-error",
@@ -575,8 +575,8 @@
         {
           "code": "recovery-unfinished",
           "kind": "notSyncing",
-          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
-          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 change waits to be sent. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
+          "ge": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 unsynced change. If the move was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a move that began on 2026-12-20 10:05; 1 unsynced change. If the move was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
         },
         {
           "code": "sync-error",
@@ -812,8 +812,8 @@
         {
           "code": "remote-changed",
           "kind": "repair",
-          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If the graph was moved there, `ge sync repair '/graphs/my notes'` moves this copy too. If it is to stay where it is, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) corrects the configuration (remote-changed)",
-          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If the graph was moved there, “Repair the bucket” in the sync settings moves this copy too. If it is to stay where it is, “Change the storage” in the sync settings corrects the configuration (remote-changed)"
+          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If the graph was moved there, `ge sync repair '/graphs/my notes'` moves this copy too. If it is to stay where it is, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) corrects the configuration (remote-changed)",
+          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If the graph was moved there, “Repair the bucket” in the sync settings moves this copy too. If it is to stay where it is, “Change the storage” in the sync settings corrects the configuration (remote-changed)"
         }
       ]
     },
@@ -840,8 +840,8 @@
         {
           "code": "remote-changed",
           "kind": "repair",
-          "ge": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too. If it is to sync as a graph of its own, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) does that (remote-changed)",
-          "app": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 91d27f3c5b8a4e60a1c4d7e2f9b03586) merges this copy too. If it is to sync as a graph of its own, “Change the storage” in the sync settings does that (remote-changed)"
+          "ge": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too. If it is to sync as a graph of its own, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) does that (remote-changed)",
+          "app": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 91d27f3c5b8a4e60a1c4d7e2f9b03586) merges this copy too. If it is to sync as a graph of its own, “Change the storage” in the sync settings does that (remote-changed)"
         }
       ]
     },
@@ -898,8 +898,8 @@
         {
           "code": "remote-changed",
           "kind": "repair",
-          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)",
-          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed)"
+          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)",
+          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed)"
         },
         {
           "code": "sync-error",
@@ -965,8 +965,8 @@
         {
           "code": "remote-changed",
           "kind": "repair",
-          "ge": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too. If it is to sync as a graph of its own, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) does that (remote-changed)",
-          "app": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 91d27f3c5b8a4e60a1c4d7e2f9b03586) merges this copy too. If it is to sync as a graph of its own, “Change the storage” in the sync settings does that (remote-changed)"
+          "ge": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 91d27f3c5b8a4e60a1c4d7e2f9b03586 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too. If it is to sync as a graph of its own, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) does that (remote-changed)",
+          "app": "this graph, 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071, syncs with https://e bucket b prefix p, but its configuration names graph 91d27f3c5b8a4e60a1c4d7e2f9b03586 with https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 91d27f3c5b8a4e60a1c4d7e2f9b03586) merges this copy too. If it is to sync as a graph of its own, “Change the storage” in the sync settings does that (remote-changed)"
         }
       ]
     },
@@ -997,8 +997,8 @@
         {
           "code": "remote-changed",
           "kind": "repair",
-          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)",
-          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 change waits to be sent. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed)"
+          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)",
+          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed)"
         }
       ]
     },
@@ -1073,8 +1073,8 @@
         {
           "code": "sync-service-not-running",
           "kind": "repair",
-          "ge": "nothing syncs this graph now; 1 change waits to be sent. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
-          "app": "nothing syncs this graph now; 1 change waits to be sent (sync-service-not-running)"
+          "ge": "sync isn't running; 1 unsynced change. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
+          "app": "sync isn't running; 1 unsynced change (sync-service-not-running)"
         },
         {
           "code": "clock-offset",

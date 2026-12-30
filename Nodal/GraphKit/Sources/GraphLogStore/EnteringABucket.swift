@@ -102,12 +102,14 @@ public struct HistoryProgress: Sendable, Equatable, CustomStringConvertible {
     /// engine has listed them.
     public var total: Int?
 
+    /// Nil until the engine has listed the segments.
+    public var percent: Int? { total.flatMap { $0 == 0 ? nil : 100 * read / $0 } }
+
     public var description: String {
         func text(_ number: Int) -> String {
             number.formatted(.number.locale(Locale(identifier: "en_US")))
         }
-        return "Reading the history: \(text(read))\(total.map { " of \(text($0))" } ?? "") segments. "
-            + "The graph is incomplete until this is done."
+        return "Reading the history: \(text(read))\(total.map { " of \(text($0))" } ?? "") segments"
     }
 }
 

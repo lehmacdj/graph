@@ -277,9 +277,8 @@ public actor LastLook {
         case .tooLong(let problem): return try await giveUp(problem)
         case .noEngine:
             return try await giveUp(
-                "Nothing syncs this graph now, so nothing can look into the bucket: the sync "
-                    + "service isn't running, or the graph is paused or not configured "
-                    + "(sync-service-not-running)")
+                "Sync isn't running, so nothing can look into the bucket: the sync service is "
+                    + "stopped, or the graph is paused or not configured (sync-service-not-running)")
         }
     }
 }

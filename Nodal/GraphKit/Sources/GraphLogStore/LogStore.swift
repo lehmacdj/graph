@@ -504,8 +504,12 @@ public actor LogStore {
         for follower in followers.values { follower.yield() }
     }
 
+    /// Announces what only programs that show how the graph syncs want to know. An engine that
+    /// woke from its own news would never rest.
+    func tellOtherPrograms() { DarwinNotification.post() }
+
     func announceChange() {
-        DarwinNotification.post()
+        tellOtherPrograms()
         for follower in followers.values { follower.yield() }
     }
 

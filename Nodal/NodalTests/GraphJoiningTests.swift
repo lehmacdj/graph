@@ -97,7 +97,7 @@ import Testing
         #expect(try await store.historyProgress() != nil)
         let entry = try context.configuration.load().graph(directory: directory.path)
         let state = try await GraphSyncState(of: store, entry?.graph)
-        #expect(state.summary()?.hasPrefix("Reading the history: 0") == true)
+        #expect(state.line([]).hasPrefix("Getting the graph"))
         try await whileSyncing(context) { try await store.historyProgress() == nil }
     }
 

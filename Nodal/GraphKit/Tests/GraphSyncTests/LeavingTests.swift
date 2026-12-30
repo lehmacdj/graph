@@ -586,6 +586,7 @@ import Testing
 
         let alone = try b.copied()
         let report = try await LastLook.begin(alone.store, configured: testPlace).run()
+        #expect(report.unfinished?.hasPrefix("Sync isn't running, ") == true)
         #expect(report.unfinished?.contains("sync-service-not-running") == true)
         // It can't tell why.
         #expect(report.unfinished?.contains("paused or not configured") == true)

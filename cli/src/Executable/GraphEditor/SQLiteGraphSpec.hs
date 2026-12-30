@@ -2710,7 +2710,7 @@ spec_labelsInCommands = do
       configure "{\"graphs\": []}"
       opening linked
         `shouldReturn` ( "warning: this graph is synced, but syncing isn't set up for it on this\
-                         \ device; 1 change waits to be sent. `ge sync add '"
+                         \ device; 1 unsynced change. `ge sync add '"
                            <> pack linked
                            <> "'` configures it (not-configured)\n"
                        )
@@ -2718,7 +2718,7 @@ spec_labelsInCommands = do
       configure (entryWith (named <> ", \"endpoint\": \"https://e\"") dir paused)
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
-                         \ since it has no bucket; 1 change waits to be sent. `ge sync add "
+                         \ since it has no bucket; 1 unsynced change. `ge sync add "
                            <> pack dir
                            <> "` replaces it (unreadable-entry)\n"
                        )
@@ -2726,7 +2726,7 @@ spec_labelsInCommands = do
       configure (T.replace "]}" (", {\"directory\": \"" <> pack dir <> "\"}]}") (entry dir ""))
       opening dir
         `shouldReturn` ( "warning: the sync configuration has an entry for this graph that can't be read,\
-                         \ since it has no graph; 1 change waits to be sent. `ge sync add "
+                         \ since it has no graph; 1 unsynced change. `ge sync add "
                            <> pack dir
                            <> "` replaces it (unreadable-entry)\n"
                        )
@@ -2735,7 +2735,7 @@ spec_labelsInCommands = do
         configure (entry at paused)
         opening opened
           >>= ( `shouldSatisfy`
-                  ( "warning: syncing this graph is paused since 2027-01-15 08:00; 1 change waits to be sent. "
+                  ( "warning: syncing this graph is paused since 2027-01-15 08:00; 1 unsynced change. "
                       `isPrefixOf`
                   )
               )
@@ -2748,7 +2748,7 @@ spec_labelsInCommands = do
       configure (entry dir marked)
       opening dir
         `shouldReturn` ( "warning: syncing this graph waits for the end of a rebuild that began on\
-                         \ 2027-01-15 08:00; 1 change waits to be sent. If the rebuild was interrupted, "
+                         \ 2027-01-15 08:00; 1 unsynced change. If the rebuild was interrupted, "
                            <> command "resume"
                            <> " starts syncing again (recovery-unfinished)\n"
                        )
@@ -2760,18 +2760,18 @@ spec_labelsInCommands = do
           move = "warning: a move of this graph from https://e bucket b prefix p to https://e bucket b prefix q isn't finished yet. "
           byService = "The sync service finishes it, and its log has the reason if that takes long"
       configure (moved dir origin)
-      opening dir `shouldReturn` (move <> byService <> "; 1 change waits to be sent (move-pending)\n")
+      opening dir `shouldReturn` (move <> byService <> "; 1 unsynced change (move-pending)\n")
       configure (moved dir (origin <> marked))
       opening dir
         >>= ( `shouldSatisfy`
-                ( (move <> command "resume" <> " starts syncing again, which finishes it; 1 change waits to be sent (move-pending)\nwarning: syncing this graph waits for the end of a rebuild")
+                ( (move <> command "resume" <> " starts syncing again, which finishes it; 1 unsynced change (move-pending)\nwarning: syncing this graph waits for the end of a rebuild")
                     `isPrefixOf`
                 )
             )
       configure (moved dir "")
       let differs = "warning: this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. "
-          waiting n = "Nothing is sent or received; " <> n <> " to be sent. If the graph was moved there, " <> command "repair" <> " moves this copy too."
-      opening dir >>= (`shouldSatisfy` ((differs <> waiting "1 change waits") `isPrefixOf`))
+          waiting n = "Nothing is sent or received; " <> n <> ". If the graph was moved there, " <> command "repair" <> " moves this copy too."
+      opening dir >>= (`shouldSatisfy` ((differs <> waiting "1 unsynced change") `isPrefixOf`))
       opening dir >>= (`shouldSatisfy` ("corrects the configuration (remote-changed)\n" `isSuffixOf`))
       -- a local graph is at another place than every entry
       withLogGraph "ge test" (pure ()) dir \g -> do
@@ -2794,12 +2794,12 @@ spec_labelsInCommands = do
           opening = ge dir "nid" <&> \(code, _, err) -> (code, lines (decodeUtf8 err :: Text))
           command name = "`ge sync " <> name <> " " <> pack dir <> "`"
           notRunning waiting =
-            "warning: nothing syncs this graph now"
+            "warning: sync isn't running"
               <> waiting
               <> ". "
               <> command "status"
               <> " says more (sync-service-not-running)"
-          oneWaits = "; 1 change waits to be sent"
+          oneWaits = "; 1 unsynced change"
       set "last_error" (SQLText "no network (offline)")
       opening `shouldReturn` (0, [])
       withLogGraph "ge test" (pure ()) dir \g -> do

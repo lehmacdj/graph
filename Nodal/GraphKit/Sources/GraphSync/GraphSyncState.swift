@@ -9,11 +9,14 @@ public struct GraphSyncState: Sendable, Equatable {
     public var graph: GraphID?
     /// False for a graph that only this device has.
     public var isSynced = true
-    /// Whether an engine syncs it, in whatever program.
+    /// Whether an engine syncs it, in whatever program. Not while the graph is paused or has a
+    /// recovery's mark: the engine's lock is held then by the recovery, or by an engine that ends.
     public var isRunning = false
-    /// When this device last wrote its status into the bucket, after everything it had sent
-    /// by then. Nil if it never has.
+    /// When this device last wrote its status into the bucket, which it does only if something has
+    /// changed. Nil if it never has.
     public var lastSynced: Date?
+    /// When the last complete look into the bucket began.
+    public var lastLook: Date?
     /// How far this device has read the history, if it is new or reads it again. Until that is
     /// done, the graph is incomplete.
     public var history: HistoryProgress?
@@ -22,6 +25,9 @@ public struct GraphSyncState: Sendable, Equatable {
     public var isRebuilding = false
     /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`. Nil if nobody can tell.
     public var unsent: Int?
+    /// How many changes the bucket lacks that this device has and that count as sent, by the last
+    /// complete listing, also if the user dismissed the notice of them.
+    public var missing = 0
     /// Whether the bucket is being repaired. The upload of a first sync, which works like that,
     /// doesn't count.
     public var isRepairing = false
@@ -74,20 +80,22 @@ public struct GraphSyncState: Sendable, Equatable {
         }
         isRebuilding = state.maintenance == .rebuilding
         isRetired = state.isRetired
+        lastLook = state.lastLook.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
         isBucketKnown = state.remote != nil
         lastErrors = state.lastErrors
         failingSince = state.failingSince.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
         notices = try await store.notices()
         guard isSynced else { return }
-        isRunning = try EngineLock.isHeld(graph: store.directory)
+        isRunning = try entry?.isStopped != true && EngineLock.isHeld(graph: store.directory)
         lastSynced = try await store.devices().first { $0.device == state.device }.map {
             Date(timeIntervalSince1970: Double($0.seen) / 1_000)
         }
         isRepairing = state.repair != nil && lastSynced != nil
         history = try await store.historyProgress()
         // By the index, since the app reads this after each change of the database, and an exact
-        // count reads the whole table. So nothing may say that nothing waits because this is 0.
+        // count reads the whole table. `ge sync status` has that.
         unsent = try await store.unsentChanges().count
+        missing = try await store.missingChangesHeld()
         clockOffset = try await store.clockOffset()
         if notices.contains(where: { $0.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") }) {
             invalidChanges = try await store.invalidChanges()

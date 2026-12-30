@@ -571,6 +571,26 @@ func eventually(
         #expect(try await store.unsentChanges().count == 1)
     }
 
+    /// The app shows the same line.
+    @Test func statusBeginsWithOneLine() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        func firstLine() async throws -> String? {
+            let lines = try await mac.run(["status", "g"]).text.components(separatedBy: "\n")
+            return lines.firstIndex(of: mac.path("g")).map { lines[$0 + 1] }
+        }
+        #expect(try await firstLine() == "  graph id: \(store.graphID().hex)")
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        try await mac.whileServing {
+            try await eventually { try await firstLine() == "  Up to date, just now" }
+        }
+        #expect(try await firstLine() == "  Sync isn't running")
+        try await store.write { _ = try $0.createNode() }
+        #expect(try await firstLine() == "  Sync isn't running, 1 unsynced change")
+        _ = try await mac.run(["pause", "g"])
+        #expect(try await firstLine()?.contains(/^  Paused since today, \d\d:\d\d\. 1 unsynced change$/) == true)
+    }
+
     /// Its successor doesn't stop the graph, and the command says so.
     @Test(arguments: ["add", "join", "merge"]) func replacesAnEntryThatCantBeRead(command: String) async throws {
         let mac = Mac(), other = Mac(bucketOf: mac)
