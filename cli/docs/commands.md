@@ -1,60 +1,14 @@
 # Commands and paths
 
-This document says what each command does with the path it is given:
-which commands take paths, how each reads a `+` union, what each does
-with no match, one match and many, which edge the editing commands act
-on, how `at` runs a command elsewhere, what `mk` creates and how it
-chooses among several ways to do so, the settings a path can carry,
-what happens when a command fails, and what commands do next to a
-damaged graph. The language itself (operators, joins, unions, refusals,
-laws) is in [path-language.md](path-language.md); the compiler and the
-engine are in [path-route-ir.md](path-route-ir.md).
+This document says what each command does with the path it is given. The language itself (operators, joins, unions, refusals, laws) is in [path-language.md](path-language.md); the compiler and the engine are in [path-route-ir.md](path-route-ir.md).
 
-Examples follow the conventions of
-[path-language.md](path-language.md): node `0` is the node the command
-runs at, nodes with small NIDs are shown as `@2`, created nodes show
-their fresh NID in full, output is shown without colours and without
-the timestamp column of `ls`, and lines beginning with `+` or `-` list
-the edges the command created or deleted. **Every `$` line runs on a
-fresh copy of the block's graph**; where an example depends on an
-earlier command, the commands are on one `$` line with `;` between
-them. A `$` line is typed at the prompt of the REPL (`ge GRAPH`); one
-written `$ ge -e '…'` is the command line given to `ge GRAPH -e '…'`
-instead, which runs it and exits, and `[exit code 1]` after its output
-is the exit code when it is not 0. In a few places `↵` separates two
-lines typed one after the other in the same REPL session. (`ge sync
-<command>` sets up syncing, and `ge backup <graph> <new directory>`
-copies a SQLite graph: see [sqlite-graphs.md](sqlite-graphs.md).)
+Examples follow the conventions of [path-language.md](path-language.md); **every `$` line runs on a fresh copy of the block's graph**. A `$` line is typed at the prompt of the REPL (`ge GRAPH`). One written `$ ge -e '…'` is given to `ge GRAPH -e '…'` instead, which runs it and exits, and `[exit code 1]` after its output is the exit code when it is not 0. In a few places `↵` separates two lines typed one after the other in the same REPL session. (`ge sync <command>` sets up syncing, and `ge backup <graph> <new directory>` copies a SQLite graph: see [sqlite-graphs.md](sqlite-graphs.md).)
 
-A few words of [path-language.md](path-language.md) are used
-throughout. A path multiplies out to a list of *walks*, each a sequence
-of steps from a start node: `(a & b)/c` is the two walks `a/c` and
-`b/c`. `p & q` is a *fork*, and `p` and `q` are its *conjuncts*; the
-*first walk* is the one through the first conjunct of every fork. A
-*join* is an `@`, `@N` or `!{…}` written after a step: the walks that
-come to it must be at one node there. A step, join or union that is
-written once can stand in several walks, and in each it is a *copy*:
-the `c` above has two. A union (`|`,
-`++` or `+`) offers *sides*, and a walk through it takes one. Each way
-for the copies of the `|` unions of a path to take their sides is an
-*alternative* of the path, and a query finds what any alternative
-finds. A *meeting point* is an `@` or `!{…}` at which several walks
-meet or from which several leave; a path in which a product would copy
-one is *refused*
-([path-language.md](path-language.md#31-a-product-may-not-copy-a-meeting-point)).
+These words of [path-language.md](path-language.md) are used throughout. A path multiplies out to a list of *walks*, each a sequence of steps from a start node: `(a & b)/c` is the two walks `a/c` and `b/c`. `p & q` is a *fork*, and `p` and `q` are its *conjuncts*; the *first walk* is the one through the first conjunct of every fork. A *join* is an `@`, `@N` or `!{…}` written after a step: the walks that come to it must be at one node there. A step, join or union written once can stand in several walks, and in each it is a *copy*: the `c` above has two. A union (`|`, `++` or `+`) offers *sides*, of which a walk through it takes one. Each way for the copies of the `|` unions of a path to take their sides is an *alternative* of the path, and a query finds what any alternative finds. A *meeting point* is an `@` or `!{…}` at which several walks meet or from which several leave; a path in which a product would copy one is *refused* ([path-language.md](path-language.md#31-a-product-may-not-copy-a-meeting-point)).
 
 ## 1. Which commands take paths
 
-Every path is parsed before anything on the command line runs, so a
-parse error anywhere runs nothing. When a command runs, each of its
-paths is expanded (its directives `%targets(…)`, `%last`,
-`%history(n)`, URLs and `%override(…)`, relative to the node and the
-history at that moment; a URL is imported then, 2.7), its `+` unions
-are read as the table says, and the path is checked
-([path-language.md](path-language.md#3-refused-and-warned-paths))
-before the command reads or edits the graph for it. Earlier commands of
-a `;` line, and earlier targets of an `at`, have run by then and are
-not undone (section 6).
+Every path is parsed before anything on the command line runs, so a parse error anywhere runs nothing. When a command runs, each of its paths is expanded (its directives `%targets(…)`, `%last`, `%history(n)`, URLs and `%override(…)`, relative to the node and the history at that moment; a URL is imported then, 2.7), its `+` unions are read as the table says, and the path is checked ([path-language.md](path-language.md#3-refused-and-warned-paths)) before the command reads or edits the graph for it. Earlier commands of a `;` line, and earlier targets of an `at`, have run by then and are not undone (section 6).
 
 | command | path arguments | `+` is | what the path is for |
 |---|---|---|---|
@@ -73,107 +27,35 @@ not undone (section 6).
 
 `sd p` (`set-data`) and `swd p` (`swap-data`) take a path that must reach one node, and `sd ^v` takes none. `dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path, and `desc …` (`describe`) takes free text. `cat`, `si` (`show-image`), `vi` and `split` take nothing or a version `^v` of the current node's data. The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`, `fix [--dry-run] [@id …]` (whole node ids, not paths), `:i dir` (`:import`), `:d` (`:debug`)) take no path.
 
-`vi` edits the current node's data with the editor that `$VISUAL`, or
-`$EDITOR`, names (`vim` when neither is set), as Ctrl-G at the prompt
-does, run the way a shell runs it, so the variable may hold arguments and
-quotes (`EDITOR="code --wait"`). An editor that cannot be started, or that
-fails, is reported with its exit status (`editor-failed`), and what it
-saved to the data before that stays. `vi` at a current node whose file
-is gone is refused, as `cd` and `text` are, and starts no editor.
+`vi` edits the current node's data with the editor that `$VISUAL`, or `$EDITOR`, names (`vim` when neither is set), as Ctrl-G at the prompt does. A shell runs it, so the variable may hold arguments and quotes (`EDITOR="code --wait"`). When an editor fails (`editor-failed`), what it saved to the data before that stays. `vi` at a current node whose file is gone is refused, as `cd` and `text` are.
 
 `cat` prints the current node's data as it is, with no newline added, and nothing if it has none.
 
 `sd p` (`set-data`) sets the current node's data to the data of the one node that `p` reaches, and refuses a node without data, so that a mistyped path cannot remove data. `sd ^deleted` removes the current node's data; `^` names a version of the data rather than a node, and `^deleted` is the only one that a graph of node files has (see [SQLite graphs](sqlite-graphs.md#versions-of-data)). `swd p` (`swap-data`) exchanges the current node's data with that of the one node `p` reaches; either may have none. On a SQLite graph neither needs the data (it refers to the blob by its hash), so they work on data that is not on the device, and there setting the data a node already has writes nothing. To change another node's data, use `at`: `at p sd q`.
 
-`:i dir` imports the directory `dir` of the file system under the
-origin, and moves there (`dir` is relative to the working directory, and
-a `~` at its start, alone or before a `/`, is the home directory):
-an edge named after it to a node for it, and so
-on for what it holds, each file's content becoming the data of a node (files with the
-same content share one). A directory that can't be read imports nothing
-and fails, saying why with what the system said
-(`unreadable-directory`); the parts of it that can't be read are
-skipped, and a warning names each with why (`unreadable-files`).
+`:i dir` imports the directory `dir` of the file system under the origin, and moves there: an edge named after it to a node for it, and so on for what it holds, each file's content becoming the data of a node (files with the same content share one). `dir` is relative to the working directory, and a `~` at its start, alone or before a `/`, is the home directory. A directory that can't be read imports nothing and fails (`unreadable-directory`); the parts of it that can't be read are skipped, with a warning that names each (`unreadable-files`).
 
-Commands can be sequenced with `;` or a line break and grouped with
-`{ … }`. A line break ends a command like `;` does, so the input given
-to `ge -e` can hold one command per line. Blank lines and indentation
-are ignored, including before a `}` and after a `{` or a `;`, but a `;`
-still needs a command after it (`nid;` and `{nid; }` are errors). A
-line break can't stand inside a command: `at a` and its command, or a
-path such as `(a & b)`, are on one line. The exception to sequencing is
-`text`, `desc` and `:i`: they take the rest of the line, as the text or
-the directory, so a `;` or a `}` after them is part of it.
-`desc hello; nid` describes the node as "hello; nid" and runs no `nid`
-(on a line of its own after it, a `nid` runs), and none of the three can
-stand inside braces or before a `;`:
+Commands can be sequenced with `;` or a line break and grouped with `{ … }`, so the input given to `ge -e` can hold one command per line. Blank lines and indentation are ignored, including before a `}` and after a `{` or a `;`, but a `;` still needs a command after it (`nid;` and `{nid; }` are errors). A line break can't stand inside a command: `at a` and its command, or a path such as `(a & b)`, are on one line. The exception to sequencing is `text`, `desc` and `:i`: they take the rest of the line, as the text or the directory, so a `;` or a `}` after them is part of it, and none of the three can stand inside braces or before a `;`:
 
 ```ge
 graph: 0 -a-> 1
-$ nid; desc hello
-@0
-+ 0 -description-> O8OhMSVtjevt
 $ desc hello; nid
 + 0 -description-> O8OhMSVtjevt
-$ at a {desc foo}
-<interactive>:1:16:
-  |
-1 | at a {desc foo}
-  |                ^
-unexpected end of input
-expecting ';', '}', or end of line
 ```
 
-TAB completion offers what can come at the cursor, in every command of
-the line: the names of commands, the few values that some options take,
-ids, files, once they are begun options and names after a `%`, and the
-labels with which the path finds something: from where the path has got
-to, also after an `at` or a `cd` in the line, in the argument of a
-directive and after a `~`. Beside an `&` they are all that are there,
-whatever the other sides find: the path may go on after the label, and
-TAB doesn't look how it could end at the same node as they do. After the
-group they are those that an `a` or a `b` has, since in
-`ls (a & b)/(c | d)` one may take the `c` and the other the `d`. Where the
-sides meet they count together: `ls (a & b)/@/` offers the labels of the
-nodes that both lead to.
-The rest of the line after the cursor stays as it is, and only what fits
-before it is offered. A line that is wrong before the cursor is read on after what is
-wrong, so that its end can still be completed:
-`ls #something/(a & b/ & c/` offers the labels after `c`, though the step
-after `b/` is missing. Such a line never runs.
+TAB completion offers what can come at the cursor, in every command of the line: the names of commands, the few values that some options take, ids, files, once they are begun options and names after a `%`, and the labels with which the path finds something, also after an `at` or a `cd` in the line, in the argument of a directive and after a `~`. The rest of the line after the cursor stays as it is, and only what fits before it is offered. Completion prints no warning.
 
-It offers no labels after a path with a directive in it (other than
-`%override`), after one that is refused, or after `back`, `mg`, `:i` and
-`d` in the same line, and nothing when the candidates are not ready in
-about half a second, which includes a node file that cannot be read yet
-(another program is writing it, or it is not downloaded). The prompt is
-usable again after that half second, and Ctrl-C during it gives a new
-prompt at once, on which a line typed runs. Of a path that reaches very
-many nodes, or very many edges, it looks at some, so there can be more
-labels than it offers.
-Completion prints no warning. A label is offered as a path writes it,
-between quotes when it is not a plain word
-([path-language.md](path-language.md#11-labels-quoting-and-regexes)) or
-begins with `--`, as options do (`rm --d` to `rm "--dry-run"`), and
-in a quote that is not closed the label is completed and its quote closed
-(`ls "he` to `ls "hello world"`). In a group that is not closed the label
-continues the path to the group (`ls a/(x & b` offers the labels after
-`a`), and a space does not start a new path: after `ls (a ` only an
-operator can follow, and `/` is offered. After `:i` (`:import`) and a
-space the rest of the line is a file path, read as the command reads it,
-and TAB offers the files and directories whose path begins with what is
-typed, a `~` alone also as `~/`. Hidden files, and `./` and `../`, are
-offered once a `.` is typed. No space is added after a file: it would be
-in the path.
+- **Beside an `&`** it offers all labels that are there, whatever the other sides find: the path may go on after the label, and TAB doesn't look how it could end at the same node as they do. After a group it offers the labels that any side has, since in `ls (a & b)/(c | d)` one may take the `c` and the other the `d`. Where the sides meet they count together: `ls (a & b)/@/` offers the labels of the nodes that both lead to.
+- **A line that is wrong before the cursor** is read on after what is wrong, so that its end can still be completed: `ls #something/(a & b/ & c/` offers the labels after `c`, though the step after `b/` is missing. Such a line never runs.
+- **No labels** are offered after a path with a directive in it (other than `%override`), after one that is refused, or after `back`, `mg`, `:i` and `d` in the same line.
+- **Nothing** is offered when the candidates are not ready in about half a second, which includes a node file that cannot be read yet (another program is writing it, or it is not downloaded). The prompt is usable again after that, and Ctrl-C during it gives a new one at once. Of a path that reaches very many nodes or edges it looks at some, so there can be more labels than it offers.
+- **Quotes**: a label is offered between quotes when it is not a plain word ([path-language.md](path-language.md#11-labels-quoting-and-regexes)) or begins with `--`, as options do (`rm --d` to `rm "--dry-run"`). In a quote that is not closed the label is completed and its quote closed (`ls "he` to `ls "hello world"`).
+- **In a group that is not closed** the label continues the path to the group (`ls a/(x & b` offers the labels after `a`), and a space does not start a new path: after `ls (a ` only an operator can follow, and `/` is offered.
+- **After `:i`** (`:import`) and a space it offers the files and directories whose path begins with what is typed, a `~` alone also as `~/`. Hidden files, and `./` and `../`, are offered once a `.` is typed. No space is added after a file: it would be in the path.
 
 ## 2. Queries
 
-A query appends `/@` to its path, so that every walk of the path ends
-at one node, and finds the nodes such a walk can end at
-([path-language.md](path-language.md#210-what-a-query-adds)). A query
-never changes the graph by itself; `rm`, `rmnf`, `mv`, `cp`, `rn`, `cl`
-and `mg` are queries that then edit what they found. What each command
-does when its path reaches no node, one, or several:
+A query appends `/@` to its path, so that every walk of the path ends at one node, and finds the nodes such a walk can end at ([path-language.md](path-language.md#210-what-a-query-adds)). A query never changes the graph by itself; `rm`, `rmnf`, `mv`, `cp`, `rn`, `cl` and `mg` are queries that then edit what they found. What each command does when its path reaches no node, one, or several:
 
 | command | no match | one | many |
 |---|---|---|---|
@@ -186,108 +68,30 @@ does when its path reaches no node, one, or several:
 | `mv p q`, `cp p q` (`q`) | error, "resolved to: []" (checked before `p`) | the edges go there | error naming the nodes |
 | `rm` | changes nothing, with a notice (3) | deletes the selected edge | deletes the selected edge of every match |
 | `mv`, `cp` (`p`) | changes nothing, with a notice (3) | moves or copies the edge | every match's edge |
-| `rn`, `cl` | error, "found 0" | renames or clones the edge | error, "found N" (counted as distinct first walks, section 3) |
+| `rn`, `cl` | error (`NoSourceEdge`) | renames or clones the edge | error (`SeveralSourceEdges`), counted as distinct first walks (section 3) |
 | `mk` | the path holds nowhere: creates it | the path holds: nothing | likewise |
 
-`ls` names every node without a node file that an `@N` of its path
-refers to, before its result ("nonexistent nodes: @7"), whether or not
-a walk gets there (`ls zz/@7` names it though there is no `zz` edge),
-unless the side it is written in is dropped for tests that contradict
-each other: `ls (@7/@8 | a)` names neither, since such a side is no
-side. The other queries say nothing about such a node: a path through
-it matches nothing, with what that means for the command (`at @7 nid`
-runs nothing, `cd @7` fails as any `cd` without a target does). `tag`
-constructs its first path (4.6), and `tag @7 a` fails as `mk` does for
-a written node that does not exist (`MissingNodes`, 4.5).
+`ls` names every node without a node file that an `@N` of its path refers to, before its result, whether or not a walk gets there, unless the side it is written in is dropped for tests that contradict each other. The other queries say nothing about such a node: a path through it matches nothing (`at @7 nid` runs nothing, `cd @7` fails as any `cd` without a target does). `tag` constructs its first path (4.6), so `tag @7 a` fails as `mk` does for a written node that does not exist (`MissingNodes`, 4.5).
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
-$ ls zz
-no targets
-$ ls @7
-nonexistent nodes: @7
-no targets
 $ ls zz/@7
 nonexistent nodes: @7
 no targets
 $ ls (@7/@8 | a)
 a @1
-$ cd zz
-cd needs a path that resolves to a single node
-but it resolved to: []
-$ cd @7
-cd needs a path that resolves to a single node
-but it resolved to: []
-$ rmnf zz
-$ at zz nid
-$ at @7 nid
-$ rm zz
-the path of rm ("zz") matched nothing; nothing was changed.
 $ mv zz a
 the first argument of mv ("zz") matched nothing; nothing was changed.
 $ mv zz qq
 the last argument of mv needs a path that resolves to a single node
 but it resolved to: []
-$ rn zz z
-rn needs its first path to select one edge, but the path matched nothing;
-    nothing was changed. (NoSourceEdge)
-$ rn c z
-rn needs its first path to select one edge, but it selects 2, one for each way
-    the path matched; nothing was changed. Write @N after a step for the node
-    it should go to, so that the path matches one way. (SeveralSourceEdges)
-$ tag #t zz
-the last argument of tag needs a path that resolves to a single node
-but it resolved to: []
-$ tag #t c
-the last argument of tag needs a path that resolves to a single node
-but it resolved to: [@3,@4]
-$ mg zz a
-argument 1 of mg ("zz") needs a path that resolves to at least one node
-but it resolved to: []
 ```
 
 ### 2.1 `ls` and `preview`
 
-`ls p` prints one line for each distinct way the *first walk* of the
-path was walked: the labels of that walk and the node it ended at,
-followed by the node's tags and timestamp. The first walk is the first
-conjunct's, at every level (the first route; section 3 says why it
-matters). Without a path, `ls` lists every edge out of the current
-node.
+`ls p` prints one line for each distinct way the *first walk* of the path was walked, in every alternative of a union: the labels of that walk and the node it ended at, followed by the node's tags and timestamp. A reversed step is shown by its label alone, without the `~`. Without a path, `ls` lists every edge out of the current node.
 
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4, 2 -d-> 5
-$ ls
-a @1
-c @3
-c @4
-$ ls a/b
-a/b @2
-$ ls c
-c @3
-c @4
-$ ls a/b/d & c
-no targets
-$ ls ~a
-no targets
-$ at @2 ls ~b/~a
-b/a @0
-```
-
-Two lines can show the same labels and target when the walk went
-through different nodes on the way; and a walk that is not the first
-is not shown, however it went. With a union, the first walk of every
-alternative is listed.
-
-The time is when the node was last changed. `ls --created` shows when it was created instead, and `ls --created --modified` shows both, in either order of the options with the creation time first. `ls --modified` is the same as `ls`. A node without a known time shows none; where only one of both is known, the other is a `-`:
-
-```text
-$ ls --created --modified
-a @1 2025-03-14 10:00  5 mins ago
-b @2 -                 now
-```
-
-A graph of node files keeps the times in its tree of dates: the earliest that a node has there is when it was created, and the latest when it was last changed. Beside a time of the last hour, `ls` says there how many more the tree has for the node, as in `5 mins ago [+2]`.
+Two lines can show the same labels and target when the walk went through different nodes on the way; a walk that is not the first is not shown, however it went:
 
 ```ge
 graph: 0 -a-> 1, 0 -a-> 2, 1 -c-> 9, 2 -c-> 9, 0 -b-> 9
@@ -301,13 +105,19 @@ $ ls b & a/c
 b @9
 ```
 
+The time is when the node was last changed. `ls --created` shows when it was created instead, and `ls --created --modified` shows both, in either order of the options with the creation time first. `ls --modified` is the same as `ls`. A node without a known time shows none; where only one of both is known, the other is a `-`:
+
+```text
+$ ls --created --modified
+a @1 2025-03-14 10:00  5 mins ago
+b @2 -                 now
+```
+
+A graph of node files keeps the times in its tree of dates: the earliest that a node has there is when it was created, and the latest when it was last changed. Beside a time of the last hour, `ls` says there how many more the tree has for the node, as in `5 mins ago [+2]`.
+
 ### 2.2 `cd`
 
-`cd p` needs exactly one target and moves there; otherwise it is an
-error naming the targets (none, or several), and the location does not
-change. `nid` prints the current node. `cd %origin` goes to the origin
-from anywhere, and `cd %system-nodes` to the root of the system nodes
-([path-language.md](path-language.md#26-fixed-nodes)).
+`cd p` needs exactly one target and moves there; otherwise it is an error naming the targets (none, or several), and the location does not change. `nid` prints the current node. `cd %origin` goes to the origin from anywhere, and `cd %system-nodes` to the root of the system nodes ([path-language.md](path-language.md#26-fixed-nodes)).
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
@@ -316,14 +126,11 @@ $ cd a; nid
 $ cd c
 cd needs a path that resolves to a single node
 but it resolved to: [@3,@4]
-$ cd a/b; ls ~b
-b @1
 ```
 
 ### 2.3 `rmnf`
 
-`rmnf p` deletes every target node, with all its edges; with no target
-it does nothing and prints nothing.
+`rmnf p` deletes every target node, with all its edges; with no target it does nothing and prints nothing. A system node (the origin, `tags`, …) is never deleted: if one is among the targets the command fails and deletes nothing, not the other targets either.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
@@ -335,81 +142,24 @@ $ rmnf c
 - 0 -c-> 4
 ```
 
-A system node (the origin, `tags`, …) is never deleted. If one is among
-the targets the command fails and deletes nothing, not the other
-targets either:
-
-```ge
-graph: 0 -a-> 1
-$ rmnf @
-rmnf cannot delete a system node (the origin and the special nodes such as
-    tags must stay in the graph)
-the path of rmnf (@) resolves to @0
-$ rmnf (a | @)
-rmnf cannot delete a system node (the origin and the special nodes such as
-    tags must stay in the graph)
-the path of rmnf ("a" | @) resolves to @0
-```
-
-`rmnf --dry-run p` deletes nothing and lists what `rmnf p` would delete:
-each target node, then each of their edges once. It refuses what `rmnf`
-refuses.
-
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
-$ rmnf --dry-run a
-would delete node @1
-would delete edge @0 -"a"-> @1
-would delete edge @1 -"b"-> @2
-```
+`rmnf --dry-run p` deletes nothing and lists what `rmnf p` would delete: each target node, then each of their edges once. It refuses what `rmnf` refuses.
 
 ### 2.4 `at`
 
-`at p cmd` expands `p` once, then runs `cmd` at each target in turn
-(none: nothing runs, silently). For every command of `cmd` the current
-node is the target, so their paths are relative to it and their
-directives are expanded there (`at * mk z/%targets(@)` adds a `z` loop
-on every child). `at` adds no entry to the history: inside `cmd`,
-`%history(0)` is the node `at` was run from and `%last` the node
-before that, as if the `at` were not there. A `cd` inside `cmd`
-changes the history (`%history(0)` then names the node it moved to)
-but not the node the following commands of `cmd` run at: in
-`at a {cd b; nid}` the `nid` prints the `at` target, and
-`at a {cd b; mk q}` creates `q` under it. Whether that is intended has
-not been decided (section 8). Afterwards `at` restores the history, so
-the location is what it was before. `at` stops at the first target
-where `cmd` fails (what it did at the targets before stays, and a note
-says at which, section 6);
-an `rm`, `mv` or `cp` whose path matches nothing at a target is no
-failure, and its notice names the target (3). A warning about a path
-([path-language.md](path-language.md#32-a-join-that-does-nothing-warning))
-is given once, not once per target. `at p c1; c2` is `at p c1` and
-then `c2`, once, at the original node; write `at p {c1; c2}` to run
-both at each target.
+`at p cmd` expands `p` once, then runs `cmd` at each target in turn (none: nothing runs, silently). `at p c1; c2` is `at p c1` and then `c2`, once, at the original node; write `at p {c1; c2}` to run both at each target.
+
+- **Paths in `cmd`** are relative to the target, and their directives are expanded there: `at * mk z/%targets(@)` adds a `z` loop on every child.
+- **History.** `at` adds no entry to it: inside `cmd`, `%history(0)` is the node `at` was run from and `%last` the node before that. Afterwards `at` restores the history, so the location is what it was before.
+- **A `cd` inside `cmd`** changes the history (`%history(0)` then names the node it moved to) but not the node the following commands of `cmd` run at. Whether that is intended has not been decided.
+- **Failure.** `at` stops at the first target where `cmd` fails; what it did at the targets before stays (section 6). An `rm`, `mv` or `cp` whose path matches nothing at a target is no failure (3).
+- **A warning about a path** ([path-language.md](path-language.md#32-a-join-that-does-nothing-warning)) is given once, not once per target.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
-$ at c nid
-@3
-@4
 $ at * ls
 b @2
 no targets
 no targets
-$ at (a + c) nid
-@1
-@3
-@4
-$ at (a + c) {mk z/%targets(@)}
-created 0 new nodes and 1 new edge
-created 0 new nodes and 1 new edge
-created 0 new nodes and 1 new edge
-+ 1 -z-> 1
-+ 3 -z-> 3
-+ 4 -z-> 4
-$ at a ls; nid
-b @2
-@0
 $ cd a; at b ls %last
 @0
 $ cd a; at b ls %history(0)
@@ -421,18 +171,13 @@ $ at a {cd b; ls %history(0)}
 $ at a {cd b; mk q}
 created 1 new node and 1 new edge
 + 1 -q-> O8OhMSVtjevt
-$ at a {cd b}; nid
-@0
 ```
 
 ### 2.5 `mg`
 
-`mg p1 p2 …` merges every node its arguments reach into one; it takes one argument or more, each of which must reach at least one node, and the nodes must be two or more once a node reached more than once is counted once. One argument can reach them all: `mg foo` merges the nodes that the `foo` edges of the current node lead to, which leaves one `foo` edge. The nodes' edges are moved onto the one that survives (edges between merged nodes become loops), and the location is then the survivor. Only the edges that the survivor lacks are added to it, and the survivor's own edges and data are left as they are, so that on a synced graph `mg` undoes no concurrent change of them elsewhere. `--yes` only matters on [SQLite graphs](sqlite-graphs.md#merged-nodes), where `mg` follows other rules: which node survives doesn't depend on the arguments, and the others redirect to it. In a graph of node files, this node survives:
+`mg p1 p2 …` merges every node its arguments reach into one. It takes one argument or more, each of which must reach at least one node, and the nodes must be two or more, a node reached more than once counted once: `mg foo` merges the nodes that the `foo` edges of the current node lead to, which leaves one `foo` edge. The nodes' edges are moved onto the one that survives (edges between merged nodes become loops), and the location is then the survivor. Only the edges that the survivor lacks are added to it, and its own edges and data are left as they are, so that on a synced graph `mg` undoes no concurrent change of them elsewhere. `--yes` only matters on [SQLite graphs](sqlite-graphs.md#merged-nodes), where `mg` follows other rules: which node survives doesn't depend on the arguments, and the others redirect to it. In a graph of node files, this node survives:
 
-- A system node (the origin, `tags`, …) is never merged away: if one
-  of the nodes is one, it survives whatever the order of the arguments;
-  two system nodes, or `--keep` on another node, is an error that
-  changes nothing.
+- A system node (the origin, `tags`, …) is never merged away: if one of the nodes is one, it survives whatever the order of the arguments; two system nodes, or `--keep` on another node, is an error that changes nothing.
 - Otherwise `--keep` before one argument (at most one) marks the survivor, which keeps its NID and its data; the other nodes' data is discarded with a warning. That argument must reach exactly one node.
 - Otherwise the first node of the first argument survives. At most one of the nodes may then have data (an empty file is data too), and the survivor takes it, whichever node it came from; with data on several, nothing changes and the error suggests a `--keep` (before the argument that reaches the first node with data, or naming that node when its argument reaches others too).
 
@@ -447,79 +192,19 @@ $ mg --keep c/@3 a; nid
 $ mg c; nid
 @3
 - 0 -c-> 4
-$ mg a --keep c
-argument 2 of mg ("c"), marked --keep, needs a path that resolves to a single node
-but it resolved to: [@3,@4]
-$ mg a a
-mg needs at least two distinct nodes to merge
-but its arguments all resolved to @1
-$ mg a @0; nid
-@0
-+ 0 -a-> 0
-+ 0 -b-> 2
-- 0 -a-> 1
-- 1 -b-> 2
-$ mg --keep a @0
-mg cannot merge a system node away (the origin and the special nodes such as
-    tags must keep their NIDs)
---keep would merge away the system node @0 (@0); keep it instead
 ```
 
 ### 2.6 `%targets(p)`
 
-`%targets(p)` runs the query `p` at the current node and becomes the
-`+` union of the nodes it finds (`@N1 + @N2 + …`), read as the command
-reads `+`: in a query each copy of it may pick a different node, in
-`mk` one node is picked for the whole path. `p` is a query of its own:
-a `+` inside it is `|` whatever command the `%targets` is in and
-whatever `%override` is written around it; only an `%override` inside
-`p` changes that
-([path-language.md](path-language.md#29-unions)). When `p` finds
-nothing it is `%never`, and if the command then fails its error says
-so.
-
-```ge
-graph: 0 -p-> 1, 0 -p-> 2, 1 -x-> 9, 2 -y-> 9
-$ ls %targets(p)/(x & y)
-x @9
-$ mk x/%targets(p)
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"x"-> @1
-    creates: @0 -"x"-> @1
-    use: mk x/@1
-  2. @0 -"x"-> @2
-    creates: @0 -"x"-> @2
-    use: mk x/@2
-$ mk x/%targets(p/@1)
-created 0 new nodes and 1 new edge
-+ 0 -x-> 1
-$ mk a/%targets(zz)/b
-This path cannot be constructed: each of its alternatives has a test that a
-    node already there fails (such as an @N naming another node, or %never,
-    which no node passes), and creating nodes and edges cannot change that.
-    Nothing was changed. (Unsatisfiable)
-Note: %targets("zz") at line 1, columns 6-17 matched no nodes, so it expanded
-    to %never.
-```
+`%targets(p)` runs the query `p` at the current node and becomes the `+` union of the nodes it finds (`@N1 + @N2 + …`), read as the command reads `+`: in a query each copy of it may pick a different node, in `mk` one node is picked for the whole path, and `mk x/%targets(p)` asks which when there are several. A `+` inside `p` is always `|`, unless an `%override` is written inside `p` ([path-language.md](path-language.md#29-unions)). When `p` finds nothing it is `%never`, and if the command then fails its error says so.
 
 ### 2.7 History and URLs
 
-`%history(n)` is the node `n` steps back in the history and `%last` is
-`%history(1)`; `%history(0)` is the current node, a negative `n` goes
-forward (after `back`), and an `n` beyond either end gives the node at
-that end. In one command line they are expanded when their command
-runs, so in `cd a; cd %last` the `%last` is the location before
-`cd a`.
+`%history(n)` is the node `n` steps back in the history and `%last` is `%history(1)`; `%history(0)` is the current node, a negative `n` goes forward (after `back`), and an `n` beyond either end gives the node at that end. In one command line they are expanded when their command runs, so in `cd a; cd %last` the `%last` is the location before `cd a`.
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2
 $ cd a; cd %last; nid
-@0
-$ cd a; cd ~a; cd %history(2); nid
-@0
-$ ls %history(0)
 @0
 $ cd a; cd %history(7); nid
 @0
@@ -527,33 +212,15 @@ $ cd a; back 1; cd %history(-1); nid
 @1
 ```
 
-A URL (`https://…`, `http://…`) in a path imports the resource and
-becomes the node made for it. The import happens while the path is
-expanded, before the path is checked and before the command runs. On a
-graph of node files it stays even if the path is then refused or the
-command fails. On a SQLite graph it is part of the command's one change
-(one operation): the resource is fetched before the
-command starts, and the import goes with the rest of the command if
-that fails (for `at`, whose command is a change of its own at each
-target, the import of a URL in its path is a change of its own). Each
-distinct URL is fetched at most once per command line, however often it
-is written or expanded (repeated across `;` or at each target of an
-`at`), and later uses take the node of the first
-import while that node exists (`mk x/URL ; rmnf x ; mk y/URL` fetches
-it again). The URL is used
-exactly as it is typed: for the download, as the label of its edge and
-to tell URLs apart. So `https://example.com/a//b` and
-`https://example.com/a/b` are two URLs. (An older `ge` rewrote some
-URLs. An edge from then keeps its label, and importing the same URL
-again can add a second one.) What counts is its shape: `http://` or
-`https://`, in any case, and a domain that isn't empty, so letters such as
-`é` and brackets need no escapes. A URL extends to the next space, `{`, `}`,
-`|` or `"`, so one followed by `;` or `)` needs a space before it:
-`mk x/URL ; ls`.
+A URL (`https://…`, `http://…`) in a path imports the resource and becomes the node made for it.
+
+- **When.** The import happens while the path is expanded, before the path is checked and before the command runs. On a graph of node files it stays even if the path is then refused or the command fails. On a SQLite graph it is part of the command's one change and goes with the rest of the command if that fails (for `at`, whose command is a change of its own at each target, the import of a URL in its path is a change of its own).
+- **How often.** Each distinct URL is fetched at most once per command line, however often it is written or expanded (repeated across `;` or at each target of an `at`), and later uses take the node of the first import while that node exists (`mk x/URL ; rmnf x ; mk y/URL` fetches it again).
+- **How it is read.** The URL is used exactly as it is typed: for the download, as the label of its edge and to tell URLs apart. So `https://example.com/a//b` and `https://example.com/a/b` are two URLs. (An older `ge` rewrote some URLs; importing the same URL again can add a second edge beside one from then.) It begins with `http://` or `https://`, in any case, and a domain that isn't empty, and letters such as `é` and brackets need no escapes. It extends to the next space, `{`, `}`, `|` or `"`, so one followed by `;` or `)` needs a space before it: `mk x/URL ; ls`.
 
 ### 2.8 `resolve`
 
-`resolve p` shows how `p` resolves at the current node: the route patterns it compiles to and what each matched, from `Graph.PathPattern.Resolve` ([path-route-ir.md](path-route-ir.md#4-resolution)). It changes nothing and is meant for debugging paths. With `--mode query`, the default, the path is resolved as every query resolves it (`ls`, `cd`, `at`, …), with `/@` after it, which joins its outputs; with `--mode raw` it is resolved as written, so that the ends of the sides of a `&` need not meet:
+`resolve p` shows how `p` resolves at the current node: the route patterns it compiles to and what each matched ([path-route-ir.md](path-route-ir.md#4-resolution)). It changes nothing and is meant for debugging paths. With `--mode query`, the default, the path is resolved as every query resolves it, with `/@` after it, which joins its outputs; with `--mode raw` it is resolved as written, so that the ends of the sides of a `&` need not meet:
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 1 -x-> 5
@@ -572,109 +239,38 @@ alternative 1 of 1: matched at @0
   1 witness; targets: @2, @5
 ```
 
-Each alternative of the path (a side of a union) gets a heading saying whether it matched. Those that matched come first, in the order that commands go through them, then those that did not. Under the heading are the routes of the pattern, joined by `&`: `current` is the node the path starts at, `$0`, `$1`, … are the nodes a match is free to choose, `@id` is a node the path names, and each step is a numbered pattern edge (`e0`, `e1`, …) with its label, `*` or regex. A `where` line gives the tests on vertices, if any. For a match, each component (the variables connected without passing a bound node, and their edges) lists its solutions: a node for each variable, and the label taken by each edge whose label the pattern does not spell out. The last line counts the witnesses (one solution of every component) and gives the targets. After the alternatives come the nodes that resolving found missing. A list of more than 20 is cut short.
+Each alternative of the path (a side of a union) gets a heading saying whether it matched. Those that matched come first, in the order that commands go through them. Under the heading:
 
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 1 -x-> 5, 0 -c-> 3, 0 -c-> 4
-$ resolve a/* | zz
-alternative 1 of 2: matched at @0
-  current -e0 "a"-> $0 -e1 *-> $1
-  component 1: variables $0, $1; edges e0, e1: 2 solutions
-    $0 = @1, $1 = @2, e1 = "b"
-    $0 = @1, $1 = @5, e1 = "x"
-  2 witnesses; targets: @2, @5
-alternative 2 of 2: no match
-  current -e0 "zz"-> $0
-$ resolve a/@000000000001/b
-alternative 1 of 1: matched at @0
-  current -e0 "a"-> @1 -e1 "b"-> $0
-  component 1: edges e0: 1 solution
-    the edge exists
-  component 2: variables $0; edges e1: 1 solution
-    $0 = @2
-  1 witness; targets: @2
-```
+- **The routes of the pattern**, joined by `&`: `current` is the node the path starts at, `$0`, `$1`, … are the nodes a match is free to choose, `@id` is a node the path names, and each step is a numbered pattern edge (`e0`, `e1`, …) with its label, `*` or regex. A `where` line gives the tests on vertices, if any.
+- **The components** of a match (the variables connected without passing a bound node, and their edges), each with its solutions: a node for each variable, and the label taken by each edge whose label the pattern does not spell out.
+- **The witnesses**, counted (one solution of every component), and the targets.
+
+After the alternatives come the nodes that resolving found missing. A list of more than 20 is cut short.
 
 ### 2.9 `%all(p)`
 
-`%all(p)` is the fork of every match of `p` from the node the walk is
-at ([path-language.md](path-language.md#211-allp-every-match)), for a
-command that is to act on all of them: `tag #group/members/%all(*) q`
-tags `q` with every member, where `tag #group/members/* q` asks which
-one. It is expanded after the other directives of the path, for each
-walk that the product rule copies it into, and every command takes it;
-in a query it is a fork, whose routes have to end at one node.
+`%all(p)` is the fork of every match of `p` from the node the walk is at, for a command that is to act on all of them: `tag #group/members/%all(*) q` tags `q` with every member, where `tag #group/members/* q` asks which one. Every command takes it. How it is expanded, what a command then says about the path, and the note when it matched nothing are in [path-language.md](path-language.md#211-allp-every-match).
 
-What a command says about the path afterwards is about the path with
-its `%all(…)` expanded, which is written apart: a `++` of its
-alternatives, each with its walks written out and no `+`,
-`%targets(…)` or `%override(…)` left. The `use:` lines of an ambiguous
-`mk` or `tag` are made of that path, and so is a refusal that quotes
-the path. The size that `mk` and `tag` estimate (4.8) is estimated of
-the path as typed with each `%all(…)` counted as one step, before
-anything is looked up, and again of the path that each round of
-expanding leaves: the first `%all(…)` of every walk is expanded before
-one that follows it, which counts as one step until then, also if what
-it matches has none. In the expanded path every match is a route of its
-own, counted with the steps before it, so a `%all(…)` with `n` matches
-after `k` steps counts about `n × (k + 1)` of the 256.
-
-When a command fails and a `%all(…)` of its path matched nothing in
-every alternative that had one left to expand, so that nothing of the
-path is left, the error ends with a note naming that `%all(…)`, as it
-does for an empty `%targets(…)` (2.6). When some alternative is left,
-the failure is about that one and there is no note.
-
-```ge
-graph: 0 -a-> 1, 0 -a-> 2, 1 -x-> 3, 1 -w-> 5, 2 -y-> 4, 0 -t-> 9
-$ tag a/%all(*) t
-This path can be created in 2 ways; nothing was changed. To choose one, write
-    @N after a step for the node it should go to, or !{@N} for nodes it should
-    not, or keep one side of a +.
-  1. @0 -"a"-> @2 -"y"-> @4 -""-> @9
-    creates: @4 -""-> @9
-    use: tag a/@2/y/@4 @9
-  2. @0 -"a"-> @1 -"w"-> @5 -""-> @9 & @0 -"a"-> @1 -"x"-> @3 -""-> @9
-    creates: @3 -""-> @9, @5 -""-> @9
-    use: tag (a/@1/(w/@5 & x/@3)) @9
-$ tag %all(a/*) t
-+ 3 -""-> 9
-+ 4 -""-> 9
-+ 5 -""-> 9
-```
+The size that `mk` and `tag` estimate (4.8) is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up, and again of the path that each round of expanding leaves: the first `%all(…)` of every walk is expanded before one that follows it, which counts as one step until then. In the expanded path every match is a route of its own, counted with the steps before it, so a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256.
 
 ## 3. The edge commands: `rm`, `mv`, `cp`, `rn`, `cl`
 
-These commands act on an edge found by a query. The edge is the *last
-step of the first walk*: the path is resolved as a query, and in each
-way it matched, the first walk (the first conjunct's, at every level,
-also called route 0) names an edge by its last step. `rm` deletes that
-edge in every match; `mv` and `cp` move or copy it in every match;
-`rn` and `cl` need exactly one *distinct first walk*: several matches
-that agree on the first walk are one, and no match is an error.
+These commands act on an edge found by a query. The edge is the *last step of the first walk*: the path is resolved as a query, and in each way it matched, the first walk (the first conjunct's, at every level, also called route 0) names an edge by its last step. `rm` deletes that edge in every match; `mv` and `cp` move or copy it in every match; `rn` and `cl` need exactly one *distinct first walk*: several matches that agree on the first walk are one, and no match is an error.
 
-The order of the conjuncts decides which edge that is:
+The order of the conjuncts decides which edge that is, and so whether `rn` finds one:
 
 ```ge
 graph: 0 -a-> 1, 0 -b-> 1, 1 -c-> 2
-$ ls a & b
-a @1
 $ rm a & b
 - 0 -a-> 1
 $ rm b & a
 - 0 -b-> 1
 $ rm (a & b)/c
 - 1 -c-> 2
-$ rm (a | b)
-- 0 -a-> 1
-- 0 -b-> 1
 ```
 
 ```ge
 graph: 0 -a-> 9, 0 -b-> 1, 0 -b-> 2, 1 -c-> 9, 2 -c-> 9
-$ ls b/c & a
-b/c @9
-b/c @9
 $ rn (a & b/c) z
 + 0 -z-> 9
 - 0 -a-> 9
@@ -682,47 +278,14 @@ $ rn (b/c & a) z
 rn needs its first path to select one edge, but it selects 2, one for each way
     the path matched; nothing was changed. Write @N after a step for the node
     it should go to, so that the path matches one way. (SeveralSourceEdges)
-$ rm (b/c & a)
-- 1 -c-> 9
-- 2 -c-> 9
 ```
 
-A reversed step names the edge it walked (`rm ~a` at the target of an
-`a` edge deletes that edge). A path whose first walk has no step
-(`rm (@ & a)`) is an error: put the conjunct with the edge first.
+A reversed step names the edge it walked: `rm ~a` at the target of an `a` edge deletes that edge. A path whose first walk has no step (`rm (@ & a)`) is an error (`NoEdgeSelected`): put the conjunct with the edge first, `rm (a & @)`.
 
-```ge
-graph: 0 -a-> 0, 0 -b-> 1
-$ rm (@ & a)
-rm deletes the edge that the first walk of its path ends in, but that walk has
-    no step, as in (@ & a); nothing was changed. Put the side with the edge
-    first. (NoEdgeSelected)
-$ rm (a & @)
-- 0 -a-> 0
-$ rm ~a
-- 0 -a-> 0
-$ rn (@ & a) z
-rn renames the edge that the first walk of its path ends in, but that walk has
-    no step, as in (@ & a); nothing was changed. Put the side with the edge
-    first. (NoEdgeSelected)
-```
-
-When the path matches nothing, `rn` and `cl` fail with "found 0". `rm`,
-and `mv` and `cp` for their first argument, change nothing and print a
-notice on stderr that names the path as it was read (its labels
-quoted, and spaced as `ge` writes a path: `rm zz/ @7` names
-`("zz" / @7)`). The notice is
-no failure: the rest of a `;` line runs, `ge -e` exits with 0, and
-`at p cmd` goes on to its other targets, where the path may match (the
-notice then names the target). A path of which some side of a union
-matches is a match, and prints nothing.
+When the path matches nothing, `rn` and `cl` fail. `rm`, and `mv` and `cp` for their first argument, change nothing and print a notice on stderr. The notice is no failure: the rest of a `;` line runs, `ge -e` exits with 0, and `at p cmd` goes on to its other targets, where the path may match (the notice then names the target). A path of which some side of a union matches is a match, and prints nothing.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
-$ rm zz
-the path of rm ("zz") matched nothing; nothing was changed.
-$ cp zz a
-the first argument of cp ("zz") matched nothing; nothing was changed.
 $ rm zz; ls a
 a @1
 the path of rm ("zz") matched nothing; nothing was changed.
@@ -732,18 +295,11 @@ $ at * rm b
 the path of rm ("b") matched nothing at @3; nothing was changed.
 the path of rm ("b") matched nothing at @4; nothing was changed.
 - 1 -b-> 2
-$ ge -e 'rm zz'
-the path of rm ("zz") matched nothing; nothing was changed.
-$ ge -e 'rn zz y'
-rn needs its first path to select one edge, but the path matched nothing;
-    nothing was changed. (NoSourceEdge)
-[exit code 1]
 ```
 
 ### 3.1 `rm`
 
-`rm p` deletes the selected edge of every match. (`rmnf` deletes the
-target nodes instead, 2.3.)
+`rm p` deletes the selected edge of every match. (`rmnf` deletes the target nodes instead, 2.3.)
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
@@ -752,40 +308,13 @@ $ rm a/b
 $ rm c
 - 0 -c-> 3
 - 0 -c-> 4
-$ rm a & c
-the path of rm ("a" & "c") matched nothing; nothing was changed.
 ```
 
-The last matched nothing: `a` and `c` end at different nodes, so the
-query had no target and nothing was deleted. The notice shows the path
-with its labels quoted.
-
-`rm --dry-run p` deletes nothing and lists the edges that `rm p` would
-delete, each once, also if several matches end in it; when the path matches nothing it gives the same notice.
-
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
-$ rm --dry-run c
-would delete edge @0 -"c"-> @3
-would delete edge @0 -"c"-> @4
-```
-
-```ge
-graph: 0 -a-> 1, 0 -b-> 1, 1 -c-> 2
-$ rm --dry-run */c
-would delete edge @1 -"c"-> @2
-```
-
-(`ge --dry-run` is different: it runs any command without writing,
-and lists the files that it would write or delete.)
+`rm --dry-run p` deletes nothing and lists the edges that `rm p` would delete, each once, also if several matches end in it; when the path matches nothing it gives the same notice. (`ge --dry-run` is different: it runs any command without writing, and lists the files that it would write or delete.)
 
 ### 3.2 `mv` and `cp`
 
-`mv p q` moves the selected edge of every match so that it leaves from
-`q`'s target instead (for a reversed step, so that it arrives there);
-`cp p q` adds such an edge and keeps the original. `q` must reach
-exactly one node, and is checked first: a bad `q` is an error even
-when `p` matches nothing.
+`mv p q` moves the selected edge of every match so that it leaves from `q`'s target instead (for a reversed step, so that it arrives there); `cp p q` adds such an edge and keeps the original. `q` must reach exactly one node, and is checked first: a bad `q` is an error even when `p` matches nothing.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
@@ -799,35 +328,17 @@ $ mv c @1
 + 1 -c-> 4
 - 0 -c-> 3
 - 0 -c-> 4
-$ mv a/b c
-the last argument of mv needs a path that resolves to a single node
-but it resolved to: [@3,@4]
-$ mv zz c
-the last argument of mv needs a path that resolves to a single node
-but it resolved to: [@3,@4]
 ```
 
 ### 3.3 `rn` and `cl`
 
-`rn p q` renames the one selected edge: `q` is a *destination*, a path
-whose last step is a literal label and whose prefix (everything before
-that label) must reach exactly one node; the edge is recreated under
-that node with the new label, and the original is deleted (`cl` keeps
-it). The new edge hangs under the prefix node, not where the old one
-was: with a bare label the prefix is the current node, so `rn a z`
-renames `a` in place but `rn a/b z` moves the edge up to the current
-node. A reversed source step is the edge it walked; renamed to a
-forward label it is turned round (`at a rn ~a z` makes an edge from the
-`a` target back), and to a reversed label (`~z`) it keeps its
-direction.
+`rn p q` renames the one selected edge: `q` is a *destination*, a path whose last step is a literal label and whose prefix (everything before that label) must reach exactly one node; the edge is recreated under that node with the new label, and the original is deleted (`cl` keeps it). The new edge hangs under the prefix node, not where the old one was: with a bare label the prefix is the current node, so `rn a z` renames `a` in place but `rn a/b z` moves the edge up to the current node. A reversed source step is the edge it walked; renamed to a forward label it is turned round, and to a reversed label (`~z`) it keeps its direction.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
 $ rn a z
 + 0 -z-> 1
 - 0 -a-> 1
-$ cl a z
-+ 0 -z-> 1
 $ rn a/b z
 + 0 -z-> 2
 - 1 -b-> 2
@@ -841,62 +352,11 @@ $ cl a/b c/@3/z
 + 3 -z-> 2
 ```
 
-The destination is refused when the last step of its first walk is
-not a literal label (`*` or a regex) or it has no step at all (`@`);
-when its prefix reaches no node, or several (`SeveralParents`;
-`--all-parents` then creates the edge under each); and when it matches
-through several alternatives of a union that would make different
-edges (`(y | z)`, `(y + z)`, or a `%targets(…)` with several nodes),
-which `--all-parents` does not help with. A `*` in the prefix is one
-alternative with several parents and does work with `--all-parents`.
-Alternatives that come to the same edge are no error: `rn a (b/z | c/z)`
-works where `b` and `c` lead to one node. A node test written after
-the last label is no step: it tests the node at which the destination
-ends, which has to be the node at which the selected source walk
-ends. So `rn a z/@1` renames as `rn a z` does where `a` leads to `1`,
-and `rn a z/@7` matches no parent. The end of the walk is not always
-the node the new edge leads to: for a reversed last label it is the
-node the new edge leaves from (`rn a ~z/@1` makes `1 -z-> 0`), and for
-a reversed source step it is the source of the edge renamed
-(`at @1 rn ~a z/@0`).
+The destination is refused when:
 
-```ge
-graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
-$ rn a *
-The destination of rn must end in a literal label, the label of the new edge,
-    not in * or a regex; nothing was changed. (DestinationLabelNotLiteral)
-$ rn a @
-The destination of rn has no last label to give the edge: its first walk has
-    no step; nothing was changed. Write the new label last.
-    (NoDestinationLabel)
-$ rn a zz/y
-rn found no node to put the new edge under: the path of its destination before
-    the last label reaches no node, or a node test after that label fails;
-    nothing was changed. (NoDestinationParent)
-$ rn a c/z
-The rn destination's path before its final label resolves to 2 parent nodes
-    (@3, @4); nothing was changed. Pin one with /@N before the final label, or
-    use rn --all-parents to create the edge under each. (SeveralParents)
-$ rn a c/@3/z
-+ 3 -z-> 1
-- 0 -a-> 1
-$ rn --all-parents a c/z
-+ 3 -z-> 1
-+ 4 -z-> 1
-- 0 -a-> 1
-$ rn a (y + z)
-The destination of rn would make different edges through different
-    alternatives (sides of a union, or nodes of a %targets(…)); choose one.
-    Nothing was changed. (SeveralDestinations)
-$ rn a %targets(c)/z
-The destination of rn would make different edges through different
-    alternatives (sides of a union, or nodes of a %targets(…)); choose one.
-    Nothing was changed. (SeveralDestinations)
-$ rn --all-parents a %targets(c)/z
-The destination of rn would make different edges through different
-    alternatives (sides of a union, or nodes of a %targets(…)); choose one.
-    Nothing was changed. (SeveralDestinations)
-```
+- the last step of its first walk is not a literal label (`*` or a regex: `DestinationLabelNotLiteral`), or it has no step at all (`@`: `NoDestinationLabel`);
+- its prefix reaches no node, or a node test after the label fails (`NoDestinationParent`), or it reaches several (`SeveralParents`; `--all-parents` then creates the edge under each);
+- it matches through several alternatives of a union that would make different edges (`(y | z)`, `(y + z)`, or a `%targets(…)` with several nodes), which `--all-parents` does not help with. A `*` in the prefix is one alternative with several parents and does work with `--all-parents`. Alternatives that come to the same edge are no error: `rn a (b/z | c/z)` works where `b` and `c` lead to one node.
 
 ```ge
 graph: 0 -a-> 1, 0 -c-> 2, 0 -d-> 3
@@ -911,22 +371,13 @@ $ rn --all-parents a */z
 - 0 -a-> 1
 ```
 
+A node test written after the last label is no step: it tests the node at which the destination ends, which has to be the node at which the selected source walk ends. So `rn a z/@1` renames as `rn a z` does where `a` leads to `1`, and `rn a z/@7` matches no parent. The end of the walk is not always the node the new edge leads to: for a reversed last label it is the node the new edge leaves from, and for a reversed source step it is the source of the edge renamed:
+
 ```ge
 graph: 0 -a-> 1, 0 -b-> 2, 0 -c-> 2
-$ rn a (b/z | c/z)
-+ 2 -z-> 1
-- 0 -a-> 1
-$ rn a (b/z | b/y)
-The destination of rn would make different edges through different
-    alternatives (sides of a union, or nodes of a %targets(…)); choose one.
-    Nothing was changed. (SeveralDestinations)
 $ rn a z/@1
 + 0 -z-> 1
 - 0 -a-> 1
-$ rn a z/@7
-rn found no node to put the new edge under: the path of its destination before
-    the last label reaches no node, or a node test after that label fails;
-    nothing was changed. (NoDestinationParent)
 $ rn a ~z/@1
 + 1 -z-> 0
 - 0 -a-> 1
