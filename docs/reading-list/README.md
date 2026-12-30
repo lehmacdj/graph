@@ -17,8 +17,8 @@ What storage and sync promise, and what checks it. Each rule is in bold, in its 
 | [Rebuilding and recovery](rebuilding-and-recovery.md) | 342 | 20 |
 | [Blobs](blobs.md) | 133 | 16 |
 | [Processes on one device](processes-on-one-device.md) | 87 | 17 |
-| [Object storage](object-storage.md) | 147 | 16 |
-| [Encryption](encryption.md) | 269 | 33 |
+| [Object storage](object-storage.md) | 147 | 17 |
+| [Encryption](encryption.md) | 269 | 34 |
 | [Devices and the directory](devices-and-the-directory.md) | 107 | 19 |
 | [Discovery and upload](discovery-and-upload.md) | 132 | 10 |
 | [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md) | 118 | 4 |
@@ -27,9 +27,9 @@ What storage and sync promise, and what checks it. Each rule is in bold, in its 
 | [Commands that rearrange facts](commands-that-rearrange-facts.md) | 99 | 10 |
 | [Data conflicts in use](data-conflicts-in-use.md) | 59 | 6 |
 | [Imports, types and migration](imports-types-and-migration.md) | 81 | 4 |
-| [Commands and configuration](commands-and-configuration.md) | 89 | 15 |
-| **All** | **2331** | **218** |
+| [Commands and configuration](commands-and-configuration.md) | 89 | 16 |
+| **All** | **2331** | **221** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 2311, among them those for paths and commands.
+[Tests that no rule names](tests-that-no-rule-names.md): 2316, among them those for paths and commands.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

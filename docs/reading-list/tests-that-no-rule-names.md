@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-2311 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+2316 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -1284,6 +1284,14 @@
 - [parse: …](../../cli/src/Models/Command/Parse.hs#L713)
 - [doesn't parse: …](../../cli/src/Models/Command/Parse.hs#L721)
 - [doesn't parse: …](../../cli/src/Models/Command/Parse.hs#L730)
+
+</details>
+
+<details><summary>cli/src/Models/Command/SyntaxSpec.hs: 3 of 3</summary>
+
+- [has the shared cases](../../cli/src/Models/Command/SyntaxSpec.hs#L26)
+- [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
+- [reads the random lines as the grammar does](../../cli/src/Models/Command/SyntaxSpec.hs#L31)
 
 </details>
 
@@ -3834,6 +3842,13 @@
 - [ids](../../formalization/test_graph_log.py#L48)
 - [generated](../../formalization/test_graph_log.py#L59)
 - [round trip](../../formalization/test_graph_log.py#L69)
+
+</details>
+
+<details><summary>formalization/test_language.py: 2 of 2</summary>
+
+- [the shared cases have the trees of the grammar](../../formalization/test_language.py#L16)
+- [every rule occurs in a shared case](../../formalization/test_language.py#L22)
 
 </details>
 

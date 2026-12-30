@@ -2,23 +2,24 @@
 
 [The chapter](../storage-sync-next/commands-and-configuration.md) · [All chapters](README.md)
 
-<details><summary>15 of 89 rules have no test</summary>
+<details><summary>16 of 89 rules have no test</summary>
 
 - It checks a copy of the database, made in one short read, since a check in place would keep one long read open while other programs write. [↓](#no-test-1)
 - A dry run keeps its request to download a blob that the command needs, since that isn't an edit. [↓](#no-test-2)
 - A node without a known time shows none. [↓](#no-test-3)
 - The CLI never runs an engine, and never reads a credential or a key. [↓](#no-test-4)
-- A graph of node files has no such action, since its folder may be in iCloud Drive, where deleting it deletes it on every device. [↓](#no-test-5)
-- Then the app retires this device, so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy. [↓](#no-test-6)
-- If not everything can be sent, it says how many changes and files are only on this device, and asks a second time. [↓](#no-test-7)
-- Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too, also if they were sent once. [↓](#no-test-8)
-- A graph that isn't synced: the app says that this may be the only copy, and the user types the graph's name. [↓](#no-test-9)
-- In one transaction, it looks once more that nothing was added since the question, and sets `maintenance = 'removing'`, so that no program can write to the graph any more. [↓](#no-test-10)
-- It deletes only the files of the graph. [↓](#no-test-11)
-- If it is stopped in between, it finishes at its next start, but only what its note names, and only if that is still the same directory. [↓](#no-test-12)
-- A graph marked `removing` without such a note, for example a restored copy, is never deleted: programs say what the mark means, and the app offers to use the graph again, which clears it. [↓](#no-test-13)
-- What stays: the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket. [↓](#no-test-14)
-- It refuses while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them. [↓](#no-test-15)
+- `kSecAttrAccessibleAfterFirstUnlock` [↓](#no-test-5)
+- A graph of node files has no such action, since its folder may be in iCloud Drive, where deleting it deletes it on every device. [↓](#no-test-6)
+- Then the app retires this device, so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy. [↓](#no-test-7)
+- If not everything can be sent, it says how many changes and files are only on this device, and asks a second time. [↓](#no-test-8)
+- Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too, also if they were sent once. [↓](#no-test-9)
+- A graph that isn't synced: the app says that this may be the only copy, and the user types the graph's name. [↓](#no-test-10)
+- In one transaction, it looks once more that nothing was added since the question, and sets `maintenance = 'removing'`, so that no program can write to the graph any more. [↓](#no-test-11)
+- It deletes only the files of the graph. [↓](#no-test-12)
+- If it is stopped in between, it finishes at its next start, but only what its note names, and only if that is still the same directory. [↓](#no-test-13)
+- A graph marked `removing` without such a note, for example a restored copy, is never deleted: programs say what the mark means, and the app offers to use the graph again, which clears it. [↓](#no-test-14)
+- What stays: the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket. [↓](#no-test-15)
+- It refuses while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them. [↓](#no-test-16)
 
 </details>
 
@@ -284,9 +285,10 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 - app: [credentials item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L116)
 
-<b>`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`</b>
+<a name="no-test-5"></a><b>`kSecAttrAccessibleAfterFirstUnlock`</b>
 
-- app: [credentials item](../../Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#L116)
+- **Nothing checks this.**
+- Not checked: Decided on 2026-12-30. The programs still keep one item for each device.
 
 ## [Sync configuration](../storage-sync-next/commands-and-configuration.md#sync-configuration)
 
@@ -401,56 +403,56 @@ Rebuilding, merging and repairing <b>each ask for confirmation and say what they
 - app: [stores only accepted credentials](../../Nodal/NodalTests/GraphJoiningTests.swift#L102)
 - app: [keeps stored credentials until the bucket accepts others](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L81) – A mistyped secret, and a cancellation while the bucket is asked and when it has just answered.
 
-<a name="no-test-5"></a><b>A graph of node files has no such action</b>, since its folder may be in iCloud Drive, where deleting it deletes it on every device.
+<a name="no-test-6"></a><b>A graph of node files has no such action</b>, since its folder may be in iCloud Drive, where deleting it deletes it on every device.
 
 - **Nothing checks this.**
 
-<a name="no-test-6"></a>Then the app retires this device, <b>so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy</b>.
-
-- **Nothing checks this.**
-- Not checked: The app has no action yet that deletes a graph.
-
-<a name="no-test-7"></a>If not everything can be sent, <b>it says how many changes and files are only on this device, and asks a second time</b>.
+<a name="no-test-7"></a>Then the app retires this device, <b>so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy</b>.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-8"></a><b>Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too</b>, also if they were sent once.
+<a name="no-test-8"></a>If not everything can be sent, <b>it says how many changes and files are only on this device, and asks a second time</b>.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-9"></a>A graph that isn't synced: the app says that this may be the only copy, and <b>the user types the graph's name</b>.
+<a name="no-test-9"></a><b>Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too</b>, also if they were sent once.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-10"></a>In one transaction, <b>it looks once more that nothing was added since the question, and sets `maintenance = 'removing'`</b>, so that no program can write to the graph any more.
+<a name="no-test-10"></a>A graph that isn't synced: the app says that this may be the only copy, and <b>the user types the graph's name</b>.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-11"></a><b>It deletes only the files of the graph.</b>
+<a name="no-test-11"></a>In one transaction, <b>it looks once more that nothing was added since the question, and sets `maintenance = 'removing'`</b>, so that no program can write to the graph any more.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-12"></a>If it is stopped in between, <b>it finishes at its next start, but only what its note names, and only if that is still the same directory</b>.
+<a name="no-test-12"></a><b>It deletes only the files of the graph.</b>
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-13"></a><b>A graph marked `removing` without such a note, for example a restored copy, is never deleted</b>: programs say what the mark means, and the app offers to use the graph again, which clears it.
+<a name="no-test-13"></a>If it is stopped in between, <b>it finishes at its next start, but only what its note names, and only if that is still the same directory</b>.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-14"></a>What stays: <b>the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket</b>.
+<a name="no-test-14"></a><b>A graph marked `removing` without such a note, for example a restored copy, is never deleted</b>: programs say what the mark means, and the app offers to use the graph again, which clears it.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
 
-<a name="no-test-15"></a>It refuses <b>while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them</b>.
+<a name="no-test-15"></a>What stays: <b>the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket</b>.
+
+- **Nothing checks this.**
+- Not checked: The app has no action yet that deletes a graph.
+
+<a name="no-test-16"></a>It refuses <b>while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them</b>.
 
 - **Nothing checks this.**
 - Not checked: The app has no action yet that deletes a graph.
