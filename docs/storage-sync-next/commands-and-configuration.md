@@ -35,7 +35,7 @@ What `fsck` does with a SQLite graph:
 
 Everything that sets up syncing on a Mac is `ge sync <command>`, or the same action in the app. Both use the code of `graph-syncd`, which `ge` runs for each command. The CLI never runs an engine, and never reads a credential or a key.
 
-**Waiting.** Interrupting a command that waits for the service stops only the waiting, and it says that the work goes on. After 100 seconds without progress, a command gives up waiting. Parts of a file that go up or arrive, and pages of a complete listing, count as progress.
+**Waiting.** Interrupting a command that waits for a repair, a move or a merge stops only the waiting, and it says that the work goes on. A retiring or a rejoin that the service hasn't begun is taken back instead (see [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md)). After 100 seconds without progress, a command gives up waiting. Parts of a file that go up or arrive, and pages of a complete listing, count as progress.
 
 **Questions.** Without a terminal and without `--yes`, a merge or a move is refused before the look at the old bucket, since the look already asks the engine for a repair. `--yes` also agrees to what a second look finds, if something arrived between the look and the step.
 
@@ -121,7 +121,7 @@ The app's sync settings carry out their actions with the same code as `ge sync`.
 
 **Joining a graph.** The app stores the credentials only after the bucket has accepted them, since another graph may already use that bucket with good ones. If the graph's key isn't on the device, it says that the key may still arrive through the iCloud Keychain, and takes the key code. The graph's id can also be entered. [AGENT CHOICE: join-in-the-app]
 
-**Removing a graph from this device.** The app offers "Remove from this device" for every SQLite graph. The bucket and the other devices keep everything. A graph of node files has no such action, since its folder may be in iCloud Drive, where deleting it deletes it on every device. The app can forget such a folder instead.
+**Removing a graph from this device.** The app is to offer "Remove from this device" for every SQLite graph (not built yet). The bucket and the other devices keep everything. A graph of node files has no such action, since its folder may be in iCloud Drive, where deleting it deletes it on every device. The app can forget such a folder instead.
 
 - **A synced graph:** the question names the bucket that everything is sent to, and says that if the graph has moved to another one, this device should move there first. Then the app retires this device, so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy.
 - **If not everything can be sent,** it says how many changes and files are only on this device, and asks a second time. Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too, also if they were sent once. [AGENT CHOICE: removing-a-graph] If the user agrees, it retires this device as `--force` does, so that the other devices don't go on showing it. If that fails, it says that they do, and that it can be retired from one of them. If the user declines after this device was retired, the graph stays, and the app says that it no longer syncs and offers to rejoin. [AGENT CHOICE: removing-a-graph]

@@ -159,7 +159,7 @@ app = "-"
 
 [[rule]]
 section = "ge-sync"
-text = "Interrupting a command that waits for the service stops only the waiting, and it says that the work goes on."
+text = "Interrupting a command that waits for a repair, a move or a merge stops only the waiting, and it says that the work goes on."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#interruptions",
