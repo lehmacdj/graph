@@ -11,7 +11,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#simultaneousCreations",
 ]
-gap = "That the first graph keeps its id and content isn't compared."
+gap = "The content isn't compared, and in ge the id isn't either."
 
 [[rule]]
 section = "opening-and-creating-graphs"
@@ -52,11 +52,12 @@ section = "how-ge-behaves"
 text = "questions, downloads, and reading, hashing and storing files come before it, and the output comes after it"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches a URL before the transaction that imports it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what at imports from a URL before the transaction that imports it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves the blobs that an :import refused in its transaction stored",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks about a dualized graph before a URL's transaction, holding up no writer",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#prints what a command prints after its transaction, holding up no writer",
 ]
 app = "-"
-gap = "Reading, hashing and storing files before the transaction isn't checked."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -65,7 +66,7 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of a path once when the transaction of a command with URLs runs again",
 ]
 app = "-"
-gap = "The command there runs again for a URL, not for a missing blob."
+gap = "The test looks at a warning, and not at the standard output. No blob has to be downloaded there."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -131,6 +132,14 @@ app = "-"
 
 [[rule]]
 section = "what-ge-and-the-app-show"
+text = "`ls --created` shows only the creation time, `ls --created --modified` shows both, the creation time first, and `ls --modified` is the default."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists when nodes were last changed, and with --created when they were created",
+]
+app = "-"
+
+[[rule]]
+section = "what-ge-and-the-app-show"
 text = "A node without a known time shows none."
 formal = ["import/check.py#check_reading"]
 
@@ -152,8 +161,10 @@ app = "-"
 section = "ge-sync"
 text = "Interrupting a command that waits for the service stops only the waiting, and it says that the work goes on."
 ge = "-"
-app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#interruptions"]
-gap = "The test interrupts what has not done its local step, and not a wait after it."
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#interruptions",
+]
+gap = "That the command says that the work goes on isn't checked."
 
 [[rule]]
 section = "ge-sync"
@@ -171,8 +182,9 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#slowListing",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#listingsThatFailAtOnePage",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#notesProgress",
 ]
-gap = "No test has parts of a file."
+gap = "Parts of a file that arrive aren't tried."
 
 [[rule]]
 section = "ge-sync"
@@ -180,6 +192,7 @@ text = "a merge or a move is refused before the look at the old bucket"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#mergesALocalGraph",
 ]
 gap = "The refusal is tested, but not that it comes before the look."
 
@@ -202,6 +215,14 @@ app = [
 
 [[rule]]
 section = "ge-sync"
+text = "`add` only warns."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentials",
+]
+
+[[rule]]
+section = "ge-sync"
 text = "If it can't look, it goes on and prints the reason"
 ge = "-"
 app = [
@@ -211,12 +232,23 @@ app = [
 
 [[rule]]
 section = "ge-sync"
+text = "It looks first whether the bucket holds the graph already."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addAsksBeforeItChangesAnything",
+]
+
+[[rule]]
+section = "ge-sync"
 text = "`add` then changes only the configuration, and a paused graph stays paused."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#firstOfSeveralEntries",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsALocalGraph",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addEndsARequest",
 ]
+gap = "The database is not compared as a whole."
 
 [[rule]]
 section = "ge-sync"
@@ -238,7 +270,7 @@ section = "ge-sync"
 text = "If that is another one than the graph synced with, nothing is sent until the user runs `ge sync repair`."
 ge = "-"
 app = [
-  "Nodal/NodalTests/GraphSyncStatusTests.swift#noticesThatTheEngineStarts",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#moveIsNoProblemOfItself",
   "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#entryChangedMeanwhile",
 ]
 
@@ -285,14 +317,18 @@ ge = "-"
 section = "ge-sync"
 text = "whether a long write is running"
 ge = "-"
-gap = "No test looks at what `status` prints during one."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusDuringALongWrite",
+]
 
 [[rule]]
 section = "ge-sync"
 text = "how many changes the bucket lacks"
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
-gap = "The test reads the notice, and not what `status` prints."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusWhileTheBucketLacksAChange",
+]
 
 [[rule]]
 section = "ge-sync"
@@ -316,6 +352,15 @@ section = "ge-sync"
 text = "are shown as inactive"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#silentDevices"]
+
+[[rule]]
+section = "ge-sync"
+text = "it says how many changes aren't sent, and how many of them wait for a file"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusCountsWhatTheIndexLacks",
+]
+gap = "No test reads the number that waits for a file in what is printed."
 
 [[rule]]
 section = "credentials"
@@ -353,6 +398,14 @@ app = [
 
 [[rule]]
 section = "credentials"
+text = "the endpoint, a space, and the bucket, as the configuration entry has them"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/KeychainTests.swift#credentialsItem",
+]
+
+[[rule]]
+section = "credentials"
 text = "The secret isn't shown while the user types it."
 ge = "-"
 app = [
@@ -371,7 +424,9 @@ app = [
 [[rule]]
 section = "sync-configuration"
 text = "Two paths name the same graph if they lead to the same directory, and one directory has only one entry"
-ge = "-"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
+]
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#severalNames",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#symbolicLinks",
@@ -398,11 +453,14 @@ ge = "-"
 [[rule]]
 section = "sync-configuration"
 text = "A mark of a kind that a program doesn't know counts like any other."
-ge = "-"
+ge = [
+  "cli/src/DAL/Log/ServiceConfigurationSpec.hs#reads the shared entry: ",
+]
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#marks",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
 ]
+gap = "That such a mark keeps an engine away, and what ge says of it, isn't tried."
 
 [[rule]]
 section = "sync-configuration"
@@ -416,7 +474,9 @@ app = [
 [[rule]]
 section = "sync-configuration"
 text = "doesn't affect the others"
-ge = "-"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
+]
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#unreadableEntries",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#entryThatCantBeRead",
@@ -514,6 +574,14 @@ text = "It also watches the file"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#watchesTheConfiguration",
+]
+
+[[rule]]
+section = "sync-configuration"
+text = "The list is absent if it is empty."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#marks",
 ]
 
 [[rule]]
@@ -626,12 +694,38 @@ gap = "The kinds are checked, but not the colours that the app gives them."
 
 [[rule]]
 section = "settings-in-the-app"
+text = "or syncing isn't set up here, it is red"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+  "Nodal/NodalTests/GraphSyncStatusTests.swift#noticesThatTheEngineStops",
+]
+gap = "The colour itself and the few seconds are not checked."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "a red one comes first"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort",
+]
+
+[[rule]]
+section = "settings-in-the-app"
 text = "it is red for whatever reason, since a mistyped address looks like a lost connection too"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#inShort",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#failingSince",
 ]
 ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "The time during which the graph was paused or stopped by a mark doesn't count."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+]
 
 [[rule]]
 section = "settings-in-the-app"
