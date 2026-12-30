@@ -153,6 +153,7 @@ suites_for() { # <from> <to>
       docs/storage-sync-vectors/*) echo formalization ge graphkit ;;
       docs/storage-sync-next/local-database.md) echo ge graphkit ;;
       formalization/*) echo formalization ;;
+      shared/syntax.json) echo formalization ge ;;
       docs/* | *.md) ;; # these are always checked
       # The suites of ge and GraphKit each run the program of the other, too.
       cli/*) echo ge graphkit ;;

@@ -16,7 +16,7 @@ Node `0` is the node the command runs at. Nodes are named by their NID, twelve b
 
 ## 1. Syntax
 
-A path is built from steps and node tests with the operators below, listed from the one that binds tightest to the loosest.
+[syntax.peg](../../formalization/language/syntax.peg) is the grammar of paths and commands. A path is built from steps and node tests with the operators below, listed from the one that binds tightest to the loosest.
 
 | form | meaning | example |
 |---|---|---|
@@ -58,7 +58,7 @@ Directives are expanded when the command runs, relative to the node and the hist
 
 A label is written as a *plain word*: letters, digits and the characters `-`, `.`, `_` and `'`, with nothing else. So `a.b`, `12` and `it's` are labels, and `'a'` is the label with the apostrophes in it. Only a `.` alone is something else (1.2): the label `.` is written `"."`.
 
-Any other label is written between double quotes, where the escapes of a Haskell character literal are interpreted (`"a\tb"` has a tab, `"\233"` is `é`); a string's `\&` and gaps are refused. `""` is the empty label.
+Any other label is written between double quotes, where the escapes of a Haskell character literal are interpreted (`"a\tb"` has a tab, `"\233"` is `é`). A string's `\&` is read only after a character, where it ends an escape before a digit (`"\233\&1"` is `é1`). A string's gaps are refused. `""` is the empty label.
 
 ```ge
 graph: 0 -a-> 1, 0 -'a'-> 2, 0 -a.b-> 3, 0 -"a b"-> 4, 0 -12-> 5, 0 -""-> 6

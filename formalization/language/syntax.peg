@@ -1,0 +1,158 @@
+# The syntax of a command line of ge, and of the paths in it.
+#
+# A parsing expression grammar: "/" takes the first alternative that matches,
+# "*", "+" and "?" take as much as they can and never give any of it back, and
+# "&x" and "!x" look ahead. {n,m} repeats. Classes in <> are Unicode's:
+#   <letter>  the letters and numbers (categories L and N)
+#   <blank>   a space that breaks no line (category Zs, tab, \v and \f)
+#   <space>   <blank>, or one of the line breaks \n and \r
+#
+# tree.py says what each rule means as a tree, and has the few conditions that a
+# grammar can't state. check: test_language.py. Splices, %{...}, are left out:
+# only paths in Haskell code have them.
+
+line      <- commands !.
+commands  <- _ break* sequence
+sequence  <- term (";" _ break* sequence / break+ (&end / sequence))?
+end       <- !. / "}"
+break     <- ("\n" / "\r\n") _
+term      <- command / "{" _ commands "}" _
+
+# ---- commands
+
+command   <- cd / ls / resolve / d / mk / mg / tag / text / describe / rm / rmnf
+           / at / dedup / nid / debug / cat / show-image / import / gc
+           / check-types / fsck / fix / mv / rn / cp / alias / vi / split
+           / set-data / swap-data / back
+
+cd          <- "cd" .. path
+ls          <- ("preview" / "ls") .. times path?
+resolve     <- "resolve" .. ("--mode" .. mode / !("--mode" ..)) path
+d           <- "d" ..
+mk          <- "mk" .. !("--allow-orphans" ..) repairs path
+mg          <- "mg" .. yes? (merged+ (kept merged*)? / kept merged*)
+tag         <- ("tag" / "t") .. repairs path path
+text        <- ("text" / "mkt") .. label rest
+describe    <- ("describe" / "desc") .. rest
+rm          <- "rm" .. dry-run? path
+rmnf        <- "rmnf" .. dry-run? path
+at          <- "at" .. path term
+dedup       <- ("dedup" / "dd") .. plain-label
+nid         <- "nid" ..
+debug       <- (":debug" / ":d") ..
+cat         <- "cat" .. version?
+show-image  <- ("show-image" / "si") .. version?
+import      <- (":import" / ":i") .. rest
+gc          <- "gc" .. tagged?
+check-types <- "check-types" ..
+fsck        <- "fsck" ..
+fix         <- "fix" .. dry-run? damaged*
+mv          <- "mv" .. path path
+rn          <- "rn" .. all-parents? path path
+cp          <- "cp" .. path path
+alias       <- ("alias" / "clone" / "cl") .. all-parents? path path
+vi          <- "vi" .. version?
+split       <- "split" .. version?
+set-data    <- ("set-data" / "sd") .. (version / path)
+swap-data   <- ("swap-data" / "swd") .. path
+back        <- "back" .. number
+
+# What ends the name of a command or an option. Another word that begins with
+# "--" is a label.
+..          <- (&<space> / !. / &";" / &"}") _
+
+yes         <- "--yes" ..
+merged      <- !("--keep" ..) path
+kept        <- "--keep" .. !("--keep" ..) path
+dry-run     <- "--dry-run" ..
+tagged      <- "--tagged" ..
+all-parents <- "--all-parents" ..
+created     <- "--created" ..
+modified    <- "--modified" ..
+times       <- (created modified? / modified created?)? !created !modified
+mode        <- ("query" / "raw") !word-char _
+repairs     <- ("--max-repairs" .. (unlimited / positive) / !("--max-repairs" ..))
+               !("--max-repairs" ..)
+unlimited   <- "unlimited" !word-char _
+positive    <- "0"* [1-9] [0-9]* !word-char _
+version     <- "^" (deleted / hash) !word-char _
+deleted     <- "deleted"
+hash        <- [0-9a-fA-F]+
+damaged     <- "@"? id !digit ".json"? _
+rest        <- [^\n\r]+
+number      <- minus? [0-9]+ _
+minus       <- "-" _
+
+# ---- paths
+
+# Two different union operators need parentheses: nothing can follow the first
+# chain that begins with an operator.
+path       <- fork (either+ / shared+ / union+)?
+either     <- "|" _ fork
+shared     <- "++" _ fork
+union      <- "+" !"+" _ fork
+fork       <- steps ("&" _ steps)*
+steps      <- step ("/" _ step)*
+step       <- reverse / one
+reverse    <- "~" _ one
+one        <- node / tagged-node / stay / label-by-id / any / never / origin
+            / system-nodes / excluded / regex / url / history / last / targets
+            / all / override / label / "(" _ path ")" _
+
+node         <- "@" id !digit _
+tagged-node  <- "#" label
+stay         <- "@" !(digit{1,11} !digit) _
+label-by-id  <- "*" node
+any          <- "*" !"@" _
+never        <- "%never" _
+origin       <- "%origin" _
+system-nodes <- "%system-nodes" _
+excluded     <- "!{" _ node ("," _ node)* ("," _)? "}" _
+# The pattern has to be one that PCRE compiles.
+regex        <- "regex:" ("\"" pattern "\"" / "'" pattern-in-apostrophes "'") _
+pattern      <- [^"]*
+pattern-in-apostrophes <- [^']*
+history      <- "%history(" _ number ")" _
+last         <- "%last" _
+targets      <- "%targets(" _ path ")" _
+all          <- "%all(" _ path ")" _
+override     <- "%override(" _ "{" _ settings? "}" _ "," _ path ")" _
+settings     <- plus ("," _ label-texts)? / label-texts ("," _ plus)?
+plus         <- "plus" !word-char _ "=" _ union-kind !word-char _
+union-kind   <- "shared" / "relational"
+label-texts  <- "label-texts" !word-char _ "=" _ texts !word-char _
+texts        <- "skip" / "wait"
+
+# It is kept as it is typed.
+url        <- address _
+address    <- [hH] [tT] [tT] [pP] [sS]? "://" (user / !user) domain place?
+user       <- (![/?#@] url-char)* "@"
+domain     <- (![/?#!$&'()*+,;=] url-char)+
+place      <- [/?#] url-char*
+url-char   <- !<space> [^{}|"]
+
+# ---- labels and ids
+
+# No space may stand before the id of a label: "a @N" can be two arguments.
+label       <- member / (word / string) (node / !"@" _)
+plain-label <- (word / string) _
+member      <- "." !word-char _
+word        <- !("." !word-char) word-char+
+word-char   <- <letter> / [-._']
+string      <- "\"" character* "\""
+character   <- ([^"\\] / escape) nothing*
+nothing     <- "\\&"
+id          <- digit{12}
+digit       <- [0-9A-Za-z]
+
+# Those of a character in Haskell. It has at most ten characters, with the \&
+# after it. So at most nine digits count, and more than four \& are refused.
+escape      <- "\\" (short / "^" [@-_] / ascii / [0-9]{1,9} / [xX] [0-9a-fA-F]{1,8}
+             / [oO] [0-7]{1,8})
+short       <- [abfnrtv\\"']
+ascii       <- "NUL" / "SOH" / "STX" / "ETX" / "EOT" / "ENQ" / "ACK" / "BEL" / "BS"
+             / "HT" / "LF" / "VT" / "FF" / "CR" / "SO" / "SI" / "DLE" / "DC1"
+             / "DC2" / "DC3" / "DC4" / "NAK" / "SYN" / "ETB" / "CAN" / "EM"
+             / "SUB" / "ESC" / "FS" / "GS" / "RS" / "US" / "SP" / "DEL"
+
+_           <- <blank>*

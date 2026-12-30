@@ -40,6 +40,12 @@ What the programs say of a place where a graph can't be ([Local database](../doc
 - `target-in-icloud`: the refusal if that is in iCloud Drive.
 - `target-on-network-drive`: the refusal if that is on a network drive.
 
+## `syntax.json`
+
+Command lines and the trees that they are read as, or null for those that are refused. The trees come from the [grammar](../formalization/language/syntax.peg), and [tree.py](../formalization/language/tree.py) says what they look like. The tests of `ge` check its parser against these cases, and another implementation can do the same. The programs don't read this file.
+
+To add a case, add its `line` and run `formalization/language/tree.py --write`.
+
 ## `file-types.json`
 
 The types of files that the programs know, as [Media types and file extensions](../docs/storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions) describes them. A program that first uses a type in a graph makes a node for it, with these names and relationships. After that the graph counts, so a type that has a node never gets what is added here later.
