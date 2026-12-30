@@ -49,7 +49,7 @@ enum SyncServiceAgent {
 
     /// Registers the service again if it is on, says what came of it, and exits, without a window.
     /// SMAppService.h asks for this after an update, else macOS may not start the new program, and only
-    /// the app itself can do it.
+    /// the app itself can do it. It exits with 3 if there is nothing to renew.
     static func renewAndExit() -> Never {
         Task {
             let (text, exitStatus) = await renew()
@@ -64,8 +64,11 @@ enum SyncServiceAgent {
         let toAllow = "macOS doesn't run it until you allow it under Login Items in System Settings"
         switch status {
         case .enabled: break
-        case .requiresApproval: return (toAllow, EXIT_SUCCESS)
-        default: return ("off", EXIT_SUCCESS)
+        case .requiresApproval: return (toAllow, 3)
+        case .notRegistered: return ("off", 3)
+        // SMAppService.h calls this an error, but macOS says it of a service that was never on, too
+        case .notFound: return ("off, and macOS knows of none that was ever on", 3)
+        @unknown default: return ("macOS says something unknown about it (status \(status.rawValue))", EXIT_FAILURE)
         }
         do {
             try await service.unregister()
@@ -74,7 +77,7 @@ enum SyncServiceAgent {
             if status == .requiresApproval { return (toAllow, EXIT_FAILURE) }
             return ("macOS didn't take the new version: \(describe(error))", EXIT_FAILURE)
         }
-        return (status == .requiresApproval ? toAllow : "on, with the new version", EXIT_SUCCESS)
+        return status == .enabled ? ("on", EXIT_SUCCESS) : (toAllow, EXIT_FAILURE)
     }
 
     /// The link can still point into another copy of the app.

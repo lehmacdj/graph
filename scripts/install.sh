@@ -4,8 +4,8 @@
 #
 #     scripts/install.sh
 #
-# Everything is built first, so a failed build changes nothing. Stopping it is
-# safe at any time: there is always a whole Nodal in /Applications. All data stays,
+# Everything is built first, so a failed build changes nothing, and Ctrl-C is safe at
+# any time: it is ignored while Nodal and its service are exchanged. All data stays,
 # and a sync service that is off stays off.
 set -euo pipefail
 
@@ -16,7 +16,7 @@ sources=(cli Nodal shared) # what the programs are made of
 here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)
 repo=$(dirname "$here")
 work=$repo/tmp/install
-version='' staging='' reopen='' failed='' installed='' left=''
+version='' staging='' failed='' installed='' left=''
 
 say() { printf '%s\n' "$*"; }
 stop() {
@@ -43,26 +43,23 @@ wait_for() {
   done
 }
 
-# ---- before anything is built
-
-# Opens a file of the app for writing, without writing. macOS asks for the
-# permission here, and not only after all is built.
-check_permission() {
+# Stops if what is installed must not or can't be replaced. It opens a file of the app
+# for writing, without writing, so that macOS asks for the permission before the builds.
+check_app() { # before | after: the builds
   local reason
-  if [[ ! -e $app ]]; then
+  if [[ ! -e $app && ! -L $app ]]; then
     [[ -w $(dirname "$app") ]] \
       || stop "you may not write to $(dirname "$app"), which takes an administrator"
     return 0
   fi
-  [[ -f $app/Contents/Info.plist ]] || stop "$app isn't an app. Look what it is, and move it away"
+  [[ ! -L $app && $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2> /dev/null) \
+    == io.github.lehmacdj.view ]] || stop "$app isn't Nodal. Look what it is, and move it away."
   reason=$( { : >> "$app/Contents/Info.plist"; } 2>&1) && return 0
-  case $reason in
-    *'not permitted'*) stop "macOS doesn't let this terminal change apps. Allow it in" \
-      "System Settings > Privacy & Security > App Management, and run this again." ;;
-    *) stop "you may not change $app, maybe since it came from TestFlight or the App" \
-      "Store. Put it into the Trash in Finder, which keeps its data, and run this" \
-      "again. (${reason##*: })" ;;
-  esac
+  [[ $reason != *'not permitted'* ]] || stop "macOS doesn't let this terminal change apps." \
+    "Allow it in System Settings > Privacy & Security > App Management, and run this again."
+  [[ $1 == before ]] || stop "all is built, but you may not change $app, maybe since it came" \
+    "from TestFlight (${reason##*: }). Put it into the Trash in Finder, which keeps its data," \
+    "and run this again, which takes a minute now. Nothing was installed."
 }
 
 # ---- building
@@ -76,7 +73,7 @@ build() {
     say "  took $((SECONDS - started)) s"
     return
   fi
-  { grep -aE -A 3 '(^|[ :])error:|errSec' "$log" || tail -n 15 "$log"; } | head -n 30 >&2
+  { grep -aE -A 3 '(^|[ :])error:|errSec' "$log" || tail -n 15 "$log"; } | sed -n 1,30p >&2
   if grep -aqE 'errSec|User interaction is not allowed' "$log"; then
     stop "$name couldn't be signed, since macOS didn't let codesign use the signing key." \
       "Run this in a terminal on the Mac itself, not over ssh, and answer" \
@@ -111,26 +108,17 @@ check_app_for_this_mac() { # <app>
 
 # ---- installing on the Mac
 
-pids_of() { # <executable>
-  ps -axwwo pid=,comm= | awk -v path="$1" '{ pid = $1; sub(/^ *[0-9]+ /, ""); if ($0 == path) print pid }'
-}
-has_ended() { [[ -z $(pids_of "$1") ]]; } # <executable>
+# The processes that run this very file: not a copy elsewhere, nor an old one of the same
+# name. (ps only knows what a process was called at its start.)
+pids_of() { lsof -wt "$1" 2> /dev/null || true; } # <executable>
+nodal_runs() { [[ $(pids_of "$app/Contents/MacOS/Nodal") ]]; }
 
-# As "Quit" in the menu does, and only the one in /Applications.
-quit_app() {
-  local program=$app/Contents/MacOS/Nodal pid
-  ! has_ended "$program" || return 0
-  say "Quitting Nodal"
-  reopen=1
-  for pid in $(pids_of "$program"); do
-    osascript -l JavaScript -e 'ObjC.import("AppKit")
-      function run(argv) {
-        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]))
-        if (!app.isNil()) app.terminate
-      }' "$pid" > /dev/null || true
-  done
-  wait_for 60 has_ended "$program" \
-    || stop "Nodal didn't quit within 30 seconds. Quit it, and run this again. Nothing was installed."
+# It isn't quit from here, since that can lose edits that wait to be written.
+wait_until_quit() {
+  nodal_runs || return 0
+  say "All is built. Quit Nodal, but not while it says \"Keep the app open\" at the bottom." \
+    "This goes on by itself then."
+  while nodal_runs; do sleep 0.5; done
 }
 
 # Puts the new app beside the installed one, since only a rename on one disk is one step.
@@ -143,17 +131,16 @@ stage_app() { # <new app>
   fi
 }
 
-# Exchanges the names of the installed and the new app in one step.
+# Exchanges the names of the installed and the new app in one step. If none is installed,
+# the new one gets the name only if that is still free.
 exchange_apps() {
-  if [[ ! -e $app && ! -L $app ]]; then
-    mv "$staging/Nodal.app" "$app"
-    return
-  fi
   python3 -c '
 import ctypes, os, sys
-RENAME_SWAP = 2  # <sys/stdio.h>
+RENAME_SWAP, RENAME_EXCL = 2, 4  # <sys/stdio.h>
+new, installed = map(os.fsencode, sys.argv[1:])
+flag = RENAME_SWAP if os.path.lexists(installed) else RENAME_EXCL
 libc = ctypes.CDLL(None, use_errno=True)
-if libc.renamex_np(*map(os.fsencode, sys.argv[1:]), ctypes.c_uint(RENAME_SWAP)):
+if libc.renamex_np(new, installed, ctypes.c_uint(flag)):
     sys.exit(os.strerror(ctypes.get_errno()))' "$staging/Nodal.app" "$app"
 }
 
@@ -178,42 +165,43 @@ service_pid() {
   { launchctl list "$label" 2> /dev/null || true; } | sed -n 's/^.*"PID" = \([0-9]*\);$/\1/p'
 }
 is_gone() { ! ps -p "$1" > /dev/null; } # <pid>
-runs_from_app() {
+runs_anew() { # <pid of the old one>
   local pid
   pid=$(service_pid)
-  [[ $pid && $(ps -wwp "$pid" -o comm=) == "$app"/* ]]
+  [[ $pid && $pid != "$1" ]] \
+    && pids_of "$app/Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd" | grep -Fx "$pid" > /dev/null
 }
 
 # If the service is on, lets the new version run. ServiceManagement/SMAppService.h asks
 # for registering again after an update, which only the app itself can do. Its
 # "killed" may leave no time for the last upload, so the old one is asked to stop first.
 renew_service() {
-  local pid was_on='' text
-  if launchctl print "$service" > /dev/null 2>&1; then was_on=1; fi
-  pid=$(service_pid)
-  if [[ $pid ]]; then
+  local old text loaded=0 code=0
+  launchctl print "$service" > /dev/null 2>&1 || loaded=$?
+  old=$(service_pid)
+  if [[ $old ]]; then
     say "Stopping the old sync service, which can take 20 seconds for its last upload"
-    launchctl kill SIGTERM "$service" 2> /dev/null || true
-    wait_for 50 is_gone "$pid" || true
+    launchctl kill SIGTERM "$service" || true
+    wait_for 50 is_gone "$old" || true
   fi
-  if ! text=$("$app/Contents/MacOS/Nodal" renew-sync-service 2> "$work/service.log"); then
-    failed=1
-    text=${text:-"Nodal couldn't register it (tmp/install/service.log)"}
-  fi
-  if [[ -z $was_on ]]; then
+  # perl ends it if macOS doesn't answer
+  text=$(perl -e 'alarm shift; exec @ARGV' 60 \
+    "$app/Contents/MacOS/Nodal" renew-sync-service 2> "$work/service.log") || code=$?
+  if (( code == 0 )); then
+    if wait_for 20 runs_anew "$old" && sleep 3 && runs_anew "$old"; then
+      done_with 'sync service' 'runs the new version'
+      return
+    fi
+    text="registered, but it doesn't run"
+  elif (( code == 3 && loaded == 113 )); then # launchd doesn't have it either
     done_with 'sync service' "$text"
     return
   fi
-  # does nothing if it runs, and what is still registered may start without the app's help
-  launchctl kickstart "$service" > /dev/null 2>&1 || true
-  if wait_for 20 runs_from_app && sleep 3 && runs_from_app; then
-    done_with 'sync service' 'runs the new version'
-  else
-    failed=1
-    done_with 'sync service' "doesn't run, so nothing syncs on this Mac: $text"
-    todo "Open the sync settings of a graph in Nodal. Under \"Sync service\", allow it or turn it on" \
-      "(off and on again, if it is on). \`launchctl print $service\` says why macOS doesn't run it."
-  fi
+  failed=1
+  done_with 'sync service' "NOT RENEWED: ${text:-"Nodal didn't answer, or not within a minute (exit $code, tmp/install/service.log)"}"
+  todo "Until the sync service runs, nothing syncs on this Mac. Open the sync settings of a graph" \
+    "in Nodal, and turn it on under \"Sync service\" (off and on again, if it is on)." \
+    "\`launchctl print $service\` says what macOS knows of it."
 }
 
 # ---- iPhones
@@ -223,15 +211,23 @@ paired_iphones() {
   python3 -c '
 import json, sys
 for device in json.load(sys.stdin)["result"]["devices"]:
-    of = device["properties"]
-    if (of["hardware"].get("productFamily"), of["hardware"].get("fidelity"),
-            of["connection"].get("pairingState")) == ("iPhone", "physical", "paired"):
-        print(of["connection"].get("state"), of["hardware"]["udid"], of["state"].get("name", "iPhone"))'
+    of = device.get("properties") or {}
+    hardware, connection, state = (of.get(key) or {} for key in ("hardware", "connection", "state"))
+    name = state.get("name", "a device without a name")
+    facts = [hardware.get("productFamily"), hardware.get("fidelity"), connection.get("pairingState"),
+             connection.get("state"), device.get("identifier")]
+    if any(fact not in (None, wanted) for fact, wanted in zip(facts, ("iPhone", "physical", "paired"))):
+        continue
+    if None in facts:
+        print(f"Skipped {name}, of which Xcode knows too little", file=sys.stderr)
+    else:
+        print(*facts[3:], name)'
 }
 
 install_on_iphones() { # <app>
   local list state id name log=$work/iphone.log
-  if ! list=$(xcrun devicectl list devices --json-output - 2> "$log" | paired_iphones 2>> "$log"); then
+  if ! list=$(xcrun devicectl list devices --json-output - 2> "$log") \
+    || ! list=$(paired_iphones <<< "$list"); then
     failed=1
     done_with iPhone "not installed: Xcode can't say which iPhones there are"
     todo "See $log, and run this again."
@@ -256,6 +252,12 @@ install_on_iphones() { # <app>
       failed=1
       grep -aE -A 8 'ERROR|error' "$log" >&2 || tail -n 10 "$log" >&2
       done_with "$name" 'not installed: see the error above'
+      if grep -qiE 'application-?identifier' "$log"; then
+        todo "The Nodal on $name is signed for another developer team or in another way, so it" \
+          "can't be replaced. DON'T DELETE it there: that deletes its graphs too. Compare the team" \
+          "under Signing & Capabilities in Xcode with that of the installed one."
+        continue
+      fi
       todo "For $name, unlock it, and see that Developer Mode is on (Settings > Privacy & Security)." \
         "If it was never used with Xcode, run Nodal on it from there once. Then run this again."
     fi
@@ -277,7 +279,6 @@ finish() {
   local code=$?
   trap - EXIT
   drop_staged
-  [[ -z $reopen ]] || open -g "$app" || true
   [[ -z $installed ]] || printf '\nVersion %s of %s:\n%s' "$version" "$repo" "$installed"
   [[ -z $left ]] || printf '\nLeft to do:\n%s' "$left"
   exit "$code"
@@ -291,12 +292,13 @@ main() {
   xcodebuild -version > /dev/null || stop "this needs Xcode"
   [[ -e $repo/cli/haskeline/haskeline.cabal ]] \
     || stop "cli/haskeline is missing. Run \`git submodule update --init\` in $repo"
-  mkdir -p "$work"
-  exec 9>> "$work/lock"
+  mkdir -p "$work" ~/.cache/graph-slots
+  exec 9>> ~/.cache/graph-slots/install # of all checkouts, since they install to the same places
   lockf -s -t 0 9 || stop "another install.sh runs"
   trap finish EXIT
   trap 'stop interrupted' INT TERM HUP
-  check_permission
+  check_app before
+  say "Installing on an iPhone ends Nodal there. Don't leave it while it says \"Keep the app open\"."
 
   version=$(version) || stop "jj can't say which version this is"
   snapshot=$(j log --no-graph -r @ -T commit_id)
@@ -310,7 +312,11 @@ main() {
 
   ge_dir=$(cd "$repo/cli" && stack path --local-bin)
   stage_app "$products/Release-maccatalyst/Nodal.app"
-  quit_app
+  wait_until_quit
+  check_app after
+  # A service that is stopped or not registered would stay so. The programs started here
+  # ignore these signals too.
+  trap '' INT TERM HUP
   exchange_apps || stop "can't replace $app. If macOS says \"not permitted\", allow this terminal in" \
     "System Settings > Privacy & Security > App Management. Nothing was installed."
   done_with Nodal "$app"
@@ -322,8 +328,7 @@ main() {
   fi
   renew_service
   drop_staged
-  [[ -z $reopen ]] || open -g "$app" || todo "Open Nodal again."
-  reopen=''
+  trap 'stop interrupted' INT TERM HUP
   install_on_iphones "$products/Release-iphoneos/Nodal.app"
   [[ -z $failed ]]
 }
