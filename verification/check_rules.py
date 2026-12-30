@@ -64,24 +64,48 @@ def anchor(heading):
     return kept.replace(" ", "-")
 
 
-def sections(chapter):
-    """The text of each section by its anchor, without its subsections. The
-    text before the first heading of level 2 has the anchor of the title."""
-    found, name, fence = {}, None, False
+def headings(chapter):
+    """The level, title and text of each section, without its subsections"""
+    found, fence = [], False
     for line in chapter.read_text().splitlines():
         fence ^= line.startswith("```")
-        heading = None if fence else re.match("#+ (.*)", line)
+        heading = None if fence else re.match("(#+) (.*)", line)
         if heading:
-            name = anchor(heading[1])
-            found[name] = ""
-        elif name:
-            found[name] += line + "\n"
-    return {n: plain(t) for n, t in found.items() if t.strip()}
+            found.append((len(heading[1]), heading[2].strip(), []))
+        elif found:
+            found[-1][2].append(line)
+    return [(level, title, plain("\n".join(lines)))
+            for level, title, lines in found]
+
+
+def sections(chapter):
+    """The text of each section by its anchor. The text before the first
+    heading of level 2 has the anchor of the title."""
+    return {anchor(title): text for _, title, text in headings(chapter)
+            if text}
+
+
+HASKELL_STRING = r'"((?:\\\s+\\|[^"\\]|\\.)*)"'
+
+
+def without_quotes(haskell):
+    """The text without quotes as characters, which begin no string"""
+    return re.sub(r"'(\\?\")'", lambda quote: "'%*s'" % (len(quote[1]), ""),
+                  haskell)
 
 
 def names(path):
-    """What a file of evidence has that can be named"""
+    """What a file of evidence has that can be named, with its line"""
     text = path.read_text()
+
+    def lines(pattern, text):
+        found, line, end = {}, 1, 0
+        for match in re.finditer(pattern, text, re.M):
+            line += text.count("\n", end, match.start(1))
+            end = match.start(1)
+            found.setdefault(match[1], line)
+        return found
+
     if path.suffix == ".json":
         found = set()
 
@@ -95,20 +119,34 @@ def names(path):
                 for one in v:
                     walk(one)
         walk(json.loads(text))
-        return found
+        # A key can have the name of a case too, which then is meant.
+        at = lines(r'"((?:[^"\\]|\\.)*)" *:', text) | \
+            lines(r'"name": *"((?:[^"\\]|\\.)*)"', text)
+        return {name: at.get(json.dumps(name)[1:-1], 1) for name in found}
     pattern = {
         ".lean": r"^(?:theorem|def|structure|inductive) (\S+)",
         ".py": r"^ *(?:def|class) (\w+)",
         ".swift": r"\bfunc (\w+)",
-        ".hs": r'"((?:[^"\\]|\\.)*)"',
+        ".hs": HASKELL_STRING,
         ".tla": r"^(\w+)(?:\(.*?\))? *==",
     }.get(path.suffix)
     if path.suffix == ".hs":
-        # A quote as a character begins no string, and a string can go on in
-        # the next line.
-        text = re.sub(r"'\\?\"'", "' '", text)
-        text = re.sub(r"\\\s+\\", "", text)
-    return set(re.findall(pattern, text, re.M)) if pattern else set()
+        # A string can go on in the next line.
+        return {re.sub(r"\\\s+\\", "", name): line for name, line in
+                lines(pattern, without_quotes(text)).items()}
+    return lines(pattern, text) if pattern else {}
+
+
+def lacking(rule):
+    """The kinds of evidence that a rule lacks, and whether it has none"""
+    formal = rule.get("formal", [])
+    lacks = [] if formal else ["formal"]
+    vectors = {one.partition("#")[0] for one in formal}
+    for program, loaded in LOADED.items():
+        if not rule.get(program) and not vectors & loaded:
+            lacks.append(program)
+    concerned = {"formal"} | {p for p in LOADED if rule.get(p) != "-"}
+    return lacks, set(lacks) == concerned
 
 
 def main():
@@ -149,28 +187,16 @@ def main():
                     errors.append("%s: not in the file" % where)
             elif text not in chapter.get(section, ""):
                 errors.append("%s: not in the chapter" % where)
-            formal = rule.get("formal", [])
-            for one in formal:
+            for one in rule.get("formal", []):
                 exists(where, one, (HERE, VECTORS))
-            vectors = {f.partition("#")[0] for f in formal}
-            lacks = []
-            if not formal:
-                lacks.append("formal")
-            for program, loaded in LOADED.items():
-                tests = rule.get(program, [])
-                if tests == "-":
-                    continue
-                for one in tests:
-                    exists(where, one, (ROOT,))
-                if not tests and not vectors & loaded:
-                    lacks.append(program)
+            for program in LOADED:
+                if rule.get(program) != "-":
+                    for one in rule.get(program, []):
+                        exists(where, one, (ROOT,))
+            lacks, nothing = lacking(rule)
             counts["rules"] += 1
             for kind in lacks:
                 counts["without " + kind] += 1
-            nothing = "app" in lacks and "formal" in lacks if \
-                rule.get("ge") == "-" else "ge" in lacks and \
-                "formal" in lacks and ("app" in lacks or
-                                       rule.get("app") == "-")
             if nothing:
                 counts["without any"] += 1
             if lacks or rule.get("gap"):
