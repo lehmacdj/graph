@@ -44,6 +44,39 @@ enum SyncServiceAgent {
         try removeLink()
     }
 
+    /// What `scripts/install.sh` starts the app with once it has replaced it.
+    static let renewArgument = "renew-sync-service"
+
+    /// Registers the service again if it is on, says what came of it, and exits, without a window.
+    /// SMAppService.h asks for this after an update, else macOS may not start the new program, and only
+    /// the app itself can do it.
+    static func renewAndExit() -> Never {
+        Task {
+            let (text, exitStatus) = await renew()
+            print(text)
+            exit(exitStatus)
+        }
+        dispatchMain()
+    }
+
+    private static func renew() async -> (String, Int32) {
+        if let refusal { return (refusal, EXIT_FAILURE) }
+        let toAllow = "macOS doesn't run it until you allow it under Login Items in System Settings"
+        switch status {
+        case .enabled: break
+        case .requiresApproval: return (toAllow, EXIT_SUCCESS)
+        default: return ("off", EXIT_SUCCESS)
+        }
+        do {
+            try await service.unregister()
+            try await turnOn()
+        } catch {
+            if status == .requiresApproval { return (toAllow, EXIT_FAILURE) }
+            return ("macOS didn't take the new version: \(describe(error))", EXIT_FAILURE)
+        }
+        return (status == .requiresApproval ? toAllow : "on, with the new version", EXIT_SUCCESS)
+    }
+
     /// The link can still point into another copy of the app.
     static func updateLinkOnLaunch() async {
         // not as the host of unit tests, which must never touch the agent or the link

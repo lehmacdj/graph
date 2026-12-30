@@ -61,6 +61,10 @@ The service runs the engine, `SyncEngine`. The app runs the same code inside its
 
 SQLite is [our copy](../../shared/sqlite/README.md), the C target `CSQLite`, so the app, the service and `ge` have the same version. Never `import SQLite3`, which is the system's library: a process may have only one copy that opens our files. (Core Data and other frameworks go on using the system's for theirs.) `scripts/check-sqlite.sh` looks for this in built programs, and a test of NodalTests in the app that runs it. A thin wrapper gives the exact control the spec asks for (`BEGIN IMMEDIATE`, pragmas, one connection per store on the store's own serial executor, so a write waiting on another process's lock never blocks the cooperative thread pool).
 
+## Installing
+
+`scripts/install.sh` installs the working copy: `ge`, Nodal with the service on this Mac, and Nodal on the iPhones that it reaches. Builds that Xcode starts leave the installed service alone (see [The macOS service](../../docs/storage-sync-next/processes-on-one-device.md#the-macos-service)).
+
 ## Trying the service
 
 A build without a provisioning profile can't use the Keychain. It syncs with its keys and credentials in files, which the options `--keys-file` and `--credentials-file` name (they aren't in the help). `--config` names another configuration file, and `--no-launchctl` keeps it from asking launchd about the installed service. Give all four to every command and to `run`. The bucket can be a local directory:

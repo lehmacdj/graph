@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# Installs the working copy: ge and Nodal with its sync service on this Mac, and
+# Nodal on the iPhones that this Mac can reach.
+#
+#     scripts/install.sh
+#
+# Everything is built first, so a failed build changes nothing. Stopping it is
+# safe at any time: there is always a whole Nodal in /Applications. All data stays,
+# and a sync service that is off stays off.
+set -euo pipefail
+
+app=/Applications/Nodal.app
+label=io.github.lehmacdj.graph-syncd
+service=gui/$(id -u)/$label
+sources=(cli Nodal shared) # what the programs are made of
+here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd -P)
+repo=$(dirname "$here")
+work=$repo/tmp/install
+version='' staging='' reopen='' failed='' installed='' left=''
+
+say() { printf '%s\n' "$*"; }
+stop() {
+  printf '\ninstall.sh: %s\n' "$*" >&2
+  exit 1
+}
+todo() { left+="  - $*"$'\n'; }
+done_with() { installed+=$(printf '  %-13s %s' "$1" "$2")$'\n'; }
+needs() {
+  local each
+  for each in "$@"; do
+    command -v "$each" > /dev/null || stop "this needs $each, which isn't installed"
+  done
+}
+
+# wait_for <half seconds> <command>...: whether the command succeeds in that time
+wait_for() {
+  local tries=$1
+  shift
+  until "$@"; do
+    (( tries > 0 )) || return 1
+    tries=$((tries - 1))
+    sleep 0.5
+  done
+}
+
+# ---- before anything is built
+
+# Opens a file of the app for writing, without writing. macOS asks for the
+# permission here, and not only after all is built.
+check_permission() {
+  local reason
+  if [[ ! -e $app ]]; then
+    [[ -w $(dirname "$app") ]] \
+      || stop "you may not write to $(dirname "$app"), which takes an administrator"
+    return 0
+  fi
+  [[ -f $app/Contents/Info.plist ]] || stop "$app isn't an app. Look what it is, and move it away"
+  reason=$( { : >> "$app/Contents/Info.plist"; } 2>&1) && return 0
+  case $reason in
+    *'not permitted'*) stop "macOS doesn't let this terminal change apps. Allow it in" \
+      "System Settings > Privacy & Security > App Management, and run this again." ;;
+    *) stop "you may not change $app, maybe since it came from TestFlight or the App" \
+      "Store. Put it into the Trash in Finder, which keeps its data, and run this" \
+      "again. (${reason##*: })" ;;
+  esac
+}
+
+# ---- building
+
+# build <name> <directory> <command>...
+build() {
+  local name=$1 directory=$repo/$2 log=$work/$1.log started=$SECONDS
+  shift 2
+  say "Building $name (tmp/install/$name.log says how far it is)"
+  if (cd "$directory" && exec "$here/slot.py" build "$@") > "$log" 2>&1 < /dev/null; then
+    say "  took $((SECONDS - started)) s"
+    return
+  fi
+  { grep -aE -A 3 '(^|[ :])error:|errSec' "$log" || tail -n 15 "$log"; } | head -n 30 >&2
+  if grep -aqE 'errSec|User interaction is not allowed' "$log"; then
+    stop "$name couldn't be signed, since macOS didn't let codesign use the signing key." \
+      "Run this in a terminal on the Mac itself, not over ssh, and answer" \
+      "\"Always Allow\" when macOS asks. Nothing was installed."
+  elif grep -aqE 'No Accounts|No profiles for|provisioning profile|No signing certificate' "$log"; then
+    stop "$name couldn't be signed. Sign in with your Apple Account in Xcode > Settings >" \
+      "Accounts, and look at Signing & Capabilities of the project. Nothing was installed."
+  fi
+  stop "$name doesn't build (all of it: $log). Nothing was installed."
+}
+
+# build_app <name> <destination>
+build_app() {
+  build "$1" Nodal xcodebuild build -project Nodal.xcodeproj -scheme Nodal \
+    -configuration Release -destination "$2" -derivedDataPath "$work/dd" \
+    -allowProvisioningUpdates
+}
+
+# macOS ends an app at its start if the profile doesn't name this Mac.
+check_app_for_this_mac() { # <app>
+  local id each
+  codesign --verify --deep --strict "$1" || stop "the signature of $1 is broken. Nothing was installed."
+  id=$(system_profiler SPHardwareDataType | sed -n 's/^ *Provisioning UDID: //p')
+  for each in "$1" "$1/Contents/Helpers/graph-syncd.app"; do
+    security cms -D -i "$each/Contents/embedded.provisionprofile" \
+      | plutil -extract ProvisionedDevices json -o - - | grep -F "\"$id\"" > /dev/null \
+      || stop "this Mac isn't registered with your developer account, so macOS wouldn't" \
+        "start $(basename "$each"). Choose Nodal and \"My Mac\" in Xcode, press \"Register" \
+        "Device\" under Signing & Capabilities, and run this again. Nothing was installed."
+  done
+}
+
+# ---- installing on the Mac
+
+pids_of() { # <executable>
+  ps -axwwo pid=,comm= | awk -v path="$1" '{ pid = $1; sub(/^ *[0-9]+ /, ""); if ($0 == path) print pid }'
+}
+has_ended() { [[ -z $(pids_of "$1") ]]; } # <executable>
+
+# As "Quit" in the menu does, and only the one in /Applications.
+quit_app() {
+  local program=$app/Contents/MacOS/Nodal pid
+  ! has_ended "$program" || return 0
+  say "Quitting Nodal"
+  reopen=1
+  for pid in $(pids_of "$program"); do
+    osascript -l JavaScript -e 'ObjC.import("AppKit")
+      function run(argv) {
+        const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]))
+        if (!app.isNil()) app.terminate
+      }' "$pid" > /dev/null || true
+  done
+  wait_for 60 has_ended "$program" \
+    || stop "Nodal didn't quit within 30 seconds. Quit it, and run this again. Nothing was installed."
+}
+
+# Puts the new app beside the installed one, since only a rename on one disk is one step.
+stage_app() { # <new app>
+  staging=$(mktemp -d "$(dirname "$app")/.Nodal-install.XXXXXX") \
+    || stop "can't write to $(dirname "$app"). Nothing was installed."
+  if ! ditto "$1" "$staging/Nodal.app" \
+    || ! codesign --verify --deep --strict "$staging/Nodal.app"; then
+    stop "can't copy Nodal to $(dirname "$app"). Nothing was installed."
+  fi
+}
+
+# Exchanges the names of the installed and the new app in one step.
+exchange_apps() {
+  if [[ ! -e $app && ! -L $app ]]; then
+    mv "$staging/Nodal.app" "$app"
+    return
+  fi
+  python3 -c '
+import ctypes, os, sys
+RENAME_SWAP = 2  # <sys/stdio.h>
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.renamex_np(*map(os.fsencode, sys.argv[1:]), ctypes.c_uint(RENAME_SWAP)):
+    sys.exit(os.strerror(ctypes.get_errno()))' "$staging/Nodal.app" "$app"
+}
+
+# Deletes what is beside the installed app: the old one, or a new one that didn't get there.
+drop_staged() {
+  [[ $staging == /*/.Nodal-install.?????? && -d $staging ]] || return 0
+  if ! (cd "$staging" && rm -rf ./Nodal.app) || ! rmdir "$staging"; then
+    todo "Delete $staging in Finder (Cmd-Shift-. shows it). It has a copy of Nodal that isn't needed."
+  fi
+  staging=''
+}
+
+install_ge() { # <new ge> <directory>
+  mkdir -p "$2"
+  # a program that runs keeps its file, and nobody sees half of one
+  cp "$1" "$2/.ge.new" && mv -f "$2/.ge.new" "$2/ge"
+}
+
+# ---- the sync service
+
+service_pid() {
+  { launchctl list "$label" 2> /dev/null || true; } | sed -n 's/^.*"PID" = \([0-9]*\);$/\1/p'
+}
+is_gone() { ! ps -p "$1" > /dev/null; } # <pid>
+runs_from_app() {
+  local pid
+  pid=$(service_pid)
+  [[ $pid && $(ps -wwp "$pid" -o comm=) == "$app"/* ]]
+}
+
+# If the service is on, lets the new version run. ServiceManagement/SMAppService.h asks
+# for registering again after an update, which only the app itself can do. Its
+# "killed" may leave no time for the last upload, so the old one is asked to stop first.
+renew_service() {
+  local pid was_on='' text
+  if launchctl print "$service" > /dev/null 2>&1; then was_on=1; fi
+  pid=$(service_pid)
+  if [[ $pid ]]; then
+    say "Stopping the old sync service, which can take 20 seconds for its last upload"
+    launchctl kill SIGTERM "$service" 2> /dev/null || true
+    wait_for 50 is_gone "$pid" || true
+  fi
+  if ! text=$("$app/Contents/MacOS/Nodal" renew-sync-service 2> "$work/service.log"); then
+    failed=1
+    text=${text:-"Nodal couldn't register it (tmp/install/service.log)"}
+  fi
+  if [[ -z $was_on ]]; then
+    done_with 'sync service' "$text"
+    return
+  fi
+  # does nothing if it runs, and what is still registered may start without the app's help
+  launchctl kickstart "$service" > /dev/null 2>&1 || true
+  if wait_for 20 runs_from_app && sleep 3 && runs_from_app; then
+    done_with 'sync service' 'runs the new version'
+  else
+    failed=1
+    done_with 'sync service' "doesn't run, so nothing syncs on this Mac: $text"
+    todo "Open the sync settings of a graph in Nodal. Under \"Sync service\", allow it or turn it on" \
+      "(off and on again, if it is on). \`launchctl print $service\` says why macOS doesn't run it."
+  fi
+}
+
+# ---- iPhones
+
+# Reads what devicectl knows: a line "<state> <id> <name>" for each paired iPhone.
+paired_iphones() {
+  python3 -c '
+import json, sys
+for device in json.load(sys.stdin)["result"]["devices"]:
+    of = device["properties"]
+    if (of["hardware"].get("productFamily"), of["hardware"].get("fidelity"),
+            of["connection"].get("pairingState")) == ("iPhone", "physical", "paired"):
+        print(of["connection"].get("state"), of["hardware"]["udid"], of["state"].get("name", "iPhone"))'
+}
+
+install_on_iphones() { # <app>
+  local list state id name log=$work/iphone.log
+  if ! list=$(xcrun devicectl list devices --json-output - 2> "$log" | paired_iphones 2>> "$log"); then
+    failed=1
+    done_with iPhone "not installed: Xcode can't say which iPhones there are"
+    todo "See $log, and run this again."
+    return
+  fi
+  if [[ -z $list ]]; then
+    done_with iPhone 'none is paired with this Mac'
+    todo "For the iPhone, connect it with a cable, tap \"Trust\" on it, and run this again."
+    return
+  fi
+  while read -r state id name; do
+    if [[ $state == unavailable ]]; then
+      done_with "$name" 'not installed: not reachable'
+      todo "For $name, unlock it, connect it or put it on the same Wi-Fi, and run this again."
+      continue
+    fi
+    say "Installing on $name"
+    # over the installed one, which keeps its data
+    if xcrun devicectl device install app --device "$id" "$1" > "$log" 2>&1 < /dev/null; then
+      done_with "$name" Nodal
+    else
+      failed=1
+      grep -aE -A 8 'ERROR|error' "$log" >&2 || tail -n 10 "$log" >&2
+      done_with "$name" 'not installed: see the error above'
+      todo "For $name, unlock it, and see that Developer Mode is on (Settings > Privacy & Security)." \
+        "If it was never used with Xcode, run Nodal on it from there once. Then run this again."
+    fi
+  done <<< "$list"
+}
+
+# ----
+
+j() { jj --no-pager --color never -R "$repo" "$@"; }
+# What write-commit.sh writes into the apps, but for all sources.
+version() {
+  local commit
+  commit=$(j log --no-graph -r 'heads(::@ & ::main)' -T commit_id)
+  printf '%s' "${commit:0:8}"
+  [[ -z $(cd "$repo" && j diff --from "$commit" --name-only "${sources[@]}") ]] || printf +
+}
+
+finish() {
+  local code=$?
+  trap - EXIT
+  drop_staged
+  [[ -z $reopen ]] || open -g "$app" || true
+  [[ -z $installed ]] || printf '\nVersion %s of %s:\n%s' "$version" "$repo" "$installed"
+  [[ -z $left ]] || printf '\nLeft to do:\n%s' "$left"
+  exit "$code"
+}
+
+main() {
+  local snapshot changed ge_dir products=$work/dd/Build/Products
+  (( $# == 0 )) || { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 64; }
+  [[ $(uname) == Darwin ]] || stop "this needs macOS"
+  needs jj stack python3 xcrun
+  xcodebuild -version > /dev/null || stop "this needs Xcode"
+  [[ -e $repo/cli/haskeline/haskeline.cabal ]] \
+    || stop "cli/haskeline is missing. Run \`git submodule update --init\` in $repo"
+  mkdir -p "$work"
+  exec 9>> "$work/lock"
+  lockf -s -t 0 9 || stop "another install.sh runs"
+  trap finish EXIT
+  trap 'stop interrupted' INT TERM HUP
+  check_permission
+
+  version=$(version) || stop "jj can't say which version this is"
+  snapshot=$(j log --no-graph -r @ -T commit_id)
+  build ge cli stack build graph:exe:ge --copy-bins --local-bin-path "$work/bin"
+  build_app nodal-mac 'generic/platform=macOS,variant=Mac Catalyst'
+  build_app nodal-iphone generic/platform=iOS
+  changed=$(cd "$repo" && j diff --from "$snapshot" --name-only "${sources[@]}")
+  [[ -z $changed ]] || stop "these files changed during the build, so the programs may not fit" \
+    "together. Run this again, which builds only what changed. Nothing was installed."$'\n'"$changed"
+  check_app_for_this_mac "$products/Release-maccatalyst/Nodal.app"
+
+  ge_dir=$(cd "$repo/cli" && stack path --local-bin)
+  stage_app "$products/Release-maccatalyst/Nodal.app"
+  quit_app
+  exchange_apps || stop "can't replace $app. If macOS says \"not permitted\", allow this terminal in" \
+    "System Settings > Privacy & Security > App Management. Nothing was installed."
+  done_with Nodal "$app"
+  if install_ge "$work/bin/ge" "$ge_dir"; then
+    done_with ge "$ge_dir/ge"
+  else
+    failed=1
+    done_with ge "not installed: can't write to $ge_dir"
+  fi
+  renew_service
+  drop_staged
+  [[ -z $reopen ]] || open -g "$app" || todo "Open Nodal again."
+  reopen=''
+  install_on_iphones "$products/Release-iphoneos/Nodal.app"
+  [[ -z $failed ]]
+}
+
+if [[ ${BASH_SOURCE[0]:-$0} == "$0" ]]; then main "$@"; exit; fi

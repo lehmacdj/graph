@@ -11,6 +11,9 @@ import SwiftUI
 struct NodalApp: App {
     init() {
         #if targetEnvironment(macCatalyst)
+        if CommandLine.arguments.dropFirst() == [SyncServiceAgent.renewArgument] {
+            SyncServiceAgent.renewAndExit()
+        }
         Task { await SyncServiceAgent.updateLinkOnLaunch() }
         #endif
     }
