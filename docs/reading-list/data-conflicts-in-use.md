@@ -192,7 +192,7 @@ On a node in conflict, <b>`vi ^v` first prints the versions that saving will rep
 
 <b>Saving data that has not changed writes nothing.</b>
 
-- ge: [stores no type that it finds only to show the data](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L519)
+- ge: [stores no type that it finds only to show the data](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L549)
 - ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1914)
 - Not checked: No test saves the same data on a node without a conflict and then looks at the log.
 

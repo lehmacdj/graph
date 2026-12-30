@@ -640,7 +640,7 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 <b>`vi` drops the final newline that an editor such as vim adds, but only for data of the type `text/noeol`</b>, which labels have (see Imports, types and migration: Text without a final newline).
 
 - ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1335)
-- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L616)
+- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L646)
 
 <b>For characters that both know, they must agree</b>, which the shared vectors check.
 

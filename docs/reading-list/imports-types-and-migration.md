@@ -115,6 +115,7 @@ If the content of a URL changed, <b>a new import keeps the old edge beside the n
 <b>A label is never taken for a file, nor is a node that holds a label's name or a system node, even if the user gave it a type.</b>
 
 - ge: [gives imports their types, and finds a node with the content and the type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L186)
+- ge: [takes no label and no holder of a label's name for a file, also with a type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L210)
 
 ## [Media types and file extensions](../../docs/storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions)
 
@@ -170,15 +171,15 @@ For a type without a node, the table counts for its own edges, so that <b>a type
 
 <b>For data of this type, `vi` drops the newline that an editor adds at the end. It never does so if the data ended in one before</b>, or if the content isn't UTF-8 text without U+0000: in UTF-16, say, that byte …
 
-- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L616)
+- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L646)
 - ge: [drops the newline that the editor added](../../cli/src/Graph/Command.hs#L2532)
 - ge: [keeps a newline that was there, and an empty last line](../../cli/src/Graph/Command.hs#L2535)
 
 It never does so if the data ended in one before, or <b>if the content isn't UTF-8 text without U+0000: in UTF-16, say, that byte can be half of a character</b>.
 
-- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L616)
-- ge: [does so for the name of a label too, unless the new content isn't text](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L626)
-- ge: [drops no half of a character of UTF-16, which file(1) calls text](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L634)
+- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L646)
+- ge: [does so for the name of a label too, unless the new content isn't text](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L656)
+- ge: [drops no half of a character of UTF-16, which file(1) calls text](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L664)
 
 <b>All other data is stored exactly as the editor saved it.</b>
 
@@ -194,7 +195,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 
 <b>A program that finds a type only to show some data never stores it.</b>
 
-- ge: [stores no type that it finds only to show the data](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L519)
+- ge: [stores no type that it finds only to show the data](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L549)
 - app: **no test**
 
 <b>Labels, nodes that hold a label's name and system nodes get no type edge.</b> The list of texts would be mostly labels.
@@ -228,7 +229,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 
 <b>Text fits every kind of text but a list of URLs</b>, so a guess about text never contradicts another kind of text.
 
-- ge: [corrects a type that fitted the old data and contradicts the new, in one change](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L242)
+- ge: [corrects a type that fitted the old data and contradicts the new, in one change](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L272)
 - app: **no test**
 - Not checked: The test covers only a bookmark that becomes a note.
 
@@ -240,7 +241,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 <b>Content that `file` doesn't recognize fits every type, so it never corrects anything.</b>
 
 - ge: [knows what contradicts a type](../../cli/src/Graph/TypeTree.hs#L416)
-- ge: [corrects nothing that the content leaves in doubt, or that the user set](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L293)
+- ge: [corrects nothing that the content leaves in doubt, or that the user set](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L323)
 
 `file` takes notes with a few commas for CSV, and a note that starts with a date for mail, <b>so those two types need the extension</b>.
 
@@ -276,24 +277,24 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 <b>A command of `ge` that sets a node's data corrects its types in the same change, but only where the content leaves no doubt.</b>
 
-- ge: [corrects a type that fitted the old data and contradicts the new, in one change](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L242)
-- ge: [corrects nothing that the content leaves in doubt, or that the user set](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L293)
+- ge: [corrects a type that fitted the old data and contradicts the new, in one change](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L272)
+- ge: [corrects nothing that the content leaves in doubt, or that the user set](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L323)
 
 <b>A type that contradicted the old content too was set by the user, and stays.</b>
 
-- ge: [corrects nothing that the content leaves in doubt, or that the user set](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L293)
+- ge: [corrects nothing that the content leaves in doubt, or that the user set](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L323)
 
 <b>If `ge` can't tell what the old content was, it corrects nothing.</b>
 
-- ge: [warns if the old data was not here, in conflict or none, with commands that correct the types](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L331)
+- ge: [warns if the old data was not here, in conflict or none, with commands that correct the types](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L361)
 
 <b>It only lists.</b>
 
-- ge: [lists the files whose types don't fit, with commands that correct them](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L425)
+- ge: [lists the files whose types don't fit, with commands that correct them](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L455)
 
 <b>Its exit code is 0 all the same</b>, since a type that doesn't fit is no damage.
 
-- ge: [lists the files whose types don't fit, with commands that correct them](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L425)
+- ge: [lists the files whose types don't fit, with commands that correct them](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L455)
 
 ## [Importing node files](../../docs/storage-sync-next/imports-types-and-migration.md#importing-node-files)
 

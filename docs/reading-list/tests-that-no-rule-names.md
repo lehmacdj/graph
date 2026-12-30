@@ -719,26 +719,26 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs: 18 of 33</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs: 18 of 34</summary>
 
 - [looks for a type under every twin of its top-level type, and makes it under the first](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L128)
 - [says so if an extension has several types that fit](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L171)
 - [gives the same types while the graph is dualized](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L179)
 - [leaves a type that the node has already](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L182)
-- [uses the first of several nodes with the content and the type, and gives it no type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L210)
-- [makes no node of one whose data is in conflict](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L232)
-- [uses the types of the node that sd or swd copies from, if they fit](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L264)
-- [says what it would correct in a dry run, and corrects while the graph is dualized](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L284)
-- [knows what a URL has](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L359)
-- [knows what the node of a URL that the line has imported holds by then](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L367)
-- [warns of files that are damaged or can't be read](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L396)
-- [names the copy for vi by the extension, or the type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L490)
-- [takes a file for untyped whose type another device deleted](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L503)
-- [makes a type of the table for a path that names it](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L529)
-- [makes no type if the command changes nothing](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L549)
-- [moves a file to the type of another extension, and warns if it doesn't fit](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L574)
-- [tells the types of one extension apart by the content, or refuses](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L589)
-- [refuses to show what is no image](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L640)
+- [uses the first of several nodes with the content and the type, and gives it no type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L240)
+- [makes no node of one whose data is in conflict](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L262)
+- [uses the types of the node that sd or swd copies from, if they fit](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L294)
+- [says what it would correct in a dry run, and corrects while the graph is dualized](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L314)
+- [knows what a URL has](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L389)
+- [knows what the node of a URL that the line has imported holds by then](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L397)
+- [warns of files that are damaged or can't be read](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L426)
+- [names the copy for vi by the extension, or the type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L520)
+- [takes a file for untyped whose type another device deleted](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L533)
+- [makes a type of the table for a path that names it](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L559)
+- [makes no type if the command changes nothing](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L579)
+- [moves a file to the type of another extension, and warns if it doesn't fit](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L604)
+- [tells the types of one extension apart by the content, or refuses](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L619)
+- [refuses to show what is no image](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L670)
 
 </details>
 
@@ -993,8 +993,8 @@
 
 <details><summary>cli/src/Graph/Import/ByteString.hs: 2 of 2</summary>
 
-- [importing data again leaves the graph unchanged](../../cli/src/Graph/Import/ByteString.hs#L168)
-- [different data is imported separately](../../cli/src/Graph/Import/ByteString.hs#L170)
+- [importing data again leaves the graph unchanged](../../cli/src/Graph/Import/ByteString.hs#L175)
+- [different data is imported separately](../../cli/src/Graph/Import/ByteString.hs#L177)
 
 </details>
 
