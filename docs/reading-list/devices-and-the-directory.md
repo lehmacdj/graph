@@ -127,7 +127,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless.</b>
 
-- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2156) – What an invalid change names as its previous one doesn't count.
+- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2233) – What an invalid change names as its previous one doesn't count.
 - Not checked: A change waiting for an upgrade is unchecked.
 
 <b>A writer names at most 50,000 ids, so that the status stays below 1 MiB.</b>
@@ -154,7 +154,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 <b>It is the status object's `LastModified`.</b>
 
 - ge: **no test**
-- app: [state, in Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1575) – What the app shows, through the life of a device.
+- app: [state, in Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1595) – What the app shows, through the life of a device.
 
 <b>Later elements have to pass only the checks that every CBOR object must pass, such as the depth limit of 16, and a later version must stay within those.</b>
 
@@ -322,7 +322,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 … <b>joining and rejoining refuse with the same report</b>.
 
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L301) – Nothing is created, and nothing is written to the bucket.
-- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1307) – The new id couldn't be added to such a list.
+- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1327) – The new id couldn't be added to such a list.
 
 <b>Checks. The envelope opens as kind 6.</b> The plaintext is in the encoding of Operations (Encoding and Decoding), with …
 
@@ -380,7 +380,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>A device writes its id into the directory when it joins, before its first status.</b>
 
 - app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1179) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1199) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>It adds its own id, if it is missing, before any other status write.</b>
 
@@ -465,12 +465,12 @@ Before a program writes a name into a status, <b>it removes every U+0000</b> and
 The short id of a device is <b>the first six hex digits of its device id</b>.
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1146) – A device that isn't retired, such as a copy that is to be told from its original.
+- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1166) – A device that isn't retired, such as a copy that is to be told from its original.
 
 <b>Names are shown trimmed</b>, and an empty name shows as the short id.
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L298) – Two that look the same get the first digits of their ids.
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347) – Two that look the same get the first digits of their ids.
 
 <a name="no-test-15"></a>… <b>an empty name shows as the short id</b>.
 
@@ -479,18 +479,18 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L298)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347)
 - Not checked: Retired names are unchecked.
 
 <b>Names are compared trimmed and in NFC, so two that look the same count as the same.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L298)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347)
 
 <b>Otherwise it is labelled `<name> (<short id>)`.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L298)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347)
 
 <b>A device with no `device` row, because no status has been read, is labelled by its short id alone.</b>
 
@@ -504,12 +504,12 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>`ge` labels its own device with its name followed by `(this device)`.</b>
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3118)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3188)
 - app: **no test**
 
 <b>A data version is labelled with its device's label and the time it was written</b> (see Data conflicts in use).
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3118)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3188)
 - app: **no test**
 
 <b>The `device` table. The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads.</b>

@@ -53,12 +53,12 @@
 
 <b>Retiring it retires both.</b>
 
-- app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1240) – Of two copies with one id, both stop, and each can rejoin with an id of its own.
+- app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1260) – Of two copies with one id, both stop, and each can rejoin with an id of its own.
 
 <b>To tell them apart, the user runs `ge sync rejoin <dir>` in one of them, which gives it a new device id</b> (see Retiring, pausing and rejoining).
 
 - ge: **no test**
-- app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1240)
+- app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1260)
 - Not checked: Only copies that were retired first are checked.
 
 <b>No database takes a new id because it is a copy.</b>

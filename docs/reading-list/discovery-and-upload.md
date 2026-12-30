@@ -381,7 +381,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>Changes are committed locally at once, and only uploads are batched.</b>
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
 - Not checked: Local commits are checked separately from upload timing.
 
 <b>The engine uploads the changes marked `not_sent` when one of these holds: - no new change has come for 3 seconds;</b>
@@ -416,7 +416,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>Take the changes that aren't sent, in the order of their local numbers.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1651)
 
 <b>Leave out each change whose stored bytes no longer give its id</b>, each change of this device that fails validation (see Unknown and invalid …
 
@@ -424,7 +424,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 … <b>each change of this device that fails validation</b> …
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2247) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 
 … <b>each that waits for a blob file which can't be read</b> …
 
@@ -473,7 +473,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 … <b>rejoining under a new device id starts a new log</b>.
 
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1179) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1199) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>For each segment: first upload every blob that its changes name, that this device holds and that the bucket lacks, checking the blob's name with `HEAD`.</b>
 
@@ -491,7 +491,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>A set-data with inline content needs none.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1651)
 
 <b>Write the status with the new count and the last ids</b> (see Devices and the directory: The status object), on the condition that it …
 

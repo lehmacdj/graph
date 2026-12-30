@@ -35,18 +35,18 @@
 
 - ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
 
 <b>Every device applies a change whole, in one transaction, or not at all.</b>
 
 - ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L120)
-- app: [undoes only the change that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1127) – A change that fails half-way leaves nothing of itself.
+- app: [undoes only the change that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1204) – A change that fails half-way leaves nothing of itself.
 - Not checked: Rollback is exercised on local failure and upgrade, without concurrent observers.
 
 <b>No device sees part of a change or bases an edit on part of one.</b>
 
 - ge: **no test**
-- app: [undoes only the change that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1127)
+- app: [undoes only the change that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1204)
 - Not checked: The test covers only a change that fails.
 
 <b>A change's actions apply in array order</b>, so an action may remove a tag that an earlier action of the same change added.
@@ -62,8 +62,8 @@
 <b>Its bytes never change, whoever stores or sends them</b>.
 
 - ge: **no test**
-- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1280) – A change over the item cap is written in rows, and the same bytes come out of them on both sides.
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L992)
+- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1357) – A change over the item cap is written in rows, and the same bytes come out of them on both sides.
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
 - app: [unknown changes are passed on](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L56) – Only a device with an older program is left when the bucket loses them.
 
 <b>A device passes on a received change as its bytes</b>, so fields and action kinds that newer programs added survive passing through older devices.
@@ -74,7 +74,7 @@
 
 <b>One command is one change</b>, and so is one user action in the app.
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1898)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1968)
 - Not checked: Only selected commands are counted.
 
 … <b>one user action in the app</b>.
@@ -83,29 +83,29 @@
 
 <b>Each command of a `;` sequence is its own change.</b>
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1832)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1902)
 
 `at p cmd` runs `cmd` at each target of `p`, <b>as a change of its own for each target</b>.
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1832)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1902)
 
 <b>A URL import belongs to the change of the command that names the URL.</b>
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1703)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1773)
 
 <b>Inside `at`, each target's import belongs to that target's change.</b>
 
-- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1913)
+- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1983)
 - Not checked: Only one target at a time is checked.
 
 <b>A URL in the path of `at` itself is imported in a change of its own, before the targets are run.</b>
 
-- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1205)
+- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1275)
 - Not checked: That it is a change of its own is unchecked.
 
 So <b>a failed command leaves nothing in the log</b>.
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1703)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1773)
 
 ## [Encoding](../../docs/storage-sync-next/operations.md#encoding)
 
@@ -183,7 +183,7 @@ A program decodes a change larger than the item cap one item at a time, each at 
 
 - ge: [gives the same result wherever a window ends](../../cli/src/DAL/Log/Operation.hs#L640)
 - app: [windows give the same result](../../Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#L27) – Every place where an item can cross the end of a small window.
-- app: [rows of any size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1305) – A program may divide a change into rows as it likes.
+- app: [rows of any size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1382) – A program may divide a change into rows as it likes.
 - Not checked: The read bound does not measure peak allocation.
 
 <b>An item that doesn't end within the window is over the cap.</b>
@@ -275,7 +275,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 <b>device: the device id of the database that wrote it</b>
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
 - shared case: [device short](../../docs/storage-sync-vectors/operations.json#L2267) – A device of 15 bytes.
 - shared case: [device long](../../docs/storage-sync-vectors/operations.json#L2274) – A device of 17 bytes.
 
@@ -283,7 +283,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 
 - ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
 
 <b>clock: wall · int</b>
 
@@ -300,7 +300,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 <b>random bytes, drawn anew for each change</b>
 
 - ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
-- app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L445) – Two edits that are the same but for their random bytes.
+- app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L494) – Two edits that are the same but for their random bytes.
 - model: [the same edit again after a restored disk](../../formalization/test_change_sets.py#L962) – The device's clock state is ahead, so the time of its next edit doesn't depend on when it is made.
 - Not checked: Different ids do not prove random generation.
 
@@ -325,7 +325,7 @@ In every format version, a change is a map in which <b>key 0 is the format versi
 <b>It orders nothing and names nothing, and two databases may write under one device id.</b>
 
 - ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
-- app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L445)
+- app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L494)
 - Not checked: Copies are checked, but ordering by device is not isolated.
 
 While the programs have no version numbers that anyone raises, the version is <b>the first 8 digits of the newest commit that the build has in common with `main`</b>, with a `+` after it if the program's source files differed from that commit: `ge 48ab4576+`.
@@ -376,12 +376,12 @@ By convention, <b>programs choose a text of at most 64 bytes</b>.
 Zone is what the device's <b>local time was ahead of UTC at the moment when it wrote the change, in whole minutes</b>.
 
 - ge: **no test**
-- app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L960)
+- app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1037)
 
 <b>Any seconds are dropped</b>, and for a negative offset a writer may round either way, since readers take the number as it is.
 
 - ge: **no test**
-- app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L960)
+- app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1037)
 
 It must be <b>above −1,440 and below 1,440</b>, or the change is invalid.
 
@@ -399,14 +399,14 @@ It must be <b>above −1,440 and below 1,440</b>, or the change is invalid.
 <b>Every change has both, those of an import included.</b>
 
 - ge: [names the program in every change, imports included](../../cli/src/DAL/Log/StoreSpec.hs#L715)
-- app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L960)
+- app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1037)
 - shared case: [import without program](../../docs/storage-sync-vectors/operations.json#L2372) – An import has a program too.
 - shared case: [import without zone](../../docs/storage-sync-vectors/operations.json#L2379) – An import has a zone too.
 
 <b>It never orders or blocks anything.</b>
 
 - ge: **no test**
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773) – A change applies whatever is missing before it, and only once.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L846) – A change applies whatever is missing before it, and only once.
 
 <b>A malformed one makes the change invalid.</b>
 
@@ -443,7 +443,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 <b>Writers don't write one.</b>
 
 - ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L120)
-- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L467)
+- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L516)
 
 <b>No field names a graph</b> (see Identifiers and clocks: Identifiers).
 
@@ -505,7 +505,7 @@ The id is <b>the first 16 bytes of the SHA-256 hash of the change's map</b>, enc
 
 <b>A reader skips such an entry alone</b> (see Object storage: How readers check a segment).
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1229)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1306)
 - shared case: [operations without an id](../../docs/storage-sync-vectors/operations.json#L3406) – An array, no bytes and a cut operation between two valid ones, which apply.
 
 ## [The import flag](../../docs/storage-sync-next/operations.md#the-import-flag)
@@ -523,11 +523,11 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 <b>`mg` does not.</b>
 
-- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1785)
+- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1855)
 
 <b>The import of an ordinary folder doesn't either.</b>
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L945)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1015)
 - Not checked: The modification time indirectly checks that the folder import uses the change clock.
 
 <b>The change's timestamp still orders it.</b>
@@ -685,7 +685,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>The writers of this field are the two imports</b> (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L945)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1015)
 - Not checked: Only folder import is checked, on systems with a creation date.
 
 <b>The writers of this field are the two imports (see Imports, types and migration) and `mg`</b> …
@@ -694,7 +694,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>Key 6 is the modification date that an imported file or folder had</b>, as a wall time.
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L945)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1015)
 - shared case: [add node file modified](../../docs/storage-sync-vectors/operations.json#L264) – An imported file with its creation and modification dates.
 - Not checked: Only the presence of a folder date is checked.
 
@@ -767,7 +767,7 @@ When present, <b>its SHA-256 hash must be key 2</b> and its length must be key 3
 <b>A set-data with key 4 needs no blob.</b>
 
 - ge: **no test**
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1651)
 
 A writer that writes such a set-data <b>uploads the blob first, whatever its size</b>.
 
@@ -778,7 +778,7 @@ A writer that writes such a set-data <b>uploads the blob first, whatever its siz
 
 - ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
 - ge: [keeps content over 1 KiB as a blob, named by SHA-256](../../cli/src/DAL/Log/Blobs.hs#L473)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L688)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L737)
 
 It also holds for <b>copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column</b>, so they still read no blob.
 
@@ -832,17 +832,17 @@ The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes
 <b>Writers refuse a change that is larger than 512 MiB</b> (536,870,912 bytes).
 
 - ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L265)
-- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1522) – By the actions, as soon as they are too large, and by the whole size at the end.
+- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1599) – By the actions, as soon as they are too large, and by the whole size at the end.
 
 <b>They refuse it with a readable error that keeps the code `change-too-large`.</b>
 
 - ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L265)
-- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1522)
+- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1599)
 
 <b>They warn above 64 MiB</b> (see Writing and applying changes: Long transactions).
 
 - ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L747)
-- app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1502) – What the change has besides its actions counts too.
+- app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1579) – What the change has besides its actions counts too.
 - Not checked: The tests use configured thresholds.
 
 <b>A segment targets 4 MiB.</b>
@@ -858,17 +858,17 @@ A removal whose list of tags would not fit within the item cap is written as <b>
 <b>The one action that can't be divided is a set-data</b>, whose replaces list names every version of the node that its writer saw (see …
 
 - ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L252)
-- app: [too large actions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1320)
+- app: [too large actions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1397)
 - Not checked: The oversized value case does not exercise a long replaces list.
 
 <b>Writers refuse an action that can't fit, with a readable error that keeps the code `action-too-large`.</b>
 
 - ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L252)
-- app: [an action that is too large leaves nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L224) – A program that shows the error may go on, and then there is no change.
+- app: [an action that is too large leaves nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L273) – A program that shows the error may go on, and then there is no change.
 - Not checked: Only ge checks the code and neither checks the explanation.
 
 <b>No other change is refused for its size.</b>
 
-- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1280)
+- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1357)
 - shared case: [large import](../../docs/storage-sync-vectors/operations.json#L1419)
 - Not checked: Only sample sizes are exercised.

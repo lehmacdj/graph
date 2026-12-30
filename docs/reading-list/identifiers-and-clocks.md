@@ -2,15 +2,11 @@
 
 [The document](../../docs/storage-sync-next/identifiers-and-clocks.md) · [All documents](README.md)
 
-<details><summary>7 of 71 rules have no test</summary>
+<details><summary>3 of 71 rules have no test</summary>
 
 - Every other new node gets a random id, plain label nodes included. [↓](#no-test-1)
 - … a segment with one in its framing, is invalid. [↓](#no-test-2)
-- It begins at `(0, 0)` and advances in the same transaction that writes the change, so two programs … [↓](#no-test-3)
-- If the clock was ahead, the nodes that the edit touched show the wrong year as their modification time, until an edit has a later date than that. [↓](#no-test-4)
-- If the clock was behind, the creation time of the nodes that the edit added is too early. [↓](#no-test-5)
-- The modification time is right again after the next edit. [↓](#no-test-6)
-- It is never used to stamp changes. [↓](#no-test-7)
+- It is never used to stamp changes. [↓](#no-test-3)
 
 </details>
 
@@ -75,8 +71,8 @@ Change id: <b>16 bytes, computed from the change's bytes</b> (see Operations: Th
 
 <b>A device keeps the ids of the changes that it has applied, and skips a change that is among them.</b>
 
-- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L799) – What a segment holds is recorded, also of changes that were there.
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773) – A change applies whatever is missing before it, and only once.
+- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L872) – What a segment holds is recorded, also of changes that were there.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L846) – A change applies whatever is missing before it, and only once.
 - shared case: [one two one](../../docs/storage-sync-vectors/merge.json#L6103) – The device has the first one still.
 
 Tag: `(change id, index)`, where `index` is <b>the position of an action in its change's action array, counted from 0</b>. A tag identifies the fact that an add action or a set-data action creates: an …
@@ -95,7 +91,7 @@ So <b>a removal can only name facts that its writer saw</b>.
 <b>Locally, a small integer stands for the change id</b> (see Local database: Schema).
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773)
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L846)
 
 Device id: <b>16 random bytes, generated for each new database and stored in it</b>.
 
@@ -112,7 +108,7 @@ Device id: <b>16 random bytes, generated for each new database and stored in it<
 A device id names a log in the bucket and a row in the device list, and <b>nothing depends on only one database using it</b> (see Copies and device identity).
 
 - ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
-- app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L445) – Two edits that are the same but for their random bytes.
+- app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L494) – Two edits that are the same but for their random bytes.
 - Not checked: Only the distinct edits are checked here.
 
 Graph id: <b>16 random bytes, generated when the graph is created</b>.
@@ -201,7 +197,7 @@ The format version of a segment, a status or the directory is the exception: <b>
 A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and below 2^63, and compares as a signed number.
 
 - ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L88)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
 - Not checked: The unit of the real clock isn't looked at.
 
 <b>A change with a wall time outside this range is invalid.</b>
@@ -245,9 +241,10 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 - ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 - app: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 
-<a name="no-test-3"></a><b>It begins at `(0, 0)`</b> and advances in the same transaction that writes the change, so two programs …
+<b>It begins at `(0, 0)`</b> and advances in the same transaction that writes the change, so two programs …
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [clock of a new graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L952)
 
 … <b>advances in the same transaction that writes the change</b> …
 
@@ -258,7 +255,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 - ge: [reads the time only once no other program can write](../../cli/src/DAL/Log/StoreSpec.hs#L701)
 - ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L88)
-- app: [time is read under the write lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L942) – The time before a wait for the lock could be before that of a change that another program wrote meanwhile.
+- app: [time is read under the write lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1019) – The time before a wait for the lock could be before that of a change that another program wrote meanwhile.
 
 <b>Two steps advance the clock: one for each edit's change, and one for each received change that is applied.</b>
 
@@ -269,7 +266,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 <b>An edit's change carries the new state as its timestamp</b>, and a received change keeps its own.
 
 - ge: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
 - app: [edit, in formalization/stores/compare.py](../../formalization/stores/compare.py#L558)
 
 <b>An invalid change doesn't advance the clock</b>, since its timestamp cannot be trusted.
@@ -279,19 +276,19 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 <b>Nor does a change that waits for an update, until it is applied</b>, or one that the database already holds.
 
-- app: [clock after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L922) – A change that waited for an update of the program moves the clock once it applies.
+- app: [clock after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L999) – A change that waited for an update of the program moves the clock once it applies.
 - shared case: [waits](../../docs/storage-sync-vectors/merge.json#L5900) – Nor does that of a change that waits for an update.
 
 … <b>or one that the database already holds</b>.
 
-- app: [change that is held](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L902) – A change that the database holds, because it wrote it or received it before.
+- app: [change that is held](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L979) – A change that the database holds, because it wrote it or received it before.
 - shared case: [twice](../../docs/storage-sync-vectors/merge.json#L6041) – The device has it already the second time.
 
 ## [What the clock is for](../../docs/storage-sync-next/identifiers-and-clocks.md#what-the-clock-is-for)
 
 <b>A change is applied when it arrives, whatever its timestamp.</b>
 
-- app: [change from far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L847) – Such a change applies at once, and doesn't move the clock there.
+- app: [change from far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L920) – Such a change applies at once, and doesn't move the clock there.
 - shared case: [far ahead](../../docs/storage-sync-vectors/merge.json#L6165) – It applies like any other, and its time doesn't count.
 
 <b>Which edges, nodes and data exist after a set of changes doesn't depend on the clock</b> (`Live` in Graph.lean).
@@ -302,7 +299,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 A command may read it, though: where data is in conflict, <b>`split` leaves the oldest content on the node</b>.
 
-- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3268)
+- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3338)
 
 <b>A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time.</b>
 
@@ -329,7 +326,7 @@ The Mac's next edit has the right time again, since <b>a state that is far ahead
 
 - ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L690)
 - app: [check time, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L446) – The newest change must have a time that its device's clock allows.
-- app: [own clock far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L868) – A clock that was set back takes the graph's clock with it.
+- app: [own clock far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L941) – A clock that was set back takes the graph's clock with it.
 - shared case: [local ten years ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L550)
 
 <b>Other devices don't take the wrong year over.</b>
@@ -337,49 +334,51 @@ The Mac's next edit has the right time again, since <b>a state that is far ahead
 - shared case: [receive remote ten years ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L1247)
 - proof: [stamp near](../../formalization/lean/Clock.lean#L351)
 
-<a name="no-test-4"></a>If the clock was ahead, <b>the nodes that the edit touched show the wrong year as their modification time</b>, until an edit has a later date than that.
+If the clock was ahead, <b>the nodes that the edit touched show the wrong year as their modification time</b>, until an edit has a later date than that.
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [times of a wrong clock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L820) – The clock is wrong for one edit. The next one is dated right again, but a later date stays.
 
 <b>New nodes have it as their creation time too.</b>
 
 - ge: **no test**
-- app: [change from far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L847)
+- app: [change from far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L920)
 
-<a name="no-test-5"></a>If the clock was behind, <b>the creation time of the nodes that the edit added is too early</b>.
+If the clock was behind, <b>the creation time of the nodes that the edit added is too early</b>.
 
-- **Nothing checks this.**
-- Not checked: The minimum creation time alone does not exercise clock skew.
+- ge: **no test**
+- app: [times of a wrong clock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L820)
 
-<a name="no-test-6"></a><b>The modification time is right again after the next edit.</b>
+<b>The modification time is right again after the next edit.</b>
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [times of a wrong clock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L820)
 
 <b>The engine records the offset between its clock and the `Date` header</b> of object-storage responses, in `sync_state.clock_offset_ms`.
 
 - app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L219)
-- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1560) – A difference of a few seconds isn't worth a write, unless the warning comes or goes with it.
+- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1637) – A difference of a few seconds isn't worth a write, unless the warning comes or goes with it.
 - Not checked: Measurement and storage are tested separately.
 
 The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2790)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2860)
 - app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L273)
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
 
 <b>The warning is computed from that number and goes by itself</b>, so there is nothing to dismiss.
 
 - ge: **no test**
-- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1560)
+- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1637)
 - Not checked: Returning to the threshold updates storage without checking the displayed warning disappears.
 
 It says that this device's <b>edits will show a time that is wrong by about that much</b>.
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2790)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2860)
 - app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L273)
-- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L703) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
+- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L726) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
 
-<a name="no-test-7"></a><b>It is never used to stamp changes.</b>
+<a name="no-test-3"></a><b>It is never used to stamp changes.</b>
 
 - **Nothing checks this.**
 
@@ -398,7 +397,7 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 <b>`` -- The database's new state. none: refused with `clock-at-its-end`. ``</b>
 
-- app: [clock at its end](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L879)
+- app: [clock at its end](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L956)
 - shared case: [local end clock at the end](../../docs/storage-sync-vectors/cbor-and-clocks.json#L732)
 - proof: [edit refused](../../formalization/lean/Clock.lean#L414)
 - Not checked: The printed error code is not compared.

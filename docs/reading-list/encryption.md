@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/encryption.md) · [All documents](README.md)
 
-<details><summary>33 of 269 rules have no test</summary>
+<details><summary>32 of 269 rules have no test</summary>
 
 - … tests use a fixed test key. [↓](#no-test-1)
 - The local database with its log, the blob files and backups of them are not encrypted by the protocol. [↓](#no-test-2)
@@ -36,7 +36,6 @@
 - Then recover into a new graph: pause the old graph on every other device, and leave it paused until its turn; on a Mac, create a new empty synced graph `G_new` in a temporary directory … [↓](#no-test-30)
 - The app's setup screen says so. [↓](#no-test-31)
 - If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`, because entering that code in the app makes the old blobs readable again; … [↓](#no-test-32)
-- Names are keyed for each graph, so the same file in two graphs has unrelated names. [↓](#no-test-33)
 
 </details>
 
@@ -264,7 +263,7 @@ An envelope is <b>a 53-byte header followed by the sealed body</b>.
 
 <b>5 · 16 · key id of the graph key used</b>
 
-- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L257)
+- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L266)
 - shared case: [segment one operation](../../docs/storage-sync-vectors/encryption.json#L293)
 
 <b>21 · 32 · salt</b>
@@ -660,7 +659,7 @@ If `sync_state.key_id` is not set, <b>the engine fetches `devices/v1/directory`<
 
 … <b>reads the 16 bytes at offset 5 of its header</b> …
 
-- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L257)
+- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L266)
 
 … <b>opens that object to authenticate it before recording `sync_state.key_id`</b>.
 
@@ -802,7 +801,7 @@ If the listing is empty, <b>create `devices/v1/directory` sealed with `K`, with 
 
 <b>It lists only this device's id.</b>
 
-- app: [rejoins during the first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1256) – The device has created the directory without having learned so. It finds that out before it takes another id.
+- app: [rejoins during the first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1276) – The device has created the directory without having learned so. It finds that out before it takes another id.
 
 <b>If the listing was nonempty or the create met a 412, fetch `devices/v1/directory`.</b>
 
@@ -1046,7 +1045,7 @@ The apps may read a key to show it, but <b>only after the device owner authentic
 … <b>logs, `sync_state` or the bucket</b>.
 
 - app: [key stays secret](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L389)
-- app: [keys are not printed](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L301)
+- app: [keys are not printed](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L310)
 - Not checked: Debug output and first-sync files do not cover all logs.
 
 <b>A restored or copied database finds its key in the Keychain</b> if iCloud Keychain or an encrypted device backup brought it.
@@ -1106,7 +1105,7 @@ It <b>refuses a code with another character</b>, with another number of characte
 
 … <b>with another number of characters</b> …
 
-- app: [what is wrong with a key code](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L275) – What is wrong, without a word of the code: the message is the same for another one.
+- app: [what is wrong with a key code](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L284) – What is wrong, without a word of the code: the message is the same for another one.
 - shared case: [too short](../../docs/storage-sync-vectors/encryption.json#L540)
 - shared case: [too long](../../docs/storage-sync-vectors/encryption.json#L2221)
 
@@ -1366,10 +1365,9 @@ Without the graph's key, <b>nobody can learn a label, node id, edge, data conten
 - shared case: [status of another device](../../docs/storage-sync-vectors/encryption.json#L1078)
 - shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102)
 
-<a name="no-test-33"></a>Names are keyed for each graph, so <b>the same file in two graphs has unrelated names</b>.
+Names are keyed for each graph, so <b>the same file in two graphs has unrelated names</b>.
 
-- **Nothing checks this.**
-- Not checked: The vectors compare derived keys without comparing the two blob paths.
+- app: [names differ between graphs](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L259) – So that nobody sees that two graphs hold the same file. The others have another key or another id.
 
 <b>delete or corrupt `devices/v1/directory`, which blocks new joins</b> until an existing syncing engine repairs it;
 

@@ -24,7 +24,7 @@
 
 <b>it has no id · it is skipped, with a notice</b> (see Object storage: How readers check a segment)
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1229)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1306)
 - shared case: [operations without an id](../../docs/storage-sync-vectors/operations.json#L3406) – An array, no bytes and a cut operation between two valid ones, which apply.
 
 <b>a format version it doesn't know · it waits for an upgrade</b>
@@ -61,8 +61,8 @@ This also holds when <b>the broken field is the kind of an action that has an un
 
 <b>No other change waits for it, those of the same device included.</b>
 
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L992)
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L773) – A change applies whatever is missing before it, and only once.
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L846) – A change applies whatever is missing before it, and only once.
 - Not checked: The older position model blocks later changes of the same device.
 
 ## [Invalid operations](../../docs/storage-sync-next/unknown-and-invalid-operations.md#invalid-operations)
@@ -80,12 +80,12 @@ This also holds when <b>the broken field is the kind of an action that has an un
 
 <b>The change counts as applied, and it is stored</b>, sent and merged like any other.
 
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1205)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1282)
 - shared case: [invalid](../../docs/storage-sync-vectors/merge.json#L5878) – The time of an invalid change counts for nothing.
 
 … <b>sent and merged like any other</b>.
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2247) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 - Not checked: Selection for upload does not check byte preservation after a merge.
 
 <b>Its timestamp does not move the clock</b>, and it gives no node any time.
@@ -101,7 +101,7 @@ This also holds when <b>the broken field is the kind of an action that has an un
 
 <b>The engine adds an `invalid change` notice.</b>
 
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1205)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1282)
 - Not checked: The count alone does not check the notice kind.
 
 The engine <b>decodes and validates every change that names its current device id before uploading it</b>, whichever program wrote it.
@@ -114,7 +114,7 @@ That includes <b>one which a copy of this database wrote and which a repair or a
 
 <b>Invalid changes of other devices are sent as they are.</b>
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170)
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2247)
 - Not checked: Only the numbers selected for the segment are checked.
 
 So is <b>one that this device wrote under an earlier device id</b>, before `ge sync add`, a merge or a rejoin, since nothing tells it from another device's.
@@ -127,7 +127,7 @@ So is <b>an own change that waits for an update</b>, which this program can't re
 
 <b>It keeps back only the one that fails, and sends the others</b>, which can make other devices report it as missing or not sent yet.
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170)
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2247)
 - Not checked: Only what the next segment would hold is checked, not that it is sent.
 
 <b>An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update.</b>
@@ -147,8 +147,8 @@ If the check was wrong, <b>the updated program uploads the change as it is</b>.
 
 A change that a reader doesn't fully know is <b>kept as its bytes and applied whole after an upgrade</b>.
 
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L992)
-- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1010) – As if an older program had received changes that this one knows.
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
+- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1087) – As if an older program had received changes that this one knows.
 - Not checked: Storage and replay are checked separately with a simulated upgrade.
 
 Until then the reader <b>doesn't judge its validity or apply any of it, not even the actions that it knows</b>.
@@ -162,28 +162,28 @@ Until then the reader <b>doesn't judge its validity or apply any of it, not even
 
 After the upgrade it applies by the ordinary rules, <b>or as nothing if the newer program finds it invalid</b>, as on every other device.
 
-- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1010)
+- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1087)
 
 <b>The device never needs the full history to catch up.</b>
 
-- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1010)
-- app: [removal before an add that waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1041) – A removal arrives before what it removes, which waits for an update meanwhile.
+- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1087)
+- app: [removal before an add that waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1118) – A removal arrives before what it removes, which waits for an update meanwhile.
 
 While changes wait, <b>`ge sync status` and the app show "N changes wait for an update", as one count</b>, since the program can't read which device wrote them, and the engine records …
 
-- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1753) – By their reasons: an update, or what the error says.
+- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1776) – By their reasons: an update, or what the error says.
 - app: **no test**
 - Not checked: Only command output is checked.
 
 … <b>the engine records an `upgrade needed` notice</b>.
 
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L992)
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
 - Not checked: Only the number of notices is checked for operations.
 
 After the upgrade, <b>the engine adds an `applied after update` notice, which says which devices' changes then applied</b>.
 
 - app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1121) – Changes that waited for an update apply once the graph can be written.
-- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1010)
+- app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1087)
 
 <b>It stays until the user dismisses it.</b>
 
@@ -212,7 +212,7 @@ After the upgrade, <b>the engine adds an `applied after update` notice, which sa
 
 <b>Readers keep an unknown action kind or key in a version-1 change until an upgrade</b>, as they do an unknown version, so no edit is lost if a program breaks this rule.
 
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L992)
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
 - shared case: [change of a newer program](../../docs/storage-sync-vectors/merge.json#L3938)
 - Not checked: No upgrade actually introduces a previously unknown action.
 
