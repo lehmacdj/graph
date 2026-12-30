@@ -359,18 +359,18 @@ A reader opens an envelope against the kind that its name implies, and <b>checks
 … <b>a longer one is junk too, and isn't fetched</b>.
 
 - app: [too long records](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L364) – Junk that isn't even fetched, whatever it holds.
-- app: [limits](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L186)
+- app: [limits](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L188)
 - Not checked: Refusal and transport limits are tested separately.
 
 <b>A writer checks the sealed size before it uploads one.</b>
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53) – Nothing is written that readers would take for junk, and what is there stays.
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L919) – A status that no reader would take: it isn't uploaded, and the user learns why.
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1138) – A status that no reader would take: it isn't uploaded, and the user learns why.
 
 If it is over the limit, it <b>uploads nothing, leaves the object in the bucket as it is, and reports `object-too-large`</b>.
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53)
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L919)
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1138)
 - Not checked: The directory case starts with no prior object.
 
 <b>The envelope version is `1`. Otherwise it is junk</b>, not a sign that an upgrade is needed.
@@ -507,7 +507,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1033) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1093) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -522,7 +522,7 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1033)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1093)
 - app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
@@ -565,12 +565,12 @@ The segment counts as received <b>only after the last chunk has opened, the padd
 
 When an engine starts, <b>holding the engine lock, it deletes its own temporary files in its cache</b>.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1036) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1255) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 - Not checked: The test checks cleanup without observing lock ownership.
 
 In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old</b>, since another program may be writing a newer one.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1036)
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1255)
 - Not checked: Fresh and 90000-second-old files leave the exact cutoff open.
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
@@ -581,7 +581,7 @@ An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.
 
 - app: [incomplete transfers are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L191)
-- app: [answers cut short](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L175)
+- app: [answers cut short](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L177)
 
 … <b>doesn't use up the second fetch</b>.
 
@@ -802,7 +802,7 @@ If the listing is empty, <b>create `devices/v1/directory` sealed with `K`, with 
 
 <b>It lists only this device's id.</b>
 
-- app: [rejoins during the first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1233) – The device has created the directory without having learned so. It finds that out before it takes another id.
+- app: [rejoins during the first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1256) – The device has created the directory without having learned so. It finds that out before it takes another id.
 
 <b>If the listing was nonempty or the create met a 412, fetch `devices/v1/directory`.</b>
 
@@ -959,7 +959,7 @@ A merge uploads the source graph's changes from this device's plaintext log, <b>
 <b>The bucket's credential comes in the same way, and then the device joins.</b>
 
 - app: [needs credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L72)
-- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L194) – The other device has the key and the credentials from iCloud Keychain.
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L234) – The other device has the key and the credentials from iCloud Keychain.
 - app: [joins with nothing typed](../../Nodal/NodalTests/GraphJoiningTests.swift#L105) – The key and the credentials came from iCloud Keychain.
 - Not checked: Only with a fake Keychain.
 
@@ -1017,7 +1017,7 @@ Because an item's data is a function of its account, <b>two devices never write 
 
 <b>The program that makes a key writes it</b>: `graph-syncd` for `ge sync`, or the app.
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L198)
 - app: [adds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L174)
 - Not checked: The tests observe the key without identifying the writing process.
 
@@ -1027,7 +1027,7 @@ Because an item's data is a function of its account, <b>two devices never write 
 
 The apps may read a key to show it, but <b>only after the device owner authenticates</b> (`LAContext`, `deviceOwnerAuthentication`).
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L574)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L645)
 - Not checked: The authentication callback is simulated.
 
 <a name="no-test-23"></a><b>The CLI never reads or writes keys.</b>
@@ -1129,8 +1129,8 @@ It <b>refuses a code with another character</b>, with another number of characte
 
 In version 1 <b>the app shows the code</b>, so that the owner can keep a copy outside iCloud, and takes one when it joins …
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L574)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L198)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L645)
 
 … <b>takes one when it joins a graph whose key isn't on the device</b>.
 
@@ -1138,11 +1138,11 @@ In version 1 <b>the app shows the code</b>, so that the owner can keep a copy ou
 
 <b>The sync settings of a graph here that lacks its key (`key needed`) take one too, and store it.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L617)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L688)
 
 <b>The field uses the system's own secure text entry</b>, like that of a password: what is entered can't be seen, other programs can't …
 
-- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L733) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
+- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L804) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
 - Not checked: The UI test checks secure entry without probing accessibility or Mac event input.
 
 <a name="no-test-24"></a><b>`ge` never takes a code.</b>
@@ -1168,11 +1168,11 @@ For a graph that is here already, <b>the key id must equal the recorded `sync_st
 
 When the app enables sync for a graph, <b>it offers once to show the key code</b> so that the owner can save it outside iCloud.
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L198)
 
 <b>The owner can skip this, and the code stays available in settings.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L617)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L688)
 - Not checked: Later availability is checked without skipping the prompt.
 
 <a name="no-test-25"></a><b>The prompt says what losing every copy of the key costs</b>: the history survives on the devices, but the content of every blob that no device holds is lost.
@@ -1187,13 +1187,13 @@ The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says inst
 `ge sync status` and the sync page <b>show, for each graph, its key id</b> and whether the key is needed.
 
 - ge: **no test**
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L198)
 - Not checked: The settings model is checked without the rendered id.
 
 … <b>whether the key is needed</b>.
 
 - ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1133)
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L617)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L688)
 
 ## [A lost or stolen device](../../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device)
 

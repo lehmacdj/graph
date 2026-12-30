@@ -76,7 +76,7 @@
 
 - ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L136)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L381)
-- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L625) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
+- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L640) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 - shared case: [concurrent add survives](../../docs/storage-sync-vectors/merge.json#L156)
 
 <b>Concurrent renames of one edge, or concurrent moves, therefore leave both new edges.</b>
@@ -95,7 +95,7 @@ An add that the user asks for, such as inserting an edge or adding a node, <b>wr
 <b>A write that only makes sure a fact exists writes nothing when it already exists.</b>
 
 - ge: [adds the system nodes once](../../cli/src/DAL/Log/LabelsSpec.hs#L22)
-- app: [system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L54)
+- app: [system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L69)
 - app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L467)
 
 A command that rearranges facts (merging, renaming, moving or deduplicating) <b>never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in the two cases that `mg` needs</b>.
@@ -222,18 +222,18 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 <b>A typed text is converted to NFC and matched by its SHA-256 hash</b>, through the index on the hashes of current versions.
 
 - ge: [doesn't read a text over 64 KiB, and finds its label](../../cli/src/DAL/Log/LabelsSpec.hs#L243)
-- app: [long label texts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L284)
+- app: [long label texts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L299)
 
 <b>Readers compare plain labels by hash, count twins as one label and read them together.</b>
 
 - ge: **no test**
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L443)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L458)
 - Not checked: Nothing formal defines what a reader shows for twins.
 
 A writer uses one of them, <b>the one whose id comes first in code point order</b>.
 
 - ge: [uses the first of the plain labels with one text](../../cli/src/DAL/Log/LabelsSpec.hs#L181)
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L443)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L458)
 
 ## Definitions in [lean/Graph.lean](../../formalization/lean/Graph.lean)
 

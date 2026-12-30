@@ -230,7 +230,7 @@ Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 30
 
 <b>A `Date` header on responses</b>, which the engine uses to notice clock skew (see Identifiers and clocks).
 
-- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L217)
+- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L219)
 
 <a name="no-test-6"></a><b>Nothing in the protocol depends on whether a listing's start position is inclusive.</b>
 
@@ -339,7 +339,7 @@ So the first sync can write its first objects before <b>the next listing refuses
 
 <b>The devices of one Apple Account share one credential</b> (see Credentials).
 
-- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L194) – The other device has the key and the credentials from iCloud Keychain.
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L234) – The other device has the key and the credentials from iCloud Keychain.
 
 A service SAS for the container, <b>bound to a stored access policy of its own</b>, with the rights to read, create, write and list, and none to delete.
 
@@ -378,7 +378,7 @@ So <b>the message for a refused SAS names all three</b>, and the engine tries ag
 
 … <b>the engine tries again with backoff</b>.
 
-- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L958) – Failures are retried less and less often, until the bucket answers again.
+- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1177) – Failures are retried less and less often, until the bucket answers again.
 
 <b>What waits is sent once the SAS works.</b>
 
@@ -450,7 +450,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 <b>A lost response can also hide a successful write.</b>
 
-- app: [lost connections](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L135) – URLSession doesn't send a write again by itself: that would turn a write that took effect into a refused one.
+- app: [lost connections](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L137) – URLSession doesn't send a write again by itself: that would turn a write that took effect into a refused one.
 - app: [unclear writes](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L397) – A failure before the write, and one after it whose answer is lost.
 
 <b>After such a failure, back off and read the object again.</b>
@@ -477,7 +477,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 If the engine finds its own status absent, <b>it creates one with `If-None-Match: *` at once</b>, unless its `device` row says that the id is retired (see Who writes a status).
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L782) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1001) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Recreation and the create condition are tested separately.
 
@@ -529,7 +529,7 @@ A reader doesn't rely on that, since <b>a segment that a later program merges ca
 
 Element 5 holds <b>each change as a CBOR byte string of its original encoding</b>, so that a reader can skip one alone.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1526)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
 - shared case: [operation not bytes](../../docs/storage-sync-vectors/operations.json#L3734) – An operation that isn't in a byte string.
 - shared case: [operations that dont apply](../../docs/storage-sync-vectors/operations.json#L3369) – One of an unknown version, one with an unknown key and an invalid one, before a valid one that applies. The bytes of all of them are kept.
 
@@ -545,7 +545,7 @@ Element 5 holds <b>each change as a CBOR byte string of its original encoding</b
 
 … <b>no writer writes one</b>.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1526)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
 
 A segment's plaintext is <b>at most 4 GiB (4,294,967,296 bytes)</b>, and a larger segment is invalid.
 
@@ -589,7 +589,7 @@ A reader fetches a segment with <b>one `GET`, or with ranged `GET`s so that an i
 
 <b>An abandoned fetch leaves only a cache file.</b>
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1036) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1255) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 
 ### [How readers check a segment](../../docs/storage-sync-next/object-storage.md#how-readers-check-a-segment)
 

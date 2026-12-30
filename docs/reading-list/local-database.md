@@ -332,7 +332,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
 
 - app: [renewal](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L536) – Renewing keeps a request, tells nobody, and brings none back.
-- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2095)
+- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2280)
 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
@@ -348,7 +348,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 INTEGER: <b>when the engine last finished a complete listing and had read every segment in it</b>.
 
 - app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L808) – Any step of a listing fails, and nothing is recorded or reported wrongly.
-- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L932) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
+- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1151) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
 
 1: <b>the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own</b>.
 
@@ -409,7 +409,7 @@ After each complete listing, <b>the engine takes out those that are no longer mi
 INTEGER: <b>when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds</b>.
 
 - app: [notes progress](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L40) – A long upload is noted at most every 30 seconds, without waking anybody.
-- app: [slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L749) – The listing goes on for longer than the command waits without news, and the command that asked for it is gone. The next one goes on with the same listing.
+- app: [slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L772) – The listing goes on for longer than the command waits without news, and the command that asked for it is gone. The next one goes on with the same listing.
 
 INTEGER: <b>the time in ms at which a client that asked this device to rejoin last said that it waits</b>
 
@@ -441,7 +441,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 
 <b>The engine adds each notice once and keeps the latest 50.</b>
 
-- app: [latest notices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1503)
+- app: [latest notices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1551)
 
 <b>It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.</b>
 
@@ -479,7 +479,7 @@ So <b>any device, and any copy of its directory, can bring back what the bucket 
 <b>Every write makes a change in both modes, and the writer posts the change notification in both</b>, since another program may have the graph open.
 
 - ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L734) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
-- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1074)
+- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1089)
 - Not checked: The notification is tried only in local graphs.
 
 Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id`</b>, and sets `first_sync_pending = 1`.

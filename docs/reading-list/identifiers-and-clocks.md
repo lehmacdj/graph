@@ -357,27 +357,27 @@ The Mac's next edit has the right time again, since <b>a state that is far ahead
 
 <b>The engine records the offset between its clock and the `Date` header</b> of object-storage responses, in `sync_state.clock_offset_ms`.
 
-- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L217)
-- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1512) – A difference of a few seconds isn't worth a write, unless the warning comes or goes with it.
+- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L219)
+- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1560) – A difference of a few seconds isn't worth a write, unless the warning comes or goes with it.
 - Not checked: Measurement and storage are tested separately.
 
 The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2790)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L164)
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L273)
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
 
 <b>The warning is computed from that number and goes by itself</b>, so there is nothing to dismiss.
 
 - ge: **no test**
-- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1512)
+- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1560)
 - Not checked: Returning to the threshold updates storage without checking the displayed warning disappears.
 
 It says that this device's <b>edits will show a time that is wrong by about that much</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2790)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L164)
-- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L683) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L273)
+- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L703) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
 
 <a name="no-test-7"></a><b>It is never used to stamp changes.</b>
 

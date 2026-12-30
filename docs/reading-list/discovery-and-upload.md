@@ -66,7 +66,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 <b>The device's own log is read like any other, since a copy of its database may write there.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1305) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1542) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
 
 <b>Fetches and applies every listed segment that it hasn't read, also one that ends above the count</b> (see Writing and applying changes).
 
@@ -129,7 +129,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 <b>If the system kills the program instead, the next discovery fetches again what wasn't stored yet.</b>
 
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1258) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1495) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
 
 A listed segment that answers 404 is gone, for example because the user deleted a damaged one: <b>the engine lists that log again, at once the first time and then with a second between tries</b>, and gives up on the log for this discovery after 30 seconds.
 
@@ -153,7 +153,7 @@ A listed segment that answers 404 is gone, for example because the user deleted 
 <b>A listing also fails if a continuation token comes twice or 1,000 pages in a row are empty</b>, since it could go on for ever, and the engine sends no edits while it lists.
 
 - app: [endless listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L292) – A listing that would never end fails. Until then the engine sends no edits.
-- app: [edits go though no listing works](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L727) – A listing that would never end is reported, and isn't taken for complete. The edits go in the same cycle, and the next one lists again.
+- app: [edits go though no listing works](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L946) – A listing that would never end is reported, and isn't taken for complete. The edits go in the same cycle, and the next one lists again.
 - app: [report after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1104) – Without the bucket, uploads of files wait, so that they are counted.
 
 A listing may take any time, for example if the device sleeps meanwhile: version 1 deletes nothing, so <b>the listing only lacks what came since it began, and a later one finds that</b>.
@@ -188,11 +188,11 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 
 <b>One that can't be fetched at all does, since the changes that seem to be missing could be in it.</b>
 
-- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L932) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
+- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1151) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
 
 <b>The engine then reports no losses, and `last_error` names the object and the error.</b>
 
-- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L932)
+- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1151)
 
 <b>It also compares the marks of the changes that aren't sent with the index by which they are found (`change_not_sent`), and sends what a damaged index hid.</b>
 
@@ -339,7 +339,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>Neither does one whose device is paused or retired, or whose first-sync check is pending</b>.
 
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1010)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1229)
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - Not checked: The tests do not check discovery requests while paused.
 
@@ -393,13 +393,13 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>the app goes to the background, or the service is asked to stop.</b>
 
-- app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1085) – A second stop doesn't cut the last upload short.
+- app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1304) – A second stop doesn't cut the last upload short.
 - app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161) – The app goes to the background and comes back. What it sent at last is announced.
 - Not checked: The actual iOS lifecycle callback is unchecked.
 
 <b>Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair).</b>
 
-- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L988) – Nothing is sent or read while something else has to come first.
+- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1207) – Nothing is sent or read while something else has to come first.
 - app: [sends nothing before it knows](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L839) – Nothing is sent before the marks are set.
 
 <b>They also wait while the engine lacks the graph's key, while the first-sync check is pending</b>, and while the database is migrated.
@@ -409,7 +409,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>Take the changes that aren't sent, in the order of their local numbers.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1526)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
 
 <b>Leave out each change whose stored bytes no longer give its id</b>, each change of this device that fails validation (see Unknown and invalid …
 
@@ -417,7 +417,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 … <b>each change of this device that fails validation</b> …
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2122) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 
 … <b>each that waits for a blob file which can't be read</b> …
 
@@ -466,7 +466,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 … <b>rejoining under a new device id starts a new log</b>.
 
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1156) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1179) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>For each segment: first upload every blob that its changes name, that this device holds and that the bucket lacks, checking the blob's name with `HEAD`.</b>
 
@@ -484,7 +484,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>A set-data with inline content needs none.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1526)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
 
 <b>Write the status with the new count and the last ids</b> (see Devices and the directory: The status object), on the condition that it …
 
@@ -535,13 +535,13 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>If it is missing or junk, the engine first lists its own whole log and reads what it hasn't read, since a copy of this database may have written there.</b>
 
-- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L823) – After the status was lost, what a copy of this database wrote meanwhile is read, and the count goes on after it, so that others miss nothing.
+- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1042) – After the status was lost, what a copy of this database wrote meanwhile is read, and the count goes on after it, so that others miss nothing.
 - app: [own log is read from the start](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L234) – A copy of this device's database has written where this one had read its log already. After the status is lost, the whole log is read, before a new status covers it.
 
 <b>It then writes a new status, whose count goes on from the last position of the listed segments that it has read, or from the count that it last knew for its own log, whichever is higher.</b>
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L782) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
-- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L823)
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1001) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1042)
 - Not checked: The old position-based missing-status model uses a different recovery rule.
 
 <b>With neither, it starts from 0.</b> A name alone doesn't count, nor does a segment that is invalid or of an …
@@ -555,7 +555,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>While a listed segment can't be fetched, the device writes no status and tries again.</b>
 
-- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L823)
+- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1042)
 
 <b>The new status takes over the last ids that the `device` table holds for this device, so that a known loss isn't forgotten.</b>
 
@@ -563,12 +563,12 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>`read_to` of the own log moves to the new count with it.</b>
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L782)
-- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L823)
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1001)
+- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1042)
 
 <b>A failed upload is tried again after 30 seconds, then after twice as long each time, up to an hour, as for blobs.</b>
 
-- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L958) – Failures are retried less and less often, until the bucket answers again.
+- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1177) – Failures are retried less and less often, until the bucket answers again.
 - Not checked: The one-hour ceiling is unchecked.
 
 <b>Each segment that fails has a backoff of its own, which its changes keep.</b>
@@ -582,7 +582,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>When the app comes to the foreground, or the user asks for a sync, the engine tries again at once.</b>
 
-- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L958)
+- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1177)
 - Not checked: Foregrounding is unchecked.
 
 <b>A failure that doesn't concern the segment's changes, such as a lost connection or a refused credential, shows as the sync's error, without an `upload blocked` notice.</b>

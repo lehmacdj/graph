@@ -25,12 +25,12 @@
 <b>Retiring shows a device as gone and stops it from syncing under that id.</b>
 
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196) – Only element 7 changes, also in a status with elements that nobody knows yet.
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1010)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1229)
 
 <b>Silent devices are shown as inactive</b> and are never retired automatically.
 
 - ge: **no test**
-- app: [silent devices](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1914) – The user is to see that nothing came from it for long, and nothing more happens to it.
+- app: [silent devices](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1934) – The user is to see that nothing came from it for long, and nothing more happens to it.
 
 … <b>never retired automatically</b>.
 
@@ -65,7 +65,7 @@
 <b>Taking it back. When the program stops waiting, because it was interrupted, reached a limit of its own or found the graph paused, it deletes the request.</b>
 
 - app: [interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L568)
-- app: [paused meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1602) – A pause before the engine got to the request. The command takes it back, unless the graph is resumed before the command looks.
+- app: [paused meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1625) – A pause before the engine got to the request. The command takes it back, unless the graph is resumed before the command looks.
 - Not checked: A command's own deadline is unchecked here.
 
 <a name="no-test-2"></a><b>If the engine has carried it out by then, the program reports that instead.</b>
@@ -100,7 +100,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>A rejoin needs no such note, as its check and the new id are one transaction.</b>
 
-- app: [one ID for a request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1185) – The request goes with the old id, so a stop gives no second new one.
+- app: [one ID for a request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1208) – The request goes with the old id, so a stop gives no second new one.
 
 <b>A request that is gone. If a waiting program finds its request gone and not carried out, it fails with `request-dropped`, which says to try again.</b>
 
@@ -114,17 +114,17 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>It looks at the entry in the transaction in which the write begins.</b>
 
-- app: [paused before the service hears](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2527) – The service hasn't heard of the pause yet, so its engine still runs. It carries out no request then.
+- app: [paused before the service hears](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2712) – The service hasn't heard of the pause yet, so its engine still runs. It carries out no request then.
 - Not checked: The entry is checked again but the transaction boundary is unchecked.
 
 <b>An engine of the service that can't read the configuration carries out no request either.</b>
 
-- app: [requests without the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1933) – Nobody can tell whether the graph is paused then. The engine goes on syncing, and carries out what was asked once it can read the file again.
+- app: [requests without the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1953) – Nobody can tell whether the graph is paused then. The engine goes on syncing, and carries out what was asked once it can read the file again.
 
 <b>Forgetting the old bucket drops every request that was made for it, and a command that still waits says to look again</b> (`look-again`).
 
 - app: [waits through a move](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L481) – The command goes on waiting, since it hasn't seen the short pause of a move. What was asked for in the old bucket isn't done in the new one.
-- app: [open when the graph is merged](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1407) – The engine hasn't got to the request when the graph is merged. It goes, and nothing is carried out in the target.
+- app: [open when the graph is merged](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1430) – The engine hasn't got to the request when the graph is merged. It goes, and nothing is carried out in the target.
 
 ## [Retiring another device](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#retiring-another-device)
 
@@ -172,7 +172,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>The client waits for the result, as it waits for a blob, and reports it.</b>
 
-- app: [retires another device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1850)
+- app: [retires another device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1870)
 
 <b>The retired device's log stays in the bucket as history, and the id stays in the directory.</b>
 
@@ -196,13 +196,13 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>`ge sync retire <dir>` without a device, or "Retire this device" on the sync page, takes the device out of the graph for good.</b>
 
 - ge: **no test**
-- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1962)
+- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1982)
 - Not checked: The sync page action is unchecked.
 
 <b>First the engine uploads and announces everything that isn't sent, which needs the network.</b>
 
 - app: [retires this](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L436) – What isn't sent goes first.
-- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1962)
+- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1982)
 
 <b>That includes each file in `sync_state.missing_files` that is here again, although no change is marked as not sent for it.</b>
 
@@ -210,53 +210,53 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>It also finishes a repair that is asked for or under way.</b>
 
-- app: [during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L863) – The bucket has the change and lacks its file, and the repair is about to send it.
+- app: [during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L886) – The bucket has the change and lacks its file, and the repair is about to send it.
 - model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>Then it makes a complete listing, so that `missing_changes` tells what the bucket lacks now, and not at the last daily listing: afterwards the user may erase the device, and nobody can notice any more.</b>
 
-- app: [bucket lacks a change that no listing has shown](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L595) – The daily listing is due, and would show it.
-- app: [mark damaged since the last listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L579) – Neither the table nor its index says any more that the edit isn't sent.
-- app: [listing finds an unsent edit](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L638) – The listing finds an edit that the index lacks. That is sent, and listed again.
-- app: [waits for the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L652) – An engine that has just looked lists at once, and one that is offline goes on waiting.
-- app: [stop before the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L697) – The engine stops before the listing that is due, and the next one makes it.
-- app: [stop after the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L680) – The command is killed after the listing. The next one doesn't go by that.
-- app: [listing from long ago](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L733) – A command is stopped for days between the listing and its next look.
+- app: [bucket lacks a change that no listing has shown](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L618) – The daily listing is due, and would show it.
+- app: [mark damaged since the last listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L602) – Neither the table nor its index says any more that the edit isn't sent.
+- app: [listing finds an unsent edit](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L661) – The listing finds an edit that the index lacks. That is sent, and listed again.
+- app: [waits for the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L675) – An engine that has just looked lists at once, and one that is offline goes on waiting.
+- app: [stop before the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L720) – The engine stops before the listing that is due, and the next one makes it.
+- app: [stop after the listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L703) – The command is killed after the listing. The next one doesn't go by that.
+- app: [listing from long ago](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L756) – A command is stopped for days between the listing and its next look.
 - other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831) – Asks for something and waits, as a command does.
 
 <b>Without `--force`, retiring is refused while the bucket is known to lack a change that this device holds (`sync_state.missing_changes`), also if the user dismissed that notice.</b>
 
 - ge: **no test**
-- app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L493) – It is marked as sent, so only what the last complete listing showed says that it is missing.
-- app: [bucket turns out to lack a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L513) – The engine finds out while the command waits.
-- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2246) – The last complete listing didn't find a change in the bucket that this device holds.
-- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L251) – Repairing the bucket comes first, and the page says so with its own names.
+- app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L511) – It is marked as sent, so only what the last complete listing showed says that it is missing.
+- app: [bucket turns out to lack a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L536) – The engine finds out while the command waits.
+- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2431) – The last complete listing didn't find a change in the bucket that this device holds.
+- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L322) – Repairing the bucket comes first, and the page says so with its own names.
 - other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831)
 
 <b>If a repair is asked for or under way, the command waits for it first and looks at `missing_changes` after it.</b>
 
 - ge: **no test**
-- app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L493)
+- app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L511)
 - Not checked: Only a repair that is asked for is tried, not one under way.
 
 <b>The command says how many such changes there are and that this device may hold the only copy, and names `ge sync repair`.</b>
 
 - ge: **no test**
-- app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L493)
-- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2246)
+- app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L511)
+- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2431)
 
 <b>If a newer program has written to the bucket, no listing can tell what is missing, so retiring is refused without `--force` (`upgrade-needed`).</b>
 
-- app: [newer format in the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L609) – No listing can tell then what the bucket lacks, so what is known stays until a repair, and nothing confirms that everything is sent.
+- app: [newer format in the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L632) – No listing can tell then what the bucket lacks, so what is known stays until a repair, and nothing confirms that everything is sent.
 
 <b>The command waits and shows progress.</b>
 
-- app: [runs](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1630)
+- app: [runs](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1653)
 - Not checked: The callback is checked, not the displayed progress.
 
 <b>If it cannot upload, it says how many changes are not uploaded yet, or that the repair hasn't ended, and the device is not retired.</b>
 
-- app: [change that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1075) – The device isn't retired, and the user learns why.
+- app: [change that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1098) – The device isn't retired, and the user learns why.
 - Not checked: The repair-specific explanation is unchecked.
 
 <b>Interrupting the command while it waits leaves the device live.</b>
@@ -272,7 +272,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 … <b>in a transaction that checks this again, `missing_changes` included</b> …
 
 - ge: **no test**
-- app: [bucket lacks a change just before the request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L555) – The transaction that asks looks again.
+- app: [bucket lacks a change just before the request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L578) – The transaction that asks looks again.
 
 … <b>the database still has the device id that it had when the command started</b>.
 
@@ -285,11 +285,11 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>A request without `--force` first deletes a forced one that is still there.</b>
 
-- app: [interrupted force](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L471) – Nobody waits for the forced request any longer, and now the user wants all sent.
+- app: [interrupted force](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L489) – Nobody waits for the forced request any longer, and now the user wants all sent.
 
 <b>If someone asks for a repair before the engine has carried out the request, the request ends with `repair-requested`, and the user can try again.</b>
 
-- app: [repair after the request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L911) – A repair that is asked for after the request comes first again.
+- app: [repair after the request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L934) – A repair that is asked for after the request comes first again.
 
 <b>The engine writes its own status with element 7 set to `[now, own device]`, and the device is then retired, as below.</b>
 
@@ -299,12 +299,12 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>`ge sync retire <dir> --force` skips the upload.</b>
 
 - ge: **no test**
-- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2050) – The change is written before the engine can send it.
+- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2235) – The change is written before the engine can send it.
 
 <b>It doesn't refuse because of changes that the bucket is known to lack.</b>
 
 - ge: **no test**
-- app: [forced while the bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L525)
+- app: [forced while the bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L548)
 - Not checked: The case that only it helps, a change whose stored bytes are damaged, isn't tried.
 
 <b>The changes not yet uploaded stay only in this database, and the directory stays a readable graph.</b>
@@ -313,40 +313,40 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>A later rejoin uploads the changes.</b>
 
-- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2050)
+- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2235)
 - model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>While `sync_state.repair` is 1, no status may be written, so `--force` waits until the repair has marked what the bucket lacks.</b>
 
-- app: [during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L863)
+- app: [during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L886)
 
 <b>`--force` still requires the status write.</b>
 
-- app: [failed status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L925) – Only what is known is said.
+- app: [failed status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L948) – Only what is known is said.
 
 <b>If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one</b>.
 
-- app: [failed status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L925)
+- app: [failed status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L948)
 - Not checked: The alternative of retiring remotely is unchecked.
 
 <b>The command reads the status again before retrying, also after a refused write.</b>
 
-- app: [refused write](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L962) – A refused write can be one that took effect, and then nobody can say.
+- app: [refused write](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L985) – A refused write can be one that took effect, and then nobody can say.
 - Not checked: The test requires uncertainty after a refused retry, not a specific read sequence.
 
 <b>If the command cannot confirm the outcome, it says “Couldn't confirm whether this device was retired. Check its status after reconnecting” (`retirement-unconfirmed`).</b>
 
-- app: [failed status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L925)
-- app: [refused write](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L962)
+- app: [failed status](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L948)
+- app: [refused write](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L985)
 
 <b>It stays in this database as not sent.</b>
 
-- app: [edit meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L852) – Another program writes between the last upload and the retirement.
+- app: [edit meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L875) – Another program writes between the last upload and the retirement.
 
 <b>If there are such changes, with or without `--force`, the command ends by saying how many, and that they are lost if this device is erased before it rejoins.</b>
 
 - app: [forced](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L453)
-- app: [edit meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L852)
+- app: [edit meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L875)
 - Not checked: Without force only the count is checked.
 
 <b>It says the same of files in `missing_files` that are here, and of a repair that hasn't ended, since the bucket can then lack changes or files that only this device has.</b>
@@ -356,12 +356,12 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>Such a repair stays asked for, and goes on after a rejoin.</b>
 
-- app: [during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L863)
+- app: [during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L886)
 
 <b>The command also counts the changes that the bucket is known to lack and that this device holds.</b>
 
 - ge: **no test**
-- app: [forced while the bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L525)
+- app: [forced while the bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L548)
 - other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831)
 
 <a name="no-test-3"></a><b>Since they are marked as sent, a rejoin alone doesn't send them: they need `ge sync repair` after it.</b>
@@ -388,19 +388,19 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>It stops syncing. The engine neither uploads nor downloads, and runs only to watch for a request to rejoin.</b>
 
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1010)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1229)
 - app: [uploads end after retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L315) – An upload that began although the device was retired already ends with the next cycle.
-- app: [runs](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1630)
+- app: [runs](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1653)
 
 <b>It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes that weren't sent are kept here until it rejoins`.</b>
 
 - app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1056)
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1010)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1229)
 - Not checked: The persisted error, date and retiring device label are unchecked.
 
 <b>What is here already still applies. Received changes that wait for an update apply when they can, since that needs no bucket.</b>
 
-- app: [applies after an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1095) – A change came while the program was too old for it. It is here already, so the graph would lack it for no reason if a retired device didn't apply it after the update.
+- app: [applies after an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1118) – A change came while the program was too old for it. It is here already, so the graph would lack it for no reason if a retired device didn't apply it after the update.
 
 <b>A client that wants a file gets the error `device-retired`, which names `ge sync rejoin`, and doesn't wait.</b>
 
@@ -416,7 +416,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>Only a device that was retired while it was still joining goes on refusing edits</b>, since its graph is incomplete.
 
 - ge: **no test**
-- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1333) – It writes no live status, goes on refusing edits, and after a rejoin reads on from what it has.
+- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1356) – It writes no live status, goes on refusing edits, and after a rejoin reads on from what it has.
 
 <b>`ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.</b>
 
@@ -445,31 +445,31 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>The engine gives the database a new random device id and deletes `sync_state.rejoin_requested` in one transaction, and flushes it.</b>
 
-- app: [one ID for a request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1185)
+- app: [one ID for a request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1208)
 - model: [controls](../../formalization/test_retiring.py#L448)
 - Not checked: Randomness is unchecked.
 
 <b>So a crash never makes it take two new ids for one request.</b>
 
-- app: [one ID for a request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1185)
+- app: [one ID for a request](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1208)
 
 <b>It then syncs like any device: it writes the new id into the directory, creates its status, and uploads what isn't sent.</b>
 
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1156) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1179) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>The graph, its changes and their ids stay as they are.</b>
 
-- app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1217) – Of two copies with one id, both stop, and each can rejoin with an id of its own.
+- app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1240) – Of two copies with one id, both stop, and each can rejoin with an id of its own.
 - Not checked: The final set is checked, not byte-for-byte preservation at rejoin.
 
 <b>If the engine knows that the directory has an unknown format version, it refuses with `upgrade-needed`.</b>
 
-- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1284) – The new id couldn't be added to such a list.
+- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1307) – The new id couldn't be added to such a list.
 - app: [known newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L186) – The engine has seen that a newer program changed the list, and is offline now.
 
 <b>If it can't tell, for example without a network, it goes ahead.</b>
 
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1156)
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1179)
 
 <a name="no-test-4"></a><b>The reason why a rejoin failed is in `last_error`.</b>
 
@@ -478,26 +478,26 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>The old id keeps its status, and both show the same name, so their short ids tell them apart.</b>
 
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196)
-- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1123) – A device that isn't retired, such as a copy that is to be told from its original.
+- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1146) – A device that isn't retired, such as a copy that is to be told from its original.
 - Not checked: The two labels are not compared after a retired rejoin.
 
 <b>A device that isn't retired can do the same, for example to tell a copy from its original</b> (see Copies and device identity).
 
-- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1962)
+- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1982)
 
 <b>Its old id then stays live until the user retires it.</b>
 
-- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1123)
+- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1146)
 
 <b>While `sync_state.first_sync_pending` is set, a request to retire or to rejoin waits until the first-sync check has ended, also with `--force`</b>.
 
-- app: [rejoins during the first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1233) – The device has created the directory without having learned so. It finds that out before it takes another id.
+- app: [rejoins during the first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1256) – The device has created the directory without having learned so. It finds that out before it takes another id.
 - model: [controls](../../formalization/test_retiring.py#L448)
 - Not checked: The lost-reply case checks rejoin only.
 
 <b>If the check stops the device with `graph-already-exists`, the engine drops the request, and the command fails with that error, which names the merge.</b>
 
-- app: [refused first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1263) – The first-sync check stops the device, and the requests go.
+- app: [refused first sync](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1286) – The first-sync check stops the device, and the requests go.
 - Not checked: The merge suggestion is unchecked.
 
 <b>No status may be written before the check has ended.</b>
@@ -507,50 +507,50 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>While the device is still joining, it can retire itself and can rejoin.</b>
 
-- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1333)
+- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1356)
 
 <b>It first writes its id into the directory, as before any status.</b>
 
-- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1333)
+- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1356)
 - Not checked: Directory membership is checked after retirement, not the order.
 
 <b>It needs no complete listing, since it takes no edits before the join ends.</b>
 
-- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1333)
+- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1356)
 
 <b>Another device can't retire it, since it has no status until the join ends (`device-has-no-status`).</b>
 
-- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1333)
+- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1356)
 
 <b>A retired one keeps the incomplete graph that it has, and after a rejoin it goes on reading the history.</b>
 
-- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1333)
+- app: [while joining](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1356)
 
 <b>While the entry names another place than the database, retiring this device, retiring another one and rejoining all refuse with `remote-changed`</b> (see Rebuilding and recovery: The place of a graph).
 
-- app: [rejoins only in its place](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1141) – The entry names another bucket. As a new device, the graph would sync no more than before, so it is refused at once, and no engine carries out a request that is there.
+- app: [rejoins only in its place](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1164) – The entry names another bucket. As a new device, the graph would sync no more than before, so it is refused at once, and no engine carries out a request that is there.
 - Not checked: Only rejoining is tried.
 
 <b>On a paused graph, retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`</b>, as the repair does.
 
-- app: [pauses](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1576)
+- app: [pauses](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1599)
 - Not checked: The resume hint is unchecked.
 
 <b>If the graph is paused before the engine has carried out such a request, a command that still waits for it takes it back and fails in the same way.</b>
 
-- app: [paused meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1602)
+- app: [paused meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1625)
 
 ## [Pausing](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#pausing)
 
 <b>`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again.</b>
 
 - ge: **no test**
-- app: [pauses and resumes](../../Nodal/NodalTests/SyncSettingsTests.swift#L216)
+- app: [pauses and resumes](../../Nodal/NodalTests/SyncSettingsTests.swift#L287)
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L709) – A symbolic link, and other capitals on a volume that ignores them.
 
 <b>The device keeps its id, its place in the graph and its key.</b>
 
-- app: [pauses](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1576)
+- app: [pauses](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1599)
 - Not checked: Key retention is unchecked.
 
 <b>Its changes wait in its database.</b>
@@ -559,27 +559,27 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>When it resumes, it catches up like any device that was away.</b>
 
-- app: [pauses](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1576)
+- app: [pauses](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1599)
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L709)
 
 <b>The command sets the flag and waits for the engine lock as a recovery does</b>.
 
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L709)
-- app: [resumed while a pause waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1267) – `pause` doesn't say that the graph is paused when it isn't any more.
+- app: [resumed while a pause waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1287) – `pause` doesn't say that the graph is paused when it isn't any more.
 
 <b>Then it reads the entry once more, and says that the graph is paused, or that another command has ended the pause (`pause-ended`, exit status 1).</b>
 
-- app: [resumed while a pause waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1267)
+- app: [resumed while a pause waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1287)
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>An engine that gets the lock later sees the flag and lets go.</b>
 
-- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2413) – The service hears of nothing here, and reads the entry itself once it has the lock.
+- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2598) – The service hears of nothing here, and reads the entry itself once it has the lock.
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>If the command doesn't get the lock in time, it fails with `sync-service-busy`, says that something may still be syncing, and the flag stays set.</b>
 
-- app: [rebuild gives up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1211) – The service doesn't let go of the graph, so the entry is as it was.
+- app: [rebuild gives up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1231) – The service doesn't let go of the graph, so the entry is as it was.
 - Not checked: The timeout message is unchecked.
 
 <b>Only `ge sync pause` sets the flag, and only `ge sync resume` clears it.</b>
@@ -595,12 +595,12 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>A recovery's mark stops syncing in the same way.</b>
 
-- app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1316) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
+- app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1336) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
 
 <b>While an entry has one, every command that refuses on a paused graph refuses too, and names `ge sync resume`.</b>
 
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L192) – Whatever refuses on a paused graph refuses here too, and names the way out.
-- app: [interrupted recovery](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1280) – A recovery was interrupted. Everything that needs an engine refuses and names the way out, and a rebuild, which needs none, says why the graph still doesn't sync.
+- app: [interrupted recovery](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1300) – A recovery was interrupted. Everything that needs an engine refuses and names the way out, and a rebuild, which needs none, says why the graph still doesn't sync.
 - Not checked: The test covers a rebuild mark with move, merge and device requests.
 
 <b>A paused engine neither uploads nor downloads</b>.
@@ -611,7 +611,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>`ge sync status` and the sync page show "paused since \<date\>".</b>
 
 - ge: **no test**
-- app: [pause and rebuild, in Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1173)
+- app: [pause and rebuild, in Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1193)
 - Not checked: The sync page's date is unchecked.
 
 <b>The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while.</b>

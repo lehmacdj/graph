@@ -130,7 +130,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless.</b>
 
-- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2108) – What an invalid change names as its previous one doesn't count.
+- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2156) – What an invalid change names as its previous one doesn't count.
 - Not checked: A change waiting for an upgrade is unchecked.
 
 <b>A writer names at most 50,000 ids, so that the status stays below 1 MiB.</b>
@@ -157,7 +157,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 <b>It is the status object's `LastModified`.</b>
 
 - ge: **no test**
-- app: [state, in Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1552) – What the app shows, through the life of a device.
+- app: [state, in Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1575) – What the app shows, through the life of a device.
 
 <b>Later elements have to pass only the checks that every CBOR object must pass, such as the depth limit of 16, and a later version must stay within those.</b>
 
@@ -266,7 +266,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>A device that still syncs writes its own again: a discovery that finds it missing or junk makes a status write due at once.</b>
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L782) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1001) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 
 ## [The directory](../../docs/storage-sync-next/devices-and-the-directory.md#the-directory)
 
@@ -325,7 +325,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 … <b>joining and rejoining refuse with the same report</b>.
 
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L301) – Nothing is created, and nothing is written to the bucket.
-- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1284) – The new id couldn't be added to such a list.
+- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1307) – The new id couldn't be added to such a list.
 
 <b>Checks. The envelope opens as kind 6.</b> The plaintext is in the encoding of Operations (Encoding and Decoding), with …
 
@@ -383,7 +383,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>A device writes its id into the directory when it joins, before its first status.</b>
 
 - app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1156) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1179) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>It adds its own id, if it is missing, before any other status write.</b>
 
@@ -468,7 +468,7 @@ Before a program writes a name into a status, <b>it removes every U+0000</b> and
 The short id of a device is <b>the first six hex digits of its device id</b>.
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1123) – A device that isn't retired, such as a copy that is to be told from its original.
+- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1146) – A device that isn't retired, such as a copy that is to be told from its original.
 
 <b>Names are shown trimmed</b>, and an empty name shows as the short id.
 

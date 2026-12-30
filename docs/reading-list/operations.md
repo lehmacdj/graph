@@ -767,7 +767,7 @@ When present, <b>its SHA-256 hash must be key 2</b> and its length must be key 3
 <b>A set-data with key 4 needs no blob.</b>
 
 - ge: **no test**
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1526)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1574)
 
 A writer that writes such a set-data <b>uploads the blob first, whatever its size</b>.
 
@@ -832,17 +832,17 @@ The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes
 <b>Writers refuse a change that is larger than 512 MiB</b> (536,870,912 bytes).
 
 - ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L265)
-- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1474) – By the actions, as soon as they are too large, and by the whole size at the end.
+- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1522) – By the actions, as soon as they are too large, and by the whole size at the end.
 
 <b>They refuse it with a readable error that keeps the code `change-too-large`.</b>
 
 - ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L265)
-- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1474)
+- app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1522)
 
 <b>They warn above 64 MiB</b> (see Writing and applying changes: Long transactions).
 
 - ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L747)
-- app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1454) – What the change has besides its actions counts too.
+- app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1502) – What the change has besides its actions counts too.
 - Not checked: The tests use configured thresholds.
 
 <b>A segment targets 4 MiB.</b>

@@ -85,7 +85,7 @@ This also holds when <b>the broken field is the kind of an action that has an un
 
 … <b>sent and merged like any other</b>.
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2122) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 - Not checked: Selection for upload does not check byte preservation after a merge.
 
 <b>Its timestamp does not move the clock</b>, and it gives no node any time.
@@ -114,7 +114,7 @@ That includes <b>one which a copy of this database wrote and which a repair or a
 
 <b>Invalid changes of other devices are sent as they are.</b>
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2122)
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170)
 - Not checked: Only the numbers selected for the segment are checked.
 
 So is <b>one that this device wrote under an earlier device id</b>, before `ge sync add`, a merge or a rejoin, since nothing tells it from another device's.
@@ -127,7 +127,7 @@ So is <b>an own change that waits for an update</b>, which this program can't re
 
 <b>It keeps back only the one that fails, and sends the others</b>, which can make other devices report it as missing or not sent yet.
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2122)
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2170)
 - Not checked: Only what the next segment would hold is checked, not that it is sent.
 
 <b>An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update.</b>
@@ -171,7 +171,7 @@ After the upgrade it applies by the ordinary rules, <b>or as nothing if the newe
 
 While changes wait, <b>`ge sync status` and the app show "N changes wait for an update", as one count</b>, since the program can't read which device wrote them, and the engine records …
 
-- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1733) – By their reasons: an update, or what the error says.
+- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1753) – By their reasons: an update, or what the error says.
 - app: **no test**
 - Not checked: Only command output is checked.
 
@@ -182,12 +182,12 @@ While changes wait, <b>`ge sync status` and the app show "N changes wait for an 
 
 After the upgrade, <b>the engine adds an `applied after update` notice, which says which devices' changes then applied</b>.
 
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L893) – Changes that waited for an update apply once the graph can be written.
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1112) – Changes that waited for an update apply once the graph can be written.
 - app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1010)
 
 <b>It stays until the user dismisses it.</b>
 
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L893)
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1112)
 - Not checked: One additional cycle checks persistence without dismissal.
 
 <a name="no-test-2"></a><b>There is no list of affected nodes.</b>

@@ -134,7 +134,7 @@ If the content of a URL changed, <b>a new import keeps the old edge beside the n
 - ge: [uses a variant for its extension, and the general type for the name](../../cli/src/Graph/TypeTree.hs#L393)
 - ge: [counts twins as one type](../../cli/src/Graph/TypeTree.hs#L405)
 - ge: [uses a variant that the user made for an extension](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L140)
-- app: [uses the type that is no variant](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L184)
+- app: [uses the type that is no variant](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L199)
 
 <b>Programs look for types in lowercase and without parameters</b>, and for extensions in lowercase and without the dot.
 
@@ -147,12 +147,12 @@ If the content of a URL changed, <b>a new import keeps the old edge beside the n
 
 - ge: [makes one node for a type, with its names and what it is a kind of](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L107)
 - ge: [makes a type with its names and all that it is a kind of](../../cli/src/Graph/TypeTree.hs#L424)
-- app: [first data gets its type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L149)
+- app: [first data gets its type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L164)
 
 After that, the graph counts, and <b>no program puts back what the user removed</b>.
 
 - ge: **no test**
-- app: [uses the type that is no variant](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L184)
+- app: [uses the type that is no variant](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L199)
 
 For a type without a node, the table counts for its own edges, so that <b>a type is judged the same just before and just after its node is made</b>.
 
@@ -191,7 +191,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 
 - ge: [gives data its type when a node gets its first data](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L80)
 - ge: [gives imports their types, and finds a node with the content and the type](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L186)
-- app: [first data gets its type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L149)
+- app: [first data gets its type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L164)
 
 <b>A program that finds a type only to show some data never stores it.</b>
 
@@ -202,7 +202,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 
 - ge: [gives none to what holds a label's name, or by sd or swd](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L95)
 - ge: [gives data its type when a node gets its first data](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L80)
-- app: [labels and typed nodes get no type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L237)
+- app: [labels and typed nodes get no type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L252)
 - Not checked: The app's test has no plain label.
 
 <b>A node that gets its first data from `sd` or `swd` stays without a type</b>, since its content may not be on the device.
