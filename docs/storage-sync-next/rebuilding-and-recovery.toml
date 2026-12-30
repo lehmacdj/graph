@@ -1591,6 +1591,12 @@ gap = "A missing superseded local file is unchecked."
 
 [[rule]]
 section = "backups"
+text = "in the same way, with exit status 1, each file that isn't here and that `sync_state.missing_files` names, since the bucket lacked it too when this device last looked."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#takes a file that the bucket is known to lack for lost"]
+app = "-"
+
+[[rule]]
+section = "backups"
 text = "The command checks the finished copy with `PRAGMA integrity_check`."
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#keeps a copy of a damaged database, and says so"]
 app = "-"

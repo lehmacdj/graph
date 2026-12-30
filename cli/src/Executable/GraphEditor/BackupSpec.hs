@@ -338,6 +338,26 @@ spec_backup = do
       out <- run (unpack what)
       says ("graph-in-maintenance: " <> what) out
       out `shouldSatisfy` (hint `isInfixOf`)
+  it "takes a file that the bucket is known to lack for lost" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        hashOf = hashHex . contentHash . dataOf
+    graphWith 3 graph
+    setMeta graph "mode" "synced"
+    opened graph \g -> do
+      execute g.database "UPDATE change SET not_sent = 0" []
+      -- the third is here again
+      execute
+        g.database
+        "INSERT INTO sync_state (key, value) VALUES ('missing_files', json_array(?, ?))"
+        [SQLText (hashOf 1), SQLText (hashOf 3)]
+    for_ [1, 2] (removeFile . pathOf graph)
+    (code, out, err) <- backup graph (dir </> "copy")
+    code `shouldBe` 1
+    [line] <- pure (lines err)
+    says "blob-missing" line
+    for_ [pack (pathOf graph 1), "the bucket lacked it too"] \part ->
+      line `shouldSatisfy` (part `isInfixOf`)
+    out `shouldSatisfy` ("1 file of the graph isn't on this device" `isInfixOf`)
   it "copies a graph that the app removes, without the mark that says so" $ inScratch \dir -> do
     let (graph, copy) = (dir </> "g", dir </> "copy")
     graphWith 2 graph

@@ -62,6 +62,8 @@ data Facts = Facts
     named :: Set ByteString,
     -- | those that changes name which this device hasn't sent
     unsent :: Set ByteString,
+    -- | those that the bucket lacked when this device last looked, in hex
+    notInBucket :: Set Text,
     -- | how many changes of the log can't be read
     unreadChanges :: Int
   }
@@ -176,11 +178,15 @@ copyGraph source conn staysThere new = noticingFullDisk new do
       isAbsent digest = digest `notMember` there && not (isUnreadable (blobPath source digest))
       missing = filter isAbsent (maybe [] (toList . (.named)) facts)
       isLocal = maybe False ((== Local) . (.mode)) facts
-      onlyHere digest = isLocal || maybe False ((digest `member`) . (.unsent)) facts
-      (lost, elsewhere) = partition onlyHere missing
-      whyLost
-        | isLocal = "it is missing, and a graph that isn't synced can't get it from anywhere"
-        | otherwise = "it is missing, and this device hasn't sent the change that names it"
+      -- why a file can't come from anywhere, unless it may
+      whyLost digest
+        | isLocal = Just "a graph that isn't synced can't get it from anywhere"
+        | any ((digest `member`) . (.unsent)) facts =
+            Just "this device hasn't sent the change that names it"
+        | any ((hashHex digest `member`) . (.notInBucket)) facts =
+            Just "the bucket lacked it too when this device last looked"
+        | otherwise = Nothing
+      elsewhere = filter (isNothing . whyLost) missing
   staysThere
   hasDirectory <- doesDirectoryExist (blobsDirectory source)
   unless (hasDirectory || maybe True (null . (.named)) facts) . throwIO . OtherError $
@@ -191,7 +197,11 @@ copyGraph source conn staysThere new = noticingFullDisk new do
     Copied
       { files = length (filter isNothing failures),
         unreadable =
-          failed <> [(blobPath source digest, whyLost <> " (blob-missing)") | digest <- lost],
+          failed
+            <> [ (blobPath source digest, "it is missing, and " <> why <> " (blob-missing)")
+               | digest <- missing,
+                 Just why <- [whyLost digest]
+               ],
         absent = length elsewhere,
         absentReplaced =
           length [() | Just known <- [facts], digest <- elsewhere, digest `notMember` known.current],
@@ -212,6 +222,9 @@ factsOf copy = do
   mode <- graphMode copy
   maintenance <- graphMaintenance copy
   keepsAll <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM meta WHERE key = 'pin_all'" []
+  notInBucket <-
+    query copy "SELECT f.value FROM sync_state s, json_each(s.value) f WHERE s.key = 'missing_files'" []
+      <&> \found -> setFromList [digits | [SQLText digits] <- found]
   rows <- query copy "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
   changes <- query copy "SELECT n, id, state, not_sent FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
   let current = setFromList [digest | [SQLBlob digest] <- rows]
