@@ -9,6 +9,7 @@ module Graph.Import.NodeFiles
     System (..),
     theSystem,
     importNodeFilesWith,
+    withoutDownloading,
   )
 where
 
@@ -335,7 +336,7 @@ readSource source noted
   | not (null waiting) = pure (Left [pack name <> " is a pipe, a socket or a device" | name <- waiting])
   | otherwise = do
       scan <-
-        runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source (scanGraphReading options)))
+        runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source (scanGraphReading withoutDownloading)))
           >>= either throwIO pure
       pure
         if null scan.failures
@@ -343,9 +344,11 @@ readSource source noted
           else Left (map (pack . describeDamage) (toList (scanDamage scan.files)))
   where
     waiting = [name | (name, f) <- mapToList noted, isNodeFile name, f.kind == Waiting]
-    -- otherwise it is iCloud's program that downloads a file, which
-    -- 'forbidDownloads' may not stop
-    options = defaultReadingOptions {immediatelyAvailableMetadataOnly = True}
+
+-- | How the import reads node files: otherwise it is iCloud's program that
+-- downloads one, which 'forbidDownloads' may not stop
+withoutDownloading :: ReadingOptions
+withoutDownloading = defaultReadingOptions {immediatelyAvailableMetadataOnly = True}
 
 -- | What the repairs of `fix` do to the graph
 data Repairs = Repairs

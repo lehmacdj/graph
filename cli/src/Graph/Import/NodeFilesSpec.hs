@@ -16,7 +16,7 @@ import Data.Text qualified as T
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Error.UserError
-import GHC.IO.Exception (IOErrorType (ResourceExhausted, SystemError), IOException (IOError))
+import GHC.IO.Exception (IOErrorType (ResourceBusy, ResourceExhausted, SystemError), IOException (IOError))
 import Graph.Import.NodeFiles
 import Graph.Labels (LabelledReading)
 import Graph.PathPattern.Resolve
@@ -50,7 +50,10 @@ import System.Directory
     renameDirectory,
     renameFile,
   )
+import System.Directory.ICloud (forbidsDownloads)
+import System.FileCoordination (ReadingOptions (..))
 import System.FilePath (takeFileName)
+import System.Info (os)
 import System.Posix.Files
   ( createNamedPipe,
     fileID,
@@ -393,6 +396,37 @@ spec_importNodeFiles = do
       importNodeFilesWith system stage (Just ask) "ge test" False source (dir </> "new.g")
         `shouldThrow` \e -> says ["(disk-full)"] e && says ["Optimize Mac Storage"] e == isSynced
     listDirectory dir `shouldReturn` ["source.g"]
+  it "asks about a file that iCloud takes away when that makes writing the new graph fail" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        dataFile = legacyNodeDataFile source (n 1)
+        downloadForbidden = IOError Nothing ResourceBusy "read" "" (Just 11) (Just dataFile)
+    simple source
+    evicted <- newIORef False
+    asked <- newIORef []
+    let system = theSystem {isEvicted = \file -> (&& file == dataFile) <$> readIORef evicted}
+        stage = \case
+          DataRead _ -> whenM (null <$> readIORef asked) $ writeIORef evicted True *> throwIO downloadForbidden
+          _ -> pure ()
+        ask question = modifyIORef' asked (<> [question]) *> writeIORef evicted False $> Just ""
+    void (importNodeFilesWith system stage (Just ask) "ge test" False source target)
+    map ("newest version isn't downloaded" `isInfixOf`) <$> readIORef asked `shouldReturn` [True]
+    contents <- sqliteContents target
+    lookup (n 1) contents.nodeData `shouldBe` Just "text"
+  -- what iCloud does then shows only with files that it has
+  it "tells the system to download no files" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+    simple source
+    forbidsDownloads (void (importNodeFilesWith theSystem (\_ -> pure ()) Nothing "ge test" False source (dir </> "new.g")))
+      `shouldReturn` True
+    withoutDownloading.immediatelyAvailableMetadataOnly `shouldBe` True
+  it "asks the system about each file, unless a test says something else" $ inDirectory \dir -> when (os == "darwin") do
+    writeFile (dir </> "file") ("x" :: ByteString)
+    -- what no constant answer would be
+    theSystem.isOutdated (dir </> "file") `shouldReturn` Nothing
+    theSystem.isEvicted (dir </> "file") `shouldReturn` False
+    theSystem.isEvicted (dir </> "missing") `shouldThrow` anyIOException
+    theSystem.conflictVersions (dir </> "file") `shouldReturn` Just 0
+    theSystem.conflictVersions (dir </> "missing") `shouldReturn` Nothing
   it "takes it for no change if iCloud takes the content of a file away or brings it" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     simple source

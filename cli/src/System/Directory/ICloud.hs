@@ -6,11 +6,11 @@ module System.Directory.ICloud
     isEvicted,
     isOutdated,
     forbidDownloads,
+    forbidsDownloads,
     conflictVersions,
     spec_isInICloud,
     spec_isEvicted,
     spec_isOutdated,
-    spec_forbidDownloads,
     spec_conflictVersions,
   )
 where
@@ -171,22 +171,22 @@ spec_isOutdated =
       outdatedBy dir (-1) `shouldThrow` ((== Just dir) . ioeGetFileName)
 #endif
 
--- | Whether the system keeps to it shows only with a file that iCloud evicted
-spec_forbidDownloads :: Spec
-spec_forbidDownloads =
-  it "tells the system to download no files" do
+-- | Whether downloads are forbidden after the action, if they weren't before.
+-- Whether the system keeps to it shows only with a file that iCloud evicted. For
+-- a single test: nothing else may allow them meanwhile.
+forbidsDownloads :: IO () -> IO Bool
 #ifdef darwin_HOST_OS
-    -- (other tests forbid them too, and none allows them)
-    setDownloads c_ON
-    forbidDownloads
-    c_getiopolicy_np c_DATALESS_FILES c_PROCESS `shouldReturn` c_OFF
+forbidsDownloads action = do
+  setDownloads c_ON
+  action
+  (== c_OFF) <$> c_getiopolicy_np c_DATALESS_FILES c_PROCESS
 
 foreign import capi unsafe "sys/resource.h getiopolicy_np"
   c_getiopolicy_np :: CInt -> CInt -> IO CInt
 
 foreign import capi unsafe "sys/resource.h value IOPOL_MATERIALIZE_DATALESS_FILES_ON" c_ON :: CInt
 #else
-    forbidDownloads
+forbidsDownloads action = action $> True
 #endif
 
 -- | Only iCloud can make such a version
