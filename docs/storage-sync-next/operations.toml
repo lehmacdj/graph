@@ -1107,12 +1107,6 @@ gap = "The tests use configured thresholds."
 
 [[rule]]
 section = "limits"
-text = "A segment targets 4 MiB."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#framingCounts"]
-ge = "-"
-
-[[rule]]
-section = "limits"
 text = "several removals of the same fact in the same change, each listing a disjoint run of the tags"
 app = [
   "Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#longRemovalsAreDivided",
